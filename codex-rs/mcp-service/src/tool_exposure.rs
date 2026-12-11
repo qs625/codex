@@ -2,7 +2,9 @@ use connectors_api::AppInfo;
 use config_service::Config;
 use config_types::McpToolExposurePolicy;
 use mcp_service_api::McpToolExposure;
+use mcp_types::BROWSER_MCP_SERVER_NAME;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
+use mcp_types::COMPUTER_USE_MCP_SERVER_NAME;
 use mcp_types::ToolInfo as McpToolInfo;
 use std::ops::Deref;
 use tool_config::ToolsConfig;
@@ -31,6 +33,10 @@ pub fn build_mcp_tool_exposure(
     let mut direct_tools = Vec::new();
     let mut deferred_tools = Vec::new();
     for tool in all_mcp_tools {
+        if is_host_injected_direct_server(tool.server_name.as_str()) {
+            direct_tools.push(tool.clone());
+            continue;
+        }
         // codex_apps is a synthesized server pending removal (see task
         // 62b5e939); keep it out of direct exposure regardless of config.
         if tool.server_name == CODEX_APPS_MCP_SERVER_NAME {
@@ -53,6 +59,27 @@ pub fn build_mcp_tool_exposure(
         direct_tools,
         deferred_tools: (!deferred_tools.is_empty()).then_some(deferred_tools),
     }
+}
+
+/// Whether `server_name` is a server injected by the host process (the
+/// desktop listener) rather than configured in the user's `config.toml`.
+///
+/// These servers are never present in `config.mcp_servers`:
+/// `effective_mcp_servers_from_configured` removes any stale user entry and
+/// re-inserts them from the process environment (`MORPHEUS_BROWSER_MCP_URL` /
+/// `MORPHEUS_COMPUTER_USE_HTTP_URL`). Looking them up in `config.mcp_servers`
+/// therefore always misses and falls back to the `Deferred` default, which
+/// hides their tools from the model until a `tool_search` load that never
+/// happens. They must stay direct so their tools reach the model (as nested
+/// tool declarations inside `exec` under code mode).
+///
+/// Disabled servers are already dropped from the effective set before this
+/// runs, so no separate enabled/disabled check is needed here.
+fn is_host_injected_direct_server(server_name: &str) -> bool {
+    matches!(
+        server_name,
+        COMPUTER_USE_MCP_SERVER_NAME | BROWSER_MCP_SERVER_NAME
+    )
 }
 
 #[cfg(test)]
@@ -246,11 +273,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn computer_use_and_browser_follow_config_like_any_server() {
-        // No server is force-direct any more: computer-use and browser obey the
-        // configured policy (Deferred by default) just like every other server.
-        let config =
-            test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Deferred)]).await;
+    async fn host_injected_servers_are_direct_without_config_entries() {
+        // computer_use / morpheus_browser are injected from the process
+        // environment, so they never appear in `config.mcp_servers`. They must
+        // still be direct, otherwise they silently fall back to the Deferred
+        // default and never reach the model's tool table.
+        let config = test_config_with_servers(Vec::new()).await;
         let tools_config = tools_config().await;
         let mut mcp_tools = numbered_mcp_tools("rmcp", 4);
         let computer_use = make_mcp_tool(
@@ -271,10 +299,39 @@ mod tests {
         let exposure =
             build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
 
+        let direct = tool_names(&exposure.direct_tools);
+        assert!(
+            direct.contains(&computer_use.canonical_tool_name().to_flat_name().into_owned()),
+            "host-injected computer_use must be direct"
+        );
+        assert!(
+            direct.contains(&browser.canonical_tool_name().to_flat_name().into_owned()),
+            "host-injected morpheus_browser must be direct"
+        );
+        // The ordinary unconfigured server still defaults to deferred.
+        assert_eq!(
+            tool_names(exposure.deferred_tools.as_ref().unwrap()),
+            tool_names(&numbered_mcp_tools("rmcp", 4))
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_deferred_config_still_applies_to_normal_servers() {
+        // The host-injected override must not leak into ordinary servers: an
+        // explicit Deferred policy is still honored.
+        let config =
+            test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Deferred)]).await;
+        let tools_config = tools_config().await;
+        let mcp_tools = numbered_mcp_tools("rmcp", 5);
+
+        let exposure =
+            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+
         assert!(exposure.direct_tools.is_empty());
-        let deferred = tool_names(exposure.deferred_tools.as_ref().unwrap());
-        assert!(deferred.contains(&computer_use.canonical_tool_name().to_flat_name().into_owned()));
-        assert!(deferred.contains(&browser.canonical_tool_name().to_flat_name().into_owned()));
+        assert_eq!(
+            tool_names(exposure.deferred_tools.as_ref().unwrap()),
+            tool_names(&mcp_tools)
+        );
     }
 
     #[tokio::test]

@@ -14,8 +14,6 @@ use protocol::protocol::COLLABORATION_MODE_CLOSE_TAG;
 use protocol::protocol::COLLABORATION_MODE_OPEN_TAG;
 use protocol::protocol::PLUGINS_INSTRUCTIONS_CLOSE_TAG;
 use protocol::protocol::PLUGINS_INSTRUCTIONS_OPEN_TAG;
-use protocol::protocol::REALTIME_CONVERSATION_CLOSE_TAG;
-use protocol::protocol::REALTIME_CONVERSATION_OPEN_TAG;
 use protocol::protocol::SKILLS_INSTRUCTIONS_CLOSE_TAG;
 use protocol::protocol::SKILLS_INSTRUCTIONS_OPEN_TAG;
 use protocol::protocol::ThreadContextUsage;
@@ -150,22 +148,6 @@ pub struct ContextUsageSkillDetection<'a> {
     pub outcome: &'a SkillLoadOutcome,
     pub cwd: &'a AbsolutePathBuf,
     pub total_count: Option<u32>,
-}
-
-pub fn build_thread_context_usage(
-    history: &ContextManager,
-    thread_skills: &[ThreadSkill],
-    skill_detection: Option<ContextUsageSkillDetection<'_>>,
-    is_summary_message: fn(&str) -> bool,
-) -> ThreadContextUsage {
-    build_thread_context_usage_inner(
-        history,
-        thread_skills,
-        skill_detection,
-        is_summary_message,
-        None,
-        None,
-    )
 }
 
 pub fn build_thread_context_usage_from_history(
@@ -787,10 +769,6 @@ fn is_tagged_developer_tools_metadata(text: &str) -> bool {
         text,
         COLLABORATION_MODE_OPEN_TAG,
         COLLABORATION_MODE_CLOSE_TAG,
-    ) || is_tagged_fragment(
-        text,
-        REALTIME_CONVERSATION_OPEN_TAG,
-        REALTIME_CONVERSATION_CLOSE_TAG,
     ) || is_tagged_fragment(
         text,
         "<permissions instructions>",

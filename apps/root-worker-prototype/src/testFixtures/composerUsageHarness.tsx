@@ -50,7 +50,6 @@ declare global {
       setPaneWidth: (width: number) => void;
       setMaterials: (count: number) => void;
       setGuardHeight: (height: number | null) => void;
-      setVoiceMessage: (message: string | null) => void;
       snapshot: () => { draft: ComposerDraft; applied: number; sent: number; stopped: number; filesOpened: number; thread: Thread };
     };
   }
@@ -67,7 +66,6 @@ function Harness() {
   const [filesOpened, setFilesOpened] = useState(0);
   const [guardHeight, setGuardHeight] = useState<number | null>(null);
   const [guardPanel, setGuardPanel] = useState<"config" | "context" | "cache" | "generation" | null>(null);
-  const [voiceMessage, setVoiceMessage] = useState<string | null>(null);
   const guardRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
@@ -85,7 +83,6 @@ function Harness() {
       setMixKnown: (value) => setThread((current) => ({ ...current, contextUsage: value ? initial.contextUsage : null })),
       setPaneWidth: setWidth,
       setGuardHeight,
-      setVoiceMessage,
       setMaterials: (count) => setDraft((current) => ({
         ...current,
         files: Array.from({ length: count }, (_, index) => ({
@@ -129,11 +126,11 @@ function Harness() {
           setThread((current) => ({ ...current, model: selection.model, modelProvider: selection.modelProvider,
             reasoningEffort: selection.reasoningEffort, serviceTier: selection.serviceTier }));
         }}
-        onSendMessage={() => setSent((count) => count + 1)} onSelectInjectedContext={noop}
+        onSendMessage={() => setSent((count) => count + 1)} onQueueMessage={() => setSent((count) => count + 1)} onSelectInjectedContext={noop}
         onSelectToolTransaction={noop} inspectableToolTransactionIds={new Set()} isToolInspectorOpen={false}
-        onStopTurn={() => setStopped((count) => count + 1)} onToggleVoiceCapture={noop}
+        onStopTurn={() => setStopped((count) => count + 1)}
         selectedThread={thread} selectedThreadId={thread.id} selectedInjectedContextItemId={null}
-        selectedToolTransactionId={null} voiceCaptureMessage={voiceMessage} voiceCaptureStatus={voiceMessage ? "error" : "idle"}
+        selectedToolTransactionId={null}
       />
     </div>}
     {terminalOutput !== null ? <TerminalOutputView text={terminalOutput} variant="inspector" /> : null}

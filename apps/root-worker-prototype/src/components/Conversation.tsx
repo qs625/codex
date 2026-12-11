@@ -27,9 +27,21 @@ import type {
 } from "../types";
 import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { annotationDisplayContent } from "../lib/conversationUserInput";
+import { isExternalHttpUrl } from "../lib/approvalRequests";
 import { ZoomableImage } from "./ZoomableImage";
-import { FileChangeRow, type OpenRecordedPatch } from "./FileChangeRow";
 import {
+  Counts,
+  PatchFileRows,
+  patchStatus,
+  patchStatusClass,
+  patchStatusLabel,
+  patchTotals,
+  type OpenRecordedPatch,
+} from "./FileChangeRow";
+import {
+  BellIcon,
+  ChatBubbleIcon,
+  ChevronDownIcon,
   CodeIcon,
   DocumentIcon,
   GearIcon,
@@ -82,6 +94,33 @@ type ContextRowProps = {
   entry: ConversationEntry;
   isSelected: boolean;
   onSelect?: (sectionIndex?: number) => void;
+};
+
+type McpInputRowProps = {
+  entries: ConversationEntry[];
+};
+
+type ActivityFoldRowProps = {
+  entries: ConversationEntry[];
+  cells: import("../types").ConversationCell[];
+  inProgress: boolean;
+  isOpen: boolean;
+  onToggleOpen: (open: boolean) => void;
+  isToolOpen: boolean;
+  onToolToggleOpen: (open: boolean) => void;
+  selectedToolEntryId: string | null;
+  inspectableToolTransactionIds: ReadonlySet<string> | undefined;
+  isToolInspectorOpen: boolean;
+  onSelectToolTransaction:
+    | ((itemId: string, trigger: HTMLElement) => void)
+    | undefined;
+  onNavigateToAgent:
+    | ((threadId: string, agentPath: string) => void)
+    | undefined;
+  onOpenLocalFile?: (target: string) => void;
+  onOpenUserLink: OpenUserLink;
+  onInspectAnnotation?: (entryId: string, trigger: HTMLElement) => void;
+  onOpenRecordedPatch?: OpenRecordedPatch;
 };
 
 type ApprovalRequestsPanelProps = {
@@ -348,6 +387,13 @@ export function ApprovalRequestsPanel({
   return (
     <section className="approval-request-strip" aria-label={tConversation("pendingApprovals")}>
       {requests.map((request) => (
+        request.kind === "urlElicitation" ? (
+          <UrlElicitationCard
+            key={String(request.requestId)}
+            request={request}
+            onRespond={onRespond}
+          />
+        ) : (
         <article
           key={String(request.requestId)}
           className={`approval-request-card approval-request-${request.kind}`}
@@ -423,8 +469,82 @@ export function ApprovalRequestsPanel({
             ) : null}
           </div>
         </article>
+        )
       ))}
     </section>
+  );
+}
+
+function UrlElicitationCard({
+  request,
+  onRespond,
+}: {
+  request: ApprovalRequest;
+  onRespond: (request: ApprovalRequest, decision: ApprovalDecision) => void;
+}) {
+  const { t: tConversation } = useI18n("conversation");
+  const isSubmitting = request.status === "submitting";
+  const url = request.url ?? "";
+  return (
+    <article className="approval-request-card approval-request-urlElicitation">
+      <div className="approval-request-icon">
+        <OpenIcon />
+      </div>
+      <div className="approval-request-main">
+        <div className="approval-request-heading">
+          <strong>{request.title}</strong>
+          <span>{approvalRequestStatusLabel(request)}</span>
+        </div>
+        <p>{request.detail}</p>
+        {url && isExternalHttpUrl(url) ? (
+          <p>
+            <button
+              type="button"
+              className="approval-request-link"
+              title={url}
+              onClick={() => {
+                void window.codexDesktop.openLink(url);
+              }}
+            >
+              {tConversation("urlElicitationOpen")}
+            </button>
+          </p>
+        ) : null}
+        {request.metadata.length > 0 ? (
+          <dl className="approval-request-metadata">
+            {request.metadata.map((item, index) => (
+              <div key={index}>
+                <dt>{item.label}</dt>
+                <dd title={item.value}>{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        {request.error ? (
+          <div className="approval-request-error" role="status">
+            {request.error}
+          </div>
+        ) : null}
+      </div>
+      <div className="approval-request-actions">
+        <button
+          type="button"
+          className="approval-request-action primary"
+          disabled={isSubmitting}
+          onClick={() => onRespond(request, "accept")}
+        >
+          {tConversation("urlElicitationAuthorized")}
+        </button>
+        <button
+          type="button"
+          className="approval-request-action danger"
+          disabled={isSubmitting}
+          onClick={() => onRespond(request, "decline")}
+        >
+          {tConversation("cancel")}
+        </button>
+      </div>
+    </article>
   );
 }
 
@@ -436,6 +556,8 @@ function approvalRequestIcon(kind: ApprovalRequest["kind"]) {
       return <DocumentIcon />;
     case "permissions":
       return <GearIcon />;
+    case "urlElicitation":
+      return <OpenIcon />;
   }
 }
 
@@ -688,6 +810,64 @@ export const EventRow = memo(function EventRow({
   );
 }, areEventRowPropsEqual);
 
+/**
+ * Reply result card for delivered external-app replies. Shows the delivery
+ * state, source, and quoted content. No ref / target chip / message id is
+ * shown; ownership stays with the input cluster on the right.
+ */
+export const ReplyCardRow = memo(function ReplyCardRow({
+  entry,
+}: {
+  entry: ConversationEntry;
+}) {
+  const { t } = useI18n("conversation");
+  const card = entry.replyCard;
+  if (!card) {
+    return null;
+  }
+  const { status, sourceLabel, quotedText, reason } = card;
+  const title =
+    status === "delivered"
+      ? t("replyDelivered")
+      : status === "unsupported_content"
+        ? t("replyUnsupportedContent")
+        : status === "unavailable"
+          ? t("replyUnavailable")
+          : status === "not_found"
+            ? t("replyInputInvalid")
+            : t("replyInvalid");
+  const tone =
+    status === "delivered"
+      ? "done"
+      : status === "unavailable" || status === "invalid" || status === "not_found"
+        ? "blocked"
+        : "warning";
+  return (
+    <article
+      className={`event-row reply-card-row reply-card-${tone}`}
+      data-conversation-row="reply-card"
+      data-reply-status={status}
+      data-conversation-entry-ids={entry.id}
+    >
+      <div className="event-icon">
+        <ChatBubbleIcon />
+      </div>
+      <div className="reply-card">
+        <div className="reply-card-head">
+          <span className="reply-card-tool">reply</span>
+          <strong>{title}</strong>
+          <span className="reply-card-source">{sourceLabel}</span>
+          <time>{entry.timestamp}</time>
+        </div>
+        {quotedText ? (
+          <blockquote className="reply-card-quote">{quotedText}</blockquote>
+        ) : null}
+        {reason ? <p className="reply-card-reason">{reason}</p> : null}
+      </div>
+    </article>
+  );
+}, areEventRowPropsEqual);
+
 export const ToolRow = memo(function ToolRow({
   entries,
   isOpen,
@@ -703,6 +883,7 @@ export const ToolRow = memo(function ToolRow({
 }: ToolRowProps) {
   const { t: tConversation } = useI18n("conversation");
   const groupBodyId = `tool-group-${useId()}`;
+  const groupHeaderRef = useRef<HTMLButtonElement>(null);
   const statusSummary = summarizeToolStatuses(entries);
 
   if (entries.every((entry) => entry.interAgent)) {
@@ -741,12 +922,19 @@ export const ToolRow = memo(function ToolRow({
       <div className="conversation-leading-column" aria-hidden="true" />
       <div className="message-main tool-v3-cluster">
         <button
+          ref={groupHeaderRef}
           type="button"
           className="tool-v3-header"
           aria-controls={groupBodyId}
           aria-expanded={Boolean(isOpen)}
           data-tool-group-entry-ids={entries.map((entry) => entry.id).join(" ")}
           onClick={() => onToggleOpen?.(!isOpen)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !isOpen) return;
+            event.preventDefault();
+            onToggleOpen?.(false);
+            groupHeaderRef.current?.focus();
+          }}
         >
           <span className="tool-v3-disclosure" aria-hidden="true">
             {isOpen ? "⌄" : "›"}
@@ -784,9 +972,10 @@ export const ToolRow = memo(function ToolRow({
           {entries.map((entry) => {
             if (entry.fileChange) {
               return (
-                <GroupedFileChangeRow
+                <GroupedPatchRow
                   key={entry.id}
                   item={entry.fileChange}
+                  timestamp={entry.timestamp}
                   onOpenRecordedPatch={onOpenRecordedPatch}
                 />
               );
@@ -849,21 +1038,117 @@ export const ToolRow = memo(function ToolRow({
   );
 }, areToolRowPropsEqual);
 
-function GroupedFileChangeRow({
+/**
+ * A patch inside a tool group is one row, peer to the other tool rows, not a
+ * second collapsible group. It keeps its own disclosure and file list.
+ */
+function GroupedPatchRow({
   item,
+  timestamp,
   onOpenRecordedPatch,
 }: {
   item: NonNullable<ConversationEntry["fileChange"]>;
+  timestamp?: string;
   onOpenRecordedPatch?: OpenRecordedPatch;
 }) {
-  const [isOpen, setIsOpen] = useState(true);
+  const { t } = useI18n("conversation");
+  const listId = `grouped-patch-${useId()}`;
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const previousStatus = useRef(item.status);
+  const announced = useRef(false);
+  const [isOpen, setIsOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const status = patchStatus(item);
+  const statusClass = patchStatusClass(status);
+  const label = patchStatusLabel(t, status);
+  const { total } = patchTotals(item);
+  const hasFiles = item.changes.length > 0;
+  useEffect(() => {
+    if (
+      previousStatus.current === "inProgress" &&
+      ["completed", "failed", "declined"].includes(item.status) &&
+      !announced.current
+    ) {
+      announced.current = true;
+      setAnnouncement(`apply_patch · ${label}`);
+    }
+    previousStatus.current = item.status;
+  }, [item.status, label]);
   return (
-    <FileChangeRow
-      item={item}
-      isOpen={isOpen}
-      onToggleOpen={setIsOpen}
-      onOpenRecordedPatch={onOpenRecordedPatch}
-    />
+    <div
+      className="tool-v3-patch"
+      data-conversation-entry-ids={item.id}
+      onKeyDown={(event) => {
+        // Escape closes only this patch row and returns focus to it, never the
+        // enclosing group.
+        if (event.key !== "Escape" || !isOpen) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setIsOpen(false);
+        rowRef.current?.focus();
+      }}
+    >
+      <button
+        ref={rowRef}
+        type="button"
+        className={`tool-v3-row tool-v3-row-ordinary tool-v3-patch-row ${statusClass}`}
+        aria-expanded={hasFiles ? isOpen : undefined}
+        aria-controls={hasFiles ? listId : undefined}
+        onClick={() => {
+          if (!hasFiles) return;
+          if (isOpen && listRef.current?.contains(document.activeElement)) {
+            rowRef.current?.focus();
+          }
+          setIsOpen(!isOpen);
+        }}
+      >
+        <span
+          className={`tool-v3-status-dot ${statusClass}`}
+          aria-hidden="true"
+        />
+        <span className="tool-v3-row-main">
+          {hasFiles ? (
+            <span className="tool-v3-disclosure" aria-hidden="true">
+              {isOpen ? "⌄" : "›"}
+            </span>
+          ) : null}
+          <strong>apply_patch</strong>
+          <span>
+            {hasFiles ? t("patchFiles", { count: item.changes.length }) : t("patchNoFiles")}
+          </span>
+        </span>
+        <span className="tool-v3-row-meta">
+          <span>
+            {label}
+            {status !== "completed" ? ` · ${t("patchProposal")}` : ""}
+          </span>
+          {hasFiles ? (
+            total ? (
+              <Counts value={total} />
+            ) : (
+              <span className="patch-state">{t("patchIncomplete")}</span>
+            )
+          ) : null}
+          {timestamp ? <time>{timestamp}</time> : null}
+        </span>
+      </button>
+      {hasFiles ? (
+        <div
+          ref={listRef}
+          id={listId}
+          className="tool-v3-list"
+          role="group"
+          aria-label={t("patchFilesLabel")}
+          hidden={!isOpen}
+        >
+          <PatchFileRows item={item} onOpenRecordedPatch={onOpenRecordedPatch} />
+        </div>
+      ) : null}
+      <span className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </span>
+    </div>
   );
 }
 
@@ -1705,6 +1990,222 @@ export const ContextRow = memo(function ContextRow({
   );
 }, areContextRowPropsEqual);
 
+/**
+ * All inbound inputs render on the right, in the same geometry as the user's
+ * own messages (`message-row-user`). Consecutive same-source inputs are merged
+ * upstream into one cell, so this row shows a single source header followed by
+ * the stack of bubbles. `input_id` is never shown inline; it stays as
+ * `data-mcp-input-id` for provenance and accessibility.
+ */
+export const McpInputClusterRow = memo(function McpInputClusterRow({
+  entries,
+}: McpInputRowProps) {
+  const { t: tConversation } = useI18n("conversation");
+  const first = entries[0];
+  const source = first?.mcpInput?.source;
+  const kind = source?.kind;
+  const label = source?.label?.trim();
+  const lark = first?.mcpInput?.lark;
+  const heading = mcpInputClusterHeading(kind, label, lark);
+  const icon = mcpInputClusterIcon(kind);
+  const firstTimestamp = first?.timestamp ?? "";
+
+  return (
+    <article
+      className="mcp-input-row mcp-input-row-user message-row-user"
+      data-conversation-row="mcp-input"
+      data-conversation-entry-ids={entries.map((entry) => entry.id).join(" ")}
+      data-mcp-input-kind={kind ?? "unknown"}
+      data-lark-chat-type={lark?.chatType ?? undefined}
+      data-lark-chat-id={lark?.chatId ?? undefined}
+      data-lark-thread-id={lark?.threadId ?? undefined}
+      data-lark-sender-type={lark?.senderType ?? undefined}
+    >
+      <div className="message-main mcp-input-main">
+        <div className="message-head mcp-input-head">
+          <strong className="mcp-input-source">
+            {icon}
+            <span>{heading}</span>
+          </strong>
+          <time className="mcp-input-time">{firstTimestamp}</time>
+        </div>
+        <div className="message-stack mcp-input-stack">
+          {entries.map((entry) => (
+            <div
+              key={entry.id}
+              className="message-bubble mcp-input-bubble"
+            >
+              <div className="mcp-input-body">
+                <MarkdownContent text={entry.text} />
+              </div>
+              <ConversationAttachments entry={entry} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </article>
+  );
+});
+
+function mcpInputClusterHeading(
+  kind: "client" | "agent" | "event" | "external_app" | undefined,
+  label: string | undefined,
+  lark:
+    | {
+        chatId: string | null;
+        chatType: "p2p" | "group" | null;
+        threadId: string | null;
+        senderType: string | null;
+      }
+    | undefined,
+) {
+  const t = getTranslator("conversation");
+  switch (kind) {
+    case "client":
+      return t("you");
+    case "agent":
+      return label ? `${t("agentSource")} · ${label}` : t("agentSource");
+    case "event":
+      return label ? `${t("eventSource")} · ${label}` : t("eventSource");
+    case "external_app":
+      if (lark) {
+        const chatLabel = lark.chatType
+          ? t(lark.chatType === "p2p" ? "larkChatP2p" : "larkChatGroup")
+          : null;
+        const threadLabel = lark.threadId ? t("larkChatThread") : null;
+        const base = label || t("externalSource");
+        const parts = [base, chatLabel, threadLabel].filter(
+          (part): part is string => Boolean(part),
+        );
+        return parts.join(" · ");
+      }
+      return label ? `${t("externalSource")} · ${label}` : t("externalSource");
+    default:
+      return label ? `${t("externalSource")} · ${label}` : t("externalSource");
+  }
+}
+
+function mcpInputClusterIcon(
+  kind: "client" | "agent" | "event" | "external_app" | undefined,
+) {
+  switch (kind) {
+    case "client":
+      return null;
+    case "agent":
+      return <span className="mcp-input-source-icon"><RobotIcon /></span>;
+    case "event":
+      return <span className="mcp-input-source-icon"><BellIcon /></span>;
+    case "external_app":
+    default:
+      return <span className="mcp-input-source-icon"><ChatBubbleIcon /></span>;
+  }
+}
+
+/**
+ * Outer "N activities" fold that collapses a run of left-side activity cells
+ * between messages. Collapsed by default. Expanded, it mounts the child cells
+ * unchanged (existing `ToolRow`/`EventRow`), so the inner tool-v3 group keeps
+ * its own second-level collapse.
+ */
+export const ActivityFoldRow = memo(function ActivityFoldRow({
+  entries,
+  cells,
+  inProgress,
+  isOpen,
+  onToggleOpen,
+  isToolOpen,
+  onToolToggleOpen,
+  selectedToolEntryId,
+  inspectableToolTransactionIds,
+  isToolInspectorOpen,
+  onSelectToolTransaction,
+  onNavigateToAgent,
+  onOpenLocalFile,
+  onOpenUserLink,
+  onInspectAnnotation,
+  onOpenRecordedPatch,
+}: ActivityFoldRowProps) {
+  const { t: tConversation } = useI18n("conversation");
+  const headerRef = useRef<HTMLButtonElement>(null);
+  const bodyId = `activity-fold-${useId()}`;
+  const count = entries.length;
+  const firstTimestamp = entries[0]?.timestamp ?? "";
+  const title = inProgress
+    ? `${tConversation("activityCount", { count })} · ${tConversation("activityInProgress")}`
+    : tConversation("activityCount", { count });
+
+  return (
+    <div className="activity-fold" data-conversation-row="activity-fold">
+      <button
+        ref={headerRef}
+        type="button"
+        className="fold-head"
+        aria-expanded={isOpen}
+        aria-controls={bodyId}
+        onClick={() => onToggleOpen(!isOpen)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !isOpen) return;
+          event.preventDefault();
+          onToggleOpen(false);
+          headerRef.current?.focus();
+        }}
+      >
+        <span
+          className={`fold-chevron${isOpen ? " is-open" : ""}`}
+          data-fold-state={isOpen ? "expanded" : "collapsed"}
+          aria-hidden="true"
+        >
+          <ChevronDownIcon />
+        </span>
+        <span className="fold-title">{title}</span>
+        <time className="fold-time">{firstTimestamp}</time>
+      </button>
+      <div id={bodyId} className="fold-body" hidden={!isOpen}>
+        {cells.map((cell) => {
+          if (cell.kind === "tool") {
+            return (
+              <ToolRow
+                key={cell.id}
+                entries={cell.entries}
+                isOpen={isToolOpen}
+                onToggleOpen={onToolToggleOpen}
+                selectedEntryId={selectedToolEntryId}
+                inspectableEntryIds={inspectableToolTransactionIds}
+                isInspectorOpen={isToolInspectorOpen}
+                onInspectEntry={onSelectToolTransaction}
+                onNavigateToAgent={onNavigateToAgent}
+                onOpenUserLink={onOpenUserLink}
+                onOpenRecordedPatch={onOpenRecordedPatch}
+              />
+            );
+          }
+          if (cell.kind === "message") {
+            return (
+              <MessageRow
+                key={cell.id}
+                entries={cell.entries}
+                onOpenLocalFile={onOpenLocalFile}
+                onOpenUserLink={onOpenUserLink}
+                onInspectAnnotation={onInspectAnnotation}
+              />
+            );
+          }
+          return (
+            <EventRow
+              key={cell.id}
+              entry={cell.entries[0]}
+              selectedEntryId={selectedToolEntryId}
+              inspectableEntryIds={inspectableToolTransactionIds}
+              isInspectorOpen={isToolInspectorOpen}
+              onInspectEntry={onSelectToolTransaction}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
 function areMessageRowPropsEqual(
   previous: Readonly<MessageRowProps>,
   next: Readonly<MessageRowProps>,
@@ -1712,7 +2213,8 @@ function areMessageRowPropsEqual(
   return (
     previous.entries === next.entries &&
     previous.onOpenLocalFile === next.onOpenLocalFile &&
-    previous.onOpenUserLink === next.onOpenUserLink
+    previous.onOpenUserLink === next.onOpenUserLink &&
+    previous.onInspectAnnotation === next.onInspectAnnotation
   );
 }
 

@@ -157,7 +157,6 @@ use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::CompactedItem;
-use protocol::protocol::ConversationAudioParams;
 use protocol::protocol::CreditsSnapshot;
 use protocol::protocol::GranularApprovalConfig;
 use protocol::protocol::InitialHistory;
@@ -165,10 +164,6 @@ use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::InterAgentOperation;
 use protocol::protocol::RateLimitSnapshot;
 use protocol::protocol::RateLimitWindow;
-use protocol::protocol::RealtimeAudioFrame;
-use protocol::protocol::RealtimeConversationListVoicesResponseEvent;
-use protocol::protocol::RealtimeVoice;
-use protocol::protocol::RealtimeVoicesList;
 use protocol::protocol::ResumedHistory;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::SkillScope;
@@ -199,6 +194,82 @@ use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
+
+/// Registers `turn` as a live active task on `session` without spawning a real
+/// task body or emitting lifecycle events.
+///
+/// Approval and permission flows gate on `approval_origin_active` (and on the
+/// turn being present in `active_turn.tasks`), so fixtures that exercise those
+/// paths must admit the turn the same way a real in-progress turn is admitted.
+/// Inserting a synthetic `RunningTask` keeps the fixture side-effect free:
+/// nothing runs, no events are emitted, and no runtime-restart permit is
+/// consumed.
+///
+/// Unlike `guardian_internal_tests::register_active_turn`, this does not go
+/// through `Session::start_task`, so it consumes no runtime-restart permit and
+/// emits no turn lifecycle events; use it for gate-only fixtures.
+pub(crate) async fn register_active_turn_for_test(
+    session: &Arc<Session>,
+    turn: &Arc<super::turn_context::TurnContext>,
+) {
+    struct HoldActiveTurnTask;
+    impl SessionTask for HoldActiveTurnTask {
+        fn kind(&self) -> TaskKind {
+            TaskKind::Regular
+        }
+
+        fn span_name(&self) -> &'static str {
+            "session_test.hold_active_turn"
+        }
+
+        async fn run(
+            self: Arc<Self>,
+            _session: Arc<SessionTaskContext>,
+            _ctx: Arc<super::turn_context::TurnContext>,
+            _input: Vec<protocol::user_input::UserInput>,
+            cancellation_token: tokio_util::sync::CancellationToken,
+        ) -> Option<String> {
+            cancellation_token.cancelled().await;
+            None
+        }
+    }
+
+    // `self_arc()` must resolve to this exact `turn`, otherwise the task's
+    // `turn_context` would not `ptr_eq` the origin and `approval_origin_active`
+    // would silently return false, surfacing only as an opaque 1s timeout.
+    // Initializing is idempotent; a conflicting prior value is a fixture bug.
+    match turn.self_weak.get() {
+        Some(existing) => assert!(
+            existing.upgrade().is_some_and(|existing| Arc::ptr_eq(&existing, turn)),
+            "active-turn fixture turn self_weak already points at a different TurnContext"
+        ),
+        None => {
+            turn.self_weak
+                .set(Arc::downgrade(turn))
+                .expect("turn self_weak is empty, so this set must succeed");
+        }
+    }
+    let (_done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    let handle = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async {}));
+    let running_task = crate::state::RunningTask {
+        code_mode_admission: Arc::new(Default::default()),
+        code_mode_tracker: None,
+        done: done_rx,
+        kind: TaskKind::Regular,
+        records_turn_token_usage_on_span: false,
+        task: Arc::new(HoldActiveTurnTask),
+        cancellation_token: tokio_util::sync::CancellationToken::new(),
+        handle,
+        shutdown_settlement: crate::tasks::ShutdownTaskSettlement::Execution,
+        turn_context: Arc::clone(turn),
+        turn_extension_data: Arc::new(extension_api::ExtensionData::new("test")),
+        _timer: None,
+    };
+    let mut active = session.active_turn.lock().await;
+    active
+        .get_or_insert_with(crate::state::ActiveTurn::default)
+        .add_task(running_task);
+}
 
 mod guardian_tests;
 

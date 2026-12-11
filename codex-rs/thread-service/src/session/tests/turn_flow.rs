@@ -17,6 +17,22 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
+fn take_remaining(counter: &std::sync::atomic::AtomicUsize) -> bool {
+    let mut current = counter.load(AtomicOrdering::SeqCst);
+    while current > 0 {
+        match counter.compare_exchange(
+            current,
+            current - 1,
+            AtomicOrdering::SeqCst,
+            AtomicOrdering::SeqCst,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+    false
+}
+
 const OLD_CONTEXT_WINDOW_FATAL_PREFIX: &str = "Codex ran out of room in the model's context window";
 const OLD_CONTEXT_WINDOW_FATAL_ACTION: &str =
     "Start a new thread or clear earlier history before retrying";
@@ -790,12 +806,7 @@ pub(crate) enum RetractionPersistenceFailure {
     /// Fail appends that carry a `Tools` injected-context section (the
     /// prepared-tools audit) so a test can prove that failure still surfaces.
     ToolsAuditAppend,
-    RestartAppend,
-    RestartFlush,
     RestartShutdown,
-    IdleFlush,
-    BlockedCanonicalAppend,
-    BlockedRestartFlush,
 }
 
 pub(crate) async fn hold_settings_update_for_test(
@@ -808,55 +819,7 @@ pub(crate) struct RetractionFailingThreadStore {
     inner: thread_store::InMemoryThreadStore,
     failure: RetractionPersistenceFailure,
     retraction_appended: AtomicBool,
-    restart_appended: AtomicBool,
     restart_failed: AtomicBool,
-    pub(crate) fail_idle_flush: AtomicBool,
-    pub(crate) append_entered: tokio::sync::Notify,
-    pub(crate) append_release: tokio::sync::Notify,
-}
-
-#[tokio::test]
-async fn runtime_restart_abort_ack_requires_append_and_flush_success() {
-    for failure in [
-        RetractionPersistenceFailure::RestartAppend,
-        RetractionPersistenceFailure::RestartFlush,
-    ] {
-        let (session, context, _rx) = make_session_and_context_with_rx().await;
-        let store: Arc<dyn thread_store_api::ThreadStore> =
-            Arc::new(RetractionFailingThreadStore::new(failure));
-        let (session, _context) = with_thread_store(session, context, store).await;
-        let event = protocol::protocol::Event {
-            id: "restart-persistence".into(),
-            msg: EventMsg::TurnAborted(protocol::protocol::TurnAbortedEvent {
-                turn_id: Some("restart-persistence".into()),
-                reason: protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted,
-                completed_at: None,
-                duration_ms: None,
-            }),
-        };
-        session.send_event_raw(event.clone()).await;
-        assert!(matches!(
-            session.runtime_restart_interruption.borrow().as_ref(),
-            Some((turn, Err(_))) if turn == "restart-persistence"
-        ));
-        // A later unrelated flush cannot turn the failed canonical append into proof.
-        session.flush_rollout().await.expect("unrelated flush");
-        assert!(matches!(
-            session.runtime_restart_interruption.borrow().as_ref(),
-            Some((_, Err(_)))
-        ));
-        session.send_event_raw(event).await;
-        assert!(matches!(
-            session.runtime_restart_interruption.borrow().as_ref(),
-            Some((turn, Ok(crate::session::session::RuntimeRestartTurnCompletion::Interrupted))) if turn == "restart-persistence"
-        ));
-        let history = session.live_thread().unwrap().load_history(true).await.unwrap();
-        assert!(history.items.iter().any(|item| matches!(item,
-            RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                if event.turn_id.as_deref() == Some("restart-persistence")
-                && event.reason == protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted)));
-        session.live_thread().unwrap().shutdown().await.unwrap();
-    }
 }
 
 impl RetractionFailingThreadStore {
@@ -865,11 +828,7 @@ impl RetractionFailingThreadStore {
             inner: thread_store::InMemoryThreadStore::default(),
             failure,
             retraction_appended: AtomicBool::new(false),
-            restart_appended: AtomicBool::new(false),
             restart_failed: AtomicBool::new(false),
-            fail_idle_flush: AtomicBool::new(false),
-            append_entered: tokio::sync::Notify::new(),
-            append_release: tokio::sync::Notify::new(),
         }
     }
 }
@@ -886,7 +845,7 @@ async fn normal_shutdown_retries_real_writer_shutdown_failure_after_durable_ack(
             id: turn_id.clone(),
             msg: EventMsg::TurnAborted(protocol::protocol::TurnAbortedEvent {
                 turn_id: Some(turn_id.clone()),
-                reason: protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted,
+                reason: protocol::protocol::TurnAbortReason::Interrupted,
                 completed_at: None,
                 duration_ms: None,
             }),
@@ -914,9 +873,6 @@ async fn normal_shutdown_retries_real_writer_shutdown_failure_after_durable_ack(
             }
         }
         assert!(!handle.is_finished());
-        assert!(matches!(session.runtime_restart_interruption.borrow().as_ref(),
-            Some((turn, Ok(crate::session::session::RuntimeRestartTurnCompletion::Interrupted)))
-                if turn == &turn_id));
         tx.send(QueuedSubmission::new(protocol::protocol::Submission {
             id: "second-shutdown".into(),
             op: Op::Shutdown,
@@ -950,25 +906,6 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
         params: thread_store_api::AppendThreadItemsParams,
     ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
         Box::pin(async move {
-            if matches!(self.failure, RetractionPersistenceFailure::BlockedCanonicalAppend)
-                && params.items.iter().any(|item| matches!(item,
-                    RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { call_id, .. })
-                        if call_id == "blocked-canonical"))
-            {
-                self.append_entered.notify_one();
-                self.append_release.notified().await;
-            }
-            let restart_abort = params.items.iter().any(|item| matches!(item,
-                RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                    if event.reason == protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted));
-            if restart_abort
-                && matches!(self.failure, RetractionPersistenceFailure::RestartAppend)
-                && !self.restart_failed.swap(true, AtomicOrdering::SeqCst)
-            {
-                return Err(thread_store_api::ThreadStoreError::Internal {
-                    message: "injected restart append failure".into(),
-                });
-            }
             let contains_retraction = params.items.iter().any(|item| {
                 matches!(
                     item,
@@ -1003,9 +940,6 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
                 });
             }
             self.inner.append_items(params).await?;
-            if restart_abort {
-                self.restart_appended.store(true, AtomicOrdering::SeqCst);
-            }
             if contains_retraction {
                 self.retraction_appended.store(true, AtomicOrdering::SeqCst);
             }
@@ -1025,28 +959,6 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
         thread_id: ThreadId,
     ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
         Box::pin(async move {
-            if matches!(self.failure, RetractionPersistenceFailure::BlockedRestartFlush)
-                && self.restart_appended.swap(false, AtomicOrdering::SeqCst)
-                && !self.restart_failed.swap(true, AtomicOrdering::SeqCst)
-            {
-                self.append_entered.notify_one();
-                self.append_release.notified().await;
-            }
-            if matches!(self.failure, RetractionPersistenceFailure::IdleFlush)
-                && self.fail_idle_flush.swap(false, AtomicOrdering::SeqCst)
-            {
-                return Err(thread_store_api::ThreadStoreError::Internal {
-                    message: "injected idle loaded writer flush failure".into(),
-                });
-            }
-            if matches!(self.failure, RetractionPersistenceFailure::RestartFlush)
-                && self.restart_appended.swap(false, AtomicOrdering::SeqCst)
-                && !self.restart_failed.swap(true, AtomicOrdering::SeqCst)
-            {
-                return Err(thread_store_api::ThreadStoreError::Internal {
-                    message: "injected restart flush failure".into(),
-                });
-            }
             if matches!(self.failure, RetractionPersistenceFailure::Flush)
                 && self.retraction_appended.swap(false, AtomicOrdering::SeqCst)
             {
@@ -2667,8 +2579,72 @@ async fn request_mcp_server_elicitation_auto_accepts_when_auto_deny_is_enabled()
 }
 
 #[tokio::test]
+async fn request_mcp_server_elicitation_auto_deny_declines_url_requests() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    session
+        .services
+        .mcp_connection_manager
+        .read()
+        .await
+        .set_elicitations_auto_deny(/*auto_deny*/ true);
+
+    let response = session
+        .request_mcp_server_elicitation(
+            turn_context.as_ref(),
+            RequestId::String("auth-request-1".into()),
+            McpServerElicitationRequestParams {
+                thread_id: session.conversation_id.to_string(),
+                turn_id: Some(turn_context.sub_id.clone()),
+                server_name: "github".to_string(),
+                request: McpServerElicitationRequest::Url {
+                    meta: None,
+                    message: "Sign in to GitHub".to_string(),
+                    url: "https://example.test/oauth".to_string(),
+                    elicitation_id: "auth-request-1".to_string(),
+                },
+            },
+        )
+        .await;
+
+    assert_eq!(
+        response,
+        Some(ElicitationResponse {
+            action: ElicitationAction::Decline,
+            content: None,
+            meta: None,
+        })
+    );
+    assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
+    // `spawn_task` acquires a runtime-restart permit from `AgentControl`; the
+    // default fixture is a dead weak handle, so the turn would be silently
+    // dropped. Back it with a live `ThreadService` kept alive in the session's
+    // typed extension data.
+    let mut sess_owned = Arc::try_unwrap(sess).unwrap_or_else(|_| panic!("single session ref"));
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        AuthMethod::from_api_key("Test API Key"),
+        tc.config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        tc.config.codex_home.to_path_buf(),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
+    );
+    sess_owned.services.agent_control = manager.agent_control();
+    sess_owned
+        .services
+        .session_extension_data
+        .insert(Arc::new(manager));
+    // Re-wrapping in a fresh `Arc` invalidates the fixture's `self_weak`
+    // OnceLock, which the approval/origin gates resolve through.
+    let _ = std::mem::take(&mut sess_owned.self_weak);
+    let sess = Arc::new(sess_owned);
+    let _ = sess.self_weak.set(Arc::downgrade(&sess));
+    let mut tc_owned = Arc::try_unwrap(tc).unwrap_or_else(|_| panic!("single turn context ref"));
+    tc_owned.session = Arc::downgrade(&sess);
+    let tc = Arc::new(tc_owned);
     let model_client_api = Arc::clone(&sess.services.model_client_api);
     let (_tx, startup_prewarm_rx) = tokio::sync::oneshot::channel::<()>();
     let handle = tokio::spawn(async move {
@@ -2705,10 +2681,18 @@ async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted
 
     sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
 
-    let second = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
-        .await
-        .expect("expected turn aborted event")
-        .expect("channel open");
+    // Teardown also settles usage, so a TokenCount checkpoint can arrive before
+    // the abort; scan for the TurnAborted event rather than assuming ordering.
+    let second = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let event = rx.recv().await.expect("channel open");
+            if matches!(event.msg, EventMsg::TurnAborted(_)) {
+                return event;
+            }
+        }
+    })
+    .await
+    .expect("expected turn aborted event");
     let EventMsg::TurnAborted(TurnAbortedEvent {
         turn_id,
         reason,
@@ -2716,7 +2700,7 @@ async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted
         duration_ms,
     }) = second.msg
     else {
-        panic!("expected turn aborted event");
+        unreachable!("filtered for TurnAborted above");
     };
     assert_eq!(turn_id, Some(tc.sub_id.clone()));
     assert_eq!(reason, TurnAbortReason::Interrupted);
@@ -3536,6 +3520,9 @@ fn request_body_byte_limit_in_compact_request_surfaces_error() {
 
 async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    // `run_turn` is invoked directly here, so install the active turn that the
+    // normal task lifecycle would create before the terminal marker is set.
+    *session.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
     let mut turn_context = Arc::try_unwrap(turn_context)
         .ok()
         .expect("fixture has one strong turn context owner");
@@ -3634,6 +3621,154 @@ async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
         visible_failures.errors[0].contains("byte limit"),
         "unexpected error message: {}",
         visible_failures.errors[0]
+    );
+    assert!(
+        session.current_turn_has_terminal_handoff().await,
+        "a terminal compact size failure must mark the turn terminal so it is not restarted"
+    );
+    let history = session.clone_history().await;
+    let texts = user_input_texts(history.raw_items());
+    assert!(
+        count_text(&texts, "current request") == 1,
+        "the prompt that failed before sampling must be recorded exactly once: {texts:?}"
+    );
+    assert_eq!(
+        history
+            .raw_items()
+            .iter()
+            .filter(|item| crate::compact::is_compact_prompt_control_item(
+                item,
+                turn_context.compact_prompt()
+            ))
+            .count(),
+        0,
+        "a failed pre-sampling compact must not leave its prompt control item in history"
+    );
+    assert!(
+        !session.has_pending_input().await,
+        "a terminal failure must not requeue the prompt into pending input"
+    );
+}
+
+/// A user Stop during pre-sampling compaction is a normal abort, not a terminal
+/// failure: the prompt must not be recorded and the turn must not be marked
+/// terminal.
+#[test]
+#[serial(auto_compact_test_hook)]
+fn pre_sampling_compact_turn_aborted_does_not_record_prompt_or_mark_terminal() {
+    run_with_runtime_stack(|| async {
+        pre_sampling_compact_turn_aborted_does_not_record_prompt_or_mark_terminal_inner().await;
+    });
+}
+
+async fn pre_sampling_compact_turn_aborted_does_not_record_prompt_or_mark_terminal_inner() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    *session.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
+    let mut turn_context = Arc::try_unwrap(turn_context)
+        .ok()
+        .expect("fixture has one strong turn context owner");
+    turn_context.model_info.auto_compact_token_limit = Some(1);
+    let turn_context = Arc::new(turn_context);
+    let mut raw_session = Arc::try_unwrap(session)
+        .ok()
+        .expect("fixture has one strong owner");
+    raw_session.self_weak.take();
+    let _rollout = attach_thread_persistence(&mut raw_session).await;
+    let session = Arc::new(raw_session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let reference_context_item = session
+        .reference_context_item_for_turn(turn_context.as_ref())
+        .await;
+    session
+        .replace_history_for_test(
+            vec![
+                test_user_message("prefix before compact"),
+                test_user_message("tail before current"),
+            ],
+            Some(reference_context_item),
+        )
+        .await;
+    session
+        .state
+        .lock()
+        .await
+        .set_token_info(Some(TokenUsageInfo {
+            total_token_usage: TokenUsage {
+                total_tokens: 2,
+                ..TokenUsage::default()
+            },
+            last_token_usage: TokenUsage {
+                total_tokens: 2,
+                ..TokenUsage::default()
+            },
+            model_context_window: turn_context.model_context_window(),
+        }));
+    let history_before = session.clone_history().await.raw_items().len();
+
+    let target_session_key = auto_compact_hook_session_key(&session);
+    let target_turn_id = turn_context.sub_id.clone();
+    let _compact_hook_guard = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(
+                session,
+                turn_context,
+                target_session_key,
+                &target_turn_id,
+            ) {
+                return None;
+            }
+            if matches!(reason, CompactionReason::ContextLimit)
+                && matches!(phase, CompactionPhase::PreTurn)
+            {
+                Some(Err(ProtocolErr::TurnAborted))
+            } else {
+                Some(Ok(false))
+            }
+        },
+    ));
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "current request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+            request_count: Arc::new(AtomicUsize::new(0)),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    )
+    .await;
+
+    let history = session.clone_history().await;
+    let texts = user_input_texts(history.raw_items());
+    assert_eq!(
+        count_text(&texts, "current request"),
+        0,
+        "an aborted pre-sampling turn must not record the prompt: {texts:?}"
+    );
+    assert_eq!(
+        history.raw_items().len(),
+        history_before,
+        "an aborted pre-sampling turn must leave history unchanged"
+    );
+    assert!(
+        !session.has_pending_input().await,
+        "an aborted pre-sampling turn must not requeue the prompt"
+    );
+    assert!(
+        !session.current_turn_has_terminal_handoff().await,
+        "a user abort must not mark the turn terminal"
     );
 }
 
@@ -4924,20 +5059,7 @@ impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
                 ));
             }
             http_request_count.fetch_add(1, AtomicOrdering::SeqCst);
-            if http_failures_remaining
-                .try_update(
-                    AtomicOrdering::SeqCst,
-                    AtomicOrdering::SeqCst,
-                    |remaining| {
-                        if remaining > 0 {
-                            Some(remaining - 1)
-                        } else {
-                            None
-                        }
-                    },
-                )
-                .is_ok()
-            {
+            if take_remaining(&http_failures_remaining) {
                 return Err(model_service_api::ModelRequestError::new(
                     "http disconnected",
                 ));
@@ -5215,9 +5337,13 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
             cancellation_token: cancellation_for_request,
             assistant_message_display_id: None,
         });
-    let cancel_after_http_failure = async {
+    // Retry backoff now starts at the unified 30s base delay, so the test must
+    // cancel as soon as the first failure parks in backoff rather than waiting
+    // for several retries to elapse in real time. The contract under test is
+    // that cancellation interrupts that wait.
+    let cancel_during_backoff = async {
         loop {
-            if http_request_count.load(AtomicOrdering::SeqCst) > 0 {
+            if request_count.load(AtomicOrdering::SeqCst) > 0 {
                 cancellation_for_observer.cancel();
                 break;
             }
@@ -5226,15 +5352,17 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
     };
 
     let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(request, cancel_after_http_failure)
+        tokio::join!(request, cancel_during_backoff)
     })
     .await
     .expect("cancellation should interrupt retry backoff");
 
     assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
-    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 3);
-    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
-    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
+    // The first websocket failure parks before any HTTP fallback, so cancellation
+    // lands while request_count == 1 and no HTTP request has been issued.
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 0);
+    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 0);
     let visible_failures = drain_user_visible_failure_events(&rx);
     assert!(visible_failures.errors.is_empty());
     assert!(visible_failures.warnings.is_empty());
@@ -6682,8 +6810,13 @@ async fn user_shell_commands_do_not_inherit_managed_network_proxy() -> anyhow::R
         &permission_profile_for_sandbox_policy(&sandbox_policy),
     )?;
 
+    // The fixture's default cwd is the codex-home TempDir, which
+    // `make_session_with_config_and_rx` drops before the test runs the shell.
+    // Give the command a cwd that outlives the fixture.
+    let cwd_dir = tempfile::tempdir()?;
+    let cwd = cwd_dir.path().abs();
     let (session, rx) = make_session_with_config_and_rx(move |config| {
-        let cwd = config.cwd.clone();
+        config.cwd = cwd.clone();
         config
             .permissions
             .set_legacy_sandbox_policy(sandbox_policy, cwd.as_path())
@@ -8720,6 +8853,24 @@ async fn record_initial_history_seeds_token_info_from_rollout() {
 async fn thread_context_usage_recomputes_after_resume_without_persisted_snapshot() {
     let (session, turn_context) = make_session_and_context().await;
     let (mut rollout_items, _expected) = sample_rollout(&session, &turn_context).await;
+    // `sample_rollout` appends the post-compaction response items directly after
+    // the compact checkpoint. Real rollouts have a turn boundary there, and the
+    // resumed compact-window derivation counts contiguous response items until
+    // the next non-response item; without the boundary every later assistant
+    // message would be classified as compacted history.
+    let last_compact_index = rollout_items
+        .iter()
+        .rposition(|item| matches!(item, RolloutItem::Compacted(_)))
+        .expect("sample rollout should contain a compaction checkpoint");
+    rollout_items.insert(
+        last_compact_index + 1,
+        RolloutItem::EventMsg(EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
+            turn_id: "resumed-after-compact-turn".to_string(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        })),
+    );
     rollout_items.push(RolloutItem::EventMsg(EventMsg::TokenCount(
         TokenCountEvent {
             cache_usage: None,
@@ -10665,5 +10816,108 @@ async fn prepared_dispatch_prefix_cache_benchmark() {
         ms(&after[0]),
         ms(&after[1]),
         ms(&after[2]),
+    );
+}
+
+#[test]
+fn user_input_token_estimate_uses_the_compressed_image_projection() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+
+    let mut png = image::RgbaImage::from_pixel(2048, 1286, image::Rgba([250, 250, 250, 255]));
+    for (x, y, pixel) in png.enumerate_pixels_mut() {
+        *pixel = if (x / 3 + y / 3) % 2 == 0 {
+            image::Rgba([16, 16, 16, 255])
+        } else {
+            image::Rgba([
+                (x % 251) as u8,
+                (y % 241) as u8,
+                ((x ^ y) % 233) as u8,
+                255,
+            ])
+        };
+    }
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(png)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .expect("encode png");
+    let raw = encoded.into_inner();
+    let input = vec![UserInput::Image {
+        image_url: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&raw)),
+        attachment_id: Some("img-large".to_string()),
+    }];
+
+    let compressed_url = utils_image::compress_inline_image_data_url(
+        match &input[0] {
+            UserInput::Image { image_url, .. } => image_url,
+            _ => unreachable!(),
+        },
+        utils_image::INLINE_IMAGE_TARGET_BYTES,
+    );
+    let compressed_tokens = crate::session::turn::estimate_user_input_tokens(&[UserInput::Image {
+        image_url: compressed_url,
+        attachment_id: Some("img-large".to_string()),
+    }])
+    .expect("estimate");
+    let raw_tokens = crate::session::turn::estimate_user_input_tokens(&input).expect("estimate");
+
+    assert_eq!(
+        raw_tokens, compressed_tokens,
+        "estimating the raw input must count the same compressed projection the prompt sends"
+    );
+}
+
+#[test]
+fn local_image_token_estimate_uses_the_compressed_image_projection() {
+    let mut png = image::RgbaImage::from_pixel(2048, 1286, image::Rgba([250, 250, 250, 255]));
+    for (x, y, pixel) in png.enumerate_pixels_mut() {
+        *pixel = if (x / 3 + y / 3) % 2 == 0 {
+            image::Rgba([16, 16, 16, 255])
+        } else {
+            image::Rgba([
+                (x % 251) as u8,
+                (y % 241) as u8,
+                ((x ^ y) % 233) as u8,
+                255,
+            ])
+        };
+    }
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(png)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .expect("encode png");
+    let raw = encoded.into_inner();
+
+    let temp_dir = tempfile::tempdir().expect("create temp dir");
+    let path = temp_dir.path().join("large.png");
+    std::fs::write(&path, &raw).expect("write png");
+
+    let input = vec![UserInput::LocalImage {
+        path: path.clone(),
+        attachment_id: Some("img-local".to_string()),
+    }];
+
+    // The uncompressed wire form: the prompt-mode local image bytes, verbatim.
+    let uncompressed_items = model_input::local_image_content_items_with_label_number(
+        &path,
+        raw.clone(),
+        Some(1),
+        Some("img-local".to_string()),
+        utils_image::PromptImageMode::ResizeToFit,
+    );
+    let uncompressed_tokens = crate::session::turn::estimate_response_item_tokens(
+        &protocol::models::ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: uncompressed_items,
+            phase: None,
+        },
+    )
+    .expect("estimate uncompressed");
+    let estimated = crate::session::turn::estimate_user_input_tokens(&input).expect("estimate");
+
+    assert!(
+        estimated < uncompressed_tokens,
+        "a large LocalImage must be estimated on its compressed projection: {estimated} vs {uncompressed_tokens}"
     );
 }

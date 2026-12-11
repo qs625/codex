@@ -25,6 +25,10 @@ pub(crate) fn trimmed_non_empty(text: &str) -> Option<String> {
     }
 }
 
+pub(crate) fn hook_exit_code_message(exit_code: i32) -> String {
+    format!("hook exited with code {exit_code}")
+}
+
 pub(crate) fn append_additional_context(
     entries: &mut Vec<HookOutputEntry>,
     additional_contexts_for_model: &mut Vec<String>,
@@ -142,6 +146,24 @@ pub(crate) fn matcher_inputs<'a>(
     // the same primary identity that hook stdin will serialize.
     std::iter::once(tool_name)
         .chain(matcher_aliases.iter().map(String::as_str))
+        .collect()
+}
+
+/// Builds the dry-run preview for a tool-use hook event.
+///
+/// Shared by `PreToolUse` and `PostToolUse`; the only per-event input is the
+/// `event_name` used for matcher selection.
+pub(crate) fn tool_use_preview(
+    handlers: &[ConfiguredHandler],
+    event_name: HookEventName,
+    tool_name: &str,
+    matcher_aliases: &[String],
+    tool_use_id: &str,
+) -> Vec<HookRunSummary> {
+    let matcher_inputs = matcher_inputs(tool_name, matcher_aliases);
+    dispatcher::select_handlers_for_matcher_inputs(handlers, event_name, &matcher_inputs)
+        .into_iter()
+        .map(|handler| hook_run_for_tool_use(dispatcher::running_summary(&handler), tool_use_id))
         .collect()
 }
 

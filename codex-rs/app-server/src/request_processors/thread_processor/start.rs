@@ -508,9 +508,7 @@ impl ThreadRequestProcessor {
             self.outgoing
                 .send_error(
                     request_id,
-                    invalid_request(format!(
-                        "thread {thread_id} is closing; retry thread/resume after the thread is closed"
-                    )),
+                    thread_closing_resume_error(thread_id),
                 )
                 .await;
             return Ok(());
@@ -1049,7 +1047,7 @@ impl ThreadRequestProcessor {
                 .await
                 .map_err(|err| match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     err => internal_error(format!(
                         "failed to load running thread snapshot {existing_thread_id}: {err}"
@@ -1063,7 +1061,7 @@ impl ThreadRequestProcessor {
                 .await
                 .map_err(|err| match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     err => internal_error(format!(
                         "failed to read authoritative live thread history for resume \
@@ -1226,6 +1224,23 @@ impl ThreadRequestProcessor {
                 restart_history: None,
             },
             None => {
+                // A live thread can legitimately have no persisted rollout yet
+                // (ephemeral, or started but not flushed). Capture liveness
+                // before the store read so a metadata-only read can fall back
+                // to the live snapshot instead of failing, mirroring turn/start.
+                //
+                // Only a metadata-only read opts in: an `include_turns` read
+                // still needs restart history from the rollout, so it must keep
+                // surfacing the store error rather than silently degrading.
+                let live_before_present = if include_turns {
+                    None
+                } else {
+                    Some(
+                        self.live_thread_inspection
+                            .is_live_thread_loaded(thread_id)
+                            .await,
+                    )
+                };
                 self.ensure_persisted_native_thread_loaded(
                     thread_id,
                     None,
@@ -1235,6 +1250,7 @@ impl ThreadRequestProcessor {
                     // a metadata-only read discards it, so don't project it.
                     /*derive_restart_history*/
                     derive_restart_history_for_read(include_turns),
+                    /*live_no_rollout*/ live_before_present,
                 )
                 .await?
             }
@@ -1254,6 +1270,10 @@ impl ThreadRequestProcessor {
         // restore only needs the run config, so it skips the O(n) projection
         // over the whole parsed history.
         derive_restart_history: bool,
+        // `Some(live_before_present)` enables the live-no-rollout fallback for
+        // `thread/read`: a live thread without a persisted rollout is served
+        // from its live snapshot rather than failing the read.
+        live_no_rollout: Option<bool>,
     ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // Single gate for this path: when tracing is off, drop the timings
         // handle so none of the buckets below read a clock.
@@ -1264,18 +1284,52 @@ impl ThreadRequestProcessor {
             .await
             .contains(&thread_id)
         {
-            return Err(invalid_request(format!(
-                "thread {thread_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(thread_id));
         }
         let store_read_started = timings.as_ref().map(|_| std::time::Instant::now());
-        let stored_thread = self
-            .read_stored_thread_for_resume(
-                &thread_id.to_string(),
-                /*path*/ None,
-                /*include_history*/ true,
-            )
-            .await?;
+        let stored_thread = match self
+            .thread_store
+            .read_thread(StoreReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: true,
+            })
+            .await
+        {
+            Ok(stored_thread) => stored_thread,
+            Err(err) => {
+                let no_rollout = is_no_rollout_error(&err);
+                let live_now = if live_no_rollout.is_some() && no_rollout {
+                    self.live_thread_inspection
+                        .is_live_thread_loaded(thread_id)
+                        .await
+                } else {
+                    false
+                };
+                if let Some(live_before_present) = live_no_rollout
+                    && live_no_rollout_fallback(live_before_present, no_rollout, live_now)
+                {
+                    if self
+                        .pending_thread_unloads
+                        .lock()
+                        .await
+                        .contains(&thread_id)
+                    {
+                        return Err(thread_closing_error(thread_id));
+                    }
+                    tracing::warn!(
+                        thread_id = %thread_id,
+                        error = %err,
+                        "live thread has no persisted rollout; serving the live snapshot"
+                    );
+                    return Ok(NativeReadRefresh {
+                        run_config: None,
+                        restart_history: None,
+                    });
+                }
+                return Err(thread_store_resume_read_error(err));
+            }
+        };
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), store_read_started) {
             timings.resume_full_store_read = Some(started.elapsed());
         }
@@ -1309,6 +1363,69 @@ impl ThreadRequestProcessor {
             run_config,
             restart_history,
         })
+    }
+
+    /// Deliver a server-pushed `mcp-input` to `thread_id`, loading the thread
+    /// first if it is not live.
+    ///
+    /// Used only by the global MCP push channel: the channel serves many
+    /// threads and belongs to none, so every push names its target thread and
+    /// arrives here. Load is serialized through the per-thread resume lock so
+    /// concurrent pushes to the same offline thread load it exactly once.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the per-thread resume lock must be held across the load-then-enqueue so concurrent pushes to the same offline thread load it exactly once"
+    )]
+    pub(crate) async fn deliver_mcp_push_input(
+        &self,
+        thread_id: ThreadId,
+        item: protocol::models::ResponseItem,
+    ) -> anyhow::Result<()> {
+        let lock = self
+            .thread_state_manager
+            .startup_resume_lock(thread_id)
+            .await;
+        let _resume = lock.lock().await;
+        if !self
+            .live_thread_inspection
+            .is_live_thread_loaded(thread_id)
+            .await
+        {
+            tracing::info!(
+                thread_id = %thread_id,
+                event = "mcp_push_load_thread",
+                "MCP push to an unloaded thread; loading it in-process"
+            );
+            // The push itself is the reason to wake the thread; load with the
+            // normal schedule policy so its MCP children (needed to consume the
+            // message) start too.
+            self.ensure_persisted_native_thread_loaded(
+                thread_id,
+                /*parent_trace*/ None,
+                /*timings*/ None,
+                thread_service::StartupPrewarmPolicy::Schedule,
+                /*derive_restart_history*/ false,
+                /*live_no_rollout*/ None,
+            )
+            .await
+            .map_err(|err| anyhow::anyhow!("failed to load thread {thread_id}: {err:?}"))?;
+            tracing::info!(
+                thread_id = %thread_id,
+                event = "mcp_push_thread_loaded",
+                "MCP push thread loaded in-process"
+            );
+        }
+        self.thread_service
+            .append_live_thread_conversation_item(thread_id, item)
+            .await
+            .map(|_submission_id| {
+                tracing::info!(
+                    thread_id = %thread_id,
+                    event = "mcp_push_enqueued",
+                    "MCP push enqueued into thread context"
+                );
+            })
+            .map_err(|err| anyhow::anyhow!("failed to enqueue MCP push into thread {thread_id}: {err}"))
     }
 
     async fn repair_or_restore_persisted_native_thread(
@@ -1571,7 +1688,7 @@ impl ThreadRequestProcessor {
                 .await
                 .map_err(|err| match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     err => thread_materialization_error("repairing live resume metadata for", err),
                 });
@@ -1646,7 +1763,6 @@ impl ThreadRequestProcessor {
             timings.resume_restore_prepare = restore_timings.resume_prepare;
             timings.resume_restore_agent_path = restore_timings.agent_path_materialization;
             timings.resume_restore_spawn_thread = restore_timings.spawn_thread;
-            timings.resume_restore_spawn_thread_permit = restore_timings.spawn_thread_permit;
             timings.resume_restore_spawn_thread_live = restore_timings.spawn_thread_live;
             timings.resume_restore_spawn_thread_env = restore_timings.spawn_thread_env;
             timings.resume_restore_spawn_thread_codex_spawn =
@@ -1758,6 +1874,7 @@ impl ThreadRequestProcessor {
                         // It only needs the run config; skip the restart-history
                         // projection over the whole parsed segment.
                         /*derive_restart_history*/ false,
+                        /*live_no_rollout*/ None,
                     )
                     .await
                     .map(|refresh| refresh.run_config);
@@ -1796,8 +1913,7 @@ impl ThreadRequestProcessor {
         if matches!(
             stored_thread.thread_status,
             Some(ThreadLifecycleStatus::Final {
-                result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted
-                    | app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted,
             })
         ) {
             return stored_thread.thread_status.clone();
@@ -1838,12 +1954,7 @@ impl ThreadRequestProcessor {
                 })
                 .await
         } else {
-            let existing_thread_id = match ThreadId::from_string(thread_id) {
-                Ok(id) => id,
-                Err(err) => {
-                    return Err(invalid_request(format!("invalid thread id: {err}")));
-                }
-            };
+            let existing_thread_id = parse_thread_id(thread_id)?;
             let params = StoreReadThreadParams {
                 thread_id: existing_thread_id,
                 include_archived: true,

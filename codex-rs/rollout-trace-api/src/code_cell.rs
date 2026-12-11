@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use code_mode_api::RuntimeResponse;
 use serde::Serialize;
-use tracing::warn;
 
 use crate::model::AgentThreadId;
 use crate::model::CodeCellRuntimeStatus;
@@ -17,8 +16,9 @@ use crate::model::TurnId;
 use crate::model::ModelVisibleCallId;
 use crate::payload::RawPayloadKind;
 use crate::payload::RawPayloadRef;
-use crate::raw_event::RawTraceEventContext;
 use crate::raw_event::RawTraceEventPayload;
+use crate::trace_helpers::append_event_warn_best_effort;
+use crate::trace_helpers::write_json_payload_warn_best_effort;
 use crate::writer::TraceWriter;
 
 /// No-op capable trace handle for one code-mode runtime cell.
@@ -86,8 +86,10 @@ impl CodeCellTraceContext {
         let CodeCellTraceContextState::Enabled(context) = &self.state else {
             return;
         };
-        append_with_context_best_effort(
-            context,
+        append_event_warn_best_effort(
+            &context.writer,
+            &context.thread_id,
+            &context.codex_turn_id,
             RawTraceEventPayload::CodeCellStarted {
                 runtime_cell_id: context.runtime_cell_id.clone(),
                 model_visible_call_id: model_visible_call_id.into(),
@@ -106,8 +108,10 @@ impl CodeCellTraceContext {
         let CodeCellTraceContextState::Enabled(context) = &self.state else {
             return;
         };
-        append_with_context_best_effort(
-            context,
+        append_event_warn_best_effort(
+            &context.writer,
+            &context.thread_id,
+            &context.codex_turn_id,
             RawTraceEventPayload::CodeCellInitialResponse {
                 runtime_cell_id: context.runtime_cell_id.clone(),
                 status: code_cell_status_for_runtime_response(response),
@@ -121,8 +125,10 @@ impl CodeCellTraceContext {
         let CodeCellTraceContextState::Enabled(context) = &self.state else {
             return;
         };
-        append_with_context_best_effort(
-            context,
+        append_event_warn_best_effort(
+            &context.writer,
+            &context.thread_id,
+            &context.codex_turn_id,
             RawTraceEventPayload::CodeCellEnded {
                 runtime_cell_id: context.runtime_cell_id.clone(),
                 status: code_cell_status_for_runtime_response(response),
@@ -150,36 +156,9 @@ fn code_cell_response_payload(
     context: &EnabledCodeCellTraceContext,
     response: &RuntimeResponse,
 ) -> Option<RawPayloadRef> {
-    write_json_payload_best_effort(
+    write_json_payload_warn_best_effort(
         &context.writer,
         RawPayloadKind::ToolResult,
         &CodeCellResponseTracePayload { response },
     )
-}
-
-fn write_json_payload_best_effort(
-    writer: &TraceWriter,
-    kind: RawPayloadKind,
-    payload: &impl Serialize,
-) -> Option<RawPayloadRef> {
-    match writer.write_json_payload(kind, payload) {
-        Ok(payload_ref) => Some(payload_ref),
-        Err(err) => {
-            warn!("failed to write rollout trace payload: {err:#}");
-            None
-        }
-    }
-}
-
-fn append_with_context_best_effort(
-    context: &EnabledCodeCellTraceContext,
-    payload: RawTraceEventPayload,
-) {
-    let event_context = RawTraceEventContext {
-        thread_id: Some(context.thread_id.clone()),
-        codex_turn_id: Some(context.codex_turn_id.clone()),
-    };
-    if let Err(err) = context.writer.append_with_context(event_context, payload) {
-        warn!("failed to append rollout trace event: {err:#}");
-    }
 }

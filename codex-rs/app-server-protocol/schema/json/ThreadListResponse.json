@@ -1769,6 +1769,76 @@
         }
       ]
     },
+    "McpAttachment": {
+      "properties": {
+        "dataUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "McpInputSource": {
+      "description": "Structured provenance claim for an inbound input.\n\nThis is declarative data reported by the pushing server, not a verified identity. `label` is a human-readable source name (e.g. \"Feishu\"). Any platform-native id (e.g. a Lark `message.id`) belongs to that server's own structured body, never to this protocol source.",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/McpInputSourceKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "McpInputSourceKind": {
+      "enum": [
+        "client",
+        "agent",
+        "event",
+        "external_app"
+      ],
+      "type": "string"
+    },
     "McpToolCallError": {
       "properties": {
         "message": {
@@ -2250,6 +2320,17 @@
             "string",
             "null"
           ]
+        },
+        "pendingInput": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ThreadPendingInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Live-only projection of user input still waiting for the next turn."
         },
         "preview": {
           "description": "Usually the first user message in the thread, if available.",
@@ -3316,6 +3397,62 @@
         },
         {
           "properties": {
+            "attachments": {
+              "items": {
+                "$ref": "#/definitions/McpAttachment"
+              },
+              "type": "array"
+            },
+            "content": {
+              "default": null
+            },
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "serverName": {
+              "type": "string"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/McpInputSource"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "enum": [
+                "mcpInput"
+              ],
+              "title": "McpInputThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "serverName",
+            "type"
+          ],
+          "title": "McpInputThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
             "arguments": true,
             "completedAtMs": {
               "format": "int64",
@@ -4233,6 +4370,24 @@
           "type": "object"
         },
         {
+          "description": "The user explicitly stopped or cancelled the turn.",
+          "properties": {
+            "type": {
+              "enum": [
+                "cancelled"
+              ],
+              "title": "CancelledThreadLifecycleFinalStatusType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "CancelledThreadLifecycleFinalStatus",
+          "type": "object"
+        },
+        {
+          "description": "The thread was interrupted by app/runtime shutdown; the client may resume it.",
           "properties": {
             "type": {
               "enum": [
@@ -4246,22 +4401,6 @@
             "type"
           ],
           "title": "InterruptedThreadLifecycleFinalStatus",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "type": {
-              "enum": [
-                "runtimeRestartInterrupted"
-              ],
-              "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatusType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatus",
           "type": "object"
         },
         {
@@ -4450,6 +4589,51 @@
           "type": "object"
         }
       ]
+    },
+    "ThreadPendingInput": {
+      "description": "Unconsumed user input queued for the next turn of a live thread.\n\nThis is a live runtime projection of the session's next-turn queue, not durable state: it is empty for cold threads and after a runtime restart, and no durable schema backs it.",
+      "properties": {
+        "count": {
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/definitions/ThreadPendingInputItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "count",
+        "items"
+      ],
+      "type": "object"
+    },
+    "ThreadPendingInputItem": {
+      "description": "One unconsumed user input waiting for the next turn of a live thread.",
+      "properties": {
+        "id": {
+          "description": "Stable identity of the queued input.",
+          "type": "string"
+        },
+        "preview": {
+          "description": "Backend-truncated single-line preview (first line, max 200 chars).",
+          "type": "string"
+        },
+        "queuedAtMs": {
+          "description": "When the input entered the queue, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "preview",
+        "queuedAtMs"
+      ],
+      "type": "object"
     },
     "ThreadSkill": {
       "properties": {

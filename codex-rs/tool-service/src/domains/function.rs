@@ -49,6 +49,7 @@ use tool_service_api::ToolPayload;
 
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
+use crate::support::parse_tool_arguments;
 
 const REQUEST_PERMISSIONS_TOOL_NAME: &str = "request_permissions";
 const VIEW_IMAGE_UNSUPPORTED_MESSAGE: &str =
@@ -227,8 +228,9 @@ async fn dispatch_request_user_input(
         return Err(FunctionCallError::RespondToModel(message));
     }
 
-    let args = normalize_request_user_input_args(parse_arguments::<RequestUserInputArgs>(call)?)
-        .map_err(FunctionCallError::RespondToModel)?;
+    let args =
+        normalize_request_user_input_args(parse_tool_arguments::<RequestUserInputArgs>(call)?)
+            .map_err(FunctionCallError::RespondToModel)?;
     let response = turn
         .request_user_input(call.call_id.clone(), args)
         .await
@@ -255,7 +257,7 @@ async fn dispatch_dynamic_tool(
         .request_dynamic_tool(
             call.call_id.clone(),
             call.tool_name.clone(),
-            parse_arguments::<Value>(call)?,
+            parse_tool_arguments::<Value>(call)?,
         )
         .await
         .ok_or_else(|| {
@@ -288,7 +290,7 @@ async fn dispatch_view_image(
         path,
         environment_id,
         detail,
-    } = parse_arguments(call)?;
+    } = parse_tool_arguments(call)?;
     let detail = match detail.as_deref() {
         None => None,
         Some("original") => Some(ViewImageDetail::Original),
@@ -387,18 +389,6 @@ fn dynamic_tool_to_spec(tool: &DynamicToolSpec) -> Option<ToolSpec> {
             tools: vec![ResponsesApiNamespaceTool::Function(output_tool)],
         }),
         None => ToolSpec::Function(output_tool),
-    })
-}
-
-fn parse_arguments<T>(call: &ToolCall) -> Result<T, FunctionCallError>
-where
-    T: DeserializeOwned,
-{
-    serde_json::from_str(call.function_arguments()?).map_err(|err| {
-        FunctionCallError::RespondToModel(format!(
-            "failed to parse {} arguments: {err}",
-            call.tool_name
-        ))
     })
 }
 

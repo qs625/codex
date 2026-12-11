@@ -8,7 +8,6 @@ pub mod local;
 
 mod extension_tools;
 mod schema;
-mod server;
 
 pub use backend::MemoriesBackend;
 pub use backend::MemoriesBackendError;
@@ -19,4 +18,3 @@ pub use extension_tools::SEARCH_TOOL_NAME;
 pub use extension_tools::memory_extension_tool_name;
 pub use extension_tools::memory_extension_tools;
 pub use local::LocalMemoriesBackend;
-pub use server::MemoriesMcpServer;

@@ -57,13 +57,19 @@ impl McpInputSink for SessionMcpInputSink {
             let Some(session) = session.upgrade() else {
                 return Err(anyhow::anyhow!("thread no longer exists"));
             };
+            // Assign a stable display id once, at the push source, so a
+            // replayed mcp-input keeps the same id across `thread/read` (the
+            // projection fallbacks still cover legacy `None` rollouts).
             let response_item = protocol::models::ResponseItem::McpInput {
-                id: None,
+                id: Some(format!("mcp-input-{}", uuid::Uuid::new_v4())),
                 input: protocol::mcp_input::McpInput {
                     kind: protocol::mcp_input::McpInputKind::McpServer,
                     server_name: input.server_name,
-                    input_id: input.input_id,
+                    text: input.text,
+                    attachments: input.attachments,
                     content: input.content,
+                    source: input.source,
+                    created_at_ms: Some(crate::turn_timing::now_unix_timestamp_ms()),
                 },
             };
             // Enqueue through the normal pending-input path (durable + hooks +
@@ -85,7 +91,7 @@ impl Session {
         Arc::new(GuardianMcpElicitationReviewer::new(self))
     }
 
-    /// Sink that admits server-pushed `io.codex/mcp-input` inputs into this
+    /// Sink that admits server-pushed `mcp-input` inputs into this
     /// thread's context. Inputs are queued as pending input: they run through the
     /// normal pending-input/hooks path, are persisted to the durable rollout, and
     /// are consumed on the next turn (or the next drain when a turn is running)
@@ -117,9 +123,20 @@ impl Session {
             .await
             .elicitations_auto_deny()
         {
+            // Auto-deny exists for clients that cannot answer prompts. For
+            // form elicitations that previously meant "accept the confirm",
+            // but for URL elicitations `accept` tells the server the user
+            // finished an authorization they never saw, so decline instead.
+            let action = match params.request {
+                mcp_types::McpServerElicitationRequest::Url { .. } => {
+                    ElicitationAction::Decline
+                }
+                mcp_types::McpServerElicitationRequest::Form { .. } => ElicitationAction::Accept,
+            };
             return Some(ElicitationResponse {
-                action: ElicitationAction::Accept,
-                content: Some(serde_json::json!({})),
+                action,
+                content: (action == ElicitationAction::Accept)
+                    .then_some(serde_json::json!({})),
                 meta: None,
             });
         }
@@ -426,7 +443,7 @@ impl Session {
 
     /// Build the live idle-release policy from `config`, or `None` when release
     /// is disabled for every server.
-    fn mcp_idle_release_policy_from_config(
+    pub(crate) fn mcp_idle_release_policy_from_config(
         &self,
         config: &Config,
     ) -> Option<(McpIdleReleasePolicy, Duration)> {

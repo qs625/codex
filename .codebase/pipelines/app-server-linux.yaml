@@ -1,0 +1,182 @@
+name: morpheus app-server linux
+
+# Manual-only: TAE can only run Linux container images, and the local Mac is
+# arm64, so the Capsule (macOS arm64) artifact cannot be used there. This
+# pipeline does no cross-compilation: it runs natively on the x86_64 Linux Bits
+# runner and emits the app-server release binary + sha256 + build metadata as a
+# downloadable artifact for the TAE image build (a separate task).
+trigger:
+  manual: {}
+
+jobs:
+  app-server-linux:
+    name: app-server release (linux x86_64)
+    image: hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
+    # A cold release build of the whole dependency graph (v8, tokio, axum, ...)
+    # takes well over an hour on this image. Warm runs restore the target cache
+    # below, but keep a generous ceiling so the first run can finish.
+    timeout: 180
+    envs:
+      # Reuse the toolchain baked into the image. `codex-rs/rust-toolchain.toml`
+      # makes rustup try to install a fresh stable, which fails on the image's
+      # cross-device /root/.rustup layout (os error 18).
+      RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
+      # Bits defaults to /bin/sh (dash) here, which rejects `set -o pipefail`.
+      # Force bash so the steps can fail fast on any pipeline element.
+      Force_Bash_As_Shell: "1"
+      # GitHub (cargo git deps and the rusty_v8 prebuilt archive) is not
+      # reachable directly from Bits runners; route over the internal relay.
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout
+        inputs:
+          depth: 1
+      - uses: actions/setup-proxy
+      - name: Install system dependencies
+        commands:
+          - apt-get update
+          - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential binutils
+      # Same cache scoping as ci.yaml/capsule.yaml: `main` writes a per-day
+      # entry, branches write a throwaway per-commit entry and restore the
+      # newest `-main-` one. Bits `actions/cache` is first-writer-wins, so a
+      # single fixed key would freeze after the first writer.
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          # Bits rejects cache keys containing "/" (branch names like ci/foo),
+          # so sanitize the branch segment to "_". It also rejects keys longer
+          # than 128 chars: the full branch + 40-char sha suffix produced
+          # 130-135 char keys, whose restore AND save both failed with
+          # "illegal cache key" (run 1269540497410). Per-commit uniqueness only
+          # needs the 12-char sha prefix, so cap the branch segment at 24 chars.
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || printf "%s-%s" "$(printf "%s" "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_" | cut -c1-24)" "$(printf "%s" "${CI_HEAD_SHA:-nosha}" | cut -c1-12)" )"'
+      - id: cargo_checksum
+        uses: actions/checksum@v1
+        inputs:
+          paths:
+            - codex-rs/Cargo.lock
+            - codex-rs/rust-toolchain.toml
+      - name: Cache cargo registry
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/registry
+          key: app-server-linux-registry-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - app-server-linux-registry-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      - name: Cache cargo git deps
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/git
+          key: app-server-linux-git-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - app-server-linux-git-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Release-profile target dir. It cannot share ci.yaml's check-profile
+      # entry (different profile -> different fingerprints), so it keeps its own
+      # key family and warms up run over run.
+      - name: Cache cargo target
+        uses: actions/cache
+        inputs:
+          paths:
+            - codex-rs/target
+          key: app-server-linux-target-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - app-server-linux-target-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # The v8 prebuilt archive is also cached here: build.rs looks for
+      # `$CARGO_HOME/.rusty_v8/<url with every non-alphanumeric byte as '_'>`
+      # before it downloads anything. Caching the directory means a warm run
+      # never touches GitHub for it.
+      - name: Cache rusty_v8 prebuilt archive
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/.rusty_v8
+          key: app-server-linux-v8-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - app-server-linux-v8-main-
+      - name: Report runner resources
+        commands:
+          - echo "nproc=$(nproc) cgroup=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown) mem=$(free -g 2>/dev/null | awk '/Mem:/{print $2"G"}' || echo unknown)"
+          # `aws-smithy-*` needs rustc >= 1.91.1; if this prints an older
+          # toolchain the release build fails for a reason unrelated to code.
+          - echo "rustc=$(rustc --version 2>&1 || echo missing) cargo=$(cargo --version 2>&1 || echo missing)"
+          - echo "toolchain=$(rustup show active-toolchain 2>&1 || echo unknown)"
+      # Pre-place the v8 archive so the build never has to download it. If this
+      # fails we do NOT abort: the build step retries the same URL through the
+      # proxy and its error names the real cause.
+      - name: Pre-fetch rusty_v8 prebuilt archive
+        commands:
+          - set -Eeo pipefail
+          - url="https://github.com/denoland/rusty_v8/releases/download/v146.4.0/librusty_v8_release_x86_64-unknown-linux-gnu.a.gz"
+          - escaped="$(printf '%s' "$url" | tr -c 'A-Za-z0-9' '_')"
+          - cache_dir="${CARGO_HOME:-/root/.cargo}/.rusty_v8"
+          - mkdir -p "$cache_dir"
+          - |
+            if [ -s "$cache_dir/$escaped" ]; then
+              echo "already cached: $cache_dir/$escaped ($(du -h "$cache_dir/$escaped" | cut -f1))"
+            elif curl -fsSL --retry 3 --connect-timeout 20 --max-time 600 "$url" -o "$cache_dir/$escaped.part"; then
+              mv "$cache_dir/$escaped.part" "$cache_dir/$escaped"
+              echo "fetched: $(du -h "$cache_dir/$escaped" | cut -f1) sha256=$(sha256sum "$cache_dir/$escaped" | cut -d' ' -f1)"
+            else
+              rm -f "$cache_dir/$escaped.part"
+              echo "WARNING: pre-fetch of $url failed; the build will retry it through the proxy"
+            fi
+      - name: Build app-server release
+        commands:
+          - set -Eeo pipefail
+          - git config --global http.proxy "$http_proxy"
+          # Bits runs every `commands` entry of ONE step in the same shell with a
+          # shared cwd, so `cd codex-rs` must appear exactly once here; a second
+          # `cd codex-rs` would land in codex-rs/codex-rs and fail.
+          - cd codex-rs
+          # `cargo fetch --locked` retries because the relay proxy 401s a
+          # different single git dependency on some attempts; compiling
+          # offline afterwards separates network flakes from real failures.
+          - for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done
+          - cargo build --locked --offline -p app-server --bin app-server --release
+      # Artifact layout:
+      #   app-server                    stripped ELF (what TAE will run)
+      #   app-server.sha256             sha256 of the stripped binary
+      #   app-server.unstripped.sha256  sha256 of the raw cargo output
+      #   build-metadata.txt            git sha + rustc/cargo versions + file(1)
+      # Uploading the stripped binary (~216MB on the devbox build vs ~646MB
+      # unstripped) keeps the artifact small; the unstripped hash is kept so a
+      # candidate unstripped binary can later be verified against this build.
+      - id: package
+        name: Package artifact
+        commands:
+          - set -Eeo pipefail
+          - out="app-server-linux-$(git rev-parse --short HEAD)-x86_64"
+          - mkdir -p "dist/$out"
+          - cp codex-rs/target/release/app-server "dist/$out/app-server.unstripped"
+          - strip --strip-all "dist/$out/app-server.unstripped" -o "dist/$out/app-server"
+          - chmod 755 "dist/$out/app-server"
+          - ( cd "dist/$out" && sha256sum app-server > app-server.sha256 && sha256sum app-server.unstripped > app-server.unstripped.sha256 )
+          - |
+            {
+              echo "git_sha=$(git rev-parse HEAD)"
+              echo "git_short=$(git rev-parse --short HEAD)"
+              echo "branch=${CI_HEAD_BRANCH:-unknown}"
+              echo "build_time_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              echo "rustc=$(rustc --version)"
+              echo "cargo=$(cargo --version)"
+              echo "toolchain=${RUSTUP_TOOLCHAIN:-unknown}"
+              echo "file=$(file -b "dist/$out/app-server")"
+              echo "size_bytes=$(stat -c %s "dist/$out/app-server")"
+              echo "unstripped_size_bytes=$(stat -c %s "dist/$out/app-server.unstripped")"
+            } > "dist/$out/build-metadata.txt"
+          - cat "dist/$out/build-metadata.txt"
+          - rm "dist/$out/app-server.unstripped"
+          - ls -lh "dist/$out"
+          - echo "::set-output name=name::$out"
+      - name: Upload artifact
+        uses: actions/upload-artifact
+        inputs:
+          name: ${{ Steps.package.Outputs.name }}
+          path: dist/${{ Steps.package.Outputs.name }}/*

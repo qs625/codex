@@ -140,14 +140,6 @@ pub enum Feature {
     ///
     /// Requirements-only gate: this should be set from requirements, not user config.
     BrowserUse,
-    /// Allow Browser Use integration with external browsers.
-    ///
-    /// Requirements-only gate: this should be set from requirements, not user config.
-    BrowserUseExternal,
-    /// Allow Codex Computer Use.
-    ///
-    /// Requirements-only gate: this should be set from requirements, not user config.
-    ComputerUse,
     /// Temporary internal-only flag for PS-backed remote plugin catalog development.
     RemotePlugin,
     /// Enable remote plugin sharing flows.
@@ -178,17 +170,12 @@ pub enum Feature {
     Artifact,
     /// Enable Fast mode selection in the TUI and request layer.
     FastMode,
-    /// Enable experimental realtime voice conversation mode in the TUI.
-    RealtimeConversation,
     /// Prevent idle system sleep while a turn is actively running.
     PreventIdleSleep,
     /// Send `response.processed` over Responses API websockets after a turn response is recorded.
     ResponsesWebsocketResponseProcessed,
     /// Retained remote compaction v2 flag; default and user-visible compact paths stay local.
     RemoteCompactionV2,
-    /// Enable workspace dependency support.
-    WorkspaceDependencies,
-
     // Removed
     /// Removed compatibility flag retained as a no-op so old configs can
     /// still parse `undo`.
@@ -921,18 +908,6 @@ pub const FEATURES: &[FeatureSpec] = &[
         default_enabled: true,
     },
     FeatureSpec {
-        id: Feature::BrowserUseExternal,
-        key: "browser_use_external",
-        stage: Stage::Stable,
-        default_enabled: true,
-    },
-    FeatureSpec {
-        id: Feature::ComputerUse,
-        key: "computer_use",
-        stage: Stage::Stable,
-        default_enabled: true,
-    },
-    FeatureSpec {
         id: Feature::RemotePlugin,
         key: "remote_plugin",
         stage: Stage::UnderDevelopment,
@@ -1025,8 +1000,8 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: Feature::AuthElicitation,
         key: "auth_elicitation",
-        stage: Stage::UnderDevelopment,
-        default_enabled: false,
+        stage: Stage::Stable,
+        default_enabled: true,
     },
     FeatureSpec {
         id: Feature::Personality,
@@ -1045,12 +1020,6 @@ pub const FEATURES: &[FeatureSpec] = &[
         key: "fast_mode",
         stage: Stage::Stable,
         default_enabled: true,
-    },
-    FeatureSpec {
-        id: Feature::RealtimeConversation,
-        key: "realtime_conversation",
-        stage: Stage::UnderDevelopment,
-        default_enabled: false,
     },
     FeatureSpec {
         id: Feature::RemoteControl,
@@ -1117,12 +1086,6 @@ pub const FEATURES: &[FeatureSpec] = &[
         key: "remote_compaction_v2",
         stage: Stage::UnderDevelopment,
         default_enabled: false,
-    },
-    FeatureSpec {
-        id: Feature::WorkspaceDependencies,
-        key: "workspace_dependencies",
-        stage: Stage::Stable,
-        default_enabled: true,
     },
 ];
 

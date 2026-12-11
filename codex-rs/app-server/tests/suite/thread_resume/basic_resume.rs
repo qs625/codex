@@ -480,6 +480,7 @@ fn append_resume_redaction_history(
             },
             mcp_app_resource_uri: Some("ui://widget/lookup.html".to_string()),
             duration: Duration::from_millis(8),
+            completed_at_ms: 0,
             result: Ok(CallToolResult {
                 content: vec![json!({
                     "type": "text",

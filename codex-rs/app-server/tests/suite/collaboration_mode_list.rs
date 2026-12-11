@@ -20,7 +20,7 @@ use tempfile::TempDir;
 use thread_service::test_support::builtin_collaboration_mode_presets;
 use tokio::time::timeout;
 
-// Bazel CI can spend tens of seconds starting app-server subprocesses or
+// CI can spend tens of seconds starting app-server subprocesses or
 // processing list RPCs under load.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 

@@ -987,7 +987,7 @@ mod tests {
         let event = ItemStartedEvent {
             thread_id: ThreadId::new(),
             turn_id: "turn-1".into(),
-            started_at_ms: 0,
+            started_at_ms: 1_700_000_000_123,
             item: TurnItem::FileChange(FileChangeItem {
                 id: "patch-1".into(),
                 changes: [(
@@ -1023,7 +1023,7 @@ mod tests {
         let event = ItemStartedEvent {
             thread_id: ThreadId::new(),
             turn_id: "turn-1".into(),
-            started_at_ms: 0,
+            started_at_ms: 1_700_000_000_123,
             item: TurnItem::McpToolCall(McpToolCallItem {
                 id: "mcp-1".into(),
                 server: "server".into(),
@@ -1044,6 +1044,7 @@ mod tests {
                 assert_eq!(event.call_id, "mcp-1");
                 assert_eq!(event.invocation.server, "server");
                 assert_eq!(event.invocation.tool, "tool");
+                assert_eq!(event.started_at_ms, 1_700_000_000_123);
                 assert_eq!(
                     event.mcp_app_resource_uri.as_deref(),
                     Some("app://connector")
@@ -1090,7 +1091,7 @@ mod tests {
         let event = ItemCompletedEvent {
             thread_id: ThreadId::new(),
             turn_id: "turn-1".into(),
-            completed_at_ms: 0,
+            completed_at_ms: 1_700_000_000_456,
             item: TurnItem::FileChange(FileChangeItem {
                 id: "patch-1".into(),
                 changes: [(
@@ -1128,7 +1129,7 @@ mod tests {
         let event = ItemCompletedEvent {
             thread_id: ThreadId::new(),
             turn_id: "turn-1".into(),
-            completed_at_ms: 0,
+            completed_at_ms: 1_700_000_000_456,
             item: TurnItem::McpToolCall(McpToolCallItem {
                 id: "mcp-1".into(),
                 server: "server".into(),
@@ -1154,6 +1155,7 @@ mod tests {
                 assert_eq!(event.call_id, "mcp-1");
                 assert_eq!(event.invocation.server, "server");
                 assert_eq!(event.invocation.tool, "tool");
+                assert_eq!(event.completed_at_ms, 1_700_000_000_456);
                 assert_eq!(
                     event.mcp_app_resource_uri.as_deref(),
                     Some("app://connector")
@@ -1220,196 +1222,6 @@ mod tests {
             codex_error_info: Some(ErrorInfo::Other),
         };
         assert!(event.affects_turn_status());
-    }
-
-    #[test]
-    fn conversation_op_serializes_as_unnested_variants() {
-        let audio = Op::RealtimeConversationAudio(ConversationAudioParams {
-            frame: RealtimeAudioFrame {
-                data: "AQID".to_string(),
-                sample_rate: 24_000,
-                num_channels: 1,
-                samples_per_channel: Some(480),
-                item_id: None,
-            },
-        });
-        let start = Op::RealtimeConversationStart(ConversationStartParams {
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: Some(Some("be helpful".to_string())),
-            realtime_session_id: Some("conv_1".to_string()),
-            transport: None,
-            voice: None,
-        });
-        let webrtc_start = Op::RealtimeConversationStart(ConversationStartParams {
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: Some(Some("be helpful".to_string())),
-            realtime_session_id: Some("conv_1".to_string()),
-            transport: Some(ConversationStartTransport::Webrtc {
-                sdp: "v=offer\r\n".to_string(),
-            }),
-            voice: Some(RealtimeVoice::Cove),
-        });
-        let text = Op::RealtimeConversationText(ConversationTextParams {
-            text: "hello".to_string(),
-        });
-        let close = Op::RealtimeConversationClose;
-        let default_prompt_start = Op::RealtimeConversationStart(ConversationStartParams {
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: None,
-            realtime_session_id: None,
-            transport: None,
-            voice: None,
-        });
-        let null_prompt_start = Op::RealtimeConversationStart(ConversationStartParams {
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: Some(None),
-            realtime_session_id: None,
-            transport: None,
-            voice: None,
-        });
-        let list_voices = Op::RealtimeConversationListVoices;
-
-        assert_eq!(
-            serde_json::to_value(&start).unwrap(),
-            json!({
-                "type": "realtime_conversation_start",
-                "output_modality": "audio",
-                "prompt": "be helpful",
-                "realtime_session_id": "conv_1"
-            })
-        );
-        assert_eq!(
-            serde_json::to_value(&default_prompt_start).unwrap(),
-            json!({
-                "type": "realtime_conversation_start",
-                "output_modality": "audio"
-            })
-        );
-        assert_eq!(
-            serde_json::to_value(&null_prompt_start).unwrap(),
-            json!({
-                "type": "realtime_conversation_start",
-                "output_modality": "audio",
-                "prompt": null
-            })
-        );
-        assert_eq!(
-            serde_json::from_value::<Op>(json!({
-                "type": "realtime_conversation_start",
-                "output_modality": "audio"
-            }))
-            .unwrap(),
-            default_prompt_start
-        );
-        assert_eq!(
-            serde_json::from_value::<Op>(json!({
-                "type": "realtime_conversation_start",
-                "output_modality": "audio",
-                "prompt": null
-            }))
-            .unwrap(),
-            null_prompt_start
-        );
-        assert_eq!(
-            serde_json::to_value(&audio).unwrap(),
-            json!({
-                "type": "realtime_conversation_audio",
-                "frame": {
-                    "data": "AQID",
-                    "sample_rate": 24000,
-                    "num_channels": 1,
-                    "samples_per_channel": 480
-                }
-            })
-        );
-        assert_eq!(
-            serde_json::from_value::<Op>(serde_json::to_value(&text).unwrap()).unwrap(),
-            text
-        );
-        assert_eq!(
-            serde_json::to_value(&close).unwrap(),
-            json!({
-                "type": "realtime_conversation_close"
-            })
-        );
-        assert_eq!(
-            serde_json::from_value::<Op>(serde_json::to_value(&close).unwrap()).unwrap(),
-            close
-        );
-        assert_eq!(
-            serde_json::to_value(&list_voices).unwrap(),
-            json!({
-                "type": "realtime_conversation_list_voices"
-            })
-        );
-        assert_eq!(
-            serde_json::from_value::<Op>(serde_json::to_value(&list_voices).unwrap()).unwrap(),
-            list_voices
-        );
-        assert_eq!(
-            serde_json::to_value(&webrtc_start).unwrap(),
-            json!({
-                "type": "realtime_conversation_start",
-                "output_modality": "audio",
-                "prompt": "be helpful",
-                "realtime_session_id": "conv_1",
-                "transport": {
-                    "type": "webrtc",
-                    "sdp": "v=offer\r\n"
-                },
-                "voice": "cove"
-            })
-        );
-    }
-
-    #[test]
-    fn realtime_conversation_started_event_uses_realtime_session_id() {
-        let event = RealtimeConversationStartedEvent {
-            realtime_session_id: Some("conv_1".to_string()),
-            version: RealtimeConversationVersion::V2,
-        };
-
-        assert_eq!(
-            serde_json::to_value(&event).unwrap(),
-            json!({
-                "realtime_session_id": "conv_1",
-                "version": "v2"
-            })
-        );
-    }
-
-    #[test]
-    fn realtime_voice_list_is_stable() {
-        assert_eq!(
-            RealtimeVoicesList::builtin(),
-            RealtimeVoicesList {
-                v1: vec![
-                    RealtimeVoice::Juniper,
-                    RealtimeVoice::Maple,
-                    RealtimeVoice::Spruce,
-                    RealtimeVoice::Ember,
-                    RealtimeVoice::Vale,
-                    RealtimeVoice::Breeze,
-                    RealtimeVoice::Arbor,
-                    RealtimeVoice::Sol,
-                    RealtimeVoice::Cove,
-                ],
-                v2: vec![
-                    RealtimeVoice::Alloy,
-                    RealtimeVoice::Ash,
-                    RealtimeVoice::Ballad,
-                    RealtimeVoice::Coral,
-                    RealtimeVoice::Echo,
-                    RealtimeVoice::Sage,
-                    RealtimeVoice::Shimmer,
-                    RealtimeVoice::Verse,
-                    RealtimeVoice::Marin,
-                    RealtimeVoice::Cedar,
-                ],
-                default_v1: RealtimeVoice::Cove,
-                default_v2: RealtimeVoice::Marin,
-            }
-        );
     }
 
     #[test]
@@ -1567,6 +1379,24 @@ mod tests {
     }
 
     #[test]
+    fn turn_aborted_event_accepts_legacy_runtime_restart_reason() -> Result<()> {
+        let event: EventMsg = serde_json::from_value(json!({
+            "type": "turn_aborted",
+            "reason": "runtime_restart_interrupted",
+            "turn_id": "old",
+        }))?;
+
+        match event {
+            EventMsg::TurnAborted(TurnAbortedEvent { reason, .. }) => {
+                assert_eq!(reason, TurnAbortReason::Interrupted);
+            }
+            _ => panic!("expected turn_aborted event"),
+        }
+
+        Ok(())
+    }
+
+    #[test]
     fn turn_context_item_deserializes_without_network() -> Result<()> {
         let item: TurnContextItem = serde_json::from_value(json!({
             "cwd": test_path_buf("/tmp"),
@@ -1608,7 +1438,6 @@ mod tests {
             model: "gpt-5".to_string(),
             personality: None,
             collaboration_mode: None,
-            realtime_active: None,
             effort: None,
             summary: ReasoningSummaryConfig::Auto,
             user_instructions: None,

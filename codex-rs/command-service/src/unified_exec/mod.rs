@@ -204,7 +204,6 @@ pub(crate) struct UnifiedExecProcessManager {
 }
 
 #[derive(Clone)]
-#[allow(dead_code)]
 pub struct UnifiedExecManagerHandle {
     manager: Weak<UnifiedExecProcessManager>,
 }
@@ -214,7 +213,6 @@ impl UnifiedExecManagerHandle {
         Self { manager }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn upgrade(&self) -> Option<Arc<UnifiedExecProcessManager>> {
         self.manager.upgrade()
     }

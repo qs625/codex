@@ -37,7 +37,6 @@ pub use mcp::LocalMemoriesBackend;
 pub use mcp::MEMORY_TOOLS_NAMESPACE;
 pub use mcp::MemoriesBackend;
 pub use mcp::MemoriesBackendError;
-pub use mcp::MemoriesMcpServer;
 pub use mcp::READ_TOOL_NAME;
 pub use mcp::SEARCH_TOOL_NAME;
 pub use mcp::memory_extension_tool_name;

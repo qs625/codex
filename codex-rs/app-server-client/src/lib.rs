@@ -107,11 +107,6 @@ pub mod legacy_core {
         pub use thread_service::review_prompts::*;
     }
 
-    #[cfg(feature = "test-support")]
-    pub mod test_support {
-        pub use thread_service::test_support::*;
-    }
-
     pub mod util {
         pub use thread_service::util::*;
     }
@@ -369,6 +364,35 @@ pub struct InProcessClientStartArgs {
     pub channel_capacity: usize,
 }
 
+/// Builds the JSON-RPC `initialize` params shared by the in-process and remote
+/// clients. Both start-args structs carry the same client metadata, so the
+/// construction lives here instead of being duplicated per impl.
+pub(crate) fn build_initialize_params(
+    client_name: &str,
+    client_version: &str,
+    experimental_api: bool,
+    opt_out_notification_methods: &[String],
+) -> InitializeParams {
+    let capabilities = InitializeCapabilities {
+        experimental_api,
+        request_attestation: false,
+        opt_out_notification_methods: if opt_out_notification_methods.is_empty() {
+            None
+        } else {
+            Some(opt_out_notification_methods.to_vec())
+        },
+    };
+
+    InitializeParams {
+        client_info: ClientInfo {
+            name: client_name.to_string(),
+            title: None,
+            version: client_version.to_string(),
+        },
+        capabilities: Some(capabilities),
+    }
+}
+
 fn configured_thread_config_loader(config: &Config) -> Arc<dyn ThreadConfigLoader> {
     match config.experimental_thread_config_endpoint.as_deref() {
         Some(endpoint) => Arc::new(RemoteThreadConfigLoader::new(endpoint)),
@@ -379,24 +403,12 @@ fn configured_thread_config_loader(config: &Config) -> Arc<dyn ThreadConfigLoade
 impl InProcessClientStartArgs {
     /// Builds initialize params from caller-provided metadata.
     pub fn initialize_params(&self) -> InitializeParams {
-        let capabilities = InitializeCapabilities {
-            experimental_api: self.experimental_api,
-            request_attestation: false,
-            opt_out_notification_methods: if self.opt_out_notification_methods.is_empty() {
-                None
-            } else {
-                Some(self.opt_out_notification_methods.clone())
-            },
-        };
-
-        InitializeParams {
-            client_info: ClientInfo {
-                name: self.client_name.clone(),
-                title: None,
-                version: self.client_version.clone(),
-            },
-            capabilities: Some(capabilities),
-        }
+        build_initialize_params(
+            &self.client_name,
+            &self.client_version,
+            self.experimental_api,
+            &self.opt_out_notification_methods,
+        )
     }
 
     fn into_runtime_start_args(self) -> InProcessStartArgs {
@@ -619,25 +631,7 @@ impl InProcessAppServerClient {
     /// Callers that expect a concrete response type should usually prefer
     /// [`request_typed`](Self::request_typed).
     pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(ClientCommand::Request {
-                request: Box::new(request),
-                response_tx,
-            })
-            .await
-            .map_err(|_| {
-                IoError::new(
-                    ErrorKind::BrokenPipe,
-                    "in-process app-server worker channel is closed",
-                )
-            })?;
-        response_rx.await.map_err(|_| {
-            IoError::new(
-                ErrorKind::BrokenPipe,
-                "in-process app-server request channel is closed",
-            )
-        })?
+        request_via_command_tx(&self.command_tx, request).await
     }
 
     /// Sends a typed client request and decodes the successful response body.
@@ -650,20 +644,7 @@ impl InProcessAppServerClient {
     where
         T: DeserializeOwned,
     {
-        let method = request_method_name(&request);
-        let response =
-            self.request(request)
-                .await
-                .map_err(|source| TypedRequestError::Transport {
-                    method: method.clone(),
-                    source,
-                })?;
-        let result = response.map_err(|source| TypedRequestError::Server {
-            method: method.clone(),
-            source,
-        })?;
-        serde_json::from_value(result)
-            .map_err(|source| TypedRequestError::Deserialize { method, source })
+        request_typed_via_command_tx(&self.command_tx, request).await
     }
 
     /// Sends a typed client notification.
@@ -798,45 +779,14 @@ impl InProcessAppServerClient {
 
 impl InProcessAppServerRequestHandle {
     pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(ClientCommand::Request {
-                request: Box::new(request),
-                response_tx,
-            })
-            .await
-            .map_err(|_| {
-                IoError::new(
-                    ErrorKind::BrokenPipe,
-                    "in-process app-server worker channel is closed",
-                )
-            })?;
-        response_rx.await.map_err(|_| {
-            IoError::new(
-                ErrorKind::BrokenPipe,
-                "in-process app-server request channel is closed",
-            )
-        })?
+        request_via_command_tx(&self.command_tx, request).await
     }
 
     pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
     where
         T: DeserializeOwned,
     {
-        let method = request_method_name(&request);
-        let response =
-            self.request(request)
-                .await
-                .map_err(|source| TypedRequestError::Transport {
-                    method: method.clone(),
-                    source,
-                })?;
-        let result = response.map_err(|source| TypedRequestError::Server {
-            method: method.clone(),
-            source,
-        })?;
-        serde_json::from_value(result)
-            .map_err(|source| TypedRequestError::Deserialize { method, source })
+        request_typed_via_command_tx(&self.command_tx, request).await
     }
 }
 
@@ -926,6 +876,65 @@ impl AppServerClient {
             Self::Remote(client) => AppServerRequestHandle::Remote(client.request_handle()),
         }
     }
+}
+
+/// Sends a typed client request through the in-process command channel and
+/// returns the raw JSON-RPC result.
+///
+/// Shared by [`InProcessAppServerClient::request`] and
+/// [`InProcessAppServerRequestHandle::request`], which send the identical
+/// `ClientCommand::Request` over the same channel type.
+async fn request_via_command_tx(
+    command_tx: &mpsc::Sender<ClientCommand>,
+    request: ClientRequest,
+) -> IoResult<RequestResult> {
+    let (response_tx, response_rx) = oneshot::channel();
+    command_tx
+        .send(ClientCommand::Request {
+            request: Box::new(request),
+            response_tx,
+        })
+        .await
+        .map_err(|_| {
+            IoError::new(
+                ErrorKind::BrokenPipe,
+                "in-process app-server worker channel is closed",
+            )
+        })?;
+    response_rx.await.map_err(|_| {
+        IoError::new(
+            ErrorKind::BrokenPipe,
+            "in-process app-server request channel is closed",
+        )
+    })?
+}
+
+/// Sends a typed client request through the in-process command channel and
+/// decodes the successful response body.
+///
+/// Shared by [`InProcessAppServerClient::request_typed`] and
+/// [`InProcessAppServerRequestHandle::request_typed`].
+async fn request_typed_via_command_tx<T>(
+    command_tx: &mpsc::Sender<ClientCommand>,
+    request: ClientRequest,
+) -> Result<T, TypedRequestError>
+where
+    T: DeserializeOwned,
+{
+    let method = request_method_name(&request);
+    let response =
+        request_via_command_tx(command_tx, request)
+            .await
+            .map_err(|source| TypedRequestError::Transport {
+                method: method.clone(),
+                source,
+            })?;
+    let result = response.map_err(|source| TypedRequestError::Server {
+        method: method.clone(),
+        source,
+    })?;
+    serde_json::from_value(result)
+        .map_err(|source| TypedRequestError::Deserialize { method, source })
 }
 
 /// Extracts the JSON-RPC method name for diagnostics without extending the
@@ -1333,6 +1342,68 @@ mod tests {
             .await
             .expect("thread/read should return the newly started thread");
         assert_eq!(read.thread.id, response.thread.id);
+
+        client.shutdown().await.expect("shutdown should complete");
+    }
+
+    #[tokio::test]
+    async fn live_ephemeral_thread_read_succeeds_without_rollout() {
+        let client = start_test_client(SessionSource::Cli).await;
+        let started: ThreadStartResponse = client
+            .request_typed(ClientRequest::ThreadStart {
+                request_id: RequestId::Integer(10),
+                params: ThreadStartParams {
+                    ephemeral: Some(true),
+                    ..ThreadStartParams::default()
+                },
+            })
+            .await
+            .expect("thread/start should succeed");
+
+        let read = client
+            .request_typed::<app_server_protocol::ThreadReadResponse>(ClientRequest::ThreadRead {
+                request_id: RequestId::Integer(11),
+                params: app_server_protocol::ThreadReadParams {
+                    thread_id: started.thread.id.clone(),
+                    include_turns: false,
+                },
+            })
+            .await
+            .expect("live ephemeral thread without a rollout must be readable");
+        assert_eq!(read.thread.id, started.thread.id);
+
+        let include_turns_error = client
+            .request_typed::<app_server_protocol::ThreadReadResponse>(ClientRequest::ThreadRead {
+                request_id: RequestId::Integer(12),
+                params: app_server_protocol::ThreadReadParams {
+                    thread_id: started.thread.id.clone(),
+                    include_turns: true,
+                },
+            })
+            .await
+            .expect_err("includeTurns stays rejected for ephemeral threads");
+        // An includeTurns read still requires the rollout, so a live thread
+        // without one keeps the original rejection instead of being served from
+        // the live snapshot.
+        assert!(
+            include_turns_error.to_string().contains("no rollout found"),
+            "unexpected includeTurns error: {include_turns_error}"
+        );
+
+        let missing_error = client
+            .request_typed::<app_server_protocol::ThreadReadResponse>(ClientRequest::ThreadRead {
+                request_id: RequestId::Integer(13),
+                params: app_server_protocol::ThreadReadParams {
+                    thread_id: "00000000-0000-0000-0000-000000000001".to_string(),
+                    include_turns: false,
+                },
+            })
+            .await
+            .expect_err("a nonexistent thread must still fail");
+        assert!(
+            missing_error.to_string().contains("thread/read failed:"),
+            "unexpected missing-thread error: {missing_error}"
+        );
 
         client.shutdown().await.expect("shutdown should complete");
     }

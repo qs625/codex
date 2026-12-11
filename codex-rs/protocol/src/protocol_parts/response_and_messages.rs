@@ -49,7 +49,9 @@ impl HasLegacyEvent for ItemStartedEvent {
                 })]
             }
             TurnItem::FileChange(item) => vec![item.as_legacy_begin_event(self.turn_id.clone())],
-            TurnItem::McpToolCall(item) => vec![item.as_legacy_begin_event()],
+            TurnItem::McpToolCall(item) => {
+                vec![item.as_legacy_begin_event(self.started_at_ms)]
+            }
             _ => Vec::new(),
         }
     }
@@ -286,6 +288,10 @@ impl HasLegacyEvent for ItemCompletedEvent {
         match &self.item {
             TurnItem::FileChange(item) => item
                 .as_legacy_end_event(self.turn_id.clone())
+                .into_iter()
+                .collect(),
+            TurnItem::McpToolCall(item) => item
+                .as_legacy_end_event(self.completed_at_ms)
                 .into_iter()
                 .collect(),
             _ => self.item.as_legacy_events(show_raw_agent_reasoning),
@@ -703,9 +709,6 @@ pub struct CreditsSnapshot {
     pub balance: Option<String>,
 }
 
-// Includes prompts, tools and space to call compact.
-const BASELINE_TOKENS: i64 = 12000;
-
 impl TokenUsage {
     pub fn is_zero(&self) -> bool {
         self.total_tokens == 0
@@ -722,33 +725,6 @@ impl TokenUsage {
     /// Primary count for display as a single absolute value: non-cached input + output.
     pub fn blended_total(&self) -> i64 {
         (self.non_cached_input() + self.output_tokens.max(0)).max(0)
-    }
-
-    pub fn tokens_in_context_window(&self) -> i64 {
-        self.total_tokens
-    }
-
-    /// Estimate the remaining user-controllable percentage of the model's context window.
-    ///
-    /// `context_window` is the total size of the model's context window.
-    /// `BASELINE_TOKENS` should capture tokens that are always present in
-    /// the context (e.g., system prompt and fixed tool instructions) so that
-    /// the percentage reflects the portion the user can influence.
-    ///
-    /// This normalizes both the numerator and denominator by subtracting the
-    /// baseline, so immediately after the first prompt the UI shows 100% left
-    /// and trends toward 0% as the user fills the effective window.
-    pub fn percent_of_context_window_remaining(&self, context_window: i64) -> i64 {
-        if context_window <= BASELINE_TOKENS {
-            return 0;
-        }
-
-        let effective_window = context_window - BASELINE_TOKENS;
-        let used = (self.tokens_in_context_window() - BASELINE_TOKENS).max(0);
-        let remaining = (effective_window - used).max(0);
-        ((remaining as f64 / effective_window as f64) * 100.0)
-            .clamp(0.0, 100.0)
-            .round() as i64
     }
 
     /// In-place element-wise sum of token counts.

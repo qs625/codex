@@ -925,9 +925,8 @@ pub enum ResponseItem {
     },
     /// Model-context record for an input an MCP server pushed into the agent
     /// context out of band. The durable copy carries the structured provenance
-    /// (`server_name`, `input_id`) for display/audit and future reply routing or
-    /// deduplication. Deduplication is intentionally not implemented yet, so a
-    /// repeated `input_id` is treated as an independent input.
+    /// (`server_name`, `source`) for display/audit; the backend derives `source`
+    /// from the connection name, never from the server payload.
     McpInput {
         #[serde(default, skip_serializing)]
         #[ts(skip)]

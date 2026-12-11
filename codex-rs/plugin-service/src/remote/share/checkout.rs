@@ -5,6 +5,7 @@ use super::super::RemotePluginAuth;
 use super::super::RemotePluginCatalogError;
 use super::super::RemotePluginServiceConfig;
 use super::local_paths;
+use super::local_paths::write_atomically;
 use crate::marketplace;
 use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelServiceApi;
@@ -17,13 +18,11 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::io::Write;
 use std::path::Component;
 use std::path::Path;
 
 const PERSONAL_MARKETPLACE_NAME: &str = "codex-curated";
 const PERSONAL_MARKETPLACE_DISPLAY_NAME: &str = "Personal";
-const PERSONAL_MARKETPLACE_RELATIVE_PATH: &str = ".agents/plugins/marketplace.json";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemotePluginShareCheckoutResult {
@@ -263,7 +262,7 @@ fn update_personal_marketplace(
     auth_policy: PluginAuthPolicy,
     category: Option<String>,
 ) -> Result<PersonalMarketplaceUpdate, RemotePluginCatalogError> {
-    let marketplace_path = home.join(PERSONAL_MARKETPLACE_RELATIVE_PATH);
+    let marketplace_path = home.join(marketplace::PERSONAL_MARKETPLACE_RELATIVE_PATH);
     let relative_plugin_path = personal_marketplace_relative_plugin_path(home, local_plugin_path)?;
     let mut marketplace = read_or_create_personal_marketplace(marketplace_path.as_path())?;
     let Some(marketplace_object) = marketplace.as_object_mut() else {
@@ -332,7 +331,7 @@ fn update_personal_marketplace(
 
     let contents = serde_json::to_string_pretty(&marketplace)
         .map_err(|err| RemotePluginCatalogError::UnexpectedResponse(err.to_string()))?;
-    write_json_atomically(marketplace_path.as_path(), &format!("{contents}\n")).map_err(|err| {
+    write_atomically(marketplace_path.as_path(), &format!("{contents}\n")).map_err(|err| {
         RemotePluginCatalogError::UnexpectedResponse(format!(
             "failed to update personal plugin marketplace: {err}"
         ))
@@ -457,18 +456,4 @@ fn invalid_marketplace_file(path: &Path, message: &str) -> RemotePluginCatalogEr
         path: path.to_path_buf(),
         reason: message.to_string(),
     }
-}
-
-fn write_json_atomically(write_path: &Path, contents: &str) -> io::Result<()> {
-    let parent = write_path.parent().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("path {} has no parent directory", write_path.display()),
-        )
-    })?;
-    std::fs::create_dir_all(parent)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    tmp.write_all(contents.as_bytes())?;
-    tmp.persist(write_path).map_err(|err| err.error)?;
-    Ok(())
 }

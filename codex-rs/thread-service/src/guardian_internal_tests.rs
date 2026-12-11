@@ -94,6 +94,9 @@ async fn guardian_test_session_and_turn_with_base_url(
     session.conversation_id = fixed_guardian_parent_session_id();
     let mut config = (*turn.config).clone();
     config.model_provider.base_url = Some(format!("{base_url}/v1"));
+    // The guardian review subagent talks to the same mock server; it only
+    // serves SSE, so force the subagent off the websocket transport.
+    config.model_provider.supports_websockets = false;
     config.model_providers.insert(
         config.model_provider_id.clone(),
         config.model_provider.clone(),
@@ -112,6 +115,24 @@ async fn guardian_test_session_and_turn_with_base_url(
     );
     turn.user_instructions = None;
 
+    // `make_session_and_context` wires `AgentControl::default()`, a dead weak
+    // handle, so spawning the guardian review subagent is silently dropped and
+    // the review times out. Back the fixture with a live `ThreadService` and
+    // park it in the session's typed extension data so it outlives the fixture
+    // without changing this helper's return type.
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        login::AuthMethod::from_api_key("Test API Key"),
+        ModelProviderInfo::create_openai_provider(Some(format!("{base_url}/v1"))),
+        crate::test_support::model_provider_factory_for_tests(),
+        config.codex_home.to_path_buf(),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
+    );
+    session.services.agent_control = manager.agent_control();
+    session
+        .services
+        .session_extension_data
+        .insert(Arc::new(manager));
+
     // The session/turn now run against a live thread manager, so downstream
     // code can reach back through `TurnContext::session_arc`/`self_arc`.
     // Wire the weak self references like the other session fixtures do;
@@ -127,6 +148,10 @@ async fn guardian_test_session_and_turn_with_base_url(
 /// Registers `turn` as the session's active turn so capability gates such as
 /// `approval_origin_active` (which require the turn to be a live active task)
 /// pass, mirroring how a real in-progress turn is admitted before review.
+///
+/// Unlike `crate::session::tests::register_active_turn_for_test`, this goes
+/// through `Session::start_task`, so it consumes a runtime-restart permit and
+/// emits turn lifecycle events.
 async fn register_active_turn(session: &Arc<Session>, turn: &Arc<TurnContext>) {
     struct HoldActiveTurn;
     impl SessionTask for HoldActiveTurn {
@@ -920,9 +945,13 @@ async fn routes_approval_to_guardian_allows_granular_review_policy() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial(host_mcp_env)]
 async fn guardian_review_request_layout_matches_model_visible_request_snapshot()
 -> anyhow::Result<()> {
     skip_if_no_network!(Ok(()));
+    // Drop host-injected MCP endpoints so the request layout matches the
+    // clean-machine snapshot instead of carrying this machine's MCP servers.
+    let _host_mcp_env = crate::test_support::HostMcpEnvGuard::clear();
 
     let server = start_mock_server().await;
     let guardian_assessment = serde_json::json!({
@@ -948,6 +977,7 @@ async fn guardian_review_request_layout_matches_model_visible_request_snapshot()
     let mut config = (*turn.config).clone();
     config.cwd = temp_cwd.abs();
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    config.model_provider.supports_websockets = false;
     config.model_providers.insert(
         config.model_provider_id.clone(),
         config.model_provider.clone(),
@@ -963,6 +993,21 @@ async fn guardian_review_request_layout_matches_model_visible_request_snapshot()
         config.model_provider.clone(),
         turn.provider.auth_manager(),
     );
+    // Back the fixture with a live `ThreadService` so the guardian review
+    // subagent can actually spawn instead of being dropped by the default dead
+    // `AgentControl`; keep the manager alive in the session's extension data.
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        login::AuthMethod::from_api_key("Test API Key"),
+        ModelProviderInfo::create_openai_provider(Some(format!("{}/v1", server.uri()))),
+        crate::test_support::model_provider_factory_for_tests(),
+        config.codex_home.to_path_buf(),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
+    );
+    session.services.agent_control = manager.agent_control();
+    session
+        .services
+        .session_extension_data
+        .insert(Arc::new(manager));
     let session = Arc::new(session);
     let turn = Arc::new(turn);
     seed_guardian_parent_history(&session, &turn).await;
@@ -1110,8 +1155,10 @@ async fn build_guardian_prompt_items_includes_parent_session_id() -> anyhow::Res
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial(host_mcp_env)]
 async fn guardian_reuses_prompt_cache_key_and_appends_prior_reviews() -> anyhow::Result<()> {
     skip_if_no_network!(Ok(()));
+    let _host_mcp_env = crate::test_support::HostMcpEnvGuard::clear();
 
     let server = start_mock_server().await;
     let first_rationale = "first guardian rationale from the prior review";
@@ -1254,7 +1301,7 @@ async fn guardian_reuses_prompt_cache_key_and_appends_prior_reviews() -> anyhow:
     .await;
 
     let (GuardianReviewOutcome::Completed(first_assessment), first_metadata) = first_outcome else {
-        panic!("expected first guardian assessment");
+        panic!("expected first guardian assessment, got {first_outcome:?}");
     };
     let (GuardianReviewOutcome::Completed(second_assessment), second_metadata) = second_outcome
     else {
@@ -1444,7 +1491,7 @@ async fn guardian_reused_trunk_ignores_stale_prior_turn_completion() -> anyhow::
     )
     .await;
     let (GuardianReviewOutcome::Completed(first_assessment), first_metadata) = first_outcome else {
-        panic!("expected first guardian assessment");
+        panic!("expected first guardian assessment, got {first_outcome:?}");
     };
     assert_eq!(first_assessment.rationale, "first guardian rationale");
     assert!(matches!(
@@ -1555,14 +1602,6 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
     turn.self_weak
         .set(Arc::downgrade(&turn))
         .expect("turn self reference should be initialized once");
-    let permit = session
-        .services
-        .agent_control
-        .acquire_runtime_restart_permit()
-        .await
-        .expect("guardian fixture must retain a live thread manager");
-    drop(permit);
-
     register_active_turn(&session, &turn).await;
     seed_guardian_parent_history(&session, &turn).await;
 

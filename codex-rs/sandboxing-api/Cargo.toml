@@ -22,7 +22,6 @@ permissions-service = { workspace = true }
 protocol = { workspace = true }
 session-telemetry-api = { workspace = true }
 utils-absolute-path = { workspace = true }
-utils-path = { workspace = true }
 dunce = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }

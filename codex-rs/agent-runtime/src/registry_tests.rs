@@ -7,6 +7,7 @@ use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 fn agent_path(path: &str) -> AgentPath {
     AgentPath::try_from(path).expect("valid agent path")
@@ -597,6 +598,120 @@ fn committed_root_scope_agent_path_stays_reserved() {
 
     let duplicate = registry.reserve_agent_path_registration(&agent_path("/root/project_alpha"));
     assert!(duplicate.is_err());
+}
+
+#[test]
+fn bare_agent_path_placeholder_can_be_reserved_again() {
+    let registry = Arc::new(AgentRegistry::default());
+    let path = agent_path("/root/project_alpha");
+    {
+        let mut active_agents = registry
+            .active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        active_agents.agent_tree.insert(
+            path.to_string(),
+            AgentMetadata {
+                agent_path: Some(path.clone()),
+                ..Default::default()
+            },
+        );
+    }
+
+    let reservation = registry
+        .reserve_agent_path_registration_for_thread(&path, Some(ThreadId::new()))
+        .expect("an ownerless placeholder must not block reservation");
+    drop(reservation);
+    assert_eq!(registry.agent_id_for_path(&path), None);
+    assert_eq!(registry.total_count.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn active_path_reservation_blocks_thread_scoped_reservation() {
+    let registry = Arc::new(AgentRegistry::default());
+    let path = agent_path("/root/project_alpha");
+    let first = registry
+        .reserve_agent_path_registration(&path)
+        .expect("reserve first path");
+
+    let error = registry
+        .reserve_agent_path_registration_for_thread(&path, Some(ThreadId::new()))
+        .err()
+        .expect("an active reservation must not be taken over");
+    assert!(error.to_string().contains("already exists"));
+    drop(first);
+}
+
+#[test]
+fn same_thread_uncounted_leftover_can_be_reserved_again() {
+    let registry = Arc::new(AgentRegistry::default());
+    let path = agent_path("/root/project_alpha");
+    let thread_id = ThreadId::new();
+    registry
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(path.clone()),
+            ..Default::default()
+        })
+        .expect("register uncounted metadata");
+
+    let reservation = registry
+        .reserve_agent_path_registration_for_thread(&path, Some(thread_id))
+        .expect("same-thread uncounted leftover must be reclaimable");
+    reservation
+        .commit(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(path.clone()),
+            ..Default::default()
+        })
+        .expect("commit reclaimed reservation");
+    assert_eq!(registry.agent_id_for_path(&path), Some(thread_id));
+    assert_eq!(registry.total_count.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn different_thread_leftover_still_blocks_reservation() {
+    let registry = Arc::new(AgentRegistry::default());
+    let path = agent_path("/root/project_alpha");
+    let owner_thread_id = ThreadId::new();
+    registry
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(owner_thread_id),
+            agent_path: Some(path.clone()),
+            ..Default::default()
+        })
+        .expect("register owner metadata");
+
+    let error = registry
+        .reserve_agent_path_registration_for_thread(&path, Some(ThreadId::new()))
+        .err()
+        .expect("a different thread's path must stay reserved");
+    assert!(error.to_string().contains("already exists"));
+    assert_eq!(
+        registry.agent_id_for_path(&path),
+        Some(owner_thread_id)
+    );
+}
+
+#[test]
+fn counted_same_thread_metadata_still_blocks_reservation() {
+    let registry = Arc::new(AgentRegistry::default());
+    let path = agent_path("/root/project_alpha");
+    let thread_id = ThreadId::new();
+    registry
+        .register_agent_metadata(AgentMetadata {
+            agent_id: Some(thread_id),
+            agent_path: Some(path.clone()),
+            counted: true,
+            ..Default::default()
+        })
+        .expect("register counted metadata");
+
+    let error = registry
+        .reserve_agent_path_registration_for_thread(&path, Some(thread_id))
+        .err()
+        .expect("counted metadata must not be silently replaced");
+    assert!(error.to_string().contains("already exists"));
 }
 
 #[test]

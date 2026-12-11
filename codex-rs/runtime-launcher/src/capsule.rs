@@ -127,17 +127,6 @@ pub struct VerifiedCapsuleEntry {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CooperativeExecutableFingerprint {
-    pub canonical_path: PathBuf,
-    pub device: u64,
-    pub inode: u64,
-    pub size: u64,
-    pub modified_seconds: i64,
-    pub modified_nanoseconds: i64,
-    pub sha256: String,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImportRequest {
     pub state_root: PathBuf,
     pub activation_id: String,
@@ -305,6 +294,32 @@ pub fn load_and_verify_capsule(root: &Path, target: &CapsuleTarget) -> Result<Ca
     })
 }
 
+/// Reads and structurally validates a capsule manifest without touching the
+/// filesystem tree. Used to reject a mismatched target before the incoming
+/// capsule is acquired (moved into the launcher's temp store).
+fn preflight_incoming_manifest(root: &Path) -> Result<CapsuleManifest> {
+    let root_directory = open_verified_directory(root, true)?;
+    let manifest_path = root.join(CAPSULE_MANIFEST);
+    let manifest_bytes = read_stable_regular_file_in_directory(
+        &root_directory,
+        CAPSULE_MANIFEST,
+        &manifest_path,
+        false,
+    )?;
+    let manifest: CapsuleManifest = serde_json::from_slice(&manifest_bytes)
+        .map_err(|error| json_error(format!("parse {}", manifest_path.display()), error))?;
+    validate_release_id_syntax(&manifest.release_id)?;
+    validate_manifest_structure(&manifest, None)?;
+    let expected_release_id = compute_release_id(&manifest)?;
+    if manifest.release_id != expected_release_id {
+        return Err(LauncherError::InvalidArtifact(format!(
+            "capsule releaseId {} does not match computed {}",
+            manifest.release_id, expected_release_id
+        )));
+    }
+    Ok(manifest)
+}
+
 pub fn verify_capsule_entry(
     root: &Path,
     expected_release_id: &str,
@@ -353,43 +368,6 @@ pub fn verify_capsule_entry(
     })
 }
 
-#[cfg(unix)]
-pub fn fingerprint_verified_entry(
-    entry: &VerifiedCapsuleEntry,
-) -> Result<CooperativeExecutableFingerprint> {
-    use std::os::unix::fs::MetadataExt;
-
-    let canonical_path = std::fs::canonicalize(&entry.path)
-        .map_err(|error| io_error(format!("canonicalize {}", entry.path.display()), error))?;
-    if canonical_path != entry.path {
-        return Err(LauncherError::Conflict(format!(
-            "verified capsule entry path changed from {} to {}",
-            entry.path.display(),
-            canonical_path.display()
-        )));
-    }
-    let metadata = std::fs::metadata(&canonical_path)
-        .map_err(|error| io_error(format!("inspect {}", canonical_path.display()), error))?;
-    Ok(CooperativeExecutableFingerprint {
-        canonical_path,
-        device: metadata.dev(),
-        inode: metadata.ino(),
-        size: metadata.size(),
-        modified_seconds: metadata.mtime(),
-        modified_nanoseconds: metadata.mtime_nsec(),
-        sha256: entry.sha256.clone(),
-    })
-}
-
-#[cfg(not(unix))]
-pub fn fingerprint_verified_entry(
-    _entry: &VerifiedCapsuleEntry,
-) -> Result<CooperativeExecutableFingerprint> {
-    Err(LauncherError::Unsupported(
-        "cooperative executable fingerprinting is unavailable on this platform".to_string(),
-    ))
-}
-
 pub fn import_incoming(
     state_root: &Path,
     activation_id: &str,
@@ -416,7 +394,42 @@ pub fn import_incoming(
             "activation {activation_id} has both incoming and owned capsule state"
         )));
     }
+    // Validate the incoming capsule's manifest before acquiring it. A target
+    // mismatch is a caller mistake, not a corrupt artifact, so the incoming
+    // capsule must survive for a retry with the right target. Only a genuinely
+    // malformed manifest is removed here; transient IO failures and
+    // filesystem-level integrity are left for the caller to retry.
     if receipt.is_none() && incoming_exists {
+        match preflight_incoming_manifest(&incoming) {
+            Ok(manifest) => {
+                if &manifest.target != target {
+                    return Err(LauncherError::InvalidArtifact(format!(
+                        "capsule target {}/{} does not match requested {}/{}",
+                        manifest.target.os, manifest.target.arch, target.os, target.arch
+                    )));
+                }
+            }
+            Err(error @ (LauncherError::InvalidArtifact(_) | LauncherError::Json { .. })) => {
+                // Best-effort removal: a failed cleanup must not mask the
+                // original artifact error the caller needs to act on.
+                if let Err(cleanup_error) = remove_invalid_owned_import(&incoming) {
+                    eprintln!(
+                        "warning: failed to remove invalid incoming capsule {}: {cleanup_error}",
+                        incoming.display()
+                    );
+                }
+                if let Err(sync_error) = sync_directory(&incoming_store) {
+                    eprintln!(
+                        "warning: failed to sync {} after removing invalid capsule: {sync_error}",
+                        incoming_store.display()
+                    );
+                }
+                return Err(error);
+            }
+            // A transient read failure (e.g. EMFILE/EIO) must not destroy a
+            // potentially valid 500MB+ capsule; leave it in place for retry.
+            Err(error) => return Err(error),
+        }
         rename_noreplace(&incoming, &owned).map_err(|error| {
             io_error(
                 format!(
@@ -460,6 +473,36 @@ pub fn import_incoming(
     let candidate = match load_and_verify_capsule(&owned, target) {
         Ok(candidate) => candidate,
         Err(error) if receipt.is_none() => {
+            // This branch is primarily crash recovery: when a previous import
+            // renamed `incoming` to `owned` and died before publishing, the
+            // next call skips the acquire step and lands here with `owned` set
+            // and no receipt. The preflight above already rejects a target
+            // mismatch on the normal path, so a mismatch detected here means
+            // we are recovering such an interrupted import: put the capsule
+            // back in `incoming` so the caller can retry with the right target
+            // instead of losing the artifact. Anything genuinely corrupt is
+            // removed so it cannot permanently occupy the incoming slot.
+            let target_mismatch = matches!(
+                preflight_incoming_manifest(&owned),
+                Ok(manifest) if &manifest.target != target
+            );
+            if target_mismatch {
+                if let Err(restore_error) = rename_noreplace(&owned, &incoming) {
+                    remove_invalid_owned_import(&owned)?;
+                    sync_directory(&temp_store)?;
+                    return Err(io_error(
+                        format!(
+                            "verification failed ({error}); restoring {} to {} also failed ({restore_error})",
+                            owned.display(),
+                            incoming.display()
+                        ),
+                        restore_error,
+                    ));
+                }
+                sync_directory(&temp_store)?;
+                sync_directory(&incoming_store)?;
+                return Err(error);
+            }
             remove_invalid_owned_import(&owned)?;
             sync_directory(&temp_store)?;
             return Err(error);
@@ -2941,6 +2984,109 @@ mod tests {
             .expect("retry after successful return");
         assert_eq!(returned.release_id, published.release_id);
         assert_eq!(returned.root, published.root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn target_mismatch_preserves_incoming_for_retry() {
+        let state = tempfile::tempdir().expect("state");
+        let built = CapsuleTarget {
+            os: "darwin".to_string(),
+            arch: "arm64".to_string(),
+        };
+        let incoming = state.path().join("incoming/candidate");
+        write_test_capsule(&incoming, &built, b"runtime payload");
+
+        let wrong = CapsuleTarget {
+            os: "darwin".to_string(),
+            arch: "aarch64".to_string(),
+        };
+        let error =
+            import_incoming(state.path(), "candidate", &wrong).expect_err("target mismatch");
+        assert!(error.to_string().contains("does not match requested"));
+        assert!(incoming.is_dir(), "incoming capsule must survive a mismatch");
+        assert!(!state.path().join("artifacts/.temp/candidate").exists());
+        assert!(
+            !state
+                .path()
+                .join("artifacts/.temp/candidate.import.json")
+                .exists()
+        );
+
+        let imported =
+            import_incoming(state.path(), "candidate", &built).expect("retry with correct target");
+        assert_eq!(imported.manifest.target, built);
+        assert!(!incoming.exists(), "successful import moves incoming out");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn crash_recovery_restores_owned_capsule_for_target_retry() {
+        let state = tempfile::tempdir().expect("state");
+        let built = CapsuleTarget {
+            os: "darwin".to_string(),
+            arch: "arm64".to_string(),
+        };
+        let incoming = state.path().join("incoming/candidate");
+        write_test_capsule(&incoming, &built, b"runtime payload");
+
+        // Simulate a crash after the acquire rename but before publishing.
+        let temp_store = state.path().join("artifacts/.temp");
+        std::fs::create_dir_all(&temp_store).expect("temp store");
+        let owned = temp_store.join("candidate");
+        std::fs::rename(&incoming, &owned).expect("simulate acquired move");
+
+        let wrong = CapsuleTarget {
+            os: "darwin".to_string(),
+            arch: "aarch64".to_string(),
+        };
+        let error =
+            import_incoming(state.path(), "candidate", &wrong).expect_err("target mismatch");
+        assert!(error.to_string().contains("does not match requested"));
+        assert!(incoming.is_dir(), "recovered capsule must be restored to incoming");
+        assert!(!owned.exists());
+
+        let imported =
+            import_incoming(state.path(), "candidate", &built).expect("retry with correct target");
+        assert_eq!(imported.manifest.target, built);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_manifest_is_preserved_for_retry() {
+        let state = tempfile::tempdir().expect("state");
+        let target = CapsuleTarget {
+            os: "darwin".to_string(),
+            arch: "arm64".to_string(),
+        };
+        let incoming = state.path().join("incoming/unreadable");
+        write_test_capsule(&incoming, &target, b"runtime payload");
+        let manifest = incoming.join(CAPSULE_MANIFEST);
+        std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o000))
+            .expect("manifest mode");
+
+        let result = import_incoming(state.path(), "unreadable", &target);
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => {
+                // Running with enough privilege to read a 0o000 file (e.g. root)
+                // means the transient-IO path cannot be exercised here.
+                eprintln!("skipped unreadable_manifest_is_preserved_for_retry: manifest stayed readable");
+                return;
+            }
+        };
+        assert!(
+            matches!(error, LauncherError::Io { .. }),
+            "expected transient IO error, got {error}"
+        );
+        assert!(incoming.is_dir(), "incoming capsule must survive a transient IO error");
+        assert!(!state.path().join("artifacts/.temp/unreadable").exists());
+        assert!(
+            !state
+                .path()
+                .join("artifacts/.temp/unreadable.import.json")
+                .exists()
+        );
     }
 
     #[cfg(unix)]

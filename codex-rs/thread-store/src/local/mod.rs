@@ -65,8 +65,6 @@ pub struct LocalThreadStore {
     live_recorders: Arc<Mutex<HashMap<ThreadId, RolloutRecorder>>>,
     thread_name_locks: Arc<Mutex<HashMap<ThreadId, Arc<Mutex<()>>>>>,
     #[cfg(test)]
-    fail_next_title_index_updates: Arc<Mutex<usize>>,
-    #[cfg(test)]
     pub(crate) metadata_projection_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     live_writer_history_reads: Arc<std::sync::atomic::AtomicUsize>,
@@ -193,8 +191,6 @@ impl LocalThreadStore {
             live_recorders: Arc::new(Mutex::new(HashMap::new())),
             thread_name_locks: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(test)]
-            fail_next_title_index_updates: Arc::new(Mutex::new(0)),
-            #[cfg(test)]
             metadata_projection_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             live_writer_history_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -287,21 +283,6 @@ impl LocalThreadStore {
                 .clone()
         };
         lock.lock_owned().await
-    }
-
-    #[cfg(test)]
-    pub(super) async fn fail_next_title_index_updates(&self, count: usize) {
-        *self.fail_next_title_index_updates.lock().await = count;
-    }
-
-    #[cfg(test)]
-    pub(super) async fn consume_title_index_update_failure(&self) -> bool {
-        let mut failures = self.fail_next_title_index_updates.lock().await;
-        if *failures == 0 {
-            return false;
-        }
-        *failures -= 1;
-        true
     }
 
     pub(super) async fn insert_live_recorder(
@@ -560,18 +541,18 @@ impl ThreadStore for LocalThreadStore {
         })
     }
 
-    fn latest_turn_was_interrupted_for_runtime_restart(
+    fn latest_turn_was_interrupted(
         &self,
         thread_id: ThreadId,
     ) -> ThreadStoreFuture<'_, bool> {
-        Box::pin(read_thread::latest_restart_interruption(self, thread_id))
+        Box::pin(read_thread::latest_turn_interrupted(self, thread_id))
     }
 
-    fn restart_recovery_probe(
+    fn interrupted_turn_probe(
         &self,
         thread_id: ThreadId,
-    ) -> ThreadStoreFuture<'_, thread_store_api::RestartRecoveryProbe> {
-        Box::pin(read_thread::restart_recovery_probe(self, thread_id))
+    ) -> ThreadStoreFuture<'_, thread_store_api::InterruptedTurnProbe> {
+        Box::pin(read_thread::interrupted_turn_probe(self, thread_id))
     }
 
     fn read_restart_history_items(
@@ -2292,7 +2273,10 @@ mod tests {
             })
             .await
             .expect_err("active-only read should reject archived live thread");
-        assert!(matches!(err, ThreadStoreError::InvalidRequest { .. }));
+        assert!(matches!(
+            err,
+            ThreadStoreError::RolloutNotFound { .. }
+        ));
 
         let err = store
             .load_history(LoadThreadHistoryParams {
@@ -2771,9 +2755,13 @@ mod tests {
             .await
             .expect_err("an unmaterialized new thread has no rollout to read");
         assert!(
-            matches!(&err, ThreadStoreError::InvalidRequest { message }
-                if message == &format!("no rollout found for thread id {thread_id}")),
-            "the read must fail with the exact same message as before the fast path; got {err:?}"
+            matches!(
+                &err,
+                ThreadStoreError::RolloutNotFound {
+                    thread_id: missing_thread_id,
+                } if *missing_thread_id == thread_id
+            ),
+            "the read must report a missing rollout for this thread; got {err:?}"
         );
         assert_eq!(
             store
@@ -2829,8 +2817,12 @@ mod tests {
             .await
             .expect_err("archived rollouts are not eligible without include_archived");
         assert!(
-            matches!(&err, ThreadStoreError::InvalidRequest { message }
-                if message == &format!("no rollout found for thread id {thread_id}")),
+            matches!(
+                &err,
+                ThreadStoreError::RolloutNotFound {
+                    thread_id: missing_thread_id,
+                } if *missing_thread_id == thread_id
+            ),
             "got {err:?}"
         );
     }

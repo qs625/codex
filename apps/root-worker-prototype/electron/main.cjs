@@ -11,12 +11,6 @@ const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
 const {
-  buildArtifactErrorResponse,
-  buildArtifactSuccessResponse,
-  isArtifactToolCall,
-  normalizeArtifactArguments,
-} = require("./artifactTool.cjs");
-const {
   ProjectTaskStore,
   normalizeProjectPath,
 } = require("./projectTaskStore.cjs");
@@ -180,11 +174,19 @@ const {
 } = require("./reviewImagePreview.cjs");
 const { writeLocalFileTarget } = require("./localFileWrite.cjs");
 const {
-  createLocalDirectoryWatch,
+  createBackendDirectoryWatchManager,
   createLocalDirectoryWatchCoordinator,
+  nextDirectoryWatchConnectedState,
+  shouldReconnectDirectoryWatches,
 } = require("./localDirectoryWatch.cjs");
+const {
+  isSameOrDescendantDirectory,
+  listLocalDirectory: listLocalDirectoryViaAppServer,
+  resolveLocalDirectoryPath: resolveLocalDirectoryPathViaAppServer,
+} = require("./localDirectoryListing.cjs");
 const { languageForFilePath } = require("./filePreviewLanguages.cjs");
 const {
+  configureGitPanelTransport,
   readGitCommitFileDiff,
   readGitCommitFiles,
   readGitFileDiff,
@@ -229,23 +231,12 @@ const {
 const { showSystemNotification } = require("./systemNotification.cjs");
 const {
   createAppRelaunchAdapter,
-  createClientRelaunchNotificationHandler,
-  createClientRelaunchRequestHandler,
-  createInstalledArtifactUpdateLifecycleAdapter,
   createRendererCrashRecoveryController,
   createRendererRecoveryBudget,
   createRendererReloadLifecycleAdapter,
-  createRuntimeRestartRequestController,
-  isClientRelaunchNotification,
-  observeClientRelaunchResult,
   rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
 const { createAppServerSupervisor } = require("./appServerSupervisor.cjs");
-const {
-  removeInstalledArtifactTree,
-  resolveInstalledArtifactUpdatePlanInWorker,
-  updateInstalledArtifactsInWorker,
-} = require("./installedArtifactUpdate.cjs");
 const {
   createThreadAutoResumeCoordinator,
 } = require("./threadAutoResume.cjs");
@@ -376,7 +367,10 @@ async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
 const appServerClient = new AppServerClient({
   autoStart: false,
 });
-const browserMcpTools = createBrowserMcpTools({
+configureGitPanelTransport((method, params) =>
+  appServerClient.request(method, params),
+);
+const browserMcpAdapter = {
   ownershipChanged: tab => {
     const panel = browserPanelForTab(tab);
     if (panel) captureBrowserWindowNavigation(panel);
@@ -438,7 +432,18 @@ const browserMcpTools = createBrowserMcpTools({
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
   scheduleStore: () => getScheduleStore(),
-});
+  // Client MCP `request_runtime_restart`: gracefully shut the owned app-server
+  // down (active turns are persisted as `interrupted` so they can be resumed),
+  // then exit the payload so the Launcher starts the currently selected
+  // Capsule. No local build or candidate selection.
+  gracefulShutdownAppServer: async (reason) => {
+    runtimeRestartInFlight = true;
+    return appServerClient.gracefulShutdown(reason ?? "Runtime restart");
+  },
+  appExit: (code) =>
+    exitPayloadAfterOwnedChildrenStopped(code, "Runtime restart"),
+};
+const browserMcpTools = createBrowserMcpTools(browserMcpAdapter);
 const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
   onSseConnect: (threadId) => {
     // A thread just became reachable: flush any schedule fires that could not
@@ -533,42 +538,6 @@ const rendererReloadLifecycle = createRendererReloadLifecycleAdapter({
   broadcastStatus: broadcastRuntimeStatus,
   logger: console,
 });
-const installedArtifactUpdateLifecycle =
-  createInstalledArtifactUpdateLifecycleAdapter({
-    appExit: (code) =>
-      exitPayloadAfterOwnedChildrenStopped(code, "Runtime Capsule handoff"),
-    cleanupPreparedArtifact: (preparedRoot) =>
-      removeInstalledArtifactTree(preparedRoot),
-    resolvePlan: () => resolveInstalledArtifactUpdatePlanInWorker(),
-    runtimeLauncher,
-    updateArtifacts: (plan) => updateInstalledArtifactsInWorker(plan),
-    gracefulShutdownAppServer: (reason, restart = null) =>
-      appServerClient.gracefulShutdown(reason ?? "Runtime Capsule switch", {
-        ...(restart
-          ? {
-              runtimeRestart: {},
-              legacyRuntimeRestart: () => ({
-                occurrenceId: restart.occurrenceId,
-                activationId: restart.activationId,
-                releaseId: restart.releaseId,
-                sourceGeneration: runtimeLauncher.activeSourceGeneration(),
-              }),
-            }
-          : {}),
-      }),
-    broadcastStatus: broadcastRuntimeStatus,
-    logger: console,
-  });
-const handleClientRelaunchNotification =
-  createClientRelaunchNotificationHandler({
-    installedArtifactUpdate: installedArtifactUpdateLifecycle,
-  });
-const handleClientRelaunchRequest = createClientRelaunchRequestHandler({
-  getController: getRuntimeRestartController,
-  respond: (id, result) => appServerClient.respondToServerRequest(id, result),
-  reject: (id, message, code) =>
-    appServerClient.rejectServerRequest(id, message, code),
-});
 // Host supervision for the owned app-server child. An unexpected exit is
 // restarted with bounded backoff; exhausting the budget (or a fatal native
 // fault) escalates to a full Host exit so the Launcher rebuilds the tree.
@@ -607,7 +576,7 @@ const appServerSupervisor = createAppServerSupervisor({
     if (quittingAfterAppServerStop) {
       return "application quit in progress";
     }
-    if (runtimeRestartController?.isInFlight?.()) {
+    if (runtimeRestartInFlight) {
       return "controlled runtime restart in progress";
     }
     return null;
@@ -656,17 +625,24 @@ const browserMcpLocalFiles = createBrowserMcpLocalFiles({
 });
 const reviewImageAssetRegistry = createReviewImageAssetRegistry();
 const localDirectoryWatchCoordinator = createLocalDirectoryWatchCoordinator();
+const backendDirectoryWatchManager = createBackendDirectoryWatchManager({
+  request: (method, params) => appServerClient.request(method, params),
+});
 const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
 let bootstrapRuntimeRecovery = null;
 const bootstrapRecoveryLogger = createBootstrapRecoveryLogger(resolvePrototypeMorpheusHome());
-let runtimeRestartController = null;
+// Set while the client MCP `request_runtime_restart` tool is stopping the
+// app-server and exiting the payload, so the supervisor treats the resulting
+// app-server exit as a controlled restart rather than a crash to recover.
+let runtimeRestartInFlight = false;
 let quittingAfterAppServerStop = false;
 let fatalPayloadExitRequested = false;
 require("./mainEntryGuard.cjs").setMainFatalShutdown(() => {
   fatalPayloadExitRequested = true;
   quittingAfterAppServerStop = true;
   bootstrapRuntimeRecovery?.dispose?.();
+  autoResumeCoordinator?.dispose?.();
   return stopRootWorkerDirectChildren("fatal Electron Main error");
 });
 const defaultWorkspace = resolveDefaultWorkspace();
@@ -1203,6 +1179,13 @@ function broadcast(channel, payload) {
 }
 
 appServerClient.on("notification", (notification) => {
+  if (
+    notification.method === "fs/changed" &&
+    backendDirectoryWatchManager.handleNotification(notification.params)
+  ) {
+    // Directory watches are consumed here, not broadcast to every renderer.
+    return;
+  }
   if (notification.method === "thread/started") {
     const thread = notification.params?.thread ?? null;
     rememberThreadIdentity(thread);
@@ -1226,14 +1209,6 @@ appServerClient.on("notification", (notification) => {
 });
 
 appServerClient.on("request", (request) => {
-  if (isClientRelaunchNotification(request)) {
-    void handleClientRelaunchRequest(request);
-    return;
-  }
-  if (isArtifactToolCall(request)) {
-    void handleArtifactToolCall(request);
-    return;
-  }
   if (!isApprovalServerRequest(request)) {
     void appServerClient.rejectServerRequest(
       request.id,
@@ -1250,34 +1225,6 @@ appServerClient.on("request", (request) => {
   }
   broadcast("codex:request", normalizeRequest(request));
 });
-
-/**
- * Run a client-side `publish_artifact` call.
- *
- * The artifact is forwarded to the renderer for display only: it is never
- * persisted by this process. Durability comes from the app-server persisting
- * the `dynamic_tool_call_response` event, which the renderer projects back
- * into an artifact card. The model always gets a typed response so the turn
- * cannot stall.
- */
-async function handleArtifactToolCall(request) {
-  const params = request?.params ?? {};
-  let response;
-  const normalized = normalizeArtifactArguments(params.arguments);
-  if (normalized.error) {
-    response = buildArtifactErrorResponse(normalized.error);
-  } else {
-    response = buildArtifactSuccessResponse();
-  }
-
-  try {
-    // The caller awaits this response with no timeout, so nothing may run
-    // before it that could throw.
-    await appServerClient.respondToServerRequest(request.id, response);
-  } catch (error) {
-    console.warn("[prototype] failed to answer publish_artifact call", error);
-  }
-}
 
 function getProjectTaskStore() {
   if (!projectTaskStore) {
@@ -1304,8 +1251,8 @@ function projectTaskDatabasePath() {
   return path.join(app.getPath("userData"), "project-tasks.sqlite");
 }
 
-// Deliver a schedule fire to the owning thread via `io.codex/mcp-input`. The
-// server returns true only when the thread has a live SSE stream; otherwise the
+// Deliver a schedule fire to the owning thread via `mcp-input`. The server
+// returns true only when the thread has a live SSE stream; otherwise the
 // store keeps the row pending for a later reconnect (never dropped).
 function deliverScheduleFire(entry) {
   const inputId = `schedule:${entry.subscription_id}:${entry.next_fire_at_ms}`;
@@ -1319,7 +1266,7 @@ function deliverScheduleFire(entry) {
     text,
   };
   try {
-    return browserMcpServer.pushMcpInput(entry.thread_id, inputId, content);
+    return browserMcpServer.pushMcpInput(entry.thread_id, inputId, content, text);
   } catch {
     return false;
   }
@@ -1406,13 +1353,19 @@ function rememberThreadIdentities(threads) {
   }
 }
 
+let appServerWasConnected = false;
 appServerClient.on("status", (status) => {
   if (!status.connected) {
+    appServerWasConnected = false;
     for (const panel of terminalPanelsByWindowId.values()) {
       markRunningTerminalsLost(panel.state);
       sendTerminalPanelState(panel);
     }
   } else {
+    if (shouldReconnectDirectoryWatches(appServerWasConnected, status)) {
+      void backendDirectoryWatchManager.reconnect();
+    }
+    appServerWasConnected = nextDirectoryWatchConnectedState(status);
     for (const panel of terminalPanelsByWindowId.values()) {
       void refreshTerminalPanelSessions(panel);
     }
@@ -1582,6 +1535,31 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   await appServerClient.ready();
   return appServerClient.getMobileConnectionInfo();
 });
+
+// Cloud agent console: the renderer asks for typed facts; this process owns
+// the MCP client and the control-service credentials. Failures resolve as
+// typed results so the UI can distinguish "not shipped yet" from "offline".
+{
+  const { createCloudAgentApi } = require("./cloudAgentControl.cjs");
+  const cloudAgentApi = createCloudAgentApi();
+  const handle = (channel, invoke) =>
+    ipcMain.handle(channel, async (_event, ...args) => invoke(...args));
+  handle("codex:cloudAgent:instances", () => cloudAgentApi.listInstances());
+  handle("codex:cloudAgent:profiles", () => cloudAgentApi.listProfiles());
+  handle("codex:cloudAgent:spawn", (input) => cloudAgentApi.spawnInstance(input));
+  handle("codex:cloudAgent:send", (threadId, text) =>
+    cloudAgentApi.sendInput(threadId, text),
+  );
+  handle("codex:cloudAgent:read", (threadId) =>
+    cloudAgentApi.readConversation(threadId),
+  );
+  handle("codex:cloudAgent:authBegin", (profileName) =>
+    cloudAgentApi.beginUserAuth(profileName),
+  );
+  handle("codex:cloudAgent:authPoll", (profileName) =>
+    cloudAgentApi.pollUserAuth(profileName),
+  );
+}
 
 [
   ["codex:startAccountLogin", "account/login/start", (payload) => payload],
@@ -2392,7 +2370,17 @@ ipcMain.handle("codex:readLocalFile", async (event, target, options = {}) => {
 registerIpcHandler("codex:writeLocalFile", (target, content) =>
   writeLocalFileTarget(target, content, defaultWorkspace),
 );
-registerIpcHandler("codex:listLocalDirectory", listLocalDirectoryTarget);
+// Listing a directory is also the moment the renderer may expand it. Register
+// the directory on the renderer's active backend watch so nested changes keep
+// reaching the tree without widening the IPC surface.
+ipcMain.handle("codex:listLocalDirectory", async (event, target) => {
+  const listing = await listLocalDirectoryTarget(target);
+  const active = localDirectoryWatchCoordinator.getActive(event.sender.id);
+  if (active && isSameOrDescendantDirectory(active.watch.rootPath, listing.path)) {
+    await active.watch.addDirectory(listing.path);
+  }
+  return listing;
+});
 ipcMain.handle("codex:fileTree:watch", async (event, target) => {
   const sender = event.sender;
   const senderId = sender.id;
@@ -2403,10 +2391,10 @@ ipcMain.handle("codex:fileTree:watch", async (event, target) => {
     target,
     createWatch: (rootPath) => {
       const watchId = randomUUID();
-      const watch = createLocalDirectoryWatch({
+      const watch = backendDirectoryWatchManager.createWatch({
         rootPath,
-        watchDirectory: nodeFs.watch,
-        onChange: (changedPaths) => {
+        watchId,
+        onChanged: (changedPaths) => {
           if (
             sender.isDestroyed() ||
             !localDirectoryWatchCoordinator.isActive(senderId, watchId)
@@ -2438,6 +2426,7 @@ ipcMain.handle("codex:fileTree:watch", async (event, target) => {
   }
   return result;
 });
+
 ipcMain.handle("codex:fileTree:unwatch", async (event, watchId) => {
   localDirectoryWatchCoordinator.stop(event.sender.id, watchId);
   return { ok: true };
@@ -2571,23 +2560,6 @@ ipcMain.handle("codex:requestMicrophoneAccess", async () => {
     status: after,
     platform: process.platform,
   };
-});
-
-ipcMain.handle("codex:startRealtime", async (_event, payload) => {
-  return appServerClient.request("thread/realtime/start", {
-    threadId: payload.threadId,
-    outputModality: payload.outputModality ?? "text",
-    prompt: payload.prompt ?? undefined,
-    realtimeSessionId: payload.realtimeSessionId ?? undefined,
-    transport: payload.transport,
-    voice: payload.voice ?? undefined,
-  });
-});
-
-ipcMain.handle("codex:stopRealtime", async (_event, payload) => {
-  return appServerClient.request("thread/realtime/stop", {
-    threadId: payload.threadId,
-  });
 });
 
 let payloadWindowActivationPromise = null;
@@ -5000,30 +4972,6 @@ function getBootstrapRuntimeRecovery() {
   return bootstrapRuntimeRecovery;
 }
 
-function getRuntimeRestartController() {
-  if (!runtimeRestartController) {
-    runtimeRestartController = createRuntimeRestartRequestController({
-      execute: (notification, handoff) =>
-        observeClientRelaunchResult(
-          handleClientRelaunchNotification({
-            ...notification,
-            params: {
-              ...(notification?.params ?? {}),
-              runtimeRestartHandoff: handoff,
-            },
-          }),
-          {
-            broadcastStatus: broadcastRuntimeStatus,
-            logger: console,
-            reason: notification.params?.reason ?? notification.method ?? null,
-            requestId: notification.params?.requestId ?? null,
-          },
-        ),
-    });
-  }
-  return runtimeRestartController;
-}
-
 async function sendAutoResumeInput(thread, text) {
   return startThreadTurn({
     threadId: thread.id,
@@ -5106,12 +5054,13 @@ async function readThread(threadId, includeTurns, runtime = null) {
       Boolean(response.runConfig),
     ),
   );
-  return normalizeThreadReadResponse(
+  const normalized = normalizeThreadReadResponse(
     response,
     normalizeThread,
     applyPersistedRunConfig,
     runtime,
   );
+  return normalized;
 }
 
 async function subscribeThread(threadId) {
@@ -5170,6 +5119,9 @@ async function unsubscribeThread(threadId) {
   });
   const status =
     response.status === "unsubscribed" ? "unsubscribed" : "notSubscribed";
+  // Deliberately keep the `reply` input index here: idle unsubscribe does not
+  // mean the thread is gone, and `reply` may still target inputs it already
+  // received. The index is cleared on archive/delete instead.
   return { status };
 }
 
@@ -5319,7 +5271,10 @@ function isApprovalServerRequest(request) {
   return (
     request?.method === "item/commandExecution/requestApproval" ||
     request?.method === "item/fileChange/requestApproval" ||
-    request?.method === "item/permissions/requestApproval"
+    request?.method === "item/permissions/requestApproval" ||
+    // MCP elicitations (including URL/OAuth prompts) are user-facing
+    // interactions, not approvals, but they use the same renderer handoff.
+    request?.method === "mcpServer/elicitation/request"
   );
 }
 
@@ -5851,39 +5806,19 @@ async function readLocalImageTarget(target) {
 }
 
 async function listLocalDirectoryTarget(target) {
-  const directoryPath = await resolveLocalDirectoryPath(target);
-  const entries = await fs.readdir(directoryPath, { withFileTypes: true });
-  return {
-    path: directoryPath,
-    entries: entries
-      .filter((entry) => entry.isDirectory() || entry.isFile())
-      .map((entry) => ({
-        path: path.join(directoryPath, entry.name),
-        name: entry.name,
-        kind: entry.isDirectory() ? "directory" : "file",
-      }))
-      .sort(
-        (left, right) =>
-          Number(left.kind === "file") - Number(right.kind === "file") ||
-          left.name.localeCompare(right.name),
-      ),
-  };
+  return listLocalDirectoryViaAppServer({
+    defaultWorkspace,
+    request: (method, params) => appServerClient.request(method, params),
+    target,
+  });
 }
 
 async function resolveLocalDirectoryPath(target) {
-  if (typeof target !== "string" || !target.trim()) {
-    throw new Error("Cannot browse an empty directory path");
-  }
-
-  const trimmed = target.trim();
-  const directoryPath = path.isAbsolute(trimmed)
-    ? trimmed
-    : path.resolve(defaultWorkspace, trimmed);
-  const stat = await fs.stat(directoryPath);
-  if (!stat.isDirectory()) {
-    throw new Error("Only directories can be browsed");
-  }
-  return directoryPath;
+  return resolveLocalDirectoryPathViaAppServer({
+    defaultWorkspace,
+    request: (method, params) => appServerClient.request(method, params),
+    target,
+  });
 }
 
 function stopLocalDirectoryWatch(webContentsId) {

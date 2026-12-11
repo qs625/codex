@@ -21,8 +21,9 @@ use crate::model::AgentThreadId;
 use crate::model::TurnId;
 use crate::model::InferenceCallId;
 use crate::payload::RawPayloadKind;
-use crate::raw_event::RawTraceEventContext;
 use crate::raw_event::RawTraceEventPayload;
+use crate::trace_helpers::append_event_silent_best_effort;
+use crate::trace_helpers::write_json_payload_silent_best_effort;
 use crate::writer::TraceWriter;
 
 const INFERENCE_CALL_ID_HEADER: &str = "x-codex-inference-call-id";
@@ -171,7 +172,7 @@ impl InferenceTraceAttempt {
         let InferenceTraceAttemptState::Enabled(attempt) = &self.state else {
             return;
         };
-        let Some(request_payload) = write_json_payload_best_effort(
+        let Some(request_payload) = write_json_payload_silent_best_effort(
             &attempt.context.writer,
             RawPayloadKind::InferenceRequest,
             request,
@@ -179,8 +180,10 @@ impl InferenceTraceAttempt {
             return;
         };
 
-        append_with_context_best_effort(
-            &attempt.context,
+        append_event_silent_best_effort(
+            &attempt.context.writer,
+            &attempt.context.thread_id,
+            &attempt.context.codex_turn_id,
             RawTraceEventPayload::InferenceStarted {
                 inference_call_id: attempt.inference_call_id.clone(),
                 thread_id: attempt.context.thread_id.clone(),
@@ -218,8 +221,10 @@ impl InferenceTraceAttempt {
             return;
         };
 
-        append_with_context_best_effort(
-            &attempt.context,
+        append_event_silent_best_effort(
+            &attempt.context.writer,
+            &attempt.context.thread_id,
+            &attempt.context.codex_turn_id,
             RawTraceEventPayload::InferenceCompleted {
                 inference_call_id: attempt.inference_call_id.clone(),
                 response_id: Some(response_id.to_string()),
@@ -250,8 +255,10 @@ impl InferenceTraceAttempt {
                 output_items,
             )
         };
-        append_with_context_best_effort(
-            &attempt.context,
+        append_event_silent_best_effort(
+            &attempt.context.writer,
+            &attempt.context.thread_id,
+            &attempt.context.codex_turn_id,
             RawTraceEventPayload::InferenceFailed {
                 inference_call_id: attempt.inference_call_id.clone(),
                 upstream_request_id: upstream_request_id.map(str::to_string),
@@ -286,8 +293,10 @@ impl InferenceTraceAttempt {
                 output_items,
             )
         };
-        append_with_context_best_effort(
-            &attempt.context,
+        append_event_silent_best_effort(
+            &attempt.context.writer,
+            &attempt.context.thread_id,
+            &attempt.context.codex_turn_id,
             RawTraceEventPayload::InferenceCancelled {
                 inference_call_id: attempt.inference_call_id.clone(),
                 upstream_request_id: upstream_request_id.map(str::to_string),
@@ -342,14 +351,6 @@ fn next_inference_call_id() -> InferenceCallId {
     Uuid::new_v4().to_string()
 }
 
-fn write_json_payload_best_effort(
-    writer: &TraceWriter,
-    kind: RawPayloadKind,
-    payload: &impl Serialize,
-) -> Option<crate::RawPayloadRef> {
-    writer.write_json_payload(kind, payload).ok()
-}
-
 fn write_response_payload_best_effort(
     attempt: &EnabledInferenceTraceAttempt,
     response_id: Option<&str>,
@@ -363,22 +364,11 @@ fn write_response_payload_best_effort(
         token_usage,
         output_items: output_items.iter().map(trace_response_item_json).collect(),
     };
-    write_json_payload_best_effort(
+    write_json_payload_silent_best_effort(
         &attempt.context.writer,
         RawPayloadKind::InferenceResponse,
         &response_payload,
     )
-}
-
-fn append_with_context_best_effort(
-    context: &EnabledInferenceTraceContext,
-    payload: RawTraceEventPayload,
-) {
-    let event_context = RawTraceEventContext {
-        thread_id: Some(context.thread_id.clone()),
-        codex_turn_id: Some(context.codex_turn_id.clone()),
-    };
-    let _ = context.writer.append_with_context(event_context, payload);
 }
 
 #[cfg(test)]

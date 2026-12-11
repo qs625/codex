@@ -48,7 +48,7 @@ UI 或用户可见工作流先定义交互 contract：入口、运行反馈、�
   - 每个 designer 的 `<designer>/reviewer`：固定 UI design reviewer，只审 parent designer 的权威设计，通过“阻塞 → 修正 → 复审”给出最终 PASS。
 - `ui_design`、`ui_design_2` 及各自 reviewer 都是固定 thread，持续复用而非按任务新建；仅在线程不存在或不可恢复时重建。每项 UI 任务只由一个 designer 持有唯一权威设计，另一位可承担独立 tranche 但不得生成竞争版本。设计交付实现前必须由该 designer 自己的固定 reviewer 明确 PASS；有阻塞项时 designer 原地改同一份权威设计并复审直到通过。reviewer 只向自己的 parent designer 汇报，designer 再向 PM 汇总结论与证据；PM 不越级接收 reviewer 的交付。设计成员不占开发 worktree，也不得实现产品代码。
 - UI 设计产物统一放在 `.morpheus/design/<requirement-slug>/`：每个需求一个目录，只留最终权威 `review.html` 和 `assets/`；修订原地更新，不建并行版本。PM 验收时检查目录归属、唯一权威 HTML、图片引用和 reviewer PASS。
-- UI 设计获得 reviewer PASS 后，必须先向用户提交权威 `review.html`、关键交互 contract、实现范围与主要取舍，状态记 `design_complete_awaiting_user_approval`。只有用户明确确认后，PM 才能派发开发 owner 或进入产品代码实现；沉默、仅查看设计稿、designer/reviewer PASS、PM 自行认可或既有宽泛授权都不能替代这次确认。用户要求修改时，designer 原地更新同一份权威设计并重新过 reviewer，再请求确认。该门禁不追溯阻断用户确认前已授权且正在实施的任务。
+- UI 设计获得 reviewer PASS 后，必须先向用户提交权威 `review.html`、关键交互 contract、实现范围与主要取舍，状态记 `design_complete_awaiting_user_approval`。只有用户明确确认后，PM 才能派发开发 owner 或进入产品代码实现；沉默、仅查看设计稿、designer/reviewer PASS、PM 自行认可或既有宽泛授权都不能替代这次确认。用户要求修改时，designer 原地更新同一份权威设计并重新过 reviewer，再请求确认。该门禁不追溯阻断用户确认前已授权且正在实施的任务。该门禁**只适用于大 UI 改动**；小改动按上一条直接实现，不要为了让流程「完整」而把 designer 拉进来（2026-12-07 用户明确纠正）。
 - 需要额外专业能力、独立 code review 或并行研究时可增加临时 subagent，任务结束后及时关闭。开发 worktree 上限为三个：新增开发 agent 必须复用空闲的固定 dev checkout，不得自建第四个或更多；确需扩容先说明收益、磁盘成本和回收方案并取得同意。不修改产品代码的设计、研究或 review agent 不占 worktree。
 
 固定 checkout（均在 `~/.morpheus/` 下）：`source_workspace`→`owner_main`；`-dev`→`owner_dev`；`-dev-2`→`owner_dev_2`；`-dev-3`→`owner_dev_3`。
@@ -97,7 +97,8 @@ UI 或用户可见工作流先定义交互 contract：入口、运行反馈、�
 
 1. 明确 contract，检查 progress、依赖、冲突和 checkout。
 2. 在面板 `create` 该任务。
-3. UI 工作先完成唯一权威设计与 reviewer PASS，向用户提交设计并等待明确确认；确认前不得派发实现。
+3. **大** UI 工作（新界面、新工作流、整体重排、新交互形态）先完成唯一权威设计与 reviewer PASS，向用户提交设计并等待明确确认；确认前不得派发实现。
+   - 复用既有组件与交互、只调整合并边界、文案、计数、间距或单个组件局部行为的小改动，**不走设计稿与设计确认门禁**，直接派开发 owner 实现 + 独立 code review + 安装态验收。判定标准是「是否引入新的交互形态或新的视觉结构」，不是「是否改到 UI 文件」（2026-12-07 用户明确纠正）。
    - 设计稿就绪或用户询问时，**直接在该线程内置 Browser（`mcp__morpheus_browser__browser` 的 `open`，传绝对本地路径）打开**，已有 tab 优先复用；不要用系统 `open`，不要只给路径或转外部浏览器。
 4. 获得确认后更新 progress，向固定 owner 派发完整 brief，并把面板任务推进到 `doing`。
 5. owner 完成后先记录回报，再按设计意图、不变量、禁止路径和回归矩阵验收；返工或阻塞写进面板。

@@ -16,6 +16,8 @@ use crate::test_support::load_plugins_config as load_plugins_config_input;
 use crate::test_support::write_curated_plugin_sha_with as write_curated_plugin_sha;
 use crate::test_support::write_file;
 use crate::test_support::write_openai_curated_marketplace;
+use crate::test_support::write_plugin;
+use crate::test_support::write_plugin_with_version;
 use config_service::AppToolApproval;
 use config_service::CONFIG_TOML_FILE;
 use config_service::ConfigLayerEntry;
@@ -36,36 +38,6 @@ use tempfile::TempDir;
 use toml::Value;
 
 const MAX_CAPABILITY_SUMMARY_DESCRIPTION_LEN: usize = 1024;
-
-fn write_plugin_with_version(
-    root: &Path,
-    dir_name: &str,
-    manifest_name: &str,
-    manifest_version: Option<&str>,
-) {
-    let plugin_root = root.join(dir_name);
-    fs::create_dir_all(plugin_root.join(".codex-plugin")).unwrap();
-    fs::create_dir_all(plugin_root.join("skills")).unwrap();
-    let version = manifest_version
-        .map(|manifest_version| format!(r#","version":"{manifest_version}""#))
-        .unwrap_or_default();
-    fs::write(
-        plugin_root.join(".codex-plugin/plugin.json"),
-        format!(r#"{{"name":"{manifest_name}"{version}}}"#),
-    )
-    .unwrap();
-    fs::write(plugin_root.join("skills/SKILL.md"), "skill").unwrap();
-    fs::write(plugin_root.join(".mcp.json"), r#"{"mcpServers":{}}"#).unwrap();
-}
-
-fn write_plugin(root: &Path, dir_name: &str, manifest_name: &str) {
-    write_plugin_with_version(
-        root,
-        dir_name,
-        manifest_name,
-        /*manifest_version*/ None,
-    );
-}
 
 fn init_git_repo(repo: &Path) {
     run_git(repo, &["init"]);

@@ -37,7 +37,6 @@ pub struct ResponsesApiTool {
 #[serde(tag = "type")]
 #[allow(clippy::large_enum_variant)]
 pub enum LoadableToolSpec {
-    #[allow(dead_code)]
     #[serde(rename = "function")]
     Function(ResponsesApiTool),
     #[serde(rename = "namespace")]

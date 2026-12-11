@@ -26,6 +26,7 @@ import { ConversationVirtualList } from "./ConversationVirtualList";
 import type { OpenRecordedPatch } from "./FileChangeRow";
 import { RunConfigPicker } from "./RunConfigPicker";
 import { ComposerUsageFooter } from "./ComposerUsageFooter";
+import { QueuePendingInput } from "./QueuePendingInput";
 import {
   RETRY_ROW_HEIGHT,
   RetryStatusCard,
@@ -37,6 +38,7 @@ import {
   type RunConfigSelection,
 } from "../lib/runConfig";
 import type { ConversationScrollMemory } from "../lib/conversationScroll";
+import { placeRetryRowAfterAnchor } from "../lib/retryRowState";
 import { toErrorMessage } from "../lib/shared";
 import {
   MarkdownImageBasePathProvider,
@@ -46,7 +48,6 @@ import {
   ChevronDownIcon,
   GearIcon,
   GridIcon,
-  MicrophoneIcon,
   OpenIcon,
   PlusIcon,
   SearchIcon,
@@ -72,7 +73,6 @@ import {
   type ConversationSearchResult,
   type ConversationSearchResponse,
 } from "../lib/conversationSearch";
-import { isVoiceCaptureToggleDisabled } from "../lib/voiceCaptureState";
 import type {
   AppDomAnnotationDraft,
   ConversationAnnotationDraft,
@@ -99,10 +99,10 @@ import type {
   ThreadProviderDescriptor,
   ThreadProviderListResponse,
   ThreadGoal,
+  ThreadPendingInput,
   ThreadSkill,
   TreeMenuState,
   TreeNode,
-  VoiceCaptureStatus,
   WorkflowSummary,
 } from "../types";
 
@@ -140,6 +140,7 @@ function isAppDomAnnotationDraft(
 
 function SidebarPanelImpl({
   globalAction,
+  cloudAgentGroup,
   collapsedSet,
   collapsedProjectSet,
   deletingThreadIds,
@@ -167,6 +168,7 @@ function SidebarPanelImpl({
   workspacePath,
 }: {
   globalAction?: ReactNode;
+  cloudAgentGroup?: ReactNode;
   collapsedSet: Set<string>;
   collapsedProjectSet: Set<string>;
   deletingThreadIds: Set<string>;
@@ -291,6 +293,7 @@ function SidebarPanelImpl({
           selectedProjectId={selectedProjectId}
           selectedThreadId={selectedThreadId}
         />
+        {cloudAgentGroup}
       </div>
 
       {settingsAction ?? <button
@@ -1452,6 +1455,7 @@ function ConversationPanelImpl({
   isSending,
   isStoppingTurn,
   retryRow,
+  pendingInput,
   runModels,
   runModelsError,
   runModelsLoading,
@@ -1486,13 +1490,11 @@ function ConversationPanelImpl({
   inspectableToolTransactionIds,
   isToolInspectorOpen,
   onStopTurn,
-  onToggleVoiceCapture,
+  onQueueMessage,
   selectedThread,
   selectedThreadId,
   selectedInjectedContextItemId,
   selectedToolTransactionId,
-  voiceCaptureMessage,
-  voiceCaptureStatus,
 }: {
   modelContextWindowOverride?: number | null;
   availableSkills: ThreadSkill[];
@@ -1511,6 +1513,7 @@ function ConversationPanelImpl({
   isSending: boolean;
   isStoppingTurn: boolean;
   retryRow?: RetryRowState | null;
+  pendingInput?: ThreadPendingInput | null;
   runModels: RunModel[];
   runModelsError: string | null;
   runModelsLoading: boolean;
@@ -1555,13 +1558,11 @@ function ConversationPanelImpl({
   inspectableToolTransactionIds: ReadonlySet<string>;
   isToolInspectorOpen: boolean;
   onStopTurn: () => void;
-  onToggleVoiceCapture: () => void;
+  onQueueMessage: () => void;
   selectedThread: Thread | null;
   selectedThreadId: string | null;
   selectedInjectedContextItemId: string | null;
   selectedToolTransactionId: string | null;
-  voiceCaptureMessage: string | null;
-  voiceCaptureStatus: VoiceCaptureStatus;
 }) {
   const { t: tComposer, locale } = useI18n("composer");
   const {
@@ -1572,6 +1573,9 @@ function ConversationPanelImpl({
     annotations: draftAnnotations = [],
   } = composerDraft;
   const activeTurnId = getInterruptibleTurn(selectedThread)?.id ?? null;
+  const isRetryWaiting =
+    retryRow?.phase === "waiting" || retryRow?.phase === "cancelFailed";
+  const canQueueMessage = activeTurnId != null && isRetryWaiting;
   const isThinking = isThreadThinking(selectedThread, {
     isLoadingThread,
     isSending,
@@ -1722,6 +1726,30 @@ function ConversationPanelImpl({
       locale,
     ],
   );
+  // Inline retry row: insert once right after the last entry that existed when
+  // the retry began, so it stays between the pre-retry item and any recovered
+  // content. The anchor cell can absorb later entries, so the placement splits
+  // it at the anchor entry and puts the row between the two halves.
+  const retryRowPlacement = useMemo(
+    () => placeRetryRowAfterAnchor(conversationCells, retryRow?.anchor),
+    [retryRow?.anchor, conversationCells],
+  );
+  const displayedConversationCells = retryRowPlacement.cells;
+  const conversationExtraRows = useMemo(() => {
+    const index = retryRowPlacement.extraRowIndex;
+    if (!retryRow || index == null) {
+      return undefined;
+    }
+    return [
+      {
+        index,
+        id: `retry:${retryRow.turnId ?? "turn"}`,
+        estimatedHeight: RETRY_ROW_HEIGHT,
+        node: <RetryStatusCard state={retryRow} />,
+      },
+    ];
+  }, [retryRow, retryRowPlacement]);
+
   const conversationSearchMatches = conversationSearchResults.results;
   const safeActiveSearchIndex =
     conversationSearchMatches.length > 0
@@ -1745,28 +1773,6 @@ function ConversationPanelImpl({
     conversationFocusSource === "search" && focusedSearchItem
       ? focusedSearchItem
       : focusedConversationItem;
-  // Inline retry row: insert once at the cell that was last displayed when the
-  // retry began, so it stays between the pre-retry item and any recovered
-  // content. Recomputed from the anchor id each render; falls back to the end
-  // when the anchor cell is no longer present.
-  const conversationExtraRows = useMemo(() => {
-    if (!retryRow || conversationCells.length === 0) {
-      return undefined;
-    }
-    const anchorIndex = retryRow.anchorCellId
-      ? conversationCells.findIndex((cell) => cell.id === retryRow.anchorCellId)
-      : -1;
-    const index =
-      anchorIndex >= 0 ? anchorIndex : conversationCells.length - 1;
-    return [
-      {
-        index,
-        id: `retry:${retryRow.turnId ?? "turn"}`,
-        estimatedHeight: RETRY_ROW_HEIGHT,
-        node: <RetryStatusCard state={retryRow} />,
-      },
-    ];
-  }, [retryRow, conversationCells]);
   const slashMenuVisible =
     composerPopover === null && slashQuery !== null && dismissedSlashQuery !== slashQuery;
   const commandSlashSuggestions = slashSuggestions.filter(
@@ -1778,12 +1784,6 @@ function ConversationPanelImpl({
   const workflowSlashSuggestions = slashSuggestions.filter(
     (suggestion) => suggestion.type === "workflow",
   );
-  const voiceCaptureActive =
-    voiceCaptureStatus === "requesting" ||
-    voiceCaptureStatus === "connecting" ||
-    voiceCaptureStatus === "listening" ||
-    voiceCaptureStatus === "stopping";
-
   useEffect(() => {
     const initialResponse = emptyConversationSearchResponse(
       conversationSearchQuery,
@@ -1802,7 +1802,7 @@ function ConversationPanelImpl({
     setConversationSearchPending(true);
     const timer = globalThis.setTimeout(() => {
       void buildConversationSearchResultsAsync(
-        conversationCells,
+        displayedConversationCells,
         conversationSearchQuery,
         { signal: controller.signal },
       )
@@ -1826,7 +1826,11 @@ function ConversationPanelImpl({
       globalThis.clearTimeout(timer);
       controller.abort();
     };
-  }, [conversationCells, conversationSearchOpen, conversationSearchQuery]);
+  }, [
+    displayedConversationCells,
+    conversationSearchOpen,
+    conversationSearchQuery,
+  ]);
 
   useEffect(() => {
     setSelectedSlashIndex(0);
@@ -2023,7 +2027,7 @@ function ConversationPanelImpl({
               <ConversationVirtualList
                 onOpenRecordedPatch={onOpenRecordedPatch}
                 key={selectedThreadId}
-                cells={conversationCells}
+                cells={displayedConversationCells}
                 extraRows={conversationExtraRows}
                 conversationKey={selectedThreadId}
                 containerRef={conversationScrollRef}
@@ -2057,6 +2061,8 @@ function ConversationPanelImpl({
         )}
         {isThinking ? <ThinkingIndicator /> : null}
       </div>
+
+      {isRetryWaiting ? <QueuePendingInput pending={pendingInput ?? null} /> : null}
 
       <footer className="composer-shell" ref={composerRef} style={{
         "--composer-max-height": `${Math.min(440, paneHeight * 0.45)}px`,
@@ -2371,7 +2377,11 @@ function ConversationPanelImpl({
               if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                 event.preventDefault();
                 if (!isApplyingRunConfig) {
-                  onSendMessage();
+                  if (canQueueMessage) {
+                    onQueueMessage();
+                  } else {
+                    onSendMessage();
+                  }
                 }
               }
             }}
@@ -2425,13 +2435,6 @@ function ConversationPanelImpl({
               )}
             </div>
           ) : null}
-          {voiceCaptureMessage ? (
-            <div
-              className={`composer-status composer-status-${voiceCaptureStatus}`}
-            >
-              {voiceCaptureMessage}
-            </div>
-          ) : null}
           <div className="composer-toolbar">
             <div className="composer-tools" ref={addRef}
               onBlur={(event) => {
@@ -2481,23 +2484,6 @@ function ConversationPanelImpl({
               ) : null}
             </div>
             <div className="composer-actions">
-              <button
-                type="button"
-                className={`tool-button voice-button ${voiceCaptureActive ? "is-active" : ""} ${
-                  voiceCaptureStatus === "error" ? "is-error" : ""
-                }`}
-                aria-label={
-                  voiceCaptureActive ? tComposer("stopVoice") : tComposer("startVoice")
-                }
-                disabled={isVoiceCaptureToggleDisabled({
-                  selectedThreadId,
-                  isSending,
-                  isStoppingTurn,
-                })}
-                onClick={onToggleVoiceCapture}
-              >
-                {voiceCaptureActive ? <StopIcon /> : <MicrophoneIcon />}
-              </button>
               <RunConfigPicker
                 boundaryRef={panelRef}
                 open={composerPopover === "config"}
@@ -2519,19 +2505,40 @@ function ConversationPanelImpl({
                     : !selectedThreadId ||
                       isSending ||
                       isApplyingRunConfig ||
-                      voiceCaptureActive ||
                       (!draft.trim() &&
                         draftImages.length === 0 &&
                         draftFiles.length === 0 &&
                         draftSkills.length === 0 &&
                         draftAnnotations.length === 0)
                 }
-                aria-label={activeTurnId ? tComposer("stopTurn") : tComposer("sendMessage")}
+                aria-label={
+                  activeTurnId ? tComposer("stopTurn") : tComposer("sendMessage")
+                }
                 aria-busy={activeTurnId ? isStoppingTurn : undefined}
                 onClick={activeTurnId ? onStopTurn : onSendMessage}
               >
                 {activeTurnId ? <StopIcon /> : <SendIcon />}
               </button>
+              {canQueueMessage ? (
+                <button
+                  type="button"
+                  className="queue-send-button"
+                  disabled={
+                    isSending ||
+                    isApplyingRunConfig ||
+                    (!draft.trim() &&
+                      draftImages.length === 0 &&
+                      draftFiles.length === 0 &&
+                      draftSkills.length === 0 &&
+                      draftAnnotations.length === 0)
+                  }
+                  aria-label={tComposer("queueSend")}
+                  title={tComposer("queueSend")}
+                  onClick={onQueueMessage}
+                >
+                  <SendIcon />
+                </button>
+              ) : null}
             </div>
           </div>
         </div>

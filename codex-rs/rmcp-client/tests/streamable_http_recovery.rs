@@ -3,6 +3,7 @@ mod streamable_http_test_support;
 use pretty_assertions::assert_eq;
 
 use streamable_http_test_support::arm_session_post_failure;
+use streamable_http_test_support::arm_session_post_failure_with_body;
 use streamable_http_test_support::call_echo_tool;
 use streamable_http_test_support::create_client;
 use streamable_http_test_support::expected_echo_result;
@@ -49,6 +50,31 @@ async fn streamable_http_401_does_not_trigger_recovery() -> anyhow::Result<()> {
         second_error.to_string().contains("Auth required"),
         "401 must surface as an auth error, got {second_error}"
     );
+
+    Ok(())
+}
+
+/// A stale session is reported as 401 with a session-shaped body. That must
+/// recover in place (re-initialize and retry once), not surface as "Auth
+/// required" forever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn streamable_http_401_session_not_found_recovers_and_retries_once() -> anyhow::Result<()> {
+    let (_server, base_url) = spawn_streamable_http_server().await?;
+    let client = create_client(&base_url).await?;
+
+    let warmup = call_echo_tool(&client, "warmup").await?;
+    assert_eq!(warmup, expected_echo_result("warmup"));
+
+    arm_session_post_failure_with_body(
+        &base_url,
+        /*status*/ 401,
+        /*remaining*/ 1,
+        Some("Unauthorized: Session not found"),
+    )
+    .await?;
+
+    let recovered = call_echo_tool(&client, "recovered").await?;
+    assert_eq!(recovered, expected_echo_result("recovered"));
 
     Ok(())
 }

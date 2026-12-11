@@ -14,6 +14,10 @@
 - UI design 的设计产物验证不需要浏览器：使用静态结构/资源检查与固定 reviewer 独立视觉和 contract 审查；不例行要求 CDP、CU 或 installed host 测试。真实 baseline/参考取证、用户明确要求的交互演示，以及产品实现后安装验收分开处理。
 
 ## Stable Preferences
+- 审批/求助联系人优先级：**马诗麒（mashiqi，ou_1b168ce549dfca588d3e5ac8a3cc35b7）是非必要的最后选项**——他已经帮忙批过一次 RDS 工单，明确要求「非必要尽量找其他 owner，把我的名字存入 default info」。后续需要审批人时先找 gushixin、liuqiang.06 或其他对应 owner，只有确实找不到人时才回头找他（2026-12-11 明确要求）。
+- 提审批类工单后**不要主动私聊/建群联系审批人催办**，先安静等审批流转；只有确实卡死、且用户明确同意时才去联系（2026-12-11 用户明确要求「除非必要不要私聊审批人，先等审批」）。此条优先于此前「建群找审批人」的临时做法。
+- reviewer 一律由对应的 designer / owner 自己创建和维护（`spawn_agent` 用相对 task_name，如 `reviewer`，canonical path 即为 `<parent>/reviewer`）；PM 不代建、不直接操作 child 的 reviewer，只接收 designer/owner 转达的 PASS/FAIL 结论（2026-12-07 用户明确要求）。
+- 修改产品代码时 PM 不自己定位/自己改：直接派给对应 owner，由 owner 定位、实现、自测并走 reviewer。PM 只负责判断方向、验收、合并与安装态交付（2026-12-07 用户明确要求「修改代码不要老自己定位直接让 owner 改就行了」）。PM 只在纯文档、agent 规则、memory 文件这类非产品代码上直接改。
 - 设计稿准备好或用户询问时，直接在内置 Browser 打开，不只提供链接或等用户要求打开；已有对应 tab 优先复用，不重复打开外部浏览器（2026-11-13明确要求）。
   正确做法是 `morpheus_browser` MCP 的 `open` 接受绝对本地路径；`open -a` 只会交给 Finder 默认程序，不算「打开」。用户 2026-11-25 因此两次指出未打开，属执行缺陷。
 - 产品界面和 footer 弹层保持简洁，只呈现用户需要的指标、范围与必要状态；不堆叠测量公式、内部机制或实现原理说明。TTFT/token 速率 popup 去掉长解释，精简文案并保持数值、单位与短状态对齐（2026-11-13再次明确）。
@@ -23,6 +27,8 @@
 - i18n 使用自然中文，关键专业名词和产品名保留原文，不为全中文逐词硬译；Agent、Thread、Skill、Tool、Provider、MCP、API、TTFT 等按统一术语表使用，模型/工具标识、配置键与原始内容不翻译。
 - 已批准的 UI 设计文档含图片链接时，开发 owner 直接按文档实现，不另安排 designer 交接、图片协调或例行放行；仅文档无法回答的具体歧义再协调。代码审查与必要安装验收仍由既有流程负责。
 - 直接复用既有 UI 交互的简单修复，不要一律另走设计稿/审批；用户明确要求连续 patch 像 tool 一样合成 group 时直接实现，不新增设计，逐条 patch 和原 diff 交互完整保留（2026-11-18）。
+- 只有**大的 UI 改动**才走 ui_design / 权威 review.html / reviewer PASS 门禁；复用既有组件与交互、只调整合并边界、文案、计数或单个组件的局部行为，属小改动，直接由开发 owner 实现 + 独立 code review + 安装态验收，不要拉 designer 出稿（2026-12-07 用户两次明确纠正：把 apply_patch 与 tool 合并成一组、以及把组内 apply_patch 从嵌套折叠 header 改成同级单行，都不需要 UI 设计）。PM 不要在派发小 UI 修复后再向 designer 追加设计变更要求。
+- 本地代理（`~/traex-responses`）只做协议转换，**不得**自带并发上限、自造 429、或对总时长设上限。遇到 429 先确认是上游返回还是本地编造；本地 `Semaphore` 闸门、`max_concurrency` 配置、`busy_error()` 已全部删除，不要再加回来（2026-12-07 用户明确要求「本地代理不要做这些乱七八糟的东西」）。
 - Runtime restart 必须可靠完成；发生失败把具体报错作为正常后续输入送到发起的 self 线程，不能只弹错误后留下不可用会话。prepare 只完成退出前必须的状态稳定与持久化，不等待整套 teardown，也不把它搬到 stop 阶段；普通连接、内存等资源交进程退出后系统回收。本次修复不得以升级 Launcher 或新增 closed-writer 机制为前提（2026-11-18）。
 - Tools Metadata 只统计当前实际提供给模型的已注册工具名称、描述、schema 等定义；instruction、角色、环境和异步上下文应计入各自语义类别，保留真实占用。未观测到定义集合与已知空集合必须区分，不将逻辑字节或估算 token 说成实际传输/精确 token。
 - 请求缓存命中率参考dsh放在composer，与composer整体布局一起设计，不放右侧Thread Analysis面板；保持输入区与usage入口一体化。
@@ -42,7 +48,15 @@
 - Runtime restart 恢复应保持直接：退出前把当时 active turns durable 标记为 typed `interrupted` 并完成写盘，启动时利用已有的单次 `thread/list` 为每个 interrupted thread 发送一条普通恢复 user input；客户端不清状态、不确认成功、不重试，后端正常 turn lifecycle 自然负责 `interrupted -> active` 和继续推进。不要把 Launcher PID、start identity、generation 或重复 participant 名单接入 thread 恢复协议。
 - 普通进程退出和重启退出调用同一个实际退出实现。退出打断的 turn 使用普通 `Interrupted` 生命周期状态。启动恢复沿用已有的持久退出来源，区分用户主动停止。准备阶段限于退出前必要的状态稳定和落盘（2026-11-19）。
 - 全程使用中文进行工作和记录。
-- 普通开发应先在对应 `dev` checkout 提交，再 merge 回主分支。
+- 普通开发在对应 `dev` checkout 的分支上提交，推分支跑 Bits CI；**CI 两个 job 全绿后 PM 才合并进 main**。owner 不得直接改 canonical main，CI 没绿不算交付完成（2026-12-04）。
+- CI 的 Rust job 已是 8 core / 32G（cgroup 800000 100000），无需再申请 ResourceCombo；`rust-target` 单一固定 key 缓存命中约 4GiB、restore 约 114s（2026-12-04）。
+- CI 的自动门禁在功能分支与 main 都要有：`main` 是 merge-only（只允许 `merge_commit`），Bits 把「MR 合并到目标分支」投递为 **`submit`** 事件而不是 `push`，所以 `ci.yaml` / `mcp-servers.yaml` 的 `trigger.change.types` 必须含 `submit`（当前为 `create/push/update/submit`，block 列表写法；inline flow 列表会把 submit 静默丢掉）。不要再尝试用 `branches: ['!main']` 关闭 main，也不要假设 main 直推会触发 `push`。
+- 实测（2026-12-07 03:1x）main 上的 submit 触发**不可靠**：`ci.yaml` 在 main 上总共只有 1 个 submit run（`1267851132162` @ `30793287b0`，正是改 trigger 的那次 merge），之后 `d1c2ba4987` / `5c51845fea` / `9e19a6f699` 三次 main merge 都没有产生 run（`runs list --branch main --file ci.yaml` 最新仍停在 `30793287b0`）。已排除分支过滤（`branches: ['!main']` 早已移除）与缺 submit 两种解释。结论：不要为了「让 main 触发」再改 trigger；分支 CI 是唯一可靠自动门禁，main 侧以 PM 本地完整 Capsule 构建 + 安装态验收为准，main run 只当作可遇不可求的补充。
+- CI 只挡「会破坏 main 的错误」，不做全量门禁：只跑 `cargo check --all-targets`、前端 `tsc`、前端单测 + renderer build；不跑全量 `cargo test`、clippy/fmt、release 构建、Capsule、macOS 测试。新增 CI 步骤必须能说明「不加会漏掉什么错误」。CI 目标时间 ≤5 分钟，要权衡开发时间，不能要求太全面（2026-12-04）。
+- Runtime Capsule **不在 CI 构建**，由 PM 在本地 macOS 构建、下载安装与验收。原因：Capsule 必须 arm64 macOS（脚本硬编码 `--arch=arm64`、Swift helper 需 swiftc 原生编译），Bits 公共 macOS 池是 Intel，arm64 Tron 环境 `tron.macOS_applesilicon.nvm` 需平台开通且当前无权限（2026-12-04）。
+- 代码已托管到公司仓库 `sia/sia-code-agent`（remote `sia`），并配置 Bits CI（`.codebase/pipelines/ci.yaml`，pipeline `morpheus ci`）。CI 全绿后它是 owner 的默认验证入口：owner 推分支等 CI，不再本地跑 `cargo check`/`cargo test`/`pnpm test`/`tsc`；仅 CI 覆盖不到的场景（macOS computer-use、安装态）才本地补跑。CI 由专职 `owner_ci` 维护，产品 owner 不顺手改 CI。不考虑与上游同步，这是独立产品（2026-12-04）。
+- CI 不跑 computer-use 相关测试（`apps/root-worker-prototype/electron/computerUse*.test.cjs`），仅在 CI 执行侧排除，测试文件本身保留（2026-12-04）。
+- 多个 CI run 并发时缓存不得互相覆盖：`actions/cache` 的 save key 必须 per-commit 不可变（如 `rust-target-<branch>-<lockhash>-<shortsha>`），恢复靠前缀 `restore_keys`；不要用全局兜底 key（2026-12-04）。
 - 不要把 `dev` checkout 的改动文件手工复制、覆盖或 apply 回主仓库代替 merge。
 - 固定 owner 空闲时不要主动关闭；后续同一 checkout 优先直接续用 `followup_task`，只有 thread 不可用时才重建。
 - 固定 owner 的 reviewer 也应长期复用：每个 owner 使用同一个 `<owner>/reviewer` child，不要每个任务或每轮 review 新建 reviewer。
@@ -58,6 +72,8 @@
 - PM 汇报任务数量和状态时必须覆盖完整队列，包括 queued、dispatched、in-progress、merged、pending_capsule_delivery、installed_effective；不要只报当前正在验收或刚触发的任务，避免遗漏用户之前已提出但暂未派发的排队任务。
 - Thread tree 的用户可见状态不要暴露 runtime 的 `loaded/notLoaded`，也不要显示 `Inactive` 或 `Idle`。正在执行显示 `Active`，等待显示对应 `Waiting`，没有当前工作且没有权威失败时统一显示灰色 `Done`；`Done` 表示当前工作已收口，不代表 thread 以后不能再次启动。
 - Conversation 中连续的 typed command event 应沿用现有 tool item 的分组体验合并展示，并为 command event group 提供 speaker 入口；分组只改变展示，不得丢失逐条审计事实或改变 backend/model context。speaker 的朗读范围、播放状态和增量行为必须先通过真实 UI 设计确认，不能仅添加一个无明确语义的图标。
+- 同一份信息在 context 里只保留一处，不在工具定义 description 与独立 section 之间重复。MCP server 的 initialize instructions 已改为独立 `MCP Servers` 段，`namespace mcp__X__` / `tool_search` / code-mode exec 描述里不得再重复该文本（2026-12-03）。
+- 不要凭空把单一实现拆成「只改展示」和「改模型文本」等看似可选的方案。init context 的 sections 是发送内容的投影，加 section 就等于发 developer 文本，只有一个实现路径。若不确定某个机制是否存在，先查代码再给选项，不要用猜测构造选择题（2026-12-03 用户明确纠正）。
 - 当已有 queued 任务解除阻塞且存在空闲、不冲突的 dev checkout 时，应主动并行派发；不要等用户追问才推进。若暂不派发，必须明确说明原因（例如 checkout 忙、依赖未 merge、文件/语义冲突或需要先验收高风险修复）。
 - 做代码质量、模块化和性能优化时不要过度保守，不要只挑很小很安全的改动；在设计意图、不变量、禁止路径和回归矩阵清楚的前提下，应主动推进更大但连贯的优化 tranche。
 - 当普通产品开发队列清空、没有高风险 merge、Runtime Capsule 构建重启或安装态验收在途时，PM 应主动利用空档安排代码清理、模块化或性能优化，不等用户重复提醒。代码健康任务仍遵守全局独占规则：在当前安全边界完成后启动，由 `owner_main` 优先承担；每轮选择一个高杠杆、可完整收口的大 tranche，完成 review/回归后重新评估产品队列，新产品任务到来时不得让无边界的长期重构阻塞交付。
@@ -88,6 +104,12 @@
 - 派发任务时，`followup_task` 的 `content` 必须是结构化 parts 数组（`[{"type":"text","text":...}]`），不能传 JSON 字符串；调用报解析失败必须立即补发并确认送达，不能因为下一条用户消息换了话题就当作没发生。派发完成的判据是目标确认收到，不是“我调用了工具”。
 - 这条已在 2026-11-24 复发过一次：写长 brief 时正文里带大量反引号、引号和中文标点，很容易整段被当成字符串塞进 `content`。写长消息后先自检 `content` 是数组、每个元素有 `type`/`text` 两个键，再发；报 `expected a sequence` 就是同一个错误，立刻重发而不是换个说法绕开。
 - 任务面板及其他 UI 不要放说明性/解释性文案（例如「看板数据只读；你在这里输入的内容会作为消息发给模型处理」「客户端存储 · 实时快照」「新任务会进入待处理，之后由模型推进状态」这类）。界面只呈现必要信息与可操作控件，不解释系统如何工作；后续新增 UI 默认也不加此类文案。
+- 客户端自有的模型可见能力**一律走 MCP 协议**（`morpheus-client` MCP server），**不要再用 dynamic tool**。`publish_artifact` 已于 `5e54164827` 迁入该 server（`threadConfig.cjs` 的 `dynamicTools` 已删除），新增的 `reply` 也在同一 server；历史 `dynamicToolCall` item 只读渲染、不迁移。2026-12-07 用户明确要求「就用 mcp 协议」。
 - 文件哈希必须用 `shasum -a 256` 并给出完整 64 位；不要把 shasum 默认 SHA-1（40 位）标成 SHA-256。2026-11-27 owner 回报「SHA-256 60be5507…」实为 SHA-1，导致 PM 误判版本不一致、多花一轮澄清。
 - 日志噪声治理不是批量降级：每一项必须先判定是「有意采样」还是「真实缺陷」，只有前者才降级别；真实失败（HTTP 429/5xx、schema rejection、超时、tool 丢弃）级别不得降低。去重必须是进程级（同 manifest 路径+原因只报一次）。
 - 切换/重置 owner 的 checkout 前，若 `git status` 非空，必须先 `git diff` 看清内容并确认归属；禁止用 `git checkout -- .`、`git reset --hard`、`git clean -fd` 清理 owner 工作区。应保留的改动先 stash 或提交再操作。2026-11-27 PM 在 dev checkout 上因此丢弃过一个未归档改动（后证实与已提交内容一致，未造成实际损失），但流程本身错误。
+
+- 构建/重编译（Capsule、cargo release 等）要低优先级运行，避免拖慢用户机器：优先 `nice -n 15` 或限制 `CARGO_BUILD_JOBS`；用户反馈 2026-11-30 构建期间机器明显卡顿（load 61，rustc 300%+ CPU）。
+
+- 代码去品牌化已定方案（2026-12-01）：直接去掉 codex 前缀（`CodexTurn`→`Turn`、`codex-app-server`→`app-server`），不换成 Morpheus/RootWorker 等新品牌名；范围包含 crate 名整体重命名与全仓 `use` 重写，不只是类型名。必须等当前在途功能（code-mode yield/wait 删除、external agent 运行时删除、exec cell 事件 UI）全部合并后再开始，不并行。保留 `CODEX_HOME`、provider id `codex`、`gpt-*-codex` 模型名、`.codex-plugin` 格式、跨进程 env、已上报遥测名、`codex_cli_rs` originator。
+- 本机内存紧张（2026-12-01 实测 free 曾降到 4 页 / 约 65MB），并发 cargo 编译或全量测试会被 jetsam SIGKILL。跑 workspace 级测试必须 `CARGO_BUILD_JOBS=2` + `--test-threads=2`，且不要同时开多个 cargo 进程。

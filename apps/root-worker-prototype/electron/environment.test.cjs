@@ -7,11 +7,10 @@ const {
   resolveCargoCommand,
 } = require("./environment.cjs");
 
-test("Cargo trial resolves independently of inherited PATH, with explicit stock fallback", () => {
+test("Cargo resolves to the official command, honoring an explicit CARGO override", () => {
   const env = { HOME: "/Users/alice", PATH: "/old/rustup/bin" };
-  assert.equal(resolveCargoCommand(env, () => true), "/Users/alice/.local/share/morpheus/cargo/bin/cargo");
-  assert.equal(resolveCargoCommand(env, () => false), "cargo");
-  assert.equal(resolveCargoCommand({ ...env, MORPHEUS_CARGO_STOCK: "1" }, () => true), "/Users/alice/.cargo/bin/cargo");
+  assert.equal(resolveCargoCommand(env), "cargo");
+  assert.equal(resolveCargoCommand({ ...env, CARGO: "/opt/cargo/bin/cargo" }), "/opt/cargo/bin/cargo");
 });
 
 test("macOS desktop path keeps existing entries first and appends common paths", () => {

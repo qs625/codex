@@ -1,56 +1,8 @@
 use super::*;
+use feedback_api::emit_feedback_auth_recovery_tags;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
-struct Auth401FeedbackSnapshot<'a> {
-    request_id: &'a str,
-    cf_ray: &'a str,
-    error: &'a str,
-    error_code: &'a str,
-}
-
-impl<'a> Auth401FeedbackSnapshot<'a> {
-    fn from_optional_fields(
-        request_id: Option<&'a str>,
-        cf_ray: Option<&'a str>,
-        error: Option<&'a str>,
-        error_code: Option<&'a str>,
-    ) -> Self {
-        Self {
-            request_id: request_id.unwrap_or(""),
-            cf_ray: cf_ray.unwrap_or(""),
-            error: error.unwrap_or(""),
-            error_code: error_code.unwrap_or(""),
-        }
-    }
-}
-
-fn emit_feedback_auth_recovery_tags(
-    auth_recovery_mode: &str,
-    auth_recovery_phase: &str,
-    auth_recovery_outcome: &str,
-    auth_request_id: Option<&str>,
-    auth_cf_ray: Option<&str>,
-    auth_error: Option<&str>,
-    auth_error_code: Option<&str>,
-) {
-    let auth_401 = Auth401FeedbackSnapshot::from_optional_fields(
-        auth_request_id,
-        auth_cf_ray,
-        auth_error,
-        auth_error_code,
-    );
-    feedback_tags!(
-        auth_recovery_mode = auth_recovery_mode,
-        auth_recovery_phase = auth_recovery_phase,
-        auth_recovery_outcome = auth_recovery_outcome,
-        auth_401_request_id = auth_401.request_id,
-        auth_401_cf_ray = auth_401.cf_ray,
-        auth_401_error = auth_401.error,
-        auth_401_error_code = auth_401.error_code
-    );
-}
-
 /// Handles a 401 response by optionally refreshing ChatGPT tokens once.
 ///
 /// When refresh succeeds, the caller should retry the API call; otherwise
@@ -252,6 +204,7 @@ pub(super) struct ApiTelemetry {
         ProviderAttemptTiming,
         Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
     )>>,
+    request_retry_observer: Mutex<Option<model_service_api::SharedRequestRetryObserver>>,
 }
 
 impl ApiTelemetry {
@@ -282,7 +235,18 @@ impl ApiTelemetry {
             prepared_http_attempt: Mutex::new(None),
             http_attempts: Mutex::new(HashMap::new()),
             latest_http_attempt: Mutex::new(None),
+            request_retry_observer: Mutex::new(None),
         }
+    }
+
+    pub(super) fn with_request_retry_observer(
+        self,
+        observer: Option<model_service_api::SharedRequestRetryObserver>,
+    ) -> Self {
+        if let Ok(mut slot) = self.request_retry_observer.lock() {
+            *slot = observer;
+        }
+        self
     }
 
     pub(super) fn latest_http_attempt_context(&self) -> Option<ProviderAttemptTiming> {
@@ -389,6 +353,22 @@ impl RequestTelemetry for ApiTelemetry {
                 emit_body_size_facts(logical_request_id, send_ordinal, facts);
             },
         ));
+    }
+
+    fn on_retry_scheduled(
+        &self,
+        retry_ordinal: u64,
+        delay: Duration,
+        error: &TransportError,
+    ) {
+        let observer = self
+            .request_retry_observer
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        if let Some(observer) = observer {
+            observer.on_request_retry_scheduled(retry_ordinal, delay, error);
+        }
     }
 
     fn on_request(

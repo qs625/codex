@@ -3781,7 +3781,6 @@ async fn build_initial_context_prepends_model_switch_message() {
     let (session, turn_context) = make_session_and_context().await;
     let previous_turn_settings = PreviousTurnSettings {
         model: "previous-regular-model".to_string(),
-        realtime_active: None,
     };
 
     session
@@ -3832,7 +3831,6 @@ async fn record_context_updates_and_set_reference_context_item_persists_recovere
     session
         .set_previous_turn_settings(Some(PreviousTurnSettings {
             model: previous_context.model_info.slug.clone(),
-            realtime_active: Some(previous_context.realtime_active),
         }))
         .await;
     let expected_context_item = session.reference_context_item_for_turn(&turn_context).await;
@@ -3888,51 +3886,6 @@ async fn run_user_shell_command_does_not_set_reference_context_item() {
     assert!(
         session.reference_context_item().await.is_none(),
         "standalone shell tasks should not mutate previous context"
-    );
-}
-
-#[tokio::test]
-async fn realtime_conversation_list_voices_emits_builtin_list() {
-    let (session, _turn_context, rx) = make_session_and_context_with_rx().await;
-
-    handlers::realtime_conversation_list_voices(&session, "sub-id".to_string()).await;
-
-    let event = rx.recv().await.expect("event");
-    let voices = match event.msg {
-        EventMsg::RealtimeConversationListVoicesResponse(
-            RealtimeConversationListVoicesResponseEvent { voices },
-        ) => voices,
-        msg => panic!("expected list voices response, got {msg:?}"),
-    };
-    assert_eq!(
-        voices,
-        RealtimeVoicesList {
-            v1: vec![
-                RealtimeVoice::Juniper,
-                RealtimeVoice::Maple,
-                RealtimeVoice::Spruce,
-                RealtimeVoice::Ember,
-                RealtimeVoice::Vale,
-                RealtimeVoice::Breeze,
-                RealtimeVoice::Arbor,
-                RealtimeVoice::Sol,
-                RealtimeVoice::Cove,
-            ],
-            v2: vec![
-                RealtimeVoice::Alloy,
-                RealtimeVoice::Ash,
-                RealtimeVoice::Ballad,
-                RealtimeVoice::Coral,
-                RealtimeVoice::Echo,
-                RealtimeVoice::Sage,
-                RealtimeVoice::Shimmer,
-                RealtimeVoice::Verse,
-                RealtimeVoice::Marin,
-                RealtimeVoice::Cedar,
-            ],
-            default_v1: RealtimeVoice::Cove,
-            default_v2: RealtimeVoice::Marin,
-        },
     );
 }
 
@@ -4031,6 +3984,146 @@ impl SessionTask for GuardianDeniedApprovalTask {
     }
 }
 
+/// Finishes on its own so `on_task_finished` runs (the `completed` path).
+struct CompletesImmediatelyTask;
+
+impl SessionTask for CompletesImmediatelyTask {
+    fn kind(&self) -> TaskKind {
+        TaskKind::Regular
+    }
+
+    fn span_name(&self) -> &'static str {
+        "session_task.completes_immediately"
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        _session: Arc<SessionTaskContext>,
+        _ctx: Arc<TurnContext>,
+        _input: Vec<UserInput>,
+        _cancellation_token: CancellationToken,
+    ) -> Option<String> {
+        Some("done".to_string())
+    }
+}
+
+async fn wait_for_new_active_turn(sess: &Arc<Session>, finished_turn_id: &str) {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let active_turn_id = sess
+                .active_turn_context_and_cancellation_token()
+                .await
+                .map(|(turn, _)| turn.sub_id.clone());
+            if active_turn_id.as_deref().is_some_and(|id| id != finished_turn_id) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("queued input should start the next turn");
+}
+
+#[tokio::test]
+async fn queued_input_is_consumed_once_after_completed_turn() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        CompletesImmediatelyTask,
+    )
+    .await;
+    sess.queue_user_input_for_next_turn(queued_text("queued"), None)
+        .await
+        .expect("queue user input");
+
+    wait_for_new_active_turn(&sess, &tc.sub_id).await;
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "queue must be empty once the next turn consumes it"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+#[tokio::test]
+async fn queued_input_is_consumed_once_after_cancelled_turn() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: true,
+        },
+    )
+    .await;
+    sess.queue_user_input_for_next_turn(queued_text("queued"), None)
+        .await
+        .expect("queue user input");
+
+    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
+    wait_for_new_active_turn(&sess, &tc.sub_id).await;
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "cancelling the turn must still consume the queued input exactly once"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+/// Fails immediately so the turn's terminal `failed` path runs.
+struct FailsImmediatelyTask;
+
+impl SessionTask for FailsImmediatelyTask {
+    fn kind(&self) -> TaskKind {
+        TaskKind::Regular
+    }
+
+    fn span_name(&self) -> &'static str {
+        "session_task.fails_immediately"
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        session: Arc<SessionTaskContext>,
+        ctx: Arc<TurnContext>,
+        _input: Vec<UserInput>,
+        _cancellation_token: CancellationToken,
+    ) -> Option<String> {
+        session
+            .clone_session()
+            .send_event(
+                ctx.as_ref(),
+                EventMsg::Error(protocol::protocol::ErrorEvent {
+                    message: "forced failure".to_string(),
+                    codex_error_info: Some(protocol::protocol::ErrorInfo::BadRequest),
+                }),
+            )
+            .await;
+        None
+    }
+}
+
+#[tokio::test]
+async fn queued_input_is_consumed_once_after_failed_turn() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        FailsImmediatelyTask,
+    )
+    .await;
+    sess.queue_user_input_for_next_turn(queued_text("queued"), None)
+        .await
+        .expect("queue user input");
+
+    wait_for_new_active_turn(&sess, &tc.sub_id).await;
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "failed turn must still consume the queued input exactly once"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn guardian_auto_review_interrupts_after_three_consecutive_denials() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
@@ -4059,7 +4152,7 @@ async fn guardian_auto_review_interrupts_after_three_consecutive_denials() {
             "guardian denial circuit breaker should interrupt the turn; observed events: {observed:?}"
         )
     });
-    assert_eq!(aborted.reason, TurnAbortReason::Interrupted);
+    assert_eq!(aborted.reason, TurnAbortReason::Cancelled);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4118,7 +4211,7 @@ async fn guardian_helper_review_interrupts_after_three_consecutive_denials() {
             "helper review circuit breaker should interrupt the turn; observed events: {observed:?}"
         )
     });
-    assert_eq!(aborted.reason, TurnAbortReason::Interrupted);
+    assert_eq!(aborted.reason, TurnAbortReason::Cancelled);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -5039,6 +5132,143 @@ async fn steer_input_returns_active_turn_id() {
     assert!(sess.has_pending_input().await);
 }
 
+fn queued_text(text: &str) -> Vec<UserInput> {
+    vec![UserInput::Text {
+        text: text.to_string(),
+        text_elements: Vec::new(),
+    }]
+}
+
+#[tokio::test]
+async fn queue_user_input_for_next_turn_projects_id_preview_and_time() {
+    // Queue while a turn is active so the input stays pending for the next
+    // turn. Queueing with no active turn instead admits a turn immediately and
+    // the new turn consumes the queue (covered by
+    // `queue_user_input_without_active_turn_starts_one_and_consumes_queue`).
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_millis() as i64;
+
+    sess.queue_user_input_for_next_turn(queued_text("first line\nsecond line"), None)
+        .await
+        .expect("queue user input");
+
+    let summaries = sess.queued_user_input_summaries().await;
+    assert_eq!(summaries.len(), 1, "one queued user message");
+    let summary = &summaries[0];
+    assert!(!summary.id.is_empty(), "queued input needs a stable id");
+    assert_eq!(summary.preview, "first line", "preview is the first line");
+    assert!(
+        summary.queued_at_ms >= before,
+        "queued_at_ms must be the enqueue time"
+    );
+    // Tear down without a `Cancelled` abort: that reason would immediately
+    // admit a new turn to drain the queue we just asserted on.
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+#[tokio::test]
+async fn queue_user_input_preview_is_capped_by_backend() {
+    // Keep an active turn so the queued input is not immediately consumed; this
+    // asserts the backend's own preview cap, not the admission path.
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
+    let long = "x".repeat(500);
+    sess.queue_user_input_for_next_turn(queued_text(&long), None)
+        .await
+        .expect("queue user input");
+
+    let summaries = sess.queued_user_input_summaries().await;
+    assert_eq!(summaries[0].preview.chars().count(), 200);
+    // `Replaced` (not `Cancelled`) so the teardown cannot admit a new turn to
+    // drain the queued input we just asserted on.
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+#[tokio::test]
+async fn queue_user_input_rejects_a_stale_expected_turn() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
+
+    let error = sess
+        .queue_user_input_for_next_turn(queued_text("queued"), Some("stale-turn"))
+        .await
+        .expect_err("a stale expected turn must be rejected");
+    assert!(matches!(error, SteerInputError::ExpectedTurnMismatch { .. }));
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "rejected queueing must not add an item"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+#[tokio::test]
+async fn queue_user_input_without_active_turn_starts_one_and_consumes_queue() {
+    let (sess, _tc, _rx) = make_session_and_context_with_rx().await;
+    sess.queue_user_input_for_next_turn(queued_text("queued while idle"), None)
+        .await
+        .expect("queue user input");
+
+    assert!(
+        sess.active_turn.lock().await.is_some(),
+        "idle queueing must admit a turn immediately"
+    );
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "the new turn must consume the queued input"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
+}
+
+#[tokio::test]
+async fn queued_user_input_projection_never_reports_steered_input() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial request"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
+    sess.steer_input(queued_text("steered"), Some(&tc.sub_id), None)
+        .await
+        .expect("steer the active turn");
+
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "steered input belongs to the active turn, not the next-turn queue"
+    );
+}
+
 #[tokio::test]
 async fn steer_input_keeps_typed_annotation_with_model_visible_prompt() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
@@ -5074,6 +5304,7 @@ async fn steer_input_keeps_typed_annotation_with_model_visible_prompt() {
             content,
             response_item,
             model_input_provenance,
+            ..
         },
     ] = pending.as_slice()
     else {
@@ -5302,7 +5533,8 @@ async fn interrupt_accounts_active_goal_before_pausing() -> anyhow::Result<()> {
     .await;
     set_total_token_usage(&sess, post_goal_token_usage()).await;
 
-    sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
+    // A user Stop is `Cancelled`; only that pauses the active goal.
+    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
 
     let goal = GoalService
         .get_thread_goal(sess.as_ref())
@@ -7985,7 +8217,10 @@ async fn abort_review_task_emits_exited_then_aborted_and_records_history() {
     sess.spawn_task(Arc::clone(&tc), input, ReviewTask::new())
         .await;
 
-    sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
+    // A user Stop is `Cancelled`, and only that path records the model-visible
+    // `<turn_aborted>` marker; a shutdown `Interrupted` is resumable and must
+    // not look like a user interrupt (see `tasks/mod.rs`).
+    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
 
     // Aborting a review task should exit review mode before surfacing the abort to the client.
     // We scan for these events (rather than relying on fixed ordering) since unrelated events
@@ -8008,7 +8243,7 @@ async fn abort_review_task_emits_exited_then_aborted_and_records_history() {
                 exited_review_mode_idx = Some(event_idx);
             }
             EventMsg::TurnAborted(ev) => {
-                assert_eq!(TurnAbortReason::Interrupted, ev.reason);
+                assert_eq!(TurnAbortReason::Cancelled, ev.reason);
                 turn_aborted_idx = Some(event_idx);
                 break;
             }
@@ -8030,13 +8265,15 @@ async fn abort_review_task_emits_exited_then_aborted_and_records_history() {
 
     let history = sess.clone_history().await;
     // The `<turn_aborted>` marker is silent in the event stream, so verify it is still
-    // recorded in history for the model.
+    // recorded in history for the model. The marker role is config-driven:
+    // `agents.interrupt_message` selects a contextual user fragment, while the
+    // default (and MultiAgentV2) shape is a developer message.
     assert!(
         history.raw_items().iter().any(|item| {
             let ResponseItem::Message { role, content, .. } = item else {
                 return false;
             };
-            if role != "user" {
+            if role != "user" && role != "developer" {
                 return false;
             }
             content.iter().any(|content_item| {
@@ -8550,9 +8787,8 @@ async fn record_context_updates_bootstrap_persists_full_sections_when_no_durable
 
 /// An MCP server push admitted through the session sink becomes a pending
 /// `ResponseItem::McpInput` with connection-bound provenance, and the provider
-/// projection renders the `<mcp_input>` marker with server_name and input_id.
-/// Repeating the same input_id is treated as an independent input (dedup is
-/// intentionally out of scope).
+/// projection renders the `<mcp_input>` marker with the connection-bound source.
+/// Each push is treated as an independent input (there is no input id or dedup).
 #[tokio::test]
 async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     let (mut session, context) = make_session_and_context().await;
@@ -8563,15 +8799,19 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     let sink = session.mcp_input_sink();
     sink.push(mcp_types::McpInputPush {
         server_name: "github".to_string(),
-        input_id: "evt-1".to_string(),
+        text: None,
+        attachments: Vec::new(),
         content: serde_json::json!({"hello": "world"}),
+        source: None,
     })
     .await
     .expect("push should be admitted");
     sink.push(mcp_types::McpInputPush {
         server_name: "github".to_string(),
-        input_id: "evt-1".to_string(),
+        text: None,
+        attachments: Vec::new(),
         content: serde_json::json!({"hello": "again"}),
+        source: None,
     })
     .await
     .expect("duplicate id push should still be admitted");
@@ -8587,7 +8827,6 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     assert_eq!(inputs.len(), 2, "both pushes are independent pending inputs");
     assert_eq!(inputs[0].kind, protocol::mcp_input::McpInputKind::McpServer);
     assert_eq!(inputs[0].server_name, "github");
-    assert_eq!(inputs[0].input_id, "evt-1");
     assert_eq!(inputs[0].content, serde_json::json!({"hello": "world"}));
     assert_eq!(inputs[1].content, serde_json::json!({"hello": "again"}));
 
@@ -8601,8 +8840,9 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     };
     assert!(text.starts_with("<mcp_input>"));
     assert!(text.ends_with("</mcp_input>"));
+    // Content-only push keeps the legacy envelope: server name, no input id.
     assert!(text.contains("\"serverName\":\"github\""));
-    assert!(text.contains("\"inputId\":\"evt-1\""));
+    assert!(!text.contains("\"inputId\""));
 
     // Durability: once drained into history (as a turn would), the input is
     // written to the rollout, so it survives restart and replays. `pending`
@@ -8625,6 +8865,333 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
         "both MCP inputs must be persisted to the durable rollout"
     );
     assert_eq!(persisted[0].server_name, "github");
-    assert_eq!(persisted[0].input_id, "evt-1");
     assert_eq!(persisted[0].content, serde_json::json!({"hello": "world"}));
+}
+
+/// A pushed MCP input is assigned a stable id at the push source, so projecting
+/// the same persisted item twice (e.g. two `thread/read` replays) yields the
+/// same display id instead of a fresh uuid each time.
+#[tokio::test]
+async fn mcp_input_push_assigns_a_stable_id_across_projections() {
+    let (session, _context) = make_session_and_context().await;
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+
+    session
+        .mcp_input_sink()
+        .push(mcp_types::McpInputPush {
+            server_name: "github".to_string(),
+            text: Some("hi".to_string()),
+            attachments: Vec::new(),
+            content: serde_json::json!({}),
+            source: None,
+        })
+        .await
+        .expect("push should be admitted");
+
+    let response_item = session
+        .get_pending_input()
+        .await
+        .into_iter()
+        .find_map(|item| match item {
+            PendingInputItem::ResponseItem(item @ ResponseItem::McpInput { .. }) => Some(item),
+            _ => None,
+        })
+        .expect("pushed mcp input");
+    let ResponseItem::McpInput { id: Some(id), .. } = &response_item else {
+        panic!("push source must assign a display id");
+    };
+    assert!(id.starts_with("mcp-input-"));
+
+    let project_id = |item: &ResponseItem| match turn_items::parse_turn_item(item) {
+        Some(TurnItem::McpInput(input)) => input.id,
+        other => panic!("expected a projected McpInput item, got {other:?}"),
+    };
+    assert_eq!(project_id(&response_item), project_id(&response_item));
+}
+
+/// A push carrying the new `text`/`attachments` fields projects to a message
+/// whose body is the text (not the inlined content JSON), and image attachments
+/// with a data URL become `InputImage` parts.
+#[tokio::test]
+async fn mcp_input_sink_projects_text_and_image_attachments() {
+    let (session, _context) = make_session_and_context().await;
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+
+    let sink = session.mcp_input_sink();
+    sink.push(mcp_types::McpInputPush {
+        server_name: "github".to_string(),
+        text: Some("deploy finished".to_string()),
+        attachments: vec![protocol::mcp_input::McpAttachment {
+            kind: Some("image".to_string()),
+            mime: Some("image/png".to_string()),
+            name: Some("shot.png".to_string()),
+            data_url: Some("data:image/png;base64,AAAA".to_string()),
+            ..protocol::mcp_input::McpAttachment::default()
+        }],
+        content: serde_json::json!({"legacy": true}),
+        source: None,
+    })
+    .await
+    .expect("push should be admitted");
+
+    let pending = session.get_pending_input().await;
+    let input = pending
+        .iter()
+        .find_map(|item| match item {
+            PendingInputItem::ResponseItem(ResponseItem::McpInput { input, .. }) => Some(input),
+            _ => None,
+        })
+        .expect("mcp input pending");
+    assert_eq!(input.text.as_deref(), Some("deploy finished"));
+    assert_eq!(input.attachments.len(), 1);
+
+    let ResponseItem::Message { content, .. } = input.to_response_item() else {
+        panic!("mcp input should project to a user message");
+    };
+    assert_eq!(content.len(), 3);
+    let ContentItem::InputText { text: envelope } = &content[0] else {
+        panic!("expected provenance envelope");
+    };
+    assert!(envelope.starts_with("<mcp_input>"));
+    assert!(envelope.ends_with("</mcp_input>"));
+    // Text-bearing push renders a source-only envelope (no server name/id).
+    assert!(envelope.contains("\"source\":\"github\""));
+    assert!(!envelope.contains("\"serverName\""));
+    assert!(!envelope.contains("\"inputId\""));
+    assert!(!envelope.contains("legacy"));
+    assert_eq!(
+        content[1],
+        ContentItem::InputText {
+            text: "deploy finished".to_string(),
+        }
+    );
+    assert_eq!(
+        content[2],
+        ContentItem::InputImage {
+            image_url: "data:image/png;base64,AAAA".to_string(),
+            detail: None,
+        }
+    );
+}
+
+/// The canonical user-message projection is what gets persisted, so recording
+/// it must keep the exact original image bytes. Compression happens only in
+/// `for_prompt`.
+#[tokio::test]
+async fn recorded_user_prompt_keeps_original_image_bytes_in_rollout() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+    use image::ImageBuffer;
+    use image::Rgba;
+
+    let (mut session, context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+
+    let mut png = ImageBuffer::from_pixel(2048, 1286, Rgba([250u8, 250, 250, 255]));
+    for (x, y, pixel) in png.enumerate_pixels_mut() {
+        *pixel = if (x / 3 + y / 3) % 2 == 0 {
+            Rgba([16, 16, 16, 255])
+        } else {
+            Rgba([(x % 251) as u8, (y % 241) as u8, ((x ^ y) % 233) as u8, 255])
+        };
+    }
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(png)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .expect("encode png");
+    let png_bytes = encoded.into_inner();
+    let original_url = format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&png_bytes));
+
+    let input = vec![UserInput::Image {
+        image_url: original_url.clone(),
+        attachment_id: Some("img-raw".to_string()),
+    }];
+    let projected = model_input::project_user_input(input.clone());
+    session
+        .record_user_prompt_and_emit_turn_item(
+            &context,
+            &input,
+            ResponseItem::from(projected.response_input_item),
+            projected.model_input_provenance,
+        )
+        .await;
+    session.flush_rollout().await.expect("flush rollout");
+
+    let persisted = current_segment_raw_items(&session).await;
+    let image_url = persisted
+        .iter()
+        .find_map(|item| match item {
+            RolloutItem::ResponseItem(ResponseItem::Message { content, .. }) => content
+                .iter()
+                .find_map(|content| match content {
+                    ContentItem::InputImage { image_url, .. } => Some(image_url.clone()),
+                    _ => None,
+                }),
+            _ => None,
+        })
+        .expect("persisted image");
+    assert_eq!(image_url, original_url);
+}
+
+/// Text parts of every user message in the live model history (the same
+/// `ResponseItem`s sent to the model). Pre-existing contextual user messages
+/// (environment/multi-agent context) are included, so callers select the
+/// message they recorded.
+async fn recorded_user_message_texts(session: &Session) -> Vec<Vec<String>> {
+    session
+        .clone_prompt_history_items()
+        .await
+        .iter()
+        .filter_map(|item| match item {
+            ResponseItem::Message { role, content, .. } if role == "user" => Some(
+                content
+                    .iter()
+                    .filter_map(|part| match part {
+                        ContentItem::InputText { text } => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Selects the recorded user message whose text parts contain `body`.
+fn find_user_message_with_body<'a>(
+    messages: &'a [Vec<String>],
+    body: &str,
+) -> &'a [String] {
+    messages
+        .iter()
+        .find(|parts| parts.iter().any(|part| part == body))
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| panic!("no user message contains {body:?}: {messages:?}"))
+}
+
+async fn set_thread_source(session: &Session, thread_source: protocol::protocol::ThreadSource) {
+    session
+        .state
+        .lock()
+        .await
+        .session_configuration
+        .thread_source = Some(thread_source);
+}
+
+async fn record_text_user_prompt(session: &Session, context: &TurnContext, text: &str) {
+    let input = vec![UserInput::Text {
+        text: text.to_string(),
+        text_elements: Vec::new(),
+    }];
+    let projected = model_input::project_user_input(input.clone());
+    session
+        .record_user_prompt_and_emit_turn_item(
+            context,
+            &input,
+            ResponseItem::from(projected.response_input_item),
+            projected.model_input_provenance,
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn client_thread_user_input_carries_visible_client_envelope() {
+    let (session, context) = crate::test_support::make_session_and_context_with(
+        Some(protocol::protocol::SessionSource::VSCode),
+        |_| {},
+    )
+    .await;
+    set_thread_source(&session, protocol::protocol::ThreadSource::User).await;
+
+    record_text_user_prompt(&session, &context, "hello there").await;
+
+    let messages = recorded_user_message_texts(&session).await;
+    let texts = find_user_message_with_body(&messages, "hello there");
+    let [envelope, body, ..] = texts else {
+        panic!("expected envelope + body, got {texts:?}");
+    };
+    assert_eq!(
+        envelope,
+        r#"<mcp_input>{"source":"client"}</mcp_input>"#,
+        "client envelope carries only the source, no server name or input id"
+    );
+    assert_eq!(body, "hello there");
+}
+
+#[tokio::test]
+async fn non_client_threads_do_not_get_a_client_envelope() {
+    // Sub-agent thread (thread_source = Subagent).
+    let (subagent, sub_context) = crate::test_support::make_session_and_context_with(
+        Some(protocol::protocol::SessionSource::VSCode),
+        |_| {},
+    )
+    .await;
+    set_thread_source(&subagent, protocol::protocol::ThreadSource::Subagent).await;
+    record_text_user_prompt(&subagent, &sub_context, "child input").await;
+    let sub_messages = recorded_user_message_texts(&subagent).await;
+    let sub_texts = find_user_message_with_body(&sub_messages, "child input");
+    assert!(
+        sub_texts
+            .iter()
+            .all(|text| !protocol::mcp_input::is_client_provenance_envelope(text)),
+        "sub-agent input must not get a client envelope: {sub_texts:?}"
+    );
+    assert_eq!(sub_texts, ["child input".to_string()]);
+
+    // Exec-sourced thread with thread_source = User: still not an App client.
+    let (exec, exec_context) = crate::test_support::make_session_and_context_with(
+        Some(protocol::protocol::SessionSource::Exec),
+        |_| {},
+    )
+    .await;
+    set_thread_source(&exec, protocol::protocol::ThreadSource::User).await;
+    record_text_user_prompt(&exec, &exec_context, "exec input").await;
+    let exec_messages = recorded_user_message_texts(&exec).await;
+    let exec_texts = find_user_message_with_body(&exec_messages, "exec input");
+    assert_eq!(exec_texts, ["exec input".to_string()]);
+}
+
+#[test]
+fn hook_input_text_strips_only_the_client_envelope() {
+    let with_client = UserMessageItem::new(&[
+        UserInput::Text {
+            text: protocol::mcp_input::render_provenance_envelope("client"),
+            text_elements: Vec::new(),
+        },
+        UserInput::Text {
+            text: "real body".to_string(),
+            text_elements: Vec::new(),
+        },
+    ]);
+    assert_eq!(crate::session::turn::hook_input_message_text(&with_client), "real body");
+
+    // A real MCP input envelope (a different source) must be preserved verbatim.
+    let mcp_text = protocol::mcp_input::render_provenance_envelope("lark");
+    let with_mcp = UserMessageItem::new(&[UserInput::Text {
+        text: mcp_text.clone(),
+        text_elements: Vec::new(),
+    }]);
+    assert_eq!(
+        crate::session::turn::hook_input_message_text(&with_mcp),
+        mcp_text
+    );
+
+    // Image-only client input has no trailing text: the hook must see the empty
+    // string, never the envelope JSON.
+    let image_only = UserMessageItem::new(&[
+        UserInput::Text {
+            text: protocol::mcp_input::render_provenance_envelope("client"),
+            text_elements: Vec::new(),
+        },
+        UserInput::Image {
+            image_url: "data:image/png;base64,AAAA".to_string(),
+            attachment_id: None,
+        },
+    ]);
+    assert_eq!(
+        crate::session::turn::hook_input_message_text(&image_only),
+        ""
+    );
 }

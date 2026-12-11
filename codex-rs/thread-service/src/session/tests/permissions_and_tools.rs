@@ -854,30 +854,6 @@ fn submission_dispatch_span_prefers_submission_trace_context() {
 }
 
 #[test]
-fn submission_dispatch_span_uses_debug_for_realtime_audio() {
-    let _trace_test_context = install_test_tracing("codex-core-tests");
-
-    let dispatch_span = submission_dispatch_span(&Submission {
-        id: "sub-1".into(),
-        op: Op::RealtimeConversationAudio(ConversationAudioParams {
-            frame: RealtimeAudioFrame {
-                data: "ZmFrZQ==".into(),
-                sample_rate: 16_000,
-                num_channels: 1,
-                samples_per_channel: Some(160),
-                item_id: None,
-            },
-        }),
-        trace: None,
-    });
-
-    assert_eq!(
-        dispatch_span.metadata().expect("span metadata").level(),
-        &tracing::Level::DEBUG
-    );
-}
-
-#[test]
 fn op_kind_distinguishes_turn_ops() {
     assert_eq!(
         Op::OverrideTurnContext {
@@ -1349,9 +1325,12 @@ async fn shutdown_complete_does_not_append_to_thread_store_after_shutdown() {
 
     assert!(handlers::shutdown(&session, "sub-1".to_string()).await);
 
+    // Shutdown now flushes the live thread before closing it, so the durable
+    // writer sees one flush in addition to the create/shutdown lifecycle.
     assert_eq!(
         thread_store::InMemoryThreadStoreCalls {
             create_thread: 1,
+            flush_thread: 1,
             shutdown_thread: 1,
             ..Default::default()
         },
@@ -1451,6 +1430,35 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
         Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     session.services.agent_control = manager.agent_control();
+    // Shutdown commits the active turn abort through the live thread writer, so
+    // the fixture needs a persistence backend; otherwise teardown fails before
+    // the lifecycle contributors run.
+    let store = Arc::new(thread_store::InMemoryThreadStore::default());
+    let thread_store: Arc<dyn thread_store_api::ThreadStore> = store.clone();
+    let live_thread = LiveThread::create(
+        Arc::clone(&thread_store),
+        CreateThreadParams {
+            thread_id: session.conversation_id,
+            forked_from_id: None,
+            source: SessionSource::Exec,
+            thread_source: None,
+            base_instructions: BaseInstructions::default(),
+            dynamic_tools: Vec::new(),
+            metadata: ThreadPersistenceMetadata {
+                cwd: Some(turn_context.config.cwd.to_path_buf()),
+                model_provider: turn_context.config.model_provider_id.clone(),
+                memory_mode: ThreadMemoryMode::Disabled,
+                root_agent_role: None,
+                root_agent_path: None,
+                root_thread_mode: None,
+            },
+            event_persistence_mode: ThreadEventPersistenceMode::Limited,
+        },
+    )
+    .await
+    .expect("create thread persistence");
+    session.services.thread_store = thread_store;
+    session.services.live_thread = Some(Arc::new(live_thread));
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorder = Arc::new(LifecycleRecorder {
         calls: Arc::clone(&calls),
@@ -1494,61 +1502,31 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
 }
 
 #[tokio::test]
-async fn runtime_restart_idle_shutdown_emits_normal_shutdown_even_for_stale_turn_id() {
-    // Exercise both the public shutdown owner and the handler race where a
-    // snapshotted task finished before RuntimeRestartPrepare was dispatched.
-    for stale_turn_id in [None, Some("finished-turn"), Some("")] {
-        let (session, turn_context, rx_event) = make_session_and_context_with_rx().await;
-        let (tx_sub, rx_sub) = async_channel::bounded(4);
-        let (_agent_status_tx, agent_status) = watch::channel(AgentStatus::Completed(None));
-        let loop_session = Arc::clone(&session);
-        let loop_handle = tokio::spawn(async move {
-            submission_loop(loop_session, Arc::clone(&turn_context.config), SubmissionReceiver(rx_sub)).await;
-        });
-        let codex = Codex {
-            tx_sub,
-            rx_event,
-            agent_status,
-            session,
-            session_loop_termination: session_loop_termination_from_handle(loop_handle),
-        };
-        if let Some(turn_id) = stale_turn_id {
-            codex
-                .submit(Op::RuntimeRestartPrepare {
-                    turn_id: turn_id.to_string(),
-                })
-                .await
-                .expect("submit stale prepare");
-            let mut completion = codex.session.runtime_restart_interruption.subscribe();
-            tokio::time::timeout(Duration::from_secs(5), async {
-                loop {
-                    if completion.borrow().as_ref().is_some_and(|(turn, _)| turn == stale_turn_id.unwrap()) {
-                        break;
-                    }
-                    completion.changed().await.unwrap();
-                }
-            }).await.expect("idle prepare handled without shutting down writer");
-            assert!(futures::FutureExt::now_or_never(codex.session_loop_termination.clone()).is_none());
-            codex.shutdown_and_wait().await.expect("explicit test cleanup");
-        } else {
-            codex
-                .shutdown_for_runtime_restart_and_wait()
-                .await
-                .expect("idle shutdown");
-        }
-        let mut normal_shutdown = false;
-        while let Ok(event) = codex.rx_event.try_recv() {
-            assert!(!matches!(
-                event.msg,
-                EventMsg::RuntimeRestartShutdownComplete | EventMsg::TurnAborted(_)
-            ));
-            normal_shutdown |= matches!(event.msg, EventMsg::ShutdownComplete);
-        }
-        assert!(
-            normal_shutdown,
-            "idle session must fully shut down normally"
-        );
+async fn idle_shutdown_emits_normal_shutdown_without_turn_abort() {
+    let (session, turn_context, rx_event) = make_session_and_context_with_rx().await;
+    let (tx_sub, rx_sub) = async_channel::bounded(4);
+    let (_agent_status_tx, agent_status) = watch::channel(AgentStatus::Completed(None));
+    let loop_session = Arc::clone(&session);
+    let loop_handle = tokio::spawn(async move {
+        submission_loop(loop_session, Arc::clone(&turn_context.config), SubmissionReceiver(rx_sub)).await;
+    });
+    let codex = Codex {
+        tx_sub,
+        rx_event,
+        agent_status,
+        session,
+        session_loop_termination: session_loop_termination_from_handle(loop_handle),
+    };
+    codex.shutdown_and_wait().await.expect("idle shutdown");
+    let mut normal_shutdown = false;
+    while let Ok(event) = codex.rx_event.try_recv() {
+        assert!(!matches!(event.msg, EventMsg::TurnAborted(_)));
+        normal_shutdown |= matches!(event.msg, EventMsg::ShutdownComplete);
     }
+    assert!(
+        normal_shutdown,
+        "idle session must fully shut down normally"
+    );
 }
 
 async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) {
@@ -1990,12 +1968,10 @@ where
         auth_manager.clone(),
         config.model_provider.clone(),
     );
-    // `AgentControl` only holds a weak handle to the owning `ThreadService`, and
-    // `spawn_task`/turn admission go through `acquire_runtime_restart_permit`,
-    // which silently drops the task when that handle is dead. The default
-    // control therefore cannot start a turn. When the caller does not provide a
-    // control, build a real service and keep it alive for the whole session by
-    // parking it in the session extension data (typed map, no key collisions).
+    // `AgentControl` only holds a weak handle to the owning `ThreadService`.
+    // When the caller does not provide a control, build a real service and keep
+    // it alive for the whole session by parking it in the session extension data
+    // (typed map, no key collisions).
     let (agent_control, agent_control_owner) = match agent_control {
         Some(agent_control) => (agent_control, None),
         None => {
@@ -2313,7 +2289,6 @@ where
         managed_network_proxy_refresh_lock: Semaphore::new(/*permits*/ 1),
         features: config.features.clone(),
         pending_mcp_server_refresh_config: Mutex::new(None),
-        conversation: Arc::new(RealtimeConversationManager::new()),
         active_turn: Mutex::new(None),
         preferred_terminal_size: std::sync::Mutex::new(None),
         mailbox,
@@ -2334,8 +2309,6 @@ where
         #[cfg(test)]
         prepared_prefix_fold_count: std::sync::atomic::AtomicUsize::new(0),
         display_presentation: Mutex::new(Default::default()),
-        runtime_restart_interruption: tokio::sync::watch::channel(None).0,
-        runtime_restart_operation_settled: tokio::sync::watch::channel(None).0,
         native_submissions_in_handoff: Arc::default(),
         scheduler: Mutex::new(()),
         code_mode_continuations: Mutex::new(Default::default()),
@@ -2458,7 +2431,6 @@ async fn goal_continuation_reservation_clears_if_goal_stops_before_launch() -> a
         started_tx: Mutex::new(Some(started_tx)),
         continue_rx: Mutex::new(Some(continue_rx)),
         goal_read_count: std::sync::atomic::AtomicUsize::new(0),
-        allow_missing_restart_permit: true,
     });
     *sess.goal_continuation_before_launch_hook.lock().await = Some(Arc::clone(&continuation_hook));
 
@@ -2531,7 +2503,6 @@ async fn goal_continuation_reservation_keeps_new_mailbox_input_out_of_reserved_t
             started_tx: Mutex::new(Some(started_tx)),
             continue_rx: Mutex::new(Some(continue_rx)),
             goal_read_count: std::sync::atomic::AtomicUsize::new(0),
-            allow_missing_restart_permit: true,
         },
     ));
 
@@ -2619,7 +2590,6 @@ async fn goal_continuation_reservation_keeps_queued_input_for_follow_up_turn() -
             started_tx: Mutex::new(Some(started_tx)),
             continue_rx: Mutex::new(Some(continue_rx)),
             goal_read_count: std::sync::atomic::AtomicUsize::new(0),
-            allow_missing_restart_permit: true,
         },
     ));
 
@@ -2937,126 +2907,6 @@ async fn build_settings_update_items_omits_environment_item_when_disabled() {
             .iter()
             .any(|text| text.contains("<environment_context>")),
         "did not expect environment context updates when disabled, got {user_texts:?}"
-    );
-}
-
-#[tokio::test]
-async fn build_settings_update_items_emits_realtime_start_when_session_becomes_live() {
-    let (session, previous_context) = make_session_and_context().await;
-    let previous_context = Arc::new(previous_context);
-    let mut current_context = previous_context
-        .with_model(
-            previous_context.model_info.slug.clone(),
-            &session.services.model_service,
-        )
-        .await;
-    current_context.realtime_active = true;
-
-    let update_items = session
-        .build_settings_update_items(
-            Some(&previous_context.to_turn_context_item()),
-            None,
-            &current_context,
-        )
-        .await;
-
-    let developer_texts = developer_input_texts(&update_items);
-    assert!(
-        developer_texts
-            .iter()
-            .any(|text| text.contains("<realtime_conversation>")),
-        "expected a realtime start update, got {developer_texts:?}"
-    );
-}
-
-#[tokio::test]
-async fn build_settings_update_items_emits_realtime_end_when_session_stops_being_live() {
-    let (session, mut previous_context) = make_session_and_context().await;
-    previous_context.realtime_active = true;
-    let mut current_context = previous_context
-        .with_model(
-            previous_context.model_info.slug.clone(),
-            &session.services.model_service,
-        )
-        .await;
-    current_context.realtime_active = false;
-
-    let update_items = session
-        .build_settings_update_items(
-            Some(&previous_context.to_turn_context_item()),
-            None,
-            &current_context,
-        )
-        .await;
-
-    let developer_texts = developer_input_texts(&update_items);
-    assert!(
-        developer_texts
-            .iter()
-            .any(|text| text.contains("Reason: inactive")),
-        "expected a realtime end update, got {developer_texts:?}"
-    );
-}
-
-#[tokio::test]
-async fn build_settings_update_items_uses_previous_turn_settings_for_realtime_end() {
-    let (session, previous_context) = make_session_and_context().await;
-    let mut previous_context_item = previous_context.to_turn_context_item();
-    previous_context_item.realtime_active = None;
-    let previous_turn_settings = PreviousTurnSettings {
-        model: previous_context.model_info.slug.clone(),
-        realtime_active: Some(true),
-    };
-    let mut current_context = previous_context
-        .with_model(
-            previous_context.model_info.slug.clone(),
-            &session.services.model_service,
-        )
-        .await;
-    current_context.realtime_active = false;
-
-    session
-        .set_previous_turn_settings(Some(previous_turn_settings))
-        .await;
-    let update_items = session
-        .build_settings_update_items(Some(&previous_context_item), None, &current_context)
-        .await;
-
-    let developer_texts = developer_input_texts(&update_items);
-    assert!(
-        developer_texts
-            .iter()
-            .any(|text| text.contains("Reason: inactive")),
-        "expected a realtime end update from previous turn settings, got {developer_texts:?}"
-    );
-}
-
-#[tokio::test]
-async fn build_initial_context_uses_previous_realtime_state() {
-    let (session, mut turn_context) = make_session_and_context().await;
-    turn_context.realtime_active = true;
-
-    let initial_context = session.build_initial_context(&turn_context).await;
-    let developer_texts = developer_input_texts(&initial_context);
-    assert!(
-        developer_texts
-            .iter()
-            .any(|text| text.contains("<realtime_conversation>")),
-        "expected initial context to describe active realtime state, got {developer_texts:?}"
-    );
-
-    let previous_context_item = turn_context.to_turn_context_item();
-    {
-        let mut state = session.state.lock().await;
-        state.set_reference_context_item(Some(previous_context_item));
-    }
-    let resumed_context = session.build_initial_context(&turn_context).await;
-    let resumed_developer_texts = developer_input_texts(&resumed_context);
-    assert!(
-        !resumed_developer_texts
-            .iter()
-            .any(|text| text.contains("<realtime_conversation>")),
-        "did not expect a duplicate realtime update, got {resumed_developer_texts:?}"
     );
 }
 
@@ -4234,45 +4084,3 @@ async fn handle_output_item_done_skips_image_save_message_when_save_fails() {
     assert!(!expected_saved_path.exists());
 }
 
-#[tokio::test]
-async fn build_initial_context_uses_previous_turn_settings_for_realtime_end() {
-    let (session, turn_context) = make_session_and_context().await;
-    let previous_turn_settings = PreviousTurnSettings {
-        model: turn_context.model_info.slug.clone(),
-        realtime_active: Some(true),
-    };
-
-    session
-        .set_previous_turn_settings(Some(previous_turn_settings))
-        .await;
-    let initial_context = session.build_initial_context(&turn_context).await;
-    let developer_texts = developer_input_texts(&initial_context);
-    assert!(
-        developer_texts
-            .iter()
-            .any(|text| text.contains("Reason: inactive")),
-        "expected initial context to describe an ended realtime session, got {developer_texts:?}"
-    );
-}
-
-#[tokio::test]
-async fn build_initial_context_restates_realtime_start_when_reference_context_is_missing() {
-    let (session, mut turn_context) = make_session_and_context().await;
-    turn_context.realtime_active = true;
-    let previous_turn_settings = PreviousTurnSettings {
-        model: turn_context.model_info.slug.clone(),
-        realtime_active: Some(true),
-    };
-
-    session
-        .set_previous_turn_settings(Some(previous_turn_settings))
-        .await;
-    let initial_context = session.build_initial_context(&turn_context).await;
-    let developer_texts = developer_input_texts(&initial_context);
-    assert!(
-        developer_texts
-            .iter()
-            .any(|text| text.contains("<realtime_conversation>")),
-        "expected initial context to restate active realtime when the reference context is missing, got {developer_texts:?}"
-    );
-}

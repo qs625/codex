@@ -7,7 +7,6 @@ use crate::ResponsesApiNamespaceTool;
 use crate::ToolSpec;
 use crate::default_namespace_description;
 
-const TUI_CLIENT_NAME: &str = "codex-tui";
 pub const TOOL_SEARCH_TOOL_NAME: &str = "tool_search";
 pub const TOOL_SEARCH_DEFAULT_LIMIT: usize = 8;
 pub const REQUEST_PLUGIN_INSTALL_TOOL_NAME: &str = "request_plugin_install";
@@ -134,20 +133,6 @@ impl From<DiscoverablePluginInfo> for DiscoverableTool {
     fn from(value: DiscoverablePluginInfo) -> Self {
         Self::Plugin(Box::new(value))
     }
-}
-
-pub fn filter_request_plugin_install_discoverable_tools_for_client(
-    discoverable_tools: Vec<DiscoverableTool>,
-    app_server_client_name: Option<&str>,
-) -> Vec<DiscoverableTool> {
-    if app_server_client_name != Some(TUI_CLIENT_NAME) {
-        return discoverable_tools;
-    }
-
-    discoverable_tools
-        .into_iter()
-        .filter(|tool| !matches!(tool, DiscoverableTool::Plugin(_)))
-        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

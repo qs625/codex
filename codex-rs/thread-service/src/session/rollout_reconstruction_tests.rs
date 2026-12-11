@@ -244,7 +244,6 @@ async fn record_initial_history_resumed_hydrates_previous_turn_settings_from_lif
         session.previous_turn_settings().await,
         Some(PreviousTurnSettings {
             model: previous_model.to_string(),
-            realtime_active: Some(turn_context.realtime_active),
         })
     );
 }
@@ -283,7 +282,6 @@ async fn record_initial_history_resumed_turn_context_after_compaction_reestablis
         session.previous_turn_settings().await,
         Some(PreviousTurnSettings {
             model: previous_model.to_string(),
-            realtime_active: Some(turn_context.realtime_active),
         })
     );
     assert_eq!(
@@ -379,7 +377,6 @@ async fn record_initial_history_resumed_trailing_incomplete_turn_compaction_clea
         session.previous_turn_settings().await,
         Some(PreviousTurnSettings {
             model: previous_model.to_string(),
-            realtime_active: Some(turn_context.realtime_active),
         })
     );
     assert!(session.reference_context_item().await.is_none());
@@ -437,7 +434,6 @@ fn durable_turn_context_item_keeps_identity_and_drops_only_sections() {
         model: "model".to_string(),
         personality: None,
         collaboration_mode: None,
-        realtime_active: None,
         effort: None,
         summary: protocol::config_types::ReasoningSummary::Auto,
         user_instructions: None,
@@ -909,7 +905,6 @@ fn base_turn_context_item() -> protocol::protocol::TurnContextItem {
         model: "model".to_string(),
         personality: None,
         collaboration_mode: None,
-        realtime_active: Some(true),
         effort: None,
         summary: protocol::config_types::ReasoningSummary::Auto,
         user_instructions: Some("ui".to_string()),

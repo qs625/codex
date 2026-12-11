@@ -38,8 +38,6 @@ use model_service_api::Provider;
 use model_service_api::ProviderAccountResult;
 use model_service_api::ProviderAttemptContext;
 use model_service_api::ProviderCapabilities;
-use model_service_api::RealtimeCallClientRuntime;
-use model_service_api::RealtimeWebsocketClientRuntime;
 use model_service_api::ResponseEvent;
 use model_service_api::ResponseStream as ApiResponseStream;
 use model_service_api::ResponsesClientRuntime;
@@ -69,6 +67,22 @@ use session_telemetry_api::SessionTelemetryCreateParams;
 use session_telemetry_api::SessionTelemetryFactory;
 use session_telemetry_api::SharedSessionTelemetry;
 use transport_client_types::TransportError;
+
+fn take_remaining(counter: &std::sync::atomic::AtomicUsize) -> bool {
+    let mut current = counter.load(Ordering::SeqCst);
+    while current > 0 {
+        match counter.compare_exchange(
+            current,
+            current - 1,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+    false
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RecordedWebsocketRequest {
@@ -256,21 +270,6 @@ impl ApiRuntimeFactory for FakeApiRuntimeFactory {
         DisabledApiRuntimeFactory.chat_completions_client(provider, auth)
     }
 
-    fn realtime_call_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn RealtimeCallClientRuntime> {
-        DisabledApiRuntimeFactory.realtime_call_client(provider, auth)
-    }
-
-    fn realtime_websocket_client(
-        &self,
-        provider: Provider,
-    ) -> Box<dyn RealtimeWebsocketClientRuntime> {
-        DisabledApiRuntimeFactory.realtime_websocket_client(provider)
-    }
-
     fn responses_client(
         &self,
         _provider: Provider,
@@ -306,13 +305,7 @@ impl ResponsesClientRuntime for FakeResponsesClient {
     ) -> model_service_api::ApiRuntimeFuture<'_, Result<ApiResponseStream, ApiError>> {
         Box::pin(async move {
             self.state.record_http_request();
-            if self
-                .state
-                .http_failures_remaining
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
-                    remaining.checked_sub(1)
-                })
-                .is_ok()
+            if take_remaining(&self.state.http_failures_remaining)
             {
                 return Err(ApiError::Stream("scripted HTTP failure".to_string()));
             }
@@ -350,13 +343,7 @@ impl ResponsesWebsocketConnectorRuntime for FakeWebsocketConnector {
                         .and_then(|value| value.to_str().ok())
                         .map(str::to_string),
                 );
-            if self
-                .state
-                .upgrade_required_connections_remaining
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
-                    remaining.checked_sub(1)
-                })
-                .is_ok()
+            if take_remaining(&self.state.upgrade_required_connections_remaining)
             {
                 return Err(ApiError::Transport(TransportError::Http {
                     status: http::StatusCode::UPGRADE_REQUIRED,
@@ -365,13 +352,7 @@ impl ResponsesWebsocketConnectorRuntime for FakeWebsocketConnector {
                     body: None,
                 }));
             }
-            if self
-                .state
-                .unauthorized_connections_remaining
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
-                    remaining.checked_sub(1)
-                })
-                .is_ok()
+            if take_remaining(&self.state.unauthorized_connections_remaining)
             {
                 return Err(ApiError::Transport(TransportError::Http {
                     status: http::StatusCode::UNAUTHORIZED,

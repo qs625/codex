@@ -355,7 +355,6 @@ fn reference_context_item() -> TurnContextItem {
         model: "gpt-test".to_string(),
         personality: None,
         collaboration_mode: None,
-        realtime_active: Some(false),
         effort: None,
         summary: ReasoningSummary::Auto,
         user_instructions: None,
@@ -1096,6 +1095,102 @@ fn for_prompt_preserves_image_generation_calls_when_images_are_supported() {
                 phase: None,
             }
         ]
+    );
+}
+
+fn large_inline_png() -> Vec<u8> {
+    use image::ImageBuffer;
+    use image::Rgba;
+    let mut buffer = ImageBuffer::from_pixel(2048, 1286, Rgba([250u8, 250, 250, 255]));
+    for (x, y, pixel) in buffer.enumerate_pixels_mut() {
+        *pixel = if (x / 3 + y / 3) % 2 == 0 {
+            Rgba([16, 16, 16, 255])
+        } else {
+            Rgba([
+                (x % 251) as u8,
+                (y % 241) as u8,
+                ((x ^ y) % 233) as u8,
+                255,
+            ])
+        };
+    }
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(buffer)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .expect("encode png");
+    bytes.into_inner()
+}
+
+fn inline_png_url(bytes: &[u8]) -> String {
+    use base64::Engine;
+    format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
+
+#[test]
+fn for_prompt_compresses_inline_images_before_wire_estimation() {
+    let url = inline_png_url(&large_inline_png());
+    let item = ResponseItem::Message {
+        id: None,
+        role: "user".to_string(),
+        content: vec![ContentItem::InputImage {
+            image_url: url.clone(),
+            detail: Some(DEFAULT_IMAGE_DETAIL),
+        }],
+        phase: None,
+    };
+    let history = create_history_with_items(vec![item.clone()]);
+    let prompt = history.for_prompt(&default_input_modalities());
+    let ResponseItem::Message { content, .. } = &prompt[0] else {
+        panic!("expected message");
+    };
+    let ContentItem::InputImage { image_url, .. } = &content[0] else {
+        panic!("expected image");
+    };
+    assert!(image_url.starts_with("data:image/"));
+    assert!(image_url.len() < url.len());
+    use base64::Engine;
+    let compressed = base64::engine::general_purpose::STANDARD
+        .decode(image_url.split_once(',').expect("comma").1)
+        .expect("decode");
+    assert!(compressed.len() <= utils_image::INLINE_IMAGE_TARGET_BYTES);
+
+    let projected_bytes = estimate_response_item_wire_bytes(&prompt[0]);
+    let original_bytes = estimate_response_item_wire_bytes(&item);
+    assert!(
+        projected_bytes < original_bytes,
+        "wire estimate must follow the compressed projection: {projected_bytes} vs {original_bytes}"
+    );
+}
+
+#[test]
+fn for_prompt_keeps_a_screenshot_heavy_request_under_the_byte_limit() {
+    let url = inline_png_url(&large_inline_png());
+    // Eight large screenshots is the shape that overflowed 7.2 MB in practice.
+    let items = (0..8)
+        .map(|index| ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![
+                ContentItem::InputText {
+                    text: format!("screenshot {index}"),
+                },
+                ContentItem::InputImage {
+                    image_url: url.clone(),
+                    detail: Some(DEFAULT_IMAGE_DETAIL),
+                },
+            ],
+            phase: None,
+        })
+        .collect::<Vec<_>>();
+    let history = create_history_with_items(items);
+    let prompt = history.for_prompt(&default_input_modalities());
+    let wire_bytes: i64 = prompt.iter().map(estimate_response_item_wire_bytes).sum();
+    assert!(
+        wire_bytes < 7_200_000,
+        "compressed request is {wire_bytes} bytes"
     );
 }
 

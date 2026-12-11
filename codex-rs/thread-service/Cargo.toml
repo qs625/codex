@@ -47,7 +47,6 @@ transport-client = { workspace = true }
 code-mode-api = { workspace = true }
 command-service = { workspace = true }
 command-service-api = { workspace = true }
-compact-service-api = { workspace = true }
 transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true }
 config-service = { workspace = true }
@@ -93,7 +92,6 @@ otel = { workspace = true }
 permissions-service = { workspace = true }
 session-telemetry-api = { workspace = true }
 protocol = { workspace = true }
-realtime = { workspace = true }
 rollout = { workspace = true }
 rollout-trace-api = { workspace = true }
 rollout-api = { workspace = true }
@@ -112,9 +110,7 @@ user-info = { workspace = true }
 utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
 utils-image = { workspace = true }
-utils-home-dir = { workspace = true }
 utils-output-truncation = { workspace = true }
-utils-path = { workspace = true }
 utils-pty = { workspace = true }
 utils-string = { workspace = true }
 utils-stream-parser = { workspace = true }

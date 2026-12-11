@@ -6,9 +6,6 @@ use utils_absolute_path::test_support::test_path_buf;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;
 use protocol::account::PlanType;
-use protocol::protocol::RealtimeConversationVersion;
-use protocol::protocol::RealtimeOutputModality;
-use protocol::protocol::RealtimeVoice;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -644,6 +641,7 @@ fn serialize_client_response() -> Result<()> {
                 turns: Vec::new(),
                 active_subscription_items: None,
                 active_command_items: None,
+                pending_input: None,
             },
             model: "gpt-5".to_string(),
             model_provider: "openai".to_string(),
@@ -1147,128 +1145,6 @@ fn serialize_thread_background_terminals_clean() -> Result<()> {
 }
 
 #[test]
-fn serialize_thread_realtime_start() -> Result<()> {
-    let request = ClientRequest::ThreadRealtimeStart {
-        request_id: RequestId::Integer(9),
-        params: v2::ThreadRealtimeStartParams {
-            thread_id: "thr_123".to_string(),
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: Some(Some("You are on a call".to_string())),
-            realtime_session_id: Some("sess_456".to_string()),
-            transport: None,
-            voice: Some(RealtimeVoice::Marin),
-        },
-    };
-    assert_eq!(
-        json!({
-            "method": "thread/realtime/start",
-            "id": 9,
-            "params": {
-                "threadId": "thr_123",
-                "outputModality": "audio",
-                "prompt": "You are on a call",
-                "realtimeSessionId": "sess_456",
-                "transport": null,
-                "voice": "marin"
-            }
-        }),
-        serde_json::to_value(&request)?,
-    );
-    Ok(())
-}
-
-#[test]
-fn serialize_thread_realtime_start_prompt_default_and_null() -> Result<()> {
-    let default_prompt_request = ClientRequest::ThreadRealtimeStart {
-        request_id: RequestId::Integer(9),
-        params: v2::ThreadRealtimeStartParams {
-            thread_id: "thr_123".to_string(),
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: None,
-            realtime_session_id: None,
-            transport: None,
-            voice: None,
-        },
-    };
-    assert_eq!(
-        json!({
-            "method": "thread/realtime/start",
-            "id": 9,
-            "params": {
-                "threadId": "thr_123",
-                "outputModality": "audio",
-                "realtimeSessionId": null,
-                "transport": null,
-                "voice": null
-            }
-        }),
-        serde_json::to_value(&default_prompt_request)?,
-    );
-
-    let null_prompt_request = ClientRequest::ThreadRealtimeStart {
-        request_id: RequestId::Integer(9),
-        params: v2::ThreadRealtimeStartParams {
-            thread_id: "thr_123".to_string(),
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: Some(None),
-            realtime_session_id: None,
-            transport: None,
-            voice: None,
-        },
-    };
-    assert_eq!(
-        json!({
-            "method": "thread/realtime/start",
-            "id": 9,
-            "params": {
-                "threadId": "thr_123",
-                "outputModality": "audio",
-                "prompt": null,
-                "realtimeSessionId": null,
-                "transport": null,
-                "voice": null
-            }
-        }),
-        serde_json::to_value(&null_prompt_request)?,
-    );
-
-    let default_prompt_value = json!({
-        "method": "thread/realtime/start",
-        "id": 9,
-        "params": {
-            "threadId": "thr_123",
-            "outputModality": "audio",
-            "realtimeSessionId": null,
-            "transport": null,
-            "voice": null
-        }
-    });
-    assert_eq!(
-        serde_json::from_value::<ClientRequest>(default_prompt_value)?,
-        default_prompt_request,
-    );
-
-    let null_prompt_value = json!({
-        "method": "thread/realtime/start",
-        "id": 9,
-        "params": {
-            "threadId": "thr_123",
-            "outputModality": "audio",
-            "prompt": null,
-            "realtimeSessionId": null,
-            "transport": null,
-            "voice": null
-        }
-    });
-    assert_eq!(
-        serde_json::from_value::<ClientRequest>(null_prompt_value)?,
-        null_prompt_request,
-    );
-
-    Ok(())
-}
-
-#[test]
 fn serialize_thread_status_changed_notification() -> Result<()> {
     let notification =
         ServerNotification::ThreadStatusChanged(v2::ThreadStatusChangedNotification {
@@ -1286,39 +1162,6 @@ fn serialize_thread_status_changed_notification() -> Result<()> {
                         "type": "completed"
                     }
                 },
-            }
-        }),
-        serde_json::to_value(&notification)?,
-    );
-    Ok(())
-}
-
-#[test]
-fn serialize_thread_realtime_output_audio_delta_notification() -> Result<()> {
-    let notification = ServerNotification::ThreadRealtimeOutputAudioDelta(
-        v2::ThreadRealtimeOutputAudioDeltaNotification {
-            thread_id: "thr_123".to_string(),
-            audio: v2::ThreadRealtimeAudioChunk {
-                data: "AQID".to_string(),
-                sample_rate: 24_000,
-                num_channels: 1,
-                samples_per_channel: Some(512),
-                item_id: None,
-            },
-        },
-    );
-    assert_eq!(
-        json!({
-            "method": "thread/realtime/outputAudio/delta",
-            "params": {
-                "threadId": "thr_123",
-                "audio": {
-                    "data": "AQID",
-                    "sampleRate": 24000,
-                    "numChannels": 1,
-                    "samplesPerChannel": 512,
-                    "itemId": null
-                }
             }
         }),
         serde_json::to_value(&notification)?,
@@ -1373,23 +1216,6 @@ fn command_exec_permission_profile_is_marked_experimental() {
 
     let reason = crate::experimental_api::ExperimentalApi::experimental_reason(&request);
     assert_eq!(reason, Some("command/exec.permissionProfile"));
-}
-
-#[test]
-fn thread_realtime_start_is_marked_experimental() {
-    let request = ClientRequest::ThreadRealtimeStart {
-        request_id: RequestId::Integer(1),
-        params: v2::ThreadRealtimeStartParams {
-            thread_id: "thr_123".to_string(),
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: Some(Some("You are on a call".to_string())),
-            realtime_session_id: None,
-            transport: None,
-            voice: None,
-        },
-    };
-    let reason = crate::experimental_api::ExperimentalApi::experimental_reason(&request);
-    assert_eq!(reason, Some("thread/realtime/start"));
 }
 
 #[test]
@@ -1459,36 +1285,6 @@ fn thread_goal_notifications_are_marked_experimental() {
         crate::experimental_api::ExperimentalApi::experimental_reason(&cleared),
         Some("thread/goal/cleared")
     );
-}
-
-#[test]
-fn thread_realtime_started_notification_is_marked_experimental() {
-    let notification =
-        ServerNotification::ThreadRealtimeStarted(v2::ThreadRealtimeStartedNotification {
-            thread_id: "thr_123".to_string(),
-            realtime_session_id: Some("sess_456".to_string()),
-            version: RealtimeConversationVersion::V1,
-        });
-    let reason = crate::experimental_api::ExperimentalApi::experimental_reason(&notification);
-    assert_eq!(reason, Some("thread/realtime/started"));
-}
-
-#[test]
-fn thread_realtime_output_audio_delta_notification_is_marked_experimental() {
-    let notification = ServerNotification::ThreadRealtimeOutputAudioDelta(
-        v2::ThreadRealtimeOutputAudioDeltaNotification {
-            thread_id: "thr_123".to_string(),
-            audio: v2::ThreadRealtimeAudioChunk {
-                data: "AQID".to_string(),
-                sample_rate: 24_000,
-                num_channels: 1,
-                samples_per_channel: Some(512),
-                item_id: None,
-            },
-        },
-    );
-    let reason = crate::experimental_api::ExperimentalApi::experimental_reason(&notification);
-    assert_eq!(reason, Some("thread/realtime/outputAudio/delta"));
 }
 
 #[test]

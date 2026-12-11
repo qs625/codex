@@ -389,6 +389,26 @@ pub enum ThreadItem {
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
+    McpInput {
+        id: String,
+        server_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional))]
+        source: Option<protocol::mcp_input::McpInputSource>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional))]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<protocol::mcp_input::McpAttachment>,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema-export", ts(type = "unknown"))]
+        content: JsonValue,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
+    },
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
     BuiltinToolCall {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -749,6 +769,7 @@ impl ThreadItem {
             | ThreadItem::CommandWriteStdin { id, .. }
             | ThreadItem::FileChange { id, .. }
             | ThreadItem::McpToolCall { id, .. }
+            | ThreadItem::McpInput { id, .. }
             | ThreadItem::BuiltinToolCall { id, .. }
             | ThreadItem::DynamicToolCall { id, .. }
             | ThreadItem::EventDrivenToolCall { id, .. }
@@ -785,7 +806,8 @@ impl ThreadItem {
             | ThreadItem::McpToolCall { created_at_ms, .. }
             | ThreadItem::DynamicToolCall { created_at_ms, .. }
             | ThreadItem::CollabAgentMessage { created_at_ms, .. }
-            | ThreadItem::ContextCompaction { created_at_ms, .. } => *created_at_ms,
+            | ThreadItem::ContextCompaction { created_at_ms, .. }
+            | ThreadItem::McpInput { created_at_ms, .. } => *created_at_ms,
             _ => None,
         }
     }
@@ -811,7 +833,8 @@ impl ThreadItem {
             | ThreadItem::McpToolCall { created_at_ms, .. }
             | ThreadItem::DynamicToolCall { created_at_ms, .. }
             | ThreadItem::CollabAgentMessage { created_at_ms, .. }
-            | ThreadItem::ContextCompaction { created_at_ms, .. } => created_at_ms,
+            | ThreadItem::ContextCompaction { created_at_ms, .. }
+            | ThreadItem::McpInput { created_at_ms, .. } => created_at_ms,
             _ => return,
         };
         if slot.is_none() {

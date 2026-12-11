@@ -630,16 +630,52 @@ fn validate_mcp_server_name(server_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Build the `ClientCapabilities.extensions` map for the `io.codex/mcp-input`
-/// extension. Returns `None` when the connection has no input sink, so servers
-/// are never told they may push inputs on a connection that cannot accept them.
+/// Build the `ClientCapabilities.extensions` map for the `mcp-input` extension.
+/// Returns `None` when the connection has no input sink, so servers are never
+/// told they may push inputs on a connection that cannot accept them.
 fn mcp_input_extensions(has_input_sink: bool) -> Option<rmcp::model::ExtensionCapabilities> {
     if !has_input_sink {
         return None;
     }
     let mut extensions = rmcp::model::ExtensionCapabilities::new();
-    extensions.insert("io.codex/mcp-input".to_string(), serde_json::Map::new());
+    let capabilities = protocol::mcp_input::McpInputCapabilities::default();
+    let value = serde_json::to_value(&capabilities)
+        .expect("MCP input capabilities must serialize to a JSON object");
+    let serde_json::Value::Object(map) = value else {
+        panic!("MCP input capabilities must serialize to a JSON object");
+    };
+    extensions.insert(protocol::mcp_input::MCP_INPUT_EXTENSION.to_string(), map);
     Some(extensions)
+}
+
+/// Client capability extensions for the global push channel.
+///
+/// The push channel always declares the `mcp-input` extension (it exists only to
+/// receive pushes), unlike a tool-call connection which advertises it only when
+/// it has an input sink.
+pub(crate) fn push_channel_client_capabilities() -> rmcp::model::ExtensionCapabilities {
+    mcp_input_extensions(/*has_input_sink*/ true)
+        .expect("push channel always declares the mcp-input extension")
+}
+
+/// Derive the structured provenance `source` for a server-pushed input from the
+/// MCP connection it arrived on, never from the payload. The pushing server
+/// cannot choose or spoof its own source; the backend owns the mapping. Client
+/// inputs are a separate path (they are not server pushes) and get `client`
+/// there. The model-visible envelope source is the connection name itself (see
+/// `McpInput::provenance_envelope`), so a lark push renders `source:"lark"` and
+/// any other server renders its own connection name.
+pub fn mcp_input_source_for_server(
+    server_name: &str,
+) -> Option<protocol::mcp_input::McpInputSource> {
+    use protocol::mcp_input::McpInputSourceKind;
+    match server_name {
+        "lark" => Some(protocol::mcp_input::McpInputSource {
+            kind: McpInputSourceKind::ExternalApp,
+            label: Some("飞书".to_string()),
+        }),
+        _ => None,
+    }
 }
 
 async fn start_server_task(
@@ -660,9 +696,9 @@ async fn start_server_task(
         thread_id,
         mcp_input_sink,
     } = params;
-    // Advertise the `io.codex/mcp-input` extension so servers know they may push
-    // free-form inputs via `notifications/io.codex/mcp-input`. Only advertise it
-    // when this connection actually has a sink to admit the input.
+    // Advertise the `mcp-input` extension (with the typed capability object) so
+    // servers know they may push inputs via `notifications/mcp-input`. Only
+    // advertise it when this connection actually has a sink to admit the input.
     let extensions = mcp_input_extensions(mcp_input_sink.is_some());
     // Expose the owning thread to the server so it can bind a push channel (the
     // client's GET SSE stream) to this thread. The server only ever uses it to
@@ -686,9 +722,9 @@ async fn start_server_task(
             tasks: None,
         },
         client_info: Implementation {
-            name: "codex-mcp-client".to_owned(),
+            name: "morpheus-mcp-client".to_owned(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
-            title: Some("Codex".into()),
+            title: Some("Morpheus".into()),
             description: None,
             icons: None,
             website_url: None,
@@ -699,14 +735,17 @@ async fn start_server_task(
     let send_elicitation = elicitation_requests.make_sender(server_name.clone(), tx_event);
     let send_mcp_input = mcp_input_sink.map(|sink| {
         let server_name = server_name.clone();
-        Box::new(move |input_id: String, content: JsonValue| {
+        Box::new(move |payload: mcp_types::McpInputPayload| {
             let sink = sink.clone();
             let server_name = server_name.clone();
             async move {
+                let source = mcp_input_source_for_server(&server_name);
                 sink.push(mcp_types::McpInputPush {
                     server_name,
-                    input_id,
-                    content,
+                    text: payload.text,
+                    attachments: payload.attachments,
+                    content: payload.content,
+                    source,
                 })
                 .await
             }
@@ -915,8 +954,28 @@ mod tests {
         let extensions = mcp_input_extensions(/*has_input_sink*/ true)
             .expect("sink must advertise the mcp-input extension");
         assert!(
-            extensions.contains_key("io.codex/mcp-input"),
-            "sink connections must declare io.codex/mcp-input"
+            extensions.contains_key("mcp-input"),
+            "sink connections must declare mcp-input"
+        );
+        assert_eq!(
+            extensions["mcp-input"],
+            serde_json::json!({
+                "version": 1,
+                "accepts": {
+                    "text": true,
+                    "markdown": true,
+                    "image": true,
+                    "file": true,
+                },
+                "limits": {
+                    "maxTextBytes": 65536,
+                    "maxAttachments": 8,
+                    "maxImageBytes": 5242880,
+                },
+            })
+            .as_object()
+            .unwrap()
+            .clone()
         );
     }
 

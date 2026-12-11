@@ -1,0 +1,263 @@
+name: morpheus capsule
+
+# Manual-only: macOS runners are scarce and a cold Capsule build is slow, so
+# this pipeline is never triggered by push. Run it on demand for the branch or
+# commit that needs an installable Capsule artifact.
+trigger:
+  manual: {}
+
+jobs:
+  capsule:
+    name: macOS Runtime Capsule
+    # bitscloud-onesite-mac is an Apple Silicon (M2 Ultra, arm64, macOS 15.x,
+    # Xcode 26) macOS VM cluster. It requires an `image:` tag (unlike the tron
+    # pool, which rejects image:none with "only support container, linux vm and
+    # macos vm"), so reuse a generic tag that other repos build macOS arm64
+    # artifacts with on this same cluster. Because the host is natively arm64,
+    # the capsule's hard-coded --arch=arm64 and swiftc (no -target) are correct
+    # with no cross-compilation.
+    image: python3.11.3:1.2
+    runs-on:
+      cluster: bitscloud-onesite-mac
+      selectors:
+        - key: cloudbuild/xcodeVersion
+          operator: in
+          values: ["26.0"]
+    auto-cache: false
+    timeout: 120
+    envs:
+      CI: "true"
+      FROM_GITLAB_CI: "1"
+      Force_Bash_As_Shell: "1"
+      # Internal mirrors; public npm/GitHub are slow or blocked from Bits.
+      npm_config_registry: https://bnpm.byted.org/
+      ELECTRON_MIRROR: https://bnpm.bytedance.net/mirrors/electron/
+      # @electron/get builds "<mirror><customDir>/<file>"; our mirror lays out
+      # versions without the leading "v", so override the default "v<version>".
+      ELECTRON_CUSTOM_DIR: "37.10.3"
+      # Route cargo git/https deps over the internal relay proxy (the pinned
+      # git deps live on github.com).
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout@feat/mac
+      # Pre-create the fixed cache target dirs. actions/cache restores into
+      # these paths by rename; if the parent doesn't exist the restore fails
+      # with a rename error (observed on the cargo-home entry).
+      - name: Prepare cache dirs
+        commands:
+          - set -Eeo pipefail
+          - mkdir -p /tmp/morpheus-cargo /tmp/morpheus-rustup
+      - name: Report host and toolchain
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - echo "uname_m=$(uname -m) cpu=$(sysctl -n machdep.cpu.brand_string 2>&1 || echo unknown)"
+          - echo "xcodebuild=$(xcodebuild -version 2>&1 | tr '\n' ' ' || echo missing)"
+          - echo "swiftc=$(swiftc --version 2>&1 | head -1 || echo missing)"
+          - echo "node=$(node --version 2>&1 || echo missing) corepack=$(corepack --version 2>&1 || echo missing)"
+      # Scheme-A cache scoping (same as the main CI): main writes a per-day
+      # key, other branches write a throwaway per-commit key and restore the
+      # newest `-main-` entry. `Head.CommitDate` does not exist in Bits, so
+      # compute the date here. The macOS runner's $HOME is a per-run generated
+      # username (/Users/<random>), so absolute ~/.rustup, ~/.cargo and
+      # ~/Library/Caches/electron would not transfer between runs. Every
+      # HOME-based cache is therefore redirected into workspace-relative
+      # ./.cache/* and cached by relative path (Bits resolves relative paths
+      # from the workspace root). Restore steps run BEFORE the toolchain and
+      # install steps so a warm run skips the network entirely.
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          # Bits rejects over-long / non-[a-z0-9-] cache keys ("illegal cache
+          # key"). main writes a per-day suffix; branches use the 12-char
+          # commit sha (unique per commit, no branch name needed and no "/").
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_SHA:-nosha}" | cut -c1-12 )"'
+      - id: cargo_checksum
+        name: Compute cargo checksum
+        commands:
+          - |
+            h=$( { cat codex-rs/Cargo.lock; cat codex-rs/rust-toolchain.toml; } | shasum -a 256 | cut -d' ' -f1)
+            echo "::set-output name=hash::$(echo "$h" | cut -c1-16)"
+      - id: pnpm_checksum
+        name: Compute pnpm checksum
+        commands:
+          - |
+            h=$( { cat pnpm-lock.yaml; cat pnpm-workspace.yaml; cat package.json; cat apps/root-worker-prototype/package.json; } | shasum -a 256 | cut -d' ' -f1)
+            echo "::set-output name=hash::$(echo "$h" | cut -c1-16)"
+      - id: packager_checksum
+        name: Compute packager checksum
+        commands:
+          - |
+            h=$( { cat tools/macos-packager/pnpm-lock.yaml; cat tools/macos-packager/package.json; } | shasum -a 256 | cut -d' ' -f1)
+            echo "::set-output name=hash::$(echo "$h" | cut -c1-16)"
+      # rustup toolchains (RUSTUP_HOME -> /tmp/morpheus-rustup). Keyed by the
+      # pinned toolchain; a rust-toolchain.toml bump starts a fresh entry.
+      - name: Cache rustup toolchains
+        uses: actions/cache
+        inputs:
+          paths:
+            - /tmp/morpheus-rustup
+          key: capsule-rustup-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - capsule-rustup-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # CARGO_HOME (bin shims + registry + git) -> /tmp/morpheus-cargo. This
+      # MUST be a stable absolute path: cargo fingerprints record the registry
+      # source paths, so if CARGO_HOME moved between runs every registry crate
+      # would be "dirty" and recompile (observed: 859 crates rebuilt despite a
+      # full target restore). A fixed path lets the restored target's registry
+      # artifacts be reused; only the workspace crates (whose own path still
+      # varies per run) recompile.
+      - name: Cache cargo home
+        uses: actions/cache
+        inputs:
+          paths:
+            - /tmp/morpheus-cargo
+          key: capsule-cargo-home-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - capsule-cargo-home-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Cargo target (release) is the bulk of Build Runtime Capsule. The two
+      # crates built are app-server and runtime-launcher; both land under
+      # codex-rs/target. Keyed by Cargo.lock so a lock bump starts fresh.
+      - name: Cache cargo target
+        uses: actions/cache
+        inputs:
+          paths:
+            - codex-rs/target
+          key: capsule-rust-target-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - capsule-rust-target-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # pnpm content-addressable store (redirected to .cache/pnpm-store) plus
+      # the workspace node_modules and the root-worker-prototype package's
+      # node_modules (pnpm symlinks them into the store).
+      - name: Cache pnpm store and node_modules
+        uses: actions/cache
+        inputs:
+          paths:
+            - .cache/pnpm-store
+            - node_modules
+            - apps/root-worker-prototype/node_modules
+          key: capsule-pnpm-store-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.pnpm_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - capsule-pnpm-store-main-${{ Steps.pnpm_checksum.Outputs.hash }}-
+      # tools/macos-packager is a separate pnpm project (--ignore-workspace)
+      # with its own lockfile; cache its node_modules under its own key.
+      - name: Cache macos-packager node_modules
+        uses: actions/cache
+        inputs:
+          paths:
+            - tools/macos-packager/node_modules
+          key: capsule-packager-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.packager_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - capsule-packager-main-${{ Steps.packager_checksum.Outputs.hash }}-
+      # The arm64 electron zip is fetched by electron's postinstall into the
+      # cache root, redirected to .cache/electron. Caching it avoids a
+      # re-download (the mirror's private bucket 403s when electron-packager
+      # hits it directly). The version is pinned by pnpm-lock.
+      - name: Cache electron zip
+        uses: actions/cache
+        inputs:
+          paths:
+            - .cache/electron
+          key: capsule-electron-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.pnpm_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - capsule-electron-main-${{ Steps.pnpm_checksum.Outputs.hash }}-
+      - name: Install Rust toolchain
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - mkdir -p /tmp/morpheus-rustup /tmp/morpheus-cargo "$PWD/.cache/pnpm-store" "$PWD/.cache/electron"
+          - export RUSTUP_HOME=/tmp/morpheus-rustup
+          - export CARGO_HOME=/tmp/morpheus-cargo
+          # On a warm run the restored CARGO_HOME already has the rustup
+          # proxies and RUSTUP_HOME has the toolchain, so skip the download.
+          - |
+            if [ ! -x "$CARGO_HOME/bin/cargo" ]; then
+              curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            fi
+          - export PATH="$CARGO_HOME/bin:$PATH"
+          # Persist cache env for later steps (each step is a fresh shell).
+          - printf '%s\n' 'export RUSTUP_HOME=/tmp/morpheus-rustup' 'export CARGO_HOME=/tmp/morpheus-cargo' 'export npm_config_store_dir="$PWD/.cache/pnpm-store"' 'export electron_config_cache="$PWD/.cache/electron"' > "$HOME/.capsule_env"
+          - echo "rustc=$(rustc --version) cargo=$(cargo --version)"
+      - name: Enable pnpm
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - . "$HOME/.capsule_env"
+          # The host node is v18, but electron-packager's yargs-parser needs
+          # Node >= 20. Install a user-local Node 20 (official arm64 build) and
+          # put it first on PATH; then install pnpm into a user prefix (corepack
+          # cannot symlink into the read-only /opt/homebrew/bin).
+          - NODE_VERSION=v20.18.1
+          - NODE_DIR="$HOME/.local/node-$NODE_VERSION"
+          - if [ ! -x "$NODE_DIR/bin/node" ]; then curl -fsSL --retry 3 "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz || curl -fsSL --retry 3 "https://cdn.npmmirror.com/binaries/node/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz; mkdir -p "$NODE_DIR" && tar -xzf /tmp/node.tar.gz -C "$NODE_DIR" --strip-components=1; fi
+          - export npm_config_prefix="$HOME/.local"
+          - printf 'export PATH="%s/bin:%s/.local/bin:/tmp/morpheus-cargo/bin:$PATH"\n' "$NODE_DIR" "$HOME" >> "$HOME/.capsule_env"
+          - . "$HOME/.capsule_env"
+          - echo "node=$(node --version)"
+          - npm install -g pnpm@10.33.0
+          - echo "pnpm=$(pnpm --version)"
+      - name: Install dependencies
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - . "$HOME/.capsule_env"
+          - pnpm install --frozen-lockfile
+          - pnpm --dir tools/macos-packager --ignore-workspace install --frozen-lockfile --ignore-scripts
+      - name: Build Runtime Capsule
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - . "$HOME/.capsule_env"
+          - git config --global http.proxy "$http_proxy" || true
+          # `pnpm install` already ran electron's postinstall, which fetched the
+          # arm64 electron zip via ELECTRON_MIRROR into the cache root
+          # (./.cache/electron, redirected in Enable pnpm).
+          # Reuse that exact zip for electron-packager via the offline zip dir
+          # instead of letting packager re-download (which 403s on the mirror's
+          # private bucket when hit directly).
+          - |
+            zip_name="electron-v37.10.3-darwin-arm64.zip"
+            src_zip="$(find "$PWD/.cache/electron" -name "$zip_name" 2>/dev/null | head -1)"
+            test -n "$src_zip" || { echo "electron zip not found in cache"; exit 1; }
+            zip_dir="$HOME/.capsule-electron"
+            mkdir -p "$zip_dir"
+            chmod 755 "$zip_dir"
+            cp -f "$src_zip" "$zip_dir/$zip_name"
+            chmod 644 "$zip_dir/$zip_name"
+            echo "electron zip: $zip_dir/$zip_name ($(shasum -a 256 "$zip_dir/$zip_name" | cut -d' ' -f1))"
+            export MORPHEUS_ELECTRON_ZIP_DIR="$zip_dir"
+            pnpm --dir apps/root-worker-prototype run package:mac:capsule
+      - name: Summarize capsule
+        commands:
+          - set -Eeo pipefail
+          - launcher_home="$HOME/.morpheus/runtime-launcher"
+          - incoming_dir="$(find "$launcher_home/incoming" -mindepth 1 -maxdepth 1 -type d | head -1)"
+          - test -n "$incoming_dir" || { echo "no capsule incoming dir found"; exit 1; }
+          - echo "CAPSULE_DIR=$incoming_dir"
+          - node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log("releaseId="+m.releaseId);console.log("sourceCommit="+(m.metadata&&m.metadata.sourceCommit));console.log("arch="+(m.target&&m.target.arch));console.log("entries="+m.entries.length);' "$incoming_dir/capsule.json"
+          - du -sh "$incoming_dir"
+          # Observability for the target-cache size decision: if this nears the
+          # per-entry cache limit, the target cache stops being effective.
+          - du -sh codex-rs/target 2>/dev/null || echo "codex-rs/target not present"
+          - echo "$incoming_dir" > capsule-dir.txt
+      - id: archive
+        name: Archive capsule
+        commands:
+          - set -Eeo pipefail
+          - incoming_dir="$(cat capsule-dir.txt)"
+          - mkdir -p capsule-out
+          - base="morpheus-capsule-$(git rev-parse --short HEAD)-$(uname -m)"
+          - if command -v zstd >/dev/null; then out="capsule-out/$base.tar.zst"; tar --zstd -cf "$out" -C "$(dirname "$incoming_dir")" "$(basename "$incoming_dir")"; else out="capsule-out/$base.tar.gz"; tar -czf "$out" -C "$(dirname "$incoming_dir")" "$(basename "$incoming_dir")"; fi
+          - ls -lh "$out"
+          - echo "CAPSULE_ARCHIVE=$out"
+          - echo "::set-output name=name::$base"
+      - name: Upload capsule artifact
+        uses: actions/upload-artifact
+        inputs:
+          name: ${{ Steps.archive.Outputs.name }}
+          path: capsule-out/*.tar.*

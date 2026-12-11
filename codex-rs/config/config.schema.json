@@ -59,7 +59,7 @@
           "type": "integer"
         },
         "mcp_idle_release_sec": {
-          "description": "How long an MCP server child may go without serving a tool/resource request before the session releases it. The child is restarted on the next request, which pays the cold `initialize` + `tools/list` cost.\n\nDefaults to 1800 seconds (30 minutes). Installed data shows the most expensive server (`codex_apps`) takes 2.7-4.0s to cold start, so a shorter window would make ordinary context switching pay that cost repeatedly.\n\n`0` disables idle release.",
+          "description": "How long an MCP server child may go without serving a tool/resource request before the session releases it. The child is restarted on the next request, which pays the cold `initialize` + `tools/list` cost.\n\nDefaults to 0, which disables idle release: a server stays connected until its thread is unloaded (`thread_idle_unload_sec` already closes every MCP client for an abandoned thread). The window is mainly useful for deployments with many heavy, cold-starting MCP servers; set a positive value to re-enable it.",
           "format": "uint64",
           "minimum": 0.0,
           "type": "integer"
@@ -429,9 +429,6 @@
             "browser_use": {
               "type": "boolean"
             },
-            "browser_use_external": {
-              "type": "boolean"
-            },
             "child_agents_md": {
               "type": "boolean"
             },
@@ -451,9 +448,6 @@
               "type": "boolean"
             },
             "collaboration_modes": {
-              "type": "boolean"
-            },
-            "computer_use": {
               "type": "boolean"
             },
             "default_mode_request_user_input": {
@@ -541,9 +535,6 @@
               "type": "boolean"
             },
             "prevent_idle_sleep": {
-              "type": "boolean"
-            },
-            "realtime_conversation": {
               "type": "boolean"
             },
             "remote_compaction_v2": {
@@ -643,9 +634,6 @@
               "type": "boolean"
             },
             "web_search_request": {
-              "type": "boolean"
-            },
-            "workspace_dependencies": {
               "type": "boolean"
             },
             "workspace_owner_usage_nudge": {
@@ -2437,81 +2425,6 @@
       },
       "type": "object"
     },
-    "RealtimeAudioToml": {
-      "additionalProperties": false,
-      "properties": {
-        "microphone": {
-          "type": "string"
-        },
-        "speaker": {
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "RealtimeConversationVersion": {
-      "enum": [
-        "v1",
-        "v2"
-      ],
-      "type": "string"
-    },
-    "RealtimeToml": {
-      "additionalProperties": false,
-      "properties": {
-        "transport": {
-          "$ref": "#/definitions/RealtimeTransport"
-        },
-        "type": {
-          "$ref": "#/definitions/RealtimeWsMode"
-        },
-        "version": {
-          "$ref": "#/definitions/RealtimeConversationVersion"
-        },
-        "voice": {
-          "$ref": "#/definitions/RealtimeVoice"
-        }
-      },
-      "type": "object"
-    },
-    "RealtimeTransport": {
-      "enum": [
-        "webrtc",
-        "websocket"
-      ],
-      "type": "string"
-    },
-    "RealtimeVoice": {
-      "enum": [
-        "alloy",
-        "arbor",
-        "ash",
-        "ballad",
-        "breeze",
-        "cedar",
-        "coral",
-        "cove",
-        "echo",
-        "ember",
-        "juniper",
-        "maple",
-        "marin",
-        "sage",
-        "shimmer",
-        "sol",
-        "spruce",
-        "vale",
-        "verse"
-      ],
-      "type": "string"
-    },
-    "RealtimeWsMode": {
-      "enum": [
-        "conversational",
-        "transcription"
-      ],
-      "type": "string"
-    },
     "ReasoningEffort": {
       "description": "See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning",
       "enum": [
@@ -4264,15 +4177,6 @@
       "default": null,
       "description": "Settings for app-specific controls."
     },
-    "audio": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/RealtimeAudioToml"
-        }
-      ],
-      "default": null,
-      "description": "Machine-local realtime audio device preferences used by realtime voice."
-    },
     "auto_review": {
       "allOf": [
         {
@@ -4347,26 +4251,6 @@
       ],
       "description": "Optional directory holding goal trigger prompt overrides (`continuation.md`, `budget_limit.md`, `objective_updated.md`)."
     },
-    "experimental_realtime_start_instructions": {
-      "description": "Experimental / do not use. Replaces the built-in realtime start instructions inserted into developer messages when realtime becomes active.",
-      "type": "string"
-    },
-    "experimental_realtime_ws_backend_prompt": {
-      "description": "Experimental / do not use. Overrides only the realtime conversation websocket transport instructions (the `Op::RealtimeConversation` `/ws` session.update instructions) without changing normal prompts.",
-      "type": "string"
-    },
-    "experimental_realtime_ws_base_url": {
-      "description": "Experimental / do not use. Overrides only the realtime conversation websocket transport base URL (the `Op::RealtimeConversation` `/v1/realtime` connection) without changing normal provider HTTP requests.",
-      "type": "string"
-    },
-    "experimental_realtime_ws_model": {
-      "description": "Experimental / do not use. Selects the realtime websocket model/snapshot used for the `Op::RealtimeConversation` connection.",
-      "type": "string"
-    },
-    "experimental_realtime_ws_startup_context": {
-      "description": "Experimental / do not use. Replaces the synthesized realtime startup context appended to websocket session instructions. An empty string disables startup context injection entirely.",
-      "type": "string"
-    },
     "experimental_thread_config_endpoint": {
       "description": "Experimental / do not use. When set, app-server fetches thread-scoped config from a remote service at this endpoint.",
       "type": "string"
@@ -4399,9 +4283,6 @@
         "browser_use": {
           "type": "boolean"
         },
-        "browser_use_external": {
-          "type": "boolean"
-        },
         "child_agents_md": {
           "type": "boolean"
         },
@@ -4421,9 +4302,6 @@
           "type": "boolean"
         },
         "collaboration_modes": {
-          "type": "boolean"
-        },
-        "computer_use": {
           "type": "boolean"
         },
         "default_mode_request_user_input": {
@@ -4511,9 +4389,6 @@
           "type": "boolean"
         },
         "prevent_idle_sleep": {
-          "type": "boolean"
-        },
-        "realtime_conversation": {
           "type": "boolean"
         },
         "remote_compaction_v2": {
@@ -4613,9 +4488,6 @@
           "type": "boolean"
         },
         "web_search_request": {
-          "type": "boolean"
-        },
-        "workspace_dependencies": {
           "type": "boolean"
         },
         "workspace_owner_usage_nudge": {
@@ -4944,15 +4816,6 @@
         "$ref": "#/definitions/ProjectConfig"
       },
       "type": "object"
-    },
-    "realtime": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/RealtimeToml"
-        }
-      ],
-      "default": null,
-      "description": "Experimental / do not use. Realtime websocket session selection. `version` controls v1/v2 and `type` controls conversational/transcription."
     },
     "review_model": {
       "description": "Review model override used by the `/review` feature.",

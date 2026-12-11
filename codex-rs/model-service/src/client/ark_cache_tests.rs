@@ -114,12 +114,6 @@ impl api::ApiRuntimeFactory for RecordingFactory {
     fn chat_completions_client(&self, provider: ApiProvider, auth: SharedAuthProvider) -> Box<dyn api::ChatCompletionsClientRuntime> {
         api::DisabledApiRuntimeFactory.chat_completions_client(provider, auth)
     }
-    fn realtime_call_client(&self, provider: ApiProvider, auth: SharedAuthProvider) -> Box<dyn api::RealtimeCallClientRuntime> {
-        api::DisabledApiRuntimeFactory.realtime_call_client(provider, auth)
-    }
-    fn realtime_websocket_client(&self, provider: ApiProvider) -> Box<dyn api::RealtimeWebsocketClientRuntime> {
-        api::DisabledApiRuntimeFactory.realtime_websocket_client(provider)
-    }
     fn image_generation_client(&self, provider: ApiProvider, auth: SharedAuthProvider) -> Box<dyn api::ImageGenerationClientRuntime> {
         api::DisabledApiRuntimeFactory.image_generation_client(provider, auth)
     }

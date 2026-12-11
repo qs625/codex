@@ -1,7 +1,19 @@
 name: morpheus ci
 trigger:
   change:
-    types: [create, push, update]
+    # main is merge-only: MRs land as merge commits, and Bits delivers that
+    # merge to the target branch as a `submit` event. Without `submit` a merge
+    # into main does not start this pipeline, so the date-scoped main caches
+    # below never get refreshed. The existing create/push/update events are
+    # unchanged, so feature-branch pushes keep running.
+    types:
+      - create
+      - push
+      - update
+      - submit
+    # Run on every branch including main. main runs are what refresh the
+    # date-scoped shared caches (see cache_scope below); feature branches only
+    # restore from main's latest entry.
     paths:
       - "codex-rs/**"
       - "apps/**"
@@ -17,13 +29,16 @@ jobs:
     name: Rust check and tests
     image: hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
     timeout: 90
+    # This job already gets 8 cores (32G): `Report runner resources` prints
+    # `nproc=64 cgroup=800000 100000`, i.e. an 8-CPU cgroup quota. Do NOT add a
+    # `runs-on.spec` / ResourceCombo request for "8 core" — it is already 8.
     envs:
       # Use the toolchain already baked into the image. Otherwise the
       # `components` list in codex-rs/rust-toolchain.toml makes rustup install a
       # fresh stable toolchain, which fails on the image's cross-device
       # /root/.rustup layout (os error 18) before cargo runs.
       RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
-      # `Cargo.lock` pulls `runfiles` from github.com; Bits runners have no
+      # A few `Cargo.lock` deps come from github.com; Bits runners have no
       # direct egress, so route git/https over the internal relay proxy.
       http_proxy: http://sys-proxy-rd-relay.byted.org:8118
       https_proxy: http://sys-proxy-rd-relay.byted.org:8118
@@ -31,45 +46,120 @@ jobs:
       # proxy ("could not read Username for 'https://github.com'") while the
       # git CLI over the same proxy succeeds, so delegate fetches to git.
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      # The relay proxy occasionally returns a transient 401/timeout for a
+      # single git dependency (observed on `nucleo`) while the rest succeed.
+      # Let cargo retry internally; the step also retries the whole check.
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
     steps:
       - uses: actions/checkout
         inputs:
           depth: 1
       - uses: actions/setup-proxy
+      - name: Install system dependencies
+        commands:
+          - apt-get update
+          - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential
+      # Shared-cache scoping. Bits actions/cache is first-writer-wins and has
+      # no restore-only mode, so we scope by branch role:
+      # - main writes a per-day key (rust-target-main-<YYYYMMDD>) so each day
+      #   starts a fresh writable entry; same-day reruns hit that day's key.
+      # - every other branch writes a throwaway key nobody reads and restores
+      #   from the newest `rust-target-main-` entry. The branch key must be
+      #   unique per commit (branch+sha): a stable branch key would exact-match
+      #   the branch's own previous throwaway entry and shadow main's cache.
+      # `Head.CommitDate` does not exist in Bits, so compute the date here.
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          # Bits rejects cache keys containing "/" (branch names like ci/foo
+          # would produce "...-ci/foo-<sha>" and fail with "illegal cache key"),
+          # so sanitize the branch segment to "_".
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
           paths:
             - codex-rs/Cargo.lock
             - codex-rs/rust-toolchain.toml
+      # Registry and git are cached SEPARATELY on purpose. Combining them in
+      # one actions/cache step made the second path (/root/.cargo/git) fail to
+      # restore ("rename ... CACHEDIR.TAG: no such file"), so the 3 GitHub git
+      # dependencies (nucleo, tokio-tungstenite, tungstenite-rs) were re-fetched
+      # from github.com every run, which is both slow and the source of the
+      # transient proxy 401s. With
+      # the git dir restored, `cargo fetch --locked` finds the pinned revs
+      # locally and does not touch the network.
       - name: Cache cargo registry
         uses: actions/cache
         inputs:
           paths:
             - /root/.cargo/registry
-            - /root/.cargo/git
-          key: cargo-registry-${{ Steps.cargo_checksum.Outputs.hash }}
+          # main writes a per-day key; branches write a throwaway key and
+          # restore the newest main entry. Bits actions/cache is
+          # first-writer-wins with no restore-only mode.
+          key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
-            - cargo-registry-${{ Steps.cargo_checksum.Outputs.hash }}
-            - cargo-registry
+            - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      - name: Cache cargo git deps
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/git
+          key: cargo-git-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - cargo-git-main-${{ Steps.cargo_checksum.Outputs.hash }}-
       - name: Cache rust target
         uses: actions/cache
         inputs:
           paths:
             - codex-rs/target
-          key: rust-target-${{ Head.Branch }}-${{ Steps.cargo_checksum.Outputs.hash }}
-          # Only restore an exact match for this branch, or main's exact
-          # lockfile. Never fall back to an arbitrary older/branch-agnostic
-          # cache: that mixes compiled artifacts across unrelated revisions,
-          # forces near-full recompiles, and makes one global entry get
-          # rewritten by every branch.
+          # main refreshes a per-day entry (rust-target-main-<YYYYMMDD>);
+          # branches restore the newest main entry and write a throwaway
+          # branch key. Bits actions/cache is first-writer-wins: once a key is
+          # written it is frozen for its TTL, so a fixed key would stop
+          # updating after the first writer. Do NOT collapse back to a single
+          # fixed key.
+          key: rust-target-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
-            - rust-target-${{ Head.Branch }}-${{ Steps.cargo_checksum.Outputs.hash }}
-            - rust-target-main-${{ Steps.cargo_checksum.Outputs.hash }}
+            - rust-target-main-
+      # Surface the actual CPU the job got. `nproc` reports the host, while the
+      # cgroup quota is what cargo actually gets; print both so we can decide
+      # whether a larger spec is needed. Also print the toolchain versions so
+      # "local green / CI red" diffs can be attributed to a specific rustc.
+      - name: Report runner resources
+        commands:
+          - echo "nproc=$(nproc) cgroup=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown) mem=$(free -g 2>/dev/null | awk '/Mem:/{print $2"G"}' || echo unknown)"
+          - echo "rustc=$(rustc --version 2>&1 || echo missing) cargo=$(cargo --version 2>&1 || echo missing)"
+          - echo "toolchain=$(rustup show active-toolchain 2>&1 || echo unknown) sccache=$(sccache --version 2>&1 || echo not-installed)"
       - name: Workspace check
         commands:
           - git config --global http.proxy "$http_proxy"
-          - cd codex-rs && cargo check --workspace --all-targets
+          # The relay proxy intermittently 401s a single git dependency (a
+          # different one each attempt). Each retry makes progress on one more
+          # dependency, but a single pass needs ALL of them to succeed, so use
+          # a generous retry budget before compiling offline (which separates
+          # flaky network from real build failures).
+          # NOTE: Bits runs all `commands` entries in one shell with a shared
+          # cwd, so this must be a single line that `cd`s only once.
+          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && cargo check --workspace --all-targets --offline
+      # `cargo check` does not exercise the generated JSON/TypeScript schema
+      # fixtures, so a protocol change can land with stale fixtures and nothing
+      # notices until someone regenerates them by hand (this already happened
+      # once: the ThreadPendingInput* fixtures were missing from both trees).
+      # Run the single fixture-comparison target to keep the checked-in schemas
+      # in sync with the Rust types. Only this test target (no `--all-targets`)
+      # and `--offline` because `cargo fetch --locked` above already populated
+      # the registry/git caches; the build reuses the same `codex-rs/target`.
+      - name: Schema fixtures check
+        commands:
+          - cd codex-rs && cargo test -p app-server-protocol --features schema-export --test schema_fixtures --offline
+      # Observability for the target-cache size decision (see Phase 2). Cheap
+      # and non-failing: if the path is missing we still print something.
+      - name: Report target cache size
+        commands:
+          - du -sh codex-rs/target 2>/dev/null || echo "codex-rs/target not present"
 
   node-test:
     name: Frontend tests and build
@@ -88,6 +178,16 @@ jobs:
         inputs:
           depth: 1
       - uses: actions/setup-proxy
+      # Same cache scoping as rust-check: main writes a per-day key, other
+      # branches restore the newest main entry and write a throwaway key.
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          # Bits rejects cache keys containing "/" (branch names like ci/foo
+          # would produce "...-ci/foo-<sha>" and fail with "illegal cache key"),
+          # so sanitize the branch segment to "_".
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
       - id: pnpm_checksum
         uses: actions/checksum@v1
         inputs:
@@ -102,10 +202,12 @@ jobs:
           paths:
             - /root/.local/share/pnpm/store
             - node_modules
-          key: pnpm-store-${{ Steps.pnpm_checksum.Outputs.hash }}
+          # Same rationale as the rust target cache: main refreshes a per-day
+          # entry, branches restore the newest main entry and write a throwaway
+          # branch key (Bits actions/cache is first-writer-wins).
+          key: pnpm-store-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
-            - pnpm-store-${{ Steps.pnpm_checksum.Outputs.hash }}
-            - pnpm-store
+            - pnpm-store-main-
       - name: Install
         commands:
           - corepack enable
@@ -115,7 +217,7 @@ jobs:
           - pnpm --dir apps/root-worker-prototype exec tsc --noEmit
       - name: Unit tests
         commands:
-          - pnpm --dir apps/root-worker-prototype test
+          - pnpm --dir apps/root-worker-prototype test:ci
       - name: Build renderer
         commands:
           - pnpm --dir apps/root-worker-prototype build

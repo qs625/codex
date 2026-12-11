@@ -2,6 +2,7 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnStatus;
+use crate::sandbox_summary::summarize_permission_profile;
 use owo_colors::Style;
 use pretty_assertions::assert_eq;
 use protocol::SessionId;
@@ -17,15 +18,14 @@ use protocol::protocol::SessionConfiguredEvent;
 use thread_service::config::ConfigBuilder;
 use utils_absolute_path::test_support::PathBufExt;
 use utils_absolute_path::test_support::test_path_buf;
-use utils_sandbox_summary::summarize_permission_profile;
 
 use super::EventProcessorWithHumanOutput;
 use super::config_summary_entries;
-use super::final_message_from_turn_items;
 use super::reasoning_text;
 use super::should_print_final_message_to_stdout;
 use super::should_print_final_message_to_tty;
 use crate::event_processor::EventProcessor;
+use crate::final_message_from_turn_items;
 
 #[test]
 fn suppresses_final_stdout_message_when_both_streams_are_terminals() {

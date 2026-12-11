@@ -24,12 +24,22 @@ use crate::rmcp_client::SendElicitation;
 
 const MCP_PROGRESS_TOKEN_META_KEY: &str = "progressToken";
 
-const MCP_INPUT_METHOD: &str = "notifications/io.codex/mcp-input";
+/// MCP input method: server-pushed inputs delivered to the owning thread.
+const MCP_INPUT_METHOD: &str = "notifications/mcp-input";
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct McpInputNotificationParams {
-    input_id: String,
+    /// Target thread for a shared/global push channel. Carried as a plain param
+    /// field (not `_meta`) because rmcp's untagged `ServerNotification` parse
+    /// drops `params._meta` for custom server notifications.
+    #[serde(default)]
+    thread_id: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    attachments: Vec<protocol::mcp_input::McpAttachment>,
+    #[serde(default)]
     content: Value,
 }
 
@@ -124,8 +134,8 @@ impl Service<RoleClient> for ElicitationClientService {
 }
 
 impl ElicitationClientService {
-    /// Dispatch an `io.codex/mcp-input` push into the owning thread. Any other
-    /// custom notification is left untouched for the logging handler, so other
+    /// Dispatch a `mcp-input` push into the owning thread. Any other custom
+    /// notification is left untouched for the logging handler, so other
     /// servers' extensions are ignored with a debug log rather than an error.
     async fn handle_custom_notification(&self, custom: &rmcp::model::CustomNotification) {
         if custom.method != MCP_INPUT_METHOD {
@@ -153,7 +163,30 @@ impl ElicitationClientService {
                 return;
             }
         };
-        if let Err(err) = send_mcp_input(params.input_id, params.content).await {
+        let payload = mcp_types::McpInputPayload {
+            // A shared/global push channel serves many threads, so the target
+            // thread rides on `params.threadId`. A per-thread connection has no
+            // thread id and routes to its owning thread implicitly. We also
+            // accept `_meta.threadId` for forward-compat, but note rmcp 0.15
+            // drops `params._meta` for custom server notifications, so the plain
+            // param is the one that actually survives the wire.
+            thread_id: params
+                .thread_id
+                .filter(|id| !id.is_empty())
+                .or_else(|| {
+                    custom
+                        .extensions
+                        .get::<Meta>()
+                        .and_then(|meta| meta.0.get("threadId"))
+                        .and_then(Value::as_str)
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_string)
+                }),
+            text: params.text,
+            attachments: params.attachments,
+            content: params.content,
+        };
+        if let Err(err) = send_mcp_input(payload).await {
             tracing::warn!("failed to admit MCP input into thread context: {err}");
         }
     }
@@ -287,28 +320,59 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn mcp_input_notification_reaches_sink_with_payload() {
+    fn capturing_sink() -> (Arc<std::sync::Mutex<Vec<mcp_types::McpInputPayload>>>, SendMcpInput)
+    {
         let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured_for_sink = Arc::clone(&captured);
-        let sink: SendMcpInput = Box::new(move |input_id, content| {
+        let sink: SendMcpInput = Box::new(move |payload| {
             let captured = Arc::clone(&captured_for_sink);
             Box::pin(async move {
-                captured.lock().unwrap().push((input_id, content));
+                captured.lock().unwrap().push(payload);
                 Ok(())
             })
         });
+        (captured, sink)
+    }
+
+    #[tokio::test]
+    async fn mcp_input_notification_reaches_sink_with_payload() {
+        let (captured, sink) = capturing_sink();
         let service = test_service(Some(sink));
 
         let custom = rmcp::model::CustomNotification::new(
             MCP_INPUT_METHOD,
-            Some(json!({"inputId": "evt-1", "content": {"hello": "world"}})),
+            Some(json!({"content": {"hello": "world"}})),
         );
         service.handle_custom_notification(&custom).await;
 
+        let captured = captured.lock().unwrap().clone();
+        assert_eq!(captured.len(), 1);
+        assert_eq!(captured[0].content, json!({"hello": "world"}));
+        assert_eq!(captured[0].text, None);
+        assert!(captured[0].attachments.is_empty());
+    }
+
+    #[tokio::test]
+    async fn new_fields_are_decoded_from_notification() {
+        let (captured, sink) = capturing_sink();
+        let service = test_service(Some(sink));
+
+        let custom = rmcp::model::CustomNotification::new(
+            MCP_INPUT_METHOD,
+            Some(json!({
+                "text": "hello body",
+                "attachments": [{"kind": "image", "dataUrl": "data:image/png;base64,AAAA"}],
+                "content": null,
+            })),
+        );
+        service.handle_custom_notification(&custom).await;
+
+        let captured = captured.lock().unwrap().clone();
+        assert_eq!(captured[0].text.as_deref(), Some("hello body"));
+        assert_eq!(captured[0].attachments.len(), 1);
         assert_eq!(
-            captured.lock().unwrap().clone(),
-            vec![("evt-1".to_string(), json!({"hello": "world"}))]
+            captured[0].attachments[0].data_url.as_deref(),
+            Some("data:image/png;base64,AAAA")
         );
     }
 
@@ -316,7 +380,7 @@ mod tests {
     async fn other_custom_notification_is_ignored() {
         let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let called_for_sink = Arc::clone(&called);
-        let sink: SendMcpInput = Box::new(move |_input_id, _content| {
+        let sink: SendMcpInput = Box::new(move |_payload| {
             let called = Arc::clone(&called_for_sink);
             Box::pin(async move {
                 called.store(true, std::sync::atomic::Ordering::SeqCst);

@@ -6,6 +6,9 @@ mod stream_text;
 mod tagged_line_parser;
 mod utf8_stream;
 
+#[cfg(test)]
+mod test_support;
+
 pub use assistant_text::AssistantTextChunk;
 pub use assistant_text::AssistantTextStreamParser;
 pub use citation::CitationStreamParser;

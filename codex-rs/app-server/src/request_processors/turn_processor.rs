@@ -14,13 +14,13 @@ use crate::request_processors::thread_processor::stored_thread_session_source_wi
 use crate::request_processors::thread_processor::thread_id_for_display_projection;
 use crate::request_processors::thread_processor::thread_processor_new_thread;
 use crate::request_processors::thread_processor::thread_store_resume_read_error;
+use crate::request_processors::thread_processor::set_app_server_client_info_via;
 use model_service_api::SharedModelServiceApi;
 use thread_service::NativeDetachedReviewRuntime;
 use thread_service::NativeMemoryStartupConfigRuntime;
 use thread_service::NativeThreadCreationRuntime;
 use thread_service::NativeThreadEnvironmentRuntime;
 use thread_service::NativeThreadSteerRuntime;
-use thread_service_api::AppServerClientInfo;
 use thread_service_api::LiveThreadClientRecoveryRuntime;
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadGoalRuntime;
@@ -32,6 +32,12 @@ use thread_service_api::LiveThreadSkillWatchRuntime;
 use thread_service_api::LiveThreadTurnRuntime;
 use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
+
+#[path = "turn_review.rs"]
+mod turn_review;
+
+#[path = "turn_recovery.rs"]
+mod turn_recovery;
 
 /// Opt-in handler phase timing for `turn/start`.
 ///
@@ -92,7 +98,6 @@ struct ResumePhases {
     cold_restore_spawn_thread: Option<std::time::Duration>,
     // Sub-laps of `cold_restore_spawn_thread`, filled by the thread service.
     // `None` unless the performance-timings gate is on; together they tile the lap.
-    cold_restore_spawn_thread_permit: Option<std::time::Duration>,
     cold_restore_spawn_thread_live: Option<std::time::Duration>,
     cold_restore_spawn_thread_env: Option<std::time::Duration>,
     cold_restore_spawn_thread_codex_spawn: Option<std::time::Duration>,
@@ -122,60 +127,6 @@ fn mark(lap: &mut Option<std::time::Instant>, slot: &mut Option<std::time::Durat
     *slot = take_lap(lap);
 }
 
-/// Output of the offloaded cold display projection.
-struct OffloadedDisplayProjection {
-    thread: Thread,
-    cache_usage: Option<std::time::Duration>,
-    prepare_display: Option<std::time::Duration>,
-    apply_display: Option<std::time::Duration>,
-}
-
-/// Run the cold resume display projection on the blocking pool.
-///
-/// The cache-usage replay, the owned display projection, and its apply are all
-/// synchronous CPU over the whole history. The owned `thread` and
-/// `display_input` are moved into the blocking task (no clone) and the mutated
-/// thread is moved back out. The three sub-laps are measured inside the task
-/// only when `measure` is set, so a normal install reads no clock.
-///
-/// A projection panic is re-raised via `resume_unwind` so it stays as
-/// observable as the previous inline run; a cancelled task aborts loudly rather
-/// than silently dropping the thread.
-async fn apply_owned_display_projection_blocking(
-    mut thread: Thread,
-    display_input: Vec<protocol::protocol::RolloutItem>,
-    measure: bool,
-) -> OffloadedDisplayProjection {
-    let join = tokio::task::spawn_blocking(move || {
-        let cache_usage_started = measure.then(std::time::Instant::now);
-        crate::request_processors::apply_thread_cache_usage_from_rollout_items(
-            &mut thread,
-            &display_input,
-        );
-        let cache_usage = cache_usage_started.map(|started| started.elapsed());
-        let prepare_started = measure.then(std::time::Instant::now);
-        let display_projection = prepare_persisted_display_projection_owned(
-            thread_id_for_display_projection(&thread),
-            display_input,
-        );
-        let prepare_display = prepare_started.map(|started| started.elapsed());
-        let apply_started = measure.then(std::time::Instant::now);
-        display_projection.apply(&mut thread);
-        let apply_display = apply_started.map(|started| started.elapsed());
-        OffloadedDisplayProjection {
-            thread,
-            cache_usage,
-            prepare_display,
-            apply_display,
-        }
-    });
-    match join.await {
-        Ok(projection) => projection,
-        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
-        Err(err) => panic!("cold display projection task was cancelled: {err}"),
-    }
-}
-
 impl ResumePhases {
     /// The `cold_restore_spawn_thread_*` laps tile `cold_restore_spawn_thread`:
     /// they are the wrapper work around `Codex::spawn` (whose inner cost is the
@@ -187,7 +138,6 @@ impl ResumePhases {
             return;
         };
         let segments = [
-            self.cold_restore_spawn_thread_permit,
             self.cold_restore_spawn_thread_live,
             self.cold_restore_spawn_thread_env,
             self.cold_restore_spawn_thread_codex_spawn,
@@ -324,8 +274,6 @@ impl TurnStartPhases {
             resume_cold_restore_spawn_thread_ms = ms(self.resume.cold_restore_spawn_thread),
             // Sub-laps of `resume_cold_restore_spawn_thread_ms`, from the thread
             // service; they tile the wrapper around `Codex::spawn`.
-            resume_cold_restore_spawn_thread_permit_ms =
-                ms(self.resume.cold_restore_spawn_thread_permit),
             resume_cold_restore_spawn_thread_live_ms =
                 ms(self.resume.cold_restore_spawn_thread_live),
             resume_cold_restore_spawn_thread_env_ms =
@@ -393,8 +341,7 @@ fn parse_turn_start_thread_id(
     phases: &mut TurnStartPhases,
     raw: &str,
 ) -> Result<ThreadId, JSONRPCErrorError> {
-    let thread_id = ThreadId::from_string(raw)
-        .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+    let thread_id = parse_thread_id(raw)?;
     phases.thread_id = Some(thread_id.to_string());
     Ok(thread_id)
 }
@@ -558,67 +505,6 @@ impl TurnRequestProcessor {
             .map(|response| response.map(Into::into))
     }
 
-    pub(crate) async fn thread_realtime_start(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadRealtimeStartParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_realtime_start_inner(request_id, params)
-            .await
-            .map(|response| response.map(Into::into))
-    }
-
-    pub(crate) async fn thread_realtime_append_audio(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadRealtimeAppendAudioParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_realtime_append_audio_inner(request_id, params)
-            .await
-            .map(|response| response.map(Into::into))
-    }
-
-    pub(crate) async fn thread_realtime_append_text(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadRealtimeAppendTextParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_realtime_append_text_inner(request_id, params)
-            .await
-            .map(|response| response.map(Into::into))
-    }
-
-    pub(crate) async fn thread_realtime_stop(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadRealtimeStopParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_realtime_stop_inner(request_id, params)
-            .await
-            .map(|response| response.map(Into::into))
-    }
-
-    pub(crate) async fn thread_realtime_list_voices(
-        &self,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        Ok(Some(
-            ThreadRealtimeListVoicesResponse {
-                voices: RealtimeVoicesList::builtin(),
-            }
-            .into(),
-        ))
-    }
-
-    pub(crate) async fn review_start(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ReviewStartParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.review_start_inner(request_id, params)
-            .await
-            .map(|()| None)
-    }
-
     fn track_error_response(
         &self,
         request_id: &ConnectionRequestId,
@@ -650,58 +536,7 @@ impl TurnRequestProcessor {
         collaboration_mode
     }
 
-    fn review_request_from_target(
-        target: ApiReviewTarget,
-    ) -> Result<(ReviewRequest, String), JSONRPCErrorError> {
-        let cleaned_target = match target {
-            ApiReviewTarget::UncommittedChanges => ApiReviewTarget::UncommittedChanges,
-            ApiReviewTarget::BaseBranch { branch } => {
-                let branch = branch.trim().to_string();
-                if branch.is_empty() {
-                    return Err(invalid_request("branch must not be empty".to_string()));
-                }
-                ApiReviewTarget::BaseBranch { branch }
-            }
-            ApiReviewTarget::Commit { sha, title } => {
-                let sha = sha.trim().to_string();
-                if sha.is_empty() {
-                    return Err(invalid_request("sha must not be empty".to_string()));
-                }
-                let title = title
-                    .map(|t| t.trim().to_string())
-                    .filter(|t| !t.is_empty());
-                ApiReviewTarget::Commit { sha, title }
-            }
-            ApiReviewTarget::Custom { instructions } => {
-                let trimmed = instructions.trim().to_string();
-                if trimmed.is_empty() {
-                    return Err(invalid_request(
-                        "instructions must not be empty".to_string(),
-                    ));
-                }
-                ApiReviewTarget::Custom {
-                    instructions: trimmed,
-                }
-            }
-        };
-
-        let core_target = match cleaned_target {
-            ApiReviewTarget::UncommittedChanges => CoreReviewTarget::UncommittedChanges,
-            ApiReviewTarget::BaseBranch { branch } => CoreReviewTarget::BaseBranch { branch },
-            ApiReviewTarget::Commit { sha, title } => CoreReviewTarget::Commit { sha, title },
-            ApiReviewTarget::Custom { instructions } => CoreReviewTarget::Custom { instructions },
-        };
-
-        let hint = thread_service::review_prompts::user_facing_hint(&core_target);
-        let review_request = ReviewRequest {
-            target: core_target,
-            user_facing_hint: Some(hint.clone()),
-        };
-
-        Ok((review_request, hint))
-    }
-
-    async fn request_trace_context(
+    pub(super) async fn request_trace_context(
         &self,
         request_id: &ConnectionRequestId,
     ) -> Option<protocol::protocol::W3cTraceContext> {
@@ -823,9 +658,7 @@ impl TurnRequestProcessor {
                 .await
                 .contains(&thread_id)
             {
-                return Err(invalid_request(format!(
-                    "thread {thread_id} is closing; retry after the thread is closed"
-                )));
+                return Err(thread_closing_error(thread_id));
             }
             *turn_path = "joined_loaded";
         }
@@ -883,7 +716,7 @@ impl TurnRequestProcessor {
                     .await
                     .map_err(|err| match err {
                         ProtocolErr::ThreadNotFound(thread_id) => {
-                            invalid_request(format!("thread not found: {thread_id}"))
+                            thread_not_found_error(thread_id)
                         }
                         err => internal_error(format!("failed to load thread snapshot: {err}")),
                     })?
@@ -1024,7 +857,7 @@ impl TurnRequestProcessor {
                 .await
                 .map_err(|err| match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     ProtocolErr::InvalidRequest(message) => invalid_request(message),
                     err => {
@@ -1091,7 +924,7 @@ impl TurnRequestProcessor {
             .map_err(|err| {
                 let error = match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     err => internal_error(format!("failed to start turn: {err}")),
                 };
@@ -1111,7 +944,7 @@ impl TurnRequestProcessor {
                 .await
                 .map_err(|err| match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     err => internal_error(format!("failed to load thread snapshot: {err}")),
                 })?
@@ -1122,7 +955,7 @@ impl TurnRequestProcessor {
                 .await
                 .map_err(|err| match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     err => internal_error(format!("failed to load thread config: {err}")),
                 })?;
@@ -1158,517 +991,19 @@ impl TurnRequestProcessor {
         })
     }
 
-    async fn ensure_persisted_native_thread_loaded(
-        &self,
-        thread_id: ThreadId,
-        parent_trace: Option<W3cTraceContext>,
-        phases: &mut TurnStartPhases,
-        startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
-    ) -> Result<&'static str, JSONRPCErrorError> {
-        phases.resume.begin(phases.enabled);
-        if self
-            .pending_thread_unloads
-            .lock()
-            .await
-            .contains(&thread_id)
-        {
-            return Err(invalid_request(format!(
-                "thread {thread_id} is closing; retry after the thread is closed"
-            )));
-        }
-        let live_before = self
-            .live_thread_listener
-            .live_thread_listener_handle(thread_id)
-            .await
-            .ok()
-            .flatten();
-        mark(&mut phases.resume.lap, &mut phases.resume.live_handle);
-        let projected = if live_before.is_some() {
-            self.thread_store
-                .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ false)
-                .await
-        } else {
-            None
-        };
-        mark(&mut phases.resume.lap, &mut phases.resume.projected_read);
-        if let (Some(stored_thread), Some(owner)) = (projected, live_before) {
-            let repaired = self
-                .repair_or_resume_native_thread(
-                    thread_id,
-                    parent_trace.clone(),
-                    stored_thread,
-                    Some(owner.clone()),
-                    phases,
-                    startup_prewarm_policy,
-                )
-                .await;
-            mark(&mut phases.resume.lap, &mut phases.resume.projected_repair);
-            match repaired {
-                Ok(true) => return Ok("loaded_projected"),
-                Ok(false) => {}
-                Err(error) => {
-                    if self
-                        .live_thread_listener
-                        .live_thread_listener_handle(thread_id)
-                        .await
-                        .ok()
-                        .flatten()
-                        .is_some_and(|current| Arc::ptr_eq(&owner, &current))
-                    {
-                        return Err(error);
-                    }
-                }
-            }
-        }
-        let stored_thread = self
-            .thread_store
-            .read_thread(StoreReadThreadParams {
-                thread_id,
-                include_archived: true,
-                include_history: true,
-            })
-            .await
-            .map_err(thread_store_resume_read_error)?;
-        mark(&mut phases.resume.lap, &mut phases.resume.full_read);
-        let repaired_loaded = self
-            .repair_or_resume_native_thread(
-                thread_id,
-                parent_trace,
-                stored_thread,
-                None,
-                phases,
-                startup_prewarm_policy,
-            )
-            .await?;
-        mark(&mut phases.resume.lap, &mut phases.resume.full_repair);
-        Ok(if repaired_loaded {
-            "loaded_full"
-        } else {
-            "cold_full"
-        })
-    }
-
-    async fn repair_or_resume_native_thread(
-        &self,
-        thread_id: ThreadId,
-        parent_trace: Option<W3cTraceContext>,
-        mut stored_thread: thread_store_api::StoredThread,
-        expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
-        phases: &mut TurnStartPhases,
-        startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
-    ) -> Result<bool, JSONRPCErrorError> {
-        let projected = expected_owner.is_some();
-        if self
-            .pending_thread_unloads
-            .lock()
-            .await
-            .contains(&thread_id)
-        {
-            return Err(invalid_request(format!(
-                "thread {thread_id} is closing; retry after the thread is closed"
-            )));
-        }
-        if let Some(expected) = expected_owner.as_ref()
-            && !self
-                .live_thread_listener
-                .live_thread_listener_handle(thread_id)
-                .await
-                .ok()
-                .flatten()
-                .is_some_and(|current| Arc::ptr_eq(expected, &current))
-        {
-            return Ok(false);
-        }
-        if stored_thread.archived_at.is_some() {
-            return Err(invalid_request(format!("thread {thread_id} is archived")));
-        }
-        let mut persisted_metadata = match self.state_db.as_ref() {
-            Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
-            None => None,
-        };
-        mark(&mut phases.resume.lap, &mut phases.resume.state_db);
-        let repair_cwd = persisted_metadata
-            .as_ref()
-            .map(|metadata| metadata.cwd.as_path())
-            .unwrap_or(stored_thread.cwd.as_path());
-        let stored_cwd = AbsolutePathBuf::relative_to_current_dir(
-            path_utils::normalize_for_native_workdir(repair_cwd),
-        )
-        .map_err(|err| {
-            internal_error(format!(
-                "failed to normalize persisted cwd for thread {thread_id}: {err}"
-            ))
-        })?;
-        let thread_history = InitialHistory::Resumed(ResumedHistory {
-            conversation_id: thread_id,
-            history: stored_thread
-                .history
-                .take()
-                .map(|history| history.items)
-                .ok_or_else(|| {
-                    internal_error(format!(
-                        "thread {thread_id} did not include persisted history"
-                    ))
-                })?,
-            rollout_path: stored_thread.rollout_path.clone(),
-        });
-        let session_source = stored_thread_session_source_with_agent_metadata(&stored_thread);
-        let agent_metadata = stored_thread_root_agent_metadata_with_persisted(
-            &stored_thread,
-            persisted_metadata.as_ref(),
-        )?;
-        let resume_agent_role =
-            native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref());
-        let stored_agent_path = stored_thread.agent_path.clone();
-        let stored_agent_role = stored_thread.agent_role.clone();
-        let mut request_overrides = None;
-        let mut typesafe_overrides = ConfigOverrides::default();
-        let mut persisted_model_provider_override = false;
-        if let Some(persisted_metadata) = persisted_metadata.as_mut() {
-            // A projected resume only has the head-only snapshot, which drops
-            // `turn_context` and therefore cannot tell whether the stored run
-            // config was superseded by later turns. Only the live thread's own
-            // config snapshot is authoritative for this path. Cold restores
-            // keep full history and reconcile from it.
-            let reconciled = if projected {
-                let live_config = self
-                    .live_thread_inspection
-                    .live_thread_config_snapshot(thread_id)
-                    .await;
-                mark(&mut phases.resume.lap, &mut phases.resume.live_config);
-                // The thread unloaded after the owner check. Do not trust the
-                // stale projection; let the caller fall back to the full read.
-                let Some(live_config) = projected_resume_live_config(live_config, thread_id)?
-                else {
-                    return Ok(false);
-                };
-                merge_persisted_resume_metadata_from_live_config(
-                    &mut request_overrides,
-                    &mut typesafe_overrides,
-                    persisted_metadata,
-                    &live_config,
-                )
-            } else {
-                merge_persisted_resume_metadata_from_history(
-                    &mut request_overrides,
-                    &mut typesafe_overrides,
-                    persisted_metadata,
-                    &thread_history,
-                )
-            };
-            mark(&mut phases.resume.lap, &mut phases.resume.merge);
-            // Track whether the provider override came from persisted metadata
-            // (droppable when it vanished) rather than the caller.
-            persisted_model_provider_override = typesafe_overrides.model_provider.is_some();
-            let persisted = if reconciled {
-                persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata).await
-            } else {
-                Ok(())
-            };
-            mark(&mut phases.resume.lap, &mut phases.resume.persist);
-            persisted?;
-        }
-
-        let live_snapshot = if self
-            .live_thread_inspection
-            .is_live_thread_loaded(thread_id)
-            .await
-        {
-            match self
-                .live_thread_inspection
-                .live_thread_config_refresh_snapshot(thread_id)
-                .await
-            {
-                Ok(snapshot) => Some(snapshot),
-                Err(ProtocolErr::ThreadNotFound(_)) if projected => return Ok(false),
-                Err(err) => {
-                    return Err(internal_error(format!(
-                        "failed to read live config for thread {thread_id}: {err}"
-                    )));
-                }
-            }
-        } else {
-            None
-        };
-        mark(&mut phases.resume.lap, &mut phases.resume.refresh_snapshot);
-        let mut load_config_buckets = phases
-            .enabled
-            .then(crate::request_processors::thread_processor::ResumeConfigTimings::default);
-        let config = load_resume_config_for_agent_role_with_live_layers_timed(
-            &self.config_manager,
-            request_overrides,
-            typesafe_overrides,
-            &thread_history,
-            persisted_metadata.as_ref(),
-            Some(stored_thread.cwd.clone()),
-            resume_agent_role,
-            /*prefer_persisted_cwd*/ true,
-            persisted_model_provider_override,
-            live_snapshot
-                .as_ref()
-                .map(|snapshot| snapshot.session_layers.as_slice()),
-            load_config_buckets.as_mut(),
-        )
-        .await?;
-        phases.resume.load_config_buckets = load_config_buckets;
-        mark(&mut phases.resume.lap, &mut phases.resume.load_config);
-        if self
-            .live_thread_inspection
-            .is_live_thread_loaded(thread_id)
-            .await
-        {
-            let repaired = self
-                .live_thread_turn
-                .apply_live_thread_persisted_resume_metadata(
-                    thread_id,
-                    expected_owner,
-                    Arc::new(config),
-                    stored_cwd,
-                    persisted_metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.agent_path.clone())
-                        .or_else(|| stored_thread.agent_path.clone()),
-                    persisted_metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.agent_role.clone())
-                        .or_else(|| stored_thread.agent_role.clone()),
-                    // Turn admission consumes the hook runtime, so it must
-                    // rebuild hooks and refresh plugin/skill caches here.
-                    thread_service_api::LiveThreadHooksPolicy::Rebuild,
-                )
-                .await;
-            mark(&mut phases.resume.lap, &mut phases.resume.apply_metadata);
-            if projected && matches!(repaired, Err(ProtocolErr::ThreadNotFound(_))) {
-                return Ok(false);
-            }
-            repaired.map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
-                }
-                ProtocolErr::InvalidRequest(message) => invalid_request(message),
-                err => internal_error(format!(
-                    "failed to repair live thread resume metadata: {err}"
-                )),
-            })?;
-            return Ok(true);
-        }
-        if projected {
-            return Ok(false);
-        }
-        // Separate lap so `resume_full_repair_ms` keeps covering the whole call;
-        // these cold sub-laps are nested inside it, not carved out of it.
-        // `phases.enabled` is false on a normal install, so no clock is read.
-        let mut cold_lap = phases.enabled.then(std::time::Instant::now);
-        let display_input = match &thread_history {
-            InitialHistory::Resumed(history) => {
-                compact_native_turn_resume_display_input(&history.history)
-            }
-            _ => unreachable!("native turn restore always uses resumed history"),
-        };
-        mark(&mut cold_lap, &mut phases.resume.cold_display_input);
-        // The thread service fills these sub-laps through the existing
-        // `RestoreTimings` sink; `None` unless the performance-timings gate is on, so
-        // no clock is read inside the restore on a normal install.
-        let mut restore_timings = phases
-            .enabled
-            .then(thread_service_api::RestoreTimings::default);
-        let new_thread = self
-            .native_thread_creation
-            .resume_thread_with_history_and_source_with_prewarm(
-                config,
-                thread_history,
-                session_source,
-                agent_metadata,
-                persisted_metadata
-                    .as_ref()
-                    .and_then(|metadata| metadata.root_thread_mode)
-                    .or(stored_thread.root_thread_mode),
-                parent_trace,
-                startup_prewarm_policy,
-                // Break the `cold_resume_thread` lap into the same
-                // `RestoreTimings` sub-buckets the `thread/read` path collects.
-                restore_timings.as_mut(),
-            )
-            .await
-            .map_err(|err| thread_materialization_error("resuming", err))?;
-        mark(&mut cold_lap, &mut phases.resume.cold_resume_thread);
-        if let Some(restore_timings) = restore_timings.as_ref() {
-            phases.resume.cold_restore_preamble = restore_timings.resume_preamble;
-            phases.resume.cold_restore_probe = restore_timings.resume_probe;
-            phases.resume.cold_restore_prepare = restore_timings.resume_prepare;
-            phases.resume.cold_restore_agent_path = restore_timings.agent_path_materialization;
-            phases.resume.cold_restore_spawn_thread = restore_timings.spawn_thread;
-            phases.resume.cold_restore_spawn_thread_permit = restore_timings.spawn_thread_permit;
-            phases.resume.cold_restore_spawn_thread_live = restore_timings.spawn_thread_live;
-            phases.resume.cold_restore_spawn_thread_env = restore_timings.spawn_thread_env;
-            phases.resume.cold_restore_spawn_thread_codex_spawn =
-                restore_timings.spawn_thread_codex_spawn;
-            phases.resume.cold_restore_spawn_thread_finalize =
-                restore_timings.spawn_thread_finalize;
-            phases.resume.cold_restore_spawn_thread_lifecycle =
-                restore_timings.spawn_thread_lifecycle;
-            phases.resume.cold_restore_spawn_id = restore_timings.spawn_id.map(|id| id.to_string());
-            phases.resume.cold_restore_persist_metadata = restore_timings.persist_metadata;
-        }
-        let new_thread = thread_processor_new_thread(new_thread);
-        let thread_id = new_thread.thread_id;
-        let session_configured = new_thread.session_configured;
-        let config_snapshot = self
-            .live_thread_inspection
-            .live_thread_config_snapshot(thread_id)
-            .await
-            .map_err(|err| {
-                internal_error(format!("failed to read live thread config snapshot: {err}"))
-            })?;
-        mark(&mut cold_lap, &mut phases.resume.cold_config_snapshot);
-        let loaded_thread = build_thread_from_snapshot(
-            thread_id,
-            session_configured.session_id.to_string(),
-            &config_snapshot,
-            session_configured.rollout_path,
-        );
-        mark(&mut cold_lap, &mut phases.resume.cold_build_thread);
-        // The cache-usage replay, the owned display projection, and its apply
-        // are all synchronous CPU over the whole history. Running them inline
-        // on the async worker starves every concurrently spawned task, so move
-        // the owned `loaded_thread` and `display_input` into the blocking pool
-        // and get the mutated thread back. Nothing is cloned: both values are
-        // moved in and the thread is moved back out.
-        let projection =
-            apply_owned_display_projection_blocking(loaded_thread, display_input, phases.enabled)
-                .await;
-        let mut loaded_thread = projection.thread;
-        // The three sub-laps were measured inside the blocking task, covering
-        // their real work. Reset the lap so the following marks (stored agent
-        // metadata / upsert) still measure only their own step.
-        phases.resume.cold_cache_usage = projection.cache_usage;
-        phases.resume.cold_prepare_display = projection.prepare_display;
-        phases.resume.cold_apply_display = projection.apply_display;
-        cold_lap = phases.enabled.then(std::time::Instant::now);
-        apply_stored_agent_metadata_to_loaded_thread(
-            &mut loaded_thread,
-            stored_agent_path,
-            stored_agent_role,
-        );
-        mark(&mut cold_lap, &mut phases.resume.cold_stored_agent_metadata);
-        self.thread_watch_manager
-            .upsert_thread_silently_with_lifecycle_status(
-                loaded_thread,
-                stored_thread.thread_status.clone(),
-            )
-            .await;
-        mark(&mut cold_lap, &mut phases.resume.cold_upsert_thread);
-        Ok(false)
-    }
-
-    async fn thread_client_recovery_record_response_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadClientRecoveryRecordParams,
-    ) -> Result<ThreadClientRecoveryRecordResponse, JSONRPCErrorError> {
-        for (name, value) in [
-            ("recoveryId", params.recovery_id.as_str()),
-            ("activationId", params.activation_id.as_str()),
-            ("releaseId", params.release_id.as_str()),
-            ("reason", params.reason.as_str()),
-            ("occurredAt", params.occurred_at.as_str()),
-        ] {
-            if value.trim().is_empty() {
-                return Err(invalid_request(format!("{name} must not be empty")));
-            }
-        }
-        chrono::DateTime::parse_from_rfc3339(&params.occurred_at)
-            .map_err(|err| invalid_request(format!("occurredAt must be RFC 3339: {err}")))?;
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
-        if self.thread_state_manager.host_lifecycle_connection().await
-            != Some(request_id.connection_id)
-        {
-            return Err(invalid_request(
-                "thread/clientRecovery/record requires the registered host lifecycle connection",
-            ));
-        }
-        let live_snapshot = self
-            .live_thread_inspection
-            .live_thread_snapshot(thread_id)
-            .await
-            .map_err(|err| internal_error(format!("failed to inspect recovery thread: {err}")))?;
-        let presentation_identity = self
-            .live_thread_presentation
-            .live_thread_presentation_identity(thread_id)
-            .await
-            .map_err(|err| internal_error(format!("failed to inspect recovery thread: {err}")))?;
-        if presentation_identity.name.as_deref() != Some("/self")
-            || presentation_identity.forked_from_id.is_some()
-            || !matches!(
-                live_snapshot.config_snapshot.session_source,
-                protocol::protocol::SessionSource::VSCode
-            )
-        {
-            return Err(invalid_request(
-                "thread/clientRecovery/record target must be the system /self root thread",
-            ));
-        }
-        if !self
-            .thread_state_manager
-            .bind_system_self_thread(request_id.connection_id, thread_id)
-            .await
-        {
-            return Err(invalid_request(
-                "thread/clientRecovery/record target does not match the registered system /self thread",
-            ));
-        }
-
-        let recorded = self
-            .live_thread_client_recovery
-            .record_live_thread_client_recovery(
-                thread_id,
-                protocol::protocol::ClientRecoveryEvent {
-                    recovery_id: params.recovery_id,
-                    activation_id: params.activation_id,
-                    release_id: params.release_id,
-                    reason: params.reason,
-                    occurred_at: params.occurred_at,
-                    fallback_release_id: params.fallback_release_id,
-                },
-            )
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
-                }
-                ProtocolErr::InvalidRequest(message) => invalid_request(message),
-                err => internal_error(format!("failed to record client recovery: {err}")),
-            })?;
-        Ok(ThreadClientRecoveryRecordResponse { recorded })
-    }
-
     async fn set_app_server_client_info(
         &self,
         thread_id: ThreadId,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<(), JSONRPCErrorError> {
-        let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
-            app_server_client_name.as_deref(),
-            app_server_client_version.as_deref(),
-        );
-        self.live_thread_command
-            .set_live_thread_app_server_client_info(
-                thread_id,
-                AppServerClientInfo {
-                    app_server_client_name,
-                    app_server_client_version,
-                    mcp_elicitations_auto_deny,
-                },
-            )
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
-                }
-                err => internal_error(format!("failed to set app server client info: {err}")),
-            })
+        set_app_server_client_info_via(
+            self.live_thread_command.as_ref(),
+            thread_id,
+            app_server_client_name,
+            app_server_client_version,
+        )
+        .await
     }
 
     async fn turn_steer_inner(
@@ -1676,18 +1011,21 @@ impl TurnRequestProcessor {
         request_id: &ConnectionRequestId,
         params: TurnSteerParams,
     ) -> Result<TurnSteerResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))
+        let thread_id = parse_thread_id(&params.thread_id)
             .inspect_err(|error| {
                 self.track_error_response(request_id, error, /*error_type*/ None);
             })?;
 
-        if params.expected_turn_id.is_empty() {
+        // The queue path validates the precondition only when an active turn
+        // exists, so an idle queue request may omit it.
+        if params.expected_turn_id.is_empty() && !params.queue_for_next_turn {
             return Err(invalid_request("expectedTurnId must not be empty"));
         }
-        self.outgoing
-            .record_request_turn_id(request_id, &params.expected_turn_id)
-            .await;
+        if !params.expected_turn_id.is_empty() {
+            self.outgoing
+                .record_request_turn_id(request_id, &params.expected_turn_id)
+                .await;
+        }
         if let Err(error) = Self::validate_v2_input_limit(&params.input) {
             self.track_error_response(
                 request_id,
@@ -1708,13 +1046,15 @@ impl TurnRequestProcessor {
             .steer_live_thread_input(
                 thread_id,
                 mapped_items,
-                Some(params.expected_turn_id.clone()),
+                (!params.expected_turn_id.is_empty())
+                    .then(|| params.expected_turn_id.clone()),
                 params.responsesapi_client_metadata,
+                params.queue_for_next_turn,
             )
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 err => internal_error(format!("failed to steer turn: {err}")),
             })?
@@ -1782,358 +1122,6 @@ impl TurnRequestProcessor {
         Ok(TurnSteerResponse { turn_id })
     }
 
-    async fn prepare_realtime_conversation_thread(
-        &self,
-        request_id: &ConnectionRequestId,
-        thread_id: &str,
-    ) -> Result<Option<ThreadId>, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
-
-        match self
-            .ensure_conversation_listener(thread_id, request_id.connection_id)
-            .await
-        {
-            Ok(EnsureConversationListenerResult::Attached) => {}
-            Ok(EnsureConversationListenerResult::ConnectionClosed) => {
-                return Ok(None);
-            }
-            Err(error) => return Err(error),
-        }
-
-        let realtime_enabled = self
-            .live_thread_inspection
-            .live_thread_feature_enabled(thread_id, Feature::RealtimeConversation)
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
-                }
-                err => internal_error(format!("failed to read thread feature state: {err}")),
-            })?;
-        if !realtime_enabled {
-            return Err(invalid_request(format!(
-                "thread {thread_id} does not support realtime conversation"
-            )));
-        }
-
-        Ok(Some(thread_id))
-    }
-
-    async fn thread_realtime_start_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadRealtimeStartParams,
-    ) -> Result<Option<ThreadRealtimeStartResponse>, JSONRPCErrorError> {
-        let Some(thread_id) = self
-            .prepare_realtime_conversation_thread(request_id, &params.thread_id)
-            .await?
-        else {
-            return Ok(None);
-        };
-        self.live_thread_command
-            .submit_live_thread_op_with_trace(
-                thread_id,
-                Op::RealtimeConversationStart(ConversationStartParams {
-                    output_modality: params.output_modality,
-                    prompt: params.prompt,
-                    realtime_session_id: params.realtime_session_id,
-                    transport: params.transport.map(|transport| match transport {
-                        ThreadRealtimeStartTransport::Websocket => {
-                            ConversationStartTransport::Websocket
-                        }
-                        ThreadRealtimeStartTransport::Webrtc { sdp } => {
-                            ConversationStartTransport::Webrtc { sdp }
-                        }
-                    }),
-                    voice: params.voice,
-                }),
-                self.request_trace_context(request_id).await,
-            )
-            .await
-            .map_err(|err| {
-                internal_error(format!("failed to start realtime conversation: {err}"))
-            })?;
-        Ok(Some(ThreadRealtimeStartResponse::default()))
-    }
-
-    async fn thread_realtime_append_audio_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadRealtimeAppendAudioParams,
-    ) -> Result<Option<ThreadRealtimeAppendAudioResponse>, JSONRPCErrorError> {
-        let Some(thread_id) = self
-            .prepare_realtime_conversation_thread(request_id, &params.thread_id)
-            .await?
-        else {
-            return Ok(None);
-        };
-        self.live_thread_command
-            .submit_live_thread_op_with_trace(
-                thread_id,
-                Op::RealtimeConversationAudio(ConversationAudioParams {
-                    frame: params.audio.into(),
-                }),
-                self.request_trace_context(request_id).await,
-            )
-            .await
-            .map_err(|err| {
-                internal_error(format!(
-                    "failed to append realtime conversation audio: {err}"
-                ))
-            })?;
-        Ok(Some(ThreadRealtimeAppendAudioResponse::default()))
-    }
-
-    async fn thread_realtime_append_text_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadRealtimeAppendTextParams,
-    ) -> Result<Option<ThreadRealtimeAppendTextResponse>, JSONRPCErrorError> {
-        let Some(thread_id) = self
-            .prepare_realtime_conversation_thread(request_id, &params.thread_id)
-            .await?
-        else {
-            return Ok(None);
-        };
-        self.live_thread_command
-            .submit_live_thread_op_with_trace(
-                thread_id,
-                Op::RealtimeConversationText(ConversationTextParams { text: params.text }),
-                self.request_trace_context(request_id).await,
-            )
-            .await
-            .map_err(|err| {
-                internal_error(format!(
-                    "failed to append realtime conversation text: {err}"
-                ))
-            })?;
-        Ok(Some(ThreadRealtimeAppendTextResponse::default()))
-    }
-
-    async fn thread_realtime_stop_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadRealtimeStopParams,
-    ) -> Result<Option<ThreadRealtimeStopResponse>, JSONRPCErrorError> {
-        let Some(thread_id) = self
-            .prepare_realtime_conversation_thread(request_id, &params.thread_id)
-            .await?
-        else {
-            return Ok(None);
-        };
-        self.live_thread_command
-            .submit_live_thread_op_with_trace(
-                thread_id,
-                Op::RealtimeConversationClose,
-                self.request_trace_context(request_id).await,
-            )
-            .await
-            .map_err(|err| {
-                internal_error(format!("failed to stop realtime conversation: {err}"))
-            })?;
-        Ok(Some(ThreadRealtimeStopResponse::default()))
-    }
-
-    fn build_review_turn(turn_id: String, display_text: &str) -> Turn {
-        let items = if display_text.is_empty() {
-            Vec::new()
-        } else {
-            vec![ThreadItem::UserMessage {
-                id: turn_id.clone(),
-                content: vec![V2UserInput::Text {
-                    text: display_text.to_string(),
-                    // Review prompt display text is synthesized; no UI element ranges to preserve.
-                    text_elements: Vec::new(),
-                }],
-                model_input_provenance: None,
-                created_at_ms: None,
-            }]
-        };
-
-        Turn {
-            id: turn_id,
-            items,
-            items_view: TurnItemsView::NotLoaded,
-            error: None,
-            status: TurnStatus::InProgress,
-            started_at: None,
-            completed_at: None,
-            duration_ms: None,
-        }
-    }
-
-    async fn emit_review_started(
-        &self,
-        request_id: &ConnectionRequestId,
-        turn: Turn,
-        review_thread_id: String,
-    ) {
-        let response = ReviewStartResponse {
-            turn,
-            review_thread_id,
-        };
-        self.outgoing
-            .send_response(request_id.clone(), response)
-            .await;
-    }
-
-    async fn start_inline_review(
-        &self,
-        request_id: &ConnectionRequestId,
-        parent_thread_id: ThreadId,
-        review_request: ReviewRequest,
-        display_text: &str,
-    ) -> std::result::Result<(), JSONRPCErrorError> {
-        let turn_id = self
-            .live_thread_command
-            .submit_live_thread_op_with_trace(
-                parent_thread_id,
-                Op::Review { review_request },
-                self.request_trace_context(request_id).await,
-            )
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
-                }
-                err => internal_error(format!("failed to start review: {err}")),
-            })?;
-        let turn = Self::build_review_turn(turn_id, display_text);
-        self.emit_review_started(request_id, turn, parent_thread_id.to_string())
-            .await;
-        Ok(())
-    }
-
-    async fn start_detached_review(
-        &self,
-        request_id: &ConnectionRequestId,
-        parent_thread_id: ThreadId,
-        review_request: ReviewRequest,
-        display_text: &str,
-    ) -> std::result::Result<(), JSONRPCErrorError> {
-        let mut config = self.config.as_ref().clone();
-        if let Some(review_model) = &config.review_model {
-            config.model = Some(review_model.clone());
-        }
-
-        let thread_id = self
-            .detached_review_runtime
-            .fork_detached_review_thread(
-                parent_thread_id,
-                config,
-                self.request_trace_context(request_id).await,
-            )
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
-                }
-                err => internal_error(format!("error creating detached review thread: {err}")),
-            })?;
-
-        log_listener_attach_result(
-            self.ensure_conversation_listener(thread_id, request_id.connection_id)
-                .await,
-            thread_id,
-            request_id.connection_id,
-            "review thread",
-        );
-
-        let fallback_provider = self.config.model_provider_id.as_str();
-        match self
-            .detached_review_runtime
-            .read_detached_review_thread(thread_id)
-            .await
-        {
-            Ok(stored_thread) => {
-                let (mut thread, _) =
-                    thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
-                thread.session_id = self
-                    .live_thread_inspection
-                    .live_thread_info(thread_id)
-                    .await
-                    .map_err(|err| {
-                        invalid_request(format!("failed to read review thread live info: {err}"))
-                    })?
-                    .session_id
-                    .to_string();
-                self.thread_watch_manager
-                    .upsert_thread_silently(thread.clone())
-                    .await;
-                thread.lifecycle_status = resolve_thread_status(
-                    self.thread_watch_manager
-                        .loaded_status_for_thread(&thread.id)
-                        .await,
-                    /*has_in_progress_turn*/ false,
-                );
-                let notif = thread_started_notification(thread);
-                self.outgoing
-                    .send_server_notification(ServerNotification::ThreadStarted(notif))
-                    .await;
-            }
-            Err(err) => {
-                tracing::warn!("failed to load summary for review thread {thread_id}: {err}");
-            }
-        }
-
-        let turn_id = self
-            .live_thread_command
-            .submit_live_thread_op_with_trace(
-                thread_id,
-                Op::Review { review_request },
-                self.request_trace_context(request_id).await,
-            )
-            .await
-            .map_err(|err| {
-                internal_error(format!("failed to start detached review turn: {err}"))
-            })?;
-
-        let turn = Self::build_review_turn(turn_id, display_text);
-        let review_thread_id = thread_id.to_string();
-        self.emit_review_started(request_id, turn, review_thread_id)
-            .await;
-
-        Ok(())
-    }
-
-    async fn review_start_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ReviewStartParams,
-    ) -> Result<(), JSONRPCErrorError> {
-        let ReviewStartParams {
-            thread_id,
-            target,
-            delivery,
-        } = params;
-
-        let parent_thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
-        let (review_request, display_text) = Self::review_request_from_target(target)?;
-        match delivery.unwrap_or(ApiReviewDelivery::Inline).to_core() {
-            CoreReviewDelivery::Inline => {
-                self.start_inline_review(
-                    request_id,
-                    parent_thread_id,
-                    review_request,
-                    &display_text,
-                )
-                .await?;
-            }
-            CoreReviewDelivery::Detached => {
-                self.start_detached_review(
-                    request_id,
-                    parent_thread_id,
-                    review_request,
-                    &display_text,
-                )
-                .await?;
-            }
-        }
-        Ok(())
-    }
-
     async fn turn_interrupt_inner(
         &self,
         request_id: &ConnectionRequestId,
@@ -2142,8 +1130,7 @@ impl TurnRequestProcessor {
         let TurnInterruptParams { thread_id, turn_id } = params;
         let is_startup_interrupt = turn_id.is_empty();
 
-        let thread_uuid = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_uuid = parse_thread_id(&thread_id)?;
 
         // Record turn interrupts so we can reply when TurnAborted arrives. Startup
         // interrupts do not have a turn and are acknowledged after submission.
@@ -2155,7 +1142,7 @@ impl TurnRequestProcessor {
                     .await
                     .map_err(|err| match err {
                         ProtocolErr::ThreadNotFound(thread_id) => {
-                            invalid_request(format!("thread not found: {thread_id}"))
+                            thread_not_found_error(thread_id)
                         }
                         err => internal_error(format!("failed to read thread status: {err}")),
                     })?,
@@ -2204,7 +1191,7 @@ impl TurnRequestProcessor {
                         .pending_interrupts
                         .retain(|pending_request_id| pending_request_id != request_id);
                 }
-                Err(invalid_request(format!("thread not found: {thread_id}")))
+                Err(thread_not_found_error(thread_id))
             }
             Err(err) => {
                 if !is_startup_interrupt {
@@ -2264,7 +1251,7 @@ impl TurnRequestProcessor {
         }
     }
 
-    async fn ensure_conversation_listener(
+    pub(super) async fn ensure_conversation_listener(
         &self,
         conversation_id: ThreadId,
         connection_id: ConnectionId,
@@ -2278,45 +1265,14 @@ impl TurnRequestProcessor {
     }
 }
 
-/// Classify a live config read taken for a projected resume.
-///
-/// `None` means the thread unloaded after the owner check, which must fall back
-/// to the full read instead of trusting the stale projection.
-fn projected_resume_live_config(
-    result: Result<thread_service_api::ThreadConfigSnapshot, ProtocolErr>,
-    thread_id: ThreadId,
-) -> Result<Option<thread_service_api::ThreadConfigSnapshot>, JSONRPCErrorError> {
-    match result {
-        Ok(live_config) => Ok(Some(live_config)),
-        Err(ProtocolErr::ThreadNotFound(_)) => Ok(None),
-        Err(err) => Err(internal_error(format!(
-            "failed to read live config for thread {thread_id}: {err}"
-        ))),
-    }
-}
-
-fn xcode_26_4_mcp_elicitations_auto_deny(
-    client_name: Option<&str>,
-    client_version: Option<&str>,
-) -> bool {
-    // Xcode 26.4 shipped before app-server MCP elicitation requests were
-    // client-visible. Keep elicitations auto-denied for that client line.
-    // TODO: Remove this compatibility hack once Xcode 26.4 ages out.
-    client_name == Some("Xcode")
-        && client_version.is_some_and(|version| version.starts_with("26.4"))
-}
-
 #[cfg(test)]
 mod tests {
-    use protocol::error::ProtocolErr;
-
     /// The outer spawn-thread laps tile `cold_restore_spawn_thread`; a valid
     /// decomposition (sum at or below the parent) must pass.
     #[test]
     fn spawn_thread_decomposition_holds_within_parent() {
         let mut phases = super::TurnStartPhases::default();
         phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_millis(400));
-        phases.resume.cold_restore_spawn_thread_permit = Some(std::time::Duration::from_millis(2));
         phases.resume.cold_restore_spawn_thread_live = Some(std::time::Duration::from_millis(1));
         phases.resume.cold_restore_spawn_thread_env = Some(std::time::Duration::from_millis(1));
         phases.resume.cold_restore_spawn_thread_codex_spawn =
@@ -2486,7 +1442,6 @@ mod tests {
         phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_micros(8));
         // Outer spawn-thread laps and the shared spawn id are emitted under
         // their own `resume_cold_restore_spawn_thread_*` keys on the same line.
-        phases.resume.cold_restore_spawn_thread_permit = Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_spawn_thread_live = Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_spawn_thread_env = Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_spawn_thread_codex_spawn =
@@ -2523,7 +1478,6 @@ mod tests {
             "resume_cold_restore_prepare_ms",
             "resume_cold_restore_agent_path_ms",
             "resume_cold_restore_spawn_thread_ms",
-            "resume_cold_restore_spawn_thread_permit_ms",
             "resume_cold_restore_spawn_thread_live_ms",
             "resume_cold_restore_spawn_thread_env_ms",
             "resume_cold_restore_spawn_thread_codex_spawn_ms",
@@ -2595,32 +1549,5 @@ mod tests {
             !events[0].fields.contains_key("thread_id"),
             "an invalid thread id must not reach the performance log"
         );
-    }
-
-    #[test]
-    fn projected_resume_declines_when_the_live_thread_unloaded() {
-        let thread_id = protocol::ThreadId::new();
-
-        let declined = super::projected_resume_live_config(
-            Err(ProtocolErr::ThreadNotFound(thread_id)),
-            thread_id,
-        )
-        .expect("an unloaded thread declines instead of failing");
-        assert!(
-            declined.is_none(),
-            "the caller must fall back to the full read"
-        );
-    }
-
-    #[test]
-    fn projected_resume_reports_unexpected_live_config_errors() {
-        let thread_id = protocol::ThreadId::new();
-
-        let error = super::projected_resume_live_config(
-            Err(ProtocolErr::Fatal("live config unavailable".to_string())),
-            thread_id,
-        )
-        .expect_err("unexpected errors must surface");
-        assert!(error.message.contains("failed to read live config"));
     }
 }

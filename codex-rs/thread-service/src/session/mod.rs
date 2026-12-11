@@ -32,7 +32,6 @@ use crate::event_mapping::is_structured_display_response_item;
 use crate::event_mapping::started_display_event_from_model_item;
 use crate::parse_turn_item;
 use crate::path_utils::normalize_for_native_workdir;
-use crate::realtime_conversation::RealtimeConversationManager;
 use crate::turn_metadata::TurnMetadataState;
 use crate::turn_timing::now_unix_timestamp_ms;
 use async_channel::Receiver;
@@ -98,7 +97,7 @@ use hooks_api::SharedHookRuntimeFactory;
 use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
 use mcp_service_api::McpIdleReleasePolicy;
-use mcp_service_api::McpServiceApi;
+use mcp_service::McpServiceApi;
 use mcp_types::McpClientElicitationSupport;
 use model_service::AttestationProvider;
 use model_service::ModelService;
@@ -232,6 +231,7 @@ mod codex_runtime;
 mod config_lock;
 mod cache_usage;
 mod events_history;
+mod events_persistence;
 mod display_history;
 
 /// Process-global monotonic source for display-item revisions.
@@ -316,7 +316,6 @@ fn previous_turn_settings_view(
 ) -> Option<PreviousTurnSettingsView<'_>> {
     previous_turn_settings.map(|settings| PreviousTurnSettingsView {
         model: settings.model.as_str(),
-        realtime_active: settings.realtime_active,
     })
 }
 
@@ -368,10 +367,7 @@ use otel::current_span_w3c_trace_context;
 use otel::set_parent_from_w3c_trace_context;
 use sandboxing::WindowsSandboxLevelExt;
 use sandboxing_api::SharedSandboxRuntime;
-use turn_items::realtime_text_for_event;
 use utils_absolute_path::AbsolutePathBuf;
-use command_service_api::ExecCommandRunOutput;
-use command_service_api::ExecCommandRunRequest;
 use memory_service_api::SharedMemoryToolDeveloperInstructionsProvider;
 use metrics_api::THREAD_STARTED_METRIC;
 use permissions_service::ExecPolicyUpdateError;
@@ -1370,46 +1366,12 @@ impl Session {
             .await
     }
 
-    pub async fn allocate_unified_exec_process_id(&self) -> i32 {
-        self.services
-            .command_service_state
-            .allocate_process_id()
-            .await
-    }
-
-    pub async fn release_unified_exec_process_id(&self, process_id: i32) {
-        self.services
-            .command_service_state
-            .release_process_id(process_id)
-            .await;
-    }
-
     pub fn set_preferred_terminal_size(&self, size: thread_service_api::PreferredTerminalSize) {
         *self.preferred_terminal_size.lock().expect("mutex poisoned") = Some(size);
     }
 
     pub fn preferred_terminal_size(&self) -> Option<thread_service_api::PreferredTerminalSize> {
         *self.preferred_terminal_size.lock().expect("mutex poisoned")
-    }
-
-    pub async fn run_unified_exec_command(
-        self: &Arc<Self>,
-        turn: Arc<TurnContext>,
-        call_id: String,
-        display_item_id: String,
-        request: ExecCommandRunRequest,
-    ) -> Result<ExecCommandRunOutput, command_service_api::UnifiedExecError> {
-        self.services
-            .command_service_state
-            .run_exec_command(
-                Arc::clone(self) as Arc<dyn thread_service_api::ThreadContextCapability>,
-                Arc::clone(self) as Arc<dyn approval_service_api::ApprovalSessionCapability>,
-                turn as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-                call_id,
-                display_item_id,
-                request,
-            )
-            .await
     }
 
     pub(crate) async fn thread_config_snapshot(&self) -> ThreadConfigSnapshot {
@@ -1633,24 +1595,6 @@ impl Session {
             .next_internal_sub_id
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         format!("auto-compact-{id}")
-    }
-
-    pub(crate) async fn route_realtime_text_input(self: &Arc<Self>, text: String) {
-        handlers::user_input_or_turn_inner(
-            self,
-            self.next_internal_sub_id(),
-            Op::UserInput {
-                environments: None,
-                items: vec![UserInput::Text {
-                    text,
-                    text_elements: Vec::new(),
-                }],
-                final_output_json_schema: None,
-                responsesapi_client_metadata: None,
-            },
-            /*mirror_user_text_to_realtime*/ None,
-        )
-        .await;
     }
 
     pub(crate) async fn get_total_token_usage(&self) -> i64 {
@@ -3244,11 +3188,6 @@ impl Session {
                 .config
                 .include_collaboration_mode_instructions,
             collaboration_mode: &current_context.collaboration_mode,
-            realtime_active: current_context.realtime_active,
-            experimental_realtime_start_instructions: current_context
-                .config
-                .experimental_realtime_start_instructions
-                .as_deref(),
             personality_feature_enabled: self.features.enabled(Feature::Personality),
             model_info: &current_context.model_info,
             personality: current_context.personality,

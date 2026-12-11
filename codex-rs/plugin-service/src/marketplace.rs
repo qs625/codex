@@ -16,10 +16,11 @@ use std::path::Path;
 use std::path::PathBuf;
 use tracing::warn;
 
-const MARKETPLACE_MANIFEST_RELATIVE_PATHS: &[&str] = &[
-    ".agents/plugins/marketplace.json",
-    ".claude-plugin/marketplace.json",
-];
+/// Canonical location of the personal (`.agents`) marketplace manifest.
+pub(crate) const PERSONAL_MARKETPLACE_RELATIVE_PATH: &str = ".agents/plugins/marketplace.json";
+
+const MARKETPLACE_MANIFEST_RELATIVE_PATHS: &[&str] =
+    &[PERSONAL_MARKETPLACE_RELATIVE_PATH, ".claude-plugin/marketplace.json"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedMarketplacePlugin {
@@ -680,7 +681,7 @@ fn normalize_github_git_url(url: &str) -> String {
     }
 }
 
-fn normalize_github_shorthand_url(source: &str) -> Option<String> {
+pub(crate) fn normalize_github_shorthand_url(source: &str) -> Option<String> {
     if !looks_like_github_shorthand(source) {
         return None;
     }

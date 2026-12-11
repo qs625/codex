@@ -392,6 +392,7 @@ pub(crate) async fn schedule_startup_prewarm_inner(
             session_telemetry: startup_turn_context.session_telemetry.clone(),
             turn_metadata_header: startup_turn_metadata_header,
             inference_trace: rollout_trace_api::InferenceTraceContext::disabled(),
+            request_retry_observer: None,
         })
         .await
         .map_err(|err| protocol::error::ProtocolErr::Stream(err.to_string(), None))?;

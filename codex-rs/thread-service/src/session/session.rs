@@ -29,7 +29,7 @@ use config_service::ConstraintError;
 use goal_service_api::GoalServiceApi;
 use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
-use mcp_service_api::McpServiceApi;
+use mcp_service::McpServiceApi;
 use mcp_types::EffectiveMcpServer;
 use mcp_types::McpAuthStatusEntry;
 use memory_service_api::SharedMemoryToolDeveloperInstructionsProvider;
@@ -61,7 +61,6 @@ pub(crate) struct GoalContinuationBeforeLaunchHook {
     pub(crate) started_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     pub(crate) continue_rx: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     pub(crate) goal_read_count: std::sync::atomic::AtomicUsize,
-    pub(crate) allow_missing_restart_permit: bool,
 }
 
 /// Test-only rendezvous for the unlocked turn-build phase.
@@ -71,13 +70,6 @@ pub(crate) struct UnlockedTurnBuildHook {
     pub(crate) entered: Arc<tokio::sync::Semaphore>,
     /// Released by the test to let a parked attempt continue.
     pub(crate) release: Arc<tokio::sync::Semaphore>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RuntimeRestartTurnCompletion {
-    Interrupted,
-    CompletedAwaitingFlush,
-    Completed,
 }
 
 pub struct Session {
@@ -100,13 +92,7 @@ pub struct Session {
     /// session.
     pub(super) features: ManagedFeatures,
     pub(crate) pending_mcp_server_refresh_config: Mutex<Option<McpServerRefreshConfig>>,
-    pub(crate) conversation: Arc<RealtimeConversationManager>,
     pub(crate) active_turn: Mutex<Option<ActiveTurn>>,
-    /// Session-owned acknowledgement of the snapshotted interruption's flush barrier.
-    /// Full session termination is a separate completion.
-    pub(crate) runtime_restart_interruption:
-        watch::Sender<Option<(String, Result<RuntimeRestartTurnCompletion, String>)>>,
-    pub(crate) runtime_restart_operation_settled: watch::Sender<Option<String>>,
     pub(crate) native_submissions_in_handoff: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) preferred_terminal_size:
         std::sync::Mutex<Option<thread_service_api::PreferredTerminalSize>>,

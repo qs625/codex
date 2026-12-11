@@ -293,7 +293,8 @@ impl ThreadHistoryBuilder {
             | protocol::items::TurnItem::ImageView(_)
             | protocol::items::TurnItem::ImageGeneration(_)
             | protocol::items::TurnItem::FileChange(_)
-            | protocol::items::TurnItem::McpToolCall(_) => {}
+            | protocol::items::TurnItem::McpToolCall(_)
+            | protocol::items::TurnItem::McpInput(_) => {}
         }
     }
 
@@ -379,7 +380,8 @@ impl ThreadHistoryBuilder {
             | protocol::items::TurnItem::ImageView(_)
             | protocol::items::TurnItem::ImageGeneration(_)
             | protocol::items::TurnItem::FileChange(_)
-            | protocol::items::TurnItem::McpToolCall(_) => {}
+            | protocol::items::TurnItem::McpToolCall(_)
+            | protocol::items::TurnItem::McpInput(_) => {}
             protocol::items::TurnItem::ContextCompaction(_) => {
                 self.handle_context_compaction_completed(payload);
             }

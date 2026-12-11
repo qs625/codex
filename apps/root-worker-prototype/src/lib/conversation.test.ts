@@ -8,6 +8,7 @@ import {
 } from "./conversation";
 import { findVisibleInjectedContextItem } from "./contextInspector";
 import { buildConversationCells } from "./conversationCompact";
+import { foldConversationActivity } from "./conversationActivityFold";
 import { filterConversationCellsForDisplay } from "./conversationPresentation";
 import { buildConversationSearchResults } from "./conversationSearch";
 import {
@@ -65,7 +66,125 @@ test("tool clocks survive live to restored snapshots across midnight without reo
     [["first", formatClockTime(first / 1000)]]);
 });
 
-test("legacy tools do not borrow the turn clock or change adjacent item order", () => {
+test("mcp input projects provenance and body without becoming a user message", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const thread = makeThread([
+      {
+        type: "mcpInput",
+        id: "mcp-input-om_1",
+        serverName: "lark",
+        source: { kind: "external_app", label: "Feishu" },
+        text: "iPad 上这个侧栏怎么收起？",
+        attachments: [
+          { kind: "file", name: "说明.pdf", path: "/tmp/a.pdf" },
+        ],
+        content: { message_id: "om_1" },
+      },
+    ]);
+    const entries = buildConversationEntries(thread);
+    assert.equal(entries.length, 1);
+    const entry = entries[0]!;
+    assert.equal(entry.kind, "mcpInput");
+    assert.equal(entry.text, "iPad 上这个侧栏怎么收起？");
+    assert.equal(entry.mcpInput?.serverName, "lark");
+    assert.equal(entry.mcpInput?.source?.label, "Feishu");
+    assert.equal(entry.attachments.length, 1);
+    assert.equal(entry.attachments[0]!.label, "说明.pdf");
+    assert.notEqual(entry.role, "user");
+    assert.deepEqual(
+      buildConversationCells(entries).map((cell) => cell.kind),
+      ["mcpInput"],
+    );
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("mcp input without text falls back to a content summary", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const thread = makeThread([
+      {
+        type: "mcpInput",
+        id: "mcp-input-evt-1",
+        serverName: "github",
+        content: { event: "issue_opened", number: 42 },
+      },
+    ]);
+    const entry = buildConversationEntries(thread)[0]!;
+    assert.equal(entry.kind, "mcpInput");
+    assert.match(entry.text, /issue_opened/);
+    assert.equal(entry.mcpInput?.source, undefined);
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("lark structured input renders the body and exposes chat/thread facts", () => {
+  const structured = JSON.stringify({
+    source: "lark",
+    chat: { id: "oc_group", type: "group" },
+    thread: { thread_id: "omt_1", root_id: "om_root", reply_to: "om_parent" },
+    sender: { id: "ou_alice", type: "user" },
+    message: { id: "om_1", type: "text", create_time: "1700000000000" },
+    mentions: [],
+    text: "话题里的正文",
+  });
+  const thread = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-om_1",
+      serverName: "lark",
+      source: { kind: "external_app", label: "飞书" },
+      text: structured,
+      content: {},
+    },
+  ]);
+  const entry = buildConversationEntries(thread)[0]!;
+  assert.equal(entry.kind, "mcpInput");
+  assert.equal(entry.text, "话题里的正文", "body must come from the envelope text field");
+  assert.deepEqual(entry.mcpInput?.lark, {
+    chatId: "oc_group",
+    chatType: "group",
+    threadId: "omt_1",
+    senderType: "user",
+  });
+});
+
+test("lark structured input with bad JSON or wrong shape falls back to raw text", () => {
+  const badJson = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-bad",
+      serverName: "lark",
+      source: { kind: "external_app", label: "飞书" },
+      text: "{not json",
+      content: {},
+    },
+  ]);
+  const badEntry = buildConversationEntries(badJson)[0]!;
+  assert.equal(badEntry.text, "{not json");
+  assert.equal(badEntry.mcpInput?.lark, undefined);
+
+  const wrongShape = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-plain",
+      serverName: "lark",
+      source: { kind: "external_app", label: "飞书" },
+      text: "just a plain message",
+      content: {},
+    },
+  ]);
+  const plainEntry = buildConversationEntries(wrongShape)[0]!;
+  assert.equal(plainEntry.text, "just a plain message");
+  assert.equal(plainEntry.mcpInput?.lark, undefined);
+});
+
+test("tool rows without their own time fall back to the turn clock", () => {
   const thread = makeThread([
     { type: "agentMessage", id: "before", text: "before", phase: null, memoryCitation: null },
     { type: "builtinToolCall", id: "legacy", tool: "poll_event",
@@ -73,12 +192,57 @@ test("legacy tools do not borrow the turn clock or change adjacent item order", 
     { type: "agentMessage", id: "after", text: "after", phase: null, memoryCitation: null },
   ]);
   assert.deepEqual(buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]), [
-    ["before", formatClockTime(1)], ["legacy", ""], ["after", formatClockTime(1)],
+    ["before", formatClockTime(1)], ["legacy", formatClockTime(1)], ["after", formatClockTime(1)],
   ]);
   const other = makeThread([{ type: "builtinToolCall", id: "legacy", tool: "poll_event",
     arguments: {}, status: "completed", output: null, completedAtMs: 120000 }]);
   assert.equal(buildConversationEntries(other)[0]!.timestamp, formatClockTime(120));
-  assert.equal(buildConversationEntries(thread)[1]!.timestamp, "");
+  assert.equal(buildConversationEntries(thread)[1]!.timestamp, formatClockTime(1));
+});
+
+test("mcp tool rows keep the started clock after completion", () => {
+  // Live merge keeps startedAtMs and adds completedAtMs; the row must not jump
+  // from the start clock to the finish clock the moment the call settles.
+  const thread = makeThread([
+    {
+      type: "mcpToolCall",
+      id: "mcp-1",
+      server: "docs",
+      tool: "lookup",
+      status: "completed",
+      arguments: {},
+      result: null,
+      error: null,
+      durationMs: 8,
+      startedAtMs: 1_700_000_000_000,
+      completedAtMs: 1_700_000_600_000,
+    },
+  ]);
+  assert.deepEqual(
+    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    [["mcp-1", formatClockTime(1_700_000_000)]],
+  );
+});
+
+test("mcp tool rows render their own created time in HH:MM", () => {
+  const thread = makeThread([
+    {
+      type: "mcpToolCall",
+      id: "mcp-1",
+      server: "docs",
+      tool: "lookup",
+      status: "completed",
+      arguments: {},
+      result: null,
+      error: null,
+      durationMs: 8,
+      createdAtMs: 1_700_000_000_000,
+    },
+  ]);
+  assert.deepEqual(
+    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    [["mcp-1", formatClockTime(1_700_000_000)]],
+  );
 });
 
 test("message items render their own creation time instead of the turn clock", () => {
@@ -144,7 +308,10 @@ function makeTurn(
   };
 }
 
-function makeThread(items: Thread["turns"][number]["items"]): Thread {
+function makeThread(
+  items: Thread["turns"][number]["items"],
+  turnOverrides: Partial<Thread["turns"][number]> = {},
+): Thread {
   return {
     id: "thread-1",
     sessionId: "session-1",
@@ -167,7 +334,7 @@ function makeThread(items: Thread["turns"][number]["items"]): Thread {
     gitInfo: null,
     name: null,
     skills: [],
-    turns: [makeTurn(items)],
+    turns: [makeTurn(items, turnOverrides)],
   };
 }
 
@@ -449,6 +616,1301 @@ test("ordinary user input preserves its item id, summaries and empty filtering",
         assert.equal(entries[0].attachments.length, attachmentCount);
       }
     }
+  }
+});
+
+test("plain user message projects to a client input row keyed by item id", () => {
+  const item = {
+    type: "userMessage" as const,
+    id: "user-input-1",
+    content: [{ type: "text" as const, text: "ship it" }],
+  };
+  const entries = buildConversationEntries(makeThread([item]));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.kind, "mcpInput");
+  assert.deepEqual(entries[0]?.mcpInput?.source, { kind: "client" });
+  assert.equal(entries[0]?.text, "ship it");
+});
+
+test("goal context user message stays a read-only user row, not a client input", () => {
+  const item = {
+    type: "userMessage" as const,
+    id: "goal-ctx-1",
+    content: [
+      {
+        type: "text" as const,
+        text: "<goal_context>\nContinue working on the objective.\n</goal_context>",
+      },
+    ],
+  };
+  const entries = buildConversationEntries(makeThread([item]));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.kind, "message");
+  assert.equal(entries[0]?.role, "user");
+  assert.equal(entries[0]?.mcpInput, undefined);
+});
+
+test("consecutive same-source inputs merge; client never merges with other sources", () => {
+  const clientInput = (id: string) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "You",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: { serverName: "client", source: { kind: "client" as const } },
+  });
+  const externalInput = (id: string, label: string) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "system",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: {
+      serverName: "lark",
+      source: { kind: "external_app" as const, label },
+    },
+  });
+
+  const cells = buildConversationCells([
+    clientInput("c1"),
+    clientInput("c2"),
+    externalInput("e1", "飞书"),
+    externalInput("e2", "飞书"),
+    externalInput("e3", "Slack"),
+  ]);
+  assert.deepEqual(
+    cells.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["c1", "c2"], ["e1", "e2"], ["e3"]],
+  );
+
+  // client adjacent to external never merges
+  const mixed = buildConversationCells([
+    clientInput("c1"),
+    externalInput("e1", "飞书"),
+  ]);
+  assert.deepEqual(
+    mixed.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["c1"], ["e1"]],
+  );
+});
+
+test("same-label lark inputs from different chats or threads do not merge", () => {
+  const larkInput = (
+    id: string,
+    chatId: string | null,
+    threadId: string | null,
+  ) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "system",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: {
+      serverName: "lark",
+      source: { kind: "external_app" as const, label: "飞书" },
+      lark: { chatId, chatType: "group" as const, threadId, senderType: "user" },
+    },
+  });
+  const cells = buildConversationCells([
+    larkInput("a", "oc_one", null),
+    larkInput("b", "oc_two", null), // different chat
+    larkInput("c", "oc_two", "omt_x"), // different thread
+    larkInput("d", "oc_two", "omt_x"), // same chat + thread: merges with c
+  ]);
+  assert.deepEqual(
+    cells.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["a"], ["b"], ["c", "d"]],
+  );
+});
+
+test("folds agent thinking (tools + agent prose) between visible rows into one activityFold cell", () => {
+  const tool = (id: string) => ({
+    id,
+    kind: "tool" as const,
+    author: "agent",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    toolName: "read_file",
+    toolStatus: "completed",
+  });
+  const message = (id: string) => ({
+    id,
+    kind: "message" as const,
+    author: "Agent",
+    role: "agent" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+  });
+  const input = (id: string) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "You",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: { serverName: "client", source: { kind: "client" as const } },
+  });
+
+  const cells = buildConversationCells([
+    tool("t1"),
+    tool("t2"),
+    message("m1"),
+    tool("t3"),
+    input("i1"),
+    message("m2"),
+  ]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.deepEqual(
+    folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [
+      // Agent prose (m1) folds with the surrounding tool calls.
+      ["activityFold", ["t1", "t2", "m1", "t3"]],
+      ["mcpInput", ["i1"]],
+      // A trailing agent message run still folds (single-item run folds too).
+      ["activityFold", ["m2"]],
+    ],
+  );
+});
+
+test("ordinary user messages, inter-agent messages, and reply rows never fold", () => {
+  const base = (overrides: Partial<ConversationEntry>) =>
+    ({
+      id: "x",
+      kind: "message" as const,
+      author: "Agent",
+      role: "agent" as const,
+      text: "x",
+      timestamp: "",
+      attachments: [],
+      ...overrides,
+    }) as ConversationEntry;
+  const tool = base({
+    id: "t1",
+    kind: "tool",
+    role: "system",
+    toolName: "read_file",
+    toolStatus: "completed",
+  });
+  const agentProse = base({ id: "a1" });
+  const userMessage = base({ id: "u1", author: "You", role: "user" });
+  const interAgent = base({
+    id: "ia1",
+    kind: "tool",
+    role: "system",
+    interAgent: {
+      kind: "incoming",
+      direction: "incoming",
+      targetPaths: [],
+      primaryPath: "/root/child",
+      title: "child",
+    },
+  });
+  const replyRow = base({ id: "r1", replyRow: true });
+
+  const folded = foldConversationActivity(
+    buildConversationCells([tool, agentProse, userMessage, interAgent, replyRow]),
+    { threadStreaming: false },
+  );
+  assert.deepEqual(
+    folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [
+      ["activityFold", ["t1", "a1"]],
+      ["message", ["u1"]],
+      ["tool", ["ia1"]],
+      ["message", ["r1"]],
+    ],
+  );
+});
+
+test("legacy source=lark reply still replays as a delivered card", () => {
+  const replyCall = (overrides: Partial<Record<string, unknown>> = {}) => ({
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { source: "lark", message_id: "om_1", content: { type: "text", text: "got it" } },
+    result: {
+      content: [],
+      structuredContent: { ok: true, source: "lark", message_id: "om_1", delivered: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+    ...overrides,
+  });
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    // The inbound message id lives only in Lark's structured body; the reply
+    // card matches it by parsing `message.id`, not a protocol `ref`.
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: null, root_id: null, reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: "om_1", type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
+    content: null,
+  };
+  const entries = buildConversationEntries(
+    makeThread([larkInput, replyCall()]),
+  );
+  const card = entries.find((entry) => entry.replyCard);
+  assert.ok(card, "expected a reply card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.sourceLabel, "飞书");
+  assert.equal(card.replyCard!.quotedText, "got it");
+  assert.equal(card.replyCard!.messageId, "om_1");
+});
+
+test("legacy source=lark reply addressed by message.id finds the inbound body for its card", () => {
+  // The model only has the structured envelope text; it replies with
+  // source=lark + message_id (message.id). The card must still quote the
+  // human-readable body, not the raw JSON envelope.
+  const larkEnvelope = JSON.stringify({
+    source: "lark",
+    chat: { id: "oc_1", type: "group" },
+    thread: { thread_id: null, root_id: null, reply_to: null },
+    sender: { id: "ou_1", type: "user" },
+    message: { id: "om_42", type: "text", create_time: "1" },
+    mentions: [],
+    text: "please ship it",
+  });
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-42",
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: larkEnvelope,
+    content: null,
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-42",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: {
+      source: "lark",
+      message_id: "om_42",
+      content: { type: "text", text: "shipping" },
+    },
+    result: {
+      content: [],
+      structuredContent: { ok: true, source: "lark", message_id: "om_42", delivered: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const card = buildConversationEntries(makeThread([larkInput, replyCall])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a reply card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.sourceLabel, "飞书");
+  assert.equal(card.replyCard!.messageId, "om_42");
+  assert.equal(card.replyCard!.quotedText, "shipping");
+});
+
+test("legacy input_id replies still replay as their original card or client row", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: null, root_id: null, reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: "om_1", type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
+    content: null,
+  };
+  const legacyLark = {
+    type: "mcpToolCall" as const,
+    id: "reply-legacy-lark",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    // Real pre-refactor lark replies stored the platform message id (`om_1`)
+    // as `input_id`; the card must still resolve via the lark body.
+    arguments: { input_id: "om_1", content: { type: "text", text: "got it" } },
+    result: {
+      content: [],
+      structuredContent: { ok: true, input_id: "om_1", delivered: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const legacyClient = {
+    type: "mcpToolCall" as const,
+    id: "reply-legacy-client",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "user-1", content: { type: "text", text: "pong" } },
+    result: { content: [], structuredContent: { ok: true }, _meta: null },
+    error: null,
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(
+    makeThread([larkInput, legacyLark, userMessage, legacyClient]),
+  );
+  const larkCard = entries.find((entry) => entry.id === "reply-legacy-lark");
+  assert.ok(larkCard, "legacy lark reply must still project");
+  assert.equal(larkCard!.replyCard?.status, "delivered");
+  assert.equal(larkCard!.replyCard?.sourceLabel, "飞书");
+  assert.equal(larkCard!.replyCard?.quotedText, "got it");
+  const clientRow = entries.find((entry) => entry.id === "reply-legacy-client");
+  assert.equal(clientRow!.kind, "message");
+  assert.equal(clientRow!.replyRow, true);
+  assert.equal(clientRow!.text, "pong");
+});
+
+test("legacy input_id reply folds as a tool row when its inbound input is gone", () => {
+  // Compaction may drop the inbound input from inputSourceById; the old
+  // behavior folded the reply as a tool row, so do not re-project it as a
+  // client reply row just because source is absent.
+  const orphanedLegacy = {
+    type: "mcpToolCall" as const,
+    id: "reply-orphan",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "gone-input", content: { type: "text", text: "pong" } },
+    result: { content: [], structuredContent: { ok: true }, _meta: null },
+    error: null,
+    durationMs: 5,
+  };
+  const entry = buildConversationEntries(makeThread([orphanedLegacy])).find(
+    (candidate) => candidate.id === "reply-orphan",
+  );
+  assert.ok(entry, "expected a tool entry");
+  assert.equal(entry!.kind, "tool");
+  assert.equal(entry!.replyRow, undefined);
+  assert.equal(entry!.replyCard, undefined);
+});
+
+test("legacy reply card resolves source/message_id case and whitespace like the server", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-7",
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: null, root_id: null, reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: "om_7", type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
+    content: null,
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-7",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: {
+      source: " Lark ",
+      message_id: "  om_7  ",
+      content: { type: "text", text: "ok" },
+    },
+    result: {
+      content: [],
+      structuredContent: { ok: true, source: "lark", message_id: "om_7", delivered: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const card = buildConversationEntries(makeThread([larkInput, replyCall])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.messageId, "om_7");
+  assert.equal(card.replyCard!.sourceLabel, "飞书");
+});
+
+test("lark_reply_message success projects a delivered card from the lark server", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-9",
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: "omt_1", root_id: "om_9", reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: "om_9", type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
+    content: null,
+  };
+  const larkReply = {
+    type: "mcpToolCall" as const,
+    id: "lark-reply-9",
+    server: "lark",
+    tool: "lark_reply_message",
+    status: "completed" as const,
+    arguments: {
+      message_id: "om_9",
+      text: "got it",
+      reply_in_thread: true,
+    },
+    result: {
+      content: [],
+      structuredContent: { message_id: "om_9" },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([larkInput, larkReply]));
+  const card = entries.find((entry) => entry.replyCard);
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.messageId, "om_9");
+  assert.equal(card.replyCard!.sourceLabel, "飞书");
+  assert.equal(card.replyCard!.quotedText, "got it");
+  assert.equal(card.replyCard!.replyInThread, true);
+});
+
+test("failed lark_reply_message folds as an ordinary tool row", () => {
+  const larkReply = {
+    type: "mcpToolCall" as const,
+    id: "lark-reply-fail",
+    server: "lark",
+    tool: "lark_reply_message",
+    status: "failed" as const,
+    arguments: { message_id: "om_9", text: "got it" },
+    result: {
+      content: [],
+      structuredContent: { ok: false, error: { code: "lark_not_bound" } },
+      isError: true,
+      _meta: null,
+    },
+    error: { message: "not bound" },
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([larkReply]));
+  const entry = entries.find((candidate) => candidate.id === "lark-reply-fail");
+  assert.ok(entry, "expected a tool entry");
+  assert.equal(entry!.kind, "tool");
+  assert.equal(entry!.replyCard, undefined);
+});
+
+test("lark_reply_message from another server does not forge a delivered card", () => {
+  const impostor = {
+    type: "mcpToolCall" as const,
+    id: "impostor",
+    server: "evil",
+    tool: "lark_reply_message",
+    status: "completed" as const,
+    arguments: { message_id: "om_9", text: "got it" },
+    result: { content: [], structuredContent: {}, _meta: null },
+    error: null,
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([impostor]));
+  const entry = entries.find((candidate) => candidate.id === "impostor");
+  assert.equal(entry!.replyCard, undefined);
+});
+
+function larkReplyFixture(
+  id: string,
+  argumentsPayload: Record<string, unknown>,
+) {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: `mcp-${id}`,
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: null, root_id: null, reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: `om_${id}`, type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
+    content: null,
+  };
+  const larkReply = {
+    type: "mcpToolCall" as const,
+    id: `lark-${id}`,
+    server: "lark",
+    tool: "lark_reply_message",
+    status: "completed" as const,
+    arguments: { message_id: `om_${id}`, ...argumentsPayload },
+    result: {
+      content: [],
+      structuredContent: { message_id: `om_${id}` },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  return { larkInput, larkReply };
+}
+
+test("lark_reply_message image reply projects a delivered card", () => {
+  const { larkInput, larkReply } = larkReplyFixture("img", {
+    image: "img_v3_abc",
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.messageId, "om_img");
+  assert.equal(card.replyCard!.quotedText, "img_v3_abc");
+});
+
+test("lark_reply_message post reply projects a delivered card with readable body", () => {
+  const postJson = JSON.stringify({
+    zh_cn: { title: "Weekly", content: [[{ tag: "text", text: "hello world" }]] },
+  });
+  const { larkInput, larkReply } = larkReplyFixture("post", { post: postJson });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.ok(
+    card.replyCard!.quotedText?.includes("hello world"),
+    `expected readable post body, got ${card.replyCard!.quotedText}`,
+  );
+});
+
+test("lark_reply_message post reply falls back to raw JSON when unparseable", () => {
+  const { larkInput, larkReply } = larkReplyFixture("post-raw", {
+    post: "not-json-body",
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.quotedText, "not-json-body");
+});
+
+test("lark_reply_message interactive reply projects a delivered card", () => {
+  const cardJson = JSON.stringify({
+    header: { title: { tag: "plain_text", content: "Deploy done" } },
+    elements: [{ tag: "div", text: { tag: "plain_text", content: "all green" } }],
+  });
+  const { larkInput, larkReply } = larkReplyFixture("card", {
+    interactive: cardJson,
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.messageId, "om_card");
+  assert.ok(
+    card.replyCard!.quotedText?.includes("Deploy done"),
+    `expected readable card summary, got ${card.replyCard!.quotedText}`,
+  );
+});
+
+test("lark_reply_message interactive reply still renders when JSON is unparseable", () => {
+  const { larkInput, larkReply } = larkReplyFixture("card-raw", {
+    interactive: "{not valid json",
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card even with unparseable JSON");
+  assert.equal(card.replyCard!.quotedText, "{not valid json");
+});
+
+test("lark_reply_message interactive reply falls back to raw preview when no readable text", () => {
+  const { larkInput, larkReply } = larkReplyFixture("card-empty", {
+    interactive: '{"config":123}',
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.quotedText, '{"config":123}');
+});
+
+for (const [kind, value] of [
+  ["file", "file_v3_abc"],
+  ["video", "file_v3_video"],
+  ["audio", "file_v3_audio"],
+] as const) {
+  test(`lark_reply_message ${kind} reply projects a delivered card`, () => {
+    const { larkInput, larkReply } = larkReplyFixture(kind, { [kind]: value });
+    const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+      (entry) => entry.replyCard,
+    );
+    assert.ok(card, `expected a delivered card for ${kind}`);
+    assert.equal(card.replyCard!.status, "delivered");
+    assert.equal(card.replyCard!.messageId, `om_${kind}`);
+    assert.equal(card.replyCard!.quotedText, value);
+  });
+}
+
+test("lark_reply_message blank content does not project a card", () => {
+  const { larkInput, larkReply } = larkReplyFixture("blank", { image: "   " });
+  const entry = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (candidate) => candidate.id === "lark-blank",
+  );
+  assert.ok(entry, "expected the tool entry to remain");
+  assert.equal(entry!.replyCard, undefined);
+});
+
+test("client text reply projects a visible agent message row, not a tool row", () => {
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { content: { type: "text", text: "pong" } },
+    result: {
+      content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+      structuredContent: { ok: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([userMessage, replyCall]));
+  const replyEntry = entries.find((entry) => entry.id === "reply-1");
+  assert.ok(replyEntry, "expected a reply entry");
+  assert.equal(replyEntry!.kind, "message");
+  assert.equal(replyEntry!.role, "agent");
+  assert.equal(replyEntry!.text, "pong");
+  assert.equal(replyEntry!.replyRow, true);
+  assert.equal(replyEntry!.replyCard, undefined);
+  assert.equal(
+    entries.some((entry) => entry.kind === "tool" && entry.id === "reply-1"),
+    false,
+  );
+  // The reply row is never folded.
+  const folded = foldConversationActivity(
+    buildConversationCells(entries),
+    { threadStreaming: false },
+  );
+  const replyCell = folded.find((cell) =>
+    cell.entries.some((entry) => entry.id === "reply-1"),
+  );
+  assert.equal(replyCell!.kind, "message");
+});
+
+test("client reply failure falls back to a folded tool row, not a card", () => {
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const failedReply = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "failed" as const,
+    arguments: { content: { type: "text", text: "pong" } },
+    result: {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            ok: false,
+            error: { code: "invalid_arguments", message: "bad" },
+          }),
+        },
+      ],
+      structuredContent: null,
+      _meta: null,
+    },
+    error: { message: "bad" },
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([userMessage, failedReply]));
+  const entry = entries.find((item) => item.id === "reply-1");
+  assert.ok(entry, "expected a reply tool entry");
+  assert.equal(entry!.kind, "tool");
+  assert.equal(entry!.replyCard, undefined);
+  assert.equal(entries.some((item) => item.replyCard), false);
+  const folded = foldConversationActivity(
+    buildConversationCells(entries),
+    { threadStreaming: false },
+  );
+  const toolCell = folded.find((cell) =>
+    cell.entries.some((entry) => entry.id === "reply-1"),
+  );
+  assert.equal(toolCell!.kind, "activityFold");
+});
+
+test("client text reply with blank text falls back to a tool row, not an empty message", () => {
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { content: { type: "text", text: "   " } },
+    result: {
+      content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+      structuredContent: { ok: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const entry = buildConversationEntries(
+    makeThread([userMessage, replyCall]),
+  ).find((item) => item.id === "reply-1");
+  assert.ok(entry, "expected a reply entry");
+  assert.notEqual(entry!.kind, "message");
+  assert.equal(entry!.replyRow, undefined);
+});
+
+test("every failed reply code folds as a tool row instead of a card", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: "hi",
+    content: null,
+  };
+  // Failed replies carry the typed error in the MCP result content in
+  // production; emulate that shape.
+  const withPayload = (code: string) => ({
+    type: "mcpToolCall" as const,
+    id: `reply-${code}`,
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "failed" as const,
+    arguments: { source: "lark", message_id: "om_1", content: { type: "artifact", title: "x" } },
+    result: {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ ok: false, error: { code, message: "boom" } }),
+        },
+      ],
+      structuredContent: null,
+      _meta: null,
+    },
+    error: { message: "boom" },
+    durationMs: 5,
+  });
+
+  for (const code of [
+    "unsupported_content",
+    "unavailable",
+    "input_not_found",
+    "invalid_arguments",
+    "unsupported_source",
+    "unexpected_code",
+  ]) {
+    const entries = buildConversationEntries(
+      makeThread([larkInput, withPayload(code)]),
+    );
+    const entry = entries.find((item) => item.id === `reply-${code}`);
+    assert.ok(entry, `expected tool entry for ${code}`);
+    assert.equal(entry!.kind, "tool", `expected tool kind for ${code}`);
+    assert.equal(entry!.replyCard, undefined, `expected no card for ${code}`);
+    assert.equal(
+      entries.some((item) => item.replyCard),
+      false,
+      `expected no replyCard for ${code}`,
+    );
+    const folded = foldConversationActivity(
+      buildConversationCells(entries),
+      { threadStreaming: false },
+    );
+    const cell = folded.find((candidate) =>
+      candidate.entries.some((item) => item.id === `reply-${code}`),
+    );
+    assert.equal(cell!.kind, "activityFold", `expected fold for ${code}`);
+  }
+});
+
+test("non-text reply failures also fold as tool rows", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: "hi",
+    content: null,
+  };
+  const failedReply = (content: Record<string, unknown>, replyInThread?: boolean) => ({
+    type: "mcpToolCall" as const,
+    id: "reply-md",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "failed" as const,
+    arguments: {
+      source: "lark",
+      message_id: "om_1",
+      content,
+      ...(replyInThread ? { reply_in_thread: true } : {}),
+    },
+    result: {
+      content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: "unavailable", message: "boom" } }) }],
+      structuredContent: null,
+      _meta: null,
+    },
+    error: { message: "boom" },
+    durationMs: 5,
+  });
+
+  const markdownEntries = buildConversationEntries(
+    makeThread([larkInput, failedReply({ type: "markdown", markdown: "**hi**" }, true)]),
+  );
+  const markdown = markdownEntries.find((entry) => entry.id === "reply-md");
+  assert.equal(markdown?.kind, "tool");
+  assert.equal(markdown?.replyCard, undefined);
+  const markdownCell = foldConversationActivity(
+    buildConversationCells(markdownEntries),
+    { threadStreaming: false },
+  ).find((cell) => cell.entries.some((entry) => entry.id === "reply-md"));
+  assert.equal(markdownCell!.kind, "activityFold");
+
+  const postEntries = buildConversationEntries(
+    makeThread([
+      larkInput,
+      failedReply({
+        type: "post",
+        content: '{"zh_cn":{"content":[[{"tag":"text","text":"hello"}]]}}',
+      }),
+    ]),
+  );
+  const post = postEntries.find((entry) => entry.id === "reply-md");
+  assert.equal(post?.kind, "tool");
+  assert.equal(post?.replyCard, undefined);
+  assert.equal(postEntries.some((entry) => entry.replyCard), false);
+  const postCell = foldConversationActivity(
+    buildConversationCells(postEntries),
+    { threadStreaming: false },
+  ).find((cell) => cell.entries.some((entry) => entry.id === "reply-md"));
+  assert.equal(postCell!.kind, "activityFold");
+});
+
+test("reply card and adjacent same-turn tool calls stay in separate cells", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: "hi",
+    content: null,
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { source: "lark", message_id: "om_1", content: { type: "text", text: "got it" } },
+    result: { content: [], structuredContent: { ok: true }, _meta: null },
+    error: null,
+    durationMs: 5,
+  };
+  const tool = {
+    type: "builtinToolCall" as const,
+    id: "tool-2",
+    tool: "read_file",
+    status: "completed" as const,
+    arguments: {},
+    output: {},
+  };
+  const cells = buildConversationCells(
+    buildConversationEntries(makeThread([larkInput, replyCall, tool])),
+  );
+  const replyCells = cells.filter((cell) =>
+    cell.entries.some((entry) => entry.replyCard),
+  );
+  const toolCells = cells.filter((cell) =>
+    cell.entries.some((entry) => entry.id === "tool-2"),
+  );
+  assert.equal(replyCells.length, 1);
+  assert.equal(replyCells[0]!.entries.length, 1);
+  assert.equal(toolCells.length, 1);
+  assert.ok(!toolCells[0]!.entries.some((entry) => entry.replyCard));
+});
+
+test("fold cell id is anchored on the first item so a growing tail keeps its open state", () => {
+  const tool = (id: string) => ({
+    id,
+    kind: "tool" as const,
+    author: "agent",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    toolName: "read_file",
+    toolStatus: "completed" as const,
+  });
+  const first = foldConversationActivity(
+    buildConversationCells([tool("t1"), tool("t2")]),
+    { threadStreaming: true },
+  );
+  const grown = foldConversationActivity(
+    buildConversationCells([tool("t1"), tool("t2"), tool("t3")]),
+    { threadStreaming: true },
+  );
+  assert.equal(first[0]?.kind, "activityFold");
+  assert.equal(grown[0]?.kind, "activityFold");
+  assert.equal(first[0]?.id, grown[0]?.id);
+});
+
+test("system event rows (recovery) are not folded as activity", () => {
+  const recovery = {
+    id: "rec-1",
+    kind: "event" as const,
+    author: "system",
+    role: "system" as const,
+    text: "Runtime recovered",
+    timestamp: "",
+    attachments: [],
+  };
+  const cells = buildConversationCells([recovery]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.equal(folded[0]?.kind, "event");
+  assert.equal(folded[0]?.id, "rec-1");
+});
+
+test("compaction summary agent message stays visible, not folded", () => {
+  const summary = {
+    id: "compact-1:summary",
+    kind: "message" as const,
+    author: "Agent",
+    role: "agent" as const,
+    text: "compact summary",
+    timestamp: "",
+    attachments: [],
+  };
+  const cells = buildConversationCells([summary]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.equal(folded[0]?.kind, "message");
+  assert.equal(folded[0]?.id, "compact-1:summary");
+});
+
+test("inter-agent rows never fold and split surrounding activity runs", () => {
+  const collabMessage = (id: string, operation: string) => ({
+    type: "collabAgentMessage" as const,
+    id,
+    operation,
+    senderThreadId: "thread-2",
+    senderPath: "/self/worker",
+    recipientThreadId: "thread-1",
+    recipientPath: "/root",
+    otherRecipientPaths: [],
+    content: "hello from child",
+    triggerTurn: true,
+  });
+  const collabToolCall = (id: string, tool: string) => ({
+    type: "collabAgentToolCall" as const,
+    id,
+    tool,
+    status: "completed",
+    senderThreadId: "thread-1",
+    senderPath: "/root",
+    receiverThreadIds: ["thread-2"],
+    receiverPaths: ["/self/worker"],
+    prompt: null,
+    model: null,
+    reasoningEffort: null,
+    agentsStates: {},
+  });
+  const collabStatus = (id: string, lifecycle: ThreadLifecycleStatus) => ({
+    type: "collabAgentStatusUpdate" as const,
+    id,
+    senderThreadId: "thread-2",
+    senderPath: "/self/worker",
+    recipientThreadId: "thread-1",
+    recipientPath: "/root",
+    lifecycleStatus: {
+      path: "/self/worker",
+      lifecycleStatus: lifecycle,
+      message: null,
+    },
+  });
+  const agentMessage = (id: string) => ({
+    type: "agentMessage" as const,
+    id,
+    text: `thinking ${id}`,
+    phase: null,
+    memoryCitation: null,
+  });
+  const command = (id: string) => ({
+    type: "commandExecution" as const,
+    id,
+    command: "pwd",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs: 10,
+  });
+
+  // Each inter-agent variant sits between two tool/agent runs; none may fold and
+  // each must cut the fold into two segments.
+  const interAgentItems = [
+    collabMessage("m-spawn", "spawnAgent"),
+    collabMessage("m-followup", "followupTask"),
+    collabMessage("m-child", "childCompletion"),
+    collabToolCall("t-spawn", "spawnAgent"),
+    collabToolCall("t-send", "sendInput"),
+    collabToolCall("t-resume", "resumeAgent"),
+    collabStatus("s-active", { type: "active", activeFlags: [] }),
+    collabStatus("s-waiting", { type: "waiting", reason: "child" }),
+    collabStatus("s-final", {
+      type: "final",
+      result: { type: "completed", lastAgentMessage: "done" },
+    }),
+  ];
+  for (const item of interAgentItems) {
+    const entries = buildConversationEntries(
+      makeThread([command(`${item.id}-c1`), agentMessage(`${item.id}-a1`), item, command(`${item.id}-c2`)]),
+    );
+    const folded = foldConversationActivity(
+      buildConversationCells(entries),
+      { threadStreaming: false },
+    );
+    const interAgentCell = folded.find((cell) =>
+      cell.entries.some((entry) => entry.id === item.id),
+    );
+    assert.ok(interAgentCell, `${item.id}: expected an inter-agent cell`);
+    assert.notEqual(
+      interAgentCell!.kind,
+      "activityFold",
+      `${item.id}: inter-agent row must not fold`,
+    );
+    // The tool/agent runs on either side become two separate folds.
+    const foldIds = folded
+      .filter((cell) => cell.kind === "activityFold")
+      .map((cell) => cell.entries.map((entry) => entry.id));
+    assert.deepEqual(foldIds, [
+      [`${item.id}-c1`, `${item.id}-a1`],
+      [`${item.id}-c2`],
+    ]);
+  }
+});
+
+test("inter-agent rows never merge into an adjacent tool group", () => {
+  const command = (id: string) => ({
+    type: "commandExecution" as const,
+    id,
+    command: "pwd",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs: 10,
+  });
+  const collabToolCall = {
+    type: "collabAgentToolCall" as const,
+    id: "spawn-1",
+    tool: "spawnAgent",
+    status: "completed",
+    senderThreadId: "thread-1",
+    senderPath: "/root",
+    receiverThreadIds: ["thread-2"],
+    receiverPaths: ["/self/worker"],
+    prompt: null,
+    model: null,
+    reasoningEffort: null,
+    agentsStates: {},
+  };
+  const cells = buildConversationCells(
+    buildConversationEntries(
+      makeThread([command("c1"), collabToolCall, command("c2")]),
+    ),
+  );
+  // The inter-agent tool call stays its own cell; the two commands never join it.
+  assert.deepEqual(
+    cells.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["c1"], ["spawn-1"], ["c2"]],
+  );
+});
+
+test("plain agent-query tools fold and merge like ordinary tools", () => {
+  const command = (id: string) => ({
+    type: "commandExecution" as const,
+    id,
+    command: "pwd",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs: 10,
+  });
+  const readAgent = {
+    type: "builtinToolCall" as const,
+    id: "read-agent-1",
+    tool: "read_agent",
+    status: "completed",
+    arguments: { target: "/self/worker" },
+    output: "status",
+  };
+  const collabToolCall = (id: string, tool: string) => ({
+    type: "collabAgentToolCall" as const,
+    id,
+    tool,
+    status: "completed",
+    senderThreadId: "thread-1",
+    senderPath: "/root",
+    receiverThreadIds: ["thread-2"],
+    receiverPaths: ["/self/worker"],
+    prompt: null,
+    model: null,
+    reasoningEffort: null,
+    agentsStates: {},
+  });
+  const listAgents = collabToolCall("list-1", "listAgents");
+  const wait = collabToolCall("wait-1", "wait");
+  const closeAgent = collabToolCall("close-1", "closeAgent");
+  const agentMessage = (id: string) => ({
+    type: "agentMessage" as const,
+    id,
+    text: `thinking ${id}`,
+    phase: null,
+    memoryCitation: null,
+  });
+
+  // Each query tool sits between two activity rows: it must fold into the same
+  // run as its neighbors (never a visible inter-agent row).
+  for (const item of [readAgent, listAgents, wait, closeAgent]) {
+    const entries = buildConversationEntries(
+      makeThread([command(`${item.id}-c1`), item, agentMessage(`${item.id}-a1`)]),
+    );
+    // The category is still `multiAgent`, but it must not decide visibility.
+    const projected = entries.find((entry) => entry.id === item.id);
+    assert.equal(projected?.toolCategory, "multiAgent", item.id);
+    assert.equal(projected?.interAgent, undefined, item.id);
+    const folded = foldConversationActivity(
+      buildConversationCells(entries),
+      { threadStreaming: false },
+    );
+    assert.deepEqual(
+      folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+      [
+        [
+          "activityFold",
+          [`${item.id}-c1`, item.id, `${item.id}-a1`],
+        ],
+      ],
+      `${item.id}: query tool should fold with neighbors`,
+    );
+  }
+
+  // `list_agents` (collab) merges into one tool group with an adjacent command.
+  const cells = buildConversationCells(
+    buildConversationEntries(makeThread([command("c1"), listAgents])),
+  );
+  assert.deepEqual(
+    cells.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [["tool", ["c1", "list-1"]]],
+  );
+});
+
+test("suppressed legacy child completion leaves no empty fold segment", () => {
+  const command = (id: string) => ({
+    type: "commandExecution" as const,
+    id,
+    command: "pwd",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs: 10,
+  });
+  // A childCompletion adjacent to a matching final status update is suppressed
+  // by projection; the surrounding tools should still fold into one clean run.
+  const entries = buildConversationEntries(
+    makeThread([
+      command("c1"),
+      {
+        type: "collabAgentMessage",
+        id: "child-1",
+        operation: "childCompletion",
+        senderThreadId: "thread-2",
+        senderPath: "/self/worker",
+        recipientThreadId: "thread-1",
+        recipientPath: "/root",
+        otherRecipientPaths: [],
+        content: "child done",
+        triggerTurn: true,
+      },
+      {
+        type: "collabAgentStatusUpdate",
+        id: "status-1",
+        senderThreadId: "thread-2",
+        senderPath: "/self/worker",
+        recipientThreadId: "thread-1",
+        recipientPath: "/root",
+        lifecycleStatus: {
+          path: "/self/worker",
+          lifecycleStatus: {
+            type: "final",
+            result: { type: "completed", lastAgentMessage: "done" },
+          },
+          message: "done",
+        },
+      },
+      command("c2"),
+    ]),
+  );
+  const folded = foldConversationActivity(
+    buildConversationCells(entries),
+    { threadStreaming: false },
+  );
+  // No empty fold cell; child-1 is suppressed, status-1 is a visible inter-agent row.
+  for (const cell of folded) {
+    assert.ok(cell.entries.length > 0, `fold ${cell.id} must not be empty`);
   }
 });
 
@@ -1285,10 +2747,9 @@ test("ordinary markdown assistant messages stay on the message path", () => {
 // Client-side artifacts are appended after durable entries, so history
 // compaction cannot delete them. Pin that so a future refactor does not
 // accidentally route them through the compaction path.
-// A successful `publish_artifact` dynamic tool call renders as an artifact
-// card built from the item's own persisted `arguments`, so it survives a
-// restart with no client-side store.
-test("renders an artifact card from a successful publish_artifact dynamic tool call", () => {
+// Legacy `publish_artifact` dynamic tool calls still render read-only as
+// artifact cards built from the item's own persisted `arguments`.
+test("renders an artifact card from a legacy publish_artifact dynamic tool call", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -1324,7 +2785,118 @@ test("renders an artifact card from a successful publish_artifact dynamic tool c
   );
 });
 
-test("a failed publish_artifact call stays an ordinary tool row, not an artifact card", () => {
+test("renders an artifact card from a successful publish_artifact MCP tool call", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "mcpToolCall",
+        id: "mcp-artifact-1",
+        server: "morpheus_browser",
+        tool: "publish_artifact",
+        status: "completed",
+        arguments: {
+          title: "MCP chart",
+          source: {
+            type: "inline",
+            content: "<svg><rect /></svg>",
+            mimeType: "image/svg+xml",
+          },
+        },
+        result: { content: [{ type: "text", text: '{"ok":true}' }], structuredContent: null, meta: null },
+        error: null,
+        durationMs: 3,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]!.kind, "artifact");
+  assert.equal(entries[0]!.artifact?.title, "MCP chart");
+  assert.equal(
+    entries[0]!.artifact?.source.type === "inline"
+      ? entries[0]!.artifact.source.content
+      : null,
+    "<svg><rect /></svg>",
+  );
+});
+
+test("renders an artifact card from a reply MCP tool call carrying artifact content", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "mcpToolCall",
+        id: "mcp-reply-1",
+        server: "morpheus_browser",
+        tool: "reply",
+        status: "completed",
+        arguments: {
+          source: "client",
+          content: {
+            type: "artifact",
+            title: "Reply card",
+            mimeType: "text/markdown",
+            content: "# hi",
+          },
+        },
+        result: { content: [{ type: "text", text: '{"ok":true}' }], structuredContent: null, meta: null },
+        error: null,
+        durationMs: 3,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]!.kind, "artifact");
+  assert.equal(entries[0]!.artifact?.title, "Reply card");
+});
+
+test("a same-named tool from another MCP server does not render as an artifact card", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "mcpToolCall",
+        id: "foreign-artifact",
+        server: "third_party",
+        tool: "publish_artifact",
+        status: "completed",
+        arguments: {
+          title: "Impostor",
+          source: { type: "inline", content: "<svg/>", mimeType: "image/svg+xml" },
+        },
+        result: null,
+        error: null,
+        durationMs: 1,
+      },
+    ]),
+  );
+  assert.equal(entries[0]!.kind, "tool");
+  assert.equal(entries[0]!.artifact, undefined);
+});
+
+test("a failed publish_artifact MCP call stays an ordinary tool row, not an artifact card", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "mcpToolCall",
+        id: "mcp-artifact-failed",
+        server: "morpheus_browser",
+        tool: "publish_artifact",
+        status: "failed",
+        arguments: { title: "x", source: { type: "inline", content: "y", mimeType: "text/html" } },
+        result: null,
+        error: { message: "bad input" },
+        durationMs: 3,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]!.kind, "tool");
+  assert.equal(entries[0]!.artifact, undefined);
+  assert.equal(entries[0]!.toolName, "publish_artifact");
+});
+
+test("a failed legacy dynamic publish_artifact call stays an ordinary tool row, not an artifact card", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -1517,8 +3089,8 @@ test("keeps restart recovery payload out of command input facts", () => {
 
   const matchingUserMessages = entries.filter(
     (entry) =>
-      entry.kind === "message" &&
-      entry.role === "user" &&
+      entry.kind === "mcpInput" &&
+      entry.mcpInput?.source?.kind === "client" &&
       entry.text === prompt,
   );
   const matchingToolEntries = entries.filter(
@@ -1568,8 +3140,8 @@ test("preserves independent same-text user messages as separate bubbles", () => 
     entries
       .filter(
         (entry) =>
-          entry.kind === "message" &&
-          entry.role === "user" &&
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client" &&
           entry.text === prompt,
       )
       .map((entry) => entry.id),
@@ -3228,7 +4800,7 @@ test("groups consecutive agent messages without crossing semantic boundaries", (
       },
       {
         id: "user-1",
-        kind: "message",
+        kind: "mcpInput",
         entries: ["user-1"],
       },
       {
@@ -4241,7 +5813,7 @@ test("keeps lifecycle chronology between surrounding messages", () => {
   assert.deepEqual(
     entries.map((entry) => [entry.id, entry.kind, entry.text]),
     [
-      ["user-1", "message", "wait for worker"],
+      ["user-1", "mcpInput", "wait for worker"],
       ["status-1", "tool", "worker finished"],
       ["agent-1", "message", "The worker is done."],
     ],
@@ -4929,7 +6501,11 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
 
   assert.deepEqual(
     state.entries
-      .filter((entry) => entry.kind === "message" && entry.role === "user")
+      .filter(
+        (entry) =>
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client",
+      )
       .map((entry) => [entry.id, entry.text]),
     [["item-16", followupPrompt]],
   );
@@ -4937,7 +6513,9 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
     state.cells
       .filter((cell) =>
         cell.entries.some(
-          (entry) => entry.kind === "message" && entry.role === "user",
+          (entry) =>
+            entry.kind === "mcpInput" &&
+            entry.mcpInput?.source?.kind === "client",
         ),
       )
       .map((cell) => cell.id),
@@ -4948,7 +6526,7 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
     [
       ["compact-1", "compact"],
       ["ctx-1", "context"],
-      ["item-16", "message"],
+      ["item-16", "mcpInput"],
     ],
   );
   assert.deepEqual(

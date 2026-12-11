@@ -421,6 +421,36 @@ async fn write_rollout_stub(codex_home: &Path, session_id: ThreadId) -> Result<P
     Ok(path)
 }
 
+/// Writes a rollout in the current flat layout
+/// (`sessions/rollout-<uuid>__<role>/rollout.jsonl`).
+async fn write_flat_rollout_stub(codex_home: &Path, session_id: ThreadId) -> Result<PathBuf> {
+    let dir = codex_home
+        .join("sessions")
+        .join(format!("rollout-{session_id}__project-pm"));
+    fs::create_dir_all(&dir).await?;
+    let path = dir.join("rollout.jsonl");
+    fs::write(&path, "").await?;
+    Ok(path)
+}
+
+#[tokio::test]
+async fn cleanup_stale_snapshots_keeps_flat_layout_rollout() -> Result<()> {
+    let dir = tempdir()?;
+    let codex_home = dir.path().abs();
+    let snapshot_dir = codex_home.join(SNAPSHOT_DIR);
+    fs::create_dir_all(&snapshot_dir).await?;
+
+    let live_session = ThreadId::new();
+    let live_snapshot = snapshot_dir.join(format!("{live_session}.123.sh"));
+    write_flat_rollout_stub(&codex_home, live_session).await?;
+    fs::write(&live_snapshot, "live").await?;
+
+    cleanup_stale_snapshots(&codex_home, ThreadId::new(), /*state_db*/ None).await?;
+
+    assert_eq!(live_snapshot.exists(), true);
+    Ok(())
+}
+
 #[tokio::test]
 async fn cleanup_stale_snapshots_removes_orphans_and_keeps_live() -> Result<()> {
     let dir = tempdir()?;

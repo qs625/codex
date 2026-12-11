@@ -583,8 +583,6 @@ pub struct TurnContextItem {
     pub personality: Option<Personality>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collaboration_mode: Option<CollaborationMode>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub realtime_active: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<ReasoningEffortConfig>,
     pub summary: ReasoningSummaryConfig,
@@ -1000,6 +998,18 @@ pub enum RetryAttemptSource {
     RetryAfter,
 }
 
+/// Which layer scheduled the upcoming retry.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema, TS, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RetryAttemptScope {
+    /// Transport-level retry before the response stream started (connect,
+    /// response headers, or the first SSE/WS event).
+    Request,
+    /// Retry after the response stream had started.
+    #[default]
+    Stream,
+}
+
 /// Typed projection of an upcoming automatic retry, emitted before the wait.
 ///
 /// This is the authoritative source for the client retry card: attempt/limit,
@@ -1010,6 +1020,10 @@ pub enum RetryAttemptSource {
 pub struct RetryAttemptEvent {
     /// The turn this retry belongs to.
     pub turn_id: String,
+    /// Which layer scheduled the retry. Defaults to `stream` so old rollouts
+    /// and senders without the field keep their previous meaning.
+    #[serde(default)]
+    pub scope: RetryAttemptScope,
     /// 1-based ordinal of the upcoming retry (the first retry is 1).
     pub attempt: u64,
     /// Planned wait before the next attempt, in milliseconds.
@@ -1139,11 +1153,6 @@ impl fmt::Display for McpAuthStatus {
         };
         f.write_str(text)
     }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
-pub struct RealtimeConversationListVoicesResponseEvent {
-    pub voices: RealtimeVoicesList,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, TS)]

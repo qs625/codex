@@ -1042,7 +1042,7 @@ sqlite = true
     );
 
     let restart_status = ThreadLifecycleStatus::Final {
-        result: app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted,
     };
     metadata.thread_status = Some(restart_status.clone());
     state_db.upsert_thread(&metadata).await?;

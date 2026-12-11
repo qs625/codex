@@ -16,7 +16,7 @@ pub use analytics_api::TurnSubmissionType;
 pub use analytics_api::TurnTokenUsageFact;
 use crate::events::AppServerRpcTransport;
 use crate::events::RuntimeMetadata;
-use crate::events::GuardianReviewEventParams;
+use analytics_api::GuardianReviewEventParams;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ClientResponsePayload;
 use app_server_protocol::InitializeParams;

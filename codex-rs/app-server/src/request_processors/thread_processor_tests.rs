@@ -1506,7 +1506,6 @@ mod thread_processor_behavior_tests {
             model: model.to_string(),
             personality: None,
             collaboration_mode: None,
-            realtime_active: None,
             effort,
             summary: protocol::config_types::ReasoningSummary::Auto,
             user_instructions: None,
@@ -2482,6 +2481,7 @@ mod thread_processor_behavior_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         }
     }
 
@@ -3949,6 +3949,36 @@ mod thread_processor_behavior_tests {
         }
     }
 
+    #[test]
+    fn backwards_cursor_uses_updated_at_for_created_at_sort() {
+        let created_at =
+            DateTime::parse_from_rfc3339("2025-01-02T03:04:05.000Z").expect("valid timestamp");
+        let updated_at =
+            DateTime::parse_from_rfc3339("2025-02-03T04:05:06.000Z").expect("valid timestamp");
+        let thread = stored_thread_fixture(
+            created_at.with_timezone(&Utc),
+            updated_at.with_timezone(&Utc),
+        );
+
+        // Listings order both sort keys by the rollout head mtime, so the
+        // CreatedAt reverse cursor must come from `updated_at`, not `created_at`.
+        let cursor = thread_backwards_cursor_for_sort_key(
+            &thread,
+            StoreThreadSortKey::CreatedAt,
+            SortDirection::Desc,
+        )
+        .expect("cursor");
+        assert_eq!(cursor, "2025-02-03T04:05:05.999Z");
+
+        let updated_cursor = thread_backwards_cursor_for_sort_key(
+            &thread,
+            StoreThreadSortKey::UpdatedAt,
+            SortDirection::Desc,
+        )
+        .expect("cursor");
+        assert_eq!(cursor, updated_cursor);
+    }
+
     fn subagent_stored_thread(
         created_at: DateTime<Utc>,
         parent_thread_id: ThreadId,
@@ -4490,21 +4520,33 @@ mod thread_processor_behavior_tests {
     fn native_agent_role_for_resume_skips_external_codex_provider_metadata() {
         let source = thread_spawn_source(Some("codex_cli"), Some("codex_cli"));
 
-        assert_eq!(native_agent_role_for_resume(Some(&source), None), None);
+        // `17d39815b6` deleted external-agent routing and the
+        // `is_external_agent_provider_label` filter, so a stored role is now
+        // returned verbatim regardless of its label.
+        assert_eq!(
+            native_agent_role_for_resume(Some(&source), None),
+            Some("codex_cli")
+        );
     }
 
     #[test]
     fn native_agent_role_for_resume_skips_external_provider_metadata_without_nickname() {
         let source = thread_spawn_source(None, Some("opencode"));
 
-        assert_eq!(native_agent_role_for_resume(Some(&source), None), None);
+        assert_eq!(
+            native_agent_role_for_resume(Some(&source), None),
+            Some("opencode")
+        );
     }
 
     #[test]
     fn native_agent_role_for_resume_skips_external_provider_metadata_with_generated_nickname() {
         let source = thread_spawn_source(Some("worker"), Some("claude_cli"));
 
-        assert_eq!(native_agent_role_for_resume(Some(&source), None), None);
+        assert_eq!(
+            native_agent_role_for_resume(Some(&source), None),
+            Some("claude_cli")
+        );
     }
 
     #[test]

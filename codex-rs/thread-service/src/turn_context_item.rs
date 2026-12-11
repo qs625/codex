@@ -31,7 +31,6 @@ pub struct TurnContextItemBuildInput {
     pub model: String,
     pub personality: Option<Personality>,
     pub collaboration_mode: CollaborationMode,
-    pub realtime_active: bool,
     pub effort: Option<ReasoningEffort>,
     pub summary: ReasoningSummaryConfig,
     pub user_instructions: Option<String>,
@@ -60,7 +59,6 @@ pub fn build_turn_context_item(input: TurnContextItemBuildInput) -> TurnContextI
         model: input.model,
         personality: input.personality,
         collaboration_mode: Some(input.collaboration_mode),
-        realtime_active: Some(input.realtime_active),
         effort: input.effort,
         summary: input.summary,
         user_instructions: input.user_instructions,
@@ -135,7 +133,6 @@ mod tests {
             model: "gpt-test".to_string(),
             personality: None,
             collaboration_mode: collaboration_mode(),
-            realtime_active: true,
             effort: None,
             summary: ReasoningSummaryConfig::Auto,
             user_instructions: Some("user".to_string()),
@@ -170,7 +167,6 @@ mod tests {
         assert_eq!(item.file_system_sandbox_policy, None);
         assert_eq!(item.model, "gpt-test");
         assert_eq!(item.collaboration_mode, Some(collaboration_mode()));
-        assert_eq!(item.realtime_active, Some(true));
         assert_eq!(item.user_instructions.as_deref(), Some("user"));
         assert_eq!(item.developer_instructions.as_deref(), Some("developer"));
         assert_eq!(

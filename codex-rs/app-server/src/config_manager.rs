@@ -2,6 +2,7 @@ use arg0::Arg0DispatchPaths;
 use cloud_requirements::cloud_requirements_loader;
 use config_types::ConfigLayerSource;
 use exec_server::LOCAL_FS;
+use crate::cloud_config;
 use features::feature_for_key;
 use login::AuthManager;
 use login::default_client::set_default_client_residency_requirement;
@@ -437,4 +438,18 @@ pub(crate) fn apply_runtime_feature_enablement(
             );
         }
     }
+    apply_cloud_feature_policy(config);
+}
+
+/// Cloud instances must not expose inter-agent tools. Seeding the user config
+/// is only a best-effort default: project/session layers, the canonical
+/// `multi_agent` key, profiles, and `normalize_dependencies` (via
+/// `enable_fanout`) can all re-enable `Feature::Collab`. Enforce it after every
+/// config load instead, unless the operator opted back in.
+fn apply_cloud_feature_policy(config: &mut Config) {
+    cloud_config::enforce_collab_disabled(
+        &mut config.features,
+        cloud_config::is_cloud_instance(),
+        cloud_config::collab_tools_enabled(),
+    );
 }

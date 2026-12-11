@@ -260,23 +260,7 @@ impl RemoteControlStatusPublisher {
     }
 
     fn publish_status(&self, connection_status: RemoteControlConnectionStatus) {
-        self.tx.send_if_modified(|status| {
-            let next_status = RemoteControlStatusChangedNotification {
-                status: connection_status,
-                installation_id: status.installation_id.clone(),
-                environment_id: if connection_status == RemoteControlConnectionStatus::Disabled {
-                    None
-                } else {
-                    status.environment_id.clone()
-                },
-            };
-            if *status == next_status {
-                return false;
-            }
-
-            *status = next_status;
-            true
-        });
+        publish_remote_control_status(&self.tx, connection_status);
     }
 
     fn publish_environment_id(&self, environment_id: Option<String>) {
@@ -297,6 +281,29 @@ impl RemoteControlStatusPublisher {
             true
         });
     }
+}
+
+pub(super) fn publish_remote_control_status(
+    tx: &watch::Sender<RemoteControlStatusChangedNotification>,
+    connection_status: RemoteControlConnectionStatus,
+) {
+    tx.send_if_modified(|status| {
+        let next_status = RemoteControlStatusChangedNotification {
+            status: connection_status,
+            installation_id: status.installation_id.clone(),
+            environment_id: if connection_status == RemoteControlConnectionStatus::Disabled {
+                None
+            } else {
+                status.environment_id.clone()
+            },
+        };
+        if *status == next_status {
+            return false;
+        }
+
+        *status = next_status;
+        true
+    });
 }
 
 #[derive(Clone, Copy)]
@@ -1239,6 +1246,7 @@ fn format_remote_control_websocket_connect_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transport::remote_control::test_support::respond_with_status_and_headers;
     use crate::outgoing_message::OutgoingMessage;
     use crate::transport::remote_control::ServerEvent;
     use crate::transport::remote_control::protocol::StreamId;
@@ -1262,7 +1270,6 @@ mod tests {
     use tempfile::TempDir;
     use thread_service::test_support::auth_manager_from_auth;
     use tokio::io::AsyncBufReadExt;
-    use tokio::io::AsyncWriteExt;
     use tokio::io::BufReader;
     use tokio::net::TcpListener;
     use tokio::net::TcpStream;
@@ -1271,7 +1278,7 @@ mod tests {
     use tokio::time::timeout;
     use tokio_tungstenite::accept_async;
 
-    // Windows Bazel CI can take longer than a few seconds for the websocket
+    // Windows CI can take longer than a few seconds for the websocket
     // client connection attempt to reach the local test listener.
     #[cfg(windows)]
     const TEST_HTTP_ACCEPT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -2582,26 +2589,5 @@ mod tests {
             panic!("expected text event, got {message:?}");
         };
         serde_json::from_str(text.as_ref()).expect("server event should deserialize")
-    }
-
-    async fn respond_with_status_and_headers(
-        mut stream: TcpStream,
-        status: &str,
-        headers: &[(&str, &str)],
-        body: &str,
-    ) {
-        let extra_headers = headers
-            .iter()
-            .map(|(name, value)| format!("{name}: {value}\r\n"))
-            .collect::<String>();
-        let response = format!(
-            "HTTP/1.1 {status}\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n{extra_headers}\r\n{body}",
-            body.len(),
-        );
-        stream
-            .write_all(response.as_bytes())
-            .await
-            .expect("response should write");
-        stream.flush().await.expect("response should flush");
     }
 }

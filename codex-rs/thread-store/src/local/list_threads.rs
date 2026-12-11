@@ -7,7 +7,6 @@ use protocol::subscriptions::PersistedSubscription;
 use rollout::RolloutConfig;
 use rollout::RolloutRecorder;
 use rollout::StateDbHandle;
-use rollout::find_thread_names_by_ids;
 use rollout::parse_cursor;
 
 use super::LocalThreadStore;
@@ -79,19 +78,12 @@ pub(super) async fn list_threads(
         })
         .collect::<Vec<_>>();
 
-    apply_listing_metadata_overlays(
-        store,
-        &mut items,
-        state_db.as_ref(),
-        params.use_state_db_only,
-    )
-    .await;
+    apply_listing_metadata_overlays(&mut items, state_db.as_ref(), params.use_state_db_only).await;
 
     Ok(ThreadPage { items, next_cursor })
 }
 
 async fn apply_listing_metadata_overlays(
-    store: &LocalThreadStore,
     items: &mut [StoredThread],
     state_db: Option<&StateDbHandle>,
     use_state_db_only: bool,
@@ -116,21 +108,8 @@ async fn apply_listing_metadata_overlays(
             }
         }
     }
-    let missing_name_ids = items
-        .iter()
-        .filter(|thread| thread.name.is_none())
-        .map(|thread| thread.thread_id)
-        .collect::<HashSet<_>>();
-    if let Ok(legacy_names) =
-        find_thread_names_by_ids(store.config.codex_home.as_path(), &missing_name_ids).await
-    {
-        for (thread_id, title) in legacy_names {
-            metadata_overlays
-                .entry(thread_id)
-                .and_modify(|overlay| overlay.fill_legacy_title_if_absent(title.clone()))
-                .or_insert_with(|| ThreadMetadataOverlay::legacy_title(title));
-        }
-    }
+    // Titles come only from SQLite metadata overlays; there is no JSONL
+    // `session_index.jsonl` fallback.
     for thread in items {
         let Some(overlay) = metadata_overlays.remove(&thread.thread_id) else {
             continue;
@@ -656,10 +635,6 @@ mod tests {
             .await
             .expect("archived initialized metadata should persist");
 
-        rollout::append_thread_name(home.path(), initialized_id, "legacy title")
-            .await
-            .expect("append conflicting legacy name");
-
         let page = store
             .list_threads(ListThreadsParams {
                 page_size: 10,
@@ -697,31 +672,6 @@ mod tests {
             .expect("legacy uninitialized thread");
         assert_eq!(legacy_uninitialized.preview, title);
         assert_eq!(legacy_uninitialized.name, None);
-
-        rollout::append_thread_name(home.path(), uninitialized_id, title)
-            .await
-            .expect("append explicit legacy name");
-        let page = store
-            .list_threads(ListThreadsParams {
-                page_size: 10,
-                cursor: None,
-                sort_key: ThreadSortKey::CreatedAt,
-                sort_direction: SortDirection::Desc,
-                allowed_sources: Vec::new(),
-                model_providers: None,
-                cwd_filters: None,
-                archived: false,
-                search_term: None,
-                use_state_db_only: true,
-            })
-            .await
-            .expect("thread listing with legacy name");
-        let legacy_named = page
-            .items
-            .iter()
-            .find(|thread| thread.thread_id == uninitialized_id)
-            .expect("legacy named thread");
-        assert_eq!(legacy_named.name.as_deref(), Some(title));
 
         let archived_page = store
             .list_threads(ListThreadsParams {

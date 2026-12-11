@@ -40,21 +40,19 @@ use super::list::HeadSummaryAccumulator;
 use super::list::SortDirection;
 use super::list::ThreadItem;
 use super::list::ThreadListConfig;
-use super::list::ThreadListLayout;
 use super::list::ThreadSortKey;
 use super::list::ThreadsPage;
 use super::list::get_threads;
 use super::list::get_threads_in_root;
 use super::list::resume_head_line_is_inert;
 use super::metadata;
-use super::session_index::find_thread_names_by_ids;
 use crate::config::RolloutConfigView;
 use crate::default_client::originator;
 use crate::state_db;
 use crate::state_db::StateDbHandle;
 use git_info::collect_git_info;
 use git_info::get_git_repo_root;
-use utils_path as path_utils;
+use utils_absolute_path as path_utils;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::GitInfo as ProtocolGitInfo;
 use protocol::protocol::InitialHistory;
@@ -529,36 +527,42 @@ impl RolloutRecorder {
         )
         .await;
         if let Some(db_page) = db_page {
-            if search_term.is_some() && (!db_page.items.is_empty() || cursor.is_some()) {
-                for item in &db_page.items {
-                    state_db::reconcile_rollout(
+            if search_term.is_some() {
+                // Search is DB-authoritative: titles live only in SQLite, so the
+                // file-backed scan cannot pre-filter by title. Warm the DB by
+                // repairing the scanned files, then return the SQLite page
+                // (possibly empty) rather than the unfiltered filesystem scan.
+                if !db_page.items.is_empty() || cursor.is_some() {
+                    for item in &db_page.items {
+                        state_db::reconcile_rollout(
+                            state_db_ctx.as_deref(),
+                            item.rollout_path.as_path(),
+                            default_provider,
+                            /*builder*/ None,
+                            &[],
+                            Some(archived),
+                            /*new_thread_memory_mode*/ None,
+                        )
+                        .await;
+                    }
+                    if let Some(repaired_db_page) = state_db::list_threads_db(
                         state_db_ctx.as_deref(),
-                        item.rollout_path.as_path(),
-                        default_provider,
-                        /*builder*/ None,
-                        &[],
-                        Some(archived),
-                        /*new_thread_memory_mode*/ None,
+                        codex_home,
+                        page_size,
+                        cursor,
+                        sort_key,
+                        sort_direction,
+                        allowed_sources,
+                        model_providers,
+                        cwd_filters,
+                        archived,
+                        search_term,
+                        /*validate_rollout_paths*/ true,
                     )
-                    .await;
-                }
-                if let Some(repaired_db_page) = state_db::list_threads_db(
-                    state_db_ctx.as_deref(),
-                    codex_home,
-                    page_size,
-                    cursor,
-                    sort_key,
-                    sort_direction,
-                    allowed_sources,
-                    model_providers,
-                    cwd_filters,
-                    archived,
-                    search_term,
-                    /*validate_rollout_paths*/ true,
-                )
-                .await
-                {
-                    return Ok(repaired_db_page.into());
+                    .await
+                    {
+                        return Ok(repaired_db_page.into());
+                    }
                 }
                 return Ok(db_page.into());
             }
@@ -596,6 +600,17 @@ impl RolloutRecorder {
             return Ok(db_page.into());
         }
         if listing_has_metadata_filters {
+            if search_term.is_some() {
+                // Search is DB-authoritative. If the SQLite listing failed after
+                // a warm-up, returning the unfiltered filesystem scan would show
+                // non-matching threads, so return an empty page instead.
+                state::record_fallback(
+                    "list_threads",
+                    "search_db_error",
+                    /*telemetry_override*/ None,
+                );
+                return Ok(ThreadsPage::default());
+            }
             let page = page_from_filesystem_scan(fs_page, sort_direction, page_size, sort_key);
             state::record_fallback("list_threads", "db_error", /*telemetry_override*/ None);
             return Ok(fill_missing_thread_item_metadata_from_state_db(
@@ -719,7 +734,12 @@ impl RolloutRecorder {
                 base_instructions,
                 dynamic_tools,
             } => {
-                let log_file_info = precompute_log_file_info(config, conversation_id)?;
+                let log_file_info = precompute_log_file_info(
+                    config,
+                    conversation_id,
+                    root_agent_role.as_deref(),
+                    root_agent_path.as_deref(),
+                )?;
                 let path = log_file_info.path.clone();
                 let session_id = log_file_info.conversation_id;
                 let started_at = log_file_info.timestamp;
@@ -2099,7 +2119,7 @@ pub fn is_restart_history_item(item: &RolloutItem) -> bool {
                 | protocol::protocol::EventMsg::UserMessage(_)
                 | protocol::protocol::EventMsg::ThreadRunConfigUpdated(_)
                 | protocol::protocol::EventMsg::TurnAborted(protocol::protocol::TurnAbortedEvent {
-                    reason: protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted,
+                    reason: protocol::protocol::TurnAbortReason::Interrupted,
                     ..
                 })
         )
@@ -2117,7 +2137,6 @@ pub fn is_agent_status_item(item: &RolloutItem) -> bool {
                 | protocol::protocol::EventMsg::TurnAborted(_)
                 | protocol::protocol::EventMsg::Error(_)
                 | protocol::protocol::EventMsg::ShutdownComplete
-                | protocol::protocol::EventMsg::RuntimeRestartShutdownComplete
         )
     )
 }
@@ -2393,8 +2412,6 @@ struct TurnContextShadow<'a> {
     personality: Option<protocol::config_types::Personality>,
     #[serde(default)]
     collaboration_mode: Option<protocol::config_types::CollaborationMode>,
-    #[serde(default)]
-    realtime_active: Option<bool>,
     effort: Option<protocol::openai_models::ReasoningEffort>,
     summary: protocol::config_types::ReasoningSummary,
     user_instructions: Option<String>,
@@ -2490,7 +2507,6 @@ impl TurnContextShadow<'_> {
             model: self.model,
             personality: self.personality,
             collaboration_mode: self.collaboration_mode,
-            realtime_active: self.realtime_active,
             effort: self.effort,
             summary: self.summary,
             user_instructions: self.user_instructions,
@@ -2929,58 +2945,12 @@ async fn list_threads_from_files_desc(
     cwd_filters: Option<&[PathBuf]>,
     default_provider: &str,
     archived: bool,
-    search_term: Option<&str>,
+    // Titles live only in SQLite, so the file-backed scan cannot filter by
+    // title. Search is handled by the caller (DB-authoritative when a state DB
+    // is present; unfiltered degradation otherwise). The parameter is kept for
+    // call-site symmetry but never triggers overfetch here.
+    _search_term: Option<&str>,
 ) -> std::io::Result<ThreadsPage> {
-    if let Some(search_term) = search_term {
-        let mut matching_items = Vec::new();
-        let mut scanned_files = 0usize;
-        let mut reached_scan_cap = false;
-        let mut page_cursor = cursor.cloned();
-        let scan_page_size = page_size.saturating_mul(8).clamp(256, 2048);
-
-        loop {
-            let mut page = list_threads_from_files_desc_unfiltered(
-                codex_home,
-                scan_page_size,
-                page_cursor.as_ref(),
-                sort_key,
-                allowed_sources,
-                model_providers,
-                cwd_filters,
-                default_provider,
-                archived,
-            )
-            .await?;
-            scanned_files = scanned_files.saturating_add(page.num_scanned_files);
-            reached_scan_cap |= page.reached_scan_cap;
-            filter_thread_items_by_search_term(codex_home, &mut page.items, Some(search_term))
-                .await?;
-            matching_items.extend(page.items);
-            page_cursor = page.next_cursor;
-            if matching_items.len() > page_size || page_cursor.is_none() {
-                break;
-            }
-        }
-
-        let more_matches_available =
-            matching_items.len() > page_size || page_cursor.is_some() || reached_scan_cap;
-        matching_items.truncate(page_size);
-        let next_cursor = if more_matches_available {
-            matching_items
-                .last()
-                .and_then(|item| cursor_from_thread_item(item, sort_key))
-        } else {
-            None
-        };
-
-        return Ok(ThreadsPage {
-            items: matching_items,
-            next_cursor,
-            num_scanned_files: scanned_files,
-            reached_scan_cap,
-        });
-    }
-
     list_threads_from_files_desc_unfiltered(
         codex_home,
         page_size,
@@ -3019,7 +2989,6 @@ async fn list_threads_from_files_desc_unfiltered(
                 model_providers,
                 cwd_filters,
                 default_provider,
-                layout: ThreadListLayout::Flat,
             },
         )
         .await
@@ -3049,7 +3018,9 @@ async fn list_threads_from_files_asc(
     cwd_filters: Option<&[PathBuf]>,
     default_provider: &str,
     archived: bool,
-    search_term: Option<&str>,
+    // Titles live only in SQLite, so the file-backed scan cannot filter by
+    // title; search is handled by the caller. Kept for call-site symmetry.
+    _search_term: Option<&str>,
 ) -> std::io::Result<ThreadsPage> {
     let mut all_items = Vec::new();
     let mut scanned_files = 0usize;
@@ -3078,8 +3049,6 @@ async fn list_threads_from_files_asc(
             break;
         }
     }
-
-    filter_thread_items_by_search_term(codex_home, &mut all_items, search_term).await?;
 
     let mut keyed_items = all_items
         .into_iter()
@@ -3123,43 +3092,15 @@ async fn list_threads_from_files_asc(
     })
 }
 
-async fn filter_thread_items_by_search_term(
-    codex_home: &Path,
-    items: &mut Vec<ThreadItem>,
-    search_term: Option<&str>,
-) -> std::io::Result<()> {
-    let Some(search_term) = search_term else {
-        return Ok(());
-    };
-
-    // The file-backed fallback only has the thread title in the sidecar session index.
-    // Match the SQLite path's title substring filter so search pagination behaves the same
-    // whether the state DB is available or not.
-    let thread_ids = items
-        .iter()
-        .filter_map(|item| item.thread_id)
-        .collect::<HashSet<_>>();
-    let thread_names = find_thread_names_by_ids(codex_home, &thread_ids).await?;
-    items.retain(|item| {
-        item.thread_id
-            .and_then(|thread_id| thread_names.get(&thread_id))
-            .is_some_and(|title| title.contains(search_term))
-    });
-    Ok(())
-}
-
 fn thread_item_sort_key(
     item: &ThreadItem,
-    sort_key: ThreadSortKey,
+    _sort_key: ThreadSortKey,
 ) -> Option<(OffsetDateTime, uuid::Uuid)> {
-    let (created_at, id) = layout::parse_timestamp_uuid_from_rollout_path(&item.path)?;
-    let timestamp = match sort_key {
-        ThreadSortKey::CreatedAt => created_at,
-        ThreadSortKey::UpdatedAt => {
-            let updated_at = item.updated_at.as_deref().or(item.created_at.as_deref())?;
-            OffsetDateTime::parse(updated_at, &Rfc3339).ok()?
-        }
-    };
+    // Rollout names no longer carry a timestamp, so both creation and update
+    // ordering use the head segment's mtime with the uuid as tie-breaker.
+    let id = layout::parse_uuid_from_rollout_path(&item.path)?;
+    let updated_at = item.updated_at.as_deref().or(item.created_at.as_deref())?;
+    let timestamp = OffsetDateTime::parse(updated_at, &Rfc3339).ok()?;
     Some((timestamp, id))
 }
 
@@ -3534,25 +3475,18 @@ pub(crate) fn last_narrow_metadata_scan_counts() -> (usize, usize) {
 fn precompute_log_file_info(
     config: &impl RolloutConfigView,
     conversation_id: ThreadId,
+    root_agent_role: Option<&str>,
+    root_agent_path: Option<&str>,
 ) -> std::io::Result<LogFileInfo> {
-    // Resolve ~/.morpheus/sessions/YYYY/MM/DD path.
+    // Resolve ~/.morpheus/sessions path. Each thread gets one directory directly
+    // under the sessions root; there is no date hierarchy.
     let timestamp = OffsetDateTime::now_local()
         .map_err(|e| IoError::other(format!("failed to get local time: {e}")))?;
     let mut dir = config.codex_home().to_path_buf();
     dir.push(SESSIONS_SUBDIR);
-    dir.push(timestamp.year().to_string());
-    dir.push(format!("{:02}", u8::from(timestamp.month())));
-    dir.push(format!("{:02}", timestamp.day()));
 
-    // Custom format for YYYY-MM-DDThh-mm-ss. Use `-` instead of `:` for
-    // compatibility with filesystems that do not allow colons in filenames.
-    let format: &[FormatItem] =
-        format_description!("[year]-[month]-[day]T[hour]-[minute]-[second]");
-    let date_str = timestamp
-        .format(format)
-        .map_err(|e| IoError::other(format!("failed to format timestamp: {e}")))?;
-
-    let path = layout::new_session_base_path(&dir, &date_str, conversation_id);
+    let path =
+        layout::new_session_base_path(&dir, conversation_id, root_agent_role, root_agent_path);
 
     Ok(LogFileInfo {
         path,
@@ -3705,6 +3639,7 @@ impl RolloutWriterState {
             return Ok(());
         }
 
+        let deferred = self.deferred_log_file_info.is_some();
         let path = self
             .deferred_log_file_info
             .as_ref()
@@ -3712,6 +3647,28 @@ impl RolloutWriterState {
             .unwrap_or(self.rollout_path.as_path());
         let file = open_log_file(path)?;
         self.writer = Some(JsonlWriter::new(tokio::fs::File::from_std(file)));
+        // A newly created thread is segmented from birth: its directory always
+        // carries a manifest describing the single base segment. Write it after
+        // the segment file exists, so a crash in between leaves a readable
+        // directory instead of a manifest pointing at a missing segment. Resumed
+        // threads are left alone, so legacy `rollout.jsonl` directories without
+        // a manifest keep working and are only upgraded when they compact.
+        if deferred {
+            let manifest_result = self.segment_chain.to_manifest();
+            let persist_result = match manifest_result {
+                Ok(manifest) => {
+                    persist_segment_manifest(self.segment_chain.manifest_path.as_path(), &manifest)
+                        .await
+                }
+                Err(err) => Err(err),
+            };
+            if let Err(err) = persist_result {
+                // Drop the handle and keep `deferred_log_file_info` so the next
+                // write retries the manifest instead of caching a failure.
+                self.writer = None;
+                return Err(err);
+            }
+        }
         self.deferred_log_file_info = None;
         Ok(())
     }
@@ -4144,7 +4101,6 @@ impl TurnContextWriteDedup {
             model: context.model.clone(),
             personality: context.personality,
             collaboration_mode: context.collaboration_mode.clone(),
-            realtime_active: context.realtime_active,
             effort: context.effort,
             summary: context.summary,
             user_instructions: context.user_instructions.clone(),

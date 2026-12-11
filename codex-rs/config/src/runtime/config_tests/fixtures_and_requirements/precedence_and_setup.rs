@@ -20,7 +20,7 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         review_model: None,
         model_context_window: None,
         model_auto_compact_token_limit: None,
-        model_auto_compact_ratio: compact_service_api::DEFAULT_AUTO_COMPACT_RATIO,
+        model_auto_compact_ratio: config_types::DEFAULT_AUTO_COMPACT_RATIO,
         service_tier: None,
         model_provider_id: "openai".to_string(),
         model_provider: fixture.openai_provider.clone(),
@@ -60,7 +60,7 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         tool_output_token_limit: None,
         agent_max_threads: Some(DEFAULT_MULTI_AGENT_V2_MAX_CONCURRENT_THREADS_PER_SESSION - 1),
         thread_idle_unload_sec: 30 * 60,
-        mcp_idle_release_sec: 30 * 60,
+        mcp_idle_release_sec: 0,
         mcp_idle_release_sec_by_server: BTreeMap::new(),
         mcp_idle_scan_sec: 60,
         agent_max_depth: DEFAULT_AGENT_MAX_DEPTH,
@@ -97,13 +97,6 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         model_verbosity: Some(Verbosity::High),
         personality: Some(Personality::Pragmatic),
         chatgpt_base_url: "https://chatgpt.com/backend-api/".to_string(),
-        realtime_audio: RealtimeAudioConfig::default(),
-        experimental_realtime_start_instructions: None,
-        experimental_realtime_ws_base_url: None,
-        experimental_realtime_ws_model: None,
-        realtime: RealtimeConfig::default(),
-        experimental_realtime_ws_backend_prompt: None,
-        experimental_realtime_ws_startup_context: None,
         experimental_thread_config_endpoint: None,
         experimental_thread_store: ThreadStoreConfig::Local,
         base_instructions: None,
@@ -797,4 +790,3 @@ allow_login_shell = false
     assert!(!config.permissions.allow_login_shell);
     Ok(())
 }
-

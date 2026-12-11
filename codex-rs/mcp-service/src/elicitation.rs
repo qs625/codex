@@ -185,7 +185,10 @@ impl ElicitationRequestManager {
 
 pub(crate) fn elicitation_is_rejected_by_policy(approval_policy: AskForApproval) -> bool {
     match approval_policy {
-        AskForApproval::Never => true,
+        // `never` means "never ask for sandbox/approval escalation", not
+        // "silently answer server-initiated prompts". MCP elicitations are
+        // user-facing interactions (e.g. OAuth links), so they still surface.
+        AskForApproval::Never => false,
         AskForApproval::OnFailure => false,
         AskForApproval::OnRequest => false,
         AskForApproval::UnlessTrusted => false,

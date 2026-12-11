@@ -9,6 +9,8 @@ mod event_processor;
 mod event_processor_with_human_output;
 pub(crate) mod event_processor_with_jsonl_output;
 pub(crate) mod exec_events;
+mod oss_providers;
+pub(crate) mod sandbox_summary;
 
 use app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
 use app_server_client::EnvironmentManager;
@@ -59,13 +61,13 @@ use login::AuthConfig;
 use login::default_client::set_default_client_residency_requirement;
 use login::default_client::set_default_originator;
 use login::enforce_login_restrictions;
+use oss_providers::ensure_oss_provider_ready;
+use oss_providers::get_default_model_for_oss_provider;
 use otel::set_parent_from_context;
 use otel::traceparent_context_from_env;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_absolute_path::canonicalize_existing_preserving_symlinks;
 use utils_cli::SharedCliOptions;
-use utils_oss::ensure_oss_provider_ready;
-use utils_oss::get_default_model_for_oss_provider;
 use config_service::ConfigLoadError;
 use config_service::ConfigLoadOptions;
 use config_service::LoaderOverrides;
@@ -127,7 +129,6 @@ use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::user_input::UserInput;
 use rollout::StateDbHandle;
-use rollout::find_thread_meta_by_name_str;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::IsTerminal;
@@ -1304,6 +1305,22 @@ fn turn_items_for_thread(
         .map(|turn| turn.items.clone())
 }
 
+pub(crate) fn final_message_from_turn_items(items: &[AppServerThreadItem]) -> Option<String> {
+    items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            AppServerThreadItem::AgentMessage { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .or_else(|| {
+            items.iter().rev().find_map(|item| match item {
+                AppServerThreadItem::Plan { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+        })
+}
+
 fn all_thread_source_kinds() -> Vec<ThreadSourceKind> {
     vec![
         ThreadSourceKind::Cli,
@@ -1414,13 +1431,6 @@ async fn resolve_resume_thread_id(
             .await?;
         if let Some(thread) = resolved {
             return Ok(Some(thread.id.to_string()));
-        }
-        if let Some((_, session_meta)) =
-            find_thread_meta_by_name_str(&config.codex_home, session_id, Some(state_db.as_ref()))
-                .await?
-            && (args.all || cwds_match(config.cwd.as_path(), &session_meta.meta.cwd))
-        {
-            return Ok(Some(session_meta.meta.id.to_string()));
         }
     }
 
@@ -1550,16 +1560,6 @@ async fn handle_server_request(
 ) {
     let method = server_request_method_name(&request);
     let handle_result = match request {
-        ServerRequest::ClientRelaunchRequest { request_id, .. } => {
-            reject_server_request(
-                client,
-                request_id,
-                &method,
-                "Runtime Capsule restart is only supported by the registered Electron Host."
-                    .to_string(),
-            )
-            .await
-        }
         ServerRequest::McpServerElicitationRequest { request_id, .. } => {
             // Exec auto-cancels elicitation instead of surfacing it
             // interactively. Preserve that behavior for attached subagent

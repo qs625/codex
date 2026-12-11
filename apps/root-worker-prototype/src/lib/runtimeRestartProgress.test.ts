@@ -25,7 +25,7 @@ test("cached restart facts reproject language without changing raw reasons or id
   const progress = runtimeRestartProgressFromStatus({
     connected: true,
     lifecycle: {
-      type: "installedArtifactUpdate", phase: "candidateStaged",
+      type: "rendererReload", phase: "exiting",
       requestId: "raw-id", reason: "RAW_E_PROVIDER",
     },
   })!;
@@ -33,7 +33,7 @@ test("cached restart facts reproject language without changing raw reasons or id
   try {
     localeStore.setPreference("zh-CN");
     const zh = runtimeRestartPresentation(progress);
-    assert.equal(zh.stageLabel, "候选版本已暂存");
+    assert.equal(zh.stageLabel, "正在切换 Capsule");
     assert.match(zh.message, /RAW_E_PROVIDER$/);
     localeStore.setPreference("en");
     assert.equal(runtimeRestartPresentation(progress).message, progress.message);
@@ -51,8 +51,8 @@ test("projects current Runtime restart lifecycle facts", () => {
     {
       connected: true,
       lifecycle: {
-        type: "installedArtifactUpdate",
-        phase: "candidateStaged",
+        type: "rendererReload",
+        phase: "exiting",
         requestId: "restart-1",
         activationId: "activation-1",
         releaseId: "release-1",
@@ -65,10 +65,10 @@ test("projects current Runtime restart lifecycle facts", () => {
   assert.deepEqual(progress, {
     status: "active",
     requestId: "restart-1",
-    stage: "candidateStaged",
-    stageLabel: "Candidate staged",
+    stage: "exiting",
+    stageLabel: "Switching capsule",
     message:
-      "The candidate Runtime Capsule is staged pending old-generation shutdown.",
+      "The client is exiting so Launcher can start the selected candidate.",
     reason: null,
     activationId: "activation-1",
     releaseId: "release-1",
@@ -80,8 +80,8 @@ test("preserves identity only for the same current request", () => {
   const previous = runtimeRestartProgressFromStatus({
     connected: true,
     lifecycle: {
-      type: "installedArtifactUpdate",
-      phase: "candidateStaged",
+      type: "rendererReload",
+      phase: "shuttingDownAppServer",
       requestId: "restart-1",
       activationId: "activation-1",
       releaseId: "release-1",
@@ -92,7 +92,7 @@ test("preserves identity only for the same current request", () => {
     {
       connected: true,
       lifecycle: {
-        type: "clientRelaunch",
+        type: "rendererReload",
         phase: "exiting",
         requestId: "restart-1",
       },
@@ -106,7 +106,7 @@ test("preserves identity only for the same current request", () => {
     {
       connected: true,
       lifecycle: {
-        type: "clientRelaunch",
+        type: "rendererReload",
         phase: "failed",
         requestId: "restart-2",
         reason: "blocked",
@@ -123,7 +123,7 @@ test("ignores incomplete direct-payload exit evidence", () => {
   const previous = runtimeRestartProgressFromStatus({
     connected: true,
     lifecycle: {
-      type: "clientRelaunch",
+      type: "rendererReload",
       phase: "exiting",
       requestId: "restart-1",
     },
@@ -224,7 +224,7 @@ test("unobserved and missing supervision preserve stable progress", () => {
   const stable = runtimeRestartProgressFromStatus({
     connected: true,
     lifecycle: {
-      type: "clientRelaunch",
+      type: "rendererReload",
       phase: "completed",
       requestId: "restart-stable",
     },
@@ -277,8 +277,8 @@ test("current lifecycle wins over stale Launcher supervision in one snapshot", (
   const progress = runtimeRestartProgressFromStatus({
     connected: true,
     lifecycle: {
-      type: "installedArtifactUpdate",
-      phase: "preparing",
+      type: "rendererReload",
+      phase: "shuttingDownAppServer",
       requestId: "restart-new",
     },
     runtimeSupervision: {
@@ -294,22 +294,22 @@ test("current lifecycle wins over stale Launcher supervision in one snapshot", (
 
   assert.equal(progress?.status, "active");
   assert.equal(progress?.requestId, "restart-new");
-  assert.equal(progress?.stage, "preparing");
+  assert.equal(progress?.stage, "shuttingDownAppServer");
 });
 
 test("stale supervision cannot overwrite active or failed restart progress", () => {
   const active = runtimeRestartProgressFromStatus({
     connected: true,
     lifecycle: {
-      type: "installedArtifactUpdate",
-      phase: "preparing",
+      type: "rendererReload",
+      phase: "shuttingDownAppServer",
       requestId: "restart-new",
     },
   });
   const failed = runtimeRestartProgressFromStatus({
     connected: true,
     lifecycle: {
-      type: "clientRelaunch",
+      type: "rendererReload",
       phase: "failed",
       requestId: "restart-failed",
       reason: "selection blocked",

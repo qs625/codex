@@ -127,11 +127,6 @@ impl ConfigEditsBuilder {
         self
     }
 
-    pub fn record_model_migration_seen(mut self, from: &str, to: &str) -> Self {
-        self.inner = self.inner.record_model_migration_seen(from, to);
-        self
-    }
-
     pub fn set_model_availability_nux_count(mut self, shown_count: &HashMap<String, u32>) -> Self {
         self.inner = self.inner.set_model_availability_nux_count(shown_count);
         self
@@ -160,21 +155,6 @@ impl ConfigEditsBuilder {
 
     pub fn set_windows_sandbox_mode(mut self, mode: &str) -> Self {
         self.inner = self.inner.set_windows_sandbox_mode(mode);
-        self
-    }
-
-    pub fn set_realtime_microphone(mut self, microphone: Option<&str>) -> Self {
-        self.inner = self.inner.set_realtime_microphone(microphone);
-        self
-    }
-
-    pub fn set_realtime_speaker(mut self, speaker: Option<&str>) -> Self {
-        self.inner = self.inner.set_realtime_speaker(speaker);
-        self
-    }
-
-    pub fn set_realtime_voice(mut self, voice: Option<&str>) -> Self {
-        self.inner = self.inner.set_realtime_voice(voice);
         self
     }
 

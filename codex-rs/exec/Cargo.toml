@@ -34,8 +34,10 @@ permissions-service = { workspace = true }
 feedback = { workspace = true }
 features = { workspace = true }
 git-info = { workspace = true }
+lmstudio = { workspace = true }
 login = { workspace = true }
 model-service-api = { workspace = true }
+ollama = { workspace = true }
 otel = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }
@@ -43,8 +45,6 @@ rollout = { workspace = true }
 sandboxing = { workspace = true }
 utils-absolute-path = { workspace = true }
 utils-cli = { workspace = true }
-utils-oss = { workspace = true }
-utils-sandbox-summary = { workspace = true }
 owo-colors = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

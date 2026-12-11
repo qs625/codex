@@ -296,8 +296,8 @@ impl MessageProcessor {
         }
 
         let server_info = Implementation {
-            name: "codex-mcp-server".to_string(),
-            title: Some("Codex".to_string()),
+            name: "morpheus-mcp-server".to_string(),
+            title: Some("Morpheus".to_string()),
             version: env!("CARGO_PKG_VERSION").to_string(),
             description: None,
             icons: None,

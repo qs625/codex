@@ -18,7 +18,9 @@ import { selectRunningActiveCommandItems } from "./activeCommands";
 import { buildConversationCells } from "./conversationCompact";
 import {
   ARTIFACT_TOOL_NAME,
+  MORPHEUS_BROWSER_SERVER_NAME,
   normalizeArtifactArguments,
+  normalizeReplyArtifactArguments,
 } from "../../electron/artifactTool.cjs";
 import {
   createClockTimeFormatter,
@@ -41,6 +43,7 @@ import {
   attachmentsFromUserInput,
   annotationFromUserInput,
   formatUserInputContent,
+  isContextualUserMessageContent,
 } from "./conversationUserInput";
 import {
   extractEventDrivenSummaryDetails,
@@ -79,6 +82,17 @@ type ConversationCompactionBoundary = {
 
 type ConversationProjectionFacts = {
   eventCommandLookup: Map<string, string>;
+  inputSourceById: Map<
+    string,
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      /// Raw structured `text` of an MCP input, kept so Lark replies can match
+      /// their inbound message by parsing `message.id` from Lark's own body.
+      rawText?: string;
+      text: string;
+    }
+  >;
   historyItemIds: Set<string>;
   canonicalToolsItemId: string | undefined;
   latestCompactBoundary: ConversationCompactionBoundary | null;
@@ -125,6 +139,7 @@ export function buildConversationState(
   const {
     canonicalToolsItemId,
     eventCommandLookup,
+    inputSourceById,
     historyItemIds,
     latestCompactBoundary,
     supersededCompactSummaryIds,
@@ -241,10 +256,11 @@ export function buildConversationState(
       }
       const displayItem = liveCommandDisplayItem(item, activeCommandItemsById);
       const itemTimestamp = formatItemTimestamp(displayItem, formatClockTime);
-      const timestamp = itemTimestamp ?? (
-        ["builtinToolCall", "dynamicToolCall", "mcpToolCall", "eventDrivenToolCall"]
-          .includes(displayItem.type) ? "" : turnTimestamp
-      );
+      // Every item falls back to the turn clock when it has no own time. Tool
+      // rows used to stay blank, which made a tool call look like it had no
+      // start time at all; the fallback keeps the row readable without
+      // fabricating a per-call clock.
+      const timestamp = itemTimestamp ?? turnTimestamp;
       const orderKeyMs =
         itemOrderKeyMs(displayItem) ?? turnOrderKeyMs ?? flatItemSequence;
       const previousFlatItem = canReusePrevious
@@ -261,10 +277,12 @@ export function buildConversationState(
         previousFlatItem.item === displayItem &&
         previousFlatItem.timestamp === timestamp
           ? previousFlatItem.entries
-          : buildConversationItemEntries(displayItem, {
+            : buildConversationItemEntries(displayItem, {
               author,
               timestamp,
               eventCommandLookup,
+              inputSourceById,
+              threadId: thread.id,
               suppressLegacyChildCompletion:
                 displayItem.type === "collabAgentMessage" &&
                 displayItem.operation === "childCompletion" &&
@@ -524,6 +542,15 @@ function collectConversationProjectionFacts(
   thread: Thread,
 ): ConversationProjectionFacts {
   const eventCommandLookup = new Map<string, string>();
+  const inputSourceById = new Map<
+    string,
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      rawText?: string;
+      text: string;
+    }
+  >();
   const historyItemIds = new Set<string>();
   let canonicalToolsItemId: string | undefined;
   let latestCompactBoundary: ConversationCompactionBoundary | null = null;
@@ -540,6 +567,30 @@ function collectConversationProjectionFacts(
     for (let itemIndex = 0; itemIndex < turn.items.length; itemIndex += 1) {
       const item = turn.items[itemIndex]!;
       historyItemIds.add(item.id);
+      if (item.type === "userMessage" && !isContextualUserMessageContent(item.content)) {
+        inputSourceById.set(item.id, {
+          kind: "client",
+          text: formatUserInputContent(item.content),
+        });
+      } else if (item.type === "mcpInput" && item.source?.kind) {
+        // Lark inbound text is a structured JSON envelope; keep the plain body
+        // so reply cards quote readable text, not raw JSON.
+        const rawText = item.text ?? "";
+        const lark =
+          item.source.kind === "external_app" ? parseLarkInputText(rawText) : null;
+        const sourceEntry = {
+          kind: item.source.kind,
+          ...(item.source.label ? { label: item.source.label } : {}),
+          ...(rawText ? { rawText } : {}),
+          text: lark ? lark.text : rawText,
+        };
+        inputSourceById.set(item.id, sourceEntry);
+        // A pre-refactor lark reply stored the platform message id as its
+        // `input_id`; index that too so genuine old replies still replay.
+        if (lark?.messageId) {
+          inputSourceById.set(lark.messageId, sourceEntry);
+        }
+      }
       if (item.type === "eventCommandCall") {
         eventCommandLookup.set(item.subscriptionId, item.id);
       }
@@ -589,6 +640,7 @@ function collectConversationProjectionFacts(
 
   return {
     eventCommandLookup,
+    inputSourceById,
     historyItemIds,
     canonicalToolsItemId,
     latestCompactBoundary,
@@ -662,11 +714,23 @@ function buildConversationItemEntries(
     author,
     timestamp,
     eventCommandLookup = new Map(),
+    inputSourceById = new Map(),
+    threadId = "",
     suppressLegacyChildCompletion = false,
   }: {
     author: string;
     timestamp: string;
     eventCommandLookup?: Map<string, string>;
+    inputSourceById?: Map<
+      string,
+      {
+        kind: "client" | "agent" | "event" | "external_app";
+        label?: string;
+        ref?: string;
+        text: string;
+      }
+    >;
+    threadId?: string;
     suppressLegacyChildCompletion?: boolean;
   },
 ): ConversationEntry[] {
@@ -692,6 +756,10 @@ function buildConversationItemEntries(
 
   if (item.type === "injectedContext") {
     return buildInjectedContextEntries(item, { author, timestamp });
+  }
+
+  if (item.type === "mcpInput") {
+    return [buildMcpInputEntry(item, { author, timestamp })];
   }
 
   if (item.type === "fileChange") {
@@ -963,9 +1031,10 @@ function buildConversationItemEntries(
     item.type === "mcpToolCall" ||
     item.type === "eventDrivenToolCall"
   ) {
-    // A successful `publish_artifact` call renders as an artifact card. The
-    // data comes from the persisted item's own `arguments`, so it survives a
-    // restart with no client-side store.
+    // A successful `publish_artifact` MCP call (or a `reply` carrying an
+    // artifact) renders as an artifact card. The data comes from the persisted
+    // item's own `arguments`, so it survives a restart with no client-side
+    // store. Legacy `dynamicToolCall` items keep rendering read-only.
     if (item.type === "dynamicToolCall") {
       const artifactEntry = buildArtifactEntryFromDynamicToolCall(
         item,
@@ -974,6 +1043,35 @@ function buildConversationItemEntries(
       );
       if (artifactEntry) {
         return [artifactEntry];
+      }
+    } else if (item.type === "mcpToolCall") {
+      const artifactEntry = buildArtifactEntryFromMcpToolCall(
+        item,
+        author,
+        timestamp,
+      );
+      if (artifactEntry) {
+        return [artifactEntry];
+      }
+      const replyCardEntry = buildReplyCardEntry(
+        item,
+        author,
+        timestamp,
+        inputSourceById,
+        threadId,
+      );
+      if (replyCardEntry) {
+        return [replyCardEntry];
+      }
+      const larkReplyCardEntry = buildLarkReplyCardEntry(
+        item,
+        author,
+        timestamp,
+        inputSourceById,
+        threadId,
+      );
+      if (larkReplyCardEntry) {
+        return [larkReplyCardEntry];
       }
     }
     const structuredOutput =
@@ -1238,6 +1336,17 @@ function buildUserMessageEntries(
 ) {
   const annotations = item.content.map(annotationFromUserInput);
   if (!annotations.some((annotation) => annotation !== null)) {
+    // A plain user message is the client's own input: project it as a
+    // `source.kind = "client"` input row (right-aligned, headed "You") using
+    // the backend-generated stable `item.id`. Contextual model-only messages
+    // (goal continuation, environment context, …) are not something the user
+    // typed, so they keep rendering as read-only user rows.
+    if (!isContextualUserMessageContent(item.content)) {
+      const clientInput = buildClientInputEntry(item, timestamp);
+      if (clientInput) {
+        return [clientInput];
+      }
+    }
     const entry = buildOrdinaryUserMessageEntry(item.id, item.content, timestamp);
     return entry.text ? [entry] : [];
   }
@@ -1286,6 +1395,37 @@ function buildUserMessageEntries(
   });
   flushOrdinaryInputs(item.content.length);
   return entries;
+}
+
+/// Projects a client-authored user message into a right-aligned input row.
+///
+/// This is a display-only projection: the model still sees the original
+/// `ResponseItem::Message`, and the durable rollout bytes are unchanged. The
+/// row id is the backend-generated `UserMessageItem.id`, which is stable across
+/// resume because `thread/read` rebuilds display items from the persisted typed
+/// `ItemCompleted` event, not from re-parsed response items.
+function buildClientInputEntry(
+  item: Extract<ThreadItem, { type: "userMessage" }>,
+  timestamp: string,
+): ConversationEntry | null {
+  const text = formatUserInputContent(item.content);
+  const attachments = attachmentsFromUserInput(item.content);
+  if (!text && attachments.length === 0) {
+    return null;
+  }
+  return {
+    id: item.id,
+    kind: "mcpInput",
+    author: getTranslator("conversation")("you"),
+    role: "system",
+    text,
+    timestamp,
+    attachments,
+    mcpInput: {
+      serverName: "client",
+      source: { kind: "client" },
+    },
+  };
 }
 
 function buildOrdinaryUserMessageEntry(
@@ -1377,9 +1517,62 @@ function buildArtifactEntryFromDynamicToolCall(
   if (!normalized.artifact) {
     return null;
   }
-  const artifact = normalized.artifact;
+  return artifactConversationEntry(item.id, normalized.artifact, author, timestamp);
+}
+
+/**
+ * Project a successful `publish_artifact` MCP call into an artifact card.
+ *
+ * `reply` with artifact content is the same persisted shape, so it reuses the
+ * arguments as well; only `publish_artifact` is accepted here, and the server
+ * is the one that decided the source and payload.
+ */
+function buildArtifactEntryFromMcpToolCall(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  author: string,
+  timestamp: string,
+): ConversationEntry | null {
+  // Only the client-owned morpheus_browser server may produce these cards; a
+  // third-party server exposing the same tool name must not impersonate them.
+  if (item.server !== MORPHEUS_BROWSER_SERVER_NAME) {
+    return null;
+  }
+  if (item.status !== "completed" || item.error != null) {
+    return null;
+  }
+  const args = objectOrNull(item.arguments);
+  if (!args) {
+    return null;
+  }
+  if (item.tool === ARTIFACT_TOOL_NAME) {
+    const normalized = normalizeArtifactArguments(item.arguments);
+    return normalized.artifact
+      ? artifactConversationEntry(item.id, normalized.artifact, author, timestamp)
+      : null;
+  }
+  // `reply` with artifact content: the persisted arguments carry
+  // `{source, content: {type:"artifact", ...}}`.
+  if (item.tool !== "reply") {
+    return null;
+  }
+  const content = objectOrNull(args.content);
+  if (content?.type !== "artifact") {
+    return null;
+  }
+  const normalized = normalizeReplyArtifactArguments(content);
+  return normalized.artifact
+    ? artifactConversationEntry(item.id, normalized.artifact, author, timestamp)
+    : null;
+}
+
+function artifactConversationEntry(
+  id: string,
+  artifact: NonNullable<ReturnType<typeof normalizeArtifactArguments>["artifact"]>,
+  author: string,
+  timestamp: string,
+): ConversationEntry {
   return {
-    id: item.id,
+    id,
     kind: "artifact" as const,
     author,
     role: "agent" as const,
@@ -1406,6 +1599,420 @@ function summarizeArtifactCard(
       ? `${title} • ${mimeType} • ${source.url}`
       : `${title} • ${mimeType}`;
   return summary.length > 96 ? summary.slice(0, 96) : summary;
+}
+
+/**
+ * Projects a `reply` MCP call into the visible reply the agent chose to send.
+ *
+ * - Client text success: `{ ok: true }` + `content.type === "text"` → a visible
+ *   agent message row carrying `content.text` (`replyRow`), never a tool row.
+ *   Client artifact success is handled earlier as an artifact row.
+ * - External-app success keeps the delivered card.
+ * - Any failure is not a visible reply: it falls back to the ordinary tool row
+ *   so it folds with other tool calls, like every other failed tool call.
+ */
+function buildReplyCardEntry(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  author: string,
+  timestamp: string,
+  inputSourceById: Map<
+    string,
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      rawText?: string;
+      text: string;
+    }
+  >,
+  threadId: string,
+): ConversationEntry | null {
+  if (item.server !== MORPHEUS_BROWSER_SERVER_NAME || item.tool !== "reply") {
+    return null;
+  }
+  const args = objectOrNull(item.arguments);
+  // Replies are addressed by source, not by a per-input id. `client` is the
+  // default. Lark is no longer handled by this tool: new lark replies come from
+  // the lark server's `lark_reply_message` (see `buildLarkReplyCardEntry`).
+  // Normalize exactly like the server (trim + lowercase).
+  const rawSource =
+    typeof args?.source === "string" ? args.source.trim().toLowerCase() : "";
+  const messageId =
+    typeof args?.message_id === "string" ? args.message_id.trim() : "";
+  // Legacy persisted replies carried `{input_id, content}` with no source, and
+  // older source=lark replies carried `message_id`. Keep replaying both as their
+  // original card instead of dropping them.
+  const legacyInputId =
+    typeof args?.input_id === "string" ? args.input_id.trim() : "";
+  if (!rawSource && !messageId && legacyInputId) {
+    // Real pre-refactor replies stored the server's own input id. Client
+    // replies used the user-message id (indexed directly); lark replies used
+    // the platform message id, which is indexed from the lark body too.
+    const legacy = inputSourceById.get(legacyInputId);
+    // Keep the old fold semantics when the legacy inbound input is no longer
+    // known (e.g. compacted away): do not re-project it as a client reply row.
+    if (!legacy) {
+      return null;
+    }
+    return buildLegacyReplyCardEntry(item, legacy, {
+      author,
+      timestamp,
+      threadId,
+    });
+  }
+  const sourceKind =
+    rawSource || (messageId ? "lark" : "client");
+  const isClient = sourceKind === "client";
+  if (!isClient && sourceKind !== "lark") {
+    return null;
+  }
+  // For Lark, find the inbound input by its platform message id so the card can
+  // quote readable body text instead of raw structured JSON. The id lives only
+  // in Lark's own structured body (`message.id`), never in the protocol source.
+  const source = messageId
+    ? [...inputSourceById.values()].find(
+        (candidate) =>
+          candidate.kind === "external_app" &&
+          parseLarkMessageId(candidate.rawText) === messageId,
+      )
+    : undefined;
+  const sourceLabel =
+    source?.label?.trim() ||
+    getTranslator("conversation")(isClient ? "you" : "externalSource");
+  const content = objectOrNull(args?.content);
+  const quotedText = summarizeReplyContent(content);
+  const replyInThread = args?.reply_in_thread === true;
+
+  const payload = replyPayload(item);
+  const card = (status: NonNullable<ConversationEntry["replyCard"]>["status"]): ConversationEntry => ({
+    id: item.id,
+    kind: "tool" as const,
+    author,
+    role: "system" as const,
+    text: `reply · ${status}`,
+    timestamp,
+    attachments: [],
+    replyCard: {
+      status,
+      threadId,
+      messageId,
+      sourceLabel,
+      ...(quotedText ? { quotedText } : {}),
+      ...(replyInThread ? { replyInThread } : {}),
+    },
+  });
+
+  if (payload?.ok === true) {
+    // A client text reply is the agent's visible answer to the user. The
+    // inbound input already sits on the right; this is the matching reply row,
+    // so it must not be folded and must not show a delivery status.
+    if (
+      isClient &&
+      content?.type === "text" &&
+      typeof content.text === "string" &&
+      content.text.trim()
+    ) {
+      return {
+        id: item.id,
+        kind: "message" as const,
+        author,
+        role: "agent" as const,
+        text: content.text,
+        timestamp,
+        attachments: [],
+        replyRow: true,
+      };
+    }
+    return card("delivered");
+  }
+  // Every failure code (unsupported_content, unavailable, input_not_found,
+  // invalid_arguments, unsupported_source, unknown) is just a failed tool call.
+  // Returning null lets the caller emit the plain tool row.
+  return null;
+}
+
+/// Feishu/Lark replies are delivered by the lark MCP server's own
+/// `lark_reply_message` tool, not by the client `reply` tool. Project a
+/// successful call into the same delivered card, addressed by the inbound
+/// `message_id`. Match strictly on server+tool so no other server can forge a
+/// card by naming a tool `lark_reply_message`. Failures fold as tool rows.
+const LARK_SERVER_NAME = "lark";
+const LARK_REPLY_TOOL_NAME = "lark_reply_message";
+
+function buildLarkReplyCardEntry(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  author: string,
+  timestamp: string,
+  inputSourceById: Map<
+    string,
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      rawText?: string;
+      text: string;
+    }
+  >,
+  threadId: string,
+): ConversationEntry | null {
+  if (item.server !== LARK_SERVER_NAME || item.tool !== LARK_REPLY_TOOL_NAME) {
+    return null;
+  }
+  if (item.status !== "completed") {
+    return null;
+  }
+  // A failed tool call is already `status !== "completed"`; the persisted
+  // `McpToolCallResult` has no `isError` field to re-check here.
+  const args = objectOrNull(item.arguments);
+  const messageId =
+    typeof args?.message_id === "string" ? args.message_id.trim() : "";
+  const content = larkReplyContent(args);
+  if (!messageId || !content) {
+    return null;
+  }
+  const source = [...inputSourceById.values()].find(
+    (candidate) =>
+      candidate.kind === "external_app" &&
+      parseLarkMessageId(candidate.rawText) === messageId,
+  );
+  const quotedText = summarizeReplyContent(content);
+  return {
+    id: item.id,
+    kind: "tool" as const,
+    author,
+    role: "system" as const,
+    text: "reply · delivered",
+    timestamp,
+    attachments: [],
+    replyCard: {
+      status: "delivered",
+      threadId,
+      messageId,
+      sourceLabel:
+        source?.label?.trim() || getTranslator("conversation")("externalSource"),
+      ...(quotedText ? { quotedText } : {}),
+      ...(args?.reply_in_thread === true ? { replyInThread: true } : {}),
+    },
+  };
+}
+
+/// The lark server's `lark_reply_message` takes eight mutually exclusive
+/// content shapes. Map each onto the card's quote shape so the preview matches
+/// the client reply card; a blank/unknown shape is not turned into a card.
+function larkReplyContent(
+  args: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (!args) {
+    return null;
+  }
+  const asString = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value : undefined;
+  const text = asString(args.text);
+  if (text) {
+    return { type: "text", text: args.text };
+  }
+  const markdown = asString(args.markdown);
+  if (markdown) {
+    return { type: "markdown", markdown: args.markdown };
+  }
+  // `post` reuses the legacy quote shape, which carries the body under
+  // `content`; the remaining shapes are stored under the same key as their
+  // type, matching the `summarizeReplyContent` cases.
+  if (asString(args.post)) {
+    return { type: "post", content: args.post };
+  }
+  for (const type of ["interactive", "image", "file", "video", "audio"] as const) {
+    if (asString(args[type])) {
+      return { type, [type]: args[type] };
+    }
+  }
+  return null;
+}
+
+/// Replay a legacy `{input_id, content}` reply (written before replies were
+/// addressed by source) using the same visible outcome it had originally:
+/// client text was the agent's reply row, external-app success was a delivered
+/// card. Only `completed` payloads reach here; failures still fold as tool rows.
+function buildLegacyReplyCardEntry(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  legacy: {
+    kind: "client" | "agent" | "event" | "external_app";
+    label?: string;
+    text: string;
+  },
+  {
+    author,
+    timestamp,
+    threadId,
+  }: { author: string; timestamp: string; threadId: string },
+): ConversationEntry | null {
+  if (legacy.kind !== "client" && legacy.kind !== "external_app") {
+    return null;
+  }
+  const payload = replyPayload(item);
+  if (payload?.ok !== true) {
+    return null;
+  }
+  const args = objectOrNull(item.arguments);
+  const content = objectOrNull(args?.content);
+  const isClient = legacy.kind === "client";
+  if (
+    isClient &&
+    content?.type === "text" &&
+    typeof content.text === "string" &&
+    content.text.trim()
+  ) {
+    return {
+      id: item.id,
+      kind: "message" as const,
+      author,
+      role: "agent" as const,
+      text: content.text,
+      timestamp,
+      attachments: [],
+      replyRow: true,
+    };
+  }
+  const quotedText = summarizeReplyContent(content);
+  return {
+    id: item.id,
+    kind: "tool" as const,
+    author,
+    role: "system" as const,
+    text: "reply · delivered",
+    timestamp,
+    attachments: [],
+    replyCard: {
+      status: "delivered",
+      threadId,
+      messageId: "",
+      sourceLabel:
+        legacy.label?.trim() ||
+        getTranslator("conversation")(isClient ? "you" : "externalSource"),
+      ...(quotedText ? { quotedText } : {}),
+      ...(args?.reply_in_thread === true ? { replyInThread: true } : {}),
+    },
+  };
+}
+
+/// Human-readable quote for a delivered reply card, per content type.
+/// Media/post replies get a short summary. Returns `undefined` only when the
+/// content has nothing quotable.
+function summarizeReplyContent(content: Record<string, unknown> | null): string | undefined {
+  if (!content) {
+    return undefined;
+  }
+  const asString = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : undefined;
+  switch (content.type) {
+    case "text":
+      return asString(content.text);
+    case "markdown":
+      return asString(content.markdown);
+    case "post": {
+      const raw = asString(content.content);
+      if (!raw) {
+        return undefined;
+      }
+      // Prefer a readable preview of the post body text; fall back to the raw
+      // JSON when the shape is unfamiliar.
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        const text = collectPostText(parsed);
+        return text || raw;
+      } catch {
+        return raw;
+      }
+    }
+    case "image":
+      return asString(content.image);
+    case "file":
+      return asString(content.file);
+    case "video":
+      return asString(content.video);
+    case "audio":
+      return asString(content.audio);
+    case "interactive": {
+      const raw = asString(content.interactive);
+      if (!raw) {
+        return undefined;
+      }
+      // Prefer a readable title/plain-text summary of the card JSON; fall back
+      // to the raw payload, bounded so a large card cannot flood the quote.
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        const text = collectInteractiveText(parsed);
+        return text || (previewInlineText(raw, 240) ?? undefined);
+      } catch {
+        return previewInlineText(raw, 240) ?? undefined;
+      }
+    }
+    default:
+      return undefined;
+  }
+}
+
+/// Join the first readable `title`/`text`/`content` strings in a Feishu
+/// interactive card JSON, bounded to a short preview.
+function collectInteractiveText(value: unknown, out: string[] = []): string {
+  if (Array.isArray(value)) {
+    for (const item of value) collectInteractiveText(item, out);
+  } else if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (
+        (key === "title" || key === "text" || key === "content") &&
+        typeof child === "string" &&
+        child.trim()
+      ) {
+        out.push(child.trim());
+      } else {
+        collectInteractiveText(child, out);
+      }
+    }
+  }
+  return previewInlineText(out.join(" "), 240) ?? out.join(" ");
+}
+
+/// Join every `text`/`md` run in a Feishu post JSON, bounded to a short preview.
+function collectPostText(value: unknown, out: string[] = []): string {
+  if (Array.isArray(value)) {
+    for (const item of value) collectPostText(item, out);
+  } else if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if ((key === "text" || key === "md") && typeof child === "string" && child.trim()) {
+        out.push(child.trim());
+      } else {
+        collectPostText(child, out);
+      }
+    }
+  }
+  return previewInlineText(out.join(" "), 240) ?? out.join(" ");
+}
+
+/// Extracts the structured `reply` payload (`{ok}` / `{ok:false,error}`) from
+/// the persisted MCP result. The server always returns it as structuredContent.
+function replyPayload(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+): { ok?: boolean; error?: { code?: string; message?: string } } | null {
+  const result = item.result as {
+    content?: unknown[];
+    structuredContent?: unknown;
+  } | null;
+  const structured = objectOrNull(result?.structuredContent);
+  if (structured && typeof structured.ok === "boolean") {
+    return structured as { ok?: boolean; error?: { code?: string; message?: string } };
+  }
+  const first = result?.content?.[0];
+  const text = typeof first === "string" ? first : objectOrNull(first)?.text;
+  if (typeof text === "string") {
+    try {
+      const parsed = objectOrNull(JSON.parse(text));
+      if (parsed && typeof parsed.ok === "boolean") {
+        return parsed as { ok?: boolean; error?: { code?: string; message?: string } };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 function buildContextCompactionEntry(
@@ -1467,7 +2074,14 @@ function formatItemTimestamp(
     return formatClockTime(item.occurredAtMs / 1000);
   }
 
-  const timestampMs = item.createdAtMs ?? item.completedAtMs ?? item.startedAtMs;
+  // An MCP tool call keeps its *start* clock for the whole life of the row:
+  // the begin event stamps it, and thread/read replays the same first-known
+  // time. Falling back to `completedAtMs` first made the live row jump from
+  // start to finish the moment the call settled, which disagreed with replay.
+  const timestampMs =
+    item.type === "mcpToolCall"
+      ? (item.createdAtMs ?? item.startedAtMs ?? item.completedAtMs)
+      : (item.createdAtMs ?? item.completedAtMs ?? item.startedAtMs);
   return timestampMs === null || timestampMs === undefined
     ? null
     : formatClockTime(timestampMs / 1000);
@@ -2478,8 +3092,8 @@ function formatLifecycleStatus(status: ThreadLifecycleStatus) {
     case "final":
       return getTranslator("conversation")(({
         completed: "lifecycleCompleted", errored: "lifecycleErrored",
-        interrupted: "lifecycleInterrupted", shutdown: "lifecycleShutdown",
-        runtimeRestartInterrupted: "lifecycleRestartInterrupted",
+        cancelled: "lifecycleCancelled", interrupted: "lifecycleInterrupted",
+        shutdown: "lifecycleShutdown",
       } as const)[status.result.type]);
     case "systemError":
       return getTranslator("conversation")("lifecycleSystemError");
@@ -2519,6 +3133,137 @@ function lifecycleStatusFromUnknown(
     default:
       return null;
   }
+}
+
+/// Projects a durable MCP input into a conversation row. The row carries the
+/// provenance facts (source chip + platform input id) and the delivered body;
+/// it never re-derives them from ordering or text.
+function buildMcpInputEntry(
+  item: Extract<ThreadItem, { type: "mcpInput" }>,
+  {
+    author,
+    timestamp,
+  }: {
+    author: string;
+    timestamp: string;
+  },
+): ConversationEntry {
+  const attachments = (item.attachments ?? []).map((attachment) => {
+    const label =
+      stringOrNull(attachment.name) ??
+      stringOrNull(attachment.path) ??
+      getTranslator("conversation")("attachment");
+    const dataUrl = stringOrNull(attachment.dataUrl);
+    const path = stringOrNull(attachment.path);
+    const isImage = attachment.kind === "image";
+    if (isImage && dataUrl) {
+      return { kind: "image" as const, label, url: dataUrl };
+    }
+    if (isImage && path) {
+      return { kind: "image" as const, label, path };
+    }
+    return { kind: "file" as const, label, ...(path ? { path } : {}) };
+  });
+  const rawText = stringOrNull(item.text);
+  // Lark sends its inbound `text` as a structured JSON envelope so the model
+  // gets chat/thread/sender facts. The UI shows the human-readable body from
+  // that envelope and derives chips; anything that does not parse as the Lark
+  // shape falls back to the raw text unchanged.
+  const lark =
+    item.source?.kind === "external_app" ? parseLarkInputText(rawText) : null;
+  const text = lark ? lark.text : rawText;
+  return {
+    id: item.id,
+    kind: "mcpInput",
+    author,
+    role: "system",
+    text: text ?? summarizeMcpInputContent(item.content),
+    timestamp,
+    attachments,
+    mcpInput: {
+      serverName: item.serverName,
+      ...(item.source ? { source: item.source } : {}),
+      ...(lark
+        ? {
+            lark: {
+              chatId: lark.chatId,
+              chatType: lark.chatType,
+              threadId: lark.threadId,
+              senderType: lark.senderType,
+            },
+          }
+        : {}),
+    },
+  };
+}
+
+type ParsedLarkInput = {
+  text: string;
+  chatId: string | null;
+  chatType: "p2p" | "group" | null;
+  threadId: string | null;
+  senderType: string | null;
+  messageId: string | null;
+};
+
+/// Parse the Lark server's structured `text` envelope. Returns `null` for any
+/// non-JSON text, wrong `source`, or missing/non-string body, so the caller
+/// falls back to rendering the raw text verbatim.
+function parseLarkInputText(raw: string | null): ParsedLarkInput | null {
+  if (!raw) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  const root = objectOrNull(parsed);
+  if (!root || root.source !== "lark") {
+    return null;
+  }
+  const body = root.text;
+  if (typeof body !== "string" || !body.trim()) {
+    return null;
+  }
+  const chat = objectOrNull(root.chat);
+  const thread = objectOrNull(root.thread);
+  const sender = objectOrNull(root.sender);
+  const message = objectOrNull(root.message);
+  const rawChatType = stringOrNull(chat?.type);
+  const chatType =
+    rawChatType === "p2p" || rawChatType === "group" ? rawChatType : null;
+  return {
+    text: body,
+    chatId: stringOrNull(chat?.id),
+    chatType,
+    threadId: stringOrNull(thread?.thread_id),
+    senderType: stringOrNull(sender?.type),
+    messageId: stringOrNull(message?.id),
+  };
+}
+
+/// Read only the platform message id from a Lark structured body, so a Lark
+/// reply card can match its inbound input without any protocol-level `ref`.
+function parseLarkMessageId(raw: string | null | undefined): string | null {
+  return parseLarkInputText(raw ?? null)?.messageId ?? null;
+}
+
+/// Compact summary of the opaque `content` fallback used when an input has no
+/// `text` body. Keeps the row readable without inlining the raw JSON envelope.
+function summarizeMcpInputContent(content: unknown) {
+  const text =
+    typeof content === "string"
+      ? content
+      : content === null || content === undefined
+        ? ""
+        : JSON.stringify(content);
+  return previewInlineText(text, 240) ?? "";
 }
 
 function buildInjectedContextEntries(

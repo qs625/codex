@@ -7,6 +7,7 @@ use self::activation::write_installed_marketplace_metadata;
 use self::git::clone_git_source;
 use self::git::git_remote_revision;
 use crate::config_layers::PluginConfigLayerStack;
+use crate::marketplace::PERSONAL_MARKETPLACE_RELATIVE_PATH;
 use crate::marketplace::validate_marketplace_root;
 use config_service::MarketplaceConfigUpdate;
 use config_service::record_user_marketplace;
@@ -44,12 +45,6 @@ struct ConfiguredGitMarketplace {
     ref_name: Option<String>,
     sparse_paths: Vec<String>,
     last_revision: Option<String>,
-}
-
-impl ConfiguredMarketplaceUpgradeOutcome {
-    pub fn all_succeeded(&self) -> bool {
-        self.errors.is_empty()
-    }
 }
 
 pub fn configured_git_marketplace_names(
@@ -179,7 +174,7 @@ fn upgrade_configured_git_marketplace(
     )?;
     let destination = install_root.join(&marketplace.name);
     if destination
-        .join(".agents/plugins/marketplace.json")
+        .join(PERSONAL_MARKETPLACE_RELATIVE_PATH)
         .is_file()
         && marketplace.last_revision.as_deref() == Some(remote_revision.as_str())
         && installed_marketplace_metadata_matches(&destination, marketplace, &remote_revision)

@@ -121,7 +121,7 @@ pub(crate) fn create_tool_for_codex_tool_call_param() -> Tool {
 
     Tool {
         name: "codex".into(),
-        title: Some("Codex".to_string()),
+        title: Some("Morpheus".to_string()),
         input_schema,
         output_schema: Some(codex_tool_output_schema()),
         description: Some(
@@ -249,7 +249,7 @@ pub(crate) fn create_tool_for_codex_tool_call_reply_param() -> Tool {
 
     Tool {
         name: "codex-reply".into(),
-        title: Some("Codex Reply".to_string()),
+        title: Some("Morpheus Reply".to_string()),
         input_schema,
         output_schema: Some(codex_tool_output_schema()),
         description: Some(
@@ -384,7 +384,7 @@ mod tests {
             ],
             "type": "object"
           },
-          "title": "Codex"
+          "title": "Morpheus"
         });
         assert_eq!(expected_tool_json, tool_json);
     }
@@ -431,7 +431,7 @@ mod tests {
             ],
             "type": "object"
           },
-          "title": "Codex Reply",
+          "title": "Morpheus Reply",
         });
         assert_eq!(expected_tool_json, tool_json);
     }

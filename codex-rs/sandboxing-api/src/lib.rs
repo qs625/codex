@@ -44,6 +44,7 @@ pub use shell_escalation_stopwatch::Stopwatch;
 pub use shell_escalation::approval_sandbox_permissions;
 pub use shell_escalation::determine_escalation_action;
 pub use shell_escalation::extract_shell_script;
+pub use shell_escalation::is_likely_sandbox_denied;
 pub use shell_escalation::map_exec_result;
 pub use shell_escalation_policy::EscalationPolicy;
 pub use shell_escalation_policy::EscalationPolicyFuture;

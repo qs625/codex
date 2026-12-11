@@ -22,7 +22,8 @@ use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
 
 use crate::context::TypedToolSpecRequest;
-use crate::output::FunctionToolOutput;
+use crate::support::function_tool_json_output;
+use crate::support::parse_tool_arguments;
 use crate::planning::ToolSpec;
 use crate::planning::create_list_commands_tool;
 use crate::planning::create_list_subscriptions_tool;
@@ -62,7 +63,7 @@ pub(crate) async fn dispatch(
     turn: Arc<dyn ThreadRuntimeCapability>,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
-    let _args: EmptyArgs = parse_arguments(&call)?;
+    let _args: EmptyArgs = parse_tool_arguments(&call)?;
     let arguments = display_arguments(&call)?;
     let tool_name = call.tool_name.name.clone();
     session
@@ -291,18 +292,6 @@ impl TryFrom<PersistedSubscription> for ActiveSubscriptionSummary {
     }
 }
 
-fn parse_arguments<T>(call: &ToolCall) -> Result<T, FunctionCallError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    serde_json::from_str(call.function_arguments()?).map_err(|err| {
-        FunctionCallError::RespondToModel(format!(
-            "failed to parse {} arguments: {err}",
-            call.tool_name
-        ))
-    })
-}
-
 fn display_arguments(call: &ToolCall) -> Result<Value, FunctionCallError> {
     serde_json::from_str(call.function_arguments()?).map_err(|err| {
         FunctionCallError::RespondToModel(format!(
@@ -337,20 +326,6 @@ fn runtime_state_display_msg(
             EventMsg::BuiltinToolCallCompleted(event)
         }
     }
-}
-
-fn function_tool_json_output<T>(
-    value: &T,
-    tool_name: &str,
-) -> Result<FunctionToolOutput, FunctionCallError>
-where
-    T: Serialize,
-{
-    serde_json::to_string(value)
-        .map(|text| FunctionToolOutput::from_text(text, Some(true)))
-        .map_err(|err| {
-            FunctionCallError::Fatal(format!("failed to serialize {tool_name} result: {err}"))
-        })
 }
 
 fn serialized_value<T>(value: &T, tool_name: &str) -> Result<Value, FunctionCallError>

@@ -3567,7 +3567,7 @@ test("authoritative active status notification reopens completed lifecycle", () 
   );
 });
 
-test("status broadcast can reopen completed lifecycle for realtime running state", () => {
+test("status broadcast can reopen completed lifecycle for running state", () => {
   const thread = {
     ...makeThread(),
     lifecycleStatus: {
@@ -4493,7 +4493,7 @@ test("project root item notifications keep assistant messages visible", () => {
       text: entry.text,
     })),
     [
-      { id: "user-1", role: "user", text: "status?" },
+      { id: "user-1", role: "system", text: "status?" },
       { id: "agent-1", role: "agent", text: "External assistant done" },
     ],
   );
@@ -4721,7 +4721,7 @@ test("mergeThreadSnapshot keeps one completed init context after first user turn
       role: entry.role,
       text: entry.text,
     })),
-    [{ id: "user-1", kind: "message", role: "user", text: "hello" }],
+    [{ id: "user-1", kind: "mcpInput", role: "system", text: "hello" }],
   );
   assert.deepEqual(
     merged.turns.flatMap((turn) =>
@@ -4955,7 +4955,11 @@ test("mergeThreadSnapshot keeps same-turn continuation with compact context evid
   );
   assert.deepEqual(
     buildConversationEntries(merged)
-      .filter((entry) => entry.kind === "message" && entry.role === "user")
+      .filter(
+        (entry) =>
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client",
+      )
       .map((entry) => [entry.id, entry.text]),
     [["item-16", followupPrompt]],
   );
@@ -5637,7 +5641,7 @@ test("mergeThreadSnapshot accepts source-proven same-turn compact history", () =
       ["assistant-after-compact", "message"],
       ["cmd-after-compact", "tool"],
       ["cmd-after-compact:notification:exit", "event"],
-      ["user-followup", "message"],
+      ["user-followup", "mcpInput"],
     ],
   );
   assert.deepEqual(conversation.entries.find(entry => entry.id === "cmd-after-compact:notification:exit")?.inputFact, {
@@ -8875,7 +8879,7 @@ test("recovered compact running turn keeps live assistant after post-compact use
     [
       ["compact-1", "compact"],
       ["ctx-1", "context"],
-      ["user-after-compact", "message"],
+      ["user-after-compact", "mcpInput"],
       ["assistant-live", "message"],
     ],
   );
@@ -8921,7 +8925,7 @@ test("recovered compact running turn keeps live tool output after post-compact u
     [
       ["compact-1", "compact"],
       ["ctx-1", "context"],
-      ["user-after-compact", "message"],
+      ["user-after-compact", "mcpInput"],
       ["tool-live", "tool"],
     ],
   );
@@ -8996,7 +9000,7 @@ test("recovered compact running turn keeps later live visible items after post-c
     [
       ["compact-1", "compact"],
       ["ctx-1", "context"],
-      ["user-after-compact", "message"],
+      ["user-after-compact", "mcpInput"],
       ["agent-after-compact", "message"],
       ["cmd-live:notification:exit", "event"],
       ["builtin-after-compact", "tool"],
@@ -9109,8 +9113,7 @@ test("recovered compact thread keeps snapshotted second live user turn and later
     [
       ["compact-1", "compact"],
       ["ctx-1", "context"],
-      ["user-recovery", "message"],
-      ["user-second", "message"],
+      ["user-recovery", "mcpInput"],
       ["assistant-second", "message"],
       ["tool-second", "tool"],
     ],
@@ -9171,8 +9174,7 @@ test("recovered compact thread accepts second live user turn snapshot", () => {
     [
       ["compact-1", "compact"],
       ["ctx-1", "context"],
-      ["user-recovery", "message"],
-      ["user-second", "message"],
+      ["user-recovery", "mcpInput"],
     ],
   );
 });
@@ -9654,7 +9656,7 @@ test("late compact turn snapshot preserves existing live follow-up cells", () =>
       ["compact-1", "compact"],
       ["compact-1:summary", "message"],
       ["ctx-1", "context"],
-      ["user-live", "message"],
+      ["user-live", "mcpInput"],
     ],
   );
   assert.equal(conversation.cells[1]?.entries[0]?.text, "compact summary");
@@ -9989,7 +9991,10 @@ test("compacted threads can still create later turns with timestamps after the c
   );
 });
 
-test("late child completion remains an authoritative old-turn fact after compact", () => {
+// 115ab5f3b2 routes collab completion notifications to the current in-flight
+// turn (`activeTurn`) instead of rejecting them as pre-compact items, so the
+// late child completion now survives into the conversation cells.
+test("late child completion attaches to the active turn after compact", () => {
   const compactedThread = upsertThread(
     [],
     pruneThreadToLatestCommittedCompaction({
@@ -10022,7 +10027,7 @@ test("late child completion remains an authoritative old-turn fact after compact
   );
   assert.deepEqual(
     buildConversationState(lateCompletionThread).cells.map((cell) => cell.id),
-    ["compact-1"],
+    ["compact-1", "old-child-completion"],
   );
 });
 
@@ -10589,7 +10594,11 @@ test("mergeThreadSnapshot reconciles live and read user messages by stable item 
   );
   assert.deepEqual(
     buildConversationEntries(merged)
-      .filter((entry) => entry.kind === "message" && entry.role === "user")
+      .filter(
+        (entry) =>
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client",
+      )
       .map((entry) => entry.text),
     [prompt],
   );
@@ -10671,7 +10680,11 @@ test("mergeThreadSnapshot preserves same-text user messages with distinct ids", 
   );
   assert.deepEqual(
     buildConversationEntries(merged)
-      .filter((entry) => entry.kind === "message" && entry.role === "user")
+      .filter(
+        (entry) =>
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client",
+      )
       .map((entry) => entry.text),
     [prompt, prompt],
   );
@@ -10733,7 +10746,11 @@ test("mergeThreadSnapshot preserves independent same-text user messages", () => 
   );
   assert.deepEqual(
     buildConversationEntries(merged)
-      .filter((entry) => entry.kind === "message" && entry.role === "user")
+      .filter(
+        (entry) =>
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client",
+      )
       .map((entry) => entry.text),
     [prompt, prompt],
   );
@@ -13150,7 +13167,11 @@ test("pending user message is not merged with a same-text durable message by pre
   );
   assert.deepEqual(
     entries
-      .filter((entry) => entry.kind === "message" && entry.role === "user")
+      .filter(
+        (entry) =>
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client",
+      )
       .map((entry) => entry.text),
     [prompt, prompt],
   );
@@ -13211,7 +13232,11 @@ test("pending restart recovery notices preserve distinct request identities", ()
   );
   assert.deepEqual(
     buildConversationEntries(updated)
-      .filter((entry) => entry.kind === "message" && entry.role === "user")
+      .filter(
+        (entry) =>
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client",
+      )
       .map((entry) => entry.text),
     [prompt, prompt],
   );

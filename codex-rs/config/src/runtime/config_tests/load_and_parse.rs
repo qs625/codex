@@ -295,7 +295,7 @@ async fn load_config_defaults_auto_compact_ratio() -> std::io::Result<()> {
 
     assert_eq!(
         config.model_auto_compact_ratio,
-        compact_service_api::DEFAULT_AUTO_COMPACT_RATIO
+        config_types::DEFAULT_AUTO_COMPACT_RATIO
     );
     Ok(())
 }

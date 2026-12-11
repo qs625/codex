@@ -6,37 +6,28 @@ const {
   buildCreateThreadStartParams,
   buildSelfCommandThreadStartParams,
   buildThreadListParams,
-  withRealtimeConversationFeature,
+  withDefaultThreadFeatures,
 } = require("./threadConfig.cjs");
 
-test("withRealtimeConversationFeature enables realtime conversation by default", () => {
-  assert.deepEqual(withRealtimeConversationFeature(), {
+test("withDefaultThreadFeatures enables default features", () => {
+  assert.deepEqual(withDefaultThreadFeatures(), {
     config: {
       features: {
         goals: true,
-        realtime_conversation: true,
         unified_exec: true,
-      },
-      realtime: {
-        version: "v2",
-        type: "transcription",
-        transport: "webrtc",
       },
     },
   });
 });
 
-test("withRealtimeConversationFeature preserves existing config entries", () => {
+test("withDefaultThreadFeatures preserves existing config entries", () => {
   assert.deepEqual(
-    withRealtimeConversationFeature({
+    withDefaultThreadFeatures({
       cwd: "/workspace/root",
       config: {
         model: "gpt-5",
         features: {
           plugins: true,
-        },
-        realtime: {
-          voice: "cedar",
         },
       },
     }),
@@ -47,23 +38,16 @@ test("withRealtimeConversationFeature preserves existing config entries", () => 
         features: {
           goals: true,
           plugins: true,
-          realtime_conversation: true,
           unified_exec: true,
-        },
-        realtime: {
-          voice: "cedar",
-          version: "v2",
-          type: "transcription",
-          transport: "webrtc",
         },
       },
     },
   );
 });
 
-test("withRealtimeConversationFeature replaces non-object features values", () => {
+test("withDefaultThreadFeatures replaces non-object features values", () => {
   assert.deepEqual(
-    withRealtimeConversationFeature({
+    withDefaultThreadFeatures({
       config: {
         features: "invalid",
       },
@@ -72,37 +56,7 @@ test("withRealtimeConversationFeature replaces non-object features values", () =
       config: {
         features: {
           goals: true,
-          realtime_conversation: true,
           unified_exec: true,
-        },
-        realtime: {
-          version: "v2",
-          type: "transcription",
-          transport: "webrtc",
-        },
-      },
-    },
-  );
-});
-
-test("withRealtimeConversationFeature replaces non-object realtime values", () => {
-  assert.deepEqual(
-    withRealtimeConversationFeature({
-      config: {
-        realtime: "invalid",
-      },
-    }),
-    {
-      config: {
-        features: {
-          goals: true,
-          realtime_conversation: true,
-          unified_exec: true,
-        },
-        realtime: {
-          version: "v2",
-          type: "transcription",
-          transport: "webrtc",
         },
       },
     },
@@ -139,7 +93,6 @@ test("buildCreateThreadStartParams creates read-only chat thread params", () => 
   assert.equal(params.threadProvider, "native");
   assert.equal(params.model, "gpt-5");
   assert.equal(params.serviceTier, null);
-  assert.equal(params.config.features.realtime_conversation, true);
   assert.equal(params.config.features.unified_exec, true);
 });
 
@@ -160,24 +113,21 @@ test("buildCreateThreadStartParams preserves project thread sandbox behavior", (
   assert.equal(params.config.features.unified_exec, true);
 });
 
-test("buildCreateThreadStartParams declares only the artifact dynamic tool for native threads", () => {
+test("buildCreateThreadStartParams declares no dynamic tools for any provider", () => {
   const params = buildCreateThreadStartParams({
     threadMode: "project",
     cwd: "/work/project",
   });
-  // Project tasks now ship through the morpheus_browser MCP server, not a
-  // dynamic tool, so only publish_artifact remains here.
-  assert.deepEqual(
-    params.dynamicTools.map((tool) => tool.name),
-    ["publish_artifact"],
-  );
+  // Client-owned tools ship through the morpheus_browser MCP server, so no
+  // per-thread dynamic tool declaration remains.
+  assert.equal(params.dynamicTools, undefined);
 
   const explicitNative = buildCreateThreadStartParams({
     threadMode: "project",
     cwd: "/work/project",
     threadProvider: "native",
   });
-  assert.equal(explicitNative.dynamicTools.length, 1);
+  assert.equal(explicitNative.dynamicTools, undefined);
 });
 
 

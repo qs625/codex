@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.lark.mcp</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__LARK_MCP_BIN__</string>
+    <string>--listen</string>
+    <string>127.0.0.1:8790</string>
+  </array>
+  <!-- Uploads are restricted to the process cwd or the temp dir, so pin the
+       cwd to a dedicated files dir instead of inheriting "/" from launchd. -->
+  <key>WorkingDirectory</key>
+  <string>__LARK_MCP_HOME__/files</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>LARK_MCP_HOME</key>
+    <string>__LARK_MCP_HOME__</string>
+    <key>RUST_LOG</key>
+    <string>info</string>
+    <!-- lark-cli is installed via fnm (a node script), so the agent needs the
+         node bin dir on PATH; launchd's default PATH has none of it. -->
+    <key>PATH</key>
+    <string>__LARK_CLI_BIN_DIR__:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardErrorPath</key>
+  <string>__LARK_MCP_HOME__/logs/launchd.err.log</string>
+  <key>StandardOutPath</key>
+  <string>__LARK_MCP_HOME__/logs/launchd.out.log</string>
+</dict>
+</plist>

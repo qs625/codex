@@ -246,11 +246,11 @@ pub type SendElicitation = Box<
     dyn Fn(RequestId, Elicitation) -> BoxFuture<'static, Result<ElicitationResponse>> + Send + Sync,
 >;
 
-/// Interface for delivering a server-pushed `io.codex/mcp-input` input into the
-/// owning thread's context. The closure captures the connection's `server_name`,
-/// so the caller binds provenance rather than trusting the payload.
+/// Interface for delivering a server-pushed `mcp-input` input into the owning
+/// thread's context. The closure captures the connection's `server_name`, so
+/// the caller binds provenance rather than trusting the payload.
 pub type SendMcpInput =
-    Box<dyn Fn(String, Value) -> BoxFuture<'static, Result<()>> + Send + Sync>;
+    Box<dyn Fn(mcp_types::McpInputPayload) -> BoxFuture<'static, Result<()>> + Send + Sync>;
 
 pub struct ToolWithConnectorId {
     pub tool: Tool,
@@ -439,6 +439,27 @@ impl RmcpClient {
         }
 
         Ok(initialize_result)
+    }
+
+    /// Send a JSON-RPC `ping` and wait for the response.
+    ///
+    /// Used by long-lived channels as an active liveness probe: rmcp's
+    /// streamable-http client does not close its transport when the server's SSE
+    /// stream dies, so `is_transport_closed()` can stay `false` forever after a
+    /// server restart. A failed/timed-out ping is the reliable signal that the
+    /// channel is dead and must be rebuilt.
+    pub async fn ping(&self, timeout: Option<Duration>) -> Result<()> {
+        self.run_service_operation("ping", timeout, move |service| {
+            async move {
+                service
+                    .peer()
+                    .send_request(ClientRequest::PingRequest(Default::default()))
+                    .await
+                    .map(|_| ())
+            }
+            .boxed()
+        })
+        .await
     }
 
     pub async fn list_tools(
@@ -685,6 +706,17 @@ impl RmcpClient {
                 ..
             } => Some(runtime.clone()),
             _ => None,
+        }
+    }
+
+    /// Whether the underlying transport has closed (or the client is not in a
+    /// ready state). Used by long-lived channels to detect a dropped connection
+    /// and reconnect.
+    pub async fn is_transport_closed(&self) -> bool {
+        let guard = self.state.lock().await;
+        match &*guard {
+            ClientState::Ready { service, .. } => service.peer().is_transport_closed(),
+            ClientState::Connecting { .. } | ClientState::Closed => true,
         }
     }
 

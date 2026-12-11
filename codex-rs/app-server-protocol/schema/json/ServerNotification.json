@@ -3475,6 +3475,76 @@
       ],
       "type": "object"
     },
+    "McpAttachment": {
+      "properties": {
+        "dataUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "McpInputSource": {
+      "description": "Structured provenance claim for an inbound input.\n\nThis is declarative data reported by the pushing server, not a verified identity. `label` is a human-readable source name (e.g. \"Feishu\"). Any platform-native id (e.g. a Lark `message.id`) belongs to that server's own structured body, never to this protocol source.",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/McpInputSourceKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "McpInputSourceKind": {
+      "enum": [
+        "client",
+        "agent",
+        "event",
+        "external_app"
+      ],
+      "type": "string"
+    },
     "McpServerOauthLoginCompletedNotification": {
       "properties": {
         "error": {
@@ -4067,13 +4137,6 @@
       ],
       "type": "object"
     },
-    "RealtimeConversationVersion": {
-      "enum": [
-        "v1",
-        "v2"
-      ],
-      "type": "string"
-    },
     "ReasoningEffort": {
       "description": "See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning",
       "enum": [
@@ -4297,6 +4360,11 @@
             "integer",
             "null"
           ]
+        },
+        "scope": {
+          "default": "stream",
+          "description": "`request` (transport retry before the stream started) or `stream` (retry after the stream started). Absent defaults to `stream` so old senders keep their previous meaning.",
+          "type": "string"
         },
         "source": {
           "description": "`backoff` or `retryAfter`.",
@@ -4640,6 +4708,17 @@
             "string",
             "null"
           ]
+        },
+        "pendingInput": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ThreadPendingInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Live-only projection of user input still waiting for the next turn."
         },
         "preview": {
           "description": "Usually the first user message in the thread, if available.",
@@ -5802,6 +5881,62 @@
         },
         {
           "properties": {
+            "attachments": {
+              "items": {
+                "$ref": "#/definitions/McpAttachment"
+              },
+              "type": "array"
+            },
+            "content": {
+              "default": null
+            },
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "serverName": {
+              "type": "string"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/McpInputSource"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "enum": [
+                "mcpInput"
+              ],
+              "title": "McpInputThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "serverName",
+            "type"
+          ],
+          "title": "McpInputThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
             "arguments": true,
             "completedAtMs": {
               "format": "int64",
@@ -6719,6 +6854,24 @@
           "type": "object"
         },
         {
+          "description": "The user explicitly stopped or cancelled the turn.",
+          "properties": {
+            "type": {
+              "enum": [
+                "cancelled"
+              ],
+              "title": "CancelledThreadLifecycleFinalStatusType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "CancelledThreadLifecycleFinalStatus",
+          "type": "object"
+        },
+        {
+          "description": "The thread was interrupted by app/runtime shutdown; the client may resume it.",
           "properties": {
             "type": {
               "enum": [
@@ -6732,22 +6885,6 @@
             "type"
           ],
           "title": "InterruptedThreadLifecycleFinalStatus",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "type": {
-              "enum": [
-                "runtimeRestartInterrupted"
-              ],
-              "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatusType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatus",
           "type": "object"
         },
         {
@@ -6954,185 +7091,48 @@
         }
       ]
     },
-    "ThreadRealtimeAudioChunk": {
-      "description": "EXPERIMENTAL - thread realtime audio chunk.",
+    "ThreadPendingInput": {
+      "description": "Unconsumed user input queued for the next turn of a live thread.\n\nThis is a live runtime projection of the session's next-turn queue, not durable state: it is empty for cold threads and after a runtime restart, and no durable schema backs it.",
       "properties": {
-        "data": {
-          "type": "string"
-        },
-        "itemId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "numChannels": {
-          "format": "uint16",
+        "count": {
+          "format": "uint",
           "minimum": 0.0,
           "type": "integer"
         },
-        "sampleRate": {
-          "format": "uint32",
-          "minimum": 0.0,
+        "items": {
+          "items": {
+            "$ref": "#/definitions/ThreadPendingInputItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "count",
+        "items"
+      ],
+      "type": "object"
+    },
+    "ThreadPendingInputItem": {
+      "description": "One unconsumed user input waiting for the next turn of a live thread.",
+      "properties": {
+        "id": {
+          "description": "Stable identity of the queued input.",
+          "type": "string"
+        },
+        "preview": {
+          "description": "Backend-truncated single-line preview (first line, max 200 chars).",
+          "type": "string"
+        },
+        "queuedAtMs": {
+          "description": "When the input entered the queue, in Unix milliseconds.",
+          "format": "int64",
           "type": "integer"
-        },
-        "samplesPerChannel": {
-          "format": "uint32",
-          "minimum": 0.0,
-          "type": [
-            "integer",
-            "null"
-          ]
         }
       },
       "required": [
-        "data",
-        "numChannels",
-        "sampleRate"
-      ],
-      "type": "object"
-    },
-    "ThreadRealtimeClosedNotification": {
-      "description": "EXPERIMENTAL - emitted when thread realtime transport closes.",
-      "properties": {
-        "reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "threadId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "threadId"
-      ],
-      "type": "object"
-    },
-    "ThreadRealtimeErrorNotification": {
-      "description": "EXPERIMENTAL - emitted when thread realtime encounters an error.",
-      "properties": {
-        "message": {
-          "type": "string"
-        },
-        "threadId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "message",
-        "threadId"
-      ],
-      "type": "object"
-    },
-    "ThreadRealtimeItemAddedNotification": {
-      "description": "EXPERIMENTAL - raw non-audio thread realtime item emitted by the backend.",
-      "properties": {
-        "item": true,
-        "threadId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "item",
-        "threadId"
-      ],
-      "type": "object"
-    },
-    "ThreadRealtimeOutputAudioDeltaNotification": {
-      "description": "EXPERIMENTAL - streamed output audio emitted by thread realtime.",
-      "properties": {
-        "audio": {
-          "$ref": "#/definitions/ThreadRealtimeAudioChunk"
-        },
-        "threadId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "audio",
-        "threadId"
-      ],
-      "type": "object"
-    },
-    "ThreadRealtimeSdpNotification": {
-      "description": "EXPERIMENTAL - emitted with the remote SDP for a WebRTC realtime session.",
-      "properties": {
-        "sdp": {
-          "type": "string"
-        },
-        "threadId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sdp",
-        "threadId"
-      ],
-      "type": "object"
-    },
-    "ThreadRealtimeStartedNotification": {
-      "description": "EXPERIMENTAL - emitted when thread realtime startup is accepted.",
-      "properties": {
-        "realtimeSessionId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "threadId": {
-          "type": "string"
-        },
-        "version": {
-          "$ref": "#/definitions/RealtimeConversationVersion"
-        }
-      },
-      "required": [
-        "threadId",
-        "version"
-      ],
-      "type": "object"
-    },
-    "ThreadRealtimeTranscriptDeltaNotification": {
-      "description": "EXPERIMENTAL - flat transcript delta emitted whenever realtime transcript text changes.",
-      "properties": {
-        "delta": {
-          "description": "Live transcript delta from the realtime event.",
-          "type": "string"
-        },
-        "role": {
-          "type": "string"
-        },
-        "threadId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "delta",
-        "role",
-        "threadId"
-      ],
-      "type": "object"
-    },
-    "ThreadRealtimeTranscriptDoneNotification": {
-      "description": "EXPERIMENTAL - final transcript text emitted when realtime completes a transcript part.",
-      "properties": {
-        "role": {
-          "type": "string"
-        },
-        "text": {
-          "description": "Final complete text for the transcript part.",
-          "type": "string"
-        },
-        "threadId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "role",
-        "text",
-        "threadId"
+        "id",
+        "preview",
+        "queuedAtMs"
       ],
       "type": "object"
     },
@@ -9217,166 +9217,6 @@
         "params"
       ],
       "title": "FuzzyFileSearch/sessionCompletedNotification",
-      "type": "object"
-    },
-    {
-      "properties": {
-        "method": {
-          "enum": [
-            "thread/realtime/started"
-          ],
-          "title": "Thread/realtime/startedNotificationMethod",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/definitions/ThreadRealtimeStartedNotification"
-        }
-      },
-      "required": [
-        "method",
-        "params"
-      ],
-      "title": "Thread/realtime/startedNotification",
-      "type": "object"
-    },
-    {
-      "properties": {
-        "method": {
-          "enum": [
-            "thread/realtime/itemAdded"
-          ],
-          "title": "Thread/realtime/itemAddedNotificationMethod",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/definitions/ThreadRealtimeItemAddedNotification"
-        }
-      },
-      "required": [
-        "method",
-        "params"
-      ],
-      "title": "Thread/realtime/itemAddedNotification",
-      "type": "object"
-    },
-    {
-      "properties": {
-        "method": {
-          "enum": [
-            "thread/realtime/transcript/delta"
-          ],
-          "title": "Thread/realtime/transcript/deltaNotificationMethod",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/definitions/ThreadRealtimeTranscriptDeltaNotification"
-        }
-      },
-      "required": [
-        "method",
-        "params"
-      ],
-      "title": "Thread/realtime/transcript/deltaNotification",
-      "type": "object"
-    },
-    {
-      "properties": {
-        "method": {
-          "enum": [
-            "thread/realtime/transcript/done"
-          ],
-          "title": "Thread/realtime/transcript/doneNotificationMethod",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/definitions/ThreadRealtimeTranscriptDoneNotification"
-        }
-      },
-      "required": [
-        "method",
-        "params"
-      ],
-      "title": "Thread/realtime/transcript/doneNotification",
-      "type": "object"
-    },
-    {
-      "properties": {
-        "method": {
-          "enum": [
-            "thread/realtime/outputAudio/delta"
-          ],
-          "title": "Thread/realtime/outputAudio/deltaNotificationMethod",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/definitions/ThreadRealtimeOutputAudioDeltaNotification"
-        }
-      },
-      "required": [
-        "method",
-        "params"
-      ],
-      "title": "Thread/realtime/outputAudio/deltaNotification",
-      "type": "object"
-    },
-    {
-      "properties": {
-        "method": {
-          "enum": [
-            "thread/realtime/sdp"
-          ],
-          "title": "Thread/realtime/sdpNotificationMethod",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/definitions/ThreadRealtimeSdpNotification"
-        }
-      },
-      "required": [
-        "method",
-        "params"
-      ],
-      "title": "Thread/realtime/sdpNotification",
-      "type": "object"
-    },
-    {
-      "properties": {
-        "method": {
-          "enum": [
-            "thread/realtime/error"
-          ],
-          "title": "Thread/realtime/errorNotificationMethod",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/definitions/ThreadRealtimeErrorNotification"
-        }
-      },
-      "required": [
-        "method",
-        "params"
-      ],
-      "title": "Thread/realtime/errorNotification",
-      "type": "object"
-    },
-    {
-      "properties": {
-        "method": {
-          "enum": [
-            "thread/realtime/closed"
-          ],
-          "title": "Thread/realtime/closedNotificationMethod",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/definitions/ThreadRealtimeClosedNotification"
-        }
-      },
-      "required": [
-        "method",
-        "params"
-      ],
-      "title": "Thread/realtime/closedNotification",
       "type": "object"
     },
     {

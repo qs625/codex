@@ -49,7 +49,7 @@ use tokio::sync::watch;
 
 use crate::StateDbHandle;
 
-pub(crate) fn thread_config_snapshot_sandbox_policy(
+pub fn thread_config_snapshot_sandbox_policy(
     config_snapshot: &ThreadConfigSnapshot,
 ) -> SandboxPolicy {
     let file_system_sandbox_policy = config_snapshot
@@ -224,10 +224,6 @@ impl SessionThread {
 
     pub async fn shutdown_and_wait(&self) -> ProtocolResult<()> {
         self.codex.shutdown_and_wait().await
-    }
-
-    pub async fn shutdown_for_runtime_restart_and_wait(&self) -> ProtocolResult<()> {
-        self.codex.shutdown_for_runtime_restart_and_wait().await
     }
 
     /// Wait until the underlying session loop has terminated.
@@ -479,19 +475,11 @@ impl SessionThread {
     /// can consume that pending input through the normal turn pipeline.
     pub async fn append_message(&self, message: ResponseItem) -> ProtocolResult<String> {
         let submission_id = uuid::Uuid::new_v4().to_string();
-        let should_start_turn = {
-            let _restart_permit = self
-                .codex
-                .session
-                .services
-                .agent_control
-                .acquire_runtime_restart_permit()
-                .await?;
-            self.codex
-                .session
-                .enqueue_async_input(PendingInputItem::from(message))
-                .await
-        };
+        let should_start_turn = self
+            .codex
+            .session
+            .enqueue_async_input(PendingInputItem::from(message))
+            .await;
         if should_start_turn {
             self.codex.session.maybe_start_turn_for_pending_work().await;
         }

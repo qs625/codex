@@ -8,7 +8,6 @@ use protocol::protocol::ThreadSkill;
 use protocol::subscriptions::PersistedSubscription;
 use rollout::RolloutRecorder;
 use rollout::find_archived_thread_path_by_id_str;
-use rollout::find_thread_name_by_id;
 use rollout::find_thread_path_by_id_str;
 use rollout::latest_subscriptions_from_rollout_items;
 use rollout::read_session_meta_line;
@@ -20,7 +19,6 @@ use std::path::PathBuf;
 use super::LocalThreadStore;
 use super::helpers::matching_rollout_file_name;
 use super::helpers::rollout_path_is_archived;
-use super::helpers::set_thread_name_from_title;
 use super::helpers::stored_thread_from_rollout_item;
 use super::live_writer;
 use super::metadata::apply_sqlite_metadata_overlay_to_rollout_thread;
@@ -126,6 +124,29 @@ async fn read_thread_after_writer_miss(
                 )))
         && let Ok(head_path) = resolve_current_segment_path(metadata.rollout_path.as_path()).await
     {
+        // An archived row whose rollout is gone has no live turn behind its
+        // stored lifecycle, so a surviving `active`/`waiting` fact is stale, not
+        // authority. Report it as a typed error instead of projecting active
+        // work; the startup repair settles the persisted row, and a read of a
+        // settled archived thread still succeeds.
+        let stale_archived_active = metadata.archived_at.is_some()
+            && matches!(
+                metadata.thread_status,
+                Some(
+                    protocol::protocol::ThreadLifecycleStatus::Active { .. }
+                        | protocol::protocol::ThreadLifecycleStatus::Waiting { .. }
+                )
+            )
+            && !tokio::fs::try_exists(metadata.rollout_path.as_path())
+                .await
+                .unwrap_or(true);
+        if stale_archived_active {
+            return Err(ThreadStoreError::InvalidRequest {
+                message: format!(
+                    "archived rollout for thread id {thread_id} is missing; its stored lifecycle is stale"
+                ),
+            });
+        }
         let history = if params.include_history {
             load_verified_sqlite_history(&head_path, thread_id).await
         } else {
@@ -159,9 +180,7 @@ async fn read_thread_after_writer_miss(
 
     let path = resolve_rollout_path(store, thread_id, params.include_archived)
         .await?
-        .ok_or_else(|| ThreadStoreError::InvalidRequest {
-            message: format!("no rollout found for thread id {thread_id}"),
-        })?;
+        .ok_or_else(|| ThreadStoreError::RolloutNotFound { thread_id })?;
 
     let thread = if params.include_history {
         read_thread_with_history_from_rollout_path(store, path).await?
@@ -532,23 +551,23 @@ fn resolve_requested_rollout_path(
     })
 }
 
-pub(super) async fn latest_restart_interruption(
+pub(super) async fn latest_turn_interrupted(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
 ) -> bool {
-    restart_recovery_probe(store, thread_id)
+    interrupted_turn_probe(store, thread_id)
         .await
         .interrupted
 }
 
-/// Like [`latest_restart_interruption`], but also reports whether the verdict
+/// Like [`latest_turn_interrupted`], but also reports whether the verdict
 /// was served from the process-local result cache. The verdict itself is
 /// identical either way; `cache_hit` only feeds observability.
-pub(super) async fn restart_recovery_probe(
+pub(super) async fn interrupted_turn_probe(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
-) -> thread_store_api::RestartRecoveryProbe {
-    let not_interrupted = thread_store_api::RestartRecoveryProbe {
+) -> thread_store_api::InterruptedTurnProbe {
+    let not_interrupted = thread_store_api::InterruptedTurnProbe {
         interrupted: false,
         cache_hit: false,
     };
@@ -578,7 +597,7 @@ pub(super) async fn restart_recovery_probe(
         // Without a stable identity we cannot safely cache; fall back to an
         // uncached scan so the verdict stays correct.
         Err(_) => {
-            return thread_store_api::RestartRecoveryProbe {
+            return thread_store_api::InterruptedTurnProbe {
                 interrupted: scan_head_for_restart_interruption(head).await,
                 cache_hit: false,
             };
@@ -595,7 +614,7 @@ pub(super) async fn restart_recovery_probe(
         .await
         .get(&key)
     {
-        return thread_store_api::RestartRecoveryProbe {
+        return thread_store_api::InterruptedTurnProbe {
             interrupted,
             cache_hit: true,
         };
@@ -606,7 +625,7 @@ pub(super) async fn restart_recovery_probe(
         .lock()
         .await
         .insert(key, interrupted);
-    thread_store_api::RestartRecoveryProbe {
+    thread_store_api::InterruptedTurnProbe {
         interrupted,
         cache_hit: false,
     }
@@ -614,7 +633,7 @@ pub(super) async fn restart_recovery_probe(
 
 async fn scan_head_for_restart_interruption(head: PathBuf) -> bool {
     tokio::task::spawn_blocking(move || {
-        rollout::latest_turn_was_interrupted_for_runtime_restart(&head)
+        rollout::latest_turn_was_interrupted(&head)
     })
     .await
     .is_ok_and(|result| result.unwrap_or(false))
@@ -628,9 +647,7 @@ pub(super) async fn read_restart_history_items(
 ) -> ThreadStoreResult<Vec<RolloutItem>> {
     let path = resolve_rollout_path(store, thread_id, /*include_archived*/ true)
         .await?
-        .ok_or_else(|| ThreadStoreError::InvalidRequest {
-            message: format!("no rollout found for thread id {thread_id}"),
-        })?;
+        .ok_or_else(|| ThreadStoreError::RolloutNotFound { thread_id })?;
     let path = resolve_current_segment_path(path.as_path())
         .await
         .unwrap_or(path);
@@ -773,11 +790,6 @@ async fn read_thread_from_rollout_path(
             thread.model_provider = model_provider;
         }
     }
-    if let Ok(Some(title)) =
-        find_thread_name_by_id(store.config.codex_home.as_path(), &thread.thread_id).await
-    {
-        set_thread_name_from_title(&mut thread, title);
-    }
     Ok(thread)
 }
 
@@ -818,7 +830,7 @@ async fn stored_thread_from_snapshot(
                 stored_thread_from_meta_line_with_skills(
                     store,
                     meta_line,
-                    path.clone(),
+                    path,
                     archived,
                     thread_skills_from_items(&snapshot.items),
                 )
@@ -833,11 +845,6 @@ async fn stored_thread_from_snapshot(
         {
             thread.model_provider = model_provider;
         }
-    }
-    if let Ok(Some(title)) =
-        find_thread_name_by_id(store.config.codex_home.as_path(), &thread.thread_id).await
-    {
-        set_thread_name_from_title(&mut thread, title);
     }
     let thread_id = thread.thread_id;
     thread.history = Some(StoredThreadHistory {
@@ -1068,7 +1075,7 @@ mod tests {
         let tail = if interrupted {
             serde_json::json!({
                 "timestamp": "2025-01-03T12:01:00Z", "type": "event_msg",
-                "payload": {"type": "turn_aborted", "turn_id": "t1", "reason": "runtime_restart_interrupted"}
+                "payload": {"type": "turn_aborted", "turn_id": "t1", "reason": "interrupted"}
             })
         } else {
             serde_json::json!({
@@ -1088,8 +1095,8 @@ mod tests {
             let thread_id = ThreadId::new();
             write_restart_rollout(home.path(), thread_id, interrupted);
 
-            let first = super::restart_recovery_probe(&store, thread_id).await;
-            let second = super::restart_recovery_probe(&store, thread_id).await;
+            let first = super::interrupted_turn_probe(&store, thread_id).await;
+            let second = super::interrupted_turn_probe(&store, thread_id).await;
 
             assert_eq!(first.interrupted, interrupted);
             assert!(!first.cache_hit, "first probe must be a miss");
@@ -1099,7 +1106,7 @@ mod tests {
             );
             assert!(second.cache_hit, "second probe must hit the cache");
             assert_eq!(
-                super::latest_restart_interruption(&store, thread_id).await,
+                super::latest_turn_interrupted(&store, thread_id).await,
                 interrupted
             );
         }
@@ -1112,19 +1119,19 @@ mod tests {
         let thread_id = ThreadId::new();
         let path = write_restart_rollout(home.path(), thread_id, /*interrupted*/ false);
 
-        let first = super::restart_recovery_probe(&store, thread_id).await;
+        let first = super::interrupted_turn_probe(&store, thread_id).await;
         assert!(!first.interrupted);
         assert!(!first.cache_hit);
 
         let abort = serde_json::json!({
             "timestamp": "2025-01-03T12:05:00Z", "type": "event_msg",
-            "payload": {"type": "turn_aborted", "turn_id": "t2", "reason": "runtime_restart_interrupted"}
+            "payload": {"type": "turn_aborted", "turn_id": "t2", "reason": "interrupted"}
         });
         let mut existing = std::fs::read_to_string(&path).unwrap();
         existing.push_str(&format!("{abort}\n"));
         std::fs::write(&path, existing).unwrap();
 
-        let second = super::restart_recovery_probe(&store, thread_id).await;
+        let second = super::interrupted_turn_probe(&store, thread_id).await;
         assert!(
             second.interrupted,
             "a grown rollout must be re-scanned, not served stale from cache"
@@ -1148,17 +1155,17 @@ mod tests {
         });
         let abort = serde_json::json!({
             "timestamp": "2025-01-03T12:01:00Z", "type": "event_msg",
-            "payload": {"type": "turn_aborted", "turn_id": "old", "reason": "runtime_restart_interrupted"}
+            "payload": {"type": "turn_aborted", "turn_id": "old", "reason": "interrupted"}
         });
         std::fs::write(&base, format!("{metadata}\n{abort}\n")).unwrap();
-        assert!(super::latest_restart_interruption(&store, thread_id).await);
+        assert!(super::latest_turn_interrupted(&store, thread_id).await);
         let manifest = serde_json::json!({
             "version": 1, "thread_id": thread_id, "head": "missing.jsonl",
             "segments": [name, "missing.jsonl"], "updated_at": "2025-01-03T12:02:00Z"
         });
         std::fs::write(rollout::segment_manifest_path_for_rollout(&base), manifest.to_string())
             .unwrap();
-        assert!(!super::latest_restart_interruption(&store, thread_id).await);
+        assert!(!super::latest_turn_interrupted(&store, thread_id).await);
     }
 
     #[tokio::test]
@@ -1189,12 +1196,12 @@ mod tests {
             }),
             serde_json::json!({
                 "timestamp": "2025-01-03T12:00:04Z", "type": "event_msg",
-                "payload": {"type": "turn_aborted", "turn_id": "turn-2", "reason": "interrupted"}
+                "payload": {"type": "turn_aborted", "turn_id": "turn-2", "reason": "cancelled"}
             }),
             serde_json::json!({
                 "timestamp": "2025-01-03T12:00:05Z", "type": "event_msg",
                 "payload": {"type": "turn_aborted", "turn_id": "turn-1",
-                    "reason": "runtime_restart_interrupted"}
+                    "reason": "interrupted"}
             }),
         ];
         let body = lines
@@ -1228,7 +1235,7 @@ mod tests {
             vec![
                 "user_message:hello".to_string(),
                 "turn_started:turn-1".to_string(),
-                "turn_aborted:Some(\"turn-1\"):RuntimeRestartInterrupted".to_string(),
+                "turn_aborted:Some(\"turn-1\"):Interrupted".to_string(),
             ]
         );
     }
@@ -1629,9 +1636,6 @@ mod tests {
         let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
         let active_path =
             write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
-        rollout::append_thread_name(home.path(), thread_id, "Rollout title")
-            .await
-            .expect("append legacy thread name");
         let runtime = state::StateRuntime::init(
             config.sqlite_home.clone(),
             config.default_model_provider_id.clone(),
@@ -1652,6 +1656,7 @@ mod tests {
         builder.git_branch = Some("sqlite-branch".to_string());
         let mut metadata = builder.build(config.default_model_provider_id.as_str());
         metadata.title = "SQLite title".to_string();
+        metadata.title_initialized = true;
         runtime
             .upsert_thread(&metadata)
             .await
@@ -1667,7 +1672,7 @@ mod tests {
             .expect("read thread by rollout path");
 
         let git_info = thread.git_info.expect("git info should be present");
-        assert_eq!(thread.name.as_deref(), Some("Rollout title"));
+        assert_eq!(thread.name.as_deref(), Some("SQLite title"));
         assert_eq!(git_info.branch.as_deref(), Some("sqlite-branch"));
         assert_eq!(
             git_info.commit_hash.as_ref().map(|sha| sha.0.as_str()),
@@ -1744,13 +1749,12 @@ mod tests {
             })
             .await
             .expect_err("active-only read should fail for archived rollout");
-        let ThreadStoreError::InvalidRequest { message } = active_only_err else {
-            panic!("expected invalid request error");
-        };
-        assert_eq!(
-            message,
-            format!("no rollout found for thread id {thread_id}")
-        );
+        assert!(matches!(
+            active_only_err,
+            ThreadStoreError::RolloutNotFound {
+                thread_id: missing_thread_id,
+            } if missing_thread_id == thread_id
+        ));
 
         let thread = store
             .read_thread(ReadThreadParams {
@@ -2360,15 +2364,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_thread_uses_legacy_thread_name_when_sqlite_title_is_missing() {
+    async fn read_thread_without_state_db_has_no_title() {
         let home = TempDir::new().expect("temp dir");
         let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
         let uuid = Uuid::from_u128(213);
         let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
         write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
-        rollout::append_thread_name(home.path(), thread_id, "Legacy title")
-            .await
-            .expect("append legacy thread name");
 
         let thread = store
             .read_thread(ReadThreadParams {
@@ -2379,7 +2380,8 @@ mod tests {
             .await
             .expect("read thread");
 
-        assert_eq!(thread.name, Some("Legacy title".to_string()));
+        // Titles live only in SQLite; without it there is no title source.
+        assert_eq!(thread.name, None);
     }
 
     #[tokio::test]
@@ -2697,13 +2699,12 @@ mod tests {
             })
             .await
             .expect_err("active-only read should fail for archived metadata");
-        let ThreadStoreError::InvalidRequest { message } = active_only_err else {
-            panic!("expected invalid request error");
-        };
-        assert_eq!(
-            message,
-            format!("no rollout found for thread id {thread_id}")
-        );
+        assert!(matches!(
+            active_only_err,
+            ThreadStoreError::RolloutNotFound {
+                thread_id: missing_thread_id,
+            } if missing_thread_id == thread_id
+        ));
 
         let thread = store
             .read_thread(ReadThreadParams {
@@ -2782,12 +2783,63 @@ mod tests {
             .await
             .expect_err("read should fail without rollout");
 
+        assert!(matches!(
+            err,
+            ThreadStoreError::RolloutNotFound {
+                thread_id: missing_thread_id,
+            } if missing_thread_id == thread_id
+        ));
+    }
+
+    #[tokio::test]
+    async fn read_archived_thread_with_missing_rollout_rejects_stale_active() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(207);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let missing_path = home
+            .path()
+            .join(rollout_api::ARCHIVED_SESSIONS_SUBDIR)
+            .join(format!("rollout-2025-01-03T12-00-00-{uuid}.jsonl"));
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, missing_path, Utc::now(), SessionSource::Cli);
+        builder.archived_at = Some(Utc::now());
+        runtime
+            .upsert_thread(&builder.build(&config.default_model_provider_id))
+            .await
+            .expect("state db upsert should succeed");
+        runtime
+            .set_thread_status(
+                thread_id,
+                Some(&protocol::protocol::ThreadLifecycleStatus::Active {
+                    active_flags: vec![protocol::protocol::ThreadLifecycleActiveFlag::Running],
+                }),
+            )
+            .await
+            .expect("stale active status should persist");
+
+        let err = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: false,
+            })
+            .await
+            .expect_err("stale archived active must not be projected");
+
         let ThreadStoreError::InvalidRequest { message } = err else {
             panic!("expected invalid request error");
         };
-        assert_eq!(
-            message,
-            format!("no rollout found for thread id {thread_id}")
+        assert!(
+            message.contains("stored lifecycle is stale"),
+            "unexpected message: {message}"
         );
     }
 

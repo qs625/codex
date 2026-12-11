@@ -34,11 +34,29 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 - review 通过前只允许做非测试性的本地检查、静态文本确认或少量实现辅助检查。
 - review 通过后，再在所属 checkout 内串行执行必要验证。
 - 临时测量 runner 优先复用满足当前门禁的已审版本；旧轮次 PASS 不代替实际能力核查。启动前落盘测量输入/配置哈希和有效 Cargo/rustc，guard/异常清理必须覆盖自建进程组、有限等待并记录非零失败；不能只回收 leader 或用 root cwd 默认工具链冒充 nested Cargo 编译器。仅审实际适配增量，不新建通用测量框架。
-- 默认 Rust/Cargo 验证保持最小化：
-  - 修改模块的单元测试或最小 crate 测试
-  - 涉及 app-server、runtime、protocol 或 root-worker 后端启动路径时：从 checkout 根目录运行 `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`
-  - 只有确实改到 CLI/TUI 或 CLI app-server 包装时，才增加 `cargo build --manifest-path codex-rs/Cargo.toml -p codex-cli`
-- 不默认跑全量 `cargo test`、`just test`、广域 `just fix`、snapshot、schema 或 lockfile workflow；只有变更明确需要或用户要求时才加入。
+- **默认不在本地编译，验证一律走 Bits CI**（见下节）。不要在 dev checkout 里跑 `cargo check` / `cargo build` / `cargo test` / `cargo clippy` / 全量编译——本地 `codex-rs/target` 会迅速膨胀到几十 GB，是磁盘占用的头号来源。功能分支 push 后由 `morpheus ci` 统一做 `cargo check --workspace --all-targets` 等门禁，以 CI 结论为验证证据。
+- 本地 `cargo` 仅限 CI 无法覆盖、且**必须**在 macOS 本地跑的场景（例如需要真实 macOS 的 computer-use 测试、安装态行为），且要说明原因。即便如此也优先用最小 crate 范围，避免全量。
+- 若确实需要本地临时编译，用完立即清理该 checkout 的 `codex-rs/target`（或用 `CARGO_TARGET_DIR` 指向临时目录），不要让 target 长期驻留。
+- 不默认跑全量 `cargo test`、`just test`、广域 `just fix`、snapshot、schema 或 lockfile workflow；只有变更明确需要或用户要求时才加入，且这些在 CI 能覆盖时也交给 CI。
+
+### Bits CI 作为验证入口（CI 全绿后生效）
+
+- `sia/sia-code-agent` 的 Bits CI（`.codebase/pipelines/ci.yaml`，pipeline `morpheus ci`）全绿后，它就是 owner 的默认验证入口，替代本地 `cargo check` / `cargo test` / `pnpm test` / `tsc` / 前端 build。
+- **CI 只在功能分支跑（`branches: ['!main']`）**，main 合并后不再触发。所以验证证据必须来自你自己的分支 run，不能指望合并后 main 上再跑一次。
+- 流程：在所属 checkout 提交 → `LEFTHOOK=0 git push sia <branch>` → 触发或用 push 自动触发 `morpheus ci` → 等 CI 结果 → 以 CI 的 job/step 结论作为验证证据回报 PM。
+- 读结果：
+  - `bytedcli --json codebase pipeline runs get -R sia/sia-code-agent --pipeline 'morpheus ci' --run-id <id>`
+  - `bytedcli --json codebase checks log <jobRunId> <stepUid>`（stepUid 形如 `rust-check-step_6`）
+- 不要为了"本地先确认一下"重复跑全量编译/测试；只有 CI 无法覆盖的特定场景（例如需要 macOS 的 computer-use 测试、安装态行为）才在本地补跑，并在回报中说明原因。
+- CI 自身的问题（红、超时、缓存异常、镜像缺依赖）不要在本任务里顺手修，交回 PM 派给专职 CI owner（`owner_ci`）；可以附上失败 run id 和日志定位。
+- **以 CI 镜像的工具链为准写代码**：CI 镜像的 stable 可能落后于本地 `rustc`。不要使用只有更新 stable 才稳定的 API（例如 `Atomic::try_update`）；本地编译通过不代表 CI 通过。遇到"本地绿、CI 报 E0658"时，改成两边都能编译的写法（如 `compare_exchange` 循环），不要升级镜像来迁就代码。
+
+### CI 的定位边界（不要把它做成全量门禁）
+
+- CI 的目标是**挡住会破坏 main 的错误**，不是复刻所有本地验证。当前只做三件事：`cargo check --workspace --all-targets`、前端 `tsc --noEmit`、前端单元测试 + renderer build。
+- **不追求覆盖全量**：不跑全量 `cargo test`、不跑 clippy/fmt、不跑 release 构建、不跑 Capsule、不跑需要 macOS 的测试。这些由 owner 在本地按需自测，或在合并后由 PM 处理。
+- **不为 CI 增重**：新增 CI 步骤必须能明确回答"不加它，什么错误会漏到 main"。答不出来就不加。CI 时间目标保持在 5 分钟内；超过要先说明收益再讨论。
+- 测试失败时优先判断是**测试过期**还是**真 bug**。测试过期就更新测试（写清依据的 commit），不要为了绿而弱化断言；真 bug 才改产品代码并回报 PM。
 
 ## 四、实现约束
 
@@ -60,6 +78,15 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 6. review 通过后，自行运行必要验证。
 7. 在所属 checkout 提交当前任务改动。**阶段边界必须提交**：调研/归因完成、实现完成、review 修复完成、验证完成，各自形成提交或至少落盘补丁，不要把多阶段成果攒成一次未提交的工作区状态。
 8. 按交付格式汇总结果，并回报 commit hash。
+
+### 交付到 main 的唯一路径（CI 门禁）
+
+- 每个任务在自己的分支上提交，**不要直接改 canonical main**。
+- 提交后把分支推到 `sia`（`LEFTHOOK=0 git push sia <branch>`），让 Bits CI 在该分支上跑 `morpheus ci`。
+- 只有 CI 两个 job 全绿，PM 才会把分支合并进 `main`。
+- 合并 main 后不会再有 CI 验证；PM 会在本地构建 Runtime Capsule 做安装态验收。所以分支 run 是唯一的自动门禁，必须确认它跑的是你自己的 commit。
+- 回报时必须给出：分支名、commit hash、CI run id 与两个 job 的最终状态。CI 没绿就不算交付完成。
+- CI 失败时由你自己修到全绿（可改测试期望、可改 CI 配置），只有需要改产品行为或引入新依赖时才回报 PM。
 
 **任务面板由 owner 自己记账。** 归属取自调用线程的 agent path，PM 代写只会记成 PM 自己，所以 owner 必须亲自写入：
 

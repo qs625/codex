@@ -1,25 +1,16 @@
 use super::*;
-use crate::thread_state::reconcile_thread_name_projection_serialized;
 use agent_runtime::AgentMetadata;
 use app_server_protocol::ItemCompletedNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleActiveFlag;
 use app_server_protocol::ThreadLifecycleFinalStatus;
 use app_server_protocol::ThreadLifecycleWaitReason;
-use app_server_protocol::ThreadStatusChangedNotification;
-use app_server_protocol::Turn;
-use app_server_protocol::TurnCompletedNotification;
-use app_server_protocol::TurnItemsView;
-use app_server_protocol::TurnStartedNotification;
-use app_server_protocol::TurnStatus;
-use app_server_protocol::item_event_to_server_notification;
-use app_server_protocol::item_event_to_server_notification_at;
-use app_server_protocol::thread_item_from_legacy_agent_message;
-use app_server_protocol::thread_item_from_legacy_user_message;
 use protocol::AgentPath;
 use protocol::protocol::AgentStatus;
-use protocol::protocol::EventMsg;
 use thread_service_api::ThreadRuntimeStatus;
+
+#[path = "ops_notifications.rs"]
+mod ops_notifications;
 
 pub(super) async fn send_thread_snapshot_injected_context_item_notifications(
     outgoing: &OutgoingMessageSender,
@@ -136,8 +127,8 @@ fn terminal_status_preserving_restart(
     if matches!(
         watch_status,
         ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::Interrupted
-                | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result:
+                ThreadLifecycleFinalStatus::Cancelled | ThreadLifecycleFinalStatus::Interrupted,
         }
     ) && matches!(
         status,
@@ -214,8 +205,7 @@ fn runtime_teardown_thread_lifecycle_status(
         ) if matches!(
             watch_status,
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Interrupted
-                    | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             }
         ) =>
         {
@@ -328,26 +318,13 @@ impl ThreadRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<(), JSONRPCErrorError> {
-        let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
-            app_server_client_name.as_deref(),
-            app_server_client_version.as_deref(),
-        );
-        self.live_thread_command
-            .set_live_thread_app_server_client_info(
-                thread_id,
-                AppServerClientInfo {
-                    app_server_client_name,
-                    app_server_client_version,
-                    mcp_elicitations_auto_deny,
-                },
-            )
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
-                }
-                err => internal_error(format!("failed to set app server client info: {err}")),
-            })
+        set_app_server_client_info_via(
+            self.live_thread_command.as_ref(),
+            thread_id,
+            app_server_client_name,
+            app_server_client_version,
+        )
+        .await
     }
 
     pub(super) async fn finalize_thread_teardown(&self, thread_id: ThreadId) {
@@ -361,8 +338,7 @@ impl ThreadRequestProcessor {
         params: ThreadUnsubscribeParams,
         connection_id: ConnectionId,
     ) -> Result<ThreadUnsubscribeResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
 
         if !self
             .live_thread_inspection
@@ -386,33 +362,6 @@ impl ThreadRequestProcessor {
             ThreadUnsubscribeStatus::NotSubscribed
         };
         Ok(ThreadUnsubscribeResponse { status })
-    }
-
-    pub(super) async fn prepare_thread_for_archive(&self, thread_id: ThreadId) {
-        self.thread_archive_deps()
-            .prepare_thread_for_archive(thread_id)
-            .await;
-    }
-
-    pub(super) fn thread_archive_deps(&self) -> ThreadArchiveDeps {
-        ThreadArchiveDeps {
-            live_thread_inspection: Arc::clone(&self.live_thread_inspection),
-            thread_lifecycle_runtime: Arc::clone(&self.thread_lifecycle_runtime),
-            outgoing: Arc::clone(&self.outgoing),
-            pending_thread_unloads: Arc::clone(&self.pending_thread_unloads),
-            thread_state_manager: self.thread_state_manager.clone(),
-            thread_watch_manager: self.thread_watch_manager.clone(),
-        }
-    }
-
-    pub(super) fn close_agent_archive_deps(&self) -> CloseAgentArchiveDeps {
-        CloseAgentArchiveDeps {
-            archive: self.thread_archive_deps(),
-            thread_store: Arc::clone(&self.thread_store),
-            thread_agent_directory_runtime: Arc::clone(&self.thread_agent_directory_runtime),
-            thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
-            state_db: self.state_db.clone(),
-        }
     }
 
     pub(super) fn listener_task_context(&self) -> ListenerTaskContext {
@@ -453,88 +402,6 @@ impl ThreadRequestProcessor {
         .await
     }
 
-    pub(crate) async fn drain_background_tasks(&self) {
-        self.background_tasks.close();
-        if tokio::time::timeout(Duration::from_secs(10), self.background_tasks.wait())
-            .await
-            .is_err()
-        {
-            warn!("timed out waiting for background tasks to shut down; proceeding");
-        }
-    }
-
-    pub(crate) async fn clear_all_thread_listeners(&self) {
-        self.thread_state_manager.clear_all_listeners().await;
-    }
-
-    pub(crate) async fn shutdown_threads(&self) {
-        self.persist_runtime_teardown_thread_statuses().await;
-        let report = self
-            .thread_lifecycle_runtime
-            .shutdown_all_threads_for_runtime_teardown_bounded(Duration::from_secs(10))
-            .await;
-        for thread_id in report.submit_failed {
-            warn!("failed to shut down thread {thread_id}");
-        }
-        for thread_id in report.timed_out {
-            warn!("timed out waiting for thread {thread_id} to shut down");
-        }
-    }
-
-    pub(crate) async fn shutdown_for_runtime_restart(
-        &self,
-        request: thread_service_api::RuntimeRestartPrepareRequest,
-    ) -> thread_service_api::RuntimeRestartPrepareReport {
-        let watch = self.thread_watch_manager.clone();
-        let observer: thread_service_api::RuntimeRestartInterruptionObserver =
-            Arc::new(move |id| {
-                let watch = watch.clone();
-                Box::pin(async move {
-                    watch
-                        .note_turn_interrupted(
-                            &id.to_string(),
-                            ThreadLifecycleFinalStatus::Interrupted,
-                        )
-                        .await;
-                    Ok(())
-                })
-            });
-        self.thread_lifecycle_runtime
-            .shutdown_for_runtime_restart(request, Some(observer))
-            .await
-    }
-
-    async fn persist_runtime_teardown_thread_statuses(&self) {
-        for thread_id in self.live_thread_inspection.list_live_thread_ids().await {
-            let thread_id_string = thread_id.to_string();
-            let _transition_guard = self
-                .thread_watch_manager
-                .lock_status_transition(thread_id_string.clone())
-                .await;
-            let watch_status = self
-                .thread_watch_manager
-                .loaded_status_for_thread(&thread_id_string)
-                .await;
-            let live_agent_status = self
-                .thread_lifecycle_runtime
-                .live_thread_agent_status(thread_id)
-                .await
-                .ok();
-            let runtime_status = self
-                .thread_lifecycle_runtime
-                .live_thread_runtime_status(thread_id)
-                .await
-                .ok();
-            let lifecycle_status = runtime_teardown_thread_lifecycle_status(
-                live_agent_status.as_ref(),
-                watch_status,
-                runtime_status,
-            );
-            self.persist_thread_status(thread_id, &lifecycle_status)
-                .await;
-        }
-    }
-
     pub(super) async fn request_trace_context(
         &self,
         request_id: &ConnectionRequestId,
@@ -552,295 +419,6 @@ impl ThreadRequestProcessor {
                 ServerNotification::DeprecationNotice(DeprecationNoticeNotification {
                     summary: PERSIST_EXTENDED_HISTORY_DEPRECATION_SUMMARY.to_string(),
                     details: Some(PERSIST_EXTENDED_HISTORY_DEPRECATION_DETAILS.to_string()),
-                }),
-            )
-            .await;
-    }
-
-    pub(crate) async fn emit_thread_started_notification_to_connections(
-        &self,
-        thread_id: ThreadId,
-        connection_ids: &[ConnectionId],
-    ) {
-        if connection_ids.is_empty() {
-            return;
-        }
-        let Ok(live_snapshot) = self
-            .live_thread_inspection
-            .live_thread_snapshot(thread_id)
-            .await
-        else {
-            return;
-        };
-        let mut loaded_thread = build_thread_from_live_snapshot(thread_id, &live_snapshot);
-        let watch_status = self
-            .thread_watch_manager
-            .loaded_status_for_thread(&loaded_thread.id)
-            .await;
-        let agent_status = self
-            .thread_lifecycle_runtime
-            .live_thread_agent_status(thread_id)
-            .await
-            .ok();
-        let has_in_progress_turn = matches!(agent_status, Some(AgentStatus::Running))
-            || self
-                .active_in_progress_turn_snapshot(thread_id)
-                .await
-                .is_some();
-        loaded_thread.lifecycle_status = thread_status_changed_lifecycle_status(
-            None,
-            agent_status.as_ref(),
-            watch_status,
-            has_in_progress_turn,
-        );
-        let notif = thread_started_notification(loaded_thread);
-        self.outgoing
-            .send_server_notification_to_connections(
-                connection_ids,
-                ServerNotification::ThreadStarted(notif),
-            )
-            .await;
-    }
-
-    pub(crate) async fn emit_thread_live_event_notification_to_connections(
-        &self,
-        thread_id: ThreadId,
-        turn_id: String,
-        event: EventMsg,
-        connection_ids: &[ConnectionId],
-    ) {
-        // The per-thread listener is the ordered owner for turn lifecycle,
-        // terminal facts, and TurnStarted/TurnCompleted publication. Publishing
-        // either event here would let a client begin the next turn before the
-        // listener has durably committed the previous terminal transition.
-        if matches!(&event, EventMsg::TurnStarted(_) | EventMsg::TurnComplete(_)) {
-            return;
-        }
-        if connection_ids.is_empty() {
-            return;
-        }
-        if matches!(
-            &event,
-            EventMsg::UserMessage(_) | EventMsg::TurnStarted(_) | EventMsg::TurnComplete(_)
-        ) {
-            self.reconcile_thread_name_projection_to_connections(thread_id, connection_ids)
-                .await;
-        }
-        let thread_id_string = thread_id.to_string();
-        let notification = match event {
-            EventMsg::TurnStarted(payload) => {
-                ServerNotification::TurnStarted(TurnStartedNotification {
-                    thread_id: thread_id_string,
-                    turn: Turn {
-                        id: payload.turn_id,
-                        items: Vec::new(),
-                        items_view: TurnItemsView::NotLoaded,
-                        status: TurnStatus::InProgress,
-                        error: None,
-                        started_at: payload.started_at,
-                        completed_at: None,
-                        duration_ms: None,
-                    },
-                })
-            }
-            EventMsg::TurnComplete(payload) => {
-                ServerNotification::TurnCompleted(TurnCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn: Turn {
-                        id: payload.turn_id,
-                        items: Vec::new(),
-                        items_view: TurnItemsView::NotLoaded,
-                        status: TurnStatus::Completed,
-                        error: None,
-                        started_at: None,
-                        completed_at: payload.completed_at,
-                        duration_ms: payload.duration_ms,
-                    },
-                })
-            }
-            EventMsg::TurnAborted(payload) => {
-                let event_turn_id = payload.turn_id.unwrap_or(turn_id);
-                ServerNotification::TurnCompleted(TurnCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn: Turn {
-                        id: event_turn_id,
-                        items: Vec::new(),
-                        items_view: TurnItemsView::NotLoaded,
-                        status: TurnStatus::Interrupted,
-                        error: None,
-                        started_at: None,
-                        completed_at: payload.completed_at,
-                        duration_ms: payload.duration_ms,
-                    },
-                })
-            }
-            EventMsg::UserMessage(payload) => {
-                let Some(item) = thread_item_from_legacy_user_message(&payload, || {
-                    uuid::Uuid::new_v4().to_string()
-                }) else {
-                    return;
-                };
-                ServerNotification::ItemCompleted(ItemCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn_id,
-                    item,
-                    completed_at_ms: chrono::Utc::now().timestamp_millis(),
-                })
-            }
-            EventMsg::AgentMessage(payload) => {
-                let Some(item) = thread_item_from_legacy_agent_message(&payload, || {
-                    uuid::Uuid::new_v4().to_string()
-                }) else {
-                    return;
-                };
-                ServerNotification::ItemCompleted(ItemCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn_id,
-                    item,
-                    completed_at_ms: chrono::Utc::now().timestamp_millis(),
-                })
-            }
-            EventMsg::AgentReasoning(payload) => {
-                ServerNotification::ItemCompleted(ItemCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn_id,
-                    item: ThreadItem::Reasoning {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        summary: vec![payload.text],
-                        content: Vec::new(),
-                        created_at_ms: None,
-                    },
-                    completed_at_ms: chrono::Utc::now().timestamp_millis(),
-                })
-            }
-            EventMsg::AgentReasoningRawContent(payload) => {
-                ServerNotification::ItemCompleted(ItemCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn_id,
-                    item: ThreadItem::Reasoning {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        summary: Vec::new(),
-                        content: vec![payload.text],
-                        created_at_ms: None,
-                    },
-                    completed_at_ms: chrono::Utc::now().timestamp_millis(),
-                })
-            }
-            EventMsg::Error(_) => {
-                return;
-            }
-            other => {
-                let notification = if matches!(
-                    other,
-                    EventMsg::ImageGenerationBegin(_) | EventMsg::ImageGenerationEnd(_)
-                ) {
-                    item_event_to_server_notification_at(
-                        other,
-                        &thread_id_string,
-                        &turn_id,
-                        chrono::Utc::now().timestamp_millis(),
-                    )
-                } else {
-                    item_event_to_server_notification(other, &thread_id_string, &turn_id)
-                };
-                let Some(notification) = notification else {
-                    return;
-                };
-                notification
-            }
-        };
-        self.outgoing
-            .send_server_notification_to_connections(connection_ids, notification)
-            .await;
-    }
-
-    async fn reconcile_thread_name_projection_to_connections(
-        &self,
-        thread_id: ThreadId,
-        connection_ids: &[ConnectionId],
-    ) {
-        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
-        let result = reconcile_thread_name_projection_serialized(
-            &thread_state,
-            || async {
-                self.live_thread_presentation
-                    .live_thread_name(thread_id)
-                    .await
-            },
-            |name| async move {
-                self.outgoing
-                    .send_server_notification_to_connections(
-                        connection_ids,
-                        ServerNotification::ThreadNameUpdated(ThreadNameUpdatedNotification {
-                            thread_id: thread_id.to_string(),
-                            thread_name: name,
-                        }),
-                    )
-                    .await;
-            },
-        )
-        .await;
-        if let Err(err) = result {
-            tracing::warn!(
-                thread_id = %thread_id,
-                "failed to reconcile thread name projection: {err}"
-            );
-        }
-    }
-
-    pub(crate) async fn emit_thread_status_changed_notification_to_connections(
-        &self,
-        thread_id: ThreadId,
-        authoritative_status: Option<AgentStatus>,
-        connection_ids: &[ConnectionId],
-    ) {
-        let thread_id_string = thread_id.to_string();
-        let _transition_guard = self
-            .thread_watch_manager
-            .lock_status_transition(thread_id_string.clone())
-            .await;
-        let watch_status = self
-            .thread_watch_manager
-            .loaded_status_for_thread(&thread_id_string)
-            .await;
-        let live_agent_status = if authoritative_status
-            .as_ref()
-            .is_some_and(is_strong_terminal_status)
-        {
-            None
-        } else {
-            self.thread_lifecycle_runtime
-                .live_thread_agent_status(thread_id)
-                .await
-                .ok()
-        };
-        let has_in_progress_turn = self
-            .active_in_progress_turn_snapshot(thread_id)
-            .await
-            .is_some()
-            || matches!(live_agent_status, Some(AgentStatus::Running));
-        let lifecycle_status = thread_status_changed_lifecycle_status(
-            authoritative_status.as_ref(),
-            live_agent_status.as_ref(),
-            watch_status,
-            has_in_progress_turn,
-        );
-        self.persist_thread_status(thread_id, &lifecycle_status)
-            .await;
-        let Some(lifecycle_status) =
-            crate::thread_status::persistable_thread_lifecycle_status(&lifecycle_status).cloned()
-        else {
-            return;
-        };
-        if connection_ids.is_empty() {
-            return;
-        }
-        self.outgoing
-            .send_server_notification_to_connections(
-                connection_ids,
-                ServerNotification::ThreadStatusChanged(ThreadStatusChangedNotification {
-                    thread_id: thread_id_string,
-                    lifecycle_status,
                 }),
             )
             .await;
@@ -884,7 +462,7 @@ impl ThreadRequestProcessor {
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(_) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 err => internal_error(format!("{failure_message}: {err}")),
             })
@@ -1062,26 +640,13 @@ impl ThreadRequestProcessor {
             Some("ready"),
         );
 
-        let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
-            app_server_client_name.as_deref(),
-            app_server_client_version.as_deref(),
-        );
-        live_thread_command
-            .set_live_thread_app_server_client_info(
-                thread_id,
-                AppServerClientInfo {
-                    app_server_client_name,
-                    app_server_client_version,
-                    mcp_elicitations_auto_deny,
-                },
-            )
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
-                }
-                err => internal_error(format!("failed to set app server client info: {err}")),
-            })?;
+        set_app_server_client_info_via(
+            live_thread_command.as_ref(),
+            thread_id,
+            app_server_client_name,
+            app_server_client_version,
+        )
+        .await?;
 
         let config_snapshot = listener_task_context
             .live_thread_inspection
@@ -1260,264 +825,18 @@ impl ThreadRequestProcessor {
         overrides
     }
 
-    pub(super) async fn thread_archive_inner(
-        &self,
-        params: ThreadArchiveParams,
-    ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
-        // The per-thread lifecycle locks are acquired inside
-        // `thread_archive_response`, after it resolves the full agent subtree,
-        // so every child is locked (in ascending id order) before teardown.
-        self.thread_archive_response(params).await
-    }
-
-    pub(super) async fn agent_delete_inner(
-        &self,
-        params: AgentDeleteParams,
-    ) -> Result<AgentDeleteResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
-        // Resolve the subtree first so every child can be locked (ascending id
-        // order) before deletion, serializing against concurrent child establish.
-        let subtree_thread_ids = self
-            .thread_agent_directory_runtime
-            .list_agent_subtree_thread_ids(thread_id)
-            .await
-            .map_err(|err| {
-                internal_error(format!(
-                    "failed to list agent subtree for thread id {thread_id}: {err}"
-                ))
-            })?;
-        let mut lifecycle_thread_ids = vec![thread_id];
-        lifecycle_thread_ids.extend(subtree_thread_ids);
-        let _thread_lifecycle_guards = self
-            .thread_lifecycle_locks
-            .acquire_all(lifecycle_thread_ids)
-            .await;
-        let result = self
-            .thread_agent_deletion_runtime
-            .delete_agent_subtree(thread_id)
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(_) => {
-                    invalid_request(format!("agent not found: {thread_id}"))
-                }
-                ProtocolErr::UnsupportedOperation(message) => invalid_request(message),
-                err => internal_error(format!("failed to delete agent subtree {thread_id}: {err}")),
-            })?;
-        let outcome = match result.outcome {
-            thread_service_api::AgentSubtreeDeleteOutcome::Deleted => AgentDeleteOutcome::Deleted,
-            thread_service_api::AgentSubtreeDeleteOutcome::AlreadyDeleted => {
-                AgentDeleteOutcome::AlreadyDeleted
-            }
-        };
-        let deleted_thread_ids: Vec<String> = result
-            .thread_ids
-            .into_iter()
-            .map(|thread_id| thread_id.to_string())
-            .collect();
-        for deleted_thread_id in &deleted_thread_ids {
-            if let Ok(thread_id) = ThreadId::from_string(deleted_thread_id) {
-                self.finalize_thread_teardown(thread_id).await;
-            }
-        }
-        Ok(AgentDeleteResponse {
-            outcome,
-            deleted_thread_ids,
-        })
-    }
-
-    pub(super) async fn thread_archive_response(
-        &self,
-        params: ThreadArchiveParams,
-    ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
-        let trace_enabled = model_service::performance_timings_enabled();
-        let total_started = trace_enabled.then(std::time::Instant::now);
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
-
-        let subtree_started = trace_enabled.then(std::time::Instant::now);
-        let subtree_thread_ids = self
-            .thread_agent_directory_runtime
-            .list_agent_subtree_thread_ids(thread_id)
-            .await
-            .map_err(|err| {
-                internal_error(format!(
-                    "failed to list agent subtree for thread id {thread_id}: {err}"
-                ))
-            })?;
-        let subtree_list = subtree_started.map(|started| started.elapsed());
-        let mut thread_ids = vec![thread_id];
-        let mut seen = HashSet::from([thread_id]);
-        for subtree_thread_id in subtree_thread_ids {
-            if seen.insert(subtree_thread_id) {
-                thread_ids.push(subtree_thread_id);
-            }
-        }
-        // Serialize the whole-subtree teardown against any concurrent establish
-        // of a child thread. Locks are acquired in ascending thread-id order so
-        // overlapping subtrees cannot deadlock.
-        let _thread_lifecycle_guards = self
-            .thread_lifecycle_locks
-            .acquire_all(thread_ids.iter().copied())
-            .await;
-
-        let mut archive_thread_ids = Vec::new();
-        let parent_read_started = trace_enabled.then(std::time::Instant::now);
-        match self
-            .thread_store
-            .read_thread(StoreReadThreadParams {
-                thread_id,
-                include_archived: false,
-                include_history: false,
-            })
-            .await
-        {
-            Ok(thread) => {
-                if thread.archived_at.is_none() {
-                    if let Some(rollout_path) = thread.rollout_path.as_ref() {
-                        match tokio::fs::try_exists(rollout_path).await {
-                            Ok(true) => {}
-                            Ok(false) => {
-                                return Ok((ThreadArchiveResponse {}, vec![params.thread_id]));
-                            }
-                            Err(err) => {
-                                return Err(internal_error(format!(
-                                    "failed to inspect rollout path for thread id {thread_id}: {err}"
-                                )));
-                            }
-                        }
-                    }
-                    archive_thread_ids.push(thread_id);
-                }
-            }
-            Err(err) if Self::is_missing_rollout_for_thread(&err, thread_id) => {
-                return Ok((ThreadArchiveResponse {}, vec![params.thread_id]));
-            }
-            Err(err) => return Err(thread_store_archive_error("archive", err)),
-        }
-        let parent_read = parent_read_started.map(|started| started.elapsed());
-        let descendant_reads_started = trace_enabled.then(std::time::Instant::now);
-        for descendant_thread_id in thread_ids.into_iter().skip(1) {
-            match self
-                .thread_store
-                .read_thread(StoreReadThreadParams {
-                    thread_id: descendant_thread_id,
-                    include_archived: true,
-                    include_history: false,
-                })
-                .await
-            {
-                Ok(thread) => {
-                    if thread.archived_at.is_none() {
-                        archive_thread_ids.push(descendant_thread_id);
-                    }
-                }
-                Err(err) => {
-                    warn!(
-                        "failed to read spawned descendant thread {descendant_thread_id} while archiving {thread_id}: {err}"
-                    );
-                }
-            }
-        }
-        let descendant_reads = descendant_reads_started.map(|started| started.elapsed());
-
-        let mut archived_thread_ids = Vec::new();
-        let Some((parent_thread_id, descendant_thread_ids)) = archive_thread_ids.split_first()
-        else {
-            return Ok((ThreadArchiveResponse {}, archived_thread_ids));
-        };
-
-        let prepare_started = trace_enabled.then(std::time::Instant::now);
-        self.prepare_thread_for_archive(*parent_thread_id).await;
-        let prepare_phase = prepare_started.map(|started| started.elapsed());
-        let archive_started = trace_enabled.then(std::time::Instant::now);
-        match self
-            .thread_store
-            .archive_thread(StoreArchiveThreadParams {
-                thread_id: *parent_thread_id,
-            })
-            .await
-        {
-            Ok(()) => {
-                archived_thread_ids.push(parent_thread_id.to_string());
-            }
-            Err(err) => return Err(thread_store_archive_error("archive", err)),
-        }
-        let archive_phase = archive_started.map(|started| started.elapsed());
-
-        // Descendants are archived after the parent, and each one runs its own
-        // live shutdown. That work has to stay inside `total_ms`, so it gets
-        // its own lap and the summary is emitted only after the loop.
-        let descendants_started = trace_enabled.then(std::time::Instant::now);
-        for descendant_thread_id in descendant_thread_ids.iter().rev().copied() {
-            self.prepare_thread_for_archive(descendant_thread_id).await;
-            match self
-                .thread_store
-                .archive_thread(StoreArchiveThreadParams {
-                    thread_id: descendant_thread_id,
-                })
-                .await
-            {
-                Ok(()) => {
-                    archived_thread_ids.push(descendant_thread_id.to_string());
-                }
-                Err(err) => {
-                    warn!(
-                        "failed to archive spawned descendant thread {descendant_thread_id} while archiving {thread_id}: {err}"
-                    );
-                }
-            }
-        }
-        let descendants_archive = descendants_started.map(|started| started.elapsed());
-        if let Some(total) = total_started.map(|started| started.elapsed())
-            && total >= Duration::from_millis(200)
-        {
-            let ms = |value: Option<Duration>| value.map(|d| d.as_secs_f64() * 1000.0);
-            tracing::warn!(
-                target: "app_server.performance",
-                event = "thread_archive_response_phases",
-                rpc_method = "thread/archive",
-                %thread_id,
-                descendants = descendant_thread_ids.len(),
-                total_ms = ms(Some(total)),
-                subtree_list_ms = ms(subtree_list),
-                parent_read_ms = ms(parent_read),
-                descendant_reads_ms = ms(descendant_reads),
-                prepare_thread_for_archive_ms = ms(prepare_phase),
-                archive_thread_store_ms = ms(archive_phase),
-                descendants_archive_ms = ms(descendants_archive),
-                "thread archive response phase timing"
-            );
-        }
-
-        Ok((ThreadArchiveResponse {}, archived_thread_ids))
-    }
-
-    fn thread_archive_missing_rollout_message(thread_id: ThreadId) -> String {
-        format!("no rollout found for thread id {thread_id}")
-    }
-
-    fn is_missing_rollout_for_thread(err: &ThreadStoreError, thread_id: ThreadId) -> bool {
-        matches!(
-            err,
-            ThreadStoreError::InvalidRequest { message }
-                if message == &Self::thread_archive_missing_rollout_message(thread_id)
-        )
-    }
-
     pub(super) async fn thread_increment_elicitation_inner(
         &self,
         params: ThreadIncrementElicitationParams,
     ) -> Result<ThreadIncrementElicitationResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         let count = self
             .live_thread_elicitation
             .increment_thread_out_of_band_elicitation_count(thread_id)
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(_) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 err => internal_error(format!(
                     "failed to increment out-of-band elicitation counter: {err}"
@@ -1533,15 +852,14 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadDecrementElicitationParams,
     ) -> Result<ThreadDecrementElicitationResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         let count = self
             .live_thread_elicitation
             .decrement_thread_out_of_band_elicitation_count(thread_id)
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(_) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 ProtocolErr::InvalidRequest(message) => invalid_request(message),
                 err => internal_error(format!(
@@ -1579,8 +897,7 @@ impl ThreadRequestProcessor {
         params: ThreadMemoryModeSetParams,
     ) -> Result<ThreadMemoryModeSetResponse, JSONRPCErrorError> {
         let ThreadMemoryModeSetParams { thread_id, mode } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.persisted_thread_metadata_runtime
             .update_persisted_thread_metadata(
@@ -1630,8 +947,7 @@ impl ThreadRequestProcessor {
             git_info,
         } = params;
 
-        let thread_uuid = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_uuid = parse_thread_id(&thread_id)?;
 
         let Some(ThreadMetadataGitInfoUpdateParams {
             sha,
@@ -1718,8 +1034,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadUnarchiveParams,
     ) -> Result<(ThreadUnarchiveResponse, ThreadUnarchivedNotification), JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         let _thread_lifecycle_guard = self.acquire_thread_lifecycle_lock(thread_id).await;
         let (response, thread_id) = self.thread_unarchive_response(params).await?;
         Ok((response, ThreadUnarchivedNotification { thread_id }))
@@ -1729,8 +1044,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadUnarchiveParams,
     ) -> Result<(ThreadUnarchiveResponse, String), JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
 
         let fallback_provider = self.config.model_provider_id.clone();
         let stored_thread = self
@@ -1777,8 +1091,7 @@ impl ThreadRequestProcessor {
             return Err(invalid_request("numTurns must be >= 1"));
         }
 
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         let request = request_id.clone();
 
@@ -1823,8 +1136,7 @@ impl ThreadRequestProcessor {
         params: ThreadCompactStartParams,
     ) -> Result<ThreadCompactStartResponse, JSONRPCErrorError> {
         let ThreadCompactStartParams { thread_id } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.submit_core_op(
             request_id,
@@ -1843,8 +1155,7 @@ impl ThreadRequestProcessor {
         params: ThreadBackgroundTerminalsCleanParams,
     ) -> Result<ThreadBackgroundTerminalsCleanResponse, JSONRPCErrorError> {
         let ThreadBackgroundTerminalsCleanParams { thread_id } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.submit_core_op(
             request_id,
@@ -1867,8 +1178,7 @@ impl ThreadRequestProcessor {
         if command.is_empty() {
             return Err(invalid_request("command must not be empty"));
         }
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.submit_core_op(
             request_id,
@@ -1889,8 +1199,7 @@ impl ThreadRequestProcessor {
         let ThreadApproveGuardianDeniedActionParams { thread_id, event } = params;
         let event = serde_json::from_value(event)
             .map_err(|err| invalid_request(format!("invalid Guardian denial event: {err}")))?;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.submit_core_op(
             request_id,
@@ -2194,7 +1503,7 @@ mod tests {
     #[test]
     fn runtime_restart_outcome_survives_generic_terminal_notifications() {
         let restart = ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         };
         for status in [
             AgentStatus::Interrupted,
@@ -2225,7 +1534,7 @@ mod tests {
     #[test]
     fn runtime_restart_outcome_allows_new_terminal_and_runtime_facts() {
         let restart = ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         };
         for status in [
             AgentStatus::Completed(Some("done".to_string())),
@@ -2258,12 +1567,14 @@ mod tests {
         assert_eq!(
             runtime_teardown_thread_lifecycle_status(
                 Some(&AgentStatus::Running),
-                restart,
+                restart.clone(),
                 Some(ThreadRuntimeStatus::IdleWaitChild),
             ),
-            ThreadLifecycleStatus::Waiting {
-                reason: ThreadLifecycleWaitReason::Child,
-            },
+            // `9a4b8032f85` keeps a confirmed interruption through passive
+            // post-turn waits: an idle child/command/subscription wait carries
+            // no new turn, so a running live agent does not downgrade it back
+            // to `Waiting`.
+            restart,
         );
     }
 
@@ -2283,10 +1594,7 @@ mod tests {
                 ThreadLifecycleWaitReason::EventSubscription,
             ),
         ] {
-            for result in [
-                ThreadLifecycleFinalStatus::Interrupted,
-                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-            ] {
+            for result in [ThreadLifecycleFinalStatus::Interrupted] {
                 let restart = ThreadLifecycleStatus::Final { result };
                 assert_eq!(
                     runtime_teardown_thread_lifecycle_status(
@@ -2328,7 +1636,7 @@ mod tests {
         let lifecycle_status = runtime_teardown_thread_lifecycle_status(
             Some(&AgentStatus::Running),
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             },
             Some(ThreadRuntimeStatus::Active),
         );

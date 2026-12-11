@@ -1,13 +1,11 @@
 use super::*;
 use crate::SortDirection;
 use protocol::protocol::EventMsg;
-use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadSkill;
 use protocol::subscriptions::PersistedSubscription;
 use state_api::AgentDeletionAdmission;
 use state_api::AgentDeletionState;
-use state_api::ThreadSpawnEdgeAdmission;
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
@@ -18,6 +16,9 @@ const AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE: usize = 100;
 const DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE: usize = 100;
 const THREAD_SUBTREE_DELETE_CHUNK_SIZE: usize = 100;
 const THREAD_SKILLS_INSERT_CHUNK_SIZE: usize = 100;
+
+#[path = "threads_agent_deletion.rs"]
+mod threads_agent_deletion;
 
 impl StateRuntime {
     pub async fn get_thread(&self, id: ThreadId) -> anyhow::Result<Option<crate::ThreadMetadata>> {
@@ -175,322 +176,6 @@ ORDER BY position ASC
             });
         }
         Ok(Some(skills))
-    }
-
-    /// Persist or replace the directional parent-child edge for a spawned thread.
-    pub async fn upsert_thread_spawn_edge(
-        &self,
-        parent_thread_id: ThreadId,
-        child_thread_id: ThreadId,
-        status: crate::DirectionalThreadSpawnEdgeStatus,
-    ) -> anyhow::Result<ThreadSpawnEdgeAdmission> {
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        if status == crate::DirectionalThreadSpawnEdgeStatus::Open {
-            let child_unavailable = sqlx::query_scalar::<_, i64>(
-                "SELECT 1 FROM agent_deletion_states WHERE thread_id = ? LIMIT 1",
-            )
-            .bind(child_thread_id.to_string())
-            .fetch_optional(&mut *transaction)
-            .await?
-            .is_some();
-            if child_unavailable {
-                transaction.rollback().await?;
-                return Ok(ThreadSpawnEdgeAdmission::ChildUnavailable);
-            }
-            let parent_or_ancestor_unavailable = sqlx::query_scalar::<_, i64>(
-                r#"
-WITH RECURSIVE ancestors(thread_id) AS (
-    SELECT ?
-    UNION
-    SELECT edges.parent_thread_id
-    FROM thread_spawn_edges AS edges
-    JOIN ancestors ON edges.child_thread_id = ancestors.thread_id
-)
-SELECT 1
-FROM agent_deletion_states
-JOIN ancestors ON ancestors.thread_id = agent_deletion_states.thread_id
-LIMIT 1
-                "#,
-            )
-            .bind(parent_thread_id.to_string())
-            .fetch_optional(&mut *transaction)
-            .await?
-            .is_some();
-            if parent_or_ancestor_unavailable {
-                sqlx::query(
-                    r#"
-INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms)
-VALUES (?, ?, ?)
-ON CONFLICT(thread_id) DO NOTHING
-                    "#,
-                )
-                .bind(child_thread_id.to_string())
-                .bind(AgentDeletionState::Blocked.as_ref())
-                .bind(Utc::now().timestamp_millis())
-                .execute(&mut *transaction)
-                .await?;
-                transaction.commit().await?;
-                return Ok(ThreadSpawnEdgeAdmission::ParentUnavailable);
-            }
-        }
-        sqlx::query(
-            r#"
-INSERT INTO thread_spawn_edges (
-    parent_thread_id,
-    child_thread_id,
-    status
-) VALUES (?, ?, ?)
-ON CONFLICT(child_thread_id) DO UPDATE SET
-    parent_thread_id = CASE
-        WHEN thread_spawn_edges.status = 'closed' AND excluded.status = 'open'
-        THEN thread_spawn_edges.parent_thread_id
-        ELSE excluded.parent_thread_id
-    END,
-    status = CASE
-        WHEN thread_spawn_edges.status = 'closed' AND excluded.status = 'open'
-        THEN thread_spawn_edges.status
-        ELSE excluded.status
-    END
-            "#,
-        )
-        .bind(parent_thread_id.to_string())
-        .bind(child_thread_id.to_string())
-        .bind(status.as_ref())
-        .execute(&mut *transaction)
-        .await?;
-        transaction.commit().await?;
-        Ok(ThreadSpawnEdgeAdmission::Persisted)
-    }
-
-    /// Update the persisted lifecycle status of a spawned thread's incoming edge.
-    pub async fn set_thread_spawn_edge_status(
-        &self,
-        child_thread_id: ThreadId,
-        status: crate::DirectionalThreadSpawnEdgeStatus,
-    ) -> anyhow::Result<()> {
-        sqlx::query("UPDATE thread_spawn_edges SET status = ? WHERE child_thread_id = ?")
-            .bind(status.as_ref())
-            .bind(child_thread_id.to_string())
-            .execute(self.pool.as_ref())
-            .await?;
-        Ok(())
-    }
-
-    pub async fn transition_thread_spawn_edge_status(
-        &self,
-        child_thread_id: ThreadId,
-        expected: crate::DirectionalThreadSpawnEdgeStatus,
-        next: crate::DirectionalThreadSpawnEdgeStatus,
-    ) -> anyhow::Result<bool> {
-        let result = sqlx::query(
-            "UPDATE thread_spawn_edges SET status = ? WHERE child_thread_id = ? AND status = ?",
-        )
-        .bind(next.as_ref())
-        .bind(child_thread_id.to_string())
-        .bind(expected.as_ref())
-        .execute(self.pool.as_ref())
-        .await?;
-        Ok(result.rows_affected() == 1)
-    }
-
-    /// List direct spawned children of `parent_thread_id` whose edge matches `status`.
-    pub async fn list_thread_spawn_children_with_status(
-        &self,
-        parent_thread_id: ThreadId,
-        status: crate::DirectionalThreadSpawnEdgeStatus,
-    ) -> anyhow::Result<Vec<ThreadId>> {
-        self.list_thread_spawn_children_matching(parent_thread_id, Some(status))
-            .await
-    }
-
-    /// List all direct spawned children of `parent_thread_id`.
-    pub async fn list_thread_spawn_children(
-        &self,
-        parent_thread_id: ThreadId,
-    ) -> anyhow::Result<Vec<ThreadId>> {
-        self.list_thread_spawn_children_matching(parent_thread_id, /*status*/ None)
-            .await
-    }
-
-    /// List spawned descendants of `root_thread_id` whose edges match `status`.
-    ///
-    /// Descendants are returned breadth-first by depth, then by thread id for stable ordering.
-    pub async fn list_thread_spawn_descendants_with_status(
-        &self,
-        root_thread_id: ThreadId,
-        status: crate::DirectionalThreadSpawnEdgeStatus,
-    ) -> anyhow::Result<Vec<ThreadId>> {
-        self.list_thread_spawn_descendants_matching(root_thread_id, Some(status))
-            .await
-    }
-
-    /// List all spawned descendants of `root_thread_id`.
-    ///
-    /// Descendants are returned breadth-first by depth, then by thread id for stable ordering.
-    pub async fn list_thread_spawn_descendants(
-        &self,
-        root_thread_id: ThreadId,
-    ) -> anyhow::Result<Vec<ThreadId>> {
-        self.list_thread_spawn_descendants_matching(root_thread_id, /*status*/ None)
-            .await
-    }
-
-    /// Find the root ancestor for a thread-spawn child, if the thread is in a persisted spawn tree.
-    pub async fn find_thread_spawn_root(
-        &self,
-        child_thread_id: ThreadId,
-    ) -> anyhow::Result<Option<ThreadId>> {
-        let rows = sqlx::query(
-            r#"
-WITH RECURSIVE ancestors(parent_thread_id, child_thread_id, depth, path) AS (
-    SELECT parent_thread_id, child_thread_id, 1, printf(',%s,%s,', parent_thread_id, child_thread_id)
-    FROM thread_spawn_edges
-    WHERE child_thread_id = ?
-    UNION ALL
-    SELECT edge.parent_thread_id,
-           edge.child_thread_id,
-           ancestors.depth + 1,
-           ancestors.path || edge.parent_thread_id || ','
-    FROM thread_spawn_edges AS edge
-    JOIN ancestors ON edge.child_thread_id = ancestors.parent_thread_id
-    WHERE instr(ancestors.path, ',' || edge.parent_thread_id || ',') = 0
-)
-SELECT parent_thread_id
-FROM ancestors
-ORDER BY depth DESC
-LIMIT 1
-            "#,
-        )
-        .bind(child_thread_id.to_string())
-        .fetch_all(self.pool.as_ref())
-        .await?;
-        let Some(row) = rows.into_iter().next() else {
-            return Ok(None);
-        };
-        Ok(Some(ThreadId::try_from(
-            row.try_get::<String, _>("parent_thread_id")?,
-        )?))
-    }
-
-    /// Find the direct persisted parent for a spawned thread.
-    pub async fn find_thread_spawn_parent(
-        &self,
-        child_thread_id: ThreadId,
-    ) -> anyhow::Result<Option<ThreadId>> {
-        let row = sqlx::query(
-            "SELECT parent_thread_id FROM thread_spawn_edges WHERE child_thread_id = ?",
-        )
-        .bind(child_thread_id.to_string())
-        .fetch_optional(self.pool.as_ref())
-        .await?;
-        row.map(|row| {
-            ThreadId::try_from(row.try_get::<String, _>("parent_thread_id")?)
-                .map_err(anyhow::Error::from)
-        })
-        .transpose()
-    }
-
-    async fn list_thread_spawn_children_matching(
-        &self,
-        parent_thread_id: ThreadId,
-        status: Option<crate::DirectionalThreadSpawnEdgeStatus>,
-    ) -> anyhow::Result<Vec<ThreadId>> {
-        let mut query = String::from(
-            "SELECT child_thread_id FROM thread_spawn_edges WHERE parent_thread_id = ?",
-        );
-        if status.is_some() {
-            query.push_str(" AND status = ?");
-        }
-        query.push_str(" ORDER BY child_thread_id");
-
-        let mut sql = sqlx::query(query.as_str()).bind(parent_thread_id.to_string());
-        if let Some(status) = status {
-            sql = sql.bind(status.to_string());
-        }
-
-        let rows = sql.fetch_all(self.pool.as_ref()).await?;
-        rows.into_iter()
-            .map(|row| {
-                ThreadId::try_from(row.try_get::<String, _>("child_thread_id")?).map_err(Into::into)
-            })
-            .collect()
-    }
-
-    async fn list_thread_spawn_descendants_matching(
-        &self,
-        root_thread_id: ThreadId,
-        status: Option<crate::DirectionalThreadSpawnEdgeStatus>,
-    ) -> anyhow::Result<Vec<ThreadId>> {
-        let status_filter = if status.is_some() {
-            " AND status = ?"
-        } else {
-            ""
-        };
-        let query = format!(
-            r#"
-WITH RECURSIVE subtree(child_thread_id, depth) AS (
-    SELECT child_thread_id, 1
-    FROM thread_spawn_edges
-    WHERE parent_thread_id = ?{status_filter}
-    UNION ALL
-    SELECT edge.child_thread_id, subtree.depth + 1
-    FROM thread_spawn_edges AS edge
-    JOIN subtree ON edge.parent_thread_id = subtree.child_thread_id
-    WHERE 1 = 1{status_filter}
-)
-SELECT child_thread_id
-FROM subtree
-ORDER BY depth ASC, child_thread_id ASC
-            "#
-        );
-
-        let mut sql = sqlx::query(query.as_str()).bind(root_thread_id.to_string());
-        if let Some(status) = status {
-            let status = status.to_string();
-            sql = sql.bind(status.clone()).bind(status);
-        }
-
-        let rows = sql.fetch_all(self.pool.as_ref()).await?;
-        rows.into_iter()
-            .map(|row| {
-                ThreadId::try_from(row.try_get::<String, _>("child_thread_id")?).map_err(Into::into)
-            })
-            .collect()
-    }
-
-    async fn insert_thread_spawn_edge_if_absent(
-        &self,
-        parent_thread_id: ThreadId,
-        child_thread_id: ThreadId,
-    ) -> anyhow::Result<()> {
-        sqlx::query(
-            r#"
-INSERT INTO thread_spawn_edges (
-    parent_thread_id,
-    child_thread_id,
-    status
-) VALUES (?, ?, ?)
-ON CONFLICT(child_thread_id) DO NOTHING
-            "#,
-        )
-        .bind(parent_thread_id.to_string())
-        .bind(child_thread_id.to_string())
-        .bind(crate::DirectionalThreadSpawnEdgeStatus::Open.as_ref())
-        .execute(self.pool.as_ref())
-        .await?;
-        Ok(())
-    }
-
-    async fn insert_thread_spawn_edge_from_source_if_absent(
-        &self,
-        child_thread_id: ThreadId,
-        source: &str,
-    ) -> anyhow::Result<()> {
-        let Some(parent_thread_id) = thread_spawn_parent_thread_id_from_source_str(source) else {
-            return Ok(());
-        };
-        self.insert_thread_spawn_edge_if_absent(parent_thread_id, child_thread_id)
-            .await
     }
 
     /// Find a rollout path by thread id using the underlying database.
@@ -1267,6 +952,98 @@ INSERT INTO thread_skills (
         self.upsert_thread(&metadata).await
     }
 
+    /// Settle a just-archived thread's persisted lifecycle to a terminal status.
+    ///
+    /// Archive closes the current work, so a row that is still `active`/`waiting`
+    /// (or has no lifecycle fact at all) must not keep reporting running work
+    /// after its rollout has left the live tree. Unfinished work settles as
+    /// `interrupted` (the archive teardown stopped the thread); a row with no
+    /// lifecycle fact settles as `completed` with no message. An already-terminal
+    /// status is left untouched, so a completed thread keeps its
+    /// `last_agent_message`.
+    ///
+    /// The update is a compare-and-set on the value read, so a concurrent newer
+    /// terminal write is never clobbered and repeated calls are no-ops.
+    /// `thread_status` and `last_run_status` stay in sync, matching
+    /// [`Self::set_thread_status`].
+    pub async fn settle_archived_thread_lifecycle(
+        &self,
+        thread_id: ThreadId,
+    ) -> anyhow::Result<bool> {
+        let Some(metadata) = self.get_thread(thread_id).await? else {
+            return Ok(false);
+        };
+        let Some(settled) = settled_archived_lifecycle(metadata.thread_status.as_ref()) else {
+            return Ok(false);
+        };
+        let previous = serialize_thread_lifecycle_status(metadata.thread_status.as_ref())?;
+        let settled = serialize_thread_lifecycle_status(Some(&settled))?;
+        // Compare-and-set on the value we read: a concurrent newer terminal write
+        // wins instead of being clobbered by this settle.
+        let result = sqlx::query(
+            r#"
+UPDATE threads
+SET thread_status = ?, last_run_status = ?
+WHERE id = ? AND thread_status IS ?
+            "#,
+        )
+        .bind(settled.as_deref())
+        .bind(settled.as_deref())
+        .bind(thread_id.to_string())
+        .bind(previous.as_deref())
+        .execute(self.pool.as_ref())
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Settle archived threads whose persisted lifecycle is still `active` but
+    /// whose rollout file no longer exists.
+    ///
+    /// Older archive paths moved the rollout and marked the row archived without
+    /// writing a terminal lifecycle, so a running thread could stay `active`
+    /// forever. Once the rollout is gone there is no live turn behind that
+    /// status, so it is a stale fact rather than authority; settle it as
+    /// `interrupted`, matching the archive teardown that stopped the thread.
+    ///
+    /// Only rows that are both archived and missing their rollout are touched,
+    /// so an archived thread whose file is still present (a real in-flight
+    /// archive) keeps its status, and active threads are never affected.
+    /// Idempotent: re-running finds nothing to repair.
+    pub async fn repair_archived_active_threads_without_rollout(&self) -> anyhow::Result<usize> {
+        // `thread_status` is compact `serde_json` output, so the tag has no
+        // interior whitespace. Only unfinished rows can be stale.
+        let rows = sqlx::query_as::<_, (String, String)>(
+            r#"
+SELECT id, rollout_path FROM threads
+WHERE archived = 1
+  AND (thread_status LIKE '%"type":"active"%' OR thread_status LIKE '%"type":"waiting"%')
+            "#,
+        )
+        .fetch_all(self.pool.as_ref())
+        .await?;
+
+        let mut repaired = 0;
+        for (id, rollout_path) in rows {
+            let Ok(thread_id) = ThreadId::from_string(&id) else {
+                continue;
+            };
+            // `unwrap_or(true)` treats an unreadable path as present: only a
+            // definite "file is gone" justifies rewriting the row.
+            if tokio::fs::try_exists(rollout_path).await.unwrap_or(true) {
+                continue;
+            }
+            if self.settle_archived_thread_lifecycle(thread_id).await? {
+                repaired += 1;
+            }
+        }
+        if repaired > 0 {
+            tracing::warn!(
+                "settled {repaired} archived thread(s) still active with a missing rollout"
+            );
+        }
+        Ok(repaired)
+    }
+
     /// Mark a thread as unarchived using the underlying database.
     pub async fn mark_unarchived(
         &self,
@@ -1367,189 +1144,6 @@ ON CONFLICT(thread_id) DO UPDATE SET
         Ok(deleted_threads)
     }
 
-    pub async fn get_agent_deletion_state(
-        &self,
-        thread_id: ThreadId,
-    ) -> anyhow::Result<Option<AgentDeletionState>> {
-        let state = sqlx::query_scalar::<_, String>(
-            "SELECT state FROM agent_deletion_states WHERE thread_id = ?",
-        )
-        .bind(thread_id.to_string())
-        .fetch_optional(self.pool.as_ref())
-        .await?;
-        state
-            .map(|state| {
-                state
-                    .parse::<AgentDeletionState>()
-                    .map_err(anyhow::Error::from)
-            })
-            .transpose()
-    }
-
-    pub async fn list_unavailable_agent_ids(&self) -> anyhow::Result<Vec<ThreadId>> {
-        let rows = sqlx::query_scalar::<_, String>("SELECT thread_id FROM agent_deletion_states")
-            .fetch_all(self.pool.as_ref())
-            .await?;
-        rows.into_iter()
-            .map(|thread_id| ThreadId::try_from(thread_id).map_err(anyhow::Error::from))
-            .collect()
-    }
-
-    pub async fn begin_agent_subtree_deletion(
-        &self,
-        thread_ids: &[ThreadId],
-    ) -> anyhow::Result<AgentDeletionAdmission> {
-        if thread_ids.is_empty() {
-            anyhow::bail!("agent deletion subtree must not be empty");
-        }
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let mut existing_states = Vec::new();
-        for thread_id in thread_ids {
-            if let Some(state) = sqlx::query_scalar::<_, String>(
-                "SELECT state FROM agent_deletion_states WHERE thread_id = ?",
-            )
-            .bind(thread_id.to_string())
-            .fetch_optional(&mut *transaction)
-            .await?
-            {
-                existing_states.push((*thread_id, state));
-            }
-        }
-        if existing_states.len() == thread_ids.len()
-            && existing_states
-                .iter()
-                .all(|(_, state)| state == AgentDeletionState::Deleted.as_ref())
-        {
-            transaction.rollback().await?;
-            return Ok(AgentDeletionAdmission::AlreadyDeleted);
-        }
-        if !existing_states.is_empty() {
-            transaction.rollback().await?;
-            return Ok(AgentDeletionAdmission::Conflict);
-        }
-        let thread_ids = thread_ids
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>();
-        let updated_at_ms = Utc::now().timestamp_millis();
-        for chunk in thread_ids.chunks(AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE) {
-            let mut builder = QueryBuilder::<Sqlite>::new(
-                "INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms) ",
-            );
-            builder.push_values(chunk, |mut row, thread_id| {
-                row.push_bind(thread_id.as_str())
-                    .push_bind(AgentDeletionState::Deleting.as_ref())
-                    .push_bind(updated_at_ms);
-            });
-            builder.build().execute(&mut *transaction).await?;
-        }
-        transaction.commit().await?;
-        Ok(AgentDeletionAdmission::Started)
-    }
-
-    pub async fn extend_agent_subtree_deletion(
-        &self,
-        claimed_thread_ids: &[ThreadId],
-        expanded_thread_ids: &[ThreadId],
-    ) -> anyhow::Result<AgentDeletionAdmission> {
-        if claimed_thread_ids.is_empty() || expanded_thread_ids.is_empty() {
-            anyhow::bail!("agent deletion subtree must not be empty");
-        }
-        let claimed_thread_ids = claimed_thread_ids.iter().copied().collect::<HashSet<_>>();
-        if !claimed_thread_ids
-            .iter()
-            .all(|thread_id| expanded_thread_ids.contains(thread_id))
-        {
-            return Ok(AgentDeletionAdmission::Conflict);
-        }
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        for thread_id in expanded_thread_ids {
-            let existing_state = sqlx::query_scalar::<_, String>(
-                "SELECT state FROM agent_deletion_states WHERE thread_id = ?",
-            )
-            .bind(thread_id.to_string())
-            .fetch_optional(&mut *transaction)
-            .await?;
-            if claimed_thread_ids.contains(thread_id) {
-                if existing_state.as_deref() != Some(AgentDeletionState::Deleting.as_ref()) {
-                    transaction.rollback().await?;
-                    return Ok(AgentDeletionAdmission::Conflict);
-                }
-            } else if existing_state.is_some() {
-                transaction.rollback().await?;
-                return Ok(AgentDeletionAdmission::Conflict);
-            }
-        }
-        let unclaimed_thread_ids = expanded_thread_ids
-            .iter()
-            .filter(|thread_id| !claimed_thread_ids.contains(thread_id))
-            .map(ToString::to_string)
-            .collect::<Vec<_>>();
-        let updated_at_ms = Utc::now().timestamp_millis();
-        for chunk in unclaimed_thread_ids.chunks(AGENT_DELETION_EXTENSION_INSERT_CHUNK_SIZE) {
-            let mut builder = QueryBuilder::<Sqlite>::new(
-                "INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms) ",
-            );
-            builder.push_values(chunk, |mut row, thread_id| {
-                row.push_bind(thread_id.as_str())
-                    .push_bind(AgentDeletionState::Deleting.as_ref())
-                    .push_bind(updated_at_ms);
-            });
-            builder.build().execute(&mut *transaction).await?;
-        }
-        transaction.commit().await?;
-        Ok(AgentDeletionAdmission::Started)
-    }
-
-    pub async fn set_agent_subtree_deletion_state(
-        &self,
-        thread_ids: &[ThreadId],
-        state: AgentDeletionState,
-    ) -> anyhow::Result<()> {
-        let thread_ids = thread_ids
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>();
-        let mut transaction = self.pool.begin().await?;
-        let updated_at_ms = Utc::now().timestamp_millis();
-        for chunk in thread_ids.chunks(AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE) {
-            let mut builder = QueryBuilder::<Sqlite>::new(
-                r#"
-INSERT INTO agent_deletion_states (thread_id, state, updated_at_ms)
-                "#,
-            );
-            builder.push_values(chunk, |mut row, thread_id| {
-                row.push_bind(thread_id.as_str())
-                    .push_bind(state.as_ref())
-                    .push_bind(updated_at_ms);
-            });
-            builder.push(
-                r#"
-ON CONFLICT(thread_id) DO UPDATE SET
-    state = excluded.state,
-    updated_at_ms = excluded.updated_at_ms
-                "#,
-            );
-            builder.build().execute(&mut *transaction).await?;
-        }
-        transaction.commit().await?;
-        Ok(())
-    }
-
-    pub async fn clear_agent_subtree_deletion(
-        &self,
-        thread_ids: &[ThreadId],
-    ) -> anyhow::Result<()> {
-        let mut transaction = self.pool.begin().await?;
-        for thread_id in thread_ids {
-            sqlx::query("DELETE FROM agent_deletion_states WHERE thread_id = ?")
-                .bind(thread_id.to_string())
-                .execute(&mut *transaction)
-                .await?;
-        }
-        transaction.commit().await?;
-        Ok(())
-    }
 }
 
 pub(super) fn push_thread_select_columns(builder: &mut QueryBuilder<'_, Sqlite>) {
@@ -1658,15 +1252,23 @@ fn serialize_thread_lifecycle_status(
         .map_err(anyhow::Error::from)
 }
 
-fn thread_spawn_parent_thread_id_from_source_str(source: &str) -> Option<ThreadId> {
-    let parsed_source = serde_json::from_str(source)
-        .or_else(|_| serde_json::from_value::<SessionSource>(Value::String(source.to_string())));
-    match parsed_source.ok() {
-        Some(SessionSource::SubAgent(protocol::protocol::SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            ..
-        })) => Some(parent_thread_id),
-        _ => None,
+/// Terminal status an archived thread should carry, or `None` when its current
+/// status is already terminal (or already settled).
+fn settled_archived_lifecycle(
+    status: Option<&ThreadLifecycleStatus>,
+) -> Option<ThreadLifecycleStatus> {
+    match status {
+        Some(ThreadLifecycleStatus::Active { .. } | ThreadLifecycleStatus::Waiting { .. }) => {
+            Some(ThreadLifecycleStatus::Final {
+                result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
+            })
+        }
+        None | Some(ThreadLifecycleStatus::NotLoaded | ThreadLifecycleStatus::Initializing) => {
+            Some(ThreadLifecycleStatus::completed(/*last_agent_message*/ None))
+        }
+        Some(
+            ThreadLifecycleStatus::Final { .. } | ThreadLifecycleStatus::SystemError { .. },
+        ) => None,
     }
 }
 
@@ -1743,10 +1345,7 @@ pub(super) fn push_thread_filters<'a>(
     }
     if let Some(anchor) = anchor {
         let anchor_ts = datetime_to_epoch_millis(anchor.ts);
-        let column = match sort_key {
-            SortKey::CreatedAt => "threads.created_at_ms",
-            SortKey::UpdatedAt => "threads.updated_at_ms",
-        };
+        let column = thread_sort_column(sort_key);
         let operator = match sort_direction {
             SortDirection::Asc => ">",
             SortDirection::Desc => "<",
@@ -1778,10 +1377,7 @@ pub(super) fn push_thread_order_and_limit(
     sort_direction: SortDirection,
     limit: usize,
 ) {
-    let order_column = match sort_key {
-        SortKey::CreatedAt => "threads.created_at_ms",
-        SortKey::UpdatedAt => "threads.updated_at_ms",
-    };
+    let order_column = thread_sort_column(sort_key);
     let order_direction = match sort_direction {
         SortDirection::Asc => "ASC",
         SortDirection::Desc => "DESC",
@@ -1798,12 +1394,21 @@ pub(super) fn push_thread_order_and_limit(
 
 fn anchor_from_item(item: &crate::ThreadMetadata, sort_key: SortKey) -> Anchor {
     let ts = match sort_key {
-        SortKey::CreatedAt => item.created_at,
+        // Rollout names no longer carry a timestamp: listings order both sort
+        // keys by the rollout head mtime, so `CreatedAt` shares the update clock.
+        SortKey::CreatedAt => item.updated_at,
         SortKey::UpdatedAt => item.updated_at,
     };
     Anchor {
         ts,
         id: Some(item.id),
+    }
+}
+
+fn thread_sort_column(sort_key: SortKey) -> &'static str {
+    match sort_key {
+        // See `anchor_from_item`: both keys order by the rollout head mtime.
+        SortKey::CreatedAt | SortKey::UpdatedAt => "threads.updated_at_ms",
     }
 }
 
@@ -1834,6 +1439,7 @@ mod tests {
     use crate::DirectionalThreadSpawnEdgeStatus;
     use crate::runtime::test_support::test_thread_metadata;
     use crate::runtime::test_support::unique_temp_dir;
+    use chrono::Utc;
     use pretty_assertions::assert_eq;
     use protocol::protocol::EventMsg;
     use protocol::protocol::GitInfo;
@@ -1844,6 +1450,7 @@ mod tests {
     use protocol::protocol::ThreadSkillKind;
     use protocol::subscriptions::PersistedSubscription;
     use serde_json::json;
+    use state_api::ThreadSpawnEdgeAdmission;
     use std::path::PathBuf;
 
     fn dynamic_tool(position: usize, namespace: Option<String>) -> DynamicToolSpec {
@@ -3295,7 +2902,6 @@ END
         for outcome in [
             ThreadLifecycleStatus::Final { result: ThreadLifecycleFinalStatus::Interrupted },
             ThreadLifecycleStatus::completed(Some("done".to_string())),
-            ThreadLifecycleStatus::Final { result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted },
             ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::Command },
             ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::Child },
         ] {
@@ -3359,6 +2965,99 @@ END
         let loaded = runtime.get_thread(id).await.unwrap().unwrap();
         assert_eq!(loaded.title, initial.title);
         assert_eq!(loaded.thread_status, Some(initial_status));
+    }
+
+    #[tokio::test]
+    async fn repair_settles_only_archived_active_threads_with_missing_rollout() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let active = ThreadLifecycleStatus::Active {
+            active_flags: vec![protocol::protocol::ThreadLifecycleActiveFlag::Running],
+        };
+        let interrupted = ThreadLifecycleStatus::Final {
+            result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
+        };
+
+        // Archived + active + rollout missing: stale, must be settled.
+        let stale = ThreadId::new();
+        let mut stale_metadata = test_thread_metadata(&codex_home, stale, codex_home.clone());
+        stale_metadata.archived_at = Some(Utc::now());
+        runtime
+            .upsert_thread(&stale_metadata)
+            .await
+            .expect("insert stale row");
+        runtime
+            .set_thread_status(stale, Some(&active))
+            .await
+            .expect("mark stale active");
+
+        // Archived + active + rollout present: a real in-flight archive, untouched.
+        let live_archive = ThreadId::new();
+        let mut live_archive_metadata =
+            test_thread_metadata(&codex_home, live_archive, codex_home.clone());
+        tokio::fs::write(&live_archive_metadata.rollout_path, b"{}\n")
+            .await
+            .expect("write rollout");
+        live_archive_metadata.archived_at = Some(Utc::now());
+        runtime
+            .upsert_thread(&live_archive_metadata)
+            .await
+            .expect("insert archived row with rollout");
+        runtime
+            .set_thread_status(live_archive, Some(&active))
+            .await
+            .expect("mark archived row active");
+
+        // Active + active + rollout missing: not archived, must be untouched.
+        let active_thread = ThreadId::new();
+        let active_metadata = test_thread_metadata(&codex_home, active_thread, codex_home.clone());
+        runtime
+            .upsert_thread(&active_metadata)
+            .await
+            .expect("insert active row");
+        runtime
+            .set_thread_status(active_thread, Some(&active))
+            .await
+            .expect("mark active row active");
+
+        let repaired = runtime
+            .repair_archived_active_threads_without_rollout()
+            .await
+            .expect("repair should succeed");
+        assert_eq!(repaired, 1);
+        assert_eq!(
+            runtime.get_thread(stale).await.unwrap().unwrap().thread_status,
+            Some(interrupted.clone()),
+        );
+        assert_eq!(
+            runtime
+                .get_thread(live_archive)
+                .await
+                .unwrap()
+                .unwrap()
+                .thread_status,
+            Some(active.clone()),
+        );
+        assert_eq!(
+            runtime
+                .get_thread(active_thread)
+                .await
+                .unwrap()
+                .unwrap()
+                .thread_status,
+            Some(active),
+        );
+
+        // Idempotent: the settled row no longer matches the repair predicate.
+        assert_eq!(
+            runtime
+                .repair_archived_active_threads_without_rollout()
+                .await
+                .expect("second repair should succeed"),
+            0,
+        );
     }
 
     #[tokio::test]
@@ -3750,6 +3449,93 @@ END
     }
 
     #[tokio::test]
+    async fn list_threads_created_at_orders_by_updated_at_when_they_differ() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let ids = [
+            ThreadId::from_string("00000000-0000-0000-0000-000000000211").expect("valid thread id"),
+            ThreadId::from_string("00000000-0000-0000-0000-000000000212").expect("valid thread id"),
+            ThreadId::from_string("00000000-0000-0000-0000-000000000213").expect("valid thread id"),
+        ];
+        // Creation order and update order are deliberately reversed, so ordering
+        // by `updated_at` is observably different from ordering by `created_at`.
+        let rows = [
+            (ids[0], 1_700_000_100, 1_700_000_900),
+            (ids[1], 1_700_000_200, 1_700_000_800),
+            (ids[2], 1_700_000_300, 1_700_000_700),
+        ];
+        for (thread_id, created_at, updated_at) in rows {
+            let mut metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+            metadata.created_at =
+                DateTime::<Utc>::from_timestamp(created_at, 0).expect("created timestamp");
+            metadata.updated_at =
+                DateTime::<Utc>::from_timestamp(updated_at, 0).expect("updated timestamp");
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("thread insert should succeed");
+        }
+
+        let first_page = runtime
+            .list_threads(
+                /*page_size*/ 2,
+                ThreadFilterOptions {
+                    archived_only: false,
+                    allowed_sources: &[],
+                    model_providers: None,
+                    cwd_filters: None,
+                    anchor: None,
+                    sort_key: SortKey::CreatedAt,
+                    sort_direction: SortDirection::Desc,
+                    search_term: None,
+                },
+            )
+            .await
+            .expect("first page should succeed");
+        let first_page_ids = first_page
+            .items
+            .iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>();
+        assert_eq!(first_page_ids, vec![ids[0], ids[1]]);
+        assert_eq!(
+            first_page.next_anchor,
+            Some(Anchor {
+                ts: DateTime::<Utc>::from_timestamp(1_700_000_800, 0).expect("anchor timestamp"),
+                id: Some(ids[1]),
+            })
+        );
+
+        let second_page = runtime
+            .list_threads(
+                /*page_size*/ 2,
+                ThreadFilterOptions {
+                    archived_only: false,
+                    allowed_sources: &[],
+                    model_providers: None,
+                    cwd_filters: None,
+                    anchor: first_page.next_anchor.as_ref(),
+                    sort_key: SortKey::CreatedAt,
+                    sort_direction: SortDirection::Desc,
+                    search_term: None,
+                },
+            )
+            .await
+            .expect("second page should succeed");
+        assert_eq!(
+            second_page
+                .items
+                .iter()
+                .map(|item| item.id)
+                .collect::<Vec<_>>(),
+            vec![ids[2]]
+        );
+        assert_eq!(second_page.next_anchor, None);
+    }
+
+    #[tokio::test]
     async fn list_threads_created_at_paginates_across_same_timestamp() {
         let codex_home = unique_temp_dir();
         let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
@@ -3795,10 +3581,12 @@ END
             .map(|item| item.id)
             .collect::<Vec<_>>();
         assert_eq!(first_page_ids, vec![ids[2], ids[1]]);
+        // `CreatedAt` now orders by the same mtime clock as `UpdatedAt`, so the
+        // page anchor carries the item's `updated_at`, not its `created_at`.
         assert_eq!(
             first_page.next_anchor,
             Some(Anchor {
-                ts: created_at,
+                ts: first_page.items[1].updated_at,
                 id: Some(ids[1]),
             })
         );
@@ -4169,7 +3957,6 @@ END
                 model: "live-model".to_string(),
                 personality: None,
                 collaboration_mode: None,
-                realtime_active: None,
                 effort: None,
                 summary: protocol::config_types::ReasoningSummary::Auto,
                 user_instructions: None,

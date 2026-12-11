@@ -37,7 +37,6 @@ mod plugin_share;
 mod plugin_uninstall;
 mod process_exec;
 mod rate_limits;
-mod realtime_conversation;
 mod remote_control;
 #[cfg(debug_assertions)]
 mod remote_thread_store;
@@ -47,6 +46,7 @@ mod review;
 mod safety_check_downgrade;
 mod skills_list;
 mod strict_config;
+mod test_config;
 mod thread_archive;
 mod thread_client_recovery;
 mod thread_fork;

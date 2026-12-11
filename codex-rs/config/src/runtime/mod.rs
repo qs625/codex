@@ -26,7 +26,6 @@ use config_state::io_error_from_config_error;
 use config_state::merge_toml_values;
 use config_toml::config_toml::ConfigToml;
 use config_toml::config_toml::DEFAULT_PROJECT_DOC_MAX_BYTES;
-pub use config_toml::config_toml::RealtimeConfig;
 use config_toml::config_without_lock_controls;
 pub use config_toml::deserialize_config_toml_with_base;
 use config_toml::profile_toml::ConfigProfile;
@@ -38,7 +37,6 @@ use config_types::McpServerDisabledReason;
 use config_types::McpServerTransportConfig;
 use config_types::MemoriesConfig;
 use config_types::OAuthCredentialsStoreMode;
-pub use config_types::RealtimeAudioConfig;
 use config_types::ThreadStoreToml;
 use config_types::ToolSuggestConfig;
 use config_types::ToolSuggestDisabledTool;
@@ -57,7 +55,7 @@ use file_system::ExecutorFileSystem;
 use file_system::LOCAL_FS;
 use git_info::resolve_root_git_project_for_trust;
 use utils_absolute_path::AbsolutePathBuf;
-use utils_path::normalize_for_native_workdir;
+use utils_absolute_path::normalize_for_native_workdir;
 use command_service_api::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
 use mcp_types::McpConfig;
 use memory_service_api::memory_root;
@@ -245,14 +243,15 @@ pub(crate) const DEFAULT_THREAD_IDLE_UNLOAD_SEC: u64 = 30 * 60;
 
 /// Default idle window before an MCP server child is released.
 ///
-/// Calibrated against installed `mcp_child_ready` data: the most expensive
-/// server (`codex_apps`) takes 2.7-4.0s to cold start, and `rea` 1.0-1.3s, so
-/// a short window would make ordinary context switching pay that cost
-/// repeatedly. 30 minutes keeps release invisible for a thread the user
-/// returns to within a normal work session, while still bounding memory for
-/// threads abandoned for hours. Cheap-to-restart servers should override this
-/// downward via `agents.mcp_idle_release_sec_by_server`.
-pub(crate) const DEFAULT_MCP_IDLE_RELEASE_SEC: u64 = 30 * 60;
+/// `0` disables MCP-level idle release: a server that is not in use is kept
+/// connected until its thread is unloaded. Thread-level unloading
+/// (`thread_idle_unload_sec`) already closes every MCP client for an abandoned
+/// thread, so a second per-server window mainly risks tearing down long-lived
+/// push channels (for example an `mcp-input` GET SSE stream) for no memory win
+/// when the server runs out of process. The knob is retained for deployments
+/// with many heavy, cold-starting MCP servers: set `agents.mcp_idle_release_sec`
+/// (or `mcp_idle_release_sec_by_server`) to a positive number to re-enable it.
+pub(crate) const DEFAULT_MCP_IDLE_RELEASE_SEC: u64 = 0;
 
 /// Default scan interval for idle MCP release.
 pub(crate) const DEFAULT_MCP_IDLE_SCAN_SEC: u64 = 60;
@@ -453,7 +452,7 @@ fn normalize_guardian_policy_config(value: Option<&str>) -> Option<String> {
 /// - If `MORPHEUS_HOME` is not set, this function does not verify that the
 ///   directory exists.
 pub fn find_codex_home() -> std::io::Result<AbsolutePathBuf> {
-    utils_home_dir::find_codex_home()
+    utils_absolute_path::find_codex_home()
 }
 
 /// Returns the path to the folder where Codex logs are stored. Does not verify

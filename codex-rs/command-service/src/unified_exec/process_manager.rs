@@ -1434,7 +1434,7 @@ impl UnifiedExecProcessManager {
                     "failed to serialize Windows sandbox policy: {err}"
                 ))
             })?;
-            let codex_home = utils_home_dir::find_codex_home().map_err(|err| {
+            let codex_home = utils_absolute_path::find_codex_home().map_err(|err| {
                 UnifiedExecError::create_process(format!(
                     "windows sandbox: failed to resolve codex_home: {err}"
                 ))
@@ -1607,7 +1607,15 @@ impl UnifiedExecProcessManager {
         let requirement = request.exec_approval_requirement.clone();
         let already_approved = match &requirement {
             ExecApprovalRequirement::Skip { .. } => {
-                if strict_auto_review {
+                // The tool layer already ran the guardian review and marked the
+                // request preapproved; reviewing again here would double-charge
+                // the guardian for a command the strict turn grant covers.
+                if matches!(
+                    request.approval_mode,
+                    crate::unified_exec::ExecCommandApprovalMode::AlreadyApproved
+                ) {
+                    true
+                } else if strict_auto_review {
                     request_unified_exec_approval(
                         request,
                         context,
@@ -1621,10 +1629,7 @@ impl UnifiedExecProcessManager {
                     .map_err(|err| UnifiedExecError::create_process(format!("{err:?}")))?;
                     true
                 } else {
-                    matches!(
-                        request.approval_mode,
-                        crate::unified_exec::ExecCommandApprovalMode::AlreadyApproved
-                    )
+                    false
                 }
             }
             ExecApprovalRequirement::Forbidden { reason } => {

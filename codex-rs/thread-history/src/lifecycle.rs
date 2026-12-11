@@ -30,6 +30,22 @@ impl ThreadHistoryBuilder {
         }
         self.pending_compact_summary_echo = None;
 
+        if let ResponseItem::McpInput { id, input } = payload {
+            let id = id
+                .clone()
+                .unwrap_or_else(|| format!("mcp-input-{}", uuid::Uuid::new_v4()));
+            self.upsert_item_in_current_turn(ThreadItem::McpInput {
+                id,
+                server_name: input.server_name.clone(),
+                source: input.source.clone(),
+                text: input.text.clone(),
+                attachments: input.attachments.clone(),
+                content: input.content.clone(),
+                created_at_ms: input.created_at_ms,
+            });
+            return;
+        }
+
         if !is_checkpoint_compaction_prompt(payload) {
             return;
         }

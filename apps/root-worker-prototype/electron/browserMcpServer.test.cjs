@@ -8,6 +8,14 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { EventEmitter } = require("node:events");
 
+function withTestTimeout(promise, message, ms = 5_000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 // Builds the real MCP adapter with a real in-memory task store, so the tests
 // exercise the same wiring main.cjs uses (store + thread cwd + broadcast).
 function makeProjectTaskTools(overrides = {}) {
@@ -161,6 +169,9 @@ test("HTTP lifecycle, JSON-RPC handshake, validation, cancellation and restart",
     assert.match(endpoint, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
     const initialized = await (await post({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json();
     assert.equal(initialized.result.protocolVersion, "2025-06-18");
+    // Instructions must tell the agent that `reply` is the only reply channel.
+    assert.match(initialized.result.instructions, /`reply` tool is the only channel/);
+    assert.match(initialized.result.instructions, /not shown as a reply/);
     assert.equal((await post({ method: "notifications/initialized" })).status, 202);
     // tools/list echoes whatever the adapter published, untouched.
     const listed = (await (await post({ id: 2, method: "tools/list" })).json()).result.tools;
@@ -274,7 +285,7 @@ test("cancellation while the page focuses never dispatches a later Enter", async
   assert.equal(keyEvents, 0);
 });
 
-test("tools/list publishes browser, manage_project_tasks, and schedule tools", async () => {
+test("tools/list publishes browser, manage_project_tasks, publish_artifact, reply, schedule, and runtime restart tools", async () => {
   const { tools, store } = makeProjectTaskTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
@@ -283,13 +294,20 @@ test("tools/list publishes browser, manage_project_tasks, and schedule tools", a
     assert.deepEqual(listed.map((tool) => tool.name), [
       "browser",
       "manage_project_tasks",
+      "publish_artifact",
+      "reply",
       "schedule_subscribe",
       "schedule_unsubscribe",
       "schedule_list",
+      "request_runtime_restart",
     ]);
     const task = listed.find((tool) => tool.name === "manage_project_tasks");
     assert.equal(task.inputSchema.type, "object");
     assert.ok(task.inputSchema.properties.action.enum.includes("list"));
+    const reply = listed.find((tool) => tool.name === "reply");
+    assert.match(reply.description, /channel that delivers an answer for an inbound client input/);
+    assert.match(reply.description, /lark_reply_message/);
+    assert.match(reply.description, /not shown as a reply/);
   } finally {
     await server.stop();
     store.close();
@@ -427,7 +445,7 @@ test("HTTP rejects browser-origin and non-JSON POSTs before any tool side effect
 test("actual main adapter uses owned, selected, then any existing host without UI activation", async () => {
   const { createBrowserPanelTabLifecycle } = require("./browserPanelTabs.cjs");
   const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-  const start = source.indexOf("const browserMcpTools = createBrowserMcpTools(");
+  const start = source.indexOf("const browserMcpAdapter = {");
   const end = source.indexOf("const browserMcpServer =", start);
   const windows = [{ id: 1, isDestroyed: () => false }, { id: 2, isDestroyed: () => false }];
   const panels = new Map();
@@ -564,9 +582,14 @@ test("initialize binds a thread session and GET SSE delivers mcp-input pushes", 
     assert.equal(server.isThreadReachable("thread-A"), true);
     assert.equal(connected, "thread-A");
 
-    // A push to the thread arrives as an io.codex/mcp-input notification.
+    // A push to the thread arrives as a mcp-input notification.
     assert.equal(
-      server.pushMcpInput("thread-A", "evt-1", { tool: "schedule_subscribe", text: "hi" }),
+      server.pushMcpInput(
+        "thread-A",
+        "evt-1",
+        { tool: "schedule_subscribe", text: "hi" },
+        "hi",
+      ),
       true,
     );
     let buffer = "";
@@ -575,10 +598,12 @@ test("initialize binds a thread session and GET SSE delivers mcp-input pushes", 
       const { value, done } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      if (buffer.includes("io.codex/mcp-input")) break;
+      if (buffer.includes("mcp-input")) break;
     }
-    assert.match(buffer, /io\.codex\/mcp-input/);
+    assert.match(buffer, /notifications\/mcp-input/);
+    assert.doesNotMatch(buffer, /io\.codex|io\.morpheus/);
     assert.match(buffer, /"inputId":"evt-1"/);
+    assert.match(buffer, /"text":"hi"/);
 
     // Disconnect tears the session down; the thread is no longer reachable.
     controller.abort();
@@ -624,6 +649,304 @@ test("DELETE ends a session so the thread is no longer reachable", async () => {
     assert.equal(server.isThreadReachable("thread-D"), false);
     assert.equal(server.pushMcpInput("thread-D", "evt", {}), false);
     controller.abort();
+  } finally {
+    await server.stop();
+  }
+});
+
+test("runtime restart reply is written before the shutdown it schedules can finish", async () => {
+  // End-to-end over the real HTTP MCP server: the graceful shutdown models the
+  // app-server, which waits for the exec cell that issued this call to settle.
+  // The tool must reply first; only then may shutdown complete. If the tool
+  // awaited shutdown (the old behavior), this test would hang.
+  const order = [];
+  let releaseShutdown;
+  const shutdownGate = new Promise((resolve) => { releaseShutdown = resolve; });
+  const tools = createBrowserMcpTools({
+    entries: () => [],
+    threadAgentPath: (threadId) => (threadId === "thread-self" ? "/self" : null),
+    gracefulShutdownAppServer: async () => {
+      order.push("shutdown-begin");
+      await shutdownGate;
+      order.push("shutdown-end");
+      return { ok: true };
+    },
+    appExit: async () => { order.push("exit"); },
+  });
+  const { server } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    // A regression to awaiting shutdown would hang this fetch; fail fast.
+    const response = await withTestTimeout(fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: {
+          name: "request_runtime_restart",
+          arguments: { reason: "integration" },
+          _meta: { threadId: "thread-self" },
+        },
+      }),
+    }), "runtime restart reply blocked (self-wait deadlock regressed)");
+    const reply = await response.json();
+    // The reply arrived while shutdown is still gated open.
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.accepted, true);
+    assert.equal(reply.result.structuredContent.shutdown, "scheduled");
+    // The reply was delivered even though shutdown has not finished (it may
+    // have begun on the deferred tick, but must be blocked on the gate).
+    assert.ok(!order.includes("shutdown-end"), `shutdown must still be gated: ${order}`);
+    assert.ok(!order.includes("exit"), `payload must not exit yet: ${order}`);
+    // Let the deferred tick start shutdown; it blocks on the gate.
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(order.includes("shutdown-begin"));
+    // Releasing the gate models the exec cell settling after it got the reply.
+    releaseShutdown();
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(order, ["shutdown-begin", "shutdown-end", "exit"]);
+  } finally {
+    await server.stop();
+  }
+});
+
+function makeClientToolTools(overrides = {}) {
+  const tools = createBrowserMcpTools({
+    entries: () => [],
+    ...overrides,
+  });
+  return { tools };
+}
+
+test("tools/call publish_artifact returns the normalized artifact as a typed result", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "publish_artifact",
+        arguments: {
+          title: "Inline chart",
+          source: { type: "inline", content: "<svg/>", mimeType: "image/svg+xml" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.ok, true);
+    assert.equal(reply.result.structuredContent.artifact.title, "Inline chart");
+    assert.equal(reply.result.structuredContent.artifact.mimeType, "image/svg+xml");
+    assert.equal(
+      reply.result.structuredContent.artifact.source.content,
+      "<svg/>",
+    );
+  } finally {
+    await server.stop();
+  }
+});
+
+test("tools/call publish_artifact reports invalid arguments as a typed tool error", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: { name: "publish_artifact", arguments: { title: "" }, _meta: { threadId: "A" } },
+    });
+    assert.equal(reply.error, undefined);
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply rejects source=lark and points at the lark MCP tool", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          source: "lark",
+          message_id: "om_1",
+          content: { type: "text", text: "收到" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
+    assert.match(reply.result.structuredContent.error.message, /lark_reply_message/);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply with message_id but no source is rejected instead of silently acking", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: { message_id: "om_infer", content: { type: "text", text: "hi" } },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
+    assert.match(reply.result.structuredContent.error.message, /lark_reply_message/);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply tool schema is client-only", async () => {
+  const { tools } = makeClientToolTools();
+  const tool = tools.tools.find((entry) => entry.name === "reply");
+  assert.ok(tool, "reply tool must be published");
+  assert.deepEqual(tool.inputSchema.properties.source.enum, ["client"]);
+  assert.equal(
+    tool.inputSchema.properties.message_id,
+    undefined,
+    "reply no longer exposes message_id",
+  );
+  assert.equal(
+    tool.inputSchema.properties.reply_in_thread,
+    undefined,
+    "reply no longer exposes reply_in_thread",
+  );
+  assert.equal(
+    tool.inputSchema.properties.idempotency_key,
+    undefined,
+    "reply no longer exposes idempotency_key",
+  );
+  assert.deepEqual(tool.inputSchema.required, ["content"]);
+  const contentTypes = tool.inputSchema.properties.content.anyOf
+    .map((branch) => branch.properties.type.enum[0])
+    .sort();
+  assert.deepEqual(contentTypes, ["artifact", "text"]);
+  assert.match(tool.description, /lark_reply_message/);
+});
+
+test("reply rejects artifact content for an unknown source without pretending success", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          source: "agent",
+          content: { type: "artifact", title: "T", mimeType: "text/html", content: "<p>x</p>" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply with the default client source never duplicates a bubble but returns artifact content", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const text = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: { content: { type: "text", text: "hi" } },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(text.result.isError, false);
+    assert.equal(text.result.structuredContent.ok, true);
+    assert.equal(text.result.structuredContent.source, "client");
+    assert.equal(text.result.structuredContent.artifact, undefined);
+
+    const artifact = await post(endpoint, {
+      id: 2, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          source: "client",
+          content: { type: "artifact", title: "Card", mimeType: "text/markdown", content: "# hi" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(artifact.result.isError, false);
+    assert.equal(artifact.result.structuredContent.artifact.title, "Card");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply rejects an unknown source with a typed error", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          source: "agent",
+          content: { type: "text", text: "hi" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.error, undefined);
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply on client input rejects malformed content types instead of reporting success", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    for (const content of [
+      { type: "bogus", text: "x" },
+      { text: "x" },
+      { type: "text", text: "  " },
+    ]) {
+      const reply = await post(endpoint, {
+        id: JSON.stringify(content), method: "tools/call",
+        params: {
+          name: "reply",
+          arguments: { content },
+          _meta: { threadId: "A" },
+        },
+      });
+      assert.equal(reply.result.isError, true, JSON.stringify(content));
+      assert.equal(
+        reply.result.structuredContent.error.code,
+        "invalid_arguments",
+        JSON.stringify(content),
+      );
+    }
   } finally {
     await server.stop();
   }

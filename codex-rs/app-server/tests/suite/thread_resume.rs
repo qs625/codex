@@ -15,8 +15,6 @@ use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::PatchApplyStatus;
 use app_server_protocol::PatchChangeKind;
 use app_server_protocol::RequestId;
-use app_server_protocol::RuntimeRestartPrepareParams;
-use app_server_protocol::RuntimeRestartPrepareStatus;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::SessionSource;

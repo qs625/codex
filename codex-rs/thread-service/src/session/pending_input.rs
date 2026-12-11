@@ -115,6 +115,95 @@ impl Session {
         Ok(())
     }
 
+    /// Queue user input for the next turn regardless of the current turn state.
+    ///
+    /// Used by the explicit "queue while the turn is retrying" path. Unlike
+    /// `steer_input`, this never injects into the active turn, so the input
+    /// stays visible as unconsumed until the next turn starts.
+    pub async fn queue_user_input_for_next_turn(
+        self: &Arc<Self>,
+        input: Vec<UserInput>,
+        expected_turn_id: Option<&str>,
+    ) -> Result<String, SteerInputError> {
+        if input.is_empty() {
+            return Err(SteerInputError::EmptyInput);
+        }
+        let active_turn_id = self
+            .active_turn
+            .lock()
+            .await
+            .as_ref()
+            .and_then(|active_turn| active_turn.tasks.first().map(|(id, _)| id.clone()));
+        if let (Some(expected), Some(actual)) = (expected_turn_id, active_turn_id.as_deref())
+            && expected != actual
+        {
+            return Err(SteerInputError::ExpectedTurnMismatch {
+                expected: expected.to_string(),
+                actual: actual.to_string(),
+            });
+        }
+        let projected = model_input::project_user_input(input.clone());
+        let item = PendingInputItem::queued_user_message(
+            input,
+            projected.response_input_item.into(),
+            projected.model_input_provenance,
+            uuid::Uuid::new_v4().to_string(),
+            unix_now_ms(),
+        );
+        {
+            let _scheduler = self.scheduler.lock().await;
+            self.idle_pending_input.lock().await.push(item);
+        }
+        self.note_thread_wait_event(ThreadWaitSource::QueuedInput);
+        // Always ask the scheduler to admit pending work: it is a no-op while a
+        // turn is active, and it closes the race where the current turn finished
+        // between the enqueue and this call. With no active turn the queued
+        // input starts a new turn before this call returns. The bounded retry
+        // covers the window where the finishing turn has already decided not to
+        // start pending work but has not yet cleared `active_turn`.
+        for _ in 0..3 {
+            self.maybe_start_turn_for_pending_work().await;
+            let active = self.active_turn.lock().await.is_some();
+            let queued = !self.idle_pending_input.lock().await.is_empty();
+            if active || !queued {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        Ok(active_turn_id.unwrap_or_default())
+    }
+
+    /// Ordered user messages still waiting for the next turn.
+    ///
+    /// Reads only the idle next-turn queue: input steered into the active turn
+    /// is never reported. This is a live runtime projection, empty for cold or
+    /// restarted threads.
+    pub async fn queued_user_input_summaries(
+        &self,
+    ) -> Vec<thread_service_api::PendingInputSummary> {
+        let idle_pending_input = self.idle_pending_input.lock().await;
+        idle_pending_input
+            .iter()
+            .filter_map(|item| match item {
+                PendingInputItem::UserMessage {
+                    content,
+                    queue_id,
+                    queued_at_ms,
+                    ..
+                } => {
+                    let queue_id = queue_id.as_ref()?;
+                    let queued_at_ms = (*queued_at_ms)?;
+                    Some(thread_service_api::PendingInputSummary {
+                        id: queue_id.clone(),
+                        preview: user_input_preview(content),
+                        queued_at_ms,
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Returns the input if there was no task running to inject into.
     #[expect(
         clippy::await_holding_invalid_type,
@@ -449,8 +538,10 @@ impl Session {
     pub async fn interrupt_task(self: &Arc<Self>) {
         info!("interrupt received: abort current task, if any");
         let had_active_turn = self.active_turn.lock().await.is_some();
-        // Even without an active task, interrupt handling pauses any active goal.
-        self.abort_all_tasks(TurnAbortReason::Interrupted).await;
+        // A user Stop/cancel is not a shutdown: record it as `Cancelled` so it is
+        // never treated as a restart-recovery candidate. Even without an active
+        // task, interrupt handling pauses any active goal.
+        self.abort_all_tasks(TurnAbortReason::Cancelled).await;
         if !had_active_turn {
             self.services
                 .mcp_service
@@ -627,6 +718,35 @@ fn matches_child_completion(item: &PendingInputItem, child_thread_id: ThreadId) 
         | PendingInputItem::ResponseItem(_)
         | PendingInputItem::HookInspectable(_) => false,
     }
+}
+
+/// Backend-owned preview of a queued user message: first non-empty line,
+/// capped at 200 characters. The client renders it verbatim and never truncates
+/// again, so the rule lives in exactly one place.
+const QUEUED_INPUT_PREVIEW_MAX_CHARS: usize = 200;
+
+fn user_input_preview(content: &[UserInput]) -> String {
+    let text = content
+        .iter()
+        .filter_map(|item| match item {
+            UserInput::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let first_line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    first_line.chars().take(QUEUED_INPUT_PREVIEW_MAX_CHARS).collect()
+}
+
+fn unix_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }
 
 fn thread_wait_source_hint(source: ThreadWaitSource) -> String {

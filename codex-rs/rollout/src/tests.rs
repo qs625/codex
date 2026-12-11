@@ -1,12 +1,12 @@
 #![allow(warnings, clippy::all)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::ffi::OsStr;
 use std::fs;
 use std::fs::File;
 use std::fs::FileTimes;
 use std::io::Write;
 use std::path::Path;
+use std::path::PathBuf;
 
 use chrono::TimeZone;
 use pretty_assertions::assert_eq;
@@ -27,7 +27,6 @@ use crate::list::ThreadsPage;
 use crate::list::get_threads;
 use crate::list::read_head_for_summary;
 use crate::list::read_thread_item_from_rollout;
-use crate::rollout_date_parts;
 use anyhow::Result;
 use protocol::ThreadId;
 use protocol::models::ContentItem;
@@ -646,16 +645,6 @@ async fn find_thread_path_accepts_existing_state_db_path_without_canonical_filen
         .await
         .expect("lookup should succeed");
     assert_eq!(found, Some(db_rollout_path));
-}
-
-#[test]
-fn rollout_date_parts_extracts_directory_components() {
-    let file_name = OsStr::new("rollout-2025-03-01T09-00-00-123.jsonl");
-    let parts = rollout_date_parts(file_name);
-    assert_eq!(
-        parts,
-        Some(("2025".to_string(), "03".to_string(), "01".to_string()))
-    );
 }
 
 async fn assert_state_db_rollout_path(
@@ -1290,7 +1279,7 @@ async fn test_pagination_cursor() {
     let updated_page1: Vec<Option<String>> =
         page1.items.iter().map(|i| i.updated_at.clone()).collect();
     let expected_cursor1: Cursor =
-        serde_json::from_str(&format!("\"2025-03-04T09-00-00|{u4}\"")).unwrap();
+        serde_json::from_str(&format!("\"2025-03-04T09:00:00Z|{u4}\"")).unwrap();
     let expected_page1 = ThreadsPage {
         items: vec![
             ThreadItem {
@@ -1339,7 +1328,7 @@ async fn test_pagination_cursor() {
             },
         ],
         next_cursor: Some(expected_cursor1.clone()),
-        num_scanned_files: 3, // scanned 05, 04, and peeked at 03 before breaking
+        num_scanned_files: 5,
         reached_scan_cap: false,
     };
     assert_eq!(page1, expected_page1);
@@ -1371,7 +1360,7 @@ async fn test_pagination_cursor() {
     let updated_page2: Vec<Option<String>> =
         page2.items.iter().map(|i| i.updated_at.clone()).collect();
     let expected_cursor2: Cursor =
-        serde_json::from_str(&format!("\"2025-03-02T09-00-00|{u2}\"")).unwrap();
+        serde_json::from_str(&format!("\"2025-03-02T09:00:00Z|{u2}\"")).unwrap();
     let expected_page2 = ThreadsPage {
         items: vec![
             ThreadItem {
@@ -1420,7 +1409,7 @@ async fn test_pagination_cursor() {
             },
         ],
         next_cursor: Some(expected_cursor2.clone()),
-        num_scanned_files: 5, // scanned 05, 04 (anchor), 03, 02, and peeked at 01
+        num_scanned_files: 5,
         reached_scan_cap: false,
     };
     assert_eq!(page2, expected_page2);
@@ -1469,7 +1458,7 @@ async fn test_pagination_cursor() {
             updated_at: updated_page3.first().cloned().flatten(),
         }],
         next_cursor: None,
-        num_scanned_files: 5, // scanned 05, 04 (anchor), 03, 02 (anchor), 01
+        num_scanned_files: 5,
         reached_scan_cap: false,
     };
     assert_eq!(page3, expected_page3);
@@ -1975,7 +1964,8 @@ async fn test_cursor_paginates_same_second_filesystem_ties() {
         .join(format!("rollout-2025-07-01T00-00-00-{u2}.jsonl"));
     let updated_page1: Vec<Option<String>> =
         page1.items.iter().map(|i| i.updated_at.clone()).collect();
-    let expected_cursor1: Cursor = serde_json::from_str(&format!("\"{ts}|{u2}\"")).unwrap();
+    let expected_cursor1: Cursor =
+        serde_json::from_str(&format!("\"2025-07-01T00:00:00Z|{u2}\"")).unwrap();
     let expected_page1 = ThreadsPage {
         items: vec![
             ThreadItem {
@@ -2024,7 +2014,7 @@ async fn test_cursor_paginates_same_second_filesystem_ties() {
             },
         ],
         next_cursor: Some(expected_cursor1.clone()),
-        num_scanned_files: 3, // scanned u3, u2, peeked u1
+        num_scanned_files: 3,
         reached_scan_cap: false,
     };
     assert_eq!(page1, expected_page1);
@@ -2261,6 +2251,388 @@ async fn test_model_provider_filter_selects_only_matching_sessions() -> Result<(
     Ok(())
 }
 
+/// Writes a rollout in the flat layout
+/// (`sessions/rollout-<uuid>__<role>__<path>/rollout.jsonl`).
+fn write_flat_session_file(
+    root: &Path,
+    ts_str: &str,
+    uuid: Uuid,
+    role: Option<&str>,
+    agent_path: Option<&str>,
+) -> std::io::Result<(PathBuf, std::time::SystemTime)> {
+    let format: &[FormatItem] =
+        format_description!("[year]-[month]-[day]T[hour]-[minute]-[second]");
+    let dt = PrimitiveDateTime::parse(ts_str, format)
+        .unwrap()
+        .assume_utc();
+    let mut name = format!("rollout-{uuid}");
+    if let Some(role) = role {
+        name.push_str("__");
+        name.push_str(role);
+    }
+    if let Some(agent_path) = agent_path {
+        name.push_str("__");
+        name.push_str(agent_path);
+    }
+    let container = root.join("sessions").join(name);
+    fs::create_dir_all(&container)?;
+    let path = container.join("rollout.jsonl");
+    let mut file = File::create(&path)?;
+    let meta = serde_json::json!({
+        "timestamp": ts_str,
+        "type": "session_meta",
+        "payload": {
+            "id": uuid,
+            "timestamp": ts_str,
+            "cwd": ".",
+            "originator": "test_originator",
+            "cli_version": "test_version",
+            "source": "vscode",
+            "model_provider": "test-provider",
+        },
+    });
+    writeln!(file, "{meta}")?;
+    let user_event = serde_json::json!({
+        "timestamp": ts_str,
+        "type": "event_msg",
+        "payload": {"type": "user_message", "message": "Hello from user", "kind": "plain"}
+    });
+    writeln!(file, "{user_event}")?;
+    let modified = std::time::SystemTime::from(dt);
+    let times = FileTimes::new().set_modified(modified);
+    file.set_times(times)?;
+    Ok((path, modified))
+}
+
+#[test]
+fn rollout_name_parser_accepts_flat_and_legacy_names() {
+    let uuid = Uuid::from_u128(0x1234_5678_9abc_def0_1234_5678_9abc_def0);
+    // New format: uuid directly after the prefix, suffix ignored.
+    assert_eq!(
+        crate::layout::parse_uuid_from_rollout_name(&format!(
+            "rollout-{uuid}__project-pm__self-owner_dev"
+        )),
+        Some(uuid)
+    );
+    // Bare new format with no suffix.
+    assert_eq!(
+        crate::layout::parse_uuid_from_rollout_name(&format!("rollout-{uuid}")),
+        Some(uuid)
+    );
+    // Legacy timestamp form, both file and container names.
+    assert_eq!(
+        crate::layout::parse_uuid_from_rollout_name(&format!(
+            "rollout-2025-01-03T12-00-00-{uuid}.jsonl"
+        )),
+        Some(uuid)
+    );
+    assert_eq!(
+        crate::layout::parse_uuid_from_rollout_name(&format!("rollout-2025-01-03T12-00-00-{uuid}")),
+        Some(uuid)
+    );
+    // Compact suffix on a new-format file name.
+    assert_eq!(
+        crate::layout::parse_uuid_from_rollout_name(&format!(
+            "rollout-{uuid}__role.compact-000001.jsonl"
+        )),
+        Some(uuid)
+    );
+    assert_eq!(
+        crate::layout::parse_uuid_from_rollout_name("rollout-not-a-uuid"),
+        None
+    );
+}
+
+#[test]
+fn session_container_name_sanitizes_and_omits_empty_segments() {
+    let uuid = Uuid::from_u128(7);
+    let id = thread_id_from_uuid(uuid);
+    assert_eq!(
+        crate::layout::session_container_name(id, Some("project pm"), Some("/self/owner dev_2")),
+        format!("rollout-{uuid}__project-pm__self-owner-dev_2")
+    );
+    assert_eq!(
+        crate::layout::session_container_name(id, Some("///"), Some("  ")),
+        format!("rollout-{uuid}")
+    );
+    assert_eq!(
+        crate::layout::session_container_name(id, None, Some("/self/owner")),
+        format!("rollout-{uuid}__self-owner")
+    );
+    assert_eq!(
+        crate::layout::session_container_name(id, Some("reviewer"), None),
+        format!("rollout-{uuid}__reviewer")
+    );
+    // Non-ASCII and punctuation collapse to single dashes, and segments are
+    // truncated without leaving a trailing dash.
+    assert_eq!(
+        crate::layout::session_container_name(id, Some("评审员"), None),
+        format!("rollout-{uuid}")
+    );
+    assert_eq!(
+        crate::layout::session_container_name(id, Some("a  b---c"), Some("x//y")),
+        format!("rollout-{uuid}__a-b-c__x-y")
+    );
+    let long_role = "r".repeat(60);
+    let long_path = "p".repeat(120);
+    assert_eq!(
+        crate::layout::session_container_name(id, Some(&long_role), Some(&long_path)),
+        format!("rollout-{uuid}__{}__{}", "r".repeat(40), "p".repeat(80))
+    );
+    // Only the uuid directly after the prefix is used, even if a suffix looks
+    // like another uuid.
+    let other = Uuid::from_u128(9);
+    assert_eq!(
+        crate::layout::parse_uuid_from_rollout_name(&format!("rollout-{uuid}__{other}")),
+        Some(uuid)
+    );
+}
+
+#[tokio::test]
+async fn test_list_threads_merges_flat_and_legacy_layouts_by_mtime() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path();
+
+    let legacy_uuid = Uuid::from_u128(11);
+    write_session_file(
+        home,
+        "2025-08-01T10-00-00",
+        legacy_uuid,
+        /*num_records*/ 0,
+        Some(SessionSource::VSCode),
+    )
+    .unwrap();
+
+    let flat_uuid = Uuid::from_u128(12);
+    let (flat_path, _) = write_flat_session_file(
+        home,
+        "2025-08-02T10-00-00",
+        flat_uuid,
+        Some("project-pm"),
+        Some("self-owner"),
+    )
+    .unwrap();
+
+    let page = get_threads(
+        home,
+        /*page_size*/ 10,
+        /*cursor*/ None,
+        ThreadSortKey::CreatedAt,
+        NO_SOURCE_FILTER,
+        /*model_providers*/ None,
+        /*cwd_filters*/ None,
+        TEST_PROVIDER,
+    )
+    .await
+    .unwrap();
+
+    let ids: Vec<Option<ThreadId>> = page.items.iter().map(|item| item.thread_id).collect();
+    assert_eq!(
+        ids,
+        vec![
+            Some(thread_id_from_uuid(flat_uuid)),
+            Some(thread_id_from_uuid(legacy_uuid))
+        ]
+    );
+    assert_eq!(page.items[0].path, flat_path);
+    assert_eq!(
+        page.items[0].created_at.as_deref(),
+        Some("2025-08-02T10-00-00")
+    );
+}
+
+#[tokio::test]
+async fn test_list_threads_dedups_same_id_across_layouts_keeping_newest_mtime() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path();
+
+    let uuid = Uuid::from_u128(13);
+    let thread_id = thread_id_from_uuid(uuid);
+    // Same thread id written to both layouts: legacy copy is older, flat copy
+    // newer. Listing must return one entry, sourced from the flat copy.
+    write_session_file(
+        home,
+        "2025-08-03T10-00-00",
+        uuid,
+        /*num_records*/ 0,
+        Some(SessionSource::VSCode),
+    )
+    .unwrap();
+    let (flat_path, flat_modified) = write_flat_session_file(
+        home,
+        "2025-08-03T10-00-00",
+        uuid,
+        Some("project-pm"),
+        Some("self-owner"),
+    )
+    .unwrap();
+    let legacy_path = home
+        .join("sessions/2025/08/03")
+        .join(format!("rollout-2025-08-03T10-00-00-{uuid}.jsonl"));
+    let legacy_older = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&legacy_path)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(legacy_older))
+        .unwrap();
+
+    let page = get_threads(
+        home,
+        /*page_size*/ 10,
+        /*cursor*/ None,
+        ThreadSortKey::UpdatedAt,
+        NO_SOURCE_FILTER,
+        /*model_providers*/ None,
+        /*cwd_filters*/ None,
+        TEST_PROVIDER,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(page.items.len(), 1, "same id must not be listed twice");
+    assert_eq!(page.items[0].thread_id, Some(thread_id));
+    assert_eq!(page.items[0].path, flat_path);
+    let expected_updated = time::OffsetDateTime::from(flat_modified);
+    let expected_updated = expected_updated
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    assert_eq!(page.items[0].updated_at.as_deref(), Some(expected_updated.as_str()));
+}
+
+#[tokio::test]
+async fn test_list_threads_paginates_across_flat_and_legacy_layouts() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path();
+
+    let newest_flat = Uuid::from_u128(31);
+    write_flat_session_file(home, "2025-10-04T00-00-00", newest_flat, Some("pm"), None).unwrap();
+    let middle_legacy = Uuid::from_u128(32);
+    write_session_file(
+        home,
+        "2025-10-03T00-00-00",
+        middle_legacy,
+        /*num_records*/ 0,
+        Some(SessionSource::VSCode),
+    )
+    .unwrap();
+    let oldest_flat = Uuid::from_u128(33);
+    write_flat_session_file(home, "2025-10-02T00-00-00", oldest_flat, None, None).unwrap();
+
+    let page1 = get_threads(
+        home,
+        /*page_size*/ 2,
+        /*cursor*/ None,
+        ThreadSortKey::CreatedAt,
+        NO_SOURCE_FILTER,
+        /*model_providers*/ None,
+        /*cwd_filters*/ None,
+        TEST_PROVIDER,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        page1
+            .items
+            .iter()
+            .filter_map(|item| item.thread_id)
+            .collect::<Vec<_>>(),
+        vec![
+            thread_id_from_uuid(newest_flat),
+            thread_id_from_uuid(middle_legacy)
+        ]
+    );
+    let cursor = page1.next_cursor.clone().expect("cursor");
+
+    let page2 = get_threads(
+        home,
+        /*page_size*/ 2,
+        Some(&cursor),
+        ThreadSortKey::CreatedAt,
+        NO_SOURCE_FILTER,
+        /*model_providers*/ None,
+        /*cwd_filters*/ None,
+        TEST_PROVIDER,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        page2
+            .items
+            .iter()
+            .filter_map(|item| item.thread_id)
+            .collect::<Vec<_>>(),
+        vec![thread_id_from_uuid(oldest_flat)]
+    );
+    assert!(page2.next_cursor.is_none());
+}
+
+#[tokio::test]
+async fn test_list_threads_sorts_by_head_mtime_not_session_meta() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path();
+
+    // The file with the *older* session_meta timestamp is touched later, so it
+    // must sort first.
+    let old_meta_new_mtime = Uuid::from_u128(21);
+    write_session_file(
+        home,
+        "2025-09-01T00-00-00",
+        old_meta_new_mtime,
+        /*num_records*/ 0,
+        Some(SessionSource::VSCode),
+    )
+    .unwrap();
+    let newer_meta = Uuid::from_u128(22);
+    write_session_file(
+        home,
+        "2025-09-02T00-00-00",
+        newer_meta,
+        /*num_records*/ 0,
+        Some(SessionSource::VSCode),
+    )
+    .unwrap();
+
+    let old_meta_path = home.join("sessions/2025/09/01").join(format!(
+        "rollout-2025-09-01T00-00-00-{old_meta_new_mtime}.jsonl"
+    ));
+    let newer_meta_path = home
+        .join("sessions/2025/09/02")
+        .join(format!("rollout-2025-09-02T00-00-00-{newer_meta}.jsonl"));
+    let earlier = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    let later = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(2_000_000);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&old_meta_path)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(later))
+        .unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&newer_meta_path)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(earlier))
+        .unwrap();
+
+    let page = get_threads(
+        home,
+        /*page_size*/ 10,
+        /*cursor*/ None,
+        ThreadSortKey::CreatedAt,
+        NO_SOURCE_FILTER,
+        /*model_providers*/ None,
+        /*cwd_filters*/ None,
+        TEST_PROVIDER,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        page.items.first().and_then(|item| item.thread_id),
+        Some(thread_id_from_uuid(old_meta_new_mtime))
+    );
+}
+
 /// Builds a rollout whose head window holds large, summary-irrelevant lines.
 ///
 /// The `session_meta` envelope's top-level key order is hand-written, and `extra_lines` are raw
@@ -2302,9 +2674,7 @@ fn response_item_message(timestamp: &str, role: &str, text: &str) -> String {
 }
 
 fn compacted_line(timestamp: &str) -> String {
-    format!(
-        r#"{{"timestamp":"{timestamp}","type":"compacted","payload":{{"message":"summary"}}}}"#
-    )
+    format!(r#"{{"timestamp":"{timestamp}","type":"compacted","payload":{{"message":"summary"}}}}"#)
 }
 
 /// A canonical `turn_context` envelope around an arbitrary payload.
@@ -2312,9 +2682,7 @@ fn compacted_line(timestamp: &str) -> String {
 /// The payload is serialized with `serde_json` so its strings are escaped correctly; only the
 /// top-level key order is hand-written, which is what the fast-path prefix check looks at.
 fn turn_context_with_payload(payload: serde_json::Value) -> String {
-    format!(
-        r#"{{"timestamp":"2025-01-03T12:00:01Z","type":"turn_context","payload":{payload}}}"#
-    )
+    format!(r#"{{"timestamp":"2025-01-03T12:00:01Z","type":"turn_context","payload":{payload}}}"#)
 }
 
 /// A `turn_context` whose payload string holds braces, a quote and a backslash escape.
@@ -2413,7 +2781,9 @@ async fn preview_probe_never_under_reports_a_scannable_preview() {
 async fn preview_probe_and_scan_agree_beyond_the_window() {
     let temp = TempDir::new().unwrap();
     let path = temp.path().join("rollout.jsonl");
-    let mut lines: Vec<String> = (0..215).map(|i| big_turn_context(&format!("t{i}"), 50)).collect();
+    let mut lines: Vec<String> = (0..215)
+        .map(|i| big_turn_context(&format!("t{i}"), 50))
+        .collect();
     lines.push(user_message_event("too late"));
     write_head_summary_fixture(&path, summary_meta(Uuid::from_u128(941)), &lines);
 
@@ -2634,10 +3004,7 @@ async fn head_summary_matches_reference_reader_field_by_field() {
         (
             "payload string with braces stays ignorable",
             summary_meta(Uuid::from_u128(808)),
-            vec![
-                turn_context_with_braces("t1"),
-                big_turn_context("t2", 500),
-            ],
+            vec![turn_context_with_braces("t1"), big_turn_context("t2", 500)],
             2,
         ),
     ];
@@ -3409,7 +3776,8 @@ async fn head_summary_memo_respects_filter_on_hit() {
     // The cached summary must still be rejected by the interactive filter.
     let interactive = crate::INTERACTIVE_SESSION_SOURCES.as_slice();
     crate::list::take_head_cache_hits();
-    let filtered = crate::list::read_head_summary_for_listing_with_sources(&path, interactive).await;
+    let filtered =
+        crate::list::read_head_summary_for_listing_with_sources(&path, interactive).await;
     assert!(
         filtered.is_none(),
         "a cached exec summary must still be filtered out for interactive sources"
@@ -3689,48 +4057,4 @@ async fn measure_head_probe_vs_scan() {
         per(meta_total)
     );
 
-    // `find_thread_name_by_id` is another fast-path cost that scales with the
-    // install's session_index.jsonl size (it reverse-scans the index from the
-    // end). Derive `codex_home` and the thread id from each rollout path
-    // (`<codex_home>/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>/rollout.jsonl`).
-    let mut name_total = std::time::Duration::ZERO;
-    let mut name_calls = 0usize;
-    let mut name_hits = 0usize;
-    for path in &paths {
-        let Some(dir_name) = path
-            .parent()
-            .and_then(|p| p.file_name())
-            .and_then(|s| s.to_str())
-        else {
-            continue;
-        };
-        // The dir name ends with the 36-char thread id (`...-<uuid>`).
-        if dir_name.len() < 36 {
-            continue;
-        }
-        let uuid_str = &dir_name[dir_name.len() - 36..];
-        let Ok(thread_id) = protocol::ThreadId::from_string(uuid_str) else {
-            continue;
-        };
-        // codex_home is the parent of `sessions`.
-        let Some(codex_home) = path
-            .ancestors()
-            .find(|a| a.file_name().and_then(|s| s.to_str()) == Some("sessions"))
-            .and_then(|s| s.parent())
-        else {
-            continue;
-        };
-        let started = std::time::Instant::now();
-        if let Ok(Some(_)) = crate::find_thread_name_by_id(codex_home, &thread_id).await {
-            name_hits += 1;
-        }
-        name_total += started.elapsed();
-        name_calls += 1;
-    }
-    if name_calls > 0 {
-        eprintln!(
-            "fast-path find_thread_name_by_id avg: {:.3} ms/call ({name_hits}/{name_calls} named)",
-            name_total.as_secs_f64() * 1000.0 / name_calls as f64
-        );
-    }
 }

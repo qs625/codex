@@ -26,18 +26,6 @@ pub enum EventMsg {
     /// Warning issued by the guardian automatic approval reviewer.
     GuardianWarning(WarningEvent),
 
-    /// Realtime conversation lifecycle start event.
-    RealtimeConversationStarted(RealtimeConversationStartedEvent),
-
-    /// Realtime conversation streaming payload event.
-    RealtimeConversationRealtime(RealtimeConversationRealtimeEvent),
-
-    /// Realtime conversation lifecycle close event.
-    RealtimeConversationClosed(RealtimeConversationClosedEvent),
-
-    /// Realtime session description protocol payload.
-    RealtimeConversationSdp(RealtimeConversationSdpEvent),
-
     /// Model routing changed from the requested model to a different model.
     ModelReroute(ModelRerouteEvent),
 
@@ -169,16 +157,10 @@ pub enum EventMsg {
 
     TurnDiff(TurnDiffEvent),
 
-    /// List of voices supported by realtime conversation streams.
-    RealtimeConversationListVoicesResponse(RealtimeConversationListVoicesResponseEvent),
-
     TurnAborted(TurnAbortedEvent),
 
     /// Notification that the agent is shutting down.
     ShutdownComplete,
-
-    /// Notification that the agent is shutting down for a runtime restart.
-    RuntimeRestartShutdownComplete,
 
     /// Entered review mode.
     EnteredReviewMode(ReviewRequest),
@@ -317,6 +299,29 @@ impl HookEventName {
             Self::UserPromptSubmit => "UserPromptSubmit",
             Self::Stop => "Stop",
         }
+    }
+}
+
+#[cfg(test)]
+mod thread_lifecycle_final_status_alias_tests {
+    use super::ThreadLifecycleFinalStatus;
+    use super::ThreadLifecycleStatus;
+
+    #[test]
+    fn legacy_runtime_restart_interrupted_deserializes_to_interrupted() {
+        // Old DB/thread-status rows used `runtimeRestartInterrupted`; an
+        // upgrade must still read them back as a recoverable interruption.
+        let status: ThreadLifecycleStatus = serde_json::from_value(serde_json::json!({
+            "type": "final",
+            "result": { "type": "runtimeRestartInterrupted" },
+        }))
+        .expect("legacy final status should deserialize");
+        assert_eq!(
+            status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Interrupted,
+            }
+        );
     }
 }
 
@@ -465,36 +470,6 @@ pub struct HookCompletedEvent {
     pub run: HookRunSummary,
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum RealtimeConversationVersion {
-    V1,
-    #[default]
-    V2,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, JsonSchema, TS)]
-pub struct RealtimeConversationStartedEvent {
-    pub realtime_session_id: Option<String>,
-    pub version: RealtimeConversationVersion,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, JsonSchema, TS)]
-pub struct RealtimeConversationRealtimeEvent {
-    pub payload: RealtimeEvent,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, JsonSchema, TS)]
-pub struct RealtimeConversationClosedEvent {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, JsonSchema, TS)]
-pub struct RealtimeConversationSdpEvent {
-    pub sdp: String,
-}
-
 impl From<CollabAgentSpawnBeginEvent> for EventMsg {
     fn from(event: CollabAgentSpawnBeginEvent) -> Self {
         EventMsg::CollabAgentSpawnBegin(event)
@@ -641,8 +616,11 @@ pub enum ThreadLifecycleFinalStatus {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
     },
+    /// The user explicitly stopped or cancelled the turn.
+    Cancelled,
+    /// The thread was interrupted by app/runtime shutdown; the client may resume it.
+    #[serde(alias = "runtimeRestartInterrupted")]
     Interrupted,
-    RuntimeRestartInterrupted,
     Shutdown,
 }
 

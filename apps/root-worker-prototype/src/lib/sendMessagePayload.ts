@@ -51,11 +51,15 @@ export function buildSendMessagePayload({
   thread,
   threadId,
   files,
+  queueForNextTurn,
+  expectedTurnId,
 }: {
   draft: ComposerDraft;
   thread: Thread | null;
   threadId: string;
   files?: ComposerFilePayload[];
+  queueForNextTurn?: boolean;
+  expectedTurnId?: string | null;
 }) {
   const annotations = draft.annotations?.map((annotation) => {
     if (annotation.threadId !== threadId) {
@@ -84,5 +88,7 @@ export function buildSendMessagePayload({
     })),
     ...(files?.length ? { files } : {}),
     ...(annotations?.length ? { annotations } : {}),
+    ...(queueForNextTurn ? { queueForNextTurn: true } : {}),
+    ...(expectedTurnId ? { expectedTurnId } : {}),
   };
 }

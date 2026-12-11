@@ -5,12 +5,15 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
+  ActivityFoldRow,
   ApprovalRequestsPanel,
   ArtifactRow,
   CompactRow,
   ContextRow,
   EventRow,
   MessageRow,
+  McpInputClusterRow,
+  ReplyCardRow,
   ThinkingIndicator,
   ToolRow,
 } from "./Conversation";
@@ -41,7 +44,60 @@ import {
 import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
 import { buildConversationCells } from "../lib/conversationCompact";
+import { placeRetryRowAfterAnchor } from "../lib/retryRowState";
 import type { ConversationCell, ConversationEntry, Thread } from "../types";
+
+test("retry row stays after the anchor entry when later tools merge into the same cell", () => {
+  const tool = (id: string, turnId: string): ConversationEntry => ({
+    id,
+    turnId,
+    kind: "tool",
+    author: "Agent",
+    role: "agent",
+    text: id,
+    timestamp: "17:16",
+    attachments: [],
+    toolStatus: "completed",
+  });
+  // The retry fires after tool-b; tool-c arrives later in the same turn and is
+  // merged into the same cell (cell id stays "tool-b", now the last cell).
+  const cells = buildConversationCells([
+    tool("tool-a", "turn-1"),
+    tool("tool-b", "turn-2"),
+    tool("tool-c", "turn-2"),
+  ]);
+  const placement = placeRetryRowAfterAnchor(cells, {
+    cellId: "tool-b",
+    entryId: "tool-b",
+  });
+  assert.equal(placement.extraRowIndex, 1);
+
+  const markup = renderToStaticMarkup(
+    <ConversationVirtualList
+      cells={placement.cells}
+      extraRows={[
+        {
+          index: placement.extraRowIndex!,
+          id: "retry:turn-2",
+          estimatedHeight: 19,
+          node: <div data-test-retry-row="true" />,
+        },
+      ]}
+      containerRef={React.createRef<HTMLDivElement>()}
+      focusedItem={null}
+      onOpenLocalFile={() => {}}
+      onOpenArtifactUrl={() => {}}
+      searchCurrentCellId={null}
+      searchMatchCellIds={new Set()}
+    />,
+  );
+  const anchorIndex = markup.indexOf('data-conversation-entry-ids="tool-b"');
+  const retryIndex = markup.indexOf("data-test-retry-row");
+  const laterIndex = markup.indexOf('data-conversation-entry-ids="tool-c"');
+  assert.ok(anchorIndex >= 0 && retryIndex >= 0 && laterIndex >= 0);
+  assert.ok(anchorIndex < retryIndex, "retry row must follow the anchor entry");
+  assert.ok(retryIndex < laterIndex, "later merged entries must stay behind the retry row");
+});
 
 test("virtual list renders every grouped patch with its own file/status controls; singleton stays direct", () => {
   const patch = (id: string, status: string): ConversationEntry => ({
@@ -74,13 +130,100 @@ test("virtual list renders every grouped patch with its own file/status controls
     assert.match(group, new RegExp(`data-conversation-entry-ids="${id}"`));
     assert.match(group, new RegExp(`data-patch-file-path="${id}.ts"`));
   }
-  assert.equal((group.match(/data-patch-file-path=/g) ?? []).length, 6);
+  // Counted from the entries, never from a copied sample number.
+  const expectedFileRows = entries.reduce((sum, entry) => sum + (entry.fileChange?.changes.length ?? 0), 0);
+  assert.equal((group.match(/data-patch-file-path=/g) ?? []).length, expectedFileRows);
   assert.equal((group.match(/aria-disabled="true"/g) ?? []).length, 2);
   assert.equal((group.match(/aria-disabled="false"/g) ?? []).length, 4);
   const single = render([entries[0]!]);
   assert.doesNotMatch(single, /data-tool-category="group"/);
   assert.equal((single.match(/data-patch-file-path=/g) ?? []).length, 2);
   assert.match(single, /aria-expanded="false"/);
+});
+
+test("a patch merged with ordinary tools renders as one peer row inside the group, not a nested group", () => {
+  const patch: ConversationEntry = {
+    id: "patch", turnId: "turn-1", kind: "tool", author: "Agent", role: "agent",
+    text: "apply_patch · completed · a.ts", timestamp: "", attachments: [],
+    fileChange: { type: "fileChange", id: "patch", status: "failed", changes: [
+      { path: "a.ts", kind: "add", diff: "a" },
+    ] },
+  };
+  const tool = (id: string): ConversationEntry => ({
+    id, turnId: "turn-1", kind: "tool", author: "Agent", role: "agent",
+    text: id, timestamp: "", attachments: [], toolStatus: "completed",
+  });
+  const markup = renderToStaticMarkup(
+    <ConversationVirtualList
+      cells={buildConversationCells([tool("before"), patch, tool("after")])}
+      containerRef={React.createRef<HTMLDivElement>()}
+      focusedItem={null}
+      onOpenLocalFile={() => {}}
+      onOpenArtifactUrl={() => {}}
+      onOpenRecordedPatch={() => {}}
+      searchCurrentCellId={null}
+      searchMatchCellIds={new Set()}
+    />,
+  );
+  // One group cell, three entries, order preserved.
+  assert.match(markup, /data-conversation-entry-count="3"/);
+  assert.match(markup, /data-tool-group-entry-ids="before patch after"/);
+  // The group body's aria-label wording is unchanged.
+  assert.match(markup, /aria-label="Tool transactions"/);
+  // The patch still renders its per-file list (one row per recorded file).
+  assert.match(markup, /data-patch-file-path="a.ts"/);
+  assert.equal((markup.match(/data-patch-file-path=/g) ?? []).length, 1);
+  // No nested group: exactly one article and one group header. The patch is a
+  // peer `tool-v3-row` with its own single disclosure.
+  assert.equal((markup.match(/<article\b/g) ?? []).length, 1);
+  assert.equal((markup.match(/class="tool-v3-header"/g) ?? []).length, 1);
+  assert.match(markup, /class="tool-v3-row tool-v3-row-ordinary tool-v3-patch-row blocked"/);
+  // The patch row is a direct child of the group body, not wrapped in a
+  // cluster/second group, so it sits on the same row grid as its peers.
+  assert.match(
+    markup,
+    /aria-label="Tool transactions" hidden=""><button type="button" class="tool-v3-row tool-v3-row-ordinary done"[^>]*>[\s\S]*?<div class="tool-v3-patch" data-conversation-entry-ids="patch">/,
+  );
+  // Only the group header and the patch row carry aria-expanded, both closed
+  // by default: opening a group must not spill a full screen of file rows.
+  assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 2);
+  assert.equal((markup.match(/aria-expanded="true"/g) ?? []).length, 0);
+  // Failed patch maps to the blocked status and the failure label.
+  assert.match(markup, /tool-v3-status-dot blocked/);
+  assert.match(markup, /Failed/);
+  // Both lists exist but are hidden until opened.
+  assert.match(markup, /class="tool-v3-list" role="group" aria-label="Files in this patch" hidden=""/);
+  assert.match(markup, /class="tool-v3-list" role="group" aria-label="Tool transactions" hidden=""/);
+});
+
+test("a patch with no files inside a group has no disclosure and cannot expand", () => {
+  const patch: ConversationEntry = {
+    id: "empty-patch", turnId: "turn-1", kind: "tool", author: "Agent", role: "agent",
+    text: "", timestamp: "", attachments: [],
+    fileChange: { type: "fileChange", id: "empty-patch", status: "completed", changes: [] },
+  };
+  const tool: ConversationEntry = {
+    id: "tool", turnId: "turn-1", kind: "tool", author: "Agent", role: "agent",
+    text: "tool", timestamp: "", attachments: [], toolStatus: "completed",
+  };
+  const markup = renderToStaticMarkup(
+    <ConversationVirtualList
+      cells={buildConversationCells([tool, patch])}
+      containerRef={React.createRef<HTMLDivElement>()}
+      focusedItem={null}
+      onOpenLocalFile={() => {}}
+      onOpenArtifactUrl={() => {}}
+      onOpenRecordedPatch={() => {}}
+      searchCurrentCellId={null}
+      searchMatchCellIds={new Set()}
+    />,
+  );
+  assert.match(markup, /File information unavailable/);
+  // Only the group header exposes aria-expanded; the empty patch row does not.
+  assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 1);
+  assert.doesNotMatch(markup, /data-patch-file-path=/);
+  assert.doesNotMatch(markup, /aria-label="Files in this patch"/);
+  assert.doesNotMatch(markup, /tool-v3-patch-row[^"]*"[^>]*aria-expanded/);
 });
 
 test("annotation input inspector renders typed input, captured model input, and provenance warning", () => {
@@ -140,6 +283,352 @@ test("annotation input inspector marks legacy model provenance unavailable", () 
   assert.match(markup, /Unavailable for this historical item\./);
 });
 import { MarkdownImageBasePathProvider } from "../lib/markdown";
+
+test("mcp input cluster shows right-aligned source header, body, and attachments without inline id", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-1",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "iPad 上这个侧栏怎么收起？",
+          timestamp: "16:31",
+          attachments: [{ kind: "file", label: "侧栏交互说明.pdf", path: "/tmp/a.pdf" }],
+          mcpInput: {
+            serverName: "lark",
+            source: { kind: "external_app", label: "飞书" },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /data-conversation-row="mcp-input"/);
+  assert.match(markup, /mcp-input-row-user/);
+  assert.match(markup, /data-mcp-input-kind="external_app"/);
+  assert.match(markup, /External app · 飞书/);
+  assert.match(markup, /iPad 上这个侧栏怎么收起/);
+  assert.match(markup, /侧栏交互说明\.pdf/);
+  assert.doesNotMatch(markup, /role="button"/);
+});
+
+test("mcp input cluster renders client source as You without an icon", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "user-msg-1",
+          kind: "mcpInput",
+          author: "You",
+          role: "system",
+          text: "hello",
+          timestamp: "09:00",
+          attachments: [],
+          mcpInput: {
+            serverName: "client",
+            source: { kind: "client" },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /data-mcp-input-kind="client"/);
+  assert.match(markup, />You</);
+  assert.doesNotMatch(markup, /mcp-input-source-icon/);
+});
+
+test("mcp input cluster shows lark chat/thread chips and audit data attributes", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-thread",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "话题里的正文",
+          timestamp: "10:00",
+          attachments: [],
+          mcpInput: {
+            serverName: "lark",
+            source: { kind: "external_app", label: "飞书" },
+            lark: {
+              chatId: "oc_group",
+              chatType: "group",
+              threadId: "omt_1",
+              senderType: "user",
+            },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /data-lark-chat-type="group"/);
+  assert.match(markup, /data-lark-chat-id="oc_group"/);
+  assert.match(markup, /data-lark-thread-id="omt_1"/);
+  assert.match(markup, /data-lark-sender-type="user"/);
+  assert.match(markup, /Group chat/);
+  assert.match(markup, /Thread/);
+  assert.match(markup, /话题里的正文/);
+  // Raw ids stay in data-* only, never in the visible text.
+  assert.doesNotMatch(markup, />oc_group</);
+  assert.doesNotMatch(markup, />omt_1</);
+});
+
+test("mcp input cluster shows direct-message chip for p2p", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-p2p",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "私聊正文",
+          timestamp: "10:01",
+          attachments: [],
+          mcpInput: {
+            serverName: "lark",
+            source: { kind: "external_app", label: "飞书" },
+            lark: { chatId: "oc_p2p", chatType: "p2p", threadId: null, senderType: "user" },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /Direct message/);
+  assert.doesNotMatch(markup, /Thread/);
+});
+
+test("activity fold renders a collapsed header with count and in-progress state", () => {
+  const entries = [
+    {
+      id: "t1",
+      kind: "tool" as const,
+      author: "agent",
+      role: "system" as const,
+      text: "t1",
+      timestamp: "12:00",
+      attachments: [],
+      toolName: "read_file",
+      toolStatus: "completed",
+    },
+  ];
+  const markup = renderToStaticMarkup(
+    <ActivityFoldRow
+      entries={entries}
+      cells={[{ id: "tool-cell", kind: "tool", entries }]}
+      inProgress
+      isOpen={false}
+      onToggleOpen={() => {}}
+      isToolOpen={false}
+      onToolToggleOpen={() => {}}
+      selectedToolEntryId={null}
+      inspectableToolTransactionIds={undefined}
+      isToolInspectorOpen={false}
+      onSelectToolTransaction={undefined}
+      onNavigateToAgent={undefined}
+      onOpenUserLink={() => {}}
+    />,
+  );
+  assert.match(markup, /data-conversation-row="activity-fold"/);
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /1 activity/);
+  assert.match(markup, /in progress/);
+  // Collapsed: chevron points right (no `is-open`), and it is a hidden icon.
+  assert.match(markup, /class="fold-chevron" data-fold-state="collapsed" aria-hidden="true"/);
+  assert.doesNotMatch(markup, /fold-chevron is-open/);
+  assert.doesNotMatch(markup, /fold-dot/);
+  // Collapsed: the child body is hidden.
+  assert.match(markup, /class="fold-body" hidden=""/);
+});
+
+test("activity fold chevron points down when expanded", () => {
+  const entries = [
+    {
+      id: "t1",
+      kind: "tool" as const,
+      author: "agent",
+      role: "system" as const,
+      text: "t1",
+      timestamp: "12:00",
+      attachments: [],
+      toolName: "read_file",
+      toolStatus: "completed",
+    },
+  ];
+  const markup = renderToStaticMarkup(
+    <ActivityFoldRow
+      entries={entries}
+      cells={[{ id: "tool-cell", kind: "tool", entries }]}
+      inProgress={false}
+      isOpen
+      onToggleOpen={() => {}}
+      isToolOpen={false}
+      onToolToggleOpen={() => {}}
+      selectedToolEntryId={null}
+      inspectableToolTransactionIds={undefined}
+      isToolInspectorOpen={false}
+      onSelectToolTransaction={undefined}
+      onNavigateToAgent={undefined}
+      onOpenUserLink={() => {}}
+    />,
+  );
+  assert.match(markup, /aria-expanded="true"/);
+  // Expanded: chevron carries `is-open` (points down) and reports expanded.
+  assert.match(markup, /class="fold-chevron is-open" data-fold-state="expanded"/);
+  assert.match(markup, /<span class="fold-chevron is-open" data-fold-state="expanded" aria-hidden="true">/);
+});
+
+test("activity fold renders an agent message child cell as a message row", () => {
+  const messageEntries = [
+    {
+      id: "a1",
+      kind: "message" as const,
+      author: "Agent",
+      role: "agent" as const,
+      text: "thinking about the problem",
+      timestamp: "12:00",
+      attachments: [],
+    },
+  ];
+  const toolEntries = [
+    {
+      id: "t1",
+      kind: "tool" as const,
+      author: "agent",
+      role: "system" as const,
+      text: "t1",
+      timestamp: "12:00",
+      attachments: [],
+      toolName: "read_file",
+      toolStatus: "completed",
+    },
+  ];
+  const markup = renderToStaticMarkup(
+    <ActivityFoldRow
+      entries={[...toolEntries, ...messageEntries]}
+      cells={[
+        { id: "tool-cell", kind: "tool", entries: toolEntries },
+        { id: "message-cell", kind: "message", entries: messageEntries },
+      ]}
+      inProgress={false}
+      isOpen
+      onToggleOpen={() => {}}
+      isToolOpen={false}
+      onToolToggleOpen={() => {}}
+      selectedToolEntryId={null}
+      inspectableToolTransactionIds={undefined}
+      isToolInspectorOpen={false}
+      onSelectToolTransaction={undefined}
+      onNavigateToAgent={undefined}
+      onOpenUserLink={() => {}}
+    />,
+  );
+  assert.match(markup, /data-conversation-row="message"/);
+  assert.match(markup, /data-conversation-role="agent"/);
+  assert.match(markup, /thinking about the problem/);
+});
+
+test("inbound input cluster is narrower than ordinary user messages", () => {
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+  // The input row must join the flex row group, otherwise `flex-basis` /
+  // `flex-direction` are inert and the bubble spans the full width.
+  const flexGroup = styles.match(
+    /\.message-row,\s*\.event-row,[\s\S]*?\{[^}]*display:\s*flex;[^}]*\}/,
+  )?.[0];
+  assert.ok(flexGroup, "expected the shared flex row group rule");
+  assert.match(flexGroup!, /\.mcp-input-row[\s,{]/);
+  assert.match(flexGroup!, /display:\s*flex;/);
+  assert.match(flexGroup!, /align-items:\s*flex-start;/);
+  assert.match(flexGroup!, /max-width:\s*100%;/);
+  // The input cluster narrows to 62%; ordinary user messages keep 76%.
+  assert.match(
+    styles,
+    /\.mcp-input-row\.mcp-input-row-user \.mcp-input-main \{[^}]*flex: 0 1 62%;/,
+  );
+  assert.match(
+    styles,
+    /\.message-row-user \.message-main \{[^}]*flex: 0 1 76%;/,
+  );
+  // Narrow screens keep the smaller basis too.
+  assert.match(
+    styles,
+    /@media \(max-width: 720px\) \{\s*\.mcp-input-row\.mcp-input-row-user \.mcp-input-main \{[^}]*flex-basis: min\(78%,/,
+  );
+});
+
+test("expanded fold body reuses top-level rows without an indented container", () => {
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+  // No nested-container styling: the fold body only toggles visibility.
+  const bodyRule = styles.match(/\.fold-body \{[^}]*\}/)?.[0] ?? "";
+  assert.equal(bodyRule, "", "fold-body should have no styling rule");
+  assert.doesNotMatch(
+    styles,
+    /\.fold-body[^{]*\{[^}]*(?:margin-left|padding-left|border-left)/,
+  );
+});
+
+test("reply card renders delivered state with quote and no resend", () => {
+  const markup = renderToStaticMarkup(
+    <ReplyCardRow
+      entry={{
+        id: "reply-1",
+        kind: "tool",
+        author: "agent",
+        role: "system",
+        text: "reply · delivered",
+        timestamp: "12:00",
+        attachments: [],
+        replyCard: {
+          threadId: "thread-1",
+          messageId: "om_1",
+          status: "delivered",
+          sourceLabel: "飞书",
+          quotedText: "got it",
+        },
+      }}
+    />,
+  );
+  assert.match(markup, /data-conversation-row="reply-card"/);
+  assert.match(markup, /data-reply-status="delivered"/);
+  assert.match(markup, /Delivered/);
+  assert.match(markup, /飞书/);
+  assert.match(markup, /got it/);
+  assert.doesNotMatch(markup, /reply-card-resend/);
+});
+
+test("reply card has no resend action", () => {
+  const markup = renderToStaticMarkup(
+    <ReplyCardRow
+      entry={{
+        id: "reply-2",
+        kind: "tool",
+        author: "agent",
+        role: "system",
+        text: "reply · unavailable",
+        timestamp: "12:00",
+        attachments: [],
+        replyCard: {
+          threadId: "thread-1",
+          messageId: "om_1",
+          status: "unavailable",
+          sourceLabel: "飞书",
+          reason: "network down",
+        },
+      }}
+    />,
+  );
+  assert.match(markup, /Not delivered/);
+  assert.doesNotMatch(markup, /reply-card-resend/);
+});
 
 test("context row is selectable and does not borrow tool execution status", () => {
   const markup = renderToStaticMarkup(
@@ -483,6 +972,40 @@ test("approval request panel disables actions while submitting", () => {
   assert.match(markup, /Submitting/);
   assert.match(markup, /Grant/);
   assert.match(markup, /disabled=""/);
+});
+
+test("approval request panel renders URL elicitation with link and two actions", () => {
+  const markup = renderToStaticMarkup(
+    <ApprovalRequestsPanel
+      requests={[
+        {
+          requestId: "elicitation-1",
+          kind: "urlElicitation",
+          threadId: "thread-1",
+          turnId: "turn-1",
+          itemId: "",
+          startedAtMs: 1_725_000_000_000,
+          reason: null,
+          title: "Authorization required",
+          detail: "Authorize GitHub access",
+          metadata: [{ label: "server", value: "github" }],
+          url: "https://example.test/oauth/authorize",
+          elicitationId: "github-auth-123",
+          status: "pending",
+          error: null,
+          availableDecisions: ["accept", "decline"],
+        },
+      ]}
+      onRespond={() => {}}
+    />,
+  );
+
+  assert.match(markup, /Authorization required/);
+  assert.match(markup, /Authorize GitHub access/);
+  assert.match(markup, /Open authorization link/);
+  assert.match(markup, /I&#x27;ve authorized/);
+  assert.match(markup, /Cancel/);
+  assert.doesNotMatch(markup, /Session/);
 });
 
 test("tool row renders a command transaction in the v3 group grammar", () => {
@@ -1428,7 +1951,7 @@ test("composer rerenders preserve the default-shallow virtual list boundary", ()
   );
   assert.match(
     appSource,
-    /const conversationCells = useMemo\(\(\) => \{[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread, locale\]\);/,
+    /const conversationCells = useMemo\(\(\) => \{[\s\S]*foldConversationActivity\([\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\)[\s\S]*\}, \[selectedThread, locale\]\);/,
   );
 });
 

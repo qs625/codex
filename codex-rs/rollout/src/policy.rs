@@ -251,18 +251,18 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
         // request) keeps the rollout delta to a single line per call.
         EventMsg::DynamicToolCallResponse(_) => Some(EventPersistenceMode::Limited),
         EventMsg::ExecCommandEnd(event) => should_persist_exec_command_end(event),
+        // The begin event is the only place the call's *start* clock exists.
+        // Without it a reloaded rollout could only recover the completion time,
+        // so the row would drift from start to finish across a restart. The
+        // payload is tiny (call id, invocation, optional uri, one timestamp).
+        EventMsg::McpToolCallBegin(_) => Some(EventPersistenceMode::Limited),
         EventMsg::Warning(_)
         | EventMsg::GuardianWarning(_)
-        | EventMsg::RealtimeConversationStarted(_)
-        | EventMsg::RealtimeConversationSdp(_)
-        | EventMsg::RealtimeConversationRealtime(_)
-        | EventMsg::RealtimeConversationClosed(_)
         | EventMsg::ModelReroute(_)
         | EventMsg::ModelVerification(_)
         | EventMsg::AgentReasoningSectionBreak(_)
         | EventMsg::RawResponseItem(_)
         | EventMsg::SessionConfigured(_)
-        | EventMsg::McpToolCallBegin(_)
         | EventMsg::TerminalInteraction(_)
         | EventMsg::ExecCommandOutputDelta(_)
         | EventMsg::ExecApprovalRequest(_)
@@ -275,12 +275,10 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
         | EventMsg::PatchApplyBegin(_)
         | EventMsg::PatchApplyUpdated(_)
         | EventMsg::TurnDiff(_)
-        | EventMsg::RealtimeConversationListVoicesResponse(_)
         | EventMsg::McpStartupUpdate(_)
         | EventMsg::McpStartupComplete(_)
         | EventMsg::WebSearchBegin(_)
         | EventMsg::ShutdownComplete
-        | EventMsg::RuntimeRestartShutdownComplete
         | EventMsg::DeprecationNotice(_)
         | EventMsg::ItemStarted(_)
         | EventMsg::ResponseItemStarted(_)
@@ -953,6 +951,28 @@ mod tests {
         ));
     }
 
+    /// The begin event carries the only durable copy of the call's start
+    /// clock, so it must be written to the rollout; otherwise a reloaded
+    /// thread can only show the completion time.
+    #[test]
+    fn mcp_tool_call_begin_event_is_persisted() {
+        let event = EventMsg::McpToolCallBegin(protocol::protocol::McpToolCallBeginEvent {
+            call_id: "mcp-1".to_string(),
+            invocation: protocol::protocol::McpInvocation {
+                server: "docs".to_string(),
+                tool: "lookup".to_string(),
+                arguments: None,
+            },
+            mcp_app_resource_uri: None,
+            started_at_ms: 1_700_000_000_123,
+        });
+        assert_eq!(
+            super::event_msg_persistence_mode(&event),
+            Some(super::EventPersistenceMode::Limited),
+            "the begin event is the only durable source of the start clock"
+        );
+    }
+
     #[test]
     fn mcp_input_response_item_is_persisted_for_durable_replay() {
         let item = protocol::models::ResponseItem::McpInput {
@@ -960,8 +980,11 @@ mod tests {
             input: protocol::mcp_input::McpInput {
                 kind: protocol::mcp_input::McpInputKind::McpServer,
                 server_name: "github".to_string(),
-                input_id: "evt-1".to_string(),
+                text: None,
+                attachments: Vec::new(),
                 content: serde_json::json!({"hello": "world"}),
+                source: None,
+                created_at_ms: Some(1_700_000_000_000),
             },
         };
         assert!(

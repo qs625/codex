@@ -5,6 +5,7 @@ use protocol::models::BUILT_IN_PERMISSION_PROFILE_WORKSPACE;
 use protocol::protocol::EventMsg;
 #[cfg(test)]
 use std::path::PathBuf;
+use thread_service::thread::thread_config_snapshot_sandbox_policy;
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadElicitationRuntime;
 use thread_service_api::LiveThreadGoalRuntime;
@@ -19,6 +20,8 @@ use thread_service_api::PersistedThreadMetadataRuntime;
 mod listing;
 mod mcp_image_payload;
 mod ops;
+#[path = "thread_processor/ops_archive.rs"]
+mod ops_archive;
 mod close_agent_archive;
 mod restart_history_cache;
 mod runtime;
@@ -42,6 +45,7 @@ pub(crate) use self::support::apply_stored_agent_metadata_to_loaded_thread;
 pub(super) use self::support::apply_thread_stats_from_rollout_items;
 pub(crate) use self::support::build_thread_from_snapshot;
 pub(super) use self::support::cold_thread_lifecycle_status;
+pub(crate) use self::support::set_app_server_client_info_via;
 pub(crate) use self::support::stored_thread_root_agent_metadata_with_persisted;
 pub(crate) use self::support::stored_thread_session_source_with_agent_metadata;
 pub(crate) use self::support::thread_from_stored_thread;
@@ -200,7 +204,6 @@ struct ThreadReadTimings {
     /// Sub-laps of `resume_restore_spawn_thread`, filled by the thread service.
     /// `None` unless the performance-timings gate is on; they tile the wrapper around
     /// `Codex::spawn`, whose inner event is `session_spawn_phases`.
-    resume_restore_spawn_thread_permit: Option<std::time::Duration>,
     resume_restore_spawn_thread_live: Option<std::time::Duration>,
     resume_restore_spawn_thread_env: Option<std::time::Duration>,
     resume_restore_spawn_thread_codex_spawn: Option<std::time::Duration>,
@@ -292,7 +295,6 @@ impl ThreadReadTimings {
             return;
         };
         let segments = [
-            self.resume_restore_spawn_thread_permit,
             self.resume_restore_spawn_thread_live,
             self.resume_restore_spawn_thread_env,
             self.resume_restore_spawn_thread_codex_spawn,
@@ -340,20 +342,6 @@ const PERSIST_EXTENDED_HISTORY_DEPRECATION_SUMMARY: &str =
     "persistExtendedHistory is deprecated and ignored";
 const PERSIST_EXTENDED_HISTORY_DEPRECATION_DETAILS: &str =
     "Remove this parameter. App-server always uses limited history persistence.";
-
-fn thread_config_snapshot_sandbox_policy(
-    config_snapshot: &ThreadConfigSnapshot,
-) -> protocol::protocol::SandboxPolicy {
-    let file_system_sandbox_policy = config_snapshot
-        .permission_profile
-        .file_system_sandbox_policy();
-    sandboxing_api::compatibility_sandbox_policy_for_permission_profile(
-        &config_snapshot.permission_profile,
-        &file_system_sandbox_policy,
-        config_snapshot.permission_profile.network_sandbox_policy(),
-        config_snapshot.cwd.as_path(),
-    )
-}
 
 fn collect_resume_override_mismatches(
     request: &ThreadResumeParams,
@@ -679,7 +667,6 @@ mod thread_read_timings_tests {
         let timings = ThreadReadTimings {
             trace_enabled: true,
             resume_restore_spawn_thread: Some(Duration::from_millis(400)),
-            resume_restore_spawn_thread_permit: Some(Duration::from_millis(2)),
             resume_restore_spawn_thread_live: Some(Duration::from_millis(1)),
             resume_restore_spawn_thread_env: Some(Duration::from_millis(1)),
             resume_restore_spawn_thread_codex_spawn: Some(Duration::from_millis(300)),
@@ -1829,6 +1816,10 @@ fn validate_dynamic_tools(tools: &[ApiDynamicToolSpec]) -> Result<(), String> {
 
 #[derive(Clone)]
 pub(crate) struct ThreadRequestProcessor {
+    /// Concrete service handle for paths that must enqueue into a loaded
+    /// thread's session directly (the global MCP push channel). The narrow
+    /// runtime traits above do not expose conversation-item append.
+    pub(super) thread_service: Arc<ThreadService>,
     pub(super) native_thread_creation: Arc<dyn NativeThreadCreationRuntime>,
     pub(super) thread_provider_catalog: Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>,
     pub(super) environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
@@ -1886,6 +1877,7 @@ impl ThreadRequestProcessor {
         skills_watcher: Arc<SkillsWatcher>,
     ) -> Self {
         Self {
+            thread_service: thread_service.clone(),
             native_thread_creation: thread_service.clone(),
             thread_provider_catalog: thread_service.clone(),
             environment_runtime: thread_service.clone(),
@@ -2052,8 +2044,7 @@ impl ThreadRequestProcessor {
         params: ThreadSetNameParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let ThreadSetNameParams { thread_id, name } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
         let Some(name) = thread_service::util::normalize_thread_name(&name) else {
             return Err(invalid_request("thread name must not be empty"));
         };
@@ -2278,9 +2269,6 @@ impl ThreadRequestProcessor {
                         phases.resume_restore_spawn_thread.map(|d| d.as_secs_f64() * 1000.0),
                     // Sub-laps of `resume_restore_spawn_thread_ms`, from the
                     // thread service; they tile the wrapper around `Codex::spawn`.
-                    resume_restore_spawn_thread_permit_ms = phases
-                        .resume_restore_spawn_thread_permit
-                        .map(|d| d.as_secs_f64() * 1000.0),
                     resume_restore_spawn_thread_live_ms = phases
                         .resume_restore_spawn_thread_live
                         .map(|d| d.as_secs_f64() * 1000.0),
@@ -2414,14 +2402,13 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadRunConfigSetParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         self.live_thread_turn
             .update_live_thread_run_config(thread_id, params.run_config.clone())
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 ProtocolErr::InvalidRequest(message) => invalid_request(message),
                 err => internal_error(format!("failed to update thread run config: {err}")),

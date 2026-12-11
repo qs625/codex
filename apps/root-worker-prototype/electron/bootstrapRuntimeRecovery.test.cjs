@@ -108,11 +108,12 @@ test("two startup writers cannot grow the shared file beyond the fixed extent", 
 test("throwing console and diagnostic loggers preserve failed fanout semantics", async () => {
   const fail = () => { throw new Error("logger failed"); };
   const threads = ["a", "b"].map((id) => ({
-    id, lifecycleStatus: { type: "final", result: { type: "runtimeRestartInterrupted" } },
+    id, lifecycleStatus: { type: "final", result: { type: "interrupted" } },
   }));
   let attempts = 0;
   const coordinator = createThreadAutoResumeCoordinator({
     logger: { warn: fail }, diagnosticLogger: { record: fail },
+    sleep: async () => {},
     sendResumeInput: async () => { attempts++; throw new Error("send failed"); },
   });
   const result = await coordinator.resumeRestartInterruptedThreads(threads);
@@ -163,13 +164,14 @@ test("zero candidates and root fanout rejection are distinguishable", async () =
   assert.ok(events.some(([stage, outcome]) => stage === "selection" && outcome === "zeroCandidates"));
   const coordinator = createThreadAutoResumeCoordinator({
     diagnosticLogger, logger: { warn() {} },
+    sleep: async () => {},
     sendResumeInput: async () => { throw Object.assign(new Error("SECRET"), { rpcCode: -32600 }); },
   });
   const bootstrap = createBootstrapRuntimeRecovery({
     diagnosticLogger,
     listThreads: async () => ({
       selfProjectThreadId: "root",
-      threads: [{ id: "root", agentPath: "/self", lifecycleStatus: { type: "final", result: { type: "runtimeRestartInterrupted" } } }],
+      threads: [{ id: "root", agentPath: "/self", lifecycleStatus: { type: "final", result: { type: "interrupted" } } }],
     }),
     runRecoveryFanout: ({ listedThreads }) => coordinator.resumeRestartInterruptedThreads(listedThreads),
   });
@@ -200,7 +202,7 @@ test("bootstrap returns the first metadata list without awaiting fanout", async 
             id: "thread-a",
             lifecycleStatus: {
               type: "final",
-              result: { type: "runtimeRestartInterrupted" },
+              result: { type: "interrupted" },
             },
           },
         ],
@@ -218,7 +220,7 @@ test("bootstrap returns the first metadata list without awaiting fanout", async 
         id: "thread-a",
         lifecycleStatus: {
           type: "final",
-          result: { type: "runtimeRestartInterrupted" },
+          result: { type: "interrupted" },
         },
       },
     ],
@@ -232,7 +234,7 @@ test("bootstrap returns the first metadata list without awaiting fanout", async 
           id: "thread-a",
           lifecycleStatus: {
             type: "final",
-            result: { type: "runtimeRestartInterrupted" },
+            result: { type: "interrupted" },
           },
         },
       ],
@@ -249,7 +251,7 @@ test("bootstrap fans out one startup snapshot only once", async () => {
   const snapshots = [];
   const restartInterrupted = {
     type: "final",
-    result: { type: "runtimeRestartInterrupted" },
+    result: { type: "interrupted" },
   };
   const bootstrap = createBootstrapRuntimeRecovery({
     listThreads: async () => ({
@@ -295,7 +297,7 @@ test("empty or stale metadata does not consume the startup recovery snapshot", a
           id: "restart-interrupted",
           lifecycleStatus: {
             type: "final",
-            result: { type: "runtimeRestartInterrupted" },
+            result: { type: "interrupted" },
           },
         },
       ],
@@ -324,7 +326,7 @@ test("empty or stale metadata does not consume the startup recovery snapshot", a
         id: "restart-interrupted",
         lifecycleStatus: {
           type: "final",
-          result: { type: "runtimeRestartInterrupted" },
+          result: { type: "interrupted" },
         },
       },
     ],
@@ -340,7 +342,7 @@ test("wire thread/list preserves an interrupted parent and restores typed thread
       agentPath: "/self",
       lifecycleStatus: {
         type: "final",
-        result: { type: "runtimeRestartInterrupted" },
+        result: { type: "interrupted" },
       },
       updatedAt: 5,
     },
@@ -358,7 +360,7 @@ test("wire thread/list preserves an interrupted parent and restores typed thread
       id: "restart-nonrequester",
       lifecycleStatus: {
         type: "final",
-        result: { type: "runtimeRestartInterrupted" },
+        result: { type: "interrupted" },
       },
       updatedAt: 3,
     },
@@ -366,7 +368,7 @@ test("wire thread/list preserves an interrupted parent and restores typed thread
       id: "ordinary-aborted",
       lifecycleStatus: {
         type: "final",
-        result: { type: "interrupted" },
+        result: { type: "cancelled" },
       },
       updatedAt: 2,
     },
@@ -387,6 +389,7 @@ test("wire thread/list preserves an interrupted parent and restores typed thread
     },
   };
   const coordinator = createThreadAutoResumeCoordinator({
+    sleep: async () => {},
     sendResumeInput: async (thread, text) => {
       submitted.push([thread.id, text]);
     },
@@ -414,7 +417,7 @@ test("wire thread/list preserves an interrupted parent and restores typed thread
       ?.lifecycleStatus,
     {
       type: "final",
-      result: { type: "runtimeRestartInterrupted" },
+      result: { type: "interrupted" },
     },
   );
   assert.deepEqual(
@@ -449,7 +452,7 @@ test("disposed bootstrap skips startup fanout", async () => {
         id: "thread-a",
         lifecycleStatus: {
           type: "final",
-          result: { type: "runtimeRestartInterrupted" },
+          result: { type: "interrupted" },
         },
       },
     ],

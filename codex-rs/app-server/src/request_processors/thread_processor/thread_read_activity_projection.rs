@@ -56,7 +56,6 @@ pub(crate) fn compact_native_turn_resume_display_input(items: &[RolloutItem]) ->
                     model: String::new(),
                     personality: None,
                     collaboration_mode: None,
-                    realtime_active: None,
                     effort: None,
                     summary: protocol::config_types::ReasoningSummary::Auto,
                     user_instructions: None,
@@ -1813,6 +1812,7 @@ mod restore_persisted_injected_context_turns_tests {
             turns,
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         }
     }
 
@@ -3510,7 +3510,6 @@ mod restore_persisted_injected_context_turns_tests {
                 model: "test-model".to_string(),
                 personality: None,
                 collaboration_mode: None,
-                realtime_active: None,
                 effort: None,
                 summary: protocol::config_types::ReasoningSummary::Auto,
                 user_instructions: None,
@@ -4731,7 +4730,6 @@ mod restore_persisted_injected_context_turns_tests {
             model: "test-model".to_string(),
             personality: None,
             collaboration_mode: None,
-            realtime_active: None,
             effort: None,
             summary: protocol::config_types::ReasoningSummary::Auto,
             user_instructions: None,
@@ -6054,7 +6052,6 @@ mod turns_projection_cost_tests {
             model: "test-model".to_string(),
             personality: None,
             collaboration_mode: None,
-            realtime_active: None,
             effort: None,
             summary: protocol::config_types::ReasoningSummary::Auto,
             user_instructions: None,
@@ -6312,6 +6309,7 @@ mod turns_projection_cost_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         };
         let mut f_total = std::time::Duration::ZERO;
         let mut f_clone_thread = std::time::Duration::ZERO;
@@ -6594,6 +6592,7 @@ mod turns_projection_cost_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         };
 
         let mut f_total = std::time::Duration::ZERO;
@@ -6903,7 +6902,6 @@ mod cold_display_offload_tests {
             model: "mock-model".to_string(),
             personality: None,
             collaboration_mode: None,
-            realtime_active: None,
             effort: None,
             summary: protocol::config_types::ReasoningSummary::Auto,
             user_instructions: Some("user instructions".to_string()),
@@ -6970,6 +6968,7 @@ mod cold_display_offload_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         }
     }
 
@@ -7124,7 +7123,6 @@ mod cold_display_offload_tests {
                     model: "mock-model".to_string(),
                     personality: None,
                     collaboration_mode: None,
-                    realtime_active: None,
                     effort: None,
                     summary: protocol::config_types::ReasoningSummary::Auto,
                     user_instructions: Some(filler.clone()),

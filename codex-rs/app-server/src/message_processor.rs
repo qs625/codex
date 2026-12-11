@@ -12,7 +12,6 @@ use crate::error_code::invalid_request;
 use crate::extensions::FileSubscriptionThreadHost;
 use crate::extensions::thread_extensions;
 use crate::fs_watch::FsWatchManager;
-use crate::host_lifecycle::AppServerHostLifecycleToolRuntime;
 use crate::outgoing_message::ConnectionId;
 use crate::outgoing_message::ConnectionRequestId;
 use crate::outgoing_message::OutgoingMessageSender;
@@ -31,6 +30,7 @@ use crate::request_processors::McpRequestProcessor;
 use crate::request_processors::PluginRequestProcessor;
 use crate::request_processors::ProcessExecRequestProcessor;
 use crate::request_processors::RemoteControlRequestProcessor;
+use crate::request_processors::remote_plugin_auth_from_codex_auth;
 use crate::request_processors::SearchRequestProcessor;
 use crate::request_processors::ThreadGoalRequestProcessor;
 use crate::request_processors::ThreadRequestProcessor;
@@ -62,8 +62,6 @@ use app_server_protocol::JSONRPCErrorError;
 use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCRequest;
 use app_server_protocol::JSONRPCResponse;
-use app_server_protocol::RuntimeRestartPrepareReport;
-use app_server_protocol::RuntimeRestartPrepareStatus;
 use app_server_protocol::ServerRequestPayload;
 use app_server_protocol::experimental_required_message;
 use async_trait::async_trait;
@@ -75,7 +73,6 @@ use chatgpt::workspace_settings;
 use exec_server::EnvironmentManager;
 use feedback::Feedback;
 use login::AuthManager;
-use login::AuthMethod;
 use login::auth::ExternalAuth;
 use login::auth::ExternalAuthRefreshContext;
 use login::auth::ExternalAuthRefreshError;
@@ -86,7 +83,6 @@ use terminal_detection::user_agent;
 use exec_server_api::ExecEnvironmentProvider;
 use plugin_service::PluginAnalyticsEventSink;
 use plugin_service::PluginsManager;
-use plugin_service::RemotePluginAuth;
 use plugin_service::RemotePluginAuthFuture;
 use plugin_service::RemotePluginAuthProvider;
 use plugin_service_api::PluginTelemetryMetadata;
@@ -127,22 +123,10 @@ impl RemotePluginAuthProvider for LoginRemotePluginAuthProvider {
     fn remote_plugin_auth(&self) -> RemotePluginAuthFuture {
         let auth_manager = Arc::clone(&self.auth_manager);
         Box::pin(async move {
-            auth_manager
-                .auth()
-                .await
-                .as_ref()
-                .map(remote_plugin_auth_from_codex_auth)
+            let auth = auth_manager.auth().await;
+            remote_plugin_auth_from_codex_auth(auth.as_ref())
         })
     }
-}
-
-fn remote_plugin_auth_from_codex_auth(auth: &AuthMethod) -> RemotePluginAuth {
-    RemotePluginAuth::new(
-        auth.request_auth_snapshot(),
-        auth.get_account_id(),
-        auth.get_chatgpt_user_id(),
-        auth.is_workspace_account(),
-    )
 }
 
 #[derive(Clone)]
@@ -263,18 +247,13 @@ pub(crate) struct MessageProcessor {
     runtime_shutdown: OnceCell<futures::future::Shared<futures::future::BoxFuture<'static, Result<(), String>>>>,
 }
 
-/// Time-windowed allowance for the opt-in `turn/start` ack timing event.
+/// Time-windowed allowance shared by every rate-limited diagnostic budget.
 ///
-/// The ack event is a hot-path diagnostic, so it stays rate limited rather than
-/// firing on every turn. A permanent one-shot counter would stop producing
-/// evidence for the rest of the process lifetime once exhausted, so the
-/// allowance refills at the start of each window instead.
-///
-/// Each connection owns its own budget, which keeps one busy connection from
-/// starving another and lets the allowance die with the connection (no shared
-/// map to clean up).
+/// A permanent one-shot counter would stop producing evidence for the rest of
+/// the process lifetime once exhausted, so the allowance refills at the start
+/// of each window instead.
 #[derive(Debug)]
-pub(crate) struct TurnAckBudget {
+struct WindowedBudget {
     /// `(window_start, remaining_in_window)`, kept together so a rollover and
     /// the decrement that follows it happen under one lock.
     state: std::sync::Mutex<(std::time::Instant, usize)>,
@@ -282,8 +261,7 @@ pub(crate) struct TurnAckBudget {
     window: std::time::Duration,
 }
 
-impl TurnAckBudget {
-    const DEFAULT_PER_WINDOW: usize = 256;
+impl WindowedBudget {
     const DEFAULT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 
     fn new(per_window: usize, window: std::time::Duration) -> Self {
@@ -294,26 +272,26 @@ impl TurnAckBudget {
         }
     }
 
-    fn default_windowed() -> Self {
-        Self::new(Self::DEFAULT_PER_WINDOW, Self::DEFAULT_WINDOW)
+    fn default_windowed(per_window: usize) -> Self {
+        Self::new(per_window, Self::DEFAULT_WINDOW)
     }
 
     /// Test constructor: a single-shot allowance with a window long enough that
     /// the existing tracing tests still measure exactly one turn.
     #[cfg(test)]
-    pub(crate) fn for_test(per_window: usize) -> Self {
+    fn for_test(per_window: usize) -> Self {
         Self::new(per_window, std::time::Duration::from_secs(3600))
     }
 
     /// Test constructor with an explicit window so a test can prove the
     /// allowance refills instead of exhausting for good.
     #[cfg(test)]
-    pub(crate) fn with_window(per_window: usize, window: std::time::Duration) -> Self {
+    fn with_window(per_window: usize, window: std::time::Duration) -> Self {
         Self::new(per_window, window)
     }
 
     /// Consume one slot if any remain in the current window, refilling first if
-    /// the window has elapsed. Returns whether this turn should be measured.
+    /// the window has elapsed.
     fn try_acquire(&self) -> bool {
         let now = std::time::Instant::now();
         let mut state = self
@@ -328,6 +306,49 @@ impl TurnAckBudget {
         }
         state.1 -= 1;
         true
+    }
+}
+
+/// Time-windowed allowance for the opt-in `turn/start` ack timing event.
+///
+/// The ack event is a hot-path diagnostic, so it stays rate limited rather than
+/// firing on every turn.
+///
+/// Each connection owns its own budget, which keeps one busy connection from
+/// starving another and lets the allowance die with the connection (no shared
+/// map to clean up).
+#[derive(Debug)]
+pub(crate) struct TurnAckBudget {
+    inner: WindowedBudget,
+}
+
+impl TurnAckBudget {
+    const DEFAULT_PER_WINDOW: usize = 256;
+
+    fn default_windowed() -> Self {
+        Self {
+            inner: WindowedBudget::default_windowed(Self::DEFAULT_PER_WINDOW),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(per_window: usize) -> Self {
+        Self {
+            inner: WindowedBudget::for_test(per_window),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_window(per_window: usize, window: std::time::Duration) -> Self {
+        Self {
+            inner: WindowedBudget::with_window(per_window, window),
+        }
+    }
+
+    /// Consume one slot if any remain in the current window. Returns whether
+    /// this turn should be measured.
+    fn try_acquire(&self) -> bool {
+        self.inner.try_acquire()
     }
 }
 
@@ -354,47 +375,35 @@ fn select_turn_ack_budget<'a>(
 #[derive(Debug)]
 pub(crate) struct ThreadReadInfoBudget {
     /// Same windowed shape as [`TurnAckBudget`], sized for a lower-rate signal.
-    state: std::sync::Mutex<(std::time::Instant, usize)>,
-    per_window: usize,
-    window: std::time::Duration,
+    inner: WindowedBudget,
 }
 
 impl ThreadReadInfoBudget {
     const DEFAULT_PER_WINDOW: usize = 8;
-    const DEFAULT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 
+    #[cfg(test)]
     fn new(per_window: usize, window: std::time::Duration) -> Self {
         Self {
-            state: std::sync::Mutex::new((std::time::Instant::now(), per_window)),
-            per_window,
-            window,
+            inner: WindowedBudget::new(per_window, window),
         }
     }
 
     fn default_windowed() -> Self {
-        Self::new(Self::DEFAULT_PER_WINDOW, Self::DEFAULT_WINDOW)
+        Self {
+            inner: WindowedBudget::default_windowed(Self::DEFAULT_PER_WINDOW),
+        }
     }
 
     #[cfg(test)]
     pub(crate) fn for_test(per_window: usize) -> Self {
-        Self::new(per_window, std::time::Duration::from_secs(3600))
+        Self {
+            inner: WindowedBudget::for_test(per_window),
+        }
     }
 
     /// Consume one routine INFO slot for the current window.
     pub(crate) fn try_acquire(&self) -> bool {
-        let now = std::time::Instant::now();
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if now.duration_since(state.0) >= self.window {
-            *state = (now, self.per_window);
-        }
-        if state.1 == 0 {
-            return false;
-        }
-        state.1 -= 1;
-        true
+        self.inner.try_acquire()
     }
 }
 
@@ -415,6 +424,78 @@ pub(crate) fn thread_read_log_level(
         Some(tracing::Level::INFO)
     } else {
         None
+    }
+}
+
+/// Spawn the app-server's single global MCP push channel for any push-capable
+/// HTTP server in config (lark today).
+///
+/// The channel outlives individual threads so an offline thread can still
+/// receive server pushes. It routes each push to the thread named in
+/// `_meta.threadId` (see `mcp_push_channel::PushChannelInputSink`). Servers with
+/// no global push channel (stdio, or non-push servers) are left untouched.
+fn start_mcp_push_channel(
+    config: Arc<Config>,
+    environment_manager: Arc<EnvironmentManager>,
+    thread_processor: crate::request_processors::thread_processor::ThreadRequestProcessor,
+) {
+    use config_types::McpServerTransportConfig;
+
+    let delivery: Arc<dyn crate::mcp_push_channel::PushInputDelivery> = Arc::new(thread_processor);
+    let sink: mcp_types::McpPushChannelSinkHandle =
+        Arc::new(crate::mcp_push_channel::PushChannelInputSink::new(delivery));
+
+    let environment = environment_manager
+        .default_environment()
+        .unwrap_or_else(|| environment_manager.local_environment());
+    let local_http_client: Arc<dyn exec_server_api::HttpClient> =
+        Arc::new(exec_server::ReqwestHttpClient);
+    let runtime_environment = mcp_service_api::McpRuntimeEnvironment::new(
+        mcp_service_api::McpRuntimeEnvironmentParams {
+            remote_available: environment.is_remote(),
+            remote_exec_backend: environment.get_exec_backend(),
+            local_http_client,
+            remote_http_client: environment.get_http_client(),
+            fallback_cwd: config.cwd.to_path_buf(),
+        },
+    );
+    let store_mode = config.mcp_oauth_credentials_store_mode;
+
+    for (server_name, server) in config.mcp_servers.iter() {
+        if !server.enabled {
+            continue;
+        }
+        let McpServerTransportConfig::StreamableHttp {
+            url,
+            bearer_token_env_var,
+            http_headers,
+            env_http_headers,
+        } = &server.transport
+        else {
+            continue;
+        };
+        // Only servers that actually push need a global channel. Today that is
+        // lark; a server without pushes never sends on it, so wiring one costs
+        // only an idle connection.
+        if server_name != "lark" {
+            continue;
+        }
+        let bearer_token = bearer_token_env_var
+            .as_deref()
+            .and_then(|var| std::env::var(var).ok());
+        let push_config = mcp_service::PushChannelConfig {
+            server_name: server_name.clone(),
+            url: url.clone(),
+            bearer_token,
+            http_headers: http_headers.clone(),
+            env_http_headers: env_http_headers.clone(),
+            store_mode,
+        };
+        let runtime_environment = runtime_environment.clone();
+        let sink = Arc::clone(&sink);
+        tokio::spawn(async move {
+            mcp_service::run_push_channel(push_config, runtime_environment, sink).await;
+        });
     }
 }
 
@@ -555,19 +636,11 @@ impl MessageProcessor {
         ));
         let thread_service_plugin_runtime: plugin_service_api::SharedPluginRuntime =
             plugins_manager.clone();
-        let host_lifecycle_runtime =
-            Arc::new(AppServerHostLifecycleToolRuntime::new(
-                outgoing.clone(),
-                thread_state_manager.clone(),
-            ));
-        let host_lifecycle_tool_runtime: Arc<dyn tool_service::HostLifecycleToolRuntime> =
-            host_lifecycle_runtime.clone();
         let workflow_service_slot = std::sync::OnceLock::new();
         let thread_service: Arc<ThreadService> =
             Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
                 let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                     thread_service.clone();
-                let host_lifecycle_runtime = Some(Arc::clone(&host_lifecycle_tool_runtime));
                 let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
                     thread_service.clone();
                 let workflow_service = Arc::new(workflow::WorkflowService::new(
@@ -579,17 +652,15 @@ impl MessageProcessor {
                     .unwrap_or_else(|_| panic!("workflow service slot should only be set once"));
                 let approval_service = Arc::new(approval_service::ApprovalService);
                 let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
-                let tool_service =
-                    Arc::new(tool_service::ToolService::new_with_host_lifecycle(
-                        approval_service,
-                        Arc::new(command_service::CommandService::new()),
-                        Arc::new(goal_service::GoalService),
-                        mcp_service.clone(),
-                        Arc::new(permissions_service::PermissionsService),
-                        workflow_service,
-                        agent_tool_runtime,
-                        host_lifecycle_runtime,
-                    ));
+                let tool_service = Arc::new(tool_service::ToolService::new(
+                    approval_service,
+                    Arc::new(command_service::CommandService::new()),
+                    Arc::new(goal_service::GoalService),
+                    mcp_service.clone(),
+                    Arc::new(permissions_service::PermissionsService),
+                    workflow_service,
+                    agent_tool_runtime,
+                ));
                 let runtime_environment_provider: Arc<dyn ExecEnvironmentProvider> =
                     environment_manager.clone();
                 let auth_runtimes = ThreadAuthRuntimes::from_auth_runtime(
@@ -662,7 +733,6 @@ impl MessageProcessor {
         if let Some(delay) = delay {
             thread_service.start_native_registry_count_diagnostic(delay);
         }
-        host_lifecycle_runtime.attach_thread_service(Arc::downgrade(&thread_service));
         let workflow_service = workflow_service_slot
             .into_inner()
             .unwrap_or_else(|| panic!("workflow service should be initialized"));
@@ -843,6 +913,16 @@ impl MessageProcessor {
         );
         let workflow_processor =
             WorkflowRequestProcessor::new(config_manager, outgoing.clone(), workflow_service);
+
+        // Start the app-server's single global MCP push channel, if a push-capable
+        // HTTP server is configured. It outlives individual threads so an
+        // offline thread can still receive server pushes; each push names its
+        // target thread in `_meta.threadId`.
+        start_mcp_push_channel(
+            Arc::clone(&config),
+            Arc::clone(&environment_manager),
+            thread_processor.clone(),
+        );
 
         Self {
             outgoing,
@@ -1459,32 +1539,17 @@ impl MessageProcessor {
                         "client/lifecycle/shutdown requires the registered Electron Host connection",
                     ))
                 } else {
-                    let runtime_restart = if params.runtime_restart.is_some() {
-                        let report = self
-                            .thread_processor
-                            .shutdown_for_runtime_restart(
-                                thread_service_api::RuntimeRestartPrepareRequest {},
-                            )
-                            .await;
-                        if report.status == thread_service_api::RuntimeRestartPrepareStatus::Blocked {
-                            return Err(crate::error_code::internal_error(format!(
-                                "Runtime restart preparation failed: {}",
-                                report.reason.as_deref().unwrap_or("persistence was not confirmed"),
-                            )));
-                        }
-                        Some(runtime_restart_prepare_report(report))
-                    } else {
-                        self.shutdown_runtime().await.map_err(crate::error_code::internal_error)?;
-                        None
-                    };
-                    let shutdown = runtime_restart.as_ref().is_none_or(|report| {
-                        report.status == RuntimeRestartPrepareStatus::Prepared
-                    });
+                    // Shutdown aborts any active turn as `Interrupted` (durably, so
+                    // the client can resume it), then tears the runtime down. The
+                    // client decides whether to relaunch; the backend does not
+                    // distinguish restart from ordinary quit.
+                    self.shutdown_runtime()
+                        .await
+                        .map_err(crate::error_code::internal_error)?;
                     Ok(Some(
                         ClientLifecycleShutdownResponse {
-                            shutdown,
+                            shutdown: true,
                             reason: params.reason,
-                            runtime_restart,
                         }
                         .into(),
                     ))
@@ -1873,29 +1938,6 @@ impl MessageProcessor {
                     .turn_interrupt(&request_id, params)
                     .await
             }
-            ClientRequest::ThreadRealtimeStart { params, .. } => {
-                self.turn_processor
-                    .thread_realtime_start(&request_id, params)
-                    .await
-            }
-            ClientRequest::ThreadRealtimeAppendAudio { params, .. } => {
-                self.turn_processor
-                    .thread_realtime_append_audio(&request_id, params)
-                    .await
-            }
-            ClientRequest::ThreadRealtimeAppendText { params, .. } => {
-                self.turn_processor
-                    .thread_realtime_append_text(&request_id, params)
-                    .await
-            }
-            ClientRequest::ThreadRealtimeStop { params, .. } => {
-                self.turn_processor
-                    .thread_realtime_stop(&request_id, params)
-                    .await
-            }
-            ClientRequest::ThreadRealtimeListVoices { params: _, .. } => {
-                self.turn_processor.thread_realtime_list_voices().await
-            }
             ClientRequest::ReviewStart { params, .. } => {
                 self.turn_processor.review_start(&request_id, params).await
             }
@@ -2057,19 +2099,6 @@ impl MessageProcessor {
     }
 }
 
-fn runtime_restart_prepare_report(
-    report: thread_service_api::RuntimeRestartPrepareReport,
-) -> RuntimeRestartPrepareReport {
-    use thread_service_api::RuntimeRestartPrepareStatus as CoreStatus;
-
-    RuntimeRestartPrepareReport {
-        status: match report.status {
-            CoreStatus::Prepared => RuntimeRestartPrepareStatus::Prepared,
-            CoreStatus::Blocked => RuntimeRestartPrepareStatus::Blocked,
-        },
-    }
-}
-
 #[cfg(test)]
 #[path = "message_processor_tracing_tests.rs"]
 mod message_processor_tracing_tests;
@@ -2145,6 +2174,7 @@ mod turn_ack_budget_tests {
         // Roll the window over explicitly rather than sleeping, so the test
         // cannot flake on a loaded machine.
         *budget
+            .inner
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =

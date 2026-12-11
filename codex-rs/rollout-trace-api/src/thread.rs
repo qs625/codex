@@ -24,8 +24,6 @@ use crate::CompactionTraceContext;
 use crate::InferenceTraceContext;
 use crate::McpCallTraceContext;
 use crate::RawPayloadKind;
-use crate::RawPayloadRef;
-use crate::RawTraceEventContext;
 use crate::RawTraceEventPayload;
 use crate::RolloutStatus;
 use crate::ToolCallId;
@@ -35,6 +33,8 @@ use crate::TraceWriter;
 use crate::protocol_event::codex_turn_trace_event;
 use crate::protocol_event::tool_runtime_trace_event;
 use crate::protocol_event::wrapped_protocol_event_type;
+use crate::trace_helpers::append_event_warn_best_effort;
+use crate::trace_helpers::write_json_payload_warn_best_effort;
 
 /// Environment variable that enables local trace-bundle recording.
 ///
@@ -202,9 +202,11 @@ impl ThreadTraceContext {
         let Some(event_type) = wrapped_protocol_event_type(event) else {
             return;
         };
-        let Some(event_payload) =
-            context.write_json_payload_best_effort(RawPayloadKind::ProtocolEvent, event)
-        else {
+        let Some(event_payload) = write_json_payload_warn_best_effort(
+            &context.writer,
+            RawPayloadKind::ProtocolEvent,
+            event,
+        ) else {
             return;
         };
         context.append_best_effort(RawTraceEventPayload::ProtocolEventObserved {
@@ -223,8 +225,10 @@ impl ThreadTraceContext {
         else {
             return;
         };
-        context.append_with_context_best_effort(
-            trace_event.context_turn_id.clone(),
+        append_event_warn_best_effort(
+            &context.writer,
+            &context.thread_id,
+            &trace_event.context_turn_id,
             trace_event.payload,
         );
     }
@@ -244,7 +248,8 @@ impl ThreadTraceContext {
         let Some(payload) = context.raw_tool_runtime_payload(trace_event) else {
             return;
         };
-        context.append_with_context_best_effort(codex_turn_id.into(), payload);
+        let codex_turn_id = codex_turn_id.into();
+        append_event_warn_best_effort(&context.writer, &context.thread_id, &codex_turn_id, payload);
     }
 
     /// Emits the v2 child-to-parent completion message as an explicit graph edge.
@@ -264,10 +269,16 @@ impl ThreadTraceContext {
         };
         let child_codex_turn_id = child_codex_turn_id.into();
         let parent_thread_id = parent_thread_id.into();
-        let carried_payload =
-            context.write_json_payload_best_effort(RawPayloadKind::AgentResult, payload);
-        context.append_with_context_best_effort(
-            child_codex_turn_id.clone(),
+        let carried_payload = write_json_payload_warn_best_effort(
+            &context.writer,
+            RawPayloadKind::AgentResult,
+            payload,
+        );
+        let context_turn_id = child_codex_turn_id.clone();
+        append_event_warn_best_effort(
+            &context.writer,
+            &context.thread_id,
+            &context_turn_id,
             RawTraceEventPayload::AgentResultObserved {
                 edge_id: format!(
                     "edge:agent_result:{}:{child_codex_turn_id}:{parent_thread_id}",
@@ -292,8 +303,11 @@ impl ThreadTraceContext {
             return;
         };
         let codex_turn_id = codex_turn_id.into();
-        context.append_with_context_best_effort(
-            codex_turn_id.clone(),
+        let context_turn_id = codex_turn_id.clone();
+        append_event_warn_best_effort(
+            &context.writer,
+            &context.thread_id,
+            &context_turn_id,
             RawTraceEventPayload::CodexTurnStarted {
                 codex_turn_id,
                 thread_id: context.thread_id.clone(),
@@ -447,8 +461,11 @@ fn record_thread_started(
     context: &EnabledThreadTraceContext,
     metadata: ThreadStartedTraceMetadata,
 ) {
-    let metadata_payload =
-        context.write_json_payload_best_effort(RawPayloadKind::SessionMetadata, &metadata);
+    let metadata_payload = write_json_payload_warn_best_effort(
+        &context.writer,
+        RawPayloadKind::SessionMetadata,
+        &metadata,
+    );
     context.append_best_effort(RawTraceEventPayload::ThreadStarted {
         thread_id: metadata.thread_id,
         agent_path: metadata.agent_path,
@@ -457,20 +474,6 @@ fn record_thread_started(
 }
 
 impl EnabledThreadTraceContext {
-    fn write_json_payload_best_effort(
-        &self,
-        kind: RawPayloadKind,
-        payload: &impl Serialize,
-    ) -> Option<RawPayloadRef> {
-        match self.writer.write_json_payload(kind, payload) {
-            Ok(payload_ref) => Some(payload_ref),
-            Err(err) => {
-                warn!("failed to write rollout trace payload: {err:#}");
-                None
-            }
-        }
-    }
-
     fn raw_tool_runtime_payload(
         &self,
         trace_event: crate::protocol_event::ToolRuntimeTraceEvent<'_>,
@@ -480,8 +483,11 @@ impl EnabledThreadTraceContext {
                 tool_call_id,
                 payload,
             } => {
-                let runtime_payload = self
-                    .write_json_payload_best_effort(RawPayloadKind::ToolRuntimeEvent, &payload)?;
+                let runtime_payload = write_json_payload_warn_best_effort(
+                    &self.writer,
+                    RawPayloadKind::ToolRuntimeEvent,
+                    &payload,
+                )?;
                 Some(RawTraceEventPayload::ToolCallRuntimeStarted {
                     tool_call_id: tool_call_id.to_string(),
                     runtime_payload,
@@ -492,8 +498,11 @@ impl EnabledThreadTraceContext {
                 status,
                 payload,
             } => {
-                let runtime_payload = self
-                    .write_json_payload_best_effort(RawPayloadKind::ToolRuntimeEvent, &payload)?;
+                let runtime_payload = write_json_payload_warn_best_effort(
+                    &self.writer,
+                    RawPayloadKind::ToolRuntimeEvent,
+                    &payload,
+                )?;
                 Some(RawTraceEventPayload::ToolCallRuntimeEnded {
                     tool_call_id: tool_call_id.to_string(),
                     status,
@@ -505,20 +514,6 @@ impl EnabledThreadTraceContext {
 
     fn append_best_effort(&self, payload: RawTraceEventPayload) {
         if let Err(err) = self.writer.append(payload) {
-            warn!("failed to append rollout trace event: {err:#}");
-        }
-    }
-
-    fn append_with_context_best_effort(
-        &self,
-        codex_turn_id: TurnId,
-        payload: RawTraceEventPayload,
-    ) {
-        let event_context = RawTraceEventContext {
-            thread_id: Some(self.thread_id.clone()),
-            codex_turn_id: Some(codex_turn_id),
-        };
-        if let Err(err) = self.writer.append_with_context(event_context, payload) {
             warn!("failed to append rollout trace event: {err:#}");
         }
     }

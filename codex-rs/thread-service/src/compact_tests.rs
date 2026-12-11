@@ -128,6 +128,22 @@ fn compact_summary_stream_guard_holds_bytewise_ascii_tool_tokens() {
 
 use std::borrow::Borrow;
 
+fn take_remaining(counter: &std::sync::atomic::AtomicUsize) -> bool {
+    let mut current = counter.load(Ordering::SeqCst);
+    while current > 0 {
+        match counter.compare_exchange(
+            current,
+            current - 1,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+    false
+}
+
 fn assert_no_contaminated_agent_message<T: Borrow<RolloutItem>>(items: &[T]) {
     for item in items {
         if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item.borrow()
@@ -311,11 +327,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
                 ));
             }
             http_request_count.fetch_add(1, Ordering::SeqCst);
-            if http_failures_remaining
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
-                    (remaining > 0).then(|| remaining - 1)
-                })
-                .is_ok()
+            if take_remaining(&http_failures_remaining)
             {
                 return Err(model_service_api::ModelRequestError::new(
                     "http disconnected",
@@ -1602,7 +1614,6 @@ async fn process_compacted_history_reinjects_model_switch_message() {
     }];
     let previous_turn_settings = PreviousTurnSettings {
         model: "previous-regular-model".to_string(),
-        realtime_active: None,
     };
 
     let (refreshed, initial_context) = process_compacted_history_with_test_session(
@@ -1875,6 +1886,47 @@ async fn staged_compact_fails_cleanly_on_permanent_4xx_without_retrying() {
     // Exactly one attempt: no retry loop, no transport switch, no silent success.
     assert_eq!(request_count.load(Ordering::SeqCst), 1);
     assert_eq!(http_request_count.load(Ordering::SeqCst), 0);
+}
+
+/// A failed non-staged compact must not leave its prompt control item behind.
+/// Otherwise every later pre-sampling compact appends one more copy and the
+/// request body grows forever — the observed +2531 bytes per retry.
+#[tokio::test]
+async fn failed_non_staged_compact_does_not_accumulate_its_prompt_item() {
+    let (session, turn_context, _rx) = compact_test_session_with_rx().await;
+    let compact_prompt = turn_context.compact_prompt().to_string();
+    let history_before = session.clone_history().await.raw_items().len();
+
+    let (mut client, _request_count, _http, _fallback) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    client.permanent_error = Some(ProtocolErr::RequestBodyTooLarge {
+        bytes: 9_000_000,
+        limit: 8_000_000,
+    });
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Auto,
+        Vec::new(),
+        client,
+    )
+    .await;
+    assert!(matches!(result, Err(ProtocolErr::RequestBodyTooLarge { .. })));
+
+    let after_failure = session.clone_history().await;
+    assert_eq!(
+        after_failure.raw_items().len(),
+        history_before,
+        "a failed compact must restore history to its pre-attempt length"
+    );
+    assert!(
+        !after_failure
+            .raw_items()
+            .iter()
+            .any(|item| is_compact_prompt_control_item(item, &compact_prompt)),
+        "the failed compact prompt control item must be removed"
+    );
 }
 
 #[tokio::test]

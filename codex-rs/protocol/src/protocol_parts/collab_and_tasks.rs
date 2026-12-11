@@ -540,8 +540,12 @@ pub struct TurnAbortedEvent {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnAbortReason {
+    /// The user explicitly stopped or cancelled the turn.
+    Cancelled,
+    /// The turn was aborted by app/runtime shutdown (quit, SIGTERM, restart).
+    /// The client may later resume it with a recovery message.
+    #[serde(alias = "runtime_restart_interrupted")]
     Interrupted,
-    RuntimeRestartInterrupted,
     Replaced,
     ReviewEnded,
     BudgetLimited,

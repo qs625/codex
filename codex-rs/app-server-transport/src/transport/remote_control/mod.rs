@@ -111,23 +111,7 @@ impl RemoteControlHandle {
         &self,
         connection_status: RemoteControlConnectionStatus,
     ) -> RemoteControlStatusChangedNotification {
-        self.status_tx.send_if_modified(|status| {
-            let next_status = RemoteControlStatusChangedNotification {
-                status: connection_status,
-                installation_id: status.installation_id.clone(),
-                environment_id: if connection_status == RemoteControlConnectionStatus::Disabled {
-                    None
-                } else {
-                    status.environment_id.clone()
-                },
-            };
-            if *status == next_status {
-                return false;
-            }
-
-            *status = next_status;
-            true
-        });
+        websocket::publish_remote_control_status(&self.status_tx, connection_status);
         self.status()
     }
 }
@@ -197,5 +181,7 @@ pub async fn start_remote_control(
 
 #[cfg(test)]
 mod segment_tests;
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;

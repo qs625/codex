@@ -36,6 +36,9 @@ mod config {
 }
 
 #[cfg(test)]
+mod test_support;
+
+#[cfg(test)]
 mod exec_policy {
     use crate::ConfigLayerStack;
     use crate::ConfigLayerStackOrdering;
@@ -241,8 +244,6 @@ pub use runtime::NetworkProxyAuditMetadata;
 pub use runtime::NetworkProxySpec;
 pub use runtime::PermissionProfileState;
 pub use runtime::Permissions;
-pub use runtime::RealtimeAudioConfig;
-pub use runtime::RealtimeConfig;
 pub use runtime::SessionConfigOverlay;
 pub use runtime::StartedNetworkProxy;
 pub use runtime::TerminalResizeReflowConfig;

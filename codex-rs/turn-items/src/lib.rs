@@ -52,7 +52,6 @@ pub use assistant_stream::last_assistant_message_from_item;
 pub use assistant_stream::last_assistant_message_from_turn;
 pub use assistant_stream::proposed_plan_text_from_assistant_response_item;
 pub use assistant_stream::raw_assistant_output_text_from_item;
-pub use assistant_stream::realtime_text_for_event;
 pub use assistant_stream::strip_hidden_assistant_markup;
 pub use plan_mode_stream::PlanModeStreamAction;
 pub use plan_mode_stream::PlanModeStreamState;
@@ -199,6 +198,19 @@ pub fn parse_turn_item(item: &ResponseItem) -> Option<TurnItem> {
                 communication: communication.clone(),
             }))
         }
+        ResponseItem::McpInput { id, input } => {
+            Some(TurnItem::McpInput(protocol::items::McpInputItem {
+                id: id
+                    .clone()
+                    .unwrap_or_else(|| format!("mcp-input-{}", Uuid::new_v4())),
+                server_name: input.server_name.clone(),
+                source: input.source.clone(),
+                text: input.text.clone(),
+                attachments: input.attachments.clone(),
+                content: input.content.clone(),
+                created_at_ms: input.created_at_ms,
+            }))
+        }
         ResponseItem::Message {
             role,
             content,
@@ -284,6 +296,7 @@ pub fn is_structured_display_response_item(item: &ResponseItem) -> bool {
             | ResponseItem::EventCommandEvent { .. }
             | ResponseItem::EventDrivenTool { .. }
             | ResponseItem::ThreadGoalUpdate { .. }
+            | ResponseItem::McpInput { .. }
             | ResponseItem::InterAgentCommunication {
                 communication: InterAgentCommunication {
                     operation: InterAgentOperation::SpawnAgent
@@ -397,7 +410,6 @@ pub fn injected_context_section_label(role: &str, text: &str) -> &'static str {
         ("<agents_instructions>", "Agents"),
         ("<plugins_instructions>", "Plugins"),
         ("<mcp_servers_instructions>", "MCP Servers"),
-        ("<realtime_conversation>", "Realtime"),
         ("<personality_spec>", "Personality"),
         ("<collaboration_mode>", "Collaboration Mode"),
     ] {

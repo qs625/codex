@@ -6,6 +6,7 @@ use crate::manifest::PluginManifestPaths;
 use crate::manifest::find_plugin_manifest_path_async;
 use crate::manifest::load_plugin_manifest_async;
 use crate::marketplace::MarketplacePluginSource;
+use crate::marketplace::PERSONAL_MARKETPLACE_RELATIVE_PATH;
 use crate::marketplace::list_marketplaces;
 use crate::marketplace::load_marketplace;
 use crate::remote_state::RemoteInstalledPlugin;
@@ -20,6 +21,7 @@ use file_system::LOCAL_FS;
 use utils_absolute_path::AbsolutePathBuf;
 use futures::StreamExt;
 use plugin_service_api::AppConnectorId;
+use plugin_service_api::CODEX_PLUGIN_MANIFEST_RELATIVE_PATH;
 use plugin_service_api::LoadedPlugin;
 use plugin_service_api::PluginCapabilitySummary;
 use plugin_service_api::PluginHookSource;
@@ -291,7 +293,7 @@ pub fn refresh_curated_plugin_cache(
     let curated_marketplace_path = AbsolutePathBuf::try_from(
         codex_home
             .join(".tmp/plugins")
-            .join(".agents/plugins/marketplace.json"),
+            .join(PERSONAL_MARKETPLACE_RELATIVE_PATH),
     )
     .map_err(|_| "local curated marketplace is not available".to_string())?;
     let curated_marketplace = load_marketplace(&curated_marketplace_path)
@@ -1023,7 +1025,7 @@ pub async fn load_plugin_hooks(
             let manifest_path = find_plugin_manifest_path_async(plugin_root.as_path())
                 .await
                 .and_then(|path| AbsolutePathBuf::try_from(path).ok())
-                .unwrap_or_else(|| plugin_root.join(".codex-plugin/plugin.json"));
+                .unwrap_or_else(|| plugin_root.join(CODEX_PLUGIN_MANIFEST_RELATIVE_PATH));
             for (index, hooks_file) in hooks_files.iter().enumerate() {
                 if hooks_file.hooks.is_empty() {
                     continue;

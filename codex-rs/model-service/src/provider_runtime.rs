@@ -502,8 +502,6 @@ fn replays_reasoning_content(provider_id: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU64;
-
     use async_trait::async_trait;
     use login::AuthMethod;
     use login::ExternalAuth;
@@ -516,7 +514,6 @@ mod tests {
     use model_service_api::WireApi;
     use pretty_assertions::assert_eq;
     use protocol::account::ProviderAccount;
-    use protocol::config_types::ModelProviderAuthInfo;
     use protocol::openai_models::ModelInfo;
     use protocol::openai_models::ModelsResponse;
     use serde_json::json;
@@ -528,6 +525,7 @@ mod tests {
     use wiremock::matchers::path;
 
     use super::*;
+    use crate::test_support::provider_info_with_command_auth;
 
     #[derive(Debug)]
     struct TestExternalApiKeyAuth;
@@ -570,23 +568,6 @@ mod tests {
             Err(ExternalAuthRefreshError::transient(std::io::Error::other(
                 "unresolved test auth",
             )))
-        }
-    }
-
-    fn provider_info_with_command_auth() -> ModelProviderInfo {
-        ModelProviderInfo {
-            auth: Some(ModelProviderAuthInfo {
-                command: "print-token".to_string(),
-                args: Vec::new(),
-                timeout_ms: NonZeroU64::new(5_000).expect("timeout should be non-zero"),
-                refresh_interval_ms: 300_000,
-                cwd: std::env::current_dir()
-                    .expect("current dir should be available")
-                    .try_into()
-                    .expect("current dir should be absolute"),
-            }),
-            requires_openai_auth: false,
-            ..ModelProviderInfo::create_openai_provider(/*base_url*/ None)
         }
     }
 

@@ -223,21 +223,6 @@ impl AgentControl {
         }
     }
 
-    pub(crate) async fn acquire_runtime_restart_permit(
-        &self,
-    ) -> ProtocolResult<crate::thread::RuntimeRestartPermit> {
-        self.upgrade()?.acquire_runtime_restart_permit().await
-    }
-
-    pub(crate) async fn acquire_runtime_restart_completion_permit(
-        &self,
-    ) -> ProtocolResult<crate::thread::RuntimeRestartPermit> {
-        Ok(self
-            .upgrade()?
-            .acquire_runtime_restart_completion_permit()
-            .await)
-    }
-
     pub(crate) fn with_session_id(mut self, session_id: SessionId) -> Self {
         self.session_id = session_id;
         self
@@ -1567,6 +1552,15 @@ impl AgentControl {
         agent_path: &AgentPath,
     ) -> ProtocolResult<AgentPathReservation> {
         self.state.reserve_agent_path_registration(agent_path)
+    }
+
+    pub(crate) fn reserve_root_scope_agent_path_for_thread(
+        &self,
+        agent_path: &AgentPath,
+        expected_thread_id: ThreadId,
+    ) -> ProtocolResult<AgentPathReservation> {
+        self.state
+            .reserve_agent_path_registration_for_thread(agent_path, Some(expected_thread_id))
     }
 
     pub(crate) async fn ensure_persisted_agent_path_materialization(

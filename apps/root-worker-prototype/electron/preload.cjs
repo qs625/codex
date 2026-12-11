@@ -80,7 +80,6 @@ const invokeChannels = {
       readGitSnapshot readGitCommitFiles readGitCommitFileDiff readGitFileDiff
       lspDefinition lspStatus openLink sendMessage
       interruptTurn respondServerRequest rejectServerRequest requestMicrophoneAccess
-      startRealtime stopRealtime
     `,
   ),
   ...invokeChannelGroup(
@@ -104,6 +103,18 @@ const invokeChannels = {
       focusTerminalCommand:focusCommand closeTerminalTab:close
       writeTerminal:write resizeTerminal:resize
       updateTerminalPreferredSize:updatePreferredSize terminateTerminal:terminate
+    `,
+  ),
+  ...invokeChannelGroup(
+    "codex:cloudAgent:",
+    `
+      listCloudAgentInstances:instances
+      listCloudAgentProfiles:profiles
+      spawnCloudAgentInstance:spawn
+      sendCloudAgentInput:send
+      readCloudAgentConversation:read
+      beginCloudAgentUserAuth:authBegin
+      pollCloudAgentUserAuth:authPoll
     `,
   ),
   ...invokeChannelGroup(

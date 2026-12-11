@@ -208,16 +208,6 @@ use app_server_protocol::ThreadProviderModelSelection;
 use app_server_protocol::ThreadProviderModelSelectionMode;
 use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadReadResponse;
-use app_server_protocol::ThreadRealtimeAppendAudioParams;
-use app_server_protocol::ThreadRealtimeAppendAudioResponse;
-use app_server_protocol::ThreadRealtimeAppendTextParams;
-use app_server_protocol::ThreadRealtimeAppendTextResponse;
-use app_server_protocol::ThreadRealtimeListVoicesResponse;
-use app_server_protocol::ThreadRealtimeStartParams;
-use app_server_protocol::ThreadRealtimeStartResponse;
-use app_server_protocol::ThreadRealtimeStartTransport;
-use app_server_protocol::ThreadRealtimeStopParams;
-use app_server_protocol::ThreadRealtimeStopResponse;
 use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadRollbackParams;
@@ -349,15 +339,10 @@ use protocol::models::ResponseItem;
 use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AgentStatus;
-use protocol::protocol::ConversationAudioParams;
-use protocol::protocol::ConversationStartParams;
-use protocol::protocol::ConversationStartTransport;
-use protocol::protocol::ConversationTextParams;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::McpAuthStatus as CoreMcpAuthStatus;
 use protocol::protocol::Op;
 use protocol::protocol::RateLimitSnapshot as CoreRateLimitSnapshot;
-use protocol::protocol::RealtimeVoicesList;
 use protocol::protocol::ResumedHistory;
 use protocol::protocol::ReviewDelivery as CoreReviewDelivery;
 use protocol::protocol::ReviewRequest;
@@ -460,7 +445,7 @@ mod plugins;
 mod process_exec_processor;
 mod remote_control_processor;
 mod search;
-mod thread_processor;
+pub(crate) mod thread_processor;
 mod token_usage_replay;
 mod turn_processor;
 mod windows_sandbox_processor;
@@ -485,6 +470,58 @@ fn parse_environment_selections(
             .map_err(|err| invalid_request(environment_selection_error_message(err)))?;
     }
     Ok(environment_selections)
+}
+
+/// True when the local thread store reports that no rollout backs this thread.
+///
+/// Only [`ThreadStoreError::RolloutNotFound`] counts: `ThreadNotFound` means
+/// the thread does not exist at all, which is a different failure and must keep
+/// surfacing.
+fn is_no_rollout_error(err: &ThreadStoreError) -> bool {
+    matches!(err, ThreadStoreError::RolloutNotFound { .. })
+}
+
+/// Whether a failed store read may be skipped for a live thread.
+///
+/// `live_before_present` is a snapshot taken before the store reads, so the
+/// caller must pass a freshly re-checked `live_now`: a thread can be idle
+/// unloaded between the snapshot and the failure, and a thread that is no
+/// longer live must not be treated as a usable live-no-rollout thread.
+fn live_no_rollout_fallback(live_before_present: bool, no_rollout: bool, live_now: bool) -> bool {
+    live_before_present && no_rollout && live_now
+}
+
+#[cfg(test)]
+mod live_no_rollout_tests {
+    use super::*;
+    use protocol::ThreadId;
+
+    #[test]
+    fn only_rollout_not_found_is_a_live_no_rollout_shape() {
+        assert!(is_no_rollout_error(&ThreadStoreError::RolloutNotFound {
+            thread_id: ThreadId::new(),
+        }));
+        assert!(!is_no_rollout_error(&ThreadStoreError::ThreadNotFound {
+            thread_id: ThreadId::new(),
+        }));
+        assert!(
+            !is_no_rollout_error(&ThreadStoreError::InvalidRequest {
+                message: "thread is archived".to_string(),
+            }),
+            "unrelated invalid requests must keep failing"
+        );
+        assert!(!is_no_rollout_error(&ThreadStoreError::Internal {
+            message: "disk error".to_string(),
+        }));
+    }
+
+    #[test]
+    fn live_no_rollout_fallback_requires_a_fresh_live_check() {
+        assert!(live_no_rollout_fallback(true, true, true));
+        assert!(!live_no_rollout_fallback(true, true, false));
+        assert!(!live_no_rollout_fallback(true, false, true));
+        assert!(!live_no_rollout_fallback(false, true, true));
+    }
 }
 
 #[cfg(test)]
@@ -648,6 +685,7 @@ async fn load_latest_config_for_request(
 }
 
 mod config_errors;
+mod remote_plugin_auth;
 mod request_errors;
 mod thread_goal_processor;
 mod thread_lifecycle;
@@ -656,6 +694,7 @@ mod thread_resume_redaction;
 mod thread_summary;
 
 use self::config_errors::*;
+pub(crate) use self::remote_plugin_auth::remote_plugin_auth_from_codex_auth;
 use self::request_errors::*;
 use self::thread_goal_processor::api_thread_goal_from_state;
 use self::thread_lifecycle::*;
@@ -2183,7 +2222,6 @@ mod build_api_turns_from_rollout_items_tests {
                     model: "test-model".to_string(),
                     personality: None,
                     collaboration_mode: None,
-                    realtime_active: None,
                     effort: None,
                     summary: protocol::config_types::ReasoningSummary::Auto,
                     user_instructions: None,

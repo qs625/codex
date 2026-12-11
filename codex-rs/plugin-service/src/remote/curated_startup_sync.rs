@@ -1,8 +1,6 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
-use std::process::Output;
-use std::process::Stdio;
 use std::time::Duration;
 
 use metrics_api::CURATED_PLUGINS_STARTUP_SYNC_FINAL_METRIC;
@@ -17,6 +15,12 @@ use transport_client_types::Response;
 use zip::ZipArchive;
 
 use crate::git_command::ensure_git_success;
+use crate::git_command::run_git_command_with_timeout;
+use crate::marketplace::PERSONAL_MARKETPLACE_RELATIVE_PATH;
+use crate::startup_sync::CURATED_PLUGINS_SHA_FILE;
+use crate::startup_sync::curated_plugins_repo_path;
+use crate::startup_sync::has_local_curated_plugins_snapshot;
+use crate::startup_sync::read_sha_file;
 
 const GITHUB_API_BASE_URL: &str = "https://api.github.com";
 const GITHUB_API_ACCEPT_HEADER: &str = "application/vnd.github+json";
@@ -25,8 +29,6 @@ const CURATED_PLUGINS_BACKUP_ARCHIVE_API_URL: &str =
     "https://chatgpt.com/backend-api/plugins/export/curated";
 const OPENAI_PLUGINS_OWNER: &str = "openai";
 const OPENAI_PLUGINS_REPO: &str = "plugins";
-const CURATED_PLUGINS_RELATIVE_DIR: &str = ".tmp/plugins";
-const CURATED_PLUGINS_SHA_FILE: &str = ".tmp/plugins.sha";
 const CURATED_PLUGINS_BACKUP_ARCHIVE_FALLBACK_VERSION: &str = "export-backup";
 const CURATED_PLUGINS_GIT_TIMEOUT: Duration = Duration::from_secs(30);
 const CURATED_PLUGINS_HTTP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -52,18 +54,6 @@ struct GitHubGitRefObject {
 #[derive(Debug, Deserialize)]
 struct CuratedPluginsBackupArchiveResponse {
     download_url: String,
-}
-
-pub fn curated_plugins_repo_path(codex_home: &Path) -> PathBuf {
-    codex_home.join(CURATED_PLUGINS_RELATIVE_DIR)
-}
-
-pub fn read_curated_plugins_sha(codex_home: &Path) -> Option<String> {
-    read_sha_file(curated_plugins_sha_path(codex_home).as_path())
-}
-
-fn curated_plugins_sha_path(codex_home: &Path) -> PathBuf {
-    codex_home.join(CURATED_PLUGINS_SHA_FILE)
 }
 
 pub fn sync_openai_plugins_repo(
@@ -221,7 +211,7 @@ fn sync_openai_plugins_repo_via_backup_archive(
     backup_archive_api_url: &str,
 ) -> Result<String, String> {
     let repo_path = curated_plugins_repo_path(codex_home);
-    let sha_path = curated_plugins_sha_path(codex_home);
+    let sha_path = codex_home.join(CURATED_PLUGINS_SHA_FILE);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -238,13 +228,6 @@ fn sync_openai_plugins_repo_via_backup_archive(
     activate_curated_repo(&repo_path, staged_repo_dir)?;
     write_curated_plugins_sha(&sha_path, &export_version)?;
     Ok(export_version)
-}
-
-pub fn has_local_curated_plugins_snapshot(codex_home: &Path) -> bool {
-    curated_plugins_repo_path(codex_home)
-        .join(".agents/plugins/marketplace.json")
-        .is_file()
-        && codex_home.join(CURATED_PLUGINS_SHA_FILE).is_file()
 }
 
 fn prepare_curated_repo_parent_and_temp_dir(repo_path: &Path) -> Result<TempDir, String> {
@@ -385,12 +368,12 @@ fn emit_curated_plugins_startup_sync_counter(
 }
 
 fn ensure_marketplace_manifest_exists(repo_path: &Path) -> Result<(), String> {
-    if repo_path.join(".agents/plugins/marketplace.json").is_file() {
+    if repo_path.join(PERSONAL_MARKETPLACE_RELATIVE_PATH).is_file() {
         return Ok(());
     }
     Err(format!(
         "curated plugins archive missing marketplace manifest at {}",
-        repo_path.join(".agents/plugins/marketplace.json").display()
+        repo_path.join(PERSONAL_MARKETPLACE_RELATIVE_PATH).display()
     ))
 }
 
@@ -532,60 +515,6 @@ fn git_head_sha(repo_path: &Path, git_binary: &str) -> Result<String, String> {
         ));
     }
     Ok(sha)
-}
-
-fn run_git_command_with_timeout(
-    command: &mut Command,
-    context: &str,
-    timeout: Duration,
-) -> Result<Output, String> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|err| format!("failed to run {context}: {err}"))?;
-
-    let start = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => {
-                return child
-                    .wait_with_output()
-                    .map_err(|err| format!("failed to wait for {context}: {err}"));
-            }
-            Ok(None) => {}
-            Err(err) => return Err(format!("failed to poll {context}: {err}")),
-        }
-
-        if start.elapsed() >= timeout {
-            match child.try_wait() {
-                Ok(Some(_)) => {
-                    return child
-                        .wait_with_output()
-                        .map_err(|err| format!("failed to wait for {context}: {err}"));
-                }
-                Ok(None) => {}
-                Err(err) => return Err(format!("failed to poll {context}: {err}")),
-            }
-
-            let _ = child.kill();
-            let output = child
-                .wait_with_output()
-                .map_err(|err| format!("failed to wait for {context} after timeout: {err}"))?;
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return if stderr.is_empty() {
-                Err(format!("{context} timed out after {}s", timeout.as_secs()))
-            } else {
-                Err(format!(
-                    "{context} timed out after {}s: {stderr}",
-                    timeout.as_secs()
-                ))
-            };
-        }
-
-        std::thread::sleep(Duration::from_millis(100));
-    }
 }
 
 async fn fetch_curated_repo_remote_sha(
@@ -843,13 +772,6 @@ fn public_request(url: &str) -> Request {
     let mut request = Request::new(http::Method::GET, url.to_string());
     request.timeout = Some(CURATED_PLUGINS_BACKUP_ARCHIVE_TIMEOUT);
     request
-}
-
-fn read_sha_file(sha_path: &Path) -> Option<String> {
-    std::fs::read_to_string(sha_path)
-        .ok()
-        .map(|sha| sha.trim().to_string())
-        .filter(|sha| !sha.is_empty())
 }
 
 fn extract_zipball_to_dir(bytes: &[u8], destination: &Path) -> Result<(), String> {

@@ -1,4 +1,4 @@
-use dirs::home_dir;
+use dirs::home_dir as dirs_home_dir;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -12,6 +12,18 @@ use std::path::PathBuf;
 use ts_rs::TS;
 
 mod absolutize;
+pub mod home_dir;
+pub mod path;
+
+pub use home_dir::find_codex_home;
+pub use home_dir::home_dir;
+pub use path::is_wsl;
+pub use path::normalize_for_native_workdir;
+pub use path::normalize_for_path_comparison;
+pub use path::paths_match_after_normalization;
+pub use path::resolve_symlink_write_paths;
+pub use path::write_atomically;
+pub use path::SymlinkWritePaths;
 
 /// A path that is guaranteed to be absolute and normalized (though it is not
 /// guaranteed to be canonicalized or exist on the filesystem).
@@ -26,7 +38,7 @@ pub struct AbsolutePathBuf(PathBuf);
 impl AbsolutePathBuf {
     fn maybe_expand_home_directory(path: &Path) -> PathBuf {
         if let Some(path_str) = path.to_str()
-            && let Some(home) = home_dir()
+            && let Some(home) = dirs_home_dir()
             && let Some(rest) = path_str.strip_prefix('~')
         {
             if rest.is_empty() {
@@ -262,6 +274,15 @@ pub mod test_support {
         } else {
             PathBuf::from(unix_path)
         }
+    }
+
+    /// Creates an [`AbsolutePathBuf`] from a Unix-style absolute test path.
+    ///
+    /// On Windows, `/tmp/example` maps to `C:\tmp\example`.
+    #[expect(clippy::expect_used)]
+    pub fn test_absolute_path(unix_path: &str) -> AbsolutePathBuf {
+        AbsolutePathBuf::from_absolute_path(test_path_buf(unix_path))
+            .expect("test path should be absolute")
     }
 
     /// Extension methods for converting paths into [`AbsolutePathBuf`] values in tests.
@@ -570,7 +591,7 @@ mod tests {
 
     #[test]
     fn home_directory_root_is_expanded_in_deserialization() {
-        let Some(home) = home_dir() else {
+        let Some(home) = dirs_home_dir() else {
             return;
         };
         let temp_dir = tempdir().expect("base dir");
@@ -583,7 +604,7 @@ mod tests {
 
     #[test]
     fn home_directory_subpath_is_expanded_in_deserialization() {
-        let Some(home) = home_dir() else {
+        let Some(home) = dirs_home_dir() else {
             return;
         };
         let temp_dir = tempdir().expect("base dir");
@@ -596,7 +617,7 @@ mod tests {
 
     #[test]
     fn home_directory_double_slash_is_expanded_in_deserialization() {
-        let Some(home) = home_dir() else {
+        let Some(home) = dirs_home_dir() else {
             return;
         };
         let temp_dir = tempdir().expect("base dir");
@@ -667,7 +688,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn home_directory_backslash_subpath_is_expanded_in_deserialization() {
-        let Some(home) = home_dir() else {
+        let Some(home) = dirs_home_dir() else {
             return;
         };
         let temp_dir = tempdir().expect("base dir");

@@ -1,0 +1,180 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  cloudAgentCounts,
+  cloudAgentDotTone,
+  cloudAgentIdentityLabel,
+  cloudAgentTone,
+  filterCloudAgents,
+  formatCountdown,
+  formatCreatedAt,
+  isValidAgentName,
+  normalizeInstanceList,
+  normalizeProfileList,
+  normalizeRow,
+  shortSessionId,
+  shortThreadId,
+  type CloudAgentRow,
+} from "./cloudAgent";
+import { cloudAgentFailureCopyKey } from "./cloudAgentFailure";
+import { en as cloudAgentEn, zhCN as cloudAgentZh } from "../i18n/catalogs/cloudAgent";
+
+function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
+  return {
+    threadId: "thread-0c1f0001",
+    sandboxSessionId: "session-s-8f21abc",
+    endpointUrl: "",
+    name: "客服助手",
+    description: "",
+    botName: "客服小助手",
+    appId: "cli_a7f3abcd9c",
+    profileName: "morpheus-bot-a7f3",
+    identity: "bot",
+    statusRaw: "running",
+    status: "running",
+    statusLabel: "运行中",
+    userExpiryLabel: "",
+    userExpired: false,
+    userExpiresAt: null,
+    createdAt: "1796889065Z",
+    feishuUrl: null,
+    errorCode: "",
+    errorMessage: "",
+    messageDelivery: "unknown",
+    ...patch,
+  };
+}
+
+test("status/identity come from backend fields only, unknown values stay raw", () => {
+  const running = normalizeRow({ thread_id: "t1", status: "running", identity: "bot" });
+  assert.equal(running.status, "running");
+  assert.equal(running.statusLabel, "running");
+  assert.equal(running.identity, "bot");
+
+  const stopped = normalizeRow({ thread_id: "t2", status: "stopped", identity: "bot" });
+  assert.equal(stopped.status, "stopped");
+  assert.equal(stopped.statusLabel, "stopped");
+
+  const unknown = normalizeRow({ thread_id: "t3", status: "quarantined", identity: "whatever" });
+  assert.equal(unknown.status, "unknown");
+  assert.equal(unknown.statusLabel, "quarantined");
+  assert.equal(unknown.identity, "unknown");
+
+  // A startup failure must not collapse into "unknown": it drives the failure
+  // alert and composer lock.
+  const failed = normalizeRow({ thread_id: "t4", status: "failed" });
+  assert.equal(failed.status, "failed");
+  assert.equal(cloudAgentTone(failed), "failed");
+  // Status dots must stay muted; only list label/detail alert use red.
+  assert.equal(cloudAgentDotTone(failed), "stopped");
+  const sandboxFailed = normalizeRow({
+    thread_id: "t5",
+    status: "sandbox_start_failed",
+  });
+  assert.equal(sandboxFailed.status, "failed");
+});
+
+test("expiry is rendered verbatim and never computed locally", () => {
+  const soon = row({
+    identity: "bot+user",
+    userExpiryLabel: "6 天后过期",
+    userExpiresAt: "2026-12-16T00:00:00Z",
+  });
+  assert.equal(soon.userExpiryLabel, "6 天后过期");
+  assert.equal(cloudAgentTone(soon), "attention");
+  assert.equal(cloudAgentIdentityLabel(soon), "user 已授权");
+
+  const expired = row({ identity: "bot+user", userExpiryLabel: "已过期", userExpired: true });
+  assert.equal(cloudAgentTone(expired), "attention");
+  assert.equal(cloudAgentIdentityLabel(expired), "user 已过期");
+
+  const stopped = row({ status: "stopped", statusLabel: "已停止" });
+  assert.equal(cloudAgentTone(stopped), "stopped");
+
+  // A plain authorization label must stay green, not turn amber.
+  const authorized = row({ identity: "bot+user", userExpiryLabel: "已授权" });
+  assert.equal(cloudAgentTone(authorized), "ok");
+
+  const unknown = row({ status: "unknown", statusLabel: "quarantined" });
+  assert.equal(cloudAgentTone(unknown), "unknown");
+});
+
+test("filters: authorization-needed counts only expired, not expiring", () => {
+  const rows = [
+    row({ threadId: "a", name: "客服助手" }),
+    row({
+      threadId: "b",
+      name: "数据小助",
+      identity: "bot+user",
+      userExpiryLabel: "6 天后过期",
+    }),
+    row({
+      threadId: "c",
+      name: "值班助手",
+      identity: "bot+user",
+      userExpiryLabel: "已过期",
+      userExpired: true,
+    }),
+    row({ threadId: "d", name: "发布机器人", status: "stopped", statusLabel: "已停止" }),
+  ];
+  const counts = cloudAgentCounts(rows);
+  assert.deepEqual(counts, { all: 4, running: 3, needsAuth: 1, stopped: 1 });
+  assert.deepEqual(
+    filterCloudAgents(rows, "needs_auth").map((item) => item.threadId),
+    ["c"],
+  );
+  assert.deepEqual(
+    filterCloudAgents(rows, "running").map((item) => item.threadId),
+    ["a", "b", "c"],
+  );
+  assert.deepEqual(
+    filterCloudAgents(rows, "all", "数据").map((item) => item.threadId),
+    ["b"],
+  );
+});
+
+test("list payload accepts both envelopes and drops rows without a thread id", () => {
+  assert.equal(normalizeInstanceList({ instances: [{ thread_id: "t" }] }).length, 1);
+  assert.equal(normalizeInstanceList([{ threadId: "t2" }]).length, 1);
+  assert.equal(normalizeInstanceList({ instances: [{ status: "running" }] }).length, 0);
+  assert.equal(normalizeInstanceList(null).length, 0);
+});
+
+test("profile payload keeps readiness flags and never exposes secrets", () => {
+  const profiles = normalizeProfileList({
+    profiles: [
+      { name: "客服小助手", appId: "cli_a", bot_ready: true, user_ready: false },
+      { name: "", appId: "cli_b" },
+    ],
+  });
+  assert.equal(profiles.length, 1);
+  assert.equal(profiles[0]!.botReady, true);
+  assert.equal(profiles[0]!.userReady, false);
+});
+
+test("helpers: name validation, short ids, countdown, creation time", () => {
+  assert.equal(isValidAgentName("客服助手"), true);
+  assert.equal(isValidAgentName("   "), false);
+  assert.equal(isValidAgentName("x".repeat(41)), false);
+  assert.equal(shortThreadId("thread-0c1f0001"), "0001");
+  assert.equal(shortSessionId("session-s-8f21abc"), "21abc");
+  assert.equal(formatCountdown(298), "4:58");
+  assert.match(formatCreatedAt("1796889065Z", "zh-CN"), /^2026/);
+  assert.equal(formatCreatedAt("not-a-time", "zh-CN"), "");
+});
+
+test("config failures map to localized copy and unknown codes fall back", () => {
+  assert.equal(cloudAgentFailureCopyKey("not_configured"), "errorNotConfigured");
+  assert.equal(cloudAgentFailureCopyKey("invalid_config"), "errorInvalidConfig");
+  assert.equal(cloudAgentFailureCopyKey("unauthorized"), "errorUnauthorized");
+  assert.equal(cloudAgentFailureCopyKey("session_expired"), "errorSessionExpired");
+  assert.equal(cloudAgentFailureCopyKey("timeout"), null);
+  assert.equal(cloudAgentFailureCopyKey(undefined), null);
+
+  for (const key of ["errorNotConfigured", "errorInvalidConfig", "errorUnauthorized", "errorSessionExpired"] as const) {
+    assert.ok(cloudAgentZh[key].length > 0);
+    assert.ok(cloudAgentEn[key].length > 0);
+    assert.notEqual(cloudAgentZh[key], cloudAgentEn[key]);
+  }
+});

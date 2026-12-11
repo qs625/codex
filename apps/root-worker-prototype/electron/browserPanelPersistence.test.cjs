@@ -20,6 +20,20 @@ function mainContext(values) {
   const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   const context = vm.createContext({ console, AbortController, URL, path, pathToFileURL, nodeFs: fs, fatalPayloadExitRequested: false,
     computerUseQuitReady: false, quittingAfterAppServerStop: false, directChildrenStop: null,
+    // The quit path closes the task and schedule stores; the sandbox must
+    // provide stubs so `projectTaskStore?.close()` / `scheduleStore?.close()`
+    // resolve instead of throwing a ReferenceError.
+    projectTaskStore: { close() {} },
+    scheduleStore: { close() {} },
+    // before-quit disposes the supervisor before child cleanup.
+    appServerSupervisor: { dispose() {} },
+    // before-quit also stops restart-recovery scheduling; null is the
+    // never-started coordinator.
+    autoResumeCoordinator: null,
+    // validateBrowserRestoreThread records listed thread identities via this
+    // helper. Its real body only updates task-scope maps that are irrelevant
+    // here, so a no-op keeps the sandbox focused on restore validation.
+    rememberThreadIdentities() {},
     ...require("./threadConfig.cjs"), ...values });
   for (const name of [
     "restoreBrowserStartupWindows", "validateBrowserRestoreThread", "restoreBrowserWindowTabs",

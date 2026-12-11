@@ -7,6 +7,8 @@ use std::collections::HashSet;
 
 use crate::error_or_panic;
 use tracing::info;
+use utils_image::compress_inline_image_data_url;
+use utils_image::inline_image_target_bytes;
 
 const IMAGE_CONTENT_OMITTED_PLACEHOLDER: &str =
     "image content omitted because you do not support image input";
@@ -373,5 +375,324 @@ pub fn strip_images_when_unsupported(
             }
             _ => {}
         }
+    }
+}
+
+/// Compress every inline image in the projection so history replay (including
+/// images produced by tools) fits the request-body budget.
+///
+/// This runs inside `normalize_history`, so every prompt projection sees the
+/// compressed form. The wire-size estimates used for recovery trimming operate
+/// on the same compressed items.
+pub fn compress_inline_images(items: &mut [ResponseItem]) {
+    let image_count = items.iter().map(count_inline_images).sum::<usize>();
+    if image_count == 0 {
+        return;
+    }
+    let target_bytes = inline_image_target_bytes(image_count);
+    for item in items.iter_mut() {
+        match item {
+            ResponseItem::Message { content, .. }
+            | ResponseItem::CodeModeCellNotification { content, .. } => {
+                for content_item in content.iter_mut() {
+                    if let ContentItem::InputImage { image_url, .. } = content_item {
+                        *image_url = compress_inline_image_data_url(image_url, target_bytes);
+                    }
+                }
+            }
+            ResponseItem::FunctionCallOutput { output, .. }
+            | ResponseItem::CustomToolCallOutput { output, .. } => {
+                if let Some(content_items) = output.content_items_mut() {
+                    for content_item in content_items.iter_mut() {
+                        if let FunctionCallOutputContentItem::InputImage { image_url, .. } =
+                            content_item
+                        {
+                            *image_url = compress_inline_image_data_url(image_url, target_bytes);
+                        }
+                    }
+                }
+            }
+            // MCP attachments only become `InputImage` items at wire time, so
+            // compress the stored data URLs here or they bypass this budget.
+            ResponseItem::McpInput { input, .. } => {
+                for attachment in input.attachments.iter_mut() {
+                    if attachment.kind.as_deref() != Some("image") {
+                        continue;
+                    }
+                    if let Some(data_url) = attachment.data_url.as_mut() {
+                        *data_url = compress_inline_image_data_url(data_url, target_bytes);
+                    }
+                }
+            }
+            // `ImageGenerationCall.result` is raw base64 (no `data:` prefix)
+            // that the client wraps as `data:image/png;base64,...`. The
+            // PNG-only compressor keeps that declared MIME type honest.
+            ResponseItem::ImageGenerationCall { result, .. } if !result.is_empty() => {
+                let data_url = format!("data:image/png;base64,{result}");
+                let compressed = utils_image::compress_inline_png_data_url(&data_url, target_bytes);
+                if let Some(payload) = compressed.strip_prefix("data:image/png;base64,") {
+                    *result = payload.to_string();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn count_inline_images(item: &ResponseItem) -> usize {
+    match item {
+        ResponseItem::Message { content, .. }
+        | ResponseItem::CodeModeCellNotification { content, .. } => content
+            .iter()
+            .filter(|content_item| matches!(content_item, ContentItem::InputImage { .. }))
+            .count(),
+        ResponseItem::FunctionCallOutput { output, .. }
+        | ResponseItem::CustomToolCallOutput { output, .. } => output
+            .content_items()
+            .map(|content_items| {
+                content_items
+                    .iter()
+                    .filter(|content_item| {
+                        matches!(
+                            content_item,
+                            FunctionCallOutputContentItem::InputImage { .. }
+                        )
+                    })
+                    .count()
+            })
+            .unwrap_or(0),
+        ResponseItem::McpInput { input, .. } => input
+            .attachments
+            .iter()
+            .filter(|attachment| {
+                attachment.kind.as_deref() == Some("image") && attachment.data_url.is_some()
+            })
+            .count(),
+        ResponseItem::ImageGenerationCall { result, .. } => usize::from(!result.is_empty()),
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+    use image::ImageBuffer;
+    use image::Rgba;
+    use protocol::mcp_input::McpAttachment;
+    use protocol::mcp_input::McpInput;
+    use protocol::mcp_input::McpInputKind;
+
+    fn detail_rich_png(width: u32, height: u32) -> Vec<u8> {
+        let mut image = ImageBuffer::from_pixel(width, height, Rgba([250u8, 250, 250, 255]));
+        for (x, y, pixel) in image.enumerate_pixels_mut() {
+            *pixel = if (x / 3 + y / 3) % 2 == 0 {
+                Rgba([16, 16, 16, 255])
+            } else {
+                Rgba([
+                    (x % 251) as u8,
+                    (y % 241) as u8,
+                    ((x ^ y) % 233) as u8,
+                    255,
+                ])
+            };
+        }
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .expect("encode png");
+        bytes.into_inner()
+    }
+
+    fn png_data_url() -> String {
+        format!(
+            "data:image/png;base64,{}",
+            BASE64_STANDARD.encode(detail_rich_png(2048, 1286))
+        )
+    }
+
+    fn assert_compressed(item: &ResponseItem, original_url: &str) {
+        let ResponseItem::Message { content, .. } = item else {
+            panic!("expected message");
+        };
+        let [ContentItem::InputImage { image_url, .. }] = content.as_slice() else {
+            panic!("expected one image");
+        };
+        assert!(image_url.starts_with("data:image/"));
+        assert!(image_url.len() < original_url.len());
+    }
+
+    #[test]
+    fn compresses_message_images() {
+        let url = png_data_url();
+        let mut items = vec![ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![ContentItem::InputImage {
+                image_url: url.clone(),
+                detail: None,
+            }],
+            phase: None,
+        }];
+        compress_inline_images(&mut items);
+        assert_compressed(&items[0], &url);
+    }
+
+    #[test]
+    fn compresses_function_call_output_images() {
+        let url = png_data_url();
+        let mut items = vec![ResponseItem::FunctionCallOutput {
+            call_id: "call-1".to_string(),
+            output: FunctionCallOutputPayload::from_content_items(vec![
+                FunctionCallOutputContentItem::InputImage {
+                    image_url: url.clone(),
+                    detail: None,
+                },
+            ]),
+        }];
+        compress_inline_images(&mut items);
+        let ResponseItem::FunctionCallOutput { output, .. } = &items[0] else {
+            panic!("expected function call output");
+        };
+        let [FunctionCallOutputContentItem::InputImage { image_url, .. }] =
+            output.content_items().expect("content items")
+        else {
+            panic!("expected one image");
+        };
+        assert!(image_url.len() < url.len());
+    }
+
+    #[test]
+    fn compresses_custom_tool_output_images() {
+        let url = png_data_url();
+        let mut items = vec![ResponseItem::CustomToolCallOutput {
+            call_id: "tool-1".to_string(),
+            name: None,
+            output: FunctionCallOutputPayload::from_content_items(vec![
+                FunctionCallOutputContentItem::InputImage {
+                    image_url: url.clone(),
+                    detail: None,
+                },
+            ]),
+        }];
+        compress_inline_images(&mut items);
+        let ResponseItem::CustomToolCallOutput { output, .. } = &items[0] else {
+            panic!("expected custom tool output");
+        };
+        let [FunctionCallOutputContentItem::InputImage { image_url, .. }] =
+            output.content_items().expect("content items")
+        else {
+            panic!("expected one image");
+        };
+        assert!(image_url.len() < url.len());
+    }
+
+    #[test]
+    fn compresses_code_mode_cell_notification_images() {
+        let url = png_data_url();
+        let mut items = vec![ResponseItem::CodeModeCellNotification {
+            id: Some("cell".to_string()),
+            origin_turn_id: "turn".to_string(),
+            origin_call_id: "call".to_string(),
+            cell_id: "cell".to_string(),
+            status: protocol::models::CodeModeCellStatus::Completed,
+            content: vec![ContentItem::InputImage {
+                image_url: url.clone(),
+                detail: None,
+            }],
+        }];
+        compress_inline_images(&mut items);
+        let ResponseItem::CodeModeCellNotification { content, .. } = &items[0] else {
+            panic!("expected code mode notification");
+        };
+        let [ContentItem::InputImage { image_url, .. }] = content.as_slice() else {
+            panic!("expected one image");
+        };
+        assert!(image_url.len() < url.len());
+    }
+
+    #[test]
+    fn compresses_mcp_image_attachments_only() {
+        let url = png_data_url();
+        let mut items = vec![ResponseItem::McpInput {
+            id: None,
+            input: McpInput {
+                kind: McpInputKind::McpServer,
+                server_name: "server".to_string(),
+                text: None,
+                attachments: vec![
+                    McpAttachment {
+                        kind: Some("image".to_string()),
+                        mime: Some("image/png".to_string()),
+                        name: Some("shot.png".to_string()),
+                        path: None,
+                        data_url: Some(url.clone()),
+                        size: None,
+                    },
+                    McpAttachment {
+                        kind: Some("file".to_string()),
+                        mime: None,
+                        name: Some("notes.txt".to_string()),
+                        path: Some("/tmp/notes.txt".to_string()),
+                        data_url: None,
+                        size: None,
+                    },
+                ],
+                content: serde_json::Value::Null,
+                source: None,
+                created_at_ms: None,
+            },
+        }];
+        compress_inline_images(&mut items);
+        let ResponseItem::McpInput { input, .. } = &items[0] else {
+            panic!("expected mcp input");
+        };
+        let compressed = input.attachments[0].data_url.as_ref().expect("data url");
+        assert!(compressed.len() < url.len());
+        assert_eq!(
+            input.attachments[1].path.as_deref(),
+            Some("/tmp/notes.txt")
+        );
+    }
+
+    #[test]
+    fn compresses_image_generation_result() {
+        let raw = detail_rich_png(2048, 1286);
+        let original_result = BASE64_STANDARD.encode(&raw);
+        let mut items = vec![ResponseItem::ImageGenerationCall {
+            id: "ig".to_string(),
+            status: "completed".to_string(),
+            revised_prompt: None,
+            result: original_result.clone(),
+        }];
+        compress_inline_images(&mut items);
+        let ResponseItem::ImageGenerationCall { result, .. } = &items[0] else {
+            panic!("expected image generation call");
+        };
+        assert!(result.len() < original_result.len());
+        let decoded = BASE64_STANDARD.decode(result).expect("valid base64");
+        assert!(decoded.len() < raw.len());
+    }
+
+    #[test]
+    fn non_data_urls_are_returned_unchanged() {
+        let mut items = vec![ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![ContentItem::InputImage {
+                image_url: "https://example.com/image.png".to_string(),
+                detail: None,
+            }],
+            phase: None,
+        }];
+        compress_inline_images(&mut items);
+        let ResponseItem::Message { content, .. } = &items[0] else {
+            panic!("expected message");
+        };
+        let [ContentItem::InputImage { image_url, .. }] = content.as_slice() else {
+            panic!("expected one image");
+        };
+        assert_eq!(image_url, "https://example.com/image.png");
     }
 }

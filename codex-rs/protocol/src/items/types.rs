@@ -36,6 +36,11 @@ pub enum TurnItem {
     ImageGeneration(ImageGenerationItem),
     FileChange(FileChangeItem),
     McpToolCall(McpToolCallItem),
+    /// An input an MCP server pushed into the agent context out of band.
+    ///
+    /// This is a display projection of the durable `ResponseItem::McpInput`
+    /// fact; it is not a user message and never re-enters the model body.
+    McpInput(McpInputItem),
     ContextCompaction(ContextCompactionItem),
     /// Catch-all for item types this build does not model, including the
     /// retired `ConversationArtifact`. Old rollouts that contain them must keep
@@ -287,6 +292,35 @@ pub enum McpToolCallStatus {
     InProgress,
     Completed,
     Failed,
+}
+
+/// Display projection of a durable `ResponseItem::McpInput`.
+///
+/// Carries the same structured facts as the input envelope so the conversation
+/// can render provenance (`source`) without re-deriving anything. It is never
+/// fed back into the model body.
+#[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct McpInputItem {
+    pub id: String,
+    pub server_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<crate::mcp_input::McpInputSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<crate::mcp_input::McpAttachment>,
+    #[serde(default)]
+    #[ts(type = "unknown")]
+    pub content: serde_json::Value,
+    /// Wall-clock time the input was pushed, in Unix milliseconds. `None` for
+    /// old rollouts; display falls back to the turn clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub created_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq, Eq)]

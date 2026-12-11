@@ -5,6 +5,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use http::Method;
 use model_service_api::ModelServiceApi;
+use plugin_service_api::CODEX_PLUGIN_MANIFEST_RELATIVE_PATH;
 use reqwest::StatusCode;
 use serde::Deserialize;
 use serde::Serialize;
@@ -519,7 +520,7 @@ fn archive_plugin_for_upload_with_limit(
             reason: "expected a plugin directory".to_string(),
         });
     }
-    if !plugin_path.join(".codex-plugin/plugin.json").is_file() {
+    if !plugin_path.join(CODEX_PLUGIN_MANIFEST_RELATIVE_PATH).is_file() {
         return Err(RemotePluginCatalogError::InvalidPluginPath {
             path: plugin_path.to_path_buf(),
             reason: "missing .codex-plugin/plugin.json".to_string(),

@@ -339,6 +339,25 @@ export type ThreadItem = ThreadItemTimestamps &
         durationMs: number | null;
       }
     | {
+        type: "mcpInput";
+        id: string;
+        serverName: string;
+        source?: {
+          kind: "client" | "agent" | "event" | "external_app";
+          label?: string;
+        };
+        text?: string;
+        attachments?: Array<{
+          kind?: string;
+          mime?: string;
+          name?: string;
+          path?: string;
+          dataUrl?: string;
+          size?: number;
+        }>;
+        content: unknown;
+      }
+    | {
         type: "webSearch";
         id: string;
         query: string;
@@ -568,8 +587,8 @@ type ThreadLifecycleWaitReason =
 type ThreadLifecycleFinalStatus =
   | { type: "completed"; lastAgentMessage?: string | null }
   | { type: "errored"; message?: string | null }
+  | { type: "cancelled" }
   | { type: "interrupted" }
-  | { type: "runtimeRestartInterrupted" }
   | { type: "shutdown" };
 
 export type ThreadLifecycleStatus =
@@ -584,7 +603,11 @@ export type ThreadLifecycleStatus =
 
 export type JsonRpcRequestId = string | number;
 
-type ApprovalRequestKind = "commandExecution" | "fileChange" | "permissions";
+type ApprovalRequestKind =
+  | "commandExecution"
+  | "fileChange"
+  | "permissions"
+  | "urlElicitation";
 
 export type ApprovalDecision =
   | "accept"
@@ -604,6 +627,10 @@ export type ApprovalRequest = {
   detail: string;
   metadata: Array<{ label: string; value: string }>;
   permissions?: unknown;
+  /** URL elicitations only: the external page the user must open. */
+  url?: string;
+  /** URL elicitations only: MCP server correlation id for the elicitation. */
+  elicitationId?: string;
   status: "pending" | "submitting" | "failed";
   error: string | null;
   availableDecisions: ApprovalDecision[];
@@ -678,6 +705,23 @@ export type Thread = {
     id: string;
     effectiveFromTurnId: string;
   } | null;
+  /**
+   * Live-only projection of user input still waiting for the next turn.
+   * Absent for cold threads and after a runtime restart; never durable.
+   */
+  pendingInput?: ThreadPendingInput | null;
+};
+
+export type ThreadPendingInputItem = {
+  id: string;
+  /** Backend-truncated single-line preview; render verbatim, never re-truncate. */
+  preview: string;
+  queuedAtMs: number;
+};
+
+export type ThreadPendingInput = {
+  count: number;
+  items: ThreadPendingInputItem[];
 };
 
 export type BootstrapResponse = {
@@ -812,18 +856,12 @@ export type NotificationEnvelope = {
       reason?: string | null;
     };
     lifecycle?: {
-      type: "rendererReload" | "installedArtifactUpdate" | "clientRelaunch";
+      type: "rendererReload";
       phase:
         | "received"
         | "executing"
-        | "preparing"
-        | "candidateStaged"
-        | "selected"
         | "shuttingDownAppServer"
         | "exiting"
-        | "building"
-        | "updated"
-        | "relaunching"
         | "reloading"
         | "reloaded"
         | "fullRelaunchFallback"
@@ -898,6 +936,8 @@ export type AppServerErrorNotification = {
 export type AppServerRetryAttemptNotification = {
   threadId: string;
   turnId: string;
+  /** `request` = transport retry before the stream started; `stream` = retry after it started. Absent means `stream`. */
+  scope?: "request" | "stream";
   attempt: number;
   delayMs: number;
   nextAttemptAtMs: number;
@@ -906,47 +946,6 @@ export type AppServerRetryAttemptNotification = {
   maxDelayMs: number;
   retryAfterMs?: number | null;
   limit?: number | null;
-};
-
-export type VoiceCaptureStatus =
-  | "idle"
-  | "requesting"
-  | "connecting"
-  | "listening"
-  | "stopping"
-  | "error";
-
-export type ThreadRealtimeStartedNotification = {
-  threadId: string;
-  realtimeSessionId: string | null;
-  version: string;
-};
-
-export type ThreadRealtimeTranscriptDeltaNotification = {
-  threadId: string;
-  role: string;
-  delta: string;
-};
-
-export type ThreadRealtimeTranscriptDoneNotification = {
-  threadId: string;
-  role: string;
-  text: string;
-};
-
-export type ThreadRealtimeSdpNotification = {
-  threadId: string;
-  sdp: string;
-};
-
-export type ThreadRealtimeErrorNotification = {
-  threadId: string;
-  message: string;
-};
-
-export type ThreadRealtimeClosedNotification = {
-  threadId: string;
-  reason: string | null;
 };
 
 export type TreeNode = {
@@ -1024,7 +1023,7 @@ export type ConversationEntry = {
   fileChange?: Extract<ThreadItem, { type: "fileChange" }>;
   id: string;
   turnId?: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context";
+  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context" | "mcpInput";
   author: string;
   role: "user" | "agent" | "system";
   text: string;
@@ -1114,12 +1113,60 @@ export type ConversationEntry = {
       { type: "injectedContext" }
     >["sections"];
   };
+  mcpInput?: {
+    serverName: string;
+    source?: Extract<ThreadItem, { type: "mcpInput" }>["source"];
+    /// Facts parsed from a Lark structured `text` envelope. Present only when
+    /// the inbound `text` is the `source: "lark"` JSON the server emits; the
+    /// body itself stays in `entry.text`. Used for source chips and `data-*`
+    /// audit attributes, never for reply routing.
+    lark?: {
+      chatId: string | null;
+      chatType: "p2p" | "group" | null;
+      threadId: string | null;
+      senderType: string | null;
+    };
+  };
+  replyCard?: {
+    /// Owning thread id; never shown.
+    threadId: string;
+    /// ok + error.code drive the rendering branch; the message is shown as the
+    /// human-readable reason but never parsed for behavior.
+    status: "delivered" | "unsupported_content" | "unavailable" | "invalid" | "not_found";
+    /// The inbound platform message id (Feishu/Lark); never shown in the UI.
+    /// Empty for client cards.
+    messageId: string;
+    sourceLabel: string;
+    quotedText?: string;
+    replyInThread?: boolean;
+    reason?: string;
+  };
+  /// Marks an agent message projected from a successful `reply` to a client
+  /// input. This is the agent's explicit reply to the user, so it renders as a
+  /// visible message row and never folds into the activity block. No inbound
+  /// input id is shown.
+  replyRow?: boolean;
 };
 
 export type ConversationCell = {
   id: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context";
+  kind:
+    | "message"
+    | "event"
+    | "tool"
+    | "artifact"
+    | "compact"
+    | "context"
+    | "mcpInput"
+    | "activityFold";
   entries: ConversationEntry[];
+  /// Present on `activityFold` cells: the run of consecutive left-side activity
+  /// cells collapsed into one outer fold block. `entries` mirrors the flattened
+  /// child entries so search and focus keep working.
+  activityFold?: {
+    cells: ConversationCell[];
+    inProgress: boolean;
+  };
 };
 
 export type InjectedContextSelection = {

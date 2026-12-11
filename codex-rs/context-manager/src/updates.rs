@@ -18,9 +18,6 @@ use crate::EnvironmentContext;
 use crate::ModelSwitchInstructions;
 use crate::PermissionsInstructions;
 use crate::PersonalitySpecInstructions;
-use crate::RealtimeEndInstructions;
-use crate::RealtimeStartInstructions;
-use crate::RealtimeStartWithInstructions;
 
 /// Previous turn settings needed to decide whether to emit model-visible
 /// context updates. This mirrors persisted rollout state without making
@@ -28,7 +25,6 @@ use crate::RealtimeStartWithInstructions;
 #[derive(Clone, Copy, Debug)]
 pub struct PreviousTurnSettingsView<'a> {
     pub model: &'a str,
-    pub realtime_active: Option<bool>,
 }
 
 /// Inputs for building model-visible context update items between turns.
@@ -49,8 +45,6 @@ pub struct SettingsUpdateInput<'a> {
     pub request_permissions_tool_enabled: bool,
     pub include_collaboration_mode_instructions: bool,
     pub collaboration_mode: &'a CollaborationMode,
-    pub realtime_active: bool,
-    pub experimental_realtime_start_instructions: Option<&'a str>,
     pub personality_feature_enabled: bool,
     pub model_info: &'a ModelInfo,
     pub personality: Option<Personality>,
@@ -117,46 +111,6 @@ fn build_collaboration_mode_update_item(input: &SettingsUpdateInput<'_>) -> Opti
     } else {
         None
     }
-}
-
-pub fn build_realtime_update_item(
-    previous: Option<&TurnContextItem>,
-    previous_turn_settings: Option<PreviousTurnSettingsView<'_>>,
-    realtime_active: bool,
-    experimental_realtime_start_instructions: Option<&str>,
-) -> Option<String> {
-    match (
-        previous.and_then(|item| item.realtime_active),
-        realtime_active,
-    ) {
-        (Some(true), false) => Some(RealtimeEndInstructions::new("inactive").render()),
-        (Some(false), true) | (None, true) => Some(
-            if let Some(instructions) = experimental_realtime_start_instructions {
-                RealtimeStartWithInstructions::new(instructions).render()
-            } else {
-                RealtimeStartInstructions.render()
-            },
-        ),
-        (Some(true), true) | (Some(false), false) => None,
-        (None, false) => previous_turn_settings
-            .and_then(|settings| settings.realtime_active)
-            .filter(|realtime_active| *realtime_active)
-            .map(|_| RealtimeEndInstructions::new("inactive").render()),
-    }
-}
-
-pub fn build_initial_realtime_item(
-    previous: Option<&TurnContextItem>,
-    previous_turn_settings: Option<PreviousTurnSettingsView<'_>>,
-    realtime_active: bool,
-    experimental_realtime_start_instructions: Option<&str>,
-) -> Option<String> {
-    build_realtime_update_item(
-        previous,
-        previous_turn_settings,
-        realtime_active,
-        experimental_realtime_start_instructions,
-    )
 }
 
 fn build_personality_update_item(input: &SettingsUpdateInput<'_>) -> Option<String> {
@@ -299,12 +253,6 @@ pub fn build_settings_update_items(input: SettingsUpdateInput<'_>) -> Vec<Respon
         ),
         build_permissions_update_item(&input),
         build_collaboration_mode_update_item(&input),
-        build_realtime_update_item(
-            input.previous,
-            input.previous_turn_settings,
-            input.realtime_active,
-            input.experimental_realtime_start_instructions,
-        ),
         build_personality_update_item(&input),
     ]
     .into_iter()

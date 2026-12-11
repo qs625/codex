@@ -181,8 +181,12 @@ fn elicitation_granular_policy_defaults_to_prompting() {
 }
 
 #[test]
-fn elicitation_granular_policy_respects_never_and_config() {
-    assert!(elicitation_is_rejected_by_policy(AskForApproval::Never));
+fn elicitation_never_policy_still_surfaces_requests() {
+    // `never` only suppresses sandbox/approval escalation prompts. MCP
+    // elicitations are server-initiated user interactions (for example an OAuth
+    // link the user must open and confirm), so they must still reach the user
+    // instead of being silently declined.
+    assert!(!elicitation_is_rejected_by_policy(AskForApproval::Never));
     assert!(elicitation_is_rejected_by_policy(AskForApproval::Granular(
         GranularApprovalConfig {
             sandbox_approval: true,
@@ -228,39 +232,124 @@ async fn disabled_permissions_auto_accept_elicitation_with_empty_form_schema() {
 }
 
 #[tokio::test]
-async fn disabled_permissions_do_not_auto_accept_elicitation_with_requested_fields() {
+async fn never_policy_surfaces_elicitation_with_requested_fields() {
     let manager = ElicitationRequestManager::new(
         AskForApproval::Never,
         PermissionProfile::Disabled,
         /*reviewer*/ None,
     );
-    let (tx_event, _rx_event) = async_channel::bounded(1);
+    let (tx_event, rx_event) = async_channel::bounded(1);
     let sender = manager.make_sender("server".to_string(), tx_event);
 
-    let response = sender(
-        NumberOrString::Number(1),
-        CreateElicitationRequestParams::FormElicitationParams {
-            meta: None,
-            message: "What should I say?".to_string(),
-            requested_schema: rmcp::model::ElicitationSchema::builder()
-                .required_property(
-                    "message",
-                    rmcp::model::PrimitiveSchema::String(rmcp::model::StringSchema::new()),
-                )
-                .build()
-                .expect("schema should build"),
-        },
-    )
-    .await
-    .expect("elicitation should auto decline");
+    let pending = tokio::spawn(async move {
+        sender(
+            NumberOrString::Number(1),
+            CreateElicitationRequestParams::FormElicitationParams {
+                meta: None,
+                message: "What should I say?".to_string(),
+                requested_schema: rmcp::model::ElicitationSchema::builder()
+                    .required_property(
+                        "message",
+                        rmcp::model::PrimitiveSchema::String(rmcp::model::StringSchema::new()),
+                    )
+                    .build()
+                    .expect("schema should build"),
+            },
+        )
+        .await
+        .expect("elicitation response should resolve")
+    });
 
+    // `never` must not auto-decline: the request has to reach the user.
+    let event = tokio::time::timeout(std::time::Duration::from_secs(1), rx_event.recv())
+        .await
+        .expect("elicitation event timed out")
+        .expect("expected elicitation event");
+    let EventMsg::ElicitationRequest(request) = event.msg else {
+        panic!("expected elicitation request event");
+    };
+    assert_eq!(request.server_name, "server");
+
+    let expected_response = ElicitationResponse {
+        action: ElicitationAction::Decline,
+        content: None,
+        meta: None,
+    };
+    manager
+        .resolve(
+            "server".to_string(),
+            RequestId::Integer(1),
+            expected_response.clone(),
+        )
+        .await
+        .expect("resolve surfaced elicitation");
     assert_eq!(
-        response,
-        ElicitationResponse {
-            action: ElicitationAction::Decline,
-            content: None,
-            meta: None,
-        }
+        tokio::time::timeout(std::time::Duration::from_secs(1), pending)
+            .await
+            .expect("pending elicitation task timed out")
+            .expect("pending elicitation task panicked"),
+        expected_response
+    );
+}
+
+#[tokio::test]
+async fn never_policy_never_auto_accepts_url_elicitation() {
+    // `PermissionProfile::Disabled` + `Never` auto-approves empty form
+    // elicitations, but a URL elicitation must never be accepted on the
+    // user's behalf: accept means "authorization completed".
+    let manager = ElicitationRequestManager::new(
+        AskForApproval::Never,
+        PermissionProfile::Disabled,
+        /*reviewer*/ None,
+    );
+    let (tx_event, rx_event) = async_channel::bounded(1);
+    let sender = manager.make_sender("server".to_string(), tx_event);
+
+    let pending = tokio::spawn(async move {
+        sender(
+            NumberOrString::String("auth-1".into()),
+            CreateElicitationRequestParams::UrlElicitationParams {
+                meta: None,
+                message: "Authorize".to_string(),
+                url: "https://example.test/oauth".to_string(),
+                elicitation_id: "auth-1".to_string(),
+            },
+        )
+        .await
+        .expect("elicitation response should resolve")
+    });
+
+    let event = tokio::time::timeout(std::time::Duration::from_secs(1), rx_event.recv())
+        .await
+        .expect("elicitation event timed out")
+        .expect("expected elicitation event");
+    let EventMsg::ElicitationRequest(request) = event.msg else {
+        panic!("expected elicitation request event");
+    };
+    assert!(matches!(
+        request.request,
+        protocol::approvals::ElicitationRequest::Url { .. }
+    ));
+
+    let expected_response = ElicitationResponse {
+        action: ElicitationAction::Accept,
+        content: None,
+        meta: None,
+    };
+    manager
+        .resolve(
+            "server".to_string(),
+            RequestId::String("auth-1".to_string()),
+            expected_response.clone(),
+        )
+        .await
+        .expect("resolve surfaced elicitation");
+    assert_eq!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), pending)
+            .await
+            .expect("pending elicitation task timed out")
+            .expect("pending elicitation task panicked"),
+        expected_response
     );
 }
 
@@ -2603,6 +2692,22 @@ async fn release_idle_servers_skips_disabled_servers() {
     let released = manager.release_idle_servers(&policy).await;
 
     assert!(released.is_empty());
+    assert!(manager.servers["rea"].live_client().is_some());
+}
+
+/// A zero default threshold (the shipped default) must not release any server,
+/// even one idle far past the old 30-minute window. `thread_idle_unload_sec`
+/// still closes clients when the whole thread is unloaded.
+#[tokio::test]
+async fn release_idle_servers_default_policy_releases_nothing() {
+    let (manager, _starter) = release_fixture_manager();
+    set_idle(&manager, "rea", Duration::from_secs(100_000));
+
+    let released = manager
+        .release_idle_servers(&policy_with_default(Duration::ZERO))
+        .await;
+
+    assert!(released.is_empty(), "default policy must not release");
     assert!(manager.servers["rea"].live_client().is_some());
 }
 

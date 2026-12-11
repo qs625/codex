@@ -174,14 +174,11 @@ pub(crate) fn spawn_response_stream(
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]
 struct Error {
     r#type: Option<String>,
     code: Option<String>,
     param: Option<String>,
     message: Option<String>,
-    plan_type: Option<String>,
-    resets_at: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -423,8 +420,6 @@ pub(crate) fn process_responses_event(
                     code: event.code,
                     param: event.param,
                     message: event.message,
-                    plan_type: None,
-                    resets_at: None,
                 })
             });
             let error = nested_error
@@ -1114,8 +1109,6 @@ mod invalid_model_input_tests {
             code: None,
             param: Some("input[2].arguments".to_string()),
             message: Some("invalid input".to_string()),
-            plan_type: None,
-            resets_at: None,
         };
 
         assert!(is_invalid_request_error(&error));
@@ -1132,8 +1125,6 @@ mod gateway_error_retry_tests {
             code: Some("traex_error".to_string()),
             param: None,
             message: Some(message.to_string()),
-            plan_type: None,
-            resets_at: None,
         })
     }
 
@@ -1188,8 +1179,6 @@ mod gateway_error_retry_tests {
                 code: code.map(str::to_string),
                 param: None,
                 message: Some(message.to_string()),
-                plan_type: None,
-                resets_at: None,
             })
         };
 

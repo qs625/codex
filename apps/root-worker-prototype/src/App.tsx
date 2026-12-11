@@ -44,6 +44,10 @@ import { registerAppErrorDiagnosticContextProvider } from "./components/AppError
 import { useAppAnnotationController } from "./components/AppAnnotation";
 import { AppPreferences } from "./components/AppPreferences";
 import { AuthFailureBanner } from "./components/AuthFailureBanner";
+import { useCloudAgentSnapshot } from "./lib/useCloudAgentSnapshot";
+import { CloudAgentSidebarGroup } from "./components/CloudAgentSidebar";
+import { createCloudAgentBridgeApi } from "./lib/cloudAgentBridge";
+import type { CloudAgentRow } from "./lib/cloudAgent";
 import { useI18n } from "./i18n/react";
 import type { AppProductError } from "./i18n/catalogs/app";
 import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
@@ -55,7 +59,6 @@ import { useProjectResourcesController } from "./components/useProjectResourcesC
 import { useRunConfigController } from "./components/useRunConfigController";
 import { useSelfCommandController } from "./components/useSelfCommandController";
 import { useThreadGoalController } from "./components/useThreadGoalController";
-import { useVoiceRealtimeController } from "./components/useVoiceRealtimeController";
 import {
   isSelfCommandShortcut,
   SelfCommandDialog,
@@ -94,6 +97,7 @@ import {
   type ContextInspectorMode,
 } from "./lib/contextInspector";
 import { filterConversationCellsForDisplay } from "./lib/conversationPresentation";
+import { foldConversationActivity } from "./lib/conversationActivityFold";
 import { clientLifecycleFailureReason } from "./lib/clientLifecycleStatus";
 import {
   isConversationNearBottom,
@@ -176,7 +180,7 @@ import {
   type ThreadReadEpochRetryState,
 } from "./lib/threadSelectionPolicy";
 import { createThreadSubscriptionCoordinator } from "./lib/threadHydrationGate";
-import { applyRetryAttempt } from "./lib/retryRowState";
+import { applyRetryAttempt, type RetryRowAnchor } from "./lib/retryRowState";
 import {
   appendAgentDelta,
   appendCommandExecutionDelta,
@@ -210,6 +214,7 @@ import {
   orderSidebarProjectsStable,
   pickBootstrapInitialProjectThread,
   pickInitialProjectThread,
+  pendingInputEqual,
   queuePendingThreadUpdate,
   reclaimThreadTurns,
   retractThreadItems,
@@ -277,12 +282,6 @@ import type {
   ThreadSkill,
   ThreadTokenUsage,
   ThreadUsage,
-  ThreadRealtimeClosedNotification,
-  ThreadRealtimeErrorNotification,
-  ThreadRealtimeSdpNotification,
-  ThreadRealtimeStartedNotification,
-  ThreadRealtimeTranscriptDeltaNotification,
-  ThreadRealtimeTranscriptDoneNotification,
   TreeMenuState,
   Turn,
 } from "./types";
@@ -327,6 +326,12 @@ const RightPanel = lazyRightPanelComponent("RightPanel");
 const ConfigWorkspace = lazy(async () => {
   const module = await import("./components/ConfigWorkspace");
   return { default: module.ConfigWorkspace };
+});
+
+// The cloud agent console is only mounted when its tab is open.
+const CloudAgentConsole = lazy(async () => {
+  const module = await import("./components/CloudAgentConsole");
+  return { default: module.CloudAgentConsole };
 });
 
 // The tool inspector only mounts after the user opens a specific tool result,
@@ -520,6 +525,12 @@ function App() {
   const [threadSelectionActivation, setThreadSelectionActivation] = useState(0);
   const [isCreatingChatThread, setIsCreatingChatThread] = useState(false);
   const configWorkspaceRef = useRef<ConfigWorkspaceHandle>(null);
+  const cloudAgentApiRef = useRef(createCloudAgentBridgeApi());
+  const cloudAgentApi = cloudAgentApiRef.current;
+  const [cloudAgentSelectedThreadId, setCloudAgentSelectedThreadId] =
+    useState<string | null>(null);
+  const [cloudAgentCreatePending, setCloudAgentCreatePending] = useState(false);
+  const cloudAgentSnapshot = useCloudAgentSnapshot(cloudAgentApi);
   const [newProjectName, setNewProjectName] = useState("Project chat");
   const [errorState, setError] = useState<string | AppProductError | UiError | null>(null);
   const error = appErrorText(errorState);
@@ -1067,25 +1078,6 @@ function App() {
     selectedThreadId,
   });
 
-  const {
-    handleNotification: handleVoiceRealtimeNotification,
-    message: voiceCaptureMessage,
-    onDraftChanged: handleVoiceDraftChanged,
-    status: voiceCaptureStatus,
-    toggle: toggleVoiceCapture,
-  } = useVoiceRealtimeController({
-    draft,
-    formatError: toErrorMessage,
-    onApplyDraftText: (threadId, text) => {
-      updateComposerDraftForThread(threadId, (draft) => ({
-        ...draft,
-        text,
-      }));
-    },
-    onStart: () => setError(null),
-    selectedThreadId,
-  });
-
   useEffect(() => {
     if (selectedThreadId) {
       writeStoredSelectedThreadId(selectedThreadId);
@@ -1198,7 +1190,10 @@ function App() {
       measurement,
     );
     conversationStateRef.current = nextConversationState;
-    const cells = filterConversationCellsForDisplay(nextConversationState.cells);
+    const cells = foldConversationActivity(
+      filterConversationCellsForDisplay(nextConversationState.cells),
+      { threadStreaming: selectedThread?.lifecycleStatus.type === "active" },
+    );
     conversationCellsRef.current = cells;
     endClientPhase(measurement, "projectionMs", started);
     if (measurement) {
@@ -1771,6 +1766,37 @@ function App() {
         update,
       ),
     );
+  }
+
+  /// Refresh only the live queued-input projection from a metadata read.
+  ///
+  /// Deliberately not `loadThread`: that path hydrates the whole conversation
+  /// and is reserved for selection/compaction. This runs after a turn ends or
+  /// after queueing one message, and never polls.
+  async function refreshQueuedInputSnapshot(threadId: string, force = false) {
+    // Only threads that currently project a queue can change it after a turn
+    // ends; a normal turn with no queue costs no extra `thread/read`. Queueing
+    // a message forces the read because the first item may not be projected yet.
+    if (!force) {
+      const current = threadsRef.current.find((thread) => thread.id === threadId);
+      if (!current?.pendingInput) {
+        return;
+      }
+    }
+    try {
+      const payload = (await window.codexDesktop.readThread(threadId, false)) as {
+        thread: Thread;
+      };
+      const nextPendingInput = payload.thread?.pendingInput ?? null;
+      updateInitializedThreadLocally(threadId, (thread) =>
+        pendingInputEqual(thread.pendingInput ?? null, nextPendingInput)
+          ? thread
+          : { ...thread, pendingInput: nextPendingInput },
+      );
+    } catch {
+      // A failed refresh leaves the last snapshot in place; the next turn end
+      // retries it.
+    }
   }
 
   function readOutputItem(thread: Thread, turnId: string, itemId: string) {
@@ -2380,6 +2406,21 @@ function App() {
   }
 
   async function sendMessage() {
+    await sendComposerMessage({ queueForNextTurn: false });
+  }
+
+  /// Queue the composer draft for the next turn instead of steering/starting.
+  /// Used while the active turn is in a retry wait; the backend keeps the item
+  /// in the idle next-turn queue and the composer shows it as "queued".
+  async function queueMessageForNextTurn() {
+    await sendComposerMessage({ queueForNextTurn: true });
+  }
+
+  async function sendComposerMessage({
+    queueForNextTurn,
+  }: {
+    queueForNextTurn: boolean;
+  }) {
     const threadId = selectedThreadId;
     const draftToSend = getComposerDraft(composerDraftsRef.current, threadId);
     if (
@@ -2430,6 +2471,12 @@ function App() {
       thread: selectedThread,
       threadId,
       consumeDraft: consumeSubmittedComposerDraftForThread,
+      queueForNextTurn,
+      // turn/steer requires a non-empty precondition; the queue path validates
+      // it against the active turn like the steer path does.
+      expectedTurnId: queueForNextTurn
+        ? getInterruptibleTurn(selectedThread)?.id ?? null
+        : null,
     });
     if (!submission.accepted) {
       return;
@@ -2438,6 +2485,11 @@ function App() {
     setError(null);
     try {
       await submission.completion;
+      if (queueForNextTurn) {
+        // Re-read once so the composer's queued strip reflects the backend
+        // snapshot (stable ids + enqueue time). No polling.
+        void refreshQueuedInputSnapshot(threadId, /*force*/ true);
+      }
     } catch (sendError) {
       setError(sendError instanceof UiError ? sendError : toErrorMessage(sendError));
     } finally {
@@ -2450,11 +2502,15 @@ function App() {
     thread,
     threadId,
     consumeDraft,
+    queueForNextTurn,
+    expectedTurnId,
   }: {
     draft: ComposerDraft;
     thread: Thread | null;
     threadId: string;
     consumeDraft: (threadId: string, draft: ComposerDraft) => void;
+    queueForNextTurn?: boolean;
+    expectedTurnId?: string | null;
   }) {
     const submissionGate = threadMessageSubmissionGateRef.current;
     const attempt = beginThreadMessageSubmission(submissionGate, draft);
@@ -2478,6 +2534,8 @@ function App() {
         );
       },
       consumeDraft,
+      queueForNextTurn,
+      expectedTurnId,
     }).finally(() => {
       setPendingComposerSubmission((current) =>
         current?.draft === draft ? null : current,
@@ -2645,7 +2703,11 @@ function App() {
       if (!card) return current;
       return {
         ...current,
-        [stoppingThreadId]: { ...card, phase: "stopping" },
+        [stoppingThreadId]: {
+          ...card,
+          phase: "stopping",
+          stoppingAtMs: Date.now(),
+        },
       };
     });
     setIsStoppingTurn(true);
@@ -2727,7 +2789,6 @@ function App() {
 
   function handleDraftChange(value: string) {
     updateSelectedComposerDraft((draft) => ({ ...draft, text: value }));
-    handleVoiceDraftChanged(value);
   }
 
   function removeDraftSkill(path: string) {
@@ -2956,15 +3017,21 @@ function App() {
     }
   }
 
-  // Anchor the inline retry row to the last displayed cell of the selected
-  // thread at retry time, so it lands between the pre-retry item and any
-  // recovered content. Non-selected threads have no visible cells to anchor to.
-  function currentConversationAnchorCellId(threadId: string): string | null {
+  // Anchor the inline retry row to the last displayed cell AND entry of the
+  // selected thread at retry time, so it lands between the pre-retry item and
+  // any recovered content. The entry id is required because the anchor cell
+  // keeps absorbing later entries (consecutive tools of one turn merge into it).
+  // Non-selected threads have no visible cells to anchor to.
+  function currentConversationAnchor(threadId: string): RetryRowAnchor | null {
     if (threadId !== selectedThreadIdRef.current) {
       return null;
     }
     const cells = conversationCellsRef.current;
-    return cells.length > 0 ? cells[cells.length - 1]!.id : null;
+    const lastCell = cells[cells.length - 1];
+    const lastEntry = lastCell?.entries[lastCell.entries.length - 1];
+    return lastCell && lastEntry
+      ? { cellId: lastCell.id, entryId: lastEntry.id }
+      : null;
   }
 
   function handleStreamEvent(payload: NotificationEnvelope) {
@@ -3184,7 +3251,7 @@ function App() {
             applyRetryAttempt(
               current,
               notification,
-              currentConversationAnchorCellId(notification.threadId),
+              currentConversationAnchor(notification.threadId),
             ),
           );
           break;
@@ -3265,6 +3332,12 @@ function App() {
           updateInitializedThreadLocally(notification.threadId, (thread) =>
             updateThreadTurnNotification(thread, method, notification.turn),
           );
+          if (method === "turn/completed") {
+            // A finished turn consumes (or fails to consume) queued input and
+            // may start the next turn. Re-read once so the queued strip matches
+            // the backend snapshot; there is no polling.
+            void refreshQueuedInputSnapshot(notification.threadId);
+          }
           break;
         }
         case "item/started":
@@ -3394,56 +3467,6 @@ function App() {
               notification.delta,
             ),
           );
-          break;
-        }
-        case "thread/realtime/started": {
-          const notification = params as ThreadRealtimeStartedNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/started",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/sdp": {
-          const notification = params as ThreadRealtimeSdpNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/sdp",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/transcript/delta": {
-          const notification =
-            params as ThreadRealtimeTranscriptDeltaNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/transcript/delta",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/transcript/done": {
-          const notification =
-            params as ThreadRealtimeTranscriptDoneNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/transcript/done",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/error": {
-          const notification = params as ThreadRealtimeErrorNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/error",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/closed": {
-          const notification = params as ThreadRealtimeClosedNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/closed",
-            notification,
-          });
           break;
         }
         default:
@@ -3591,6 +3614,19 @@ function App() {
 
   function openConfigWorkspace() {
     upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
+  }
+
+  function openCloudAgents() {
+    upsertWorkspaceObjectTab({
+      id: "cloudAgents",
+      kind: "cloudAgents",
+      title: "云端 Agent",
+    });
+  }
+
+  function openCloudAgentCreator() {
+    openCloudAgents();
+    setCloudAgentCreatePending(true);
   }
 
   function openApplicationSettings() {
@@ -4369,6 +4405,14 @@ function App() {
   );
   const activeWorkspaceTab =
     workspaceTabs.find((tab) => tab.id === visibleWorkspaceTabId) ?? null;
+  // The list must not serve a stale cache: re-fetch whenever the cloud agent
+  // tab becomes active.
+  const cloudAgentsActive = activeWorkspaceTab?.kind === "cloudAgents";
+  useEffect(() => {
+    if (cloudAgentsActive) {
+      cloudAgentSnapshot.reload();
+    }
+  }, [cloudAgentsActive, cloudAgentSnapshot.reload]);
   useLayoutEffect(() => {
     const origin = patchReturnRef.current;
     if (!origin) return;
@@ -4579,11 +4623,11 @@ function App() {
     runSlashCommand: runComposerSlashCommand,
     updateRunConfig: updateSelectedThreadRunConfig,
     sendMessage,
+    queueMessageForNextTurn,
     selectInjectedContext,
     selectToolTransaction,
     inspectAnnotation: inspectAnnotationInput,
     stopTurn: interruptCurrentTurn,
-    toggleVoiceCapture,
     addDraftSkill,
   });
   conversationHandlersRef.current = {
@@ -4609,11 +4653,11 @@ function App() {
     runSlashCommand: runComposerSlashCommand,
     updateRunConfig: updateSelectedThreadRunConfig,
     sendMessage,
+    queueMessageForNextTurn,
     selectInjectedContext,
     selectToolTransaction,
     inspectAnnotation: inspectAnnotationInput,
     stopTurn: interruptCurrentTurn,
-    toggleVoiceCapture,
     addDraftSkill,
   };
   const onOpenRecordedPatchStable = useCallback<OpenRecordedPatch>(
@@ -4731,6 +4775,10 @@ function App() {
     () => void conversationHandlersRef.current.sendMessage(),
     [],
   );
+  const onQueueMessageStable = useCallback(
+    () => void conversationHandlersRef.current.queueMessageForNextTurn(),
+    [],
+  );
   const onSelectInjectedContextStable = useCallback<
     ComponentProps<typeof ConversationPanel>["onSelectInjectedContext"]
   >(
@@ -4756,10 +4804,6 @@ function App() {
   );
   const onStopTurnStable = useCallback(
     () => void conversationHandlersRef.current.stopTurn(),
-    [],
-  );
-  const onToggleVoiceCaptureStable = useCallback(
-    () => conversationHandlersRef.current.toggleVoiceCapture(),
     [],
   );
   const onAddDraftSkillStable = useCallback<
@@ -4805,6 +4849,20 @@ function App() {
       >
         <SidebarPanel
           globalAction={appAnnotation.action}
+          cloudAgentGroup={
+            <Suspense fallback={null}>
+              <CloudAgentSidebarGroup
+                rows={cloudAgentSnapshot.rows}
+                state={cloudAgentSnapshot.state}
+                selectedThreadId={cloudAgentSelectedThreadId}
+                onSelect={(threadId) => {
+                  setCloudAgentSelectedThreadId(threadId);
+                  openCloudAgents();
+                }}
+                onCreate={openCloudAgentCreator}
+              />
+            </Suspense>
+          }
           collapsedSet={collapsedSet}
           collapsedProjectSet={collapsedProjectSet}
           deletingThreadIds={deletingThreadIds}
@@ -5034,6 +5092,29 @@ function App() {
                 />
               </Suspense>
             </div>}
+            {workspaceTabs.some((tab) => tab.kind === "cloudAgents") && (
+              <div
+                className="workspace-tab-panel"
+                hidden={activeWorkspaceTab?.kind !== "cloudAgents"}
+              >
+                <Suspense
+                  fallback={
+                    <div className="preview-panel preview-empty">
+                      加载云端 Agent…
+                    </div>
+                  }
+                >
+                  <CloudAgentConsole
+                    api={cloudAgentApi}
+                    snapshot={cloudAgentSnapshot}
+                    selectedThreadId={cloudAgentSelectedThreadId}
+                    onSelectThread={setCloudAgentSelectedThreadId}
+                    createPending={cloudAgentCreatePending}
+                    onCreateConsumed={() => setCloudAgentCreatePending(false)}
+                  />
+                </Suspense>
+              </div>
+            )}
             <div
               className="workspace-tab-panel"
               hidden={activeWorkspaceTab?.kind !== "conversation"}
@@ -5069,6 +5150,7 @@ function App() {
                 retryRow={
                   selectedThreadId ? (retryByThread[selectedThreadId] ?? null) : null
                 }
+                pendingInput={selectedThread?.pendingInput ?? null}
                 runModels={runModels}
                 runModelsError={runModelsError}
                 runModelsLoading={runModelsLoading}
@@ -5099,6 +5181,7 @@ function App() {
                 onRunSlashCommand={onRunSlashCommandStable}
                 onUpdateRunConfig={onUpdateRunConfigStable}
                 onSendMessage={onSendMessageStable}
+                onQueueMessage={onQueueMessageStable}
                 onSelectInjectedContext={onSelectInjectedContextStable}
                 onSelectToolTransaction={onSelectToolTransactionStable}
                 onInspectAnnotation={onInspectAnnotationStable}
@@ -5107,7 +5190,6 @@ function App() {
                 }
                 isToolInspectorOpen={isToolInspectorOpen}
                 onStopTurn={onStopTurnStable}
-                onToggleVoiceCapture={onToggleVoiceCaptureStable}
                 selectedThread={selectedThread}
                 selectedThreadId={selectedThreadId}
                 selectedInjectedContextItemId={
@@ -5118,8 +5200,6 @@ function App() {
                 selectedToolTransactionId={
                   selectedToolInspectorItem?.id ?? null
                 }
-                voiceCaptureMessage={voiceCaptureMessage}
-                voiceCaptureStatus={voiceCaptureStatus}
               />
             </div>
             <div

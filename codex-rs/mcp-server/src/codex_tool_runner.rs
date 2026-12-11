@@ -273,8 +273,24 @@ async fn run_codex_tool_session_inner(
                     EventMsg::GuardianAssessment(_) => {
                         continue;
                     }
-                    EventMsg::ElicitationRequest(_) => {
-                        // TODO: forward elicitation requests to the client?
+                    EventMsg::ElicitationRequest(event) => {
+                        // This server never forwards elicitation requests to
+                        // its MCP client, so the core session would otherwise
+                        // wait forever on the pending responder. Decline
+                        // explicitly, which matches the pre-`never`-change
+                        // behavior for clients that cannot answer prompts.
+                        if let Err(err) = thread
+                            .submit(Op::ResolveElicitation {
+                                server_name: event.server_name,
+                                request_id: event.id,
+                                decision: protocol::approvals::ElicitationAction::Decline,
+                                content: None,
+                                meta: None,
+                            })
+                            .await
+                        {
+                            tracing::warn!("failed to decline MCP elicitation: {err}");
+                        }
                         continue;
                     }
                     EventMsg::ApplyPatchApprovalRequest(ApplyPatchApprovalRequestEvent {
@@ -349,7 +365,6 @@ async fn run_codex_tool_session_inner(
                     | EventMsg::McpToolCallEnd(_)
                     | EventMsg::BuiltinToolCallStarted(_)
                     | EventMsg::BuiltinToolCallCompleted(_)
-                    | EventMsg::RealtimeConversationListVoicesResponse(_)
                     | EventMsg::ExecCommandBegin(_)
                     | EventMsg::TerminalInteraction(_)
                     | EventMsg::ExecCommandOutputDelta(_)
@@ -365,7 +380,6 @@ async fn run_codex_tool_session_inner(
                     | EventMsg::TurnAborted(_)
                     | EventMsg::UserMessage(_)
                     | EventMsg::ShutdownComplete
-                    | EventMsg::RuntimeRestartShutdownComplete
                     | EventMsg::ImageGenerationBegin(_)
                     | EventMsg::ImageGenerationEnd(_)
                     | EventMsg::ViewImageToolCall(_)
@@ -413,10 +427,6 @@ async fn run_codex_tool_session_inner(
                     | EventMsg::CollabCloseEnd(_)
                     | EventMsg::CollabResumeBegin(_)
                     | EventMsg::CollabResumeEnd(_)
-                    | EventMsg::RealtimeConversationStarted(_)
-                    | EventMsg::RealtimeConversationSdp(_)
-                    | EventMsg::RealtimeConversationRealtime(_)
-                    | EventMsg::RealtimeConversationClosed(_)
                     | EventMsg::DeprecationNotice(_) => {
                         // For now, we do not do anything extra for these
                         // events. Note that

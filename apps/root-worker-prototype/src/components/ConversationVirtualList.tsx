@@ -16,11 +16,14 @@ import {
 } from "../lib/clientPerformance";
 
 import {
+  ActivityFoldRow,
   ArtifactRow,
   CompactRow,
   ContextRow,
   EventRow,
+  McpInputClusterRow,
   MessageRow,
+  ReplyCardRow,
   ToolRow,
 } from "./Conversation";
 import {
@@ -324,6 +327,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   const [toolCellOpenOverrides, setToolCellOpenOverrides] = useState<
     Map<string, boolean>
   >(() => new Map());
+  const [foldOpenOverrides, setFoldOpenOverrides] = useState<
+    Map<string, boolean>
+  >(() => new Map());
   const [highlightedCellId, setHighlightedCellId] = useState<string | null>(
     null,
   );
@@ -514,6 +520,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     }
 
     setToolCellOpenOverrides((current) =>
+      retainLiveToolCellOpenOverrides(current, indexedCellsById),
+    );
+    setFoldOpenOverrides((current) =>
       retainLiveToolCellOpenOverrides(current, indexedCellsById),
     );
   }, [indexedCellsById]);
@@ -937,6 +946,15 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     );
   }, []);
 
+  const handleFoldOpenChange = useCallback(
+    (cellId: string, isOpen: boolean) => {
+      setFoldOpenOverrides((current) =>
+        updateToolCellOpenOverrides(current, cellId, isOpen),
+      );
+    },
+    [],
+  );
+
   return (
     <div
       className="conversation-virtual-list"
@@ -992,6 +1010,10 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
                 selectedInjectedContextItemId={selectedInjectedContextItemId}
                 onSelectInjectedContext={onSelectInjectedContext}
                 onOpenRecordedPatch={onOpenRecordedPatch}
+                isFoldOpen={
+                  foldOpenOverrides.get(cell.id) ?? false
+                }
+                onFoldOpenChange={handleFoldOpenChange}
               />
             </MeasuredConversationCell>
           );
@@ -1053,8 +1075,36 @@ function renderConversationCell(
   selectedInjectedContextItemId: string | null,
   onSelectInjectedContextSection: ((sectionIndex?: number) => void) | undefined,
   onOpenRecordedPatch?: OpenRecordedPatch,
+  isFoldOpen = false,
+  onFoldToggleOpen: ((open: boolean) => void) | undefined = undefined,
 ) {
   recordRowRender();
+  if (cell.kind === "activityFold") {
+    const fold = cell.activityFold;
+    if (!fold) {
+      return null;
+    }
+    return (
+      <ActivityFoldRow
+        entries={cell.entries}
+        cells={fold.cells}
+        inProgress={fold.inProgress}
+        isOpen={isFoldOpen}
+        onToggleOpen={onFoldToggleOpen ?? (() => {})}
+        isToolOpen={isToolOpen}
+        onToolToggleOpen={onToggleOpen}
+        selectedToolEntryId={selectedToolEntryId}
+        inspectableToolTransactionIds={inspectableToolTransactionIds}
+        isToolInspectorOpen={isToolInspectorOpen}
+        onSelectToolTransaction={onSelectToolTransaction}
+        onNavigateToAgent={onNavigateToAgent}
+        onOpenLocalFile={onOpenLocalFile}
+        onOpenUserLink={onOpenArtifactUrl}
+        onInspectAnnotation={onInspectAnnotation}
+        onOpenRecordedPatch={onOpenRecordedPatch}
+      />
+    );
+  }
   const patch = cell.entries[0]?.fileChange;
   if (patch && cell.entries.length === 1) return <FileChangeRow item={patch} isOpen={isToolOpen} onToggleOpen={onToggleOpen} onOpenRecordedPatch={onOpenRecordedPatch} />;
   if (cell.kind === "event") {
@@ -1084,7 +1134,15 @@ function renderConversationCell(
     );
   }
 
+  if (cell.kind === "mcpInput") {
+    return <McpInputClusterRow entries={cell.entries} />;
+  }
+
   if (cell.kind === "tool") {
+    const replyCard = cell.entries.find((entry) => entry.replyCard);
+    if (replyCard) {
+      return <ReplyCardRow entry={replyCard} />;
+    }
     return (
       <ToolRow
         entries={cell.entries}
@@ -1137,6 +1195,8 @@ const ConversationCellRow = memo(function ConversationCellRow({
   selectedInjectedContextItemId,
   onSelectInjectedContext,
   onOpenRecordedPatch,
+  isFoldOpen,
+  onFoldOpenChange,
 }: {
   cell: ConversationCell;
   isToolOpen: boolean;
@@ -1160,11 +1220,17 @@ const ConversationCellRow = memo(function ConversationCellRow({
     | ((itemId: string, sectionIndex?: number | null) => void)
     | undefined;
   onOpenRecordedPatch?: OpenRecordedPatch;
+  isFoldOpen: boolean;
+  onFoldOpenChange: (cellId: string, isOpen: boolean) => void;
 }) {
   const cellId = cell.id;
   const onToggleOpen = useCallback(
     (open: boolean) => onToolOpenChange(cellId, open),
     [onToolOpenChange, cellId],
+  );
+  const onFoldToggleOpen = useCallback(
+    (open: boolean) => onFoldOpenChange(cellId, open),
+    [onFoldOpenChange, cellId],
   );
   const contextEntryId = cell.kind === "context" ? cell.entries[0]?.id : null;
   const onSelectInjectedContextSection = useCallback(
@@ -1190,6 +1256,8 @@ const ConversationCellRow = memo(function ConversationCellRow({
     selectedInjectedContextItemId,
     contextEntryId != null ? onSelectInjectedContextSection : undefined,
     onOpenRecordedPatch,
+    isFoldOpen,
+    onFoldToggleOpen,
   );
 });
 

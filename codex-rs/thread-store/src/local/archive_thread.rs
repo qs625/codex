@@ -25,9 +25,7 @@ pub(super) async fn archive_thread(
     .map_err(|err| ThreadStoreError::InvalidRequest {
         message: format!("failed to locate thread id {thread_id}: {err}"),
     })?
-    .ok_or_else(|| ThreadStoreError::InvalidRequest {
-        message: format!("no rollout found for thread id {thread_id}"),
-    })?;
+    .ok_or_else(|| ThreadStoreError::RolloutNotFound { thread_id })?;
 
     let canonical_rollout_path = scoped_rollout_path(
         store.config.codex_home.join(SESSIONS_SUBDIR),
@@ -54,6 +52,13 @@ pub(super) async fn archive_thread(
                     archived_path.display()
                 ),
             })?;
+        // The rollout has already moved, so a status write failure must not turn
+        // a successful archive into a client-visible failure (a retry would then
+        // fail with "no rollout found"). The startup repair settles any row this
+        // leaves behind.
+        if let Err(err) = ctx.settle_archived_thread_lifecycle(thread_id).await {
+            tracing::warn!("thread {thread_id} archived but lifecycle settle failed: {err}");
+        }
     }
     Ok(())
 }
@@ -63,6 +68,8 @@ mod tests {
     use chrono::Utc;
     use pretty_assertions::assert_eq;
     use protocol::ThreadId;
+    use protocol::protocol::ThreadLifecycleFinalStatus;
+    use protocol::protocol::ThreadLifecycleStatus;
     use protocol::protocol::SessionSource;
     use tempfile::TempDir;
     use uuid::Uuid;
@@ -410,5 +417,91 @@ mod tests {
             .expect("archived listing");
         assert_eq!(archived.items.len(), 1);
         assert_eq!(archived.items[0].name.as_deref(), Some(title));
+    }
+
+    async fn archive_thread_with_status(
+        uuid: Uuid,
+        status: Option<ThreadLifecycleStatus>,
+    ) -> (TempDir, ThreadId, Option<ThreadLifecycleStatus>) {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let active_path =
+            write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        runtime
+            .mark_backfill_complete(/*last_watermark*/ None)
+            .await
+            .expect("backfill should be complete");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let mut builder = state::ThreadMetadataBuilder::new(
+            thread_id,
+            active_path,
+            Utc::now(),
+            SessionSource::Cli,
+        );
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        runtime
+            .upsert_thread(&builder.build(config.default_model_provider_id.as_str()))
+            .await
+            .expect("state db upsert should succeed");
+        if let Some(status) = status {
+            runtime
+                .set_thread_status(thread_id, Some(&status))
+                .await
+                .expect("status should persist");
+        }
+
+        store
+            .archive_thread(ArchiveThreadParams { thread_id })
+            .await
+            .expect("archive thread");
+
+        let updated = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state db read should succeed")
+            .expect("thread metadata should exist");
+        assert!(updated.archived_at.is_some());
+        (home, thread_id, updated.thread_status)
+    }
+
+    #[tokio::test]
+    async fn archive_thread_settles_running_lifecycle_as_interrupted() {
+        let running = ThreadLifecycleStatus::Active {
+            active_flags: vec![protocol::protocol::ThreadLifecycleActiveFlag::Running],
+        };
+        let (_home, _thread_id, status) =
+            archive_thread_with_status(Uuid::from_u128(211), Some(running)).await;
+
+        assert_eq!(
+            status,
+            Some(ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Interrupted,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn archive_thread_preserves_completed_last_agent_message() {
+        let completed = ThreadLifecycleStatus::completed(Some("all done".to_string()));
+        let (_home, _thread_id, status) =
+            archive_thread_with_status(Uuid::from_u128(212), Some(completed.clone())).await;
+
+        assert_eq!(status, Some(completed));
+    }
+
+    #[tokio::test]
+    async fn archive_thread_settles_missing_lifecycle_as_completed() {
+        let (_home, _thread_id, status) =
+            archive_thread_with_status(Uuid::from_u128(213), /*status*/ None).await;
+
+        assert_eq!(status, Some(ThreadLifecycleStatus::completed(None)));
     }
 }

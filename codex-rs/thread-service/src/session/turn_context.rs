@@ -147,7 +147,6 @@ pub struct TurnContext {
     pub(crate) self_weak: OnceLock<Weak<TurnContext>>,
     pub(crate) sub_id: String,
     pub(crate) trace_id: Option<String>,
-    pub(crate) realtime_active: bool,
     pub config: Arc<Config>,
     pub(crate) auth_runtime: Option<SharedAuthRuntime>,
     pub(crate) model_info: ModelInfo,
@@ -762,7 +761,6 @@ impl TurnContext {
             self_weak: OnceLock::new(),
             sub_id: self.sub_id.clone(),
             trace_id: self.trace_id.clone(),
-            realtime_active: self.realtime_active,
             config: Arc::new(config),
             auth_runtime: self.auth_runtime.clone(),
             model_info: model_info.clone(),
@@ -874,7 +872,6 @@ impl TurnContext {
             model: self.model_info.slug.clone(),
             personality: self.personality,
             collaboration_mode: self.collaboration_mode.clone(),
-            realtime_active: self.realtime_active,
             effort: self.reasoning_effort,
             summary: self.reasoning_summary,
             user_instructions: self.user_instructions.clone(),
@@ -1135,7 +1132,6 @@ impl Session {
             self_weak: OnceLock::new(),
             sub_id,
             trace_id: current_span_trace_id(),
-            realtime_active: false,
             config: per_turn_config.clone(),
             auth_runtime,
             model_info: model_info.clone(),
@@ -1677,7 +1673,6 @@ impl Session {
             timings.turn_make_context = Some(started.elapsed());
         }
         turn_context.session = self.self_weak.get().cloned().unwrap_or_default();
-        turn_context.realtime_active = self.conversation.running_state().await.is_some();
 
         if let Some(final_schema) = final_output_json_schema {
             turn_context.final_output_json_schema = final_schema;

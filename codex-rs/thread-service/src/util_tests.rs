@@ -1,6 +1,7 @@
 use super::*;
 use auth_types::AuthEnvTelemetryMetadata;
 use feedback_api::FeedbackRequestTags;
+use feedback_api::emit_feedback_auth_recovery_tags;
 use feedback_api::emit_feedback_request_tags;
 use feedback_api::emit_feedback_request_tags_with_auth_env;
 use std::collections::BTreeMap;

@@ -15,7 +15,9 @@
 //
 // Project identity comes from the agent path, not the cwd: a sub-agent runs in
 // its own dev checkout but belongs to its parent project. `/self/owner_dev`
-// therefore shares the `/self` board, while the cwd would have split it.
+// therefore shares the `/self` board, while the cwd would have split it. A
+// valid agent path therefore outranks a model-supplied cwd; only generated
+// chat roots keep explicit-cwd precedence.
 
 const PROJECT_TASK_TOOL_NAME = "manage_project_tasks";
 
@@ -80,6 +82,12 @@ function isGeneratedChatAgentPath(agentPath) {
   return match !== null;
 }
 
+// Trimmed agent path for the chat-root check; non-strings become "" so the
+// generated-chat predicate simply returns false.
+function trimmedAgentPath(agentPath) {
+  return typeof agentPath === "string" ? agentPath.trim() : "";
+}
+
 const PROJECT_TASK_TOOL_DESCRIPTION =
   "Maintain the current project's task board. Use list to read the current tasks without changing anything: each task returns id, title, status, decision flag, a short description summary, and its latest three progress notes (truncated, oldest-to-newest; the newest author is the current handling agent). Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. append_progress is attributed to the calling agent thread automatically: the board shows the latest progress author as the agent currently handling the task, and shows Unassigned for chat threads or threads without an agent path. Statuses only move forward; a decision is not a fourth status.";
 
@@ -107,7 +115,7 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     cwd: {
       type: "string",
       description:
-        "Project directory the task belongs to. Defaults to the current session cwd.",
+        "Project directory. Ignored when the thread has a project agent path (project membership comes from the agent path); generated chat threads still honour it. Defaults to the current session cwd otherwise.",
     },
     taskId: {
       type: "string",
@@ -213,13 +221,17 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
         `action must be one of ${PROJECT_TASK_ACTIONS.join(", ")}.`,
       );
     }
-    // An explicit cwd still wins (a caller may target another project), then the
-    // agent path's project id, then the session cwd for threads without an
-    // agent path (e.g. chat threads).
-    const projectPath =
-      resolveCwd(args.cwd, null) ??
-      projectPathFromAgentPath(agentPath) ??
-      resolveCwd(null, defaultCwd);
+    // Project membership is owned by the agent path, so a valid agent path wins
+    // over a caller-supplied cwd: a sub-agent's cwd is its own dev checkout, and
+    // letting that win splits its writes onto an empty board. Generated chat
+    // roots keep their previous precedence (explicit cwd first) so chat threads
+    // are unchanged. Without an agent path, explicit cwd then the session cwd
+    // apply as before.
+    const agentProjectPath = projectPathFromAgentPath(agentPath);
+    const explicitCwd = resolveCwd(args.cwd, null);
+    const projectPath = isGeneratedChatAgentPath(trimmedAgentPath(agentPath))
+      ? (explicitCwd ?? agentProjectPath ?? resolveCwd(null, defaultCwd))
+      : (agentProjectPath ?? explicitCwd ?? resolveCwd(null, defaultCwd));
     if (!projectPath) {
       return failure(
         "missingCwd",

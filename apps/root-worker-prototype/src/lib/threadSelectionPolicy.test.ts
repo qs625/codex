@@ -100,6 +100,9 @@ test("live notifications hydrate only through compact convergence", () => {
 
   assert.match(turnNotificationSource, /updateThreadTurnNotification/);
   assert.doesNotMatch(turnNotificationSource, /loadThread\(/);
+  // The queued-input strip refreshes from a metadata-only read after a turn
+  // ends; it must not rehydrate the whole conversation.
+  assert.match(turnNotificationSource, /refreshQueuedInputSnapshot\(/);
   assert.match(itemNotificationSource, /updateThreadItem/);
   assert.match(
     itemNotificationSource,
@@ -213,7 +216,7 @@ test("item completion and deltas advance the conversation epoch during initial h
   );
   const commandDeltaSource = appCaseSource(
     'case "item/commandExecution/outputDelta":',
-    'case "thread/realtime/started":',
+    'default:',
   );
 
   assert.match(itemNotificationSource, /updateInitializedThreadLocally/);
@@ -258,7 +261,7 @@ test("thread read snapshots replace the display baseline and discard covered pen
 
   assert.match(
     loadThreadSource,
-    /replaceThreadWithPending\(current, payload\.thread\)/,
+    /replaceThreadWithPending\(current, payload\.thread, measurement\)/,
   );
   assert.doesNotMatch(
     loadThreadSource,
@@ -283,7 +286,7 @@ test("an applied authoritative read establishes a reusable live cache baseline",
   assert.ok(
     loadThreadSource.indexOf("markThreadLoaded(threadId)") <
       loadThreadSource.indexOf(
-        "replaceThreadWithPending(current, payload.thread)",
+        "replaceThreadWithPending(current, payload.thread, measurement)",
       ),
   );
 

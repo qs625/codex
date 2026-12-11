@@ -21,6 +21,8 @@ type ServerRequest = {
 
 type HasPendingApprovalRequest = (threadId: string) => boolean;
 
+const MCP_ELICITATION_METHOD = "mcpServer/elicitation/request";
+
 // Original request facts are local presentation input, never an RPC extension.
 type ApprovalRequestState = Record<string, ApprovalRequest & { sourceRequest?: ServerRequest }>;
 type ApprovalRequestStateUpdate = (
@@ -71,6 +73,18 @@ export function createApprovalRequestController({
   const handleServerRequest = (request: ServerRequest) => {
     const approvalRequest = normalizeApprovalRequest(request);
     if (!approvalRequest) {
+      // Elicitations we cannot render (form-mode prompts) are declined
+      // quietly, matching the previous behavior instead of surfacing an
+      // "unsupported request" error for a server-initiated prompt.
+      if (request.method === MCP_ELICITATION_METHOD) {
+        void respondServerRequest({
+          requestId: request.id,
+          result: { action: "decline" },
+        }).catch((error) => {
+          reportGlobalError(formatError(error));
+        });
+        return null;
+      }
       const message = `Unsupported app-server request: ${request.method}`;
       reportGlobalError(message);
       void rejectServerRequest({

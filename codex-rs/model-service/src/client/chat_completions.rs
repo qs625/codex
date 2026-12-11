@@ -28,6 +28,7 @@ impl ModelClientSession {
         inference_trace: &InferenceTraceContext,
         path: ApiChatCompletionsPath,
         usage_invocation: Option<&Arc<dyn model_service_api::ModelUsageInvocation>>,
+        request_retry_observer: Option<&model_service_api::SharedRequestRetryObserver>,
     ) -> Result<ResponseStream> {
         let auth_manager = self.client.state.provider.auth_manager();
         let mut auth_recovery = auth_manager
@@ -51,6 +52,7 @@ impl ModelClientSession {
                 self.client.state.auth_env_telemetry.clone(),
                 Some(Arc::clone(&self.logical_request)),
                 usage_invocation.cloned(),
+                request_retry_observer.cloned(),
             );
             let mut extra_headers = self
                 .build_chat_completions_headers(turn_metadata_header)

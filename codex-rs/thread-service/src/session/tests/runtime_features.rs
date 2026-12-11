@@ -99,8 +99,12 @@ impl LiveThreadHandle for BlockingRunConfigLiveThread {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial(host_mcp_env)]
 async fn fork_startup_context_then_first_turn_diff_snapshot() -> anyhow::Result<()> {
     let server = start_mock_server().await;
+    // Drop host-injected MCP endpoints so the request layout matches the
+    // clean-machine snapshot instead of carrying this machine's MCP servers.
+    let _host_mcp_env = crate::test_support::HostMcpEnvGuard::clear();
     mount_sse_once(
         &server,
         sse(vec![ev_response_created("resp-1"), ev_completed("resp-1")]),
@@ -148,6 +152,11 @@ async fn fork_startup_context_then_first_turn_diff_snapshot() -> anyhow::Result<
     let mut fork_config = initial.config.clone();
     fork_config.permissions.approval_policy =
         config_service::Constrained::allow_any(AskForApproval::UnlessTrusted);
+    // A fresh fork with the source cwd would derive the same canonical root
+    // agent path as the still-live source thread, and `62214ff809` now rejects
+    // that as a duplicate path claim. Fork tests give the fork its own cwd.
+    let fork_cwd_dir = tempfile::tempdir()?;
+    fork_config.cwd = fork_cwd_dir.path().abs();
     let forked = initial
         .thread_service
         .fork_thread(
@@ -242,7 +251,6 @@ async fn record_initial_history_forked_hydrates_previous_turn_settings() {
         model: previous_model.to_string(),
         personality: turn_context.personality,
         collaboration_mode: Some(turn_context.collaboration_mode.clone()),
-        realtime_active: Some(turn_context.realtime_active),
         effort: turn_context.reasoning_effort,
         summary: turn_context.reasoning_summary,
         user_instructions: None,
@@ -294,7 +302,6 @@ async fn record_initial_history_forked_hydrates_previous_turn_settings() {
         session.previous_turn_settings().await,
         Some(PreviousTurnSettings {
             model: previous_model.to_string(),
-            realtime_active: Some(turn_context.realtime_active),
         })
     );
     assert_eq!(history.raw_items(), &[]);
@@ -339,7 +346,6 @@ async fn thread_rollback_drops_last_turn_from_history() {
     sess.persist_rollout_items(&rollout_items).await;
     sess.set_previous_turn_settings(Some(PreviousTurnSettings {
         model: "stale-model".to_string(),
-        realtime_active: Some(tc.realtime_active),
     }))
     .await;
     {
@@ -523,7 +529,6 @@ async fn thread_rollback_recomputes_previous_turn_settings_and_reference_context
     .await;
     sess.set_previous_turn_settings(Some(PreviousTurnSettings {
         model: "stale-model".to_string(),
-        realtime_active: None,
     }))
     .await;
 
@@ -539,7 +544,6 @@ async fn thread_rollback_recomputes_previous_turn_settings_and_reference_context
         sess.previous_turn_settings().await,
         Some(PreviousTurnSettings {
             model: tc.model_info.slug.clone(),
-            realtime_active: Some(tc.realtime_active),
         })
     );
     assert_eq!(
@@ -2172,7 +2176,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
     let (tx_event, _rx_event) = async_channel::unbounded();
     let (agent_status_tx, _agent_status_rx) = watch::channel(AgentStatus::PendingInit);
     let plugins_manager = Arc::new(PluginsManager::new(config.codex_home.to_path_buf()));
-    let mcp_service: Arc<dyn mcp_service_api::McpServiceApi> = Arc::new(
+    let mcp_service: Arc<dyn mcp_service::McpServiceApi> = Arc::new(
         mcp_service::McpService::new(Arc::new(approval_service::ApprovalService)),
     );
     let skill_service = Arc::new(SkillService::new(
@@ -2352,7 +2356,6 @@ async fn assert_blocking_run_config_append_serializes_turn(fail_append: bool) {
             &turn_session,
             "concurrent-turn".to_string(),
             user_input_with_current_turn_context("after apply"),
-            /*mirror_user_text_to_realtime*/ None,
         )
         .await;
     });
@@ -2432,7 +2435,6 @@ async fn unlocked_turn_build_does_not_block_resume_metadata() {
             &turn_session,
             "unlocked-build-turn".to_string(),
             user_input_with_current_turn_context("while building"),
-            /*mirror_user_text_to_realtime*/ None,
         )
         .await;
     });
@@ -3348,7 +3350,6 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         managed_network_proxy_refresh_lock: Semaphore::new(/*permits*/ 1),
         features: config.features.clone(),
         pending_mcp_server_refresh_config: Mutex::new(None),
-        conversation: Arc::new(RealtimeConversationManager::new()),
         active_turn: Mutex::new(None),
         preferred_terminal_size: std::sync::Mutex::new(None),
         mailbox,
@@ -3369,8 +3370,6 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         #[cfg(test)]
         prepared_prefix_fold_count: std::sync::atomic::AtomicUsize::new(0),
         display_presentation: Mutex::new(Default::default()),
-        runtime_restart_interruption: tokio::sync::watch::channel(None).0,
-        runtime_restart_operation_settled: tokio::sync::watch::channel(None).0,
         native_submissions_in_handoff: Arc::default(),
         scheduler: Mutex::new(()),
         code_mode_continuations: Mutex::new(Default::default()),
@@ -3526,7 +3525,7 @@ async fn make_session_with_shared_plugin_runtime(
         Arc::clone(&model_transport_state),
     );
     let command_service = Arc::new(command_service::CommandService::new());
-    let mcp_service: Arc<dyn mcp_service_api::McpServiceApi> = Arc::new(
+    let mcp_service: Arc<dyn mcp_service::McpServiceApi> = Arc::new(
         mcp_service::McpService::new(Arc::new(approval_service::ApprovalService)),
     );
     let session = Session::new(
@@ -3730,7 +3729,7 @@ async fn make_session_with_history_source_agent_control_and_timings(
         Arc::clone(&model_transport_state),
     );
     let command_service = Arc::new(command_service::CommandService::new());
-    let mcp_service: Arc<dyn mcp_service_api::McpServiceApi> = Arc::new(
+    let mcp_service: Arc<dyn mcp_service::McpServiceApi> = Arc::new(
         mcp_service::McpService::new(Arc::new(approval_service::ApprovalService)),
     );
     let session = Session::new(
@@ -3943,7 +3942,6 @@ async fn enable_strict_auto_review_for_turn_uses_originating_turn() {
 #[tokio::test]
 async fn request_permissions_emits_event_when_granular_policy_allows_requests() {
     let (session, mut turn_context, rx) = make_session_and_context_with_rx().await;
-    *session.active_turn.lock().await = Some(ActiveTurn::default());
     Arc::get_mut(&mut turn_context)
         .expect("single turn context ref")
         .approval_policy
@@ -3958,6 +3956,7 @@ async fn request_permissions_emits_event_when_granular_policy_allows_requests() 
 
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
+    crate::session::tests::register_active_turn_for_test(&session, &turn_context).await;
     let call_id = "call-1".to_string();
     let expected_response = protocol::request_permissions::RequestPermissionsResponse {
         permissions: RequestPermissionProfile {
@@ -4021,7 +4020,6 @@ async fn request_permissions_emits_event_when_granular_policy_allows_requests() 
 #[tokio::test]
 async fn request_permissions_response_materializes_session_cwd_grants_before_recording() {
     let (session, mut turn_context, rx) = make_session_and_context_with_rx().await;
-    *session.active_turn.lock().await = Some(ActiveTurn::default());
     Arc::get_mut(&mut turn_context)
         .expect("single turn context ref")
         .approval_policy
@@ -4036,6 +4034,7 @@ async fn request_permissions_response_materializes_session_cwd_grants_before_rec
 
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
+    crate::session::tests::register_active_turn_for_test(&session, &turn_context).await;
     let call_id = "call-1".to_string();
     let requested_permissions = RequestPermissionProfile {
         file_system: Some(FileSystemPermissions {
@@ -5090,4 +5089,39 @@ async fn new_thread_collects_git_once_on_real_create_path() {
         .expect("jsonl session_meta must carry git on a git cwd");
     assert!(git.commit_hash.is_some(), "jsonl git commit sha should be set");
     assert!(git.branch.is_some(), "jsonl git branch should be set");
+}
+
+/// MCP idle release is off by default: the session must not build a release
+/// policy (so the scan never releases anything). Any non-zero per-server
+/// override re-enables it, and that server keeps its own threshold while the
+/// rest fall back to the (zero) default.
+#[tokio::test]
+async fn mcp_idle_release_policy_from_config_is_none_by_default_and_some_when_enabled() {
+    let (session, _rx_event) = make_session_with_config_and_rx(|_config| {}).await.unwrap();
+    let config = session.get_config().await;
+    assert_eq!(config.mcp_idle_release_sec, 0);
+    assert!(
+        session
+            .mcp_idle_release_policy_from_config(config.as_ref())
+            .is_none(),
+        "the shipped default must not build an idle-release policy"
+    );
+
+    let (session, _rx_event) = make_session_with_config_and_rx(|config| {
+        config.mcp_idle_release_sec_by_server =
+            std::collections::BTreeMap::from([("rea".to_string(), 300)]);
+    })
+    .await
+    .unwrap();
+    let config = session.get_config().await;
+    let (policy, scan_interval) = session
+        .mcp_idle_release_policy_from_config(config.as_ref())
+        .expect("a non-zero per-server override must enable idle release");
+    assert_eq!(policy.default_threshold, StdDuration::ZERO);
+    assert_eq!(policy.threshold_for("rea"), StdDuration::from_secs(300));
+    assert_eq!(policy.threshold_for("other"), StdDuration::ZERO);
+    assert_eq!(
+        scan_interval,
+        StdDuration::from_secs(config.mcp_idle_scan_sec)
+    );
 }

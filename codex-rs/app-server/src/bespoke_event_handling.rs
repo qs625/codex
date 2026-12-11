@@ -54,14 +54,6 @@ use app_server_protocol::ThreadGoalUpdatedNotification;
 use app_server_protocol::ThreadNameUpdatedNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleStatus;
-use app_server_protocol::ThreadRealtimeClosedNotification;
-use app_server_protocol::ThreadRealtimeErrorNotification;
-use app_server_protocol::ThreadRealtimeItemAddedNotification;
-use app_server_protocol::ThreadRealtimeOutputAudioDeltaNotification;
-use app_server_protocol::ThreadRealtimeSdpNotification;
-use app_server_protocol::ThreadRealtimeStartedNotification;
-use app_server_protocol::ThreadRealtimeTranscriptDeltaNotification;
-use app_server_protocol::ThreadRealtimeTranscriptDoneNotification;
 use app_server_protocol::ThreadRollbackResponse;
 use app_server_protocol::ThreadSkillsUpdatedNotification;
 use app_server_protocol::ThreadTokenUsage;
@@ -94,7 +86,6 @@ use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ExecApprovalRequestEvent;
 use protocol::protocol::Op;
-use protocol::protocol::RealtimeEvent;
 use protocol::protocol::ReviewDecision;
 use protocol::protocol::TokenCountEvent;
 use protocol::protocol::TurnAbortedEvent;
@@ -385,18 +376,6 @@ pub(crate) async fn apply_bespoke_event_handling(
                     .send_server_notification(ServerNotification::ModelVerification(notification))
                     .await;
             }
-            EventMsg::RealtimeConversationStarted(event) => {
-                handle_realtime_conversation_started(&conversation_id, &outgoing, event).await;
-            }
-            EventMsg::RealtimeConversationSdp(event) => {
-                handle_realtime_conversation_sdp(&conversation_id, &outgoing, event).await;
-            }
-            EventMsg::RealtimeConversationRealtime(event) => {
-                handle_realtime_conversation_event(&conversation_id, &outgoing, event).await;
-            }
-            EventMsg::RealtimeConversationClosed(event) => {
-                handle_realtime_conversation_closed(&conversation_id, &outgoing, event).await;
-            }
             EventMsg::ApplyPatchApprovalRequest(event) => {
                 handle_apply_patch_approval_request(
                     &conversation_id,
@@ -623,6 +602,14 @@ pub(crate) async fn apply_bespoke_event_handling(
                         app_server_protocol::RetryAttemptNotification {
                             thread_id: conversation_id.to_string(),
                             turn_id: ev.turn_id.clone(),
+                            scope: match ev.scope {
+                                protocol::protocol::RetryAttemptScope::Request => {
+                                    "request".to_string()
+                                }
+                                protocol::protocol::RetryAttemptScope::Stream => {
+                                    "stream".to_string()
+                                }
+                            },
                             attempt: ev.attempt,
                             delay_ms: ev.delay_ms,
                             next_attempt_at_ms: ev.next_attempt_at_ms,
@@ -880,7 +867,15 @@ pub(crate) async fn apply_bespoke_event_handling(
                 outgoing.abort_pending_server_requests().await;
                 respond_to_pending_interrupts(&thread_state, &outgoing).await;
 
-                let final_result = app_server_protocol::ThreadLifecycleFinalStatus::Interrupted;
+                // A user Stop is `Cancelled` and must not be auto-resumed. Every
+                // other abort (shutdown/restart/replace/review/budget) is a durable
+                // interruption the client may recover.
+                let final_result = match turn_aborted_event.reason {
+                    protocol::protocol::TurnAbortReason::Cancelled => {
+                        app_server_protocol::ThreadLifecycleFinalStatus::Cancelled
+                    }
+                    _ => app_server_protocol::ThreadLifecycleFinalStatus::Interrupted,
+                };
                 thread_watch_manager
                     .note_turn_interrupted(&conversation_id.to_string(), final_result)
                     .await;
@@ -1019,14 +1014,6 @@ pub(crate) async fn apply_bespoke_event_handling(
                     )
                     .await;
             }
-            EventMsg::RuntimeRestartShutdownComplete => {
-                thread_watch_manager
-                    .note_thread_shutdown(
-                        &conversation_id.to_string(),
-                        app_server_protocol::ThreadLifecycleFinalStatus::Interrupted,
-                    )
-                    .await;
-            }
 
         _ => {}
     }
@@ -1109,11 +1096,9 @@ async fn refresh_live_runtime_status(
 }
 
 mod helpers;
-mod realtime;
 mod requests;
 
 use self::helpers::*;
-use self::realtime::*;
 use self::requests::*;
 
 #[cfg(test)]

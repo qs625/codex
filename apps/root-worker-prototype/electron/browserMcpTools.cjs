@@ -20,6 +20,17 @@ const {
   isScheduleToolName,
   executeScheduleTool,
 } = require("./scheduleTool.cjs");
+const {
+  REQUEST_RUNTIME_RESTART_TOOL_NAME,
+  requestRuntimeRestartTool,
+  executeRequestRuntimeRestartTool,
+} = require("./runtimeRestartTool.cjs");
+const {
+  ARTIFACT_TOOL_NAME,
+  buildArtifactMcpTool,
+  normalizeArtifactArguments,
+  normalizeReplyArtifactArguments,
+} = require("./artifactTool.cjs");
 const string = { type: "string" };
 const schema = (properties, required) => ({
   type: "object", properties, required, additionalProperties: false,
@@ -57,6 +68,141 @@ browserTool.description += " open/navigate also accept absolute local paths or f
 // `tools/call`.
 const projectTaskTool = buildProjectTaskToolSpec();
 
+const artifactTool = buildArtifactMcpTool();
+
+const REPLY_TOOL_NAME = "reply";
+// `reply` only answers client inputs. Feishu/Lark replies belong to the lark
+// MCP server's own `lark_reply_message` tool, which owns the transport.
+const REPLY_SOURCES = ["client"];
+const replyTool = {
+  name: REPLY_TOOL_NAME,
+  description:
+    "Reply to a client input in the App UI. This is the channel that delivers an answer for an inbound client input: ordinary assistant text and tool calls are treated as your own thinking and are not shown as a reply, so after receiving a client input you must call reply or the user sees no answer. Text replies render as a visible reply row; artifact content reuses the publish_artifact rendering and MIME whitelist. Feishu/Lark inputs are NOT answered here: call the lark MCP server's `lark_reply_message` with the inbound `message_id` instead (the lark server owns the transport, profile, and thread flag). Passing source=\"lark\" to this tool is rejected with a typed error that points at `lark_reply_message`.",
+  inputSchema: schema({
+    source: {
+      type: "string",
+      enum: REPLY_SOURCES,
+      description:
+        "Only `client` is supported here. Feishu/Lark replies go through the lark MCP server's `lark_reply_message`.",
+    },
+    content: {
+      description:
+        "Reply payload, discriminated by type. Text is the visible reply row; artifact is rendered locally.",
+      anyOf: [
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "text"],
+          properties: {
+            type: { type: "string", enum: ["text"] },
+            text: { type: "string", description: "Reply text." },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "title", "mimeType", "content"],
+          properties: {
+            type: { type: "string", enum: ["artifact"] },
+            title: { type: "string", description: "Short artifact title." },
+            mimeType: {
+              type: "string",
+              description: "Artifact MIME type, such as text/html or image/svg+xml.",
+            },
+            content: { type: "string", description: "Artifact content." },
+            language: {
+              type: "string",
+              description: "Optional source language label for code-like artifacts.",
+            },
+          },
+        },
+      ],
+    },
+  }, ["content"]),
+};
+
+function replyResult(payload, isError) {
+  return {
+    mcpResult: {
+      content: [{ type: "text", text: JSON.stringify(payload) }],
+      structuredContent: payload,
+      isError,
+    },
+  };
+}
+
+function replyError(code, message) {
+  return replyResult({ ok: false, error: { code, message } }, true);
+}
+
+function artifactCallResult(normalized) {
+  if (normalized.error) {
+    return replyError("invalid_arguments", normalized.error);
+  }
+  const payload = { ok: true, artifact: normalized.artifact };
+  return replyResult(payload, false);
+}
+
+// `reply` answers a client input only. Feishu/Lark replies are the lark MCP
+// server's own `lark_reply_message` tool; this tool never delivers externally.
+async function callReplyTool(input) {
+  const content = input?.content;
+  if (!content || typeof content !== "object" || Array.isArray(content)) {
+    return replyError("invalid_arguments", "reply requires a content object");
+  }
+  const explicitSource =
+    typeof input?.source === "string" ? input.source.trim().toLowerCase() : "";
+  const messageId =
+    typeof input?.message_id === "string" ? input.message_id.trim() : "";
+  // A lark message id without an explicit source is still a lark reply; route
+  // it to the same typed redirect instead of silently acking as a client reply.
+  if (explicitSource === "lark" || (!explicitSource && messageId)) {
+    return replyError(
+      "invalid_arguments",
+      "source=\"lark\" is not handled by this tool. Call the lark MCP server's lark_reply_message with the inbound message_id instead.",
+    );
+  }
+  if (explicitSource && explicitSource !== "client") {
+    return replyError(
+      "invalid_arguments",
+      "reply source must be one of: client",
+    );
+  }
+  return callClientReply(content);
+}
+
+// The agent's own message already is the reply; never duplicate a text bubble.
+// Artifact content is the one shape that renders locally.
+// Client replies carry no id: the current App conversation is the target.
+function callClientReply(content) {
+  if (content.type === "artifact") {
+    const normalized = normalizeReplyArtifactArguments(content);
+    if (!normalized.artifact) {
+      return replyError("invalid_arguments", normalized.error);
+    }
+    return replyResult({
+      ok: true,
+      source: "client",
+      note: "Client input replies need no extra delivery; the agent message itself is the reply.",
+      artifact: normalized.artifact,
+    }, false);
+  }
+  if (content.type !== "text") {
+    return replyError(
+      "invalid_arguments",
+      "reply content.type must be 'text' or 'artifact'",
+    );
+  }
+  if (typeof content.text !== "string" || !content.text.trim()) {
+    return replyError("invalid_arguments", "text reply requires non-empty text");
+  }
+  return replyResult({
+    ok: true,
+    source: "client",
+    note: "Client input replies need no extra delivery; the agent message itself is the reply.",
+  }, false);
+}
+
 // Render a `manage_project_tasks` outcome as a complete MCP CallToolResult.
 // The task tool's own envelope already carries `{ ok, error }`, so it is a
 // typed tool error (isError) rather than a JSON-RPC error, and never throws
@@ -91,7 +237,8 @@ function projectTaskCallResult(outcome) {
 
 // Run one `manage_project_tasks` call from MCP. The agent path and default cwd
 // come from the main process's thread maps, so the model never supplies thread
-// identity; the tool scopes by agent path (project membership) first.
+// identity; a valid agent path wins over a model-supplied cwd (project
+// membership), except generated chat roots, which keep explicit-cwd precedence.
 // Every path returns a typed tool result; nothing may throw into the MCP
 // transport, where an uncaught throw would fail the whole call.
 function callProjectTaskTool(input, { threadId, adapter }) {
@@ -409,13 +556,26 @@ function createBrowserMcpTools(adapter) {
     ...(tab.appUi === true ? { type: APP_UI_TAB_TYPE } : {}),
   });
   return {
-    tools: [browserTool, projectTaskTool, ...SCHEDULE_TOOLS],
+    tools: [
+      browserTool,
+      projectTaskTool,
+      artifactTool,
+      replyTool,
+      ...SCHEDULE_TOOLS,
+      requestRuntimeRestartTool,
+    ],
     // Main-only restore seam: never part of model arguments or renderer IPC.
     isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
     restoreOwnership: grantOwnership,
     async callTool(toolName, input, { threadId, signal }) {
       if (toolName === PROJECT_TASK_TOOL_NAME) {
         return callProjectTaskTool(input, { threadId, adapter });
+      }
+      if (toolName === ARTIFACT_TOOL_NAME) {
+        return artifactCallResult(normalizeArtifactArguments(input));
+      }
+      if (toolName === REPLY_TOOL_NAME) {
+        return callReplyTool(input);
       }
       if (isScheduleToolName(toolName)) {
         let store = null;
@@ -427,6 +587,12 @@ function createBrowserMcpTools(adapter) {
         // Schedule tools already return a complete CallToolResult; wrap it so
         // browserMcpServer.cjs passes it through untouched.
         return { mcpResult: executeScheduleTool(toolName, input, { store, threadId }) };
+      }
+      if (toolName === REQUEST_RUNTIME_RESTART_TOOL_NAME) {
+        // The tool returns a complete CallToolResult; pass it through as-is.
+        return {
+          mcpResult: await executeRequestRuntimeRestartTool(input, { threadId, adapter }),
+        };
       }
       if (toolName !== "browser") fail("unknown_tool", "Unknown Browser tool.");
       const { action, ...args } = input ?? {};
@@ -609,4 +775,4 @@ function createBrowserMcpTools(adapter) {
   };
 }
 
-module.exports = { createBrowserMcpTools, pageOperation, supportedUrl, pressKey };
+module.exports = { createBrowserMcpTools, callReplyTool, pageOperation, supportedUrl, pressKey };

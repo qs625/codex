@@ -33,7 +33,6 @@ export function runtimeRestartPresentation(progress: RuntimeRestartProgress) {
   const t = runtimeText();
   const stage = progress.stage;
   const labels = {
-    preparing: t("preparing"), candidateStaged: t("candidateStaged"),
     shuttingDownAppServer: t("shuttingDownAppServer"), exiting: t("exiting"),
     completed: t("completed"), directPayloadObservedExited: t("directPayloadObservedExited"),
     legacyTakeoverComplete: t("legacyTakeoverComplete"), supervisionDegraded: t("supervisionDegraded"),
@@ -43,8 +42,6 @@ export function runtimeRestartPresentation(progress: RuntimeRestartProgress) {
     ? labels[stage as keyof typeof labels] : stage || t("restarting");
   let message: string;
   switch (stage) {
-    case "preparing": message = t("preparingMessage"); break;
-    case "candidateStaged": message = t("candidateStagedMessage"); break;
     case "shuttingDownAppServer": message = t("shuttingDownAppServerMessage"); break;
     case "exiting": message = t("exitingMessage"); break;
     case "completed": message = t("completedMessage"); break;
@@ -68,13 +65,11 @@ export function runtimeRestartProgressFromStatus(
   now = Date.now,
 ): RuntimeRestartProgress | null {
   const lifecycle = status?.lifecycle;
-  const isRestartLifecycle =
-    lifecycle?.type === "installedArtifactUpdate" ||
-    lifecycle?.type === "clientRelaunch";
-  const requestId = isRestartLifecycle
-    ? stringOrNull(lifecycle.requestId)
-    : null;
-  if (isRestartLifecycle && requestId) {
+  const requestId =
+    lifecycle?.type === "rendererReload"
+      ? stringOrNull(lifecycle.requestId)
+      : null;
+  if (lifecycle?.type === "rendererReload" && requestId) {
     const sameRequest = previous?.requestId === requestId;
     return {
       status: statusForStage(lifecycle.phase),
@@ -180,10 +175,6 @@ function statusForStage(stage: string): RuntimeRestartProgressStatus {
 
 function stageLabel(stage: string) {
   switch (stage) {
-    case "preparing":
-      return "Preparing Runtime Capsule";
-    case "candidateStaged":
-      return "Candidate staged";
     case "shuttingDownAppServer":
       return "Stopping app-server";
     case "exiting":
@@ -206,10 +197,6 @@ function stageLabel(stage: string) {
 function stageMessage(stage: string, reason: string | null | undefined) {
   const suffix = reason ? ` ${reason}` : "";
   switch (stage) {
-    case "preparing":
-      return `Building or preparing the candidate Runtime Capsule.${suffix}`;
-    case "candidateStaged":
-      return `The candidate Runtime Capsule is staged pending old-generation shutdown.${suffix}`;
     case "shuttingDownAppServer":
       return `Stopping the current app-server before switching capsules.${suffix}`;
     case "exiting":

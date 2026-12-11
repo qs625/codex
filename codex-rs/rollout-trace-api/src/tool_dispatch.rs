@@ -14,7 +14,6 @@ use protocol::models::SearchToolCallParams;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 use serde_json::json;
-use tracing::warn;
 
 use crate::model::AgentThreadId;
 use crate::model::CodeModeRuntimeToolId;
@@ -25,10 +24,10 @@ use crate::model::ToolCallId;
 use crate::model::ToolCallKind;
 use crate::model::ToolCallSummary;
 use crate::payload::RawPayloadKind;
-use crate::payload::RawPayloadRef;
 use crate::raw_event::RawToolCallRequester;
-use crate::raw_event::RawTraceEventContext;
 use crate::raw_event::RawTraceEventPayload;
+use crate::trace_helpers::append_event_warn_best_effort;
+use crate::trace_helpers::write_json_payload_warn_best_effort;
 use crate::writer::TraceWriter;
 
 /// No-op capable trace handle for one resolved tool dispatch.
@@ -209,13 +208,18 @@ fn record_started(context: &EnabledToolDispatchTraceContext, invocation: ToolDis
         tool_namespace: tool_namespace.as_deref(),
         payload: &payload,
     };
-    let request_payload =
-        write_json_payload_best_effort(&context.writer, RawPayloadKind::ToolInvocation, &request);
+    let request_payload = write_json_payload_warn_best_effort(
+        &context.writer,
+        RawPayloadKind::ToolInvocation,
+        &request,
+    );
     let (model_visible_call_id, code_mode_runtime_tool_id, requester) =
         requester_fields(invocation.requester);
 
-    append_with_context_best_effort(
-        context,
+    append_event_warn_best_effort(
+        &context.writer,
+        &context.thread_id,
+        &context.codex_turn_id,
         RawTraceEventPayload::ToolCallStarted {
             tool_call_id: context.tool_call_id.clone(),
             model_visible_call_id,
@@ -349,42 +353,17 @@ fn append_tool_call_ended(
     response: &DispatchedToolTraceResponse<'_>,
 ) {
     let response_payload =
-        write_json_payload_best_effort(&context.writer, RawPayloadKind::ToolResult, response);
-    append_with_context_best_effort(
-        context,
+        write_json_payload_warn_best_effort(&context.writer, RawPayloadKind::ToolResult, response);
+    append_event_warn_best_effort(
+        &context.writer,
+        &context.thread_id,
+        &context.codex_turn_id,
         RawTraceEventPayload::ToolCallEnded {
             tool_call_id: context.tool_call_id.clone(),
             status,
             result_payload: response_payload,
         },
     );
-}
-
-fn write_json_payload_best_effort(
-    writer: &TraceWriter,
-    kind: RawPayloadKind,
-    payload: &impl Serialize,
-) -> Option<RawPayloadRef> {
-    match writer.write_json_payload(kind, payload) {
-        Ok(payload_ref) => Some(payload_ref),
-        Err(err) => {
-            warn!("failed to write rollout trace payload: {err:#}");
-            None
-        }
-    }
-}
-
-fn append_with_context_best_effort(
-    context: &EnabledToolDispatchTraceContext,
-    payload: RawTraceEventPayload,
-) {
-    let event_context = RawTraceEventContext {
-        thread_id: Some(context.thread_id.clone()),
-        codex_turn_id: Some(context.codex_turn_id.clone()),
-    };
-    if let Err(err) = context.writer.append_with_context(event_context, payload) {
-        warn!("failed to append rollout trace event: {err:#}");
-    }
 }
 
 #[cfg(test)]

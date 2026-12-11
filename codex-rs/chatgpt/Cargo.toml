@@ -9,35 +9,18 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-clap = { workspace = true, features = ["derive"], optional = true }
 auth-types = { workspace = true }
 config-types = { workspace = true }
 connectors = { workspace = true }
 connectors-api = { workspace = true }
-thread-service = { workspace = true, optional = true }
 plugin-service = { workspace = true }
 plugin-service-api = { workspace = true }
-git-info = { workspace = true, optional = true }
 login = { workspace = true }
 model-service = { workspace = true }
-utils-cli = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
-tokio = { workspace = true, features = ["full"] }
-
-[features]
-default = []
-apply-command = ["clap", "thread-service", "git-info", "utils-cli"]
-
-[[test]]
-name = "all"
-path = "tests/all.rs"
-required-features = ["apply-command"]
 
 [dev-dependencies]
-utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }
-serde_json = { workspace = true }
-tempfile = { workspace = true }
 
 [lib]
 doctest = false

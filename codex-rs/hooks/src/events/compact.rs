@@ -243,7 +243,7 @@ fn parse_pre_completed(
                 entries.push(HookOutputEntry {
                     kind: HookOutputEntryKind::Error,
                     text: common::trimmed_non_empty(&run_result.stderr)
-                        .unwrap_or_else(|| format!("hook exited with code {code}")),
+                        .unwrap_or_else(|| common::hook_exit_code_message(code)),
                 });
             }
             None => {
@@ -346,7 +346,7 @@ fn parse_completed(
                 entries.push(HookOutputEntry {
                     kind: HookOutputEntryKind::Error,
                     text: common::trimmed_non_empty(&run_result.stderr)
-                        .unwrap_or_else(|| format!("hook exited with code {code}")),
+                        .unwrap_or_else(|| common::hook_exit_code_message(code)),
                 });
             }
             None => {

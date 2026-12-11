@@ -790,37 +790,6 @@ existing = "value"
 }
 
 #[test]
-fn blocking_record_model_migration_seen_preserves_table() {
-    let tmp = tempdir().expect("tmpdir");
-    let codex_home = tmp.path();
-    std::fs::write(
-        codex_home.join(CONFIG_TOML_FILE),
-        r#"[notice]
-existing = "value"
-"#,
-    )
-    .expect("seed");
-    apply_blocking(
-        codex_home,
-        /*profile*/ None,
-        &[ConfigEdit::RecordModelMigrationSeen {
-            from: "gpt-5.2".to_string(),
-            to: "gpt-5.4".to_string(),
-        }],
-    )
-    .expect("persist");
-
-    let contents = std::fs::read_to_string(codex_home.join(CONFIG_TOML_FILE)).expect("read config");
-    let expected = r#"[notice]
-existing = "value"
-
-[notice.model_migrations]
-"gpt-5.2" = "gpt-5.4"
-"#;
-    assert_eq!(contents, expected);
-}
-
-#[test]
 fn blocking_set_hide_external_config_migration_prompt_home_preserves_table() {
     let tmp = tempdir().expect("tmpdir");
     let codex_home = tmp.path();
@@ -1454,85 +1423,6 @@ async fn blocking_set_asynchronous_helpers_available() {
         .and_then(|tbl| tbl.get("hide_full_access_warning"))
         .and_then(toml::Value::as_bool);
     assert_eq!(notice, Some(true));
-}
-
-#[test]
-fn blocking_builder_set_realtime_audio_persists_and_clears() {
-    let tmp = tempdir().expect("tmpdir");
-    let codex_home = tmp.path();
-
-    ConfigEditsBuilder::new(codex_home)
-        .set_realtime_microphone(Some("USB Mic"))
-        .set_realtime_speaker(Some("Desk Speakers"))
-        .apply_blocking()
-        .expect("persist realtime audio");
-
-    let raw = std::fs::read_to_string(codex_home.join(CONFIG_TOML_FILE)).expect("read config");
-    let config: TomlValue = toml::from_str(&raw).expect("parse config");
-    let realtime_audio = config
-        .get("audio")
-        .and_then(TomlValue::as_table)
-        .expect("audio table should exist");
-    assert_eq!(
-        realtime_audio.get("microphone").and_then(TomlValue::as_str),
-        Some("USB Mic")
-    );
-    assert_eq!(
-        realtime_audio.get("speaker").and_then(TomlValue::as_str),
-        Some("Desk Speakers")
-    );
-
-    ConfigEditsBuilder::new(codex_home)
-        .set_realtime_microphone(/*microphone*/ None)
-        .apply_blocking()
-        .expect("clear realtime microphone");
-
-    let raw = std::fs::read_to_string(codex_home.join(CONFIG_TOML_FILE)).expect("read config");
-    let config: TomlValue = toml::from_str(&raw).expect("parse config");
-    let realtime_audio = config
-        .get("audio")
-        .and_then(TomlValue::as_table)
-        .expect("audio table should exist");
-    assert_eq!(realtime_audio.get("microphone"), None);
-    assert_eq!(
-        realtime_audio.get("speaker").and_then(TomlValue::as_str),
-        Some("Desk Speakers")
-    );
-}
-
-#[test]
-fn blocking_builder_set_realtime_voice_persists_and_clears() {
-    let tmp = tempdir().expect("tmpdir");
-    let codex_home = tmp.path();
-
-    ConfigEditsBuilder::new(codex_home)
-        .set_realtime_voice(Some("cedar"))
-        .apply_blocking()
-        .expect("persist realtime voice");
-
-    let raw = std::fs::read_to_string(codex_home.join(CONFIG_TOML_FILE)).expect("read config");
-    let config: TomlValue = toml::from_str(&raw).expect("parse config");
-    let realtime = config
-        .get("realtime")
-        .and_then(TomlValue::as_table)
-        .expect("realtime table should exist");
-    assert_eq!(
-        realtime.get("voice").and_then(TomlValue::as_str),
-        Some("cedar")
-    );
-
-    ConfigEditsBuilder::new(codex_home)
-        .set_realtime_voice(/*voice*/ None)
-        .apply_blocking()
-        .expect("clear realtime voice");
-
-    let raw = std::fs::read_to_string(codex_home.join(CONFIG_TOML_FILE)).expect("read config");
-    let config: TomlValue = toml::from_str(&raw).expect("parse config");
-    let realtime = config
-        .get("realtime")
-        .and_then(TomlValue::as_table)
-        .expect("realtime table should exist");
-    assert_eq!(realtime.get("voice"), None);
 }
 
 #[test]

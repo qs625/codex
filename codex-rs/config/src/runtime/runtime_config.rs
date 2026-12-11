@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use config_state::ConfigLayerStack;
 use config_toml::config_toml::ConfigToml;
-use config_toml::config_toml::RealtimeConfig;
 use config_types::AuthCredentialsStoreMode;
 use config_types::ConfigLockfileToml;
 use config_types::Constrained;
@@ -16,7 +15,6 @@ use config_types::ModelAvailabilityNuxConfig;
 use config_types::Notice;
 use config_types::OAuthCredentialsStoreMode;
 use config_types::OtelConfig;
-use config_types::RealtimeAudioConfig;
 use config_types::SessionPickerViewMode;
 use config_types::ToolSuggestConfig;
 use config_types::TuiKeymap;
@@ -313,7 +311,7 @@ pub struct Config {
     /// Idle time after which an MCP server child is released and restarted on
     /// next use. `0` disables release; see `agents.mcp_idle_release_sec`.
     ///
-    /// Defaults to 1800 seconds; see `agents.mcp_idle_release_sec`.
+    /// Defaults to 0 (idle release disabled); see `agents.mcp_idle_release_sec`.
     pub mcp_idle_release_sec: u64,
     /// Per-server overrides for `mcp_idle_release_sec`, keyed by server name.
     /// See `agents.mcp_idle_release_sec_by_server`.
@@ -426,32 +424,6 @@ pub struct Config {
     /// Base URL for requests to ChatGPT (as opposed to the OpenAI API).
     pub chatgpt_base_url: String,
 
-    /// Machine-local realtime audio device preferences used by realtime voice.
-    pub realtime_audio: RealtimeAudioConfig,
-
-    /// Experimental / do not use. Overrides only the realtime conversation
-    /// websocket transport base URL (the `Op::RealtimeConversation`
-    /// `/v1/realtime`
-    /// connection) without changing normal provider HTTP requests.
-    pub experimental_realtime_ws_base_url: Option<String>,
-    /// Experimental / do not use. Selects the realtime websocket model/snapshot
-    /// used for the `Op::RealtimeConversation` connection.
-    pub experimental_realtime_ws_model: Option<String>,
-    /// Experimental / do not use. Realtime websocket session selection.
-    /// `version` controls v1/v2 and `type` controls conversational/transcription.
-    pub realtime: RealtimeConfig,
-    /// Experimental / do not use. Overrides only the realtime conversation
-    /// websocket transport instructions (the `Op::RealtimeConversation`
-    /// `/ws` session.update instructions) without changing normal prompts.
-    pub experimental_realtime_ws_backend_prompt: Option<String>,
-    /// Experimental / do not use. Replaces the synthesized realtime startup
-    /// context appended to websocket session instructions. An empty string
-    /// disables startup context injection entirely.
-    pub experimental_realtime_ws_startup_context: Option<String>,
-    /// Experimental / do not use. Replaces the built-in realtime start
-    /// instructions inserted into developer messages when realtime becomes
-    /// active.
-    pub experimental_realtime_start_instructions: Option<String>,
     /// Experimental / do not use. When set, app-server fetches thread-scoped
     /// config from a remote service at this endpoint.
     pub experimental_thread_config_endpoint: Option<String>,

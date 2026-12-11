@@ -2,8 +2,6 @@
 
 use super::*;
 use crate::config::RolloutConfig;
-use crate::session_index::SessionIndexEntry;
-use crate::session_index::append_session_index_entry;
 use chrono::TimeZone;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;
@@ -2020,7 +2018,6 @@ fn compact_turn_context_item(turn_id: &str) -> TurnContextItem {
         model: "test-model".to_string(),
         personality: None,
         collaboration_mode: None,
-        realtime_active: None,
         effort: None,
         summary: ReasoningSummaryConfig::Auto,
         user_instructions: Some("fresh instructions".to_string()),
@@ -2060,7 +2057,16 @@ fn write_session_file(root: &Path, ts: &str, uuid: Uuid) -> std::io::Result<Path
         },
     });
     writeln!(file, "{user_event}")?;
+    set_session_file_mtime(&file, ts)?;
     Ok(path)
+}
+
+/// Listings now order by head mtime, so fixtures pin it to their timestamp.
+fn set_session_file_mtime(file: &File, ts: &str) -> std::io::Result<()> {
+    let naive = chrono::NaiveDateTime::parse_from_str(ts, "%Y-%m-%dT%H-%M-%S")
+        .map_err(std::io::Error::other)?;
+    let modified: std::time::SystemTime = chrono::Utc.from_utc_datetime(&naive).into();
+    file.set_times(std::fs::FileTimes::new().set_modified(modified))
 }
 
 fn write_session_file_without_preview(
@@ -2692,6 +2698,177 @@ async fn recorder_materializes_on_flush_with_pending_items() -> std::io::Result<
 }
 
 #[tokio::test]
+async fn recorder_creates_flat_thread_dir_with_role_and_path_suffix() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let config = test_config(home.path());
+    let thread_id = ThreadId::new();
+    let recorder = RolloutRecorder::new(
+        &config,
+        RolloutRecorderParams::new(
+            thread_id,
+            /*forked_from_id*/ None,
+            SessionSource::Exec,
+            /*thread_source*/ None,
+            /*root_thread_mode*/ None,
+            /*root_agent_role*/ Some("project pm".to_string()),
+            /*root_agent_path*/ Some("/self/owner_dev_2".to_string()),
+            BaseInstructions::default(),
+            Vec::new(),
+        ),
+    )
+    .await?;
+
+    let rollout_path = recorder.rollout_path();
+    let container = rollout_path.parent().expect("container");
+    assert_eq!(
+        container.parent(),
+        Some(home.path().join("sessions").as_path())
+    );
+    let expected = format!("rollout-{thread_id}__project-pm__self-owner_dev_2");
+    assert_eq!(
+        container.file_name().and_then(|name| name.to_str()),
+        Some(expected.as_str())
+    );
+    recorder.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn new_thread_starts_at_compact_000000_with_manifest() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let config = test_config(home.path());
+    let thread_id = ThreadId::new();
+    let recorder = RolloutRecorder::new(
+        &config,
+        RolloutRecorderParams::new(
+            thread_id,
+            /*forked_from_id*/ None,
+            SessionSource::Exec,
+            /*thread_source*/ None,
+            /*root_thread_mode*/ None,
+            /*root_agent_role*/ None,
+            /*root_agent_path*/ None,
+            BaseInstructions::default(),
+            Vec::new(),
+        ),
+    )
+    .await?;
+    let rollout_path = recorder.rollout_path();
+    assert_eq!(
+        rollout_path.file_name().and_then(|name| name.to_str()),
+        Some("compact-000000.jsonl")
+    );
+    let container = rollout_path.parent().expect("container").to_path_buf();
+
+    recorder
+        .record_canonical_items(vec![RolloutItem::EventMsg(EventMsg::AgentMessage(
+            AgentMessageEvent {
+                message: "first".to_string(),
+                phase: None,
+                memory_citation: None,
+            },
+        ))])
+        .await?;
+    recorder.flush().await?;
+
+    let manifest_path = container.join("segments.json");
+    assert!(manifest_path.exists(), "manifest must exist after first write");
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path)?)?;
+    assert_eq!(manifest["version"], 1);
+    assert_eq!(manifest["thread_id"], thread_id.to_string());
+    assert_eq!(manifest["head"], "compact-000000.jsonl");
+    assert_eq!(manifest["segments"], serde_json::json!(["compact-000000.jsonl"]));
+    assert_eq!(
+        resolve_current_segment_path(&container).await?,
+        rollout_path,
+        "a new directory resolves to its base segment"
+    );
+
+    // First compact rotates to compact-000001 and updates the manifest.
+    recorder
+        .record_canonical_items(vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "checkpoint".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::TurnContext(compact_turn_context_item("compact-turn")),
+        ])
+        .await?;
+    recorder.flush().await?;
+    let head_path = recorder.rollout_path();
+    assert_eq!(
+        head_path.file_name().and_then(|name| name.to_str()),
+        Some("compact-000001.jsonl")
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path)?)?;
+    assert_eq!(manifest["head"], "compact-000001.jsonl");
+    assert_eq!(
+        manifest["segments"],
+        serde_json::json!(["compact-000000.jsonl", "compact-000001.jsonl"])
+    );
+
+    recorder.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_rollout_jsonl_directory_stays_readable_and_compactable() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let thread_id = ThreadId::new();
+    let container = home
+        .path()
+        .join("sessions")
+        .join(format!("rollout-2026-11-17T00-00-00-{thread_id}"));
+    fs::create_dir_all(&container)?;
+    let base = container.join("rollout.jsonl");
+    append_rollout_lines(
+        &base,
+        &[
+            session_meta_rollout_line(test_session_meta(home.path(), thread_id, None)),
+            RolloutLine {
+                timestamp: "2026-11-17T00:00:01Z".to_string(),
+                item: RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+                    message: "legacy before compact".to_string(),
+                    images: None,
+                    local_images: Vec::new(),
+                    skills: Vec::new(),
+                    text_elements: Vec::new(),
+                })),
+            },
+        ],
+    )?;
+    // No manifest: the legacy directory must resolve to its base segment.
+    assert_eq!(
+        resolve_current_segment_path(&container).await?,
+        base,
+        "legacy directory without a manifest resolves to rollout.jsonl"
+    );
+
+    let mut state = writer_state_on_base(home.path(), base.clone(), thread_id)?;
+    let head = run_one_compaction(&mut state).await?;
+    assert_eq!(
+        head.file_name().and_then(|name| name.to_str()),
+        Some("compact-000001.jsonl"),
+        "legacy directory compacts to the shared segment naming"
+    );
+    assert_eq!(head_meta_id(&head).await?, thread_id);
+
+    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        container.join("segments.json"),
+    )?)?;
+    assert_eq!(
+        manifest["segments"],
+        serde_json::json!(["rollout.jsonl", "compact-000001.jsonl"]),
+        "legacy base name is preserved in the manifest"
+    );
+    assert_eq!(manifest["head"], "compact-000001.jsonl");
+    Ok(())
+}
+
+#[tokio::test]
 async fn recorder_rotates_to_head_segment_on_compaction() -> std::io::Result<()> {
     let home = TempDir::new().expect("temp dir");
     let config = test_config(home.path());
@@ -2714,9 +2891,15 @@ async fn recorder_rotates_to_head_segment_on_compaction() -> std::io::Result<()>
     let initial_path = recorder.rollout_path();
     assert_eq!(
         initial_path.file_name().and_then(|name| name.to_str()),
-        Some("rollout.jsonl")
+        Some("compact-000000.jsonl")
     );
     let session_dir = initial_path.parent().expect("session dir").to_path_buf();
+    let sessions_root = home.path().join("sessions");
+    assert_eq!(
+        session_dir.parent(),
+        Some(sessions_root.as_path()),
+        "thread directories live directly under the sessions root"
+    );
     assert!(
         session_dir
             .file_name()
@@ -3042,6 +3225,9 @@ async fn compact_boundary_failure_drains_written_checkpoint_before_retry() -> st
         RolloutItem::TurnContext(compact_turn_context_item("turn-b")),
     ]);
     let manifest_path = segment_manifest_path_for_rollout(&initial_path);
+    // `persist()` now writes the initial manifest for a new thread; replace it
+    // with a directory so the next manifest persist fails.
+    fs::remove_file(&manifest_path)?;
     fs::create_dir(&manifest_path)?;
 
     state
@@ -3799,7 +3985,8 @@ async fn list_threads_filesystem_asc_paginates_legacy_flat_segmented_heads() -> 
 }
 
 #[tokio::test]
-async fn list_threads_filesystem_search_paginates_same_timestamp_ties() -> std::io::Result<()> {
+async fn list_threads_filesystem_search_without_db_returns_unfiltered_filesystem_results()
+-> std::io::Result<()> {
     let home = TempDir::new().expect("temp dir");
     let config = test_config(home.path());
     let timestamp = "2025-01-03T18-00-00";
@@ -3810,17 +3997,11 @@ async fn list_threads_filesystem_search_paginates_same_timestamp_ties() -> std::
     ];
     for id in ids {
         write_session_file(home.path(), timestamp, id)?;
-        append_session_index_entry(
-            home.path(),
-            &SessionIndexEntry {
-                id: ThreadId::from_string(&id.to_string()).expect("thread id"),
-                thread_name: "Hello matching title".to_string(),
-                updated_at: "2025-01-03T18:00:01Z".to_string(),
-            },
-        )
-        .await?;
     }
 
+    // Titles live only in SQLite now. With no state DB the filesystem search
+    // fallback cannot filter by title, so it returns the unfiltered scan
+    // (graceful degradation, never a panic) instead of reading a sidecar index.
     let default_provider = config.model_provider_id.clone();
     let page1 = RolloutRecorder::list_threads(
         /*state_db_ctx*/ None,
@@ -4234,7 +4415,6 @@ async fn resume_candidate_matches_cwd_reads_latest_turn_context() -> std::io::Re
             model: "test-model".to_string(),
             personality: None,
             collaboration_mode: None,
-            realtime_active: None,
             effort: None,
             summary: ReasoningSummaryConfig::Auto,
             user_instructions: None,
@@ -4985,7 +5165,6 @@ fn full_context_fixture(turn_id: &str) -> TurnContextItem {
         denied_domains: Vec::new(),
     });
     context.personality = Some(protocol::config_types::Personality::Pragmatic);
-    context.realtime_active = Some(false);
     context.user_instructions = Some("user instructions".to_string());
     context.developer_instructions = Some("developer instructions".to_string());
     context.truncation_policy = Some(protocol::protocol::TruncationPolicy::Tokens(1000));
@@ -5251,8 +5430,8 @@ async fn restart_history_items_keep_only_needed_events_in_order() -> std::io::Re
         r#"{"timestamp":"2025-01-03T12:00:02Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#,
         r#"{"timestamp":"2025-01-03T12:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[]}}"#,
         r#"{"timestamp":"2025-01-03T12:00:04Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":null}}"#,
-        r#"{"timestamp":"2025-01-03T12:00:05Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-2","reason":"interrupted"}}"#,
-        r#"{"timestamp":"2025-01-03T12:00:06Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-1","reason":"runtime_restart_interrupted"}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:05Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-2","reason":"cancelled"}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:06Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-1","reason":"interrupted"}}"#,
         r#"{"timestamp":"2025-01-03T12:00:07Z","type":"event_msg","payload":{"type":"thread_run_config_updated","runConfig":{"model":"latest","modelProvider":"openai","reasoningEffort":null,"serviceTier":null}}}"#,
     ];
     fs::write(&path, lines.join("\n") + "\n")?;
@@ -5263,7 +5442,7 @@ async fn restart_history_items_keep_only_needed_events_in_order() -> std::io::Re
         vec![
             "user_message:first".to_string(),
             "turn_started:turn-1".to_string(),
-            "turn_aborted:Some(\"turn-1\"):RuntimeRestartInterrupted".to_string(),
+            "turn_aborted:Some(\"turn-1\"):Interrupted".to_string(),
             "thread_run_config_updated".to_string(),
         ]
     );

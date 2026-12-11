@@ -154,6 +154,12 @@ pub struct TurnSteerParams {
     /// Required active turn id precondition. The request fails when it does not
     /// match the currently active turn.
     pub expected_turn_id: String,
+    /// When `true`, append the input to the thread's next-turn queue instead of
+    /// steering the active turn. The input stays unconsumed until the next
+    /// turn starts (and starts one immediately when the thread is idle).
+    /// Defaults to `false`, preserving the existing steer behavior.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub queue_for_next_turn: bool,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -288,29 +294,6 @@ pub enum UserInput {
 }
 
 impl UserInput {
-    pub fn structured_annotation_prompt_text(&self) -> Option<String> {
-        let core = self.clone().into_core();
-        match core {
-            CoreUserInput::ConversationAnnotation {
-                id,
-                destination_thread_id,
-                source,
-                comment,
-                selections,
-            } => Some(
-                protocol::user_input::ConversationAnnotationInput {
-                    id,
-                    destination_thread_id,
-                    source,
-                    comment,
-                    selections,
-                }
-                .prompt_text(),
-            ),
-            _ => None,
-        }
-    }
-
     pub fn into_core(self) -> CoreUserInput {
         match self {
             UserInput::Text {
@@ -445,4 +428,3 @@ pub struct TurnDiffUpdatedNotification {
     pub turn_id: String,
     pub diff: String,
 }
-

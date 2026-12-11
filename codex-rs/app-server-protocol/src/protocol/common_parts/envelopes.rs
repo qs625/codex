@@ -211,18 +211,6 @@ macro_rules! client_request_definitions {
             pub fn method(&self) -> String {
                 serialized_envelope_method(self)
             }
-
-            pub fn into_jsonrpc_parts(
-                self,
-            ) -> std::result::Result<(RequestId, crate::Result), serde_json::Error> {
-                match self {
-                    $(
-                        Self::$variant { request_id, response } => {
-                            serde_json::to_value(response).map(|result| (request_id, result))
-                        }
-                    )*
-                }
-            }
         }
 
         #[derive(Debug, Clone)]
@@ -261,26 +249,6 @@ macro_rules! client_request_definitions {
                     )*
                 }
             }
-
-            pub fn into_jsonrpc_parts(
-                self,
-                request_id: RequestId,
-            ) -> std::result::Result<(RequestId, crate::Result), serde_json::Error> {
-                self.to_jsonrpc_parts(request_id)
-            }
-
-            pub fn to_jsonrpc_parts(
-                &self,
-                request_id: RequestId,
-            ) -> std::result::Result<(RequestId, crate::Result), serde_json::Error> {
-                match self {
-                    $(
-                        Self::$variant(response) => {
-                            serde_json::to_value(response).map(|result| (request_id, result))
-                        }
-                    )*
-                }
-            }
         }
 
         $(
@@ -308,19 +276,19 @@ macro_rules! client_request_definitions {
             }
         }
 
-        #[allow(dead_code)]
+        #[cfg_attr(not(feature = "schema-export"), allow(dead_code))]
         pub(crate) const EXPERIMENTAL_CLIENT_METHODS: &[&str] = &[
             $(
                 experimental_method_entry!($(#[experimental($reason)])? $(=> $wire)?),
             )*
         ];
-        #[allow(dead_code)]
+        #[cfg_attr(not(feature = "schema-export"), allow(dead_code))]
         pub(crate) const EXPERIMENTAL_CLIENT_METHOD_PARAM_TYPES: &[&str] = &[
             $(
                 experimental_type_entry!($(#[experimental($reason)])? $params),
             )*
         ];
-        #[allow(dead_code)]
+        #[cfg_attr(not(feature = "schema-export"), allow(dead_code))]
         pub(crate) const EXPERIMENTAL_CLIENT_METHOD_RESPONSE_TYPES: &[&str] = &[
             $(
                 experimental_type_entry!($(#[experimental($reason)])? $response),
@@ -711,36 +679,6 @@ client_request_definitions! {
         params: v2::TurnInterruptParams,
         serialization: thread_id(params.thread_id),
         response: v2::TurnInterruptResponse,
-    },
-    #[experimental("thread/realtime/start")]
-    ThreadRealtimeStart => "thread/realtime/start" {
-        params: v2::ThreadRealtimeStartParams,
-        serialization: thread_id(params.thread_id),
-        response: v2::ThreadRealtimeStartResponse,
-    },
-    #[experimental("thread/realtime/appendAudio")]
-    ThreadRealtimeAppendAudio => "thread/realtime/appendAudio" {
-        params: v2::ThreadRealtimeAppendAudioParams,
-        serialization: thread_id(params.thread_id),
-        response: v2::ThreadRealtimeAppendAudioResponse,
-    },
-    #[experimental("thread/realtime/appendText")]
-    ThreadRealtimeAppendText => "thread/realtime/appendText" {
-        params: v2::ThreadRealtimeAppendTextParams,
-        serialization: thread_id(params.thread_id),
-        response: v2::ThreadRealtimeAppendTextResponse,
-    },
-    #[experimental("thread/realtime/stop")]
-    ThreadRealtimeStop => "thread/realtime/stop" {
-        params: v2::ThreadRealtimeStopParams,
-        serialization: thread_id(params.thread_id),
-        response: v2::ThreadRealtimeStopResponse,
-    },
-    #[experimental("thread/realtime/listVoices")]
-    ThreadRealtimeListVoices => "thread/realtime/listVoices" {
-        params: v2::ThreadRealtimeListVoicesParams,
-        serialization: None,
-        response: v2::ThreadRealtimeListVoicesResponse,
     },
     ReviewStart => "review/start" {
         params: v2::ReviewStartParams,

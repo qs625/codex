@@ -8,7 +8,7 @@ test("client lifecycle failure exposes the host reason", () => {
     clientLifecycleFailureReason({
       connected: true,
       lifecycle: {
-        type: "clientRelaunch",
+        type: "rendererReload",
         phase: "failed",
         requestId: "restart-call",
         reason: "Build failed",
@@ -23,8 +23,8 @@ test("client lifecycle non-failure status does not replace the error surface", (
     clientLifecycleFailureReason({
       connected: true,
       lifecycle: {
-        type: "installedArtifactUpdate",
-        phase: "building",
+        type: "rendererReload",
+        phase: "reloading",
         requestId: "restart-call",
       },
     }),
@@ -37,7 +37,7 @@ test("client lifecycle failure without a reason has a stable fallback", () => {
     clientLifecycleFailureReason({
       connected: true,
       lifecycle: {
-        type: "clientRelaunch",
+        type: "rendererReload",
         phase: "failed",
       },
     }),

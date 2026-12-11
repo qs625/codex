@@ -7,4 +7,10 @@ export type TurnSteerParams = {threadId: string, input: Array<UserInput>, /**
  * Required active turn id precondition. The request fails when it does not
  * match the currently active turn.
  */
-expectedTurnId: string};
+expectedTurnId: string, /**
+ * When `true`, append the input to the thread's next-turn queue instead of
+ * steering the active turn. The input stays unconsumed until the next
+ * turn starts (and starts one immediately when the thread is idle).
+ * Defaults to `false`, preserving the existing steer behavior.
+ */
+queueForNextTurn?: boolean};

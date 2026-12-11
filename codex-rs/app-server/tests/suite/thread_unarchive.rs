@@ -53,6 +53,8 @@ use thread_store::UpdateThreadMetadataParams;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use super::test_config::config_contents;
+
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[tokio::test]
@@ -337,24 +339,6 @@ request_max_retries = 0
 stream_max_retries = 0
 "#
         ),
-    )
-}
-
-fn config_contents(server_uri: &str) -> String {
-    format!(
-        r#"model = "mock-model"
-approval_policy = "never"
-sandbox_mode = "read-only"
-
-model_provider = "mock_provider"
-
-[model_providers.mock_provider]
-name = "Mock provider for test"
-base_url = "{server_uri}/v1"
-wire_api = "responses"
-request_max_retries = 0
-stream_max_retries = 0
-"#
     )
 }
 

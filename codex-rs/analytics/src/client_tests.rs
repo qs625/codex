@@ -138,6 +138,7 @@ fn sample_turn_steer_request() -> ClientRequest {
             expected_turn_id: "turn-1".to_string(),
             input: Vec::new(),
             responsesapi_client_metadata: None,
+            queue_for_next_turn: false,
         },
     }
 }
@@ -182,6 +183,7 @@ fn sample_thread(thread_id: &str) -> Thread {
         turns: Vec::new(),
         active_subscription_items: None,
         active_command_items: None,
+        pending_input: None,
     }
 }
 

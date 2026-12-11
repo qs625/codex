@@ -2,23 +2,24 @@ use crate::system::system_cache_root_dir;
 use config_types::ConfigLayerSource;
 use config_types::PROJECT_CONFIG_DIR_NAME;
 use config_types::frontmatter::double_quote_end as skill_yaml_double_quote_end;
+use config_types::frontmatter::parse_flow_list as parse_skill_yaml_flow_list;
 use config_types::frontmatter::parse_single_quoted_scalar as parse_skill_yaml_single_quoted_scalar;
+use config_types::frontmatter::split_key_value as split_skill_yaml_key_value;
 use config_types::frontmatter::strip_inline_comment as strip_skill_yaml_inline_comment;
+use config_types::frontmatter::validate_trailing_comment as validate_skill_yaml_trailing_comment;
 use file_system::ExecutorFileSystem;
 use file_system::FileMetadata;
 use file_system::ReadDirectoryEntry;
 use file_system::LOCAL_FS;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_absolute_path::AbsolutePathBufGuard;
-use utils_home_dir::home_dir;
+use utils_absolute_path::home_dir;
 use futures::StreamExt;
 use plugin_service_api::PluginSkillRoot;
 use plugin_service_api::plugin_namespace_for_skill_path;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;
 use serde::Deserialize;
-#[cfg(test)]
-use skill_service_api::SkillConfigLayerEntry;
 use skill_service_api::SkillConfigLayerStack;
 use skill_service_api::SkillConfigLayerStackOrdering;
 use skill_service_api::model::SkillDependencies;
@@ -375,6 +376,30 @@ pub(crate) async fn skill_roots(
     plugin_skill_roots: Vec<PluginSkillRoot>,
 ) -> Vec<SkillRoot> {
     skill_roots_for_scope(fs, config_layer_stack, cwd, plugin_skill_roots, true).await
+}
+
+/// Resolve skill roots with an explicit `$HOME`.
+///
+/// Production passes the real home directory; the cold-load measurement harness
+/// pins a synthetic one so a run never reads the real `~/.agents/skills`.
+#[cfg(test)]
+pub(crate) async fn skill_roots_for_scope_with_home(
+    fs: Option<Arc<dyn ExecutorFileSystem>>,
+    config_layer_stack: &SkillConfigLayerStack,
+    cwd: &AbsolutePathBuf,
+    home_dir: Option<&AbsolutePathBuf>,
+    plugin_skill_roots: Vec<PluginSkillRoot>,
+    include_project_sources: bool,
+) -> Vec<SkillRoot> {
+    skill_roots_with_home_dir(
+        fs,
+        config_layer_stack,
+        cwd,
+        home_dir,
+        plugin_skill_roots,
+        include_project_sources,
+    )
+    .await
 }
 
 pub(crate) async fn skill_roots_for_scope(
@@ -1281,7 +1306,12 @@ fn resolve_truncated_str(
     if char_count <= max_len {
         return Some(value);
     }
+    // Keep a short, single-line marker so the model (and the user) can see the
+    // value was shortened. It is appended after the truncated text so the
+    // marker itself is never cut mid-character.
+    let marker = format!(" … [truncated: {char_count} > {max_len} characters]");
     let truncated: String = value.chars().take(max_len).collect();
+    let truncated = format!("{truncated}{marker}");
     tracing::warn!(
         "truncating {field} in {path}: {char_count} characters exceeds maximum of {max_len}; kept the first {max_len}",
         path = source.display()
@@ -1347,7 +1377,11 @@ fn parse_skill_frontmatter(frontmatter: &str) -> Result<SkillFrontmatter, String
         if line.indent != 0 {
             return Err(format!("line {}: unexpected indented line", line.number));
         }
-        let (key, value) = split_skill_yaml_key_value(line.content, line.number)?;
+        let (key, value) = split_skill_yaml_key_value(
+            line.content,
+            line.number,
+            "key must not be empty",
+        )?;
         match key {
             "name" => {
                 parsed.name = Some(parse_skill_yaml_value(value, &lines, &mut index, 0)?);
@@ -1400,7 +1434,11 @@ fn parse_skill_frontmatter_metadata(
                 line.number
             ));
         }
-        let (key, value) = split_skill_yaml_key_value(line.content, line.number)?;
+        let (key, value) = split_skill_yaml_key_value(
+            line.content,
+            line.number,
+            "key must not be empty",
+        )?;
         match key {
             "short-description" => {
                 metadata.short_description =
@@ -1431,7 +1469,11 @@ fn parse_skill_metadata_file(contents: &str) -> Result<SkillMetadataFile, String
         if line.indent != 0 {
             return Err(format!("line {}: unexpected indented line", line.number));
         }
-        let (key, value) = split_skill_yaml_key_value(line.content, line.number)?;
+        let (key, value) = split_skill_yaml_key_value(
+            line.content,
+            line.number,
+            "key must not be empty",
+        )?;
         match key {
             "interface" => {
                 if value.trim() == "{}" {
@@ -1505,7 +1547,11 @@ fn parse_skill_interface(lines: &[&str], mut index: usize) -> Result<(Interface,
                 line.number
             ));
         }
-        let (key, value) = split_skill_yaml_key_value(line.content, line.number)?;
+        let (key, value) = split_skill_yaml_key_value(
+            line.content,
+            line.number,
+            "key must not be empty",
+        )?;
         match key {
             "display_name" => {
                 interface.display_name = Some(parse_skill_yaml_value(value, lines, &mut index, 2)?);
@@ -1564,7 +1610,11 @@ fn parse_skill_dependencies(
                 line.number
             ));
         }
-        let (key, value) = split_skill_yaml_key_value(line.content, line.number)?;
+        let (key, value) = split_skill_yaml_key_value(
+            line.content,
+            line.number,
+            "key must not be empty",
+        )?;
         match key {
             "tools" => {
                 if value.trim() == "[]" {
@@ -1658,7 +1708,11 @@ fn parse_skill_dependency_tool_field(
     indent: usize,
 ) -> Result<(), String> {
     let line_number = *index + 1;
-    let (key, value) = split_skill_yaml_key_value(content, line_number)?;
+    let (key, value) = split_skill_yaml_key_value(
+        content,
+        line_number,
+        "key must not be empty",
+    )?;
     let value = parse_skill_yaml_value(value, lines, index, indent)?;
     match key {
         "type" => tool.kind = Some(value),
@@ -1691,7 +1745,11 @@ fn parse_skill_policy(lines: &[&str], mut index: usize) -> Result<(Policy, usize
                 line.number
             ));
         }
-        let (key, value) = split_skill_yaml_key_value(line.content, line.number)?;
+        let (key, value) = split_skill_yaml_key_value(
+            line.content,
+            line.number,
+            "key must not be empty",
+        )?;
         match key {
             "allow_implicit_invocation" => {
                 policy.allow_implicit_invocation = Some(parse_skill_yaml_bool(value, line.number)?);
@@ -1700,10 +1758,14 @@ fn parse_skill_policy(lines: &[&str], mut index: usize) -> Result<(Policy, usize
             "products" => {
                 let value = value.trim();
                 if value.starts_with('[') {
-                    policy.products = parse_skill_yaml_flow_list(value, line.number)?
-                        .into_iter()
-                        .map(|product| parse_skill_yaml_product(&product, line.number))
-                        .collect::<Result<Vec<_>, _>>()?;
+                    policy.products = parse_skill_yaml_flow_list(
+                        value,
+                        line.number,
+                        "unexpected content after scalar value",
+                    )?
+                    .into_iter()
+                    .map(|product| parse_skill_yaml_product(&product, line.number))
+                    .collect::<Result<Vec<_>, _>>()?;
                     index += 1;
                 } else if value.is_empty() {
                     let (products, next_index) = parse_skill_yaml_product_list(lines, index + 1)?;
@@ -1791,17 +1853,6 @@ fn skill_yaml_line<'a>(
     }))
 }
 
-fn split_skill_yaml_key_value(line: &str, line_number: usize) -> Result<(&str, &str), String> {
-    let Some((key, value)) = line.split_once(':') else {
-        return Err(format!("line {line_number}: expected `key: value`"));
-    };
-    let key = key.trim();
-    if key.is_empty() {
-        return Err(format!("line {line_number}: key must not be empty"));
-    }
-    Ok((key, value.trim_start()))
-}
-
 fn parse_skill_yaml_value(
     value: &str,
     lines: &[&str],
@@ -1857,13 +1908,21 @@ fn parse_skill_yaml_scalar(value: &str, line_number: usize) -> Result<String, St
     }
     if value.starts_with('"') {
         let end = skill_yaml_double_quote_end(value, line_number)?;
-        validate_skill_yaml_trailing_comment(&value[end + 1..], line_number)?;
+        validate_skill_yaml_trailing_comment(
+            &value[end + 1..],
+            line_number,
+            "unexpected content after scalar value",
+        )?;
         return serde_json::from_str::<String>(&value[..=end])
             .map_err(|err| format!("line {line_number}: invalid double-quoted scalar: {err}"));
     }
     if value.starts_with('\'') {
         let (parsed, trailing) = parse_skill_yaml_single_quoted_scalar(value, line_number)?;
-        validate_skill_yaml_trailing_comment(trailing, line_number)?;
+        validate_skill_yaml_trailing_comment(
+            trailing,
+            line_number,
+            "unexpected content after scalar value",
+        )?;
         return Ok(parsed);
     }
     if value.starts_with('[') || value.starts_with('{') {
@@ -1898,119 +1957,6 @@ fn parse_skill_yaml_product(value: &str, line_number: usize) -> Result<Product, 
         "atlas" => Ok(Product::Atlas),
         _ => Err(format!("line {line_number}: unknown product `{value}`")),
     }
-}
-
-fn parse_skill_yaml_flow_list(value: &str, line_number: usize) -> Result<Vec<String>, String> {
-    let (inside, trailing) = skill_yaml_bracketed_list(value, line_number)?;
-    validate_skill_yaml_trailing_comment(trailing, line_number)?;
-    let mut items = Vec::new();
-    let mut rest = inside.trim();
-    while !rest.is_empty() {
-        let (item, next) = parse_skill_yaml_flow_list_item(rest, line_number)?;
-        items.push(item);
-        rest = next.trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        let Some(after_comma) = rest.strip_prefix(',') else {
-            return Err(format!(
-                "line {line_number}: inline list items must be separated by commas"
-            ));
-        };
-        rest = after_comma.trim_start();
-        if rest.is_empty() {
-            return Err(format!(
-                "line {line_number}: inline list must not end with a trailing comma"
-            ));
-        }
-    }
-    Ok(items)
-}
-
-fn skill_yaml_bracketed_list(value: &str, line_number: usize) -> Result<(&str, &str), String> {
-    let mut quote = None;
-    let mut escaped = false;
-    let mut iter = value.char_indices().skip(1).peekable();
-    while let Some((index, ch)) = iter.next() {
-        if let Some(active_quote) = quote {
-            if active_quote == '"' && escaped {
-                escaped = false;
-                continue;
-            }
-            if active_quote == '"' && ch == '\\' {
-                escaped = true;
-                continue;
-            }
-            if active_quote == '\'' && ch == '\'' && iter.peek().is_some_and(|(_, c)| *c == '\'') {
-                iter.next();
-                continue;
-            }
-            if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '"' | '\'' => quote = Some(ch),
-            ']' => return Ok((&value[1..index], &value[index + 1..])),
-            _ => {}
-        }
-    }
-    Err(format!("line {line_number}: invalid inline list"))
-}
-
-fn parse_skill_yaml_flow_list_item(
-    value: &str,
-    line_number: usize,
-) -> Result<(String, &str), String> {
-    if value.starts_with('"') {
-        let end = skill_yaml_double_quote_end(value, line_number)?;
-        validate_skill_yaml_scalar_separator(&value[end + 1..], line_number)?;
-        return serde_json::from_str::<String>(&value[..=end])
-            .map(|parsed| (parsed, &value[end + 1..]))
-            .map_err(|err| format!("line {line_number}: invalid double-quoted scalar: {err}"));
-    }
-    if value.starts_with('\'') {
-        let (parsed, trailing) = parse_skill_yaml_single_quoted_scalar(value, line_number)?;
-        validate_skill_yaml_scalar_separator(trailing, line_number)?;
-        return Ok((parsed, trailing));
-    }
-    let end = value
-        .char_indices()
-        .find_map(|(index, ch)| (ch == ',').then_some(index))
-        .unwrap_or(value.len());
-    let raw = value[..end].trim();
-    if raw.is_empty() {
-        return Err(format!(
-            "line {line_number}: inline list item must not be empty"
-        ));
-    }
-    if raw.starts_with('[') || raw.starts_with('{') {
-        return Err(format!(
-            "line {line_number}: nested inline collections are not supported"
-        ));
-    }
-    Ok((raw.to_string(), &value[end..]))
-}
-
-fn validate_skill_yaml_scalar_separator(trailing: &str, line_number: usize) -> Result<(), String> {
-    let trailing = trailing.trim_start();
-    if trailing.is_empty() || trailing.starts_with(',') {
-        return Ok(());
-    }
-    Err(format!(
-        "line {line_number}: inline list items must be separated by commas"
-    ))
-}
-
-fn validate_skill_yaml_trailing_comment(trailing: &str, line_number: usize) -> Result<(), String> {
-    let trailing = trailing.trim();
-    if trailing.is_empty() || trailing.starts_with('#') {
-        return Ok(());
-    }
-    Err(format!(
-        "line {line_number}: unexpected content after scalar value"
-    ))
 }
 
 fn skip_skill_yaml_nested_block(
@@ -2060,30 +2006,9 @@ pub(crate) async fn skill_roots_from_layer_stack(
     cwd: &AbsolutePathBuf,
     home_dir: Option<&AbsolutePathBuf>,
 ) -> Vec<SkillRoot> {
-    let config_layer_stack = skill_config_layer_stack_from_config_layer_stack(config_layer_stack);
+    let config_layer_stack =
+        config_service::skill_config_layer_stack_from_config_layer_stack(config_layer_stack);
     skill_roots_with_home_dir(Some(fs), &config_layer_stack, cwd, home_dir, Vec::new(), true).await
-}
-
-#[cfg(test)]
-pub(crate) fn skill_config_layer_stack_from_config_layer_stack(
-    stack: &config_service::ConfigLayerStack,
-) -> SkillConfigLayerStack {
-    let layers = stack
-        .get_layers(
-            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
-            /*include_disabled*/ true,
-        )
-        .into_iter()
-        .map(|layer| {
-            SkillConfigLayerEntry::new_with_config_folder(
-                layer.name.clone(),
-                layer.config.clone(),
-                layer.config_folder(),
-                layer.is_disabled(),
-            )
-        })
-        .collect();
-    SkillConfigLayerStack::new(layers)
 }
 
 #[cfg(test)]

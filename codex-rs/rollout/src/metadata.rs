@@ -30,6 +30,9 @@ use tracing::warn;
 
 const ROLLOUT_PREFIX: &str = "rollout-";
 const ROLLOUT_SUFFIX: &str = ".jsonl";
+/// Legacy append-only title index. It is no longer written; it is read once at
+/// startup only to migrate titles that older builds stored nowhere else.
+const LEGACY_SESSION_INDEX_FILE: &str = "session_index.jsonl";
 const BACKFILL_BATCH_SIZE: usize = 200;
 #[cfg(not(test))]
 const BACKFILL_LEASE_SECONDS: i64 = 900;
@@ -78,9 +81,22 @@ pub fn builder_from_items(
         return Some(builder);
     }
 
-    let (created_ts, uuid) = layout::parse_timestamp_uuid_from_rollout_path(rollout_path)?;
-    let created_at =
-        DateTime::<Utc>::from_timestamp(created_ts.unix_timestamp(), 0)?.with_nanosecond(0)?;
+    // Rollout names no longer encode a timestamp. When the items carry no
+    // `session_meta`, fall back to the file's mtime for `created_at` and take
+    // the thread id from the rollout name.
+    let uuid = layout::parse_uuid_from_rollout_path(rollout_path)?;
+    // `rollout_path` may be the thread container directory; use the head
+    // segment's mtime so `created_at` shares the listing's clock.
+    let mtime_path = if rollout_path.is_dir() {
+        layout::directory_base_segment_path(rollout_path)
+    } else {
+        rollout_path.to_path_buf()
+    };
+    let created_at = std::fs::metadata(&mtime_path)
+        .and_then(|meta| meta.modified())
+        .map(DateTime::<Utc>::from)
+        .unwrap_or(DateTime::<Utc>::UNIX_EPOCH)
+        .with_nanosecond(0)?;
     let id = ThreadId::from_string(&uuid.to_string()).ok()?;
     Some(ThreadMetadataBuilder::new(
         id,
@@ -145,6 +161,70 @@ pub(crate) async fn backfill_sessions(
         BACKFILL_LEASE_SECONDS,
     )
     .await;
+}
+
+/// One-time best-effort migration of titles that older builds wrote only to the
+/// legacy append-only `session_index.jsonl` sidecar (2026-01-30..2026-04-09, when
+/// a rename persisted neither rollout nor SQLite metadata). Runs at state DB
+/// startup before the backfill gate.
+///
+/// Only fills rows whose `title_initialized` is still 0, so it never overwrites
+/// a canonical title. Idempotent and best-effort: any read/parse/write error is
+/// logged and skipped. After this migration the sidecar is never read again.
+pub(crate) async fn migrate_legacy_session_index_titles(
+    runtime: &state::StateRuntime,
+    codex_home: &Path,
+) {
+    let path = codex_home.join(LEGACY_SESSION_INDEX_FILE);
+    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        return;
+    }
+    let Ok(contents) = tokio::fs::read_to_string(&path).await else {
+        return;
+    };
+    // Append-only: later entries win, so keep the last name per id.
+    let mut latest_by_id = std::collections::HashMap::<ThreadId, String>::new();
+    for line in contents.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let Some(id) = value.get("id").and_then(|id| id.as_str()) else {
+            continue;
+        };
+        let Some(name) = value.get("thread_name").and_then(|name| name.as_str()) else {
+            continue;
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let Ok(thread_id) = ThreadId::from_string(id) else {
+            continue;
+        };
+        latest_by_id.insert(thread_id, name.to_string());
+    }
+    let mut migrated = 0usize;
+    for (thread_id, name) in latest_by_id {
+        match runtime.set_thread_title_if_absent(thread_id, &name).await {
+            Ok(true) => migrated += 1,
+            Ok(false) => {}
+            Err(err) => {
+                warn!(
+                    "failed to migrate legacy session index title for {thread_id}: {err}"
+                );
+            }
+        }
+    }
+    if migrated > 0 {
+        info!(
+            "migrated {migrated} legacy session index title(s) from {}",
+            path.display()
+        );
+    }
 }
 
 pub(crate) async fn backfill_sessions_with_lease(

@@ -23,7 +23,7 @@ pub(super) fn has_active_backend_subscriptions(
         .any(|subscription| !matches!(subscription, PersistedSubscription::Schedule { .. }))
 }
 
-pub(super) fn xcode_26_4_mcp_elicitations_auto_deny(
+pub(crate) fn xcode_26_4_mcp_elicitations_auto_deny(
     client_name: Option<&str>,
     client_version: Option<&str>,
 ) -> bool {
@@ -34,6 +34,37 @@ pub(super) fn xcode_26_4_mcp_elicitations_auto_deny(
         && client_version.is_some_and(|version| version.starts_with("26.4"))
 }
 
+/// Forwards a thread's app-server client identity to the live thread command
+/// runtime, deriving the Xcode 26.4 elicitation auto-deny flag first.
+///
+/// Shared by the turn and thread request processors plus the thread-start task,
+/// which all set the same client info over a `LiveThreadCommandRuntime`.
+pub(crate) async fn set_app_server_client_info_via(
+    live_thread_command: &dyn LiveThreadCommandRuntime,
+    thread_id: ThreadId,
+    app_server_client_name: Option<String>,
+    app_server_client_version: Option<String>,
+) -> Result<(), JSONRPCErrorError> {
+    let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
+        app_server_client_name.as_deref(),
+        app_server_client_version.as_deref(),
+    );
+    live_thread_command
+        .set_live_thread_app_server_client_info(
+            thread_id,
+            AppServerClientInfo {
+                app_server_client_name,
+                app_server_client_version,
+                mcp_elicitations_auto_deny,
+            },
+        )
+        .await
+        .map_err(|err| match err {
+            ProtocolErr::ThreadNotFound(thread_id) => thread_not_found_error(thread_id),
+            err => internal_error(format!("failed to set app server client info: {err}")),
+        })
+}
+
 pub(super) const THREAD_TURNS_DEFAULT_LIMIT: usize = 25;
 pub(super) const THREAD_TURNS_MAX_LIMIT: usize = 100;
 
@@ -42,9 +73,11 @@ pub(super) fn thread_backwards_cursor_for_sort_key(
     sort_key: StoreThreadSortKey,
     sort_direction: SortDirection,
 ) -> Option<String> {
+    // Thread listings are ordered by the rollout head's mtime for both sort
+    // keys (rollout names no longer carry a timestamp), so the reverse cursor
+    // must use the same clock.
     let timestamp = match sort_key {
-        StoreThreadSortKey::CreatedAt => thread.created_at,
-        StoreThreadSortKey::UpdatedAt => thread.updated_at,
+        StoreThreadSortKey::CreatedAt | StoreThreadSortKey::UpdatedAt => thread.updated_at,
     };
     // The state DB stores unique millisecond timestamps. Offset the reverse cursor by one
     // millisecond so the opposite-direction query includes the page anchor.
@@ -175,7 +208,7 @@ pub(super) fn serialize_thread_turns_cursor(
 pub(super) fn parse_thread_turns_cursor(
     cursor: &str,
 ) -> Result<ThreadTurnsCursor, JSONRPCErrorError> {
-    serde_json::from_str(cursor).map_err(|_| invalid_request(format!("invalid cursor: {cursor}")))
+    serde_json::from_str(cursor).map_err(|_| invalid_cursor_error(cursor))
 }
 
 #[cfg(test)]
@@ -363,7 +396,7 @@ mod persisted_lifecycle_status_tests {
                 result: ThreadLifecycleFinalStatus::Interrupted,
             },
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             },
             ThreadLifecycleStatus::Final {
                 result: ThreadLifecycleFinalStatus::Shutdown,
@@ -414,8 +447,10 @@ pub(super) fn unsupported_thread_store_operation(operation: &'static str) -> JSO
 }
 
 pub(super) fn thread_store_list_error(err: ThreadStoreError) -> JSONRPCErrorError {
+    let display = err.to_string();
     match err {
         ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+        ThreadStoreError::RolloutNotFound { .. } => invalid_request(display),
         ThreadStoreError::Unsupported { operation } => {
             unsupported_thread_store_operation(operation)
         }
@@ -424,8 +459,10 @@ pub(super) fn thread_store_list_error(err: ThreadStoreError) -> JSONRPCErrorErro
 }
 
 pub(crate) fn thread_store_resume_read_error(err: ThreadStoreError) -> JSONRPCErrorError {
+    let display = err.to_string();
     match err {
         ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+        ThreadStoreError::RolloutNotFound { .. } => invalid_request(display),
         ThreadStoreError::Unsupported { operation } => {
             unsupported_thread_store_operation(operation)
         }
@@ -439,7 +476,7 @@ pub(crate) fn thread_store_resume_read_error(err: ThreadStoreError) -> JSONRPCEr
 pub(super) fn core_thread_write_error(operation: &str, err: ProtocolErr) -> JSONRPCErrorError {
     match err {
         ProtocolErr::ThreadNotFound(thread_id) => {
-            invalid_request(format!("thread not found: {thread_id}"))
+            thread_not_found_error(thread_id)
         }
         ProtocolErr::InvalidRequest(message) => invalid_request(message),
         ProtocolErr::UnsupportedOperation(message) => method_not_found(message),
@@ -451,8 +488,10 @@ pub(super) fn thread_store_archive_error(
     operation: &str,
     err: ThreadStoreError,
 ) -> JSONRPCErrorError {
+    let display = err.to_string();
     match err {
         ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+        ThreadStoreError::RolloutNotFound { .. } => invalid_request(display),
         ThreadStoreError::Unsupported {
             operation: unsupported_operation,
         } => unsupported_thread_store_operation(unsupported_operation),
@@ -879,6 +918,7 @@ pub(crate) fn thread_from_stored_thread(
         turns: Vec::new(),
         active_subscription_items: None,
         active_command_items: None,
+        pending_input: None,
         stats: None,
     };
     if let Some(history) = history.as_ref() {
@@ -937,6 +977,7 @@ mod stored_agent_metadata_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         }
     }
 
@@ -1084,6 +1125,7 @@ pub(crate) fn build_thread_from_snapshot(
         turns: Vec::new(),
         active_subscription_items: None,
         active_command_items: None,
+        pending_input: None,
         stats: None,
     }
 }

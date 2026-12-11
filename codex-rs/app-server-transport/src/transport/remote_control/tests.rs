@@ -10,6 +10,8 @@ use super::protocol::StreamId;
 use super::protocol::normalize_remote_control_url;
 use super::websocket::REMOTE_CONTROL_PROTOCOL_VERSION;
 use super::*;
+use crate::transport::remote_control::test_support::respond_with_json;
+use crate::transport::remote_control::test_support::respond_with_status_and_headers;
 use crate::outgoing_message::OutgoingMessage;
 use crate::outgoing_message::QueuedOutgoingMessage;
 use crate::transport::CHANNEL_CAPACITY;
@@ -42,7 +44,6 @@ use thread_service::test_support::auth_manager_from_auth;
 use thread_service::test_support::auth_manager_from_auth_with_home;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
@@ -1555,42 +1556,8 @@ async fn accept_http_request(listener: &TcpListener) -> CapturedHttpRequest {
     }
 }
 
-async fn respond_with_json(mut stream: TcpStream, body: serde_json::Value) {
-    let body = body.to_string();
-    let response = format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    stream
-        .write_all(response.as_bytes())
-        .await
-        .expect("response should write");
-    stream.flush().await.expect("response should flush");
-}
-
 async fn respond_with_status(stream: TcpStream, status: &str, body: &str) {
     respond_with_status_and_headers(stream, status, &[], body).await;
-}
-
-async fn respond_with_status_and_headers(
-    mut stream: TcpStream,
-    status: &str,
-    headers: &[(&str, &str)],
-    body: &str,
-) {
-    let extra_headers = headers
-        .iter()
-        .map(|(name, value)| format!("{name}: {value}\r\n"))
-        .collect::<String>();
-    let response = format!(
-        "HTTP/1.1 {status}\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n{extra_headers}\r\n{body}",
-        body.len(),
-    );
-    stream
-        .write_all(response.as_bytes())
-        .await
-        .expect("response should write");
-    stream.flush().await.expect("response should flush");
 }
 
 async fn accept_remote_control_backend_connection(

@@ -191,11 +191,6 @@ impl McpRequestProcessor {
         Ok(McpServerRefreshResponse {})
     }
 
-    fn parse_thread_id(thread_id: &str) -> Result<ThreadId, JSONRPCErrorError> {
-        ThreadId::from_string(thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))
-    }
-
     async fn mcp_server_oauth_login_response(
         &self,
         params: McpServerOauthLoginParams,
@@ -376,7 +371,7 @@ impl McpRequestProcessor {
         } = params;
 
         if let Some(thread_id) = thread_id {
-            let thread_id = Self::parse_thread_id(&thread_id)?;
+            let thread_id = parse_thread_id(&thread_id)?;
             ensure_thread_mcp_runtime_available(self.runtime.as_ref(), thread_id).await?;
             let runtime = Arc::clone(&self.runtime);
             let request_id = request_id.clone();
@@ -446,7 +441,7 @@ impl McpRequestProcessor {
     ) -> Result<(), JSONRPCErrorError> {
         let outgoing = Arc::clone(&self.outgoing);
         let thread_id = params.thread_id.clone();
-        let parsed_thread_id = Self::parse_thread_id(&thread_id)?;
+        let parsed_thread_id = parse_thread_id(&thread_id)?;
         ensure_thread_mcp_runtime_available(self.runtime.as_ref(), parsed_thread_id).await?;
         let runtime = Arc::clone(&self.runtime);
         let meta = with_mcp_tool_call_thread_id_meta(params.meta, &thread_id);
@@ -512,7 +507,7 @@ impl McpServerStatusPage {
         let start = match self.cursor.as_deref() {
             Some(cursor) => match cursor.parse::<usize>() {
                 Ok(idx) => idx,
-                Err(_) => return Err(invalid_request(format!("invalid cursor: {cursor}"))),
+                Err(_) => return Err(invalid_cursor_error(cursor)),
             },
             None => 0,
         };
@@ -630,7 +625,7 @@ async fn ensure_thread_mcp_runtime_available(
     if runtime.is_thread_mcp_runtime_available(thread_id).await {
         return Ok(());
     }
-    Err(invalid_request(format!("thread not found: {thread_id}")))
+    Err(thread_not_found_error(thread_id))
 }
 
 fn with_mcp_tool_call_thread_id_meta(

@@ -222,8 +222,6 @@ pub enum ProtocolErr {
     LandlockSandboxExecutableNotProvided,
     #[error("unsupported operation: {0}")]
     UnsupportedOperation(String),
-    #[error("runtime restart preparation is sealed; retry this input after recovery")]
-    RuntimeRestartPreparing,
     #[error("{0}")]
     RefreshTokenFailed(RefreshTokenFailedError),
     #[error("Fatal error: {0}")]
@@ -277,8 +275,7 @@ impl ProtocolErr {
             | ProtocolErr::UsageLimitReached(_)
             | ProtocolErr::ServerOverloaded
             | ProtocolErr::CyberPolicy { .. } => false,
-            ProtocolErr::RuntimeRestartPreparing
-            | ProtocolErr::Stream(..)
+            ProtocolErr::Stream(..)
             | ProtocolErr::Timeout
             | ProtocolErr::ResponseStreamFailed(_)
             | ProtocolErr::ConnectionFailed(_)

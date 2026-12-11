@@ -13,6 +13,7 @@
     "build:computer-use-helper": "node ../../scripts/computer-use-helper.mjs build",
     "build:browser-page-preload": "node scripts/build-browser-page-preload.cjs",
     "test": "tsx --test",
+    "test:ci": "node scripts/run-tests-ci.mjs",
     "test:context-inspector-browser": "tsx --test src/lib/contextInspector.browser-regression.ts",
     "test:inter-agent-card-browser": "tsx --test src/components/Conversation.browser-regression.ts",
     "test:conversation-panel-profiler": "tsx --test src/components/ConversationPanel.browser-regression.ts",

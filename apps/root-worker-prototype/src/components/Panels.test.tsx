@@ -290,17 +290,15 @@ function renderConversationPanel(
       onSelectInjectedContext={() => {}}
       onSelectToolTransaction={() => {}}
       onSendMessage={() => {}}
+      onQueueMessage={() => {}}
       inspectableToolTransactionIds={new Set()}
       isToolInspectorOpen={false}
       onStopTurn={() => {}}
-      onToggleVoiceCapture={() => {}}
       onUpdateRunConfig={() => {}}
       selectedThread={selectedThread}
       selectedThreadId={selectedThread?.id ?? null}
       selectedInjectedContextItemId={null}
       selectedToolTransactionId={null}
-      voiceCaptureMessage={null}
-      voiceCaptureStatus="idle"
       {...options}
     />,
   );
@@ -480,7 +478,6 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.match(markup, /run-config-trigger/);
   assert.match(markup, /aria-label="Search conversation"/);
   assert.match(markup, /aria-label="Add"/);
-  assert.match(markup, /aria-label="Start voice input"/);
   assert.match(markup, /aria-label="Send message"/);
   const metadata = markup.slice(
     markup.indexOf('class="composer-metadata-row"'),
@@ -489,13 +486,74 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(metadata, /run-config-trigger/);
   assert.match(
     markup,
-    /class="composer-actions"[\s\S]*aria-label="Start voice input"[\s\S]*class="run-config-trigger"[\s\S]*aria-label="Send message"/,
+    /class="composer-actions"[\s\S]*class="run-config-trigger"[\s\S]*aria-label="Send message"/,
   );
   assert.doesNotMatch(markup, /class="run-config-trigger-title"/);
   assert.doesNotMatch(markup, /aria-label="Attach file"/);
   assert.doesNotMatch(markup, /aria-label="Insert code"/);
   assert.doesNotMatch(markup, /aria-label="Open thread details"/);
   assert.doesNotMatch(markup, /aria-label="More thread actions"/);
+});
+
+test("ConversationPanel exposes queue-send only while the turn is retrying", () => {
+  const markup = renderConversationPanel({
+    selectedThread: {
+      ...makeThread("thread-1", "/work/alpha", "Alpha chat"),
+      lifecycleStatus: { type: "active", activeFlags: [] },
+      turns: [
+        {
+          id: "turn-1",
+          items: [],
+          itemsView: "full",
+          status: "running",
+          error: null,
+          startedAt: 1,
+          completedAt: null,
+          durationMs: null,
+        },
+      ],
+    },
+    retryRow: { phase: "waiting", attempt: 2, nextAttemptAtMs: Date.now() + 60_000 },
+    pendingInput: {
+      count: 1,
+      items: [{ id: "q-1", preview: "queued message", queuedAtMs: Date.now() }],
+    },
+  });
+
+  assert.match(markup, /aria-label="Queue message"/);
+  assert.match(markup, /aria-label="Stop current turn"/);
+  assert.match(markup, /queued message/);
+  assert.match(markup, /class="queue-pending"/);
+});
+
+test("ConversationPanel keeps a normal turn stop-only and hides the queue strip", () => {
+  const markup = renderConversationPanel({
+    selectedThread: {
+      ...makeThread("thread-1", "/work/alpha", "Alpha chat"),
+      lifecycleStatus: { type: "active", activeFlags: [] },
+      turns: [
+        {
+          id: "turn-1",
+          items: [],
+          itemsView: "full",
+          status: "running",
+          error: null,
+          startedAt: 1,
+          completedAt: null,
+          durationMs: null,
+        },
+      ],
+      pendingInput: {
+        count: 1,
+        items: [{ id: "q-1", preview: "should stay hidden", queuedAtMs: Date.now() }],
+      },
+    },
+  });
+
+  assert.doesNotMatch(markup, /aria-label="Queue message"/);
+  assert.match(markup, /aria-label="Stop current turn"/);
+  assert.doesNotMatch(markup, /should stay hidden/);
+  assert.doesNotMatch(markup, /class="queue-pending"/);
 });
 
 test("ConversationPanel renders accessible Add and selected files in English and Chinese", () => {
@@ -1143,6 +1201,19 @@ test("SidebarPanel keeps project create dialog stable during unrelated rerenders
   assert.match(
     source,
     /const MemoizedNewThreadDialog = memo\(NewThreadDialog\)/,
+  );
+});
+
+test("queued-input refresh reads only the metadata projection and never polls", () => {
+  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+
+  assert.match(
+    source,
+    /async function refreshQueuedInputSnapshot\([\s\S]*readThread\(threadId, false\)/,
+  );
+  assert.doesNotMatch(
+    source,
+    /setInterval\([\s\S]{0,120}refreshQueuedInputSnapshot/,
   );
 });
 

@@ -189,9 +189,7 @@ pub(super) async fn ensure_conversation_listener(
     {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
         if pending_thread_unloads.contains(&conversation_id) {
-            return Err(invalid_request(format!(
-                "thread {conversation_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(conversation_id));
         }
     }
     let session_id = match listener_task_context
@@ -200,11 +198,7 @@ pub(super) async fn ensure_conversation_listener(
         .await
     {
         Ok(info) => info.session_id,
-        Err(_) => {
-            return Err(invalid_request(format!(
-                "thread not found: {conversation_id}"
-            )));
-        }
+        Err(_) => return Err(thread_not_found_error(conversation_id)),
     };
     if let Some(thread_state) = listener_task_context
         .thread_state_manager
@@ -214,9 +208,7 @@ pub(super) async fn ensure_conversation_listener(
     {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
         if pending_thread_unloads.contains(&conversation_id) {
-            return Err(invalid_request(format!(
-                "thread {conversation_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(conversation_id));
         }
         return match listener_task_context
             .thread_state_manager
@@ -234,18 +226,12 @@ pub(super) async fn ensure_conversation_listener(
     {
         Ok(Some(conversation)) => conversation,
         Ok(None) => return Ok(EnsureConversationListenerResult::Attached),
-        Err(_) => {
-            return Err(invalid_request(format!(
-                "thread not found: {conversation_id}"
-            )));
-        }
+        Err(_) => return Err(thread_not_found_error(conversation_id)),
     };
     let (thread_state, inserted_subscription) = {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
         if pending_thread_unloads.contains(&conversation_id) {
-            return Err(invalid_request(format!(
-                "thread {conversation_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(conversation_id));
         }
         let Some(subscription) = listener_task_context
             .thread_state_manager
@@ -313,9 +299,7 @@ pub(super) async fn ensure_listener_task_running(
     )
     .await
     else {
-        return Err(invalid_request(format!(
-            "thread {conversation_id} is closing; retry after the thread is closed"
-        )));
+        return Err(thread_closing_error(conversation_id));
     };
     let skill_watch_paths = match listener_task_context
         .live_thread_skill_watch
@@ -422,10 +406,7 @@ pub(super) async fn ensure_listener_task_running(
                             break;
                         }
                     };
-                    let session_shutdown = matches!(
-                        &event.msg,
-                        EventMsg::ShutdownComplete | EventMsg::RuntimeRestartShutdownComplete
-                    );
+                    let session_shutdown = matches!(&event.msg, EventMsg::ShutdownComplete);
                     if session_shutdown {
                         // Existing senders must fail admission while terminal
                         // handling awaits. Commands
@@ -821,9 +802,7 @@ pub(super) async fn handle_pending_thread_resume_request(
             outgoing
                 .send_error(
                     request_id,
-                    invalid_request(format!(
-                        "thread {conversation_id} is closing; retry thread/resume after the thread is closed"
-                    )),
+                    thread_closing_resume_error(conversation_id),
                 )
                 .await;
             return;
@@ -1741,10 +1720,7 @@ mod tests {
     #[tokio::test]
     #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn shutdown_releases_listener_owner_with_subscriber_and_open_event_sender() {
-        for terminal in [
-            EventMsg::ShutdownComplete,
-            EventMsg::RuntimeRestartShutdownComplete,
-        ] {
+        for terminal in [EventMsg::ShutdownComplete] {
             let thread_id = ThreadId::new();
             let connection_id = ConnectionId(41);
             let session_id = SessionId::new();
@@ -2118,6 +2094,7 @@ mod tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         }
     }
 

@@ -2,11 +2,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
-#[cfg(test)]
-use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
 
 use approval_service_api::is_guardian_reviewer_source;
+use feedback_api::feedback_tags;
 use features::Feature;
 use skill_service_api::SkillLoadOutcome;
 use skill_service_api::collect_env_var_dependencies;
@@ -27,11 +26,7 @@ use crate::client_common::ResponseEvent;
 use crate::client_common::build_prompt;
 use crate::compact::InitialContextInjection;
 use crate::compact::collect_user_messages;
-use crate::compact::run_inline_auto_compact_task;
-use crate::compact::run_inline_auto_compact_task_with_retained_suffix;
-use crate::compact::run_inline_auto_compact_task_without_context_window_error_event;
 use crate::emit_thread_skills_update;
-use crate::feedback_tags;
 use crate::mentions::build_skill_name_counts;
 use crate::mentions::collect_explicit_plugin_mentions;
 use crate::parse_turn_item;
@@ -39,7 +34,6 @@ use crate::resolve_skill_dependencies_for_turn;
 use crate::session::PreviousTurnSettings;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
-use crate::state::InMemoryHistorySnapshot;
 use crate::stream_events_utils::HandleOutputCtx;
 use crate::stream_events_utils::InFlightFuture;
 use crate::stream_events_utils::TurnItemContributorPolicy;
@@ -69,13 +63,11 @@ use turn_items::ParsedAssistantTextDelta;
 use turn_items::PlanModeStreamAction;
 use turn_items::PlanModeStreamState;
 use turn_items::raw_assistant_output_text_from_item;
-use utils_output_truncation::approx_token_count;
-use compact_service_api::AutoCompactPolicy;
-use compact_service_api::AutoCompactTrigger;
+use config_types::AutoCompactPolicy;
+use config_types::AutoCompactTrigger;
 use futures::prelude::*;
 use futures::stream::FuturesOrdered;
 use hooks::PendingInputHookDisposition;
-use hooks::PendingInputRecord;
 use hooks::emit_hook_completed_events;
 use hooks::inspect_pending_input;
 use hooks::record_additional_contexts;
@@ -115,6 +107,7 @@ use protocol::protocol::ModelStreamRecoveryEvent;
 use protocol::protocol::ModelStreamRecoveryReason;
 use protocol::protocol::PlanDeltaEvent;
 use protocol::protocol::RetryAttemptEvent;
+use protocol::protocol::RetryAttemptScope;
 use protocol::protocol::RetryAttemptSource;
 use protocol::protocol::ReasoningContentDeltaEvent;
 use protocol::protocol::ReasoningRawContentDeltaEvent;
@@ -137,9 +130,37 @@ use tracing::trace;
 use tracing::trace_span;
 use tracing::warn;
 
+#[path = "turn_compact.rs"]
+mod turn_compact;
+
+use turn_compact::CompactTriggerBoundary;
+pub(in crate::session) use turn_compact::estimate_response_item_tokens;
+pub(in crate::session) use turn_compact::estimate_user_input_tokens;
+use turn_compact::estimated_token_count_for_diagnostics;
+#[cfg(test)]
+use turn_compact::pair_split_boundaries;
+use turn_compact::pending_input_exceeds_context_window;
+pub(crate) use turn_compact::recovery_trim_for_byte_budget;
+pub(crate) use turn_compact::replay_turn_scoped_injections_after_auto_compact;
+use turn_compact::run_auto_compact;
+use turn_compact::run_pre_sampling_compact;
+use turn_compact::run_suffix_trimmed_context_limit_compact;
+pub(crate) use turn_compact::send_terminal_context_window_error;
+pub(crate) use turn_compact::send_terminal_request_body_too_large_error;
+#[cfg(test)]
+pub(crate) use turn_compact::set_auto_compact_test_hook;
+#[cfg(test)]
+pub(crate) use turn_compact::snap_suffix_trim_plan_to_pairs;
+#[cfg(test)]
+pub(crate) use turn_compact::suffix_trim_plan;
+use turn_compact::trace_auto_compact_trigger;
+#[cfg(all(test, target_os = "macos"))]
+use turn_compact::recovery_snapshot_tests;
+#[cfg(test)]
+pub(crate) use turn_compact::user_input_exceeds_context_window;
+
 pub(crate) const CURRENT_INPUT_CONTEXT_WINDOW_ERROR_MESSAGE: &str = "The current input is too large for this model's context window. Shorten the latest message or attach less content, then try again.";
 pub(crate) const AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE: &str = "The thread is still too large for this model's context window after automatic compaction. Reduce recent tool output or switch to a model with a larger context window, then try again.";
-const MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS: usize = 64;
 /// Hard ceiling on context-window compact recoveries per turn.
 ///
 /// The old value (`MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS + 1`, i.e. 65) existed
@@ -199,36 +220,33 @@ where
     }
 }
 
-#[cfg(test)]
-type AutoCompactTestHook = Arc<
-    dyn Fn(&Session, &TurnContext, CompactionReason, CompactionPhase) -> Option<ProtocolResult<bool>>
-        + Send
-        + Sync
-        + 'static,
->;
-
-#[cfg(test)]
-static AUTO_COMPACT_TEST_HOOK: LazyLock<std::sync::Mutex<Option<AutoCompactTestHook>>> =
-    LazyLock::new(|| std::sync::Mutex::new(None));
-
-#[cfg(test)]
-pub(crate) struct AutoCompactTestHookGuard;
-
-#[cfg(test)]
-impl Drop for AutoCompactTestHookGuard {
-    fn drop(&mut self) {
-        *AUTO_COMPACT_TEST_HOOK
-            .lock()
-            .expect("auto compact test hook mutex poisoned") = None;
+/// Text handed to `AfterAgent` hooks for one user message.
+///
+/// The model-visible message may be prefixed with a client-input
+/// `<mcp_input>{serverName:"client"}</mcp_input>` provenance envelope. Hooks are
+/// an existing external contract that expects the plain body, so strip exactly
+/// that leading client envelope (and nothing else — a real server-pushed
+/// `mcp_input` uses a different `serverName` and is left intact).
+pub(super) fn hook_input_message_text(user_message: &UserMessageItem) -> String {
+    match user_message.content.as_slice() {
+        [UserInput::Text { text, .. }, rest @ ..]
+            if protocol::mcp_input::is_client_provenance_envelope(text) =>
+        {
+            // Only the trailing `Text` parts are the hook-visible body. Image-only
+            // client input has no text after the envelope, so this is the empty
+            // string (matching the pre-envelope hook contract) rather than the
+            // envelope JSON that `message()` would otherwise re-join.
+            rest
+                .iter()
+                .filter_map(|input| match input {
+                    UserInput::Text { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        _ => user_message.message(),
     }
-}
-
-#[cfg(test)]
-pub(crate) fn set_auto_compact_test_hook(hook: AutoCompactTestHook) -> AutoCompactTestHookGuard {
-    *AUTO_COMPACT_TEST_HOOK
-        .lock()
-        .expect("auto compact test hook mutex poisoned") = Some(hook);
-    AutoCompactTestHookGuard
 }
 
 /// Takes a user message as input and runs a loop where, at each sampling request, the model
@@ -546,6 +564,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     info!("Pre-sampling compact error: {error:#}");
                     sess.send_event(&turn_context, EventMsg::Error(error.to_error_event(None)))
                         .await;
+                    record_unrecorded_turn_input(sess.as_ref(), turn_context.as_ref(), &input).await;
+                    sess.mark_current_turn_terminal_handoff().await;
                     return None;
                 }
                 Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
@@ -553,7 +573,12 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         "Failed to run pre-sampling compact: request body is {bytes} bytes over \
                          the {limit} byte limit"
                     );
-                    send_request_body_too_large_error(
+                    // Pre-sampling compact runs before the user prompt is
+                    // recorded, so a terminal failure here would otherwise drop
+                    // the message the user just sent. Record it as a normal
+                    // user turn so it stays visible and in context.
+                    record_unrecorded_turn_input(sess.as_ref(), turn_context.as_ref(), &input).await;
+                    send_terminal_request_body_too_large_error(
                         sess.as_ref(),
                         turn_context.as_ref(),
                         bytes,
@@ -562,8 +587,17 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     .await;
                     return None;
                 }
+                Err(ProtocolErr::TurnAborted) => {
+                    // The user stopped (or the turn was interrupted) while
+                    // pre-sampling compaction ran. That is a normal abort, not
+                    // a terminal failure: leave history untouched and do not
+                    // mark the turn terminal.
+                    return None;
+                }
                 Err(err) => {
                     error!("Failed to run pre-sampling compact: {err:#}");
+                    record_unrecorded_turn_input(sess.as_ref(), turn_context.as_ref(), &input).await;
+                    sess.mark_current_turn_terminal_handoff().await;
                     return None;
                 }
             }
@@ -650,10 +684,9 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     if !input.is_empty() {
         // Track the previous-turn baseline from the regular user-turn path only so
         // standalone tasks (compact/shell/review) cannot suppress future
-        // model/realtime injections.
+        // model injections.
         sess.set_previous_turn_settings(Some(PreviousTurnSettings {
             model: turn_context.model_info.slug.clone(),
-            realtime_active: Some(turn_context.realtime_active),
         }))
         .await;
     }
@@ -814,7 +847,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         }
 
         if current_turn_input_exceeds_context_window {
-            send_controlled_context_window_error(
+            send_terminal_context_window_error(
                 sess.as_ref(),
                 turn_context.as_ref(),
                 CURRENT_INPUT_CONTEXT_WINDOW_ERROR_MESSAGE,
@@ -837,7 +870,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 Some(TurnItem::UserMessage(user_message)) => Some(user_message),
                 _ => None,
             })
-            .map(|user_message| user_message.message())
+            .map(|user_message| hook_input_message_text(&user_message))
             .collect::<Vec<String>>();
         let turn_tool_inputs = match next_tool_inputs.take() {
             Some(tool_inputs) => tool_inputs,
@@ -968,6 +1001,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                     EventMsg::Error(error.to_error_event(None)),
                                 )
                                 .await;
+                                sess.mark_current_turn_terminal_handoff().await;
                                 return None;
                             }
                             Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
@@ -975,7 +1009,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                     "Mid-turn compact error: request body is {bytes} bytes over \
                                      the {limit} byte limit"
                                 );
-                                send_request_body_too_large_error(
+                                send_terminal_request_body_too_large_error(
                                     sess.as_ref(),
                                     turn_context.as_ref(),
                                     bytes,
@@ -984,7 +1018,10 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 .await;
                                 return None;
                             }
-                            Err(_) => return None,
+                            Err(_) => {
+                                sess.mark_current_turn_terminal_handoff().await;
+                                return None;
+                            }
                         }
                     }
                     replay_turn_scoped_injections_after_auto_compact(
@@ -1229,14 +1266,14 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     Err(err) => {
                         info!("Turn error after context-window compact retry failed: {err:#}");
                         if matches!(err, ProtocolErr::ContextWindowExceeded) {
-                            send_controlled_context_window_error(
+                            send_terminal_context_window_error(
                                 sess.as_ref(),
                                 turn_context.as_ref(),
                                 AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE,
                             )
                             .await;
                         } else if let ProtocolErr::RequestBodyTooLarge { bytes, limit } = err {
-                            send_request_body_too_large_error(
+                            send_terminal_request_body_too_large_error(
                                 sess.as_ref(),
                                 turn_context.as_ref(),
                                 bytes,
@@ -1260,7 +1297,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 continue;
             }
             Err(ProtocolErr::ContextWindowExceeded) => {
-                send_controlled_context_window_error(
+                send_terminal_context_window_error(
                     sess.as_ref(),
                     turn_context.as_ref(),
                     if current_turn_input_exceeds_context_window {
@@ -1273,8 +1310,13 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 break;
             }
             Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
-                send_request_body_too_large_error(sess.as_ref(), turn_context.as_ref(), bytes, limit)
-                    .await;
+                send_terminal_request_body_too_large_error(
+                    sess.as_ref(),
+                    turn_context.as_ref(),
+                    bytes,
+                    limit,
+                )
+                .await;
                 break;
             }
             Err(ProtocolErr::InvalidImageRequest()) => {
@@ -1307,6 +1349,35 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     }
 
     last_agent_message
+}
+
+/// Records user input that a turn failed before the normal prompt path reached.
+///
+/// Pre-sampling compaction runs before `record_user_prompt_and_emit_turn_item`,
+/// so a terminal failure there would otherwise drop the message the user just
+/// sent from both history and the UI. Recording it exactly like a normal user
+/// turn keeps it visible and in context, matching what the user sees when a
+/// turn fails later in sampling.
+///
+/// This path intentionally skips `run_user_prompt_submit_hooks`: the turn ended
+/// before submit hooks ran, so the prompt was never handed to the model; this
+/// record only makes the user's message visible.
+async fn record_unrecorded_turn_input(
+    sess: &Session,
+    turn_context: &TurnContext,
+    input: &[UserInput],
+) {
+    if input.is_empty() {
+        return;
+    }
+    let projected = model_input::project_user_input(input.to_vec());
+    sess.record_user_prompt_and_emit_turn_item(
+        turn_context,
+        input,
+        ResponseItem::from(projected.response_input_item),
+        projected.model_input_provenance,
+    )
+    .await;
 }
 
 fn recoverable_model_context_target(
@@ -1494,302 +1565,6 @@ async fn track_turn_resolved_config_analytics(
         ));
 }
 
-async fn run_pre_sampling_compact(
-    sess: &Arc<Session>,
-    turn_context: &Arc<TurnContext>,
-    client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    auto_compact_trigger: Option<AutoCompactTrigger>,
-    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
-    cancellation_token: &CancellationToken,
-    model_context_quarantines: &ModelContextQuarantineState,
-) -> ProtocolResult<()> {
-    let usage_before_compaction = sess.compact_token_usage_estimate(turn_context).await;
-    let _ = maybe_run_previous_model_inline_compact(
-        sess,
-        turn_context,
-        client_session,
-        &usage_before_compaction,
-        auto_compact_trigger,
-        effective_tool_specs,
-        cancellation_token,
-        model_context_quarantines,
-    )
-    .await?;
-    let compact_usage = sess.compact_token_usage_estimate(turn_context).await;
-    let total_usage_tokens = compact_usage.total_tokens;
-    let token_limit_reached =
-        auto_compact_trigger.is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens));
-    // Guard the send itself: a byte-limited endpoint can reject a body whose
-    // token count is still under the token threshold, so the pre-turn decision
-    // must consider bytes too instead of discovering the limit from a 413.
-    let byte_limit_reached = turn_context
-        .model_info
-        .auto_compact_byte_limit()
-        .is_some_and(|limit| limit > 0 && compact_usage.wire_bytes >= limit);
-    if token_limit_reached || byte_limit_reached {
-        trace_auto_compact_trigger(
-            sess, turn_context, CompactTriggerBoundary::PreTurn,
-            &compact_usage, auto_compact_trigger, None, None, None,
-        );
-        let _ = run_auto_compact(
-            sess,
-            turn_context,
-            client_session,
-            InitialContextInjection::BeforeLastUserMessage,
-            CompactionReason::ContextLimit,
-            CompactionPhase::PreTurn,
-            effective_tool_specs,
-            cancellation_token,
-            model_context_quarantines,
-        )
-        .await?;
-    }
-    Ok(())
-}
-
-fn pending_input_exceeds_context_window(
-    pending_input: &PendingInputRecord,
-    turn_context: &TurnContext,
-) -> bool {
-    match pending_input {
-        PendingInputRecord::UserMessage { content, .. } => {
-            user_input_exceeds_context_window(content, turn_context)
-        }
-        PendingInputRecord::ConversationItem { .. }
-        | PendingInputRecord::GoalContext { .. }
-        | PendingInputRecord::InterAgentCommunication { .. } => false,
-    }
-}
-
-pub(crate) fn user_input_exceeds_context_window(
-    input: &[UserInput],
-    turn_context: &TurnContext,
-) -> bool {
-    let Some(context_window) = turn_context.model_context_window() else {
-        return false;
-    };
-    estimate_user_input_tokens(input).is_some_and(|tokens| tokens > context_window)
-}
-
-pub(super) fn estimate_user_input_tokens(input: &[UserInput]) -> Option<i64> {
-    if input.is_empty() {
-        return Some(0);
-    }
-    let input_item: ResponseInputItem =
-        model_input::response_input_item_from_user_input(input.to_vec());
-    let response_item: ResponseItem = input_item.into();
-    estimate_response_item_tokens(&response_item)
-}
-
-pub(super) fn estimate_response_item_tokens(response_item: &ResponseItem) -> Option<i64> {
-    let serialized = serde_json::to_string(response_item).ok()?;
-    Some(i64::try_from(approx_token_count(&serialized)).unwrap_or(i64::MAX))
-}
-
-pub(crate) async fn send_controlled_context_window_error(
-    sess: &Session,
-    turn_context: &TurnContext,
-    message: &str,
-) {
-    sess.send_event(
-        turn_context,
-        EventMsg::Error(ErrorEvent {
-            message: message.to_string(),
-            codex_error_info: Some(ErrorInfo::ContextWindowExceeded),
-        }),
-    )
-    .await;
-}
-
-pub(crate) async fn send_request_body_too_large_error(
-    sess: &Session,
-    turn_context: &TurnContext,
-    bytes: usize,
-    limit: usize,
-) {
-    sess.send_event(
-        turn_context,
-        EventMsg::Error(ErrorEvent {
-            message: format!(
-                "request body is {bytes} bytes, over the configured {limit} byte limit, and \
-                 compaction could not bring it below the limit (a single oversized item, such \
-                 as a tool output or system prompt, cannot be fixed by compacting history)"
-            ),
-            codex_error_info: Some(ErrorInfo::BadRequest),
-        }),
-    )
-    .await;
-}
-
-pub(crate) async fn replay_turn_scoped_injections_after_auto_compact(
-    sess: &Session,
-    turn_context: &TurnContext,
-    turn_scoped_injections: &[ResponseItem],
-) {
-    if turn_scoped_injections.is_empty() {
-        return;
-    }
-    let history = sess.clone_history().await;
-    let missing_injections: Vec<ResponseItem> = turn_scoped_injections
-        .iter()
-        .filter(|item| !history.raw_items().contains(item))
-        .cloned()
-        .collect();
-    if missing_injections.is_empty() {
-        return;
-    }
-    sess.record_conversation_items(turn_context, &missing_injections)
-        .await;
-}
-
-/// Runs pre-sampling compaction against the previous model when switching to a smaller
-/// context-window model.
-///
-/// Returns `Ok(true)` when compaction ran successfully, `Ok(false)` when compaction was skipped
-/// because the model/context-window preconditions were not met, and `Err(_)` only when compaction
-/// was attempted and failed.
-async fn maybe_run_previous_model_inline_compact(
-    sess: &Arc<Session>,
-    turn_context: &Arc<TurnContext>,
-    client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    compact_usage: &context_manager::TokenUsageEstimate,
-    auto_compact_trigger: Option<AutoCompactTrigger>,
-    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
-    cancellation_token: &CancellationToken,
-    model_context_quarantines: &ModelContextQuarantineState,
-) -> ProtocolResult<bool> {
-    let Some(previous_turn_settings) = sess.previous_turn_settings().await else {
-        return Ok(false);
-    };
-    let previous_model_turn_context = Arc::new(
-        turn_context
-            .with_model(previous_turn_settings.model, &sess.services.model_service)
-            .await,
-    );
-
-    let Some(old_context_window) = previous_model_turn_context.model_context_window() else {
-        return Ok(false);
-    };
-    let Some(new_context_window) = turn_context.model_context_window() else {
-        return Ok(false);
-    };
-    let should_run = auto_compact_trigger
-        .is_some_and(|trigger| trigger.is_reached_by(compact_usage.total_tokens))
-        && previous_model_turn_context.model_info.slug != turn_context.model_info.slug
-        && old_context_window > new_context_window;
-    if should_run {
-        trace_auto_compact_trigger(
-            sess, turn_context, CompactTriggerBoundary::ModelDownshift,
-            compact_usage, auto_compact_trigger, None, Some(old_context_window), None,
-        );
-        let _ = run_auto_compact(
-            sess,
-            &previous_model_turn_context,
-            client_session,
-            InitialContextInjection::BeforeLastUserMessage,
-            CompactionReason::ModelDownshift,
-            CompactionPhase::PreTurn,
-            effective_tool_specs,
-            cancellation_token,
-            model_context_quarantines,
-        )
-        .await?;
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CompactTriggerBoundary {
-    PreTurn,
-    PostSampling,
-    ContextWindowError,
-    ModelDownshift,
-}
-
-impl CompactTriggerBoundary {
-    fn label(self) -> &'static str {
-        match self {
-            Self::PreTurn => "pre_turn_threshold",
-            Self::PostSampling => "post_sampling_threshold",
-            Self::ContextWindowError => "context_window_error",
-            Self::ModelDownshift => "model_downshift",
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn trace_auto_compact_trigger(
-    sess: &Session,
-    turn_context: &TurnContext,
-    boundary: CompactTriggerBoundary,
-    usage: &context_manager::TokenUsageEstimate,
-    trigger: Option<AutoCompactTrigger>,
-    follow_up: Option<(bool, bool)>,
-    previous_effective_window: Option<i64>,
-    recovery_trim_items: Option<usize>,
-) {
-    if !model_service::ProviderPhase::enabled() {
-        return;
-    }
-    let model = &turn_context.model_info;
-    let last = usage.last_api_usage.as_ref();
-    // Reaching an auto-compact boundary is a normal, expected lifecycle event
-    // once a turn's context grows; it is opt-in diagnostics, not a failure.
-    tracing::info!(
-        target: "codex_otel.trace_safe.phase",
-        event = "auto_compact_trigger",
-        thread_id = %sess.thread_id(),
-        turn_id = %turn_context.sub_id,
-        reason = boundary.label(),
-        raw_context_window = model.context_window,
-        max_context_window = model.max_context_window,
-        resolved_context_window = model.resolved_context_window(),
-        effective_context_window_percent = model.effective_context_window_percent,
-        effective_context_window = turn_context.model_context_window(),
-        previous_effective_context_window = previous_effective_window,
-        auto_compact_ratio = turn_context.config.model_auto_compact_ratio,
-        explicit_auto_compact_token_limit = model.auto_compact_token_limit(),
-        threshold = trigger.map(AutoCompactTrigger::token_count),
-        threshold_reached = trigger.map(|trigger| trigger.is_reached_by(usage.total_tokens)),
-        auto_compact_byte_limit = model.auto_compact_byte_limit(),
-        byte_limit_reached = model
-            .auto_compact_byte_limit()
-            .is_some_and(|limit| limit > 0 && usage.wire_bytes >= limit),
-        model_visible_bytes = usage.total_bytes,
-        request_wire_bytes = usage.wire_bytes,
-        total_usage_tokens = usage.total_tokens,
-        last_usage_total_tokens = last.map(|usage| usage.total_tokens),
-        last_usage_input_tokens = last.map(|usage| usage.input_tokens),
-        last_usage_output_tokens = last.map(|usage| usage.output_tokens),
-        last_usage_reasoning_tokens = last.map(|usage| usage.reasoning_output_tokens),
-        added_history_estimated_tokens = usage.added_history_tokens,
-        added_reasoning_tokens = usage.added_reasoning_tokens,
-        server_reasoning_included = usage.server_reasoning_included,
-        server_reasoning_coverage = ?usage.server_reasoning_coverage,
-        model_needs_follow_up = follow_up.map(|(model, _)| model),
-        has_pending_input = follow_up.map(|(_, pending)| pending),
-        needs_follow_up = follow_up.map(|(model, pending)| model || pending),
-        recovery_trim_items,
-        ui_picker_denominator = "unknown",
-    );
-}
-
-/// Diagnostic-only full-history token estimate for the post-sampling trace.
-///
-/// The estimate walks and serializes the entire history, so gate off must not
-/// acquire the state lock or do that work. `compact_usage` remains the
-/// authoritative input for auto-compact decisions and is computed regardless.
-async fn estimated_token_count_for_diagnostics(
-    sess: &Session,
-    turn_context: &TurnContext,
-) -> Option<i64> {
-    if !model_service::ProviderPhase::enabled() {
-        return None;
-    }
-    sess.get_estimated_token_count(turn_context).await
-}
-
 async fn trace_context_window_recovery(
     sess: &Session,
     turn_context: &TurnContext,
@@ -1811,1160 +1586,6 @@ async fn trace_context_window_recovery(
         sess, turn_context, CompactTriggerBoundary::ContextWindowError,
         &usage, trigger, None, None, Some(trim_suffix_items),
     );
-}
-
-#[cfg(test)]
-mod compact_trigger_trace_tests {
-    use super::*;
-    use std::io::Write;
-    use std::sync::Mutex;
-
-    #[derive(Clone)]
-    struct Capture(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for Capture {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
-    }
-
-    #[tokio::test]
-    #[serial_test::serial(compact_trigger_trace)]
-    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
-    async fn compact_trigger_trace_gate_and_four_reasons() {
-        let home = tempfile::tempdir().unwrap();
-        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
-        std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
-        struct Reset(std::path::PathBuf);
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
-                model_service::initialize_provider_phase_trace(&self.0);
-            }
-        }
-        let _reset = Reset(home.path().to_path_buf());
-        model_service::initialize_provider_phase_trace(home.path());
-        let (sess, tc) = crate::session::tests::make_session_and_context().await;
-        let sess = Arc::new(sess);
-        let tc = Arc::new(tc);
-        // A diagnostic-off recovery must not even wait for the usage lock.
-        let held = sess.state.lock().await;
-        tokio::time::timeout(
-            std::time::Duration::from_millis(100),
-            trace_context_window_recovery(&sess, &tc, 0),
-        ).await.expect("disabled diagnostic must not read history");
-        // Same contract for the post-sampling diagnostic estimate: with the gate
-        // off it must return None without touching the held state lock.
-        let estimate = tokio::time::timeout(
-            std::time::Duration::from_millis(100),
-            estimated_token_count_for_diagnostics(&sess, &tc),
-        ).await.expect("disabled diagnostic must not walk history");
-        assert_eq!(estimate, None);
-        drop(held);
-
-        let bytes = Arc::new(Mutex::new(Vec::new()));
-        let writer = Capture(Arc::clone(&bytes));
-        let subscriber = tracing_subscriber::fmt()
-            .without_time().with_ansi(false)
-            .with_writer(move || writer.clone()).finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
-        let usage = context_manager::TokenUsageEstimate {
-            total_tokens: 450_000,
-            total_bytes: 3_400_000,
-            wire_bytes: 3_400_000,
-            last_api_usage: Some(protocol::protocol::TokenUsage {
-                input_tokens: 240_000, output_tokens: 10_000, total_tokens: 250_000,
-                ..Default::default()
-            }),
-            added_history_tokens: 190_000,
-            added_reasoning_tokens: 10_000,
-            server_reasoning_included: false,
-            server_reasoning_coverage: None,
-        };
-        trace_auto_compact_trigger(
-            &sess, &tc, CompactTriggerBoundary::PreTurn, &usage, None, None, None, None,
-        );
-        assert!(bytes.lock().unwrap().is_empty());
-        std::fs::write(&flag, b"1").unwrap();
-        model_service::initialize_provider_phase_trace(home.path());
-        // No threshold means a real pre-sampling decision does not compact/log.
-        let mut client = sess.services.model_client_api.create_turn_client().await.unwrap();
-        let quarantines: ModelContextQuarantineState =
-            Arc::new(tokio::sync::Mutex::new(HashSet::new()));
-        run_pre_sampling_compact(
-            &sess, &tc, &mut *client, None, None, &CancellationToken::new(), &quarantines,
-        ).await.unwrap();
-        assert!(bytes.lock().unwrap().is_empty());
-        let trigger = AutoCompactPolicy::resolve(Some(0.9)).unwrap().trigger(None, Some(500_000));
-        run_pre_sampling_compact(
-            &sess, &tc, &mut *client, trigger, None, &CancellationToken::new(), &quarantines,
-        ).await.unwrap();
-        assert!(bytes.lock().unwrap().is_empty());
-
-        // A byte limit alone must be able to trigger compaction even when the
-        // token threshold is not reached: a byte-limited endpoint rejects on
-        // size, not on tokens. This asserts the decision predicate directly,
-        // because a byte-limited `TurnContext` cannot be cloned here.
-        let byte_limit = 1_000_000i64;
-        let token_trigger_unreached =
-            AutoCompactPolicy::resolve(Some(0.9)).unwrap().trigger(None, Some(5_000_000));
-        assert!(
-            token_trigger_unreached
-                .is_some_and(|trigger| !trigger.is_reached_by(usage.total_tokens)),
-            "fixture must keep the token threshold unreached so only bytes can trigger"
-        );
-        assert!(
-            byte_limit > 0 && usage.total_bytes >= byte_limit,
-            "the fixture's byte count must exceed the configured byte limit"
-        );
-        assert!(
-            usage.total_bytes < 8 * 1024 * 1024,
-            "the fixture must stay under a typical proxy body limit, which is why \
-             only a byte-aware trigger can catch it"
-        );
-
-        for boundary in [
-            CompactTriggerBoundary::PreTurn,
-            CompactTriggerBoundary::PostSampling,
-            CompactTriggerBoundary::ModelDownshift,
-        ] {
-            trace_auto_compact_trigger(
-                &sess, &tc, boundary, &usage, trigger,
-                Some((false, true)), Some(800_000), None,
-            );
-        }
-        trace_context_window_recovery(&sess, &tc, 2).await;
-        let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
-        assert_eq!(text.matches("event=\"auto_compact_trigger\"").count(), 4);
-        for reason in ["pre_turn_threshold", "post_sampling_threshold",
-                       "model_downshift", "context_window_error"] {
-            assert!(text.contains(reason));
-        }
-        for fact in ["threshold=450000", "last_usage_total_tokens=250000",
-                     "added_history_estimated_tokens=190000", "added_reasoning_tokens=10000",
-                     "previous_effective_context_window=800000",
-                     "ui_picker_denominator=\"unknown\"", "recovery_trim_items=2",
-                     "model_visible_bytes=3400000", "byte_limit_reached=false"] {
-            assert!(text.contains(fact), "missing {fact}: {text}");
-        }
-    }
-
-    /// The suffix-trimmed compact attempt must not serialize the bodies when the
-    /// provider-phase diagnostic is off. The closure is the only place the
-    /// `serde_json::to_vec` walk lives, so a gate-off run must never call it.
-    #[test]
-    #[serial_test::serial(compact_trigger_trace)]
-    fn suffix_trimmed_sent_bytes_skips_serialization_when_gate_is_off() {
-        let home = tempfile::tempdir().unwrap();
-        struct Reset(std::path::PathBuf);
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                // The test writes the marker below; drop it before re-init so
-                // the process-wide provider gate returns to off instead of
-                // leaking "on" into later tests in this binary.
-                let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
-                model_service::initialize_provider_phase_trace(&self.0);
-            }
-        }
-        let _reset = Reset(home.path().to_path_buf());
-        // Gate off (no marker file).
-        model_service::initialize_provider_phase_trace(home.path());
-        let mut calls = 0;
-        let bytes = suffix_trimmed_sent_bytes(|| {
-            calls += 1;
-            1234
-        });
-        assert_eq!(bytes, None, "gate off must report no measurement");
-        assert_eq!(calls, 0, "gate off must not run the serialization closure");
-
-        // Gate on: the marker must contain exactly b"1".
-        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
-        std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
-        std::fs::write(&flag, b"1").unwrap();
-        model_service::initialize_provider_phase_trace(home.path());
-        let mut calls = 0;
-        let bytes = suffix_trimmed_sent_bytes(|| {
-            calls += 1;
-            1234
-        });
-        assert_eq!(bytes, Some(1234), "gate on must return the measured bytes");
-        assert_eq!(calls, 1, "gate on must run the closure exactly once");
-
-        // Dropping the guard must delete the marker and re-initialize the
-        // process-wide gate back to off, so it cannot pollute later tests.
-        drop(_reset);
-        assert!(
-            !flag.exists(),
-            "the provider-phase marker must be removed on drop"
-        );
-        assert!(
-            !model_service::ProviderPhase::enabled(),
-            "the provider gate must return to off after the test"
-        );
-    }
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod recovery_snapshot_tests {
-    use super::*;
-    use protocol::models::ContentItem;
-    use std::sync::Mutex;
-    use tokio::sync::Notify;
-
-    tokio::task_local! {
-        static PROBE: Arc<Probe>;
-    }
-
-    #[derive(Default)]
-    struct Probe {
-        rows: Mutex<Vec<serde_json::Value>>,
-        reached: Notify,
-        release: Notify,
-    }
-
-    // Only inspect the two explicitly marked payload buffers. Do not count an
-    // inline ResponseItem/Value shell as another payload allocation.
-    fn selected(snapshot: &InMemoryHistorySnapshot) -> serde_json::Value {
-        unsafe extern "C" {
-            fn malloc_size(ptr: *const std::ffi::c_void) -> usize;
-        }
-        let text = snapshot.items.iter().find_map(|item| match item {
-            ResponseItem::Message { content, .. } => content.iter().find_map(|item| match item {
-                ContentItem::InputText { text } if text.starts_with("recovery-measure:") => Some(text),
-                _ => None,
-            }),
-            _ => None,
-        }).expect("marked message");
-        let value = snapshot.reference_context_item.as_ref().unwrap()
-            .final_output_json_schema.as_ref().unwrap()["description"].as_str().unwrap();
-        // SAFETY: both pointers are bases of nonempty, live heap String buffers
-        // allocated by the system allocator on this macOS test target.
-        let (text_allocated, value_allocated) = unsafe {
-            (malloc_size(text.as_ptr().cast()), malloc_size(value.as_ptr().cast()))
-        };
-        serde_json::json!({
-            "snapshot_ptr": snapshot as *const _ as usize,
-            "text_ptr": text.as_ptr() as usize, "text_len": text.len(),
-            "text_capacity": text.capacity(), "text_malloc_size": text_allocated,
-            "value_ptr": value.as_ptr() as usize, "value_len": value.len(),
-            "value_malloc_size": value_allocated,
-            "typed": (&snapshot.items, &snapshot.reference_context_item, snapshot.compact_window_start),
-        })
-    }
-
-    pub(super) fn observe_original(snapshot: &InMemoryHistorySnapshot) {
-        let _ = PROBE.try_with(|probe| {
-            probe.rows.lock().unwrap().push(serde_json::json!({
-                "kind": "original", "selected": selected(snapshot),
-            }));
-        });
-    }
-
-    pub(super) async fn pause_attempt(snapshot: &InMemoryHistorySnapshot, trim: usize) {
-        if let Ok(probe) = PROBE.try_with(Arc::clone) {
-            probe.rows.lock().unwrap().push(serde_json::json!({
-                "kind": "attempt", "trim": trim, "selected": selected(snapshot),
-            }));
-            probe.reached.notify_one();
-            probe.release.notified().await;
-        }
-    }
-
-    struct Client {
-        provider: String,
-        requests: usize,
-        new_input_session: Option<Arc<Session>>,
-        always_overflow: bool,
-    }
-    impl model_service_api::ModelTurnClientApi for Client {
-        fn provider(&self) -> Option<&str> { Some(&self.provider) }
-        fn replace_prepared_request(&mut self, _: model_service_api::PreparedModelProviderRequest) -> bool { true }
-        fn begin_request_transport(&mut self) {}
-        fn fallback_transport_active(&self) -> bool { false }
-        fn reset_websocket_session(&mut self) {}
-        fn send_response_processed<'a>(&'a self, _: &'a str) -> model_service_api::ModelFuture<'a, ()> {
-            Box::pin(async {})
-        }
-        fn prewarm_websocket(&mut self, _: model_service_api::TurnModelRequest)
-            -> model_service_api::ModelFuture<'_, Result<(), model_service_api::ModelRequestError>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn stream_responses(&mut self, _: model_service_api::TurnModelRequest)
-            -> model_service_api::ModelFuture<'_, Result<model_service_api::ModelResponseStream, model_service_api::ModelRequestError>> {
-            self.requests += 1;
-            let overflow = self.always_overflow || self.requests == 1
-                || (self.requests == 3 && self.new_input_session.is_some());
-            let new_input = (self.requests == 2).then(|| self.new_input_session.clone()).flatten();
-            Box::pin(async move {
-                if let Some(session) = new_input {
-                    session.mailbox.send(
-                        crate::PendingInputItem::from(message("new accepted input".into())),
-                    );
-                }
-                if overflow {
-                    Err(model_service_api::ModelRequestError::context_window_exceeded())
-                } else {
-                    Ok(Box::pin(futures::stream::iter([Ok(
-                        model_service_api::ModelResponseEvent::Completed {
-                            response_id: "recovery-measure".into(), token_usage: None,
-                            // Pending input itself keeps the turn alive. A
-                            // model-requested follow-up can defer its admission.
-                            source_usage: Default::default(), end_turn: Some(true),
-                        },
-                    )])) as model_service_api::ModelResponseStream)
-                }
-            })
-        }
-        fn try_switch_fallback_transport(&mut self, _: session_telemetry_api::SharedSessionTelemetry,
-            _: protocol::openai_models::ModelInfo) -> bool { false }
-    }
-
-    fn message(text: String) -> ResponseItem {
-        ResponseItem::Message {
-            id: None, role: "user".into(),
-            content: vec![ContentItem::InputText { text }], phase: None,
-        }
-    }
-
-    // All cases drive the real run_turn call site, not a clone/borrow simulation.
-    async fn controlled_case(outcome: &str) {
-        tokio::time::timeout(
-            std::time::Duration::from_secs(30),
-            drive_controlled_case(outcome),
-        ).await.expect("entire controlled recovery must finish within 30 seconds");
-    }
-
-    #[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
-    async fn drive_controlled_case(outcome: &str) {
-        let (session, mut context, rx) = crate::session::tests::make_session_and_context_with_rx().await;
-        let mut raw_session = Arc::try_unwrap(session).ok().expect("fixture has one strong owner");
-        raw_session.self_weak.take();
-        let _rollout = crate::session::tests::attach_thread_persistence(&mut raw_session).await;
-        let session = Arc::new(raw_session);
-        session.self_weak.set(Arc::downgrade(&session)).ok().unwrap();
-        Arc::get_mut(&mut context).unwrap().session = Arc::downgrade(&session);
-        Arc::get_mut(&mut context).unwrap().final_output_json_schema = Some(serde_json::json!({
-            "type": "string", "description": "v".repeat(64 * 1024),
-        }));
-        let reference = session.reference_context_item_for_turn(&context).await;
-        session.state.lock().await.replace_history_with_compact_window_start(
-            vec![message(format!("recovery-measure:{}", "x".repeat(256 * 1024))),
-                 message("retained suffix".into())],
-            Some(reference), None,
-        );
-        let quarantine = outcome == "quarantine";
-        if quarantine {
-            session.state.lock().await.history.record_items(
-                &[ResponseItem::FunctionCall {
-                    id: None, name: "fixture".into(), namespace: None,
-                    arguments: "{}".into(), call_id: "recovery-poison".into(),
-                }, ResponseItem::FunctionCallOutput {
-                    call_id: "recovery-poison".into(),
-                    output: protocol::models::FunctionCallOutputPayload::from_text("fixture output".into()),
-                }],
-                utils_output_truncation::TruncationPolicy::Bytes(4096),
-            );
-        }
-        let target = Arc::as_ptr(&session) as usize;
-        let success = matches!(outcome, "success" | "new_input" | "quarantine" | "bounded_retry");
-        let error = outcome == "error";
-        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let hook_attempts = Arc::clone(&attempts);
-        let _guard = set_auto_compact_test_hook(Arc::new(move |sess, _, reason, phase| {
-            if sess as *const _ as usize != target { return None; }
-            if !matches!(reason, CompactionReason::ContextLimit)
-                || !matches!(phase, CompactionPhase::MidTurn) { return Some(Ok(false)); }
-            let attempt = hook_attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            if quarantine && attempt == 0 {
-                return Some(Err(ProtocolErr::InvalidModelInput(protocol::error::InvalidModelInputError {
-                    message: "controlled invalid item".into(),
-                    error_type: Some("invalid_request_error".into()),
-                    code: Some("invalid_value".into()),
-                    param: Some("input[2].arguments".into()), input_index: Some(2),
-                    source: Some(protocol::error::ModelInputItemReference {
-                        kind: protocol::error::ModelInputItemKind::FunctionCall,
-                        call_id: "recovery-poison".into(),
-                    }),
-                })));
-            }
-            if error { return Some(Err(ProtocolErr::ContextWindowExceeded)); }
-            if success {
-                let mut state = sess.state.try_lock().unwrap();
-                let mut replacement = state.history.raw_items().iter().filter(|item| matches!(
-                    item, ResponseItem::Message { .. } | ResponseItem::ModelContextQuarantine { .. }
-                )).cloned().collect::<Vec<_>>();
-                replacement.push(message("compacted".into()));
-                state.replace_in_memory_history_for_compact_prefix(replacement);
-                Some(Ok(false))
-            } else {
-                Some(Err(ProtocolErr::TurnAborted))
-            }
-        }));
-        let probe = Arc::new(Probe::default());
-        let token = CancellationToken::new();
-        let client = Client {
-            provider: context.config.model_provider_id.clone(), requests: 0,
-            new_input_session: (outcome == "new_input").then(|| Arc::clone(&session)),
-            always_overflow: outcome == "bounded_retry",
-        };
-        let mut task = Box::pin(PROBE.scope(Arc::clone(&probe), run_turn(
-            Arc::clone(&session), Arc::clone(&context), Arc::clone(&context.extension_data),
-            vec![UserInput::Text { text: "current input".into(), text_elements: vec![] }],
-            false, Some(Box::new(client)), token.clone(),
-        )));
-        tokio::select! {
-            _ = &mut task => {
-                let mut events = Vec::new();
-                while let Ok(event) = rx.try_recv() { events.push(event); }
-                panic!("turn ended before controlled await: {events:?}");
-            }
-            _ = probe.reached.notified() => {}
-        }
-        let rows = probe.rows.lock().unwrap().clone();
-        assert_eq!(rows.len(), 2);
-        let original = &rows[0]["selected"];
-        let attempt = &rows[1]["selected"];
-        assert!(original["typed"] == attempt["typed"], "original/attempt typed equality");
-        let expect_clone = std::env::var("MORPHEUS_RECOVERY_EXPECT_CLONE").as_deref() == Ok("1");
-        for field in ["snapshot_ptr", "text_ptr", "value_ptr"] {
-            assert_eq!(original[field] != attempt[field], expect_clone, "{field}");
-        }
-        assert_eq!(original["text_len"], 256 * 1024 + "recovery-measure:".len());
-        assert_eq!(original["value_len"], 64 * 1024);
-        assert!(original["text_malloc_size"].as_u64().unwrap() >= original["text_len"].as_u64().unwrap());
-        assert!(original["value_malloc_size"].as_u64().unwrap() >= 64 * 1024);
-        assert!(attempt["text_malloc_size"].as_u64().unwrap() >= attempt["text_len"].as_u64().unwrap());
-        assert!(attempt["value_malloc_size"].as_u64().unwrap() >= attempt["value_len"].as_u64().unwrap());
-        let state_at_pause = session.clone_in_memory_history_snapshot().await;
-        assert!(state_at_pause.items.len() < original["typed"][0].as_array().unwrap().len());
-        if outcome == "future_drop" {
-            drop(task);
-            // Future drop performs no async restore. Borrowing must not invent one.
-            let after = session.clone_in_memory_history_snapshot().await;
-            assert_eq!(serde_json::to_value((&after.items, &after.reference_context_item)).unwrap(),
-                serde_json::to_value((&state_at_pause.items, &state_at_pause.reference_context_item)).unwrap());
-        } else {
-            if outcome == "returned_abort" { token.cancel(); }
-            probe.release.notify_one();
-            if matches!(outcome, "new_input" | "quarantine" | "bounded_retry" | "error") {
-                let mut pauses = 1;
-                loop {
-                tokio::select! {
-                    _ = &mut task => break,
-                    _ = probe.reached.notified() => {}
-                }
-                pauses += 1;
-                assert!(pauses <= MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES + 1);
-                let refreshed = probe.rows.lock().unwrap().clone();
-                let newest = &refreshed[refreshed.len() - 2]["selected"]["typed"];
-                assert!(*newest == refreshed.last().unwrap()["selected"]["typed"],
-                    "refreshed original/attempt typed equality");
-                if outcome == "new_input" {
-                    assert!(refreshed[0]["selected"]["typed"] != *newest,
-                        "accepted new input must refresh original snapshot");
-                    assert!(newest[0].as_array().unwrap().iter().any(|item|
-                        *item == serde_json::to_value(message("new accepted input".into())).unwrap()));
-                } else if quarantine {
-                    assert!(refreshed[0]["selected"]["typed"] != *newest,
-                        "quarantine must refresh original snapshot");
-                    assert!(newest[0].as_array().unwrap().iter().any(|item|
-                        item["type"] == "model_context_quarantine"
-                        && item["target"]["call_id"] == "recovery-poison"));
-                    assert_eq!(rows[1]["trim"], refreshed.last().unwrap()["trim"],
-                        "quarantine refresh must retry the same trim plan");
-                } else {
-                    assert!(refreshed[0]["selected"]["typed"] == *newest,
-                        "retry must preserve original snapshot");
-                }
-                probe.release.notify_one();
-                }
-                if matches!(outcome, "new_input" | "quarantine" | "bounded_retry") {
-                    assert!(pauses >= 2, "must drive a second real recovery");
-                }
-                if quarantine { assert_eq!(pauses, 2); }
-                if outcome == "new_input" {
-                    assert_eq!(pauses, 2, "one recovery before and one after admission");
-                    // With the fixed large prefix, the completed response with
-                    // pending input also triggers one ordinary post-sampling
-                    // compact. It uses this shared hook but no suffix snapshot.
-                    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 3);
-                } else {
-                    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), pauses);
-                }
-                if matches!(outcome, "bounded_retry" | "error") {
-                    let items = original["typed"][0].as_array().unwrap();
-                    let protected_start = items.iter().position(|item|
-                        *item == serde_json::to_value(message("current input".into())).unwrap()).unwrap();
-                    let plans = (0..MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES).filter(|trim|
-                        suffix_trim_plan(items.len(), Some((protected_start, protected_start + 1)), *trim).is_some()
-                    ).count();
-                    assert_eq!(pauses, plans, "must exhaust exactly the available suffix plans");
-                }
-            } else {
-                task.await;
-            }
-            let after = session.clone_in_memory_history_snapshot().await;
-            if success {
-                assert!(after.items.iter().any(|item| item == &message("compacted".into())));
-                assert!(after.items.iter().any(|item| item == &message("current input".into())));
-            } else {
-                assert_eq!(serde_json::to_value((&after.items, &after.reference_context_item, after.compact_window_start)).unwrap(),
-                    original["typed"]);
-            }
-        }
-        let mut errors = Vec::new();
-        while let Ok(event) = rx.try_recv() {
-            if let EventMsg::Error(error) = event.msg { errors.push(error.message); }
-        }
-        if matches!(outcome, "bounded_retry" | "error") {
-            assert_eq!(errors, vec![AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE]);
-        } else {
-            assert!(errors.is_empty(), "unexpected errors: {errors:?}");
-        }
-        println!("recovery_matrix outcome={outcome} compact_attempts={} observations={}",
-            attempts.load(std::sync::atomic::Ordering::SeqCst), probe.rows.lock().unwrap().len());
-        if let Ok(path) = std::env::var("MORPHEUS_RECOVERY_MEASURE_OUT") {
-            let mut output = rows;
-            // Preserve pointers/capacities, not large duplicated diagnostic DTOs.
-            for row in &mut output { row["selected"].as_object_mut().unwrap().remove("typed"); }
-            std::fs::write(path, serde_json::to_vec_pretty(&serde_json::json!({
-                "outcome": outcome, "expected_clone": expect_clone, "rows": output,
-            })).unwrap()).unwrap();
-        }
-    }
-
-    #[test]
-    #[serial_test::serial(auto_compact_test_hook)]
-    fn recovery_snapshot_controlled_success() {
-        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
-            controlled_case("success").await;
-        });
-    }
-
-    #[test]
-    #[serial_test::serial(auto_compact_test_hook)]
-    fn recovery_snapshot_controlled_returned_abort() {
-        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
-            controlled_case("returned_abort").await;
-        });
-    }
-
-    #[test]
-    #[serial_test::serial(auto_compact_test_hook)]
-    fn recovery_snapshot_controlled_future_drop() {
-        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
-            controlled_case("future_drop").await;
-        });
-    }
-
-    #[test]
-    #[serial_test::serial(auto_compact_test_hook)]
-    fn recovery_snapshot_controlled_new_input() {
-        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
-            controlled_case("new_input").await;
-        });
-    }
-
-    #[test]
-    #[serial_test::serial(auto_compact_test_hook)]
-    fn recovery_snapshot_controlled_quarantine() {
-        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
-            controlled_case("quarantine").await;
-        });
-    }
-
-    #[test]
-    #[serial_test::serial(auto_compact_test_hook)]
-    fn recovery_snapshot_controlled_bounded_retry() {
-        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
-            controlled_case("bounded_retry").await;
-        });
-    }
-
-    #[test]
-    #[serial_test::serial(auto_compact_test_hook)]
-    fn recovery_snapshot_controlled_error_restore() {
-        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
-            controlled_case("error").await;
-        });
-    }
-}
-
-async fn run_auto_compact(
-    sess: &Arc<Session>,
-    turn_context: &Arc<TurnContext>,
-    client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    initial_context_injection: InitialContextInjection,
-    reason: CompactionReason,
-    phase: CompactionPhase,
-    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
-    cancellation_token: &CancellationToken,
-    model_context_quarantines: &ModelContextQuarantineState,
-) -> ProtocolResult<bool> {
-    run_auto_compact_inner(
-        sess,
-        turn_context,
-        client_session,
-        initial_context_injection,
-        reason,
-        phase,
-        effective_tool_specs,
-        cancellation_token,
-        model_context_quarantines,
-        /*emit_context_window_error*/ true,
-    )
-    .await
-}
-
-async fn run_auto_compact_inner(
-    sess: &Arc<Session>,
-    turn_context: &Arc<TurnContext>,
-    client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    initial_context_injection: InitialContextInjection,
-    reason: CompactionReason,
-    phase: CompactionPhase,
-    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
-    cancellation_token: &CancellationToken,
-    model_context_quarantines: &ModelContextQuarantineState,
-    emit_context_window_error: bool,
-) -> ProtocolResult<bool> {
-    #[cfg(test)]
-    if let Some(result) = {
-        let hook = AUTO_COMPACT_TEST_HOOK
-            .lock()
-            .expect("auto compact test hook mutex poisoned")
-            .clone();
-        hook.and_then(|hook| hook(sess.as_ref(), turn_context.as_ref(), reason, phase))
-    } {
-        let _ = result?;
-        return Ok(false);
-    }
-
-    if emit_context_window_error {
-        run_inline_auto_compact_task(
-            Arc::clone(sess),
-            Arc::clone(turn_context),
-            client_session,
-            initial_context_injection,
-            reason,
-            phase,
-            effective_tool_specs,
-            cancellation_token.child_token(),
-            Arc::clone(model_context_quarantines),
-        )
-        .await?;
-    } else {
-        run_inline_auto_compact_task_without_context_window_error_event(
-            Arc::clone(sess),
-            Arc::clone(turn_context),
-            client_session,
-            initial_context_injection,
-            reason,
-            phase,
-            effective_tool_specs,
-            cancellation_token.child_token(),
-            Arc::clone(model_context_quarantines),
-        )
-        .await?;
-    }
-    Ok(false)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SuffixTrimPlan {
-    /// First item of the prefix that is actually sent to the compact request.
-    ///
-    /// The retained suffix is appended only *after* the compact succeeds, so it
-    /// is not part of this request; advancing `prefix_start` with the trim makes
-    /// each recovery attempt's compact payload strictly smaller as a secondary
-    /// guarantee. The primary convergence lever is byte-aware suffix trimming
-    /// plus gating on true wire bytes, not this field.
-    pub(crate) prefix_start: usize,
-    pub(crate) prefix_len: usize,
-    pub(crate) suffix_end: usize,
-    pub(crate) protected_start: usize,
-    pub(crate) protected_end: usize,
-}
-
-pub(crate) fn suffix_trim_plan(
-    total_items: usize,
-    protected_range: Option<(usize, usize)>,
-    trim_suffix_items: usize,
-) -> Option<SuffixTrimPlan> {
-    if total_items == 0 {
-        return None;
-    }
-
-    let (protected_start, protected_end) =
-        protected_range.unwrap_or((total_items - 1, total_items));
-    if protected_start >= protected_end || protected_end > total_items {
-        return None;
-    }
-
-    let base_suffix_len = total_items
-        .saturating_sub(total_items - protected_start + 1)
-        .min(MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS);
-    if base_suffix_len < trim_suffix_items {
-        return None;
-    }
-
-    let retained_suffix_len = base_suffix_len - trim_suffix_items;
-    let prefix_len = protected_start - base_suffix_len;
-    // Drop the oldest prefix items as the trim deepens. The protected range
-    // (current input) lives after the prefix, so it is never dropped.
-    let prefix_start = trim_suffix_items.min(prefix_len);
-    Some(SuffixTrimPlan {
-        prefix_start,
-        prefix_len,
-        suffix_end: prefix_len + retained_suffix_len,
-        protected_start,
-        protected_end,
-    })
-}
-
-/// The `call_id` of a tool-call item, or `None` for non-call items (and for
-/// `LocalShellCall`/`ToolSearchCall` without an id, which the normalizer never
-/// pairs).
-fn response_item_call_id(item: &ResponseItem) -> Option<&str> {
-    match item {
-        ResponseItem::FunctionCall { call_id, .. }
-        | ResponseItem::CustomToolCall { call_id, .. } => Some(call_id.as_str()),
-        ResponseItem::LocalShellCall {
-            call_id: Some(call_id),
-            ..
-        }
-        | ResponseItem::ToolSearchCall {
-            call_id: Some(call_id),
-            ..
-        } => Some(call_id.as_str()),
-        _ => None,
-    }
-}
-
-/// The `call_id` of a tool-output item, or `None` for non-output items.
-fn response_item_output_call_id(item: &ResponseItem) -> Option<&str> {
-    match item {
-        ResponseItem::FunctionCallOutput { call_id, .. }
-        | ResponseItem::CustomToolCallOutput { call_id, .. } => Some(call_id.as_str()),
-        ResponseItem::ToolSearchOutput {
-            call_id: Some(call_id),
-            ..
-        } => Some(call_id.as_str()),
-        _ => None,
-    }
-}
-
-/// Inclusive index ranges `[lo, hi]` of every boundary value that would split a
-/// tool call/output pair, merged and sorted.
-///
-/// A pair whose endpoints sit at `min` and `max` (`min < max`) is split by any
-/// boundary `b` with `min < b <= max`, i.e. `b` in `[min + 1, max]`. Interleaved
-/// parallel calls (`call_a, call_b, out_a, out_b`) produce overlapping ranges
-/// that merge into one, so a single snap moves the boundary clear of every pair
-/// it would otherwise cut.
-fn pair_split_boundaries(items: &[ResponseItem]) -> Vec<(usize, usize)> {
-    use std::collections::HashMap;
-    // The pairing the normalizer enforces: a `FunctionCallOutput` matches a
-    // `FunctionCall` *or* a `LocalShellCall`, and custom/tool-search pairs match
-    // themselves. Keying purely by `call_id` reproduces that union.
-    //
-    // For a (corrupt) history that repeats one `call_id`, track the minimum and
-    // maximum index across *every* call and output with that id, so the range
-    // spans all occurrences in either order (an output can precede a duplicate
-    // call). The `bool` is whether the id was seen as a call and as an output.
-    let mut spans: HashMap<&str, (usize, usize, bool, bool)> = HashMap::new();
-    for (index, item) in items.iter().enumerate() {
-        if let Some(call_id) = response_item_call_id(item) {
-            let entry = spans.entry(call_id).or_insert((index, index, false, false));
-            entry.0 = entry.0.min(index);
-            entry.1 = entry.1.max(index);
-            entry.2 = true;
-        } else if let Some(call_id) = response_item_output_call_id(item) {
-            let entry = spans.entry(call_id).or_insert((index, index, false, false));
-            entry.0 = entry.0.min(index);
-            entry.1 = entry.1.max(index);
-            entry.3 = true;
-        }
-    }
-
-    let mut intervals: Vec<(usize, usize)> = spans
-        .iter()
-        .filter_map(|(_, &(min, max, saw_call, saw_output))| {
-            // Only ids seen as both a call and an output form a pair; a lone
-            // call (missing output) or lone output (orphan) needs no range.
-            (saw_call && saw_output && min < max).then_some((min + 1, max))
-        })
-        .collect();
-    intervals.sort_unstable();
-
-    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(intervals.len());
-    for (lo, hi) in intervals {
-        match merged.last_mut() {
-            // `lo <= last.hi + 1` merges overlapping and adjacent ranges; an
-            // adjacent range has no clean boundary between them anyway.
-            Some(last) if lo <= last.1 + 1 => last.1 = last.1.max(hi),
-            _ => merged.push((lo, hi)),
-        }
-    }
-    merged
-}
-
-/// Largest boundary `<= boundary` that does not split a pair.
-fn snap_boundary_down(boundary: usize, split_ranges: &[(usize, usize)]) -> usize {
-    for &(lo, hi) in split_ranges {
-        if boundary >= lo && boundary <= hi {
-            // `lo >= 1`, so `lo - 1` is a valid (and clean) boundary.
-            return lo - 1;
-        }
-    }
-    boundary
-}
-
-/// Smallest boundary `>= boundary` that does not split a pair.
-fn snap_boundary_up(boundary: usize, split_ranges: &[(usize, usize)]) -> usize {
-    for &(lo, hi) in split_ranges {
-        if boundary >= lo && boundary <= hi {
-            return hi + 1;
-        }
-    }
-    boundary
-}
-
-fn boundary_splits_pair(boundary: usize, split_ranges: &[(usize, usize)]) -> bool {
-    split_ranges
-        .iter()
-        .any(|&(lo, hi)| boundary >= lo && boundary <= hi)
-}
-
-/// Adjust a raw [`suffix_trim_plan`] so none of its three slice boundaries
-/// splits a tool call from its output.
-///
-/// The compact-recovery slice is `prefix = items[prefix_start..prefix_len]`,
-/// `suffix = items[prefix_len..suffix_end] + items[protected_start..protected_end]`,
-/// and everything else is dropped. Each boundary can cut a pair:
-///
-/// * `prefix_len` — the call lands in the sampled prefix with its output in the
-///   retained suffix, so `for_prompt` reports a missing output (the chronic
-///   `Custom tool call output is missing` error).
-/// * `suffix_end` — the call is retained but its output falls in the dropped
-///   gap, so the next turn's prompt sees an orphan call.
-/// * `prefix_start` — the call is dropped but its output is retained, so the
-///   prompt sees an orphan output.
-///
-/// The snaps keep real data instead of fabricating or dropping it:
-/// `suffix_end` expands up to retain a trailing output, and `prefix_start` /
-/// `prefix_len` shrink down so the pair stays whole in the retained suffix (the
-/// smaller sampled prefix is also what recovery wants). The protected current
-/// input is a single message and never straddles a pair, so `suffix_end` stays
-/// `<= protected_start`.
-pub(crate) fn snap_suffix_trim_plan_to_pairs(
-    items: &[ResponseItem],
-    plan: SuffixTrimPlan,
-) -> SuffixTrimPlan {
-    debug_assert!(
-        plan.protected_end <= items.len(),
-        "plan protected range {}..{} out of bounds for {} items",
-        plan.protected_start,
-        plan.protected_end,
-        items.len(),
-    );
-    let split_ranges = pair_split_boundaries(items);
-    snap_suffix_trim_plan_to_pairs_with_ranges(plan, &split_ranges)
-}
-
-/// The pure snapping step, taking precomputed [`pair_split_boundaries`].
-///
-/// Split out so the byte-budget scan can compute the ranges once and snap each
-/// candidate plan without re-walking the history per step.
-fn snap_suffix_trim_plan_to_pairs_with_ranges(
-    mut plan: SuffixTrimPlan,
-    split_ranges: &[(usize, usize)],
-) -> SuffixTrimPlan {
-    if split_ranges.is_empty() {
-        return plan;
-    }
-
-    // 1. `suffix_end`: retain a trailing output rather than dropping it. If
-    //    expanding to the output would cross into the protected current input,
-    //    drop the whole pair instead so the boundary is still clean.
-    let expanded_end = snap_boundary_up(plan.suffix_end, split_ranges);
-    plan.suffix_end = if expanded_end <= plan.protected_start {
-        expanded_end
-    } else {
-        snap_boundary_down(plan.suffix_end, split_ranges)
-    };
-
-    // 2. `prefix_len`: move a call that would be sampled without its output out
-    //    of the compacted prefix and into the retained suffix.
-    plan.prefix_len = snap_boundary_down(plan.prefix_len, split_ranges);
-
-    // 3. `prefix_start`: keep the whole pair instead of dropping the call while
-    //    retaining its output. Snap after clamping to `prefix_len` so the final
-    //    value is clean even when the clamp moved it.
-    plan.prefix_start = snap_boundary_down(plan.prefix_start.min(plan.prefix_len), split_ranges);
-
-    // 4. Restore ordering; `prefix_len` is already clean, so raising
-    //    `suffix_end` to it stays clean.
-    plan.suffix_end = plan.suffix_end.max(plan.prefix_len);
-    debug_assert!(
-        !boundary_splits_pair(plan.prefix_start, split_ranges)
-            && !boundary_splits_pair(plan.prefix_len, split_ranges)
-            && !boundary_splits_pair(plan.suffix_end, split_ranges),
-        "snapped plan still splits a pair: {plan:?} ranges={split_ranges:?}"
-    );
-    plan
-}
-
-/// Whether the last prefix item is a tool call whose output begins the suffix.
-///
-/// Used only as a debug invariant at the recovery slice seam.
-fn prefix_ends_with_split_call(prefix: &[ResponseItem], suffix: &[ResponseItem]) -> bool {
-    let Some(call_id) = prefix.last().and_then(response_item_call_id) else {
-        return false;
-    };
-    let Some(output_call_id) = suffix.first().and_then(response_item_output_call_id) else {
-        return false;
-    };
-    // A `FunctionCallOutput` may pair with a `LocalShellCall` as well as a
-    // `FunctionCall`, so compare by `call_id` only, matching the normalizer.
-    call_id == output_call_id
-}
-
-/// Choose how many suffix items the next recovery attempt should trim.
-///
-/// `min_trim` is the monotonic floor the caller advances past the previously
-/// used plan; without a byte limit this returns it unchanged, preserving the
-/// legacy one-item-per-attempt progression. With a byte limit it searches the
-/// smallest trim whose *whole* next body (prefix after `prefix_start` plus the
-/// retained suffix plus the protected current input) fits half the limit, so a
-/// real overflow converges within a turn instead of walking the suffix one item
-/// at a time. The result is never smaller than `min_trim`, so repeated failures
-/// against an unchanged snapshot still make strict progress.
-pub(crate) fn recovery_trim_for_byte_budget(
-    history: &crate::state::InMemoryHistorySnapshot,
-    protected_range: Option<(usize, usize)>,
-    min_trim: usize,
-    byte_limit: Option<i64>,
-) -> usize {
-    let Some(limit) = byte_limit.filter(|limit| *limit > 0) else {
-        // No byte limit: preserve the legacy one-item-per-attempt progression.
-        return min_trim;
-    };
-    let total_items = history.items.len();
-    let Some(base) = suffix_trim_plan(total_items, protected_range, 0) else {
-        return min_trim;
-    };
-    // Leave headroom for the compact summary and the fresh initial context that
-    // are re-added to the retained suffix after a successful compaction.
-    let target = (limit / 2).max(0);
-    // The sent body is `items[prefix_start..prefix_len]` + the retained suffix
-    // + the protected range. As the trim deepens, `prefix_start` advances and
-    // `suffix_end` retreats together, so scan the trim value that first fits.
-    // A prefix sum of wire bytes keeps each candidate O(1) instead of
-    // re-serializing the whole body per step.
-    let mut wire_prefix_sum = Vec::with_capacity(total_items + 1);
-    wire_prefix_sum.push(0i64);
-    for item in &history.items {
-        let next = wire_prefix_sum
-            .last()
-            .copied()
-            .unwrap_or(0)
-            .saturating_add(context_manager::estimate_response_item_wire_bytes(item));
-        wire_prefix_sum.push(next);
-    }
-    let range_bytes = |start: usize, end: usize| -> i64 {
-        wire_prefix_sum[end].saturating_sub(wire_prefix_sum[start])
-    };
-    let base_suffix_len = base.suffix_end.saturating_sub(base.prefix_len);
-    // Snapping to pair edges only ever *expands* the sent range (prefix_start
-    // moves down, suffix_end moves up), so estimate the bytes of the *snapped*
-    // plan — the same plan the slice will actually send — not the raw one.
-    let split_ranges = pair_split_boundaries(&history.items);
-    let mut best = None;
-    for trim in min_trim..=base_suffix_len {
-        let Some(plan) = suffix_trim_plan(total_items, protected_range, trim) else {
-            break;
-        };
-        let plan = snap_suffix_trim_plan_to_pairs_with_ranges(plan, &split_ranges);
-        // `[prefix_start..suffix_end]` covers the prefix and retained suffix;
-        // the protected range follows it.
-        let sent_bytes = range_bytes(plan.prefix_start, plan.suffix_end)
-            .saturating_add(range_bytes(plan.protected_start, plan.protected_end));
-        best = Some(trim);
-        if sent_bytes <= target {
-            break;
-        }
-    }
-    best.unwrap_or(min_trim)
-}
-
-async fn run_auto_compact_with_retained_suffix(
-    sess: &Arc<Session>,
-    turn_context: &Arc<TurnContext>,
-    client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    initial_context_injection: InitialContextInjection,
-    reason: CompactionReason,
-    phase: CompactionPhase,
-    retained_suffix: Vec<ResponseItem>,
-    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
-    cancellation_token: &CancellationToken,
-    model_context_quarantines: &ModelContextQuarantineState,
-) -> ProtocolResult<bool> {
-    #[cfg(test)]
-    if let Some(result) = {
-        let hook = AUTO_COMPACT_TEST_HOOK
-            .lock()
-            .expect("auto compact test hook mutex poisoned")
-            .clone();
-        hook.and_then(|hook| hook(sess.as_ref(), turn_context.as_ref(), reason, phase))
-    } {
-        let _ = result?;
-        if !retained_suffix.is_empty() {
-            let mut items = sess.clone_history().await.raw_items().to_vec();
-            items.extend(retained_suffix);
-            sess.replace_in_memory_history_for_compact_prefix(items)
-                .await;
-        }
-        return Ok(false);
-    }
-
-    run_inline_auto_compact_task_with_retained_suffix(
-        Arc::clone(sess),
-        Arc::clone(turn_context),
-        client_session,
-        initial_context_injection,
-        reason,
-        phase,
-        retained_suffix,
-        effective_tool_specs,
-        cancellation_token.child_token(),
-        Some(Arc::clone(model_context_quarantines)),
-        /*emit_context_window_error*/ false,
-    )
-    .await?;
-    Ok(false)
-}
-
-/// Measure the bytes a suffix-trimmed compact attempt actually sends.
-///
-/// The measurement serializes both bodies in full, so it must only run when the
-/// provider-phase diagnostic is on. Returning `None` (without calling `measure`)
-/// when the gate is off keeps the `serde_json::to_vec` walk from ever running.
-fn suffix_trimmed_sent_bytes(measure: impl FnOnce() -> usize) -> Option<usize> {
-    if model_service::ProviderPhase::enabled() {
-        Some(measure())
-    } else {
-        None
-    }
-}
-
-async fn run_suffix_trimmed_context_limit_compact(
-    sess: &Arc<Session>,
-    turn_context: &Arc<TurnContext>,
-    client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    original_history: &InMemoryHistorySnapshot,
-    protected_range: Option<(usize, usize)>,
-    trim_suffix_items: usize,
-    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
-    cancellation_token: &CancellationToken,
-    model_context_quarantines: &ModelContextQuarantineState,
-) -> ProtocolResult<bool> {
-    let total_items = original_history.items.len();
-    let Some(plan) = suffix_trim_plan(total_items, protected_range, trim_suffix_items) else {
-        return Err(ProtocolErr::ContextWindowExceeded);
-    };
-    // The plan is pure index math and can land a boundary between a tool call
-    // and its output. Snap the boundaries to pair edges so the sampled prefix
-    // never carries an orphan call (which `for_prompt` would turn into a
-    // synthetic "aborted" output) and the retained suffix never carries an
-    // orphan call/output.
-    let plan = snap_suffix_trim_plan_to_pairs(&original_history.items, plan);
-
-    trace_context_window_recovery(sess, turn_context, trim_suffix_items).await;
-
-    // Only the prefix is sampled by the compact request. Advancing
-    // `prefix_start` with the trim is what makes each retry send strictly less
-    // history; the retained suffix is appended after a successful compact.
-    let mut prefix = original_history.items[plan.prefix_start..plan.prefix_len].to_vec();
-    let mut suffix = original_history.items[plan.prefix_len..plan.suffix_end].to_vec();
-    suffix.extend(
-        original_history.items[plan.protected_start..plan.protected_end]
-            .iter()
-            .cloned(),
-    );
-    // The snapped plan must not hand the compact request a prefix whose final
-    // item is a tool call whose output lives in the retained suffix: that is
-    // exactly the split `for_prompt` turns into a synthetic "aborted" output.
-    debug_assert!(
-        !prefix_ends_with_split_call(&prefix, &suffix),
-        "snapped recovery prefix ends mid-pair: prefix_len={} suffix_end={}",
-        plan.prefix_len,
-        plan.suffix_end,
-    );
-    // Diagnostic-only: a real recovery loop ran 17 times without the sent
-    // request shrinking, so record what each attempt actually sends.
-    let sent_items = prefix.len() + suffix.len();
-    // Serializing prefix+suffix is a full walk of both bodies; the helper only
-    // runs it when the provider-phase diagnostic is on. `sent_items` above is
-    // just a length sum, so it stays outside the gate.
-    if let Some(sent_bytes) = suffix_trimmed_sent_bytes(|| {
-        serde_json::to_vec(&prefix).map(|b| b.len()).unwrap_or(0)
-            + serde_json::to_vec(&suffix).map(|b| b.len()).unwrap_or(0)
-    }) {
-        tracing::info!(
-            target: "app_server.performance",
-            event = "context_window_recovery_attempt",
-            thread_id = %sess.thread_id(),
-            turn_id = %turn_context.sub_id,
-            trim_suffix_items,
-            total_items = total_items,
-            prefix_start = plan.prefix_start,
-            prefix_len = plan.prefix_len,
-            retained_suffix_len = plan.suffix_end.saturating_sub(plan.prefix_len),
-            protected_start = plan.protected_start,
-            protected_end = plan.protected_end,
-            sent_items,
-            sent_bytes,
-            "context-window compact recovery attempt"
-        );
-    }
-    context_manager::preserve_relevant_model_context_quarantines(
-        &original_history.items,
-        &mut prefix,
-    );
-    context_manager::preserve_relevant_model_context_quarantines(
-        &original_history.items,
-        &mut suffix,
-    );
-    sess.replace_in_memory_history_for_compact_prefix(prefix)
-        .await;
-
-    #[cfg(all(test, target_os = "macos"))]
-    recovery_snapshot_tests::pause_attempt(original_history, trim_suffix_items).await;
-
-    match run_auto_compact_with_retained_suffix(
-        sess,
-        turn_context,
-        client_session,
-        InitialContextInjection::BeforeLastUserMessage,
-        CompactionReason::ContextLimit,
-        CompactionPhase::MidTurn,
-        suffix,
-        effective_tool_specs,
-        cancellation_token,
-        model_context_quarantines,
-    )
-    .await
-    {
-        Ok(reset_client_session) => Ok(reset_client_session),
-        Err(err) => {
-            sess.restore_in_memory_history_snapshot(original_history.clone())
-                .await;
-            Err(err)
-        }
-    }
 }
 
 #[allow(deprecated)]
@@ -3058,7 +1679,9 @@ async fn run_sampling_request_inner(
     // Monotonic 1-based ordinal of the upcoming retry for the client card. Unlike
     // `retries` (reset on a successful transport switch for backoff scheduling),
     // this never resets, so the card's "retry n of N" never jumps backwards.
-    let mut attempt_ordinal = 0u64;
+    // Shared with the transport-level observer so request- and stream-scope
+    // retries advance one ordinal and never collide.
+    let attempt_ordinal = Arc::new(std::sync::atomic::AtomicU64::new(0));
     // `retries` is reset whenever a transport switch succeeds, so it cannot
     // bound the loop on its own. The budget never resets and caps every retry
     // path, including durable-checkpoint recovery.
@@ -3066,6 +1689,17 @@ async fn run_sampling_request_inner(
     // The configured cap surfaced to the client retry card. `None` = no limit;
     // the budget still terminates via `try_consume`.
     let retry_limit = turn_context.provider.info().stream_max_retries();
+    // Transport-level retries that happen before the stream starts (connect,
+    // response headers, or the first event) are observed here and surfaced as
+    // `scope=request` retry facts so the card appears during connect/first-byte
+    // waits instead of only after the stream has begun.
+    let request_retry_observer: model_service_api::SharedRequestRetryObserver =
+        Arc::new(TurnRequestRetryObserver {
+            sess: Arc::clone(&sess),
+            turn_context: Arc::clone(&turn_context),
+            attempt_ordinal: Arc::clone(&attempt_ordinal),
+            limit: retry_limit,
+        });
     let mut last_retry_status: Option<http::StatusCode> = None;
     let mut checkpoint_canonical_assistant_message = None;
     let mut checkpoint_recovery_context = Vec::new();
@@ -3132,6 +1766,7 @@ async fn run_sampling_request_inner(
             assistant_message_display_id: assistant_message_display_id.clone(),
             assistant_message_projection_already_committed: checkpoint_canonical_assistant_message
                 .is_some(),
+            request_retry_observer: Arc::clone(&request_retry_observer),
         })
         .await
         {
@@ -3169,7 +1804,7 @@ async fn run_sampling_request_inner(
                 // of N` shares one source (a transport switch still advances the
                 // budget, so `n` can always reach `N` and `· last attempt`
                 // remains reachable).
-                attempt_ordinal = attempt_ordinal.saturating_add(1);
+                let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
                 retries = retries.saturating_add(1);
                 if canonical_assistant_message.is_some() {
                     checkpoint_canonical_assistant_message = canonical_assistant_message;
@@ -3202,7 +1837,41 @@ async fn run_sampling_request_inner(
                 emit_retry_attempt(
                     sess.as_ref(),
                     turn_context.as_ref(),
-                    attempt_ordinal,
+                    card_ordinal,
+                    delay,
+                    retry_source,
+                    retry_after,
+                    retry_limit,
+                )
+                .await;
+                client_session.approved_note_retry_backoff(retries, delay);
+                wait_for_retry(&cancellation_token, delay).await?;
+                continue;
+            }
+            Err(SamplingAttemptError::RequestLevelError(err)) => {
+                if let Some(status) = err.http_status_code() {
+                    last_retry_status = Some(status);
+                }
+                if !retry_budget.try_consume() {
+                    return Err(retry_budget_exceeded(last_retry_status));
+                }
+                let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
+                retries = retries.saturating_add(1);
+                if switch_retry_transport_if_ready(client_session, turn_context.as_ref(), retries) {
+                    retries = 0;
+                    continue;
+                }
+                if !client_session.fallback_transport_active() {
+                    client_session.reset_websocket_session();
+                    client_session.begin_request_transport();
+                }
+                let delay = retry_delay(&err, retries);
+                let (retry_source, retry_after) = retry_source(&err);
+                emit_retry_attempt_scoped(
+                    sess.as_ref(),
+                    turn_context.as_ref(),
+                    RetryAttemptScope::Request,
+                    card_ordinal,
                     delay,
                     retry_source,
                     retry_after,
@@ -3225,7 +1894,7 @@ async fn run_sampling_request_inner(
         if !retry_budget.try_consume() {
             return Err(retry_budget_exceeded(last_retry_status));
         }
-        attempt_ordinal = attempt_ordinal.saturating_add(1);
+        let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
         retries = retries.saturating_add(1);
         if switch_retry_transport_if_ready(client_session, turn_context.as_ref(), retries) {
             retries = 0;
@@ -3246,7 +1915,7 @@ async fn run_sampling_request_inner(
         emit_retry_attempt(
             sess.as_ref(),
             turn_context.as_ref(),
-            attempt_ordinal,
+            card_ordinal,
             delay,
             retry_source,
             retry_after,
@@ -3298,11 +1967,36 @@ async fn emit_retry_attempt(
     retry_after: Option<std::time::Duration>,
     limit: Option<u64>,
 ) {
+    emit_retry_attempt_scoped(
+        sess,
+        turn_context,
+        RetryAttemptScope::Stream,
+        attempt,
+        delay,
+        source,
+        retry_after,
+        limit,
+    )
+    .await;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn emit_retry_attempt_scoped(
+    sess: &Session,
+    turn_context: &TurnContext,
+    scope: RetryAttemptScope,
+    attempt: u64,
+    delay: std::time::Duration,
+    source: RetryAttemptSource,
+    retry_after: Option<std::time::Duration>,
+    limit: Option<u64>,
+) {
     let delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
     let now_ms = crate::turn_timing::now_unix_timestamp_ms();
     let next_attempt_at_ms = now_ms.saturating_add(i64::try_from(delay_ms).unwrap_or(i64::MAX));
     let event = RetryAttemptEvent {
         turn_id: turn_context.sub_id.clone(),
+        scope,
         attempt,
         delay_ms,
         next_attempt_at_ms,
@@ -3330,6 +2024,89 @@ fn retry_source(error: &ProtocolErr) -> (RetryAttemptSource, Option<std::time::D
             (RetryAttemptSource::RetryAfter, Some(*requested_delay))
         }
         _ => (RetryAttemptSource::Backoff, None),
+    }
+}
+
+/// Emits `scope=request` retry facts from the transport retry loop.
+///
+/// The transport invokes this synchronously right before sleeping, so the fact
+/// is emitted on a task immediately rather than after the wait. This covers
+/// retries during connect, response headers, and the first event, before any
+/// stream exists.
+struct TurnRequestRetryObserver {
+    sess: Arc<Session>,
+    turn_context: Arc<TurnContext>,
+    attempt_ordinal: Arc<std::sync::atomic::AtomicU64>,
+    limit: Option<u64>,
+}
+
+impl model_service_api::RequestRetryObserver for TurnRequestRetryObserver {
+    fn on_request_retry_scheduled(
+        &self,
+        _retry_ordinal: u64,
+        delay: std::time::Duration,
+        error: &transport_client_types::TransportError,
+    ) {
+        let attempt = self
+            .attempt_ordinal
+            .fetch_add(1, Ordering::SeqCst)
+            .saturating_add(1);
+        let (source, retry_after) = transport_retry_source(error);
+        let sess = Arc::clone(&self.sess);
+        let turn_context = Arc::clone(&self.turn_context);
+        let limit = self.limit;
+        tokio::spawn(async move {
+            emit_retry_attempt_scoped(
+                sess.as_ref(),
+                turn_context.as_ref(),
+                RetryAttemptScope::Request,
+                attempt,
+                delay,
+                source,
+                retry_after,
+                limit,
+            )
+            .await;
+        });
+    }
+}
+
+/// Classify a transport retry: a 429 `Retry-After` is a server-requested wait,
+/// everything else is local backoff.
+fn transport_retry_source(
+    error: &transport_client_types::TransportError,
+) -> (RetryAttemptSource, Option<std::time::Duration>) {
+    let transport_client_types::TransportError::Http {
+        status,
+        headers: Some(headers),
+        ..
+    } = error
+    else {
+        return (RetryAttemptSource::Backoff, None);
+    };
+    if *status != http::StatusCode::TOO_MANY_REQUESTS {
+        return (RetryAttemptSource::Backoff, None);
+    }
+    let Some(value) = headers
+        .get(http::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return (RetryAttemptSource::Backoff, None);
+    };
+    let value = value.trim();
+    let delay = if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        value
+            .parse::<u64>()
+            .ok()
+            .map(std::time::Duration::from_secs)
+    } else {
+        // HTTP-date Retry-After values are rare; the card only needs the
+        // delta-seconds form. Anything else falls back to local backoff.
+        None
+    };
+    match delay {
+        Some(delay) => (RetryAttemptSource::RetryAfter, Some(delay)),
+        None => (RetryAttemptSource::Backoff, None),
     }
 }
 
@@ -3446,7 +2223,6 @@ pub(crate) async fn built_tools(
                 sess.services.plugins_manager.as_ref(),
                 accessible_connectors.as_slice(),
                 &turn_context.config,
-                turn_context.app_server_client_name.as_deref(),
                 turn_context.tools_config.tool_suggest,
             )
             .await
@@ -4009,10 +2785,15 @@ struct TrySamplingRequest<'a> {
     cancellation_token: CancellationToken,
     assistant_message_display_id: Option<String>,
     assistant_message_projection_already_committed: bool,
+    request_retry_observer: model_service_api::SharedRequestRetryObserver,
 }
 
 enum SamplingAttemptError {
     Error(ProtocolErr),
+    /// A retryable failure that happened before the response stream delivered
+    /// its first event (connect, headers, or first-event idle timeout). Retried
+    /// with `scope=request` so the card shows during first-byte waits.
+    RequestLevelError(ProtocolErr),
     RecoverableCheckpoint {
         source: ProtocolErr,
         committed_item_count: usize,
@@ -4024,6 +2805,18 @@ enum SamplingAttemptError {
 impl From<ProtocolErr> for SamplingAttemptError {
     fn from(value: ProtocolErr) -> Self {
         Self::Error(value)
+    }
+}
+
+/// Classifies a failure to obtain the response stream at all (connect, response
+/// headers, or first-byte idle timeout). Retryable errors become
+/// `RequestLevelError` so they surface as `scope=request`; everything else keeps
+/// its normal error handling.
+fn request_start_error(err: ProtocolErr) -> SamplingAttemptError {
+    if err.is_retryable() {
+        SamplingAttemptError::RequestLevelError(err)
+    } else {
+        SamplingAttemptError::Error(err)
     }
 }
 
@@ -4350,15 +3143,6 @@ async fn process_in_flight_result(
 }
 
 #[cfg(test)]
-pub(crate) async fn process_tool_result_for_test(
-    result: ProtocolResult<crate::stream_events_utils::InFlightToolResult>,
-    sess: &Session,
-    turn_context: &TurnContext,
-) -> ProtocolResult<bool> {
-    process_in_flight_result(result, sess, turn_context).await
-}
-
-#[cfg(test)]
 pub(super) async fn record_code_mode_initial_output_for_test(
     response_item: ResponseItem,
     sess: &Session,
@@ -4467,6 +3251,7 @@ async fn try_run_sampling_request_observed(
         cancellation_token,
         assistant_message_display_id,
         assistant_message_projection_already_committed,
+        request_retry_observer,
     } = request;
     feedback_tags!(
         model = turn_context.model_info.slug.clone(),
@@ -4504,6 +3289,7 @@ async fn try_run_sampling_request_observed(
                 session_telemetry: turn_context.session_telemetry.clone(),
                 turn_metadata_header: turn_metadata_header.map(ToOwned::to_owned),
                 inference_trace,
+                request_retry_observer: Some(request_retry_observer),
             })
             .instrument(trace_span!("stream_request"))
             .await
@@ -4514,8 +3300,19 @@ async fn try_run_sampling_request_observed(
     ))
     .or_cancel(&cancellation_token)
     .await
-    .map_err(|_| ProtocolErr::TurnAborted)?
-    .map_err(model_service_api::ModelRequestError::into_codex_err)?;
+    .map_err(|_| ProtocolErr::TurnAborted)?;
+    // A failure to even obtain the response stream (connect, response headers,
+    // or first-byte idle timeout) is a request-scope failure: no stream event
+    // has been delivered yet, so surface it as `scope=request` rather than a
+    // stream retry.
+    let started_response = match started_response {
+        Ok(started_response) => started_response,
+        Err(err) => {
+            return Err(request_start_error(
+                model_service_api::ModelRequestError::into_codex_err(err),
+            ));
+        }
+    };
     let mut stream = started_response.stream;
     let attempt_context = started_response.attempt_context;
     let mut in_flight: FuturesOrdered<InFlightFuture<'static>> = FuturesOrdered::new();
@@ -4545,6 +3342,12 @@ async fn try_run_sampling_request_observed(
     let receiving_span = trace_span!("receiving_stream");
     let mut completed_response_id: Option<String> = None;
     let mut received_business_output = false;
+    // No real stream event has been seen yet for this attempt. Header-derived
+    // metadata events (server model, rate limits, etag, reasoning-included) do
+    // not prove the response body started, so a retryable failure before the
+    // first content event is a request-scope retry (connect, headers, or
+    // first-event idle timeout) and is surfaced with `scope=request`.
+    let mut received_stream_event = false;
     let mut committed_item_count = 0usize;
     let mut has_non_durable_completed_item = false;
     let mut provider_output_items_in_progress = 0usize;
@@ -4585,6 +3388,9 @@ async fn try_run_sampling_request_observed(
             Some(Ok(event)) => map_model_response_event(event),
             Some(Err(err)) => {
                 let err = err.into_codex_err();
+                if !received_stream_event && err.is_retryable() {
+                    break Err(SamplingAttemptError::RequestLevelError(err));
+                }
                 if received_business_output {
                     retract_provisional_items(
                         sess.as_ref(),
@@ -4611,6 +3417,9 @@ async fn try_run_sampling_request_observed(
             }
             None => {
                 let err = ProtocolErr::Stream("stream closed before response.completed".into(), None);
+                if !received_stream_event && err.is_retryable() {
+                    break Err(SamplingAttemptError::RequestLevelError(err));
+                }
                 if received_business_output {
                     retract_provisional_items(
                         sess.as_ref(),
@@ -4636,6 +3445,9 @@ async fn try_run_sampling_request_observed(
                 break Err(SamplingAttemptError::Error(err));
             }
         };
+        if response_event_is_stream_content(&event) {
+            received_stream_event = true;
+        }
         received_business_output |= response_event_has_business_output(&event);
 
         let telemetry_event = session_telemetry_response_event(&event);
@@ -5368,6 +4180,21 @@ fn response_event_has_business_output(event: &ResponseEvent) -> bool {
             | ResponseEvent::ReasoningSummaryDelta { .. }
             | ResponseEvent::ReasoningContentDelta { .. }
             | ResponseEvent::ReasoningSummaryPartAdded { .. }
+    )
+}
+
+/// Whether an event proves the response body actually started. Header-derived
+/// metadata (server model, rate limits, etag, reasoning-included) does not, so
+/// a retryable failure after only those still counts as a request-level retry.
+fn response_event_is_stream_content(event: &ResponseEvent) -> bool {
+    !matches!(
+        event,
+        ResponseEvent::Created
+            | ResponseEvent::ServerModel(_)
+            | ResponseEvent::ModelVerifications(_)
+            | ResponseEvent::ServerReasoningIncluded(_)
+            | ResponseEvent::RateLimits(_)
+            | ResponseEvent::ModelsEtag(_)
     )
 }
 

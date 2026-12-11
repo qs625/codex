@@ -30,7 +30,6 @@ state-api = { workspace = true }
 uds = { workspace = true }
 utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
-utils-home-dir = { workspace = true }
 utils-rustls-provider = { workspace = true }
 constant_time_eq = { workspace = true }
 futures = { workspace = true }

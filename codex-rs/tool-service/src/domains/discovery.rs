@@ -1,6 +1,5 @@
 use crate::planning::DiscoverableTool;
 use crate::planning::DiscoverableToolAction;
-use crate::planning::DiscoverableToolType;
 use crate::planning::REQUEST_PLUGIN_INSTALL_TOOL_NAME;
 use crate::planning::RequestPluginInstallArgs;
 use crate::planning::RequestPluginInstallResult;
@@ -17,7 +16,6 @@ use crate::planning::collect_request_plugin_install_entries;
 use crate::planning::create_request_plugin_install_tool;
 use crate::planning::create_tool_search_tool;
 use crate::planning::dynamic_tool_to_responses_api_tool;
-use crate::planning::filter_request_plugin_install_discoverable_tools_for_client;
 use config_types::ToolSuggestDisabledTool;
 use config_service::ConfigEdit;
 use config_service::ConfigEditsBuilder;
@@ -30,7 +28,6 @@ use mcp_types::McpServerElicitationRequest;
 use mcp_types::McpServerElicitationRequestParams;
 use mcp_types::ToolInfo;
 use protocol::mcp::RequestId;
-use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -54,6 +51,7 @@ use tracing::warn;
 
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
+use crate::support::parse_tool_arguments;
 
 pub(crate) fn specs(
     request: &TypedToolSpecRequest<'_>,
@@ -183,14 +181,9 @@ async fn dispatch_request_plugin_install(
     discoverable_tools: Option<&[DiscoverableTool]>,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
-    let args: RequestPluginInstallArgs = parse_function_arguments(&call)?;
-    let client_name = turn.app_server_client_name();
-    let suggest_reason = validate_request_plugin_install_args(&args, client_name)?;
-
-    let discoverable_tools = filter_request_plugin_install_discoverable_tools_for_client(
-        discoverable_tools.unwrap_or_default().to_vec(),
-        client_name,
-    );
+    let args: RequestPluginInstallArgs = parse_tool_arguments(&call)?;
+    let suggest_reason = validate_request_plugin_install_args(&args)?;
+    let discoverable_tools = discoverable_tools.unwrap_or_default().to_vec();
 
     let tool = discoverable_tools
         .into_iter()
@@ -486,7 +479,11 @@ fn build_dynamic_search_text(tool: &protocol::dynamic_tools::DynamicToolSpec) ->
 }
 
 fn tool_info_to_search_info(tool: &ToolInfo, deferred: bool) -> Option<ToolSearchInfo> {
-    let spec = tool_info_to_spec(tool, deferred)?;
+    let spec = crate::planning::tool_info_to_spec(
+        tool,
+        deferred,
+        "skipping discoverable MCP tool with an invalid input schema",
+    )?;
     let source_name = tool
         .connector_name
         .as_deref()
@@ -509,36 +506,6 @@ fn tool_info_to_search_info(tool: &ToolInfo, deferred: bool) -> Option<ToolSearc
     ToolSearchInfo::from_spec(build_mcp_search_text(tool), spec, source_info)
 }
 
-fn tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
-    let tool_name = tool.canonical_tool_name();
-    tool_name.namespace.as_ref()?;
-    let function = crate::planning::convert_mcp_tool_for_spec(
-        tool,
-        deferred,
-        "skipping discoverable MCP tool with an invalid input schema",
-    )?;
-    let description = tool
-        .namespace_description
-        .as_deref()
-        .map(str::trim)
-        .filter(|value: &&str| !value.is_empty())
-        .map(str::to_string)
-        .or_else(|| {
-            tool.connector_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|value: &&str| !value.is_empty())
-                .map(|value| format!("Tools for working with {value}."))
-        })
-        .unwrap_or_default();
-
-    Some(ToolSpec::Namespace(ResponsesApiNamespace {
-        name: tool_name.namespace?,
-        description,
-        tools: vec![ResponsesApiNamespaceTool::Function(function)],
-    }))
-}
-
 fn build_mcp_search_text(info: &ToolInfo) -> String {
     let description = info.tool.description.as_deref().unwrap_or_default();
     format!(
@@ -553,7 +520,6 @@ fn build_mcp_search_text(info: &ToolInfo) -> String {
 
 fn validate_request_plugin_install_args<'a>(
     args: &'a RequestPluginInstallArgs,
-    app_server_client_name: Option<&str>,
 ) -> Result<&'a str, FunctionCallError> {
     let suggest_reason = args.suggest_reason.trim();
     if suggest_reason.is_empty() {
@@ -566,25 +532,7 @@ fn validate_request_plugin_install_args<'a>(
             "plugin install requests currently support only action_type=\"install\"".to_string(),
         ));
     }
-    if args.tool_type == DiscoverableToolType::Plugin && app_server_client_name == Some("codex-tui")
-    {
-        return Err(FunctionCallError::RespondToModel(
-            "plugin install requests are not available in codex-tui yet".to_string(),
-        ));
-    }
     Ok(suggest_reason)
-}
-
-fn parse_function_arguments<T>(call: &ToolCall) -> Result<T, FunctionCallError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    serde_json::from_str(call.function_arguments()?).map_err(|err| {
-        FunctionCallError::RespondToModel(format!(
-            "failed to parse {} arguments: {err}",
-            call.tool_name
-        ))
-    })
 }
 
 #[cfg(test)]

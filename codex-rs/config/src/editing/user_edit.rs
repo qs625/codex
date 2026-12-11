@@ -3,8 +3,8 @@ use config_types::McpServerConfig;
 use config_types::SessionPickerViewMode;
 use config_types::ToolSuggestDisabledTool;
 use utils_absolute_path::AbsolutePathBuf;
-use utils_path::resolve_symlink_write_paths;
-use utils_path::write_atomically;
+use utils_absolute_path::resolve_symlink_write_paths;
+use utils_absolute_path::write_atomically;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -51,8 +51,6 @@ pub enum ConfigEdit {
     SetNoticeHideExternalConfigMigrationPromptProject(String, bool),
     /// Record when the project external config migration prompt was last shown.
     SetNoticeExternalConfigMigrationPromptProjectLastPromptedAt(String, i64),
-    /// Record that a migration prompt was shown for an old->new model mapping.
-    RecordModelMigrationSeen { from: String, to: String },
     /// Replace the entire `[mcp_servers]` table.
     ReplaceMcpServers(BTreeMap<String, McpServerConfig>),
     /// Add a disabled tool suggestion under `[tool_suggest].disabled_tools`.
@@ -646,11 +644,6 @@ impl ConfigDocument {
                     project.as_str(),
                 ],
                 value(*timestamp),
-            )),
-            ConfigEdit::RecordModelMigrationSeen { from, to } => Ok(self.write_value(
-                Scope::Global,
-                &[NOTICE_TABLE_KEY, "model_migrations", from.as_str()],
-                value(to.clone()),
             )),
             ConfigEdit::ReplaceMcpServers(servers) => Ok(self.replace_mcp_servers(servers)),
             ConfigEdit::AddToolSuggestDisabledTool(disabled_tool) => {
@@ -1331,14 +1324,6 @@ impl ConfigEditsBuilder {
         self
     }
 
-    pub fn record_model_migration_seen(mut self, from: &str, to: &str) -> Self {
-        self.edits.push(ConfigEdit::RecordModelMigrationSeen {
-            from: from.to_string(),
-            to: to.to_string(),
-        });
-        self
-    }
-
     pub fn set_model_availability_nux_count(mut self, shown_count: &HashMap<String, u32>) -> Self {
         self.edits
             .extend(model_availability_nux_count_edits(shown_count));
@@ -1408,42 +1393,6 @@ impl ConfigEditsBuilder {
             segments,
             value: value(mode),
         });
-        self
-    }
-
-    pub fn set_realtime_microphone(mut self, microphone: Option<&str>) -> Self {
-        let segments = vec!["audio".to_string(), "microphone".to_string()];
-        match microphone {
-            Some(microphone) => self.edits.push(ConfigEdit::SetPath {
-                segments,
-                value: value(microphone),
-            }),
-            None => self.edits.push(ConfigEdit::ClearPath { segments }),
-        }
-        self
-    }
-
-    pub fn set_realtime_speaker(mut self, speaker: Option<&str>) -> Self {
-        let segments = vec!["audio".to_string(), "speaker".to_string()];
-        match speaker {
-            Some(speaker) => self.edits.push(ConfigEdit::SetPath {
-                segments,
-                value: value(speaker),
-            }),
-            None => self.edits.push(ConfigEdit::ClearPath { segments }),
-        }
-        self
-    }
-
-    pub fn set_realtime_voice(mut self, voice: Option<&str>) -> Self {
-        let segments = vec!["realtime".to_string(), "voice".to_string()];
-        match voice {
-            Some(voice) => self.edits.push(ConfigEdit::SetPath {
-                segments,
-                value: value(voice),
-            }),
-            None => self.edits.push(ConfigEdit::ClearPath { segments }),
-        }
         self
     }
 

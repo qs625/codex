@@ -80,10 +80,10 @@ function useStableHandlers() {
       onRunSlashCommand: () => {},
       onUpdateRunConfig: () => {},
       onSendMessage: () => {},
+      onQueueMessage: () => {},
       onSelectInjectedContext: () => {},
       onSelectToolTransaction: () => {},
       onStopTurn: () => {},
-      onToggleVoiceCapture: () => {},
     }),
     [],
   );
@@ -182,8 +182,6 @@ function Harness() {
     selectedThreadId,
     selectedInjectedContextItemId: null,
     selectedToolTransactionId: null,
-    voiceCaptureMessage: null,
-    voiceCaptureStatus: "idle" as const,
     ...handlers,
   };
 

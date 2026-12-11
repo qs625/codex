@@ -8,7 +8,7 @@ use crate::metadata;
 use crate::sqlite_metrics;
 use chrono::DateTime;
 use chrono::Utc;
-use utils_path::normalize_for_path_comparison;
+use utils_absolute_path::normalize_for_path_comparison;
 use protocol::ThreadId;
 use protocol::dynamic_tools::DynamicToolSpec;
 use protocol::protocol::RolloutItem;
@@ -125,6 +125,9 @@ async fn try_init_with_roots_inner(
                 sqlite_home.display()
             )
         })?;
+    // Migrate titles that older builds stored only in the legacy session index
+    // before the backfill gate so they are visible immediately after upgrade.
+    metadata::migrate_legacy_session_index_titles(runtime.as_ref(), codex_home.as_path()).await;
     let backfill_gate_started = Instant::now();
     let backfill_gate_result = wait_for_backfill_gate(
         runtime.as_ref(),
@@ -139,6 +142,22 @@ async fn try_init_with_roots_inner(
         &backfill_gate_result,
     );
     backfill_gate_result?;
+    // Older archive paths moved the rollout and marked the row archived without
+    // writing a terminal lifecycle, leaving `active` rows whose rollout no longer
+    // exists. There is no live turn behind such a row, so settle it once at
+    // startup. Best-effort: a repair failure must not block startup.
+    match runtime
+        .repair_archived_active_threads_without_rollout()
+        .await
+    {
+        Ok(repaired) if repaired > 0 => {
+            info!("settled {repaired} stale archived thread lifecycle status(es) at startup");
+        }
+        Ok(_) => {}
+        Err(err) => {
+            warn!("failed to settle stale archived thread lifecycle statuses: {err}");
+        }
+    }
     Ok(runtime)
 }
 
@@ -298,52 +317,6 @@ fn cursor_to_anchor(cursor: Option<&Cursor>) -> Option<Anchor> {
 
 pub fn normalize_cwd_for_state_db(cwd: &Path) -> PathBuf {
     normalize_for_path_comparison(cwd).unwrap_or_else(|_| cwd.to_path_buf())
-}
-
-/// List thread ids from SQLite for parity checks without rollout scanning.
-#[allow(clippy::too_many_arguments)]
-pub async fn list_thread_ids_db(
-    context: Option<&dyn StateDbRuntime>,
-    _codex_home: &Path,
-    page_size: usize,
-    cursor: Option<&Cursor>,
-    sort_key: ThreadSortKey,
-    allowed_sources: &[SessionSource],
-    model_providers: Option<&[String]>,
-    archived_only: bool,
-    stage: &str,
-) -> Option<Vec<ThreadId>> {
-    let ctx = context?;
-    let anchor = cursor_to_anchor(cursor);
-    let allowed_sources: Vec<String> = allowed_sources
-        .iter()
-        .map(|value| match serde_json::to_value(value) {
-            Ok(Value::String(s)) => s,
-            Ok(other) => other.to_string(),
-            Err(_) => String::new(),
-        })
-        .collect();
-    let model_providers = model_providers.map(<[String]>::to_vec);
-    match ctx
-        .list_thread_ids(
-            page_size,
-            anchor.as_ref(),
-            match sort_key {
-                ThreadSortKey::CreatedAt => StateSortKey::CreatedAt,
-                ThreadSortKey::UpdatedAt => StateSortKey::UpdatedAt,
-            },
-            allowed_sources.as_slice(),
-            model_providers.as_deref(),
-            archived_only,
-        )
-        .await
-    {
-        Ok(ids) => Some(ids),
-        Err(err) => {
-            warn!("state db list_thread_ids failed during {stage}: {err}");
-            None
-        }
-    }
 }
 
 /// List thread metadata from SQLite without rollout directory traversal.

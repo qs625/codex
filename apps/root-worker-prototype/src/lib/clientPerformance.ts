@@ -37,7 +37,7 @@ type Reason = "complete" | "interrupted" | "continuity" | "reconciled" | "missin
 
 export function createOutputSummary(now = () => performance.now(), emit: (value: object) => void = (value) => {
   console.info(`[morpheus] stream-summary ${JSON.stringify(value)}`);
-}, schedule = (fn: () => void, ms: number) => setTimeout(fn, ms)) {
+}, schedule: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms)) {
   let identity: Identity | null = null;
   let started = 0;
   let done = false;

@@ -59,17 +59,18 @@ function shouldMergeConversationEntry(
   nextEntry: ConversationEntry,
   compactSummaryEntryIds: ReadonlySet<string>,
 ) {
-  if (previousEntry.fileChange || nextEntry.fileChange) {
-    return (
-      kind === "tool" &&
-      nextEntry.kind === "tool" &&
-      Boolean(previousEntry.fileChange && nextEntry.fileChange) &&
-      previousEntry.turnId !== undefined &&
-      previousEntry.turnId === nextEntry.turnId
-    );
+  if (nextEntry.kind === "compact") {
+    return false;
   }
 
-  if (nextEntry.kind === "compact") {
+  if (kind === "mcpInput" && nextEntry.kind === "mcpInput") {
+    // Consecutive same-source inputs merge into one cluster. `external_app`
+    // additionally requires the same label; client inputs never merge with any
+    // other source (they only merge with each other).
+    return mcpInputSourceKey(previousEntry) === mcpInputSourceKey(nextEntry);
+  }
+
+  if (kind === "mcpInput" || nextEntry.kind === "mcpInput") {
     return false;
   }
 
@@ -79,6 +80,20 @@ function shouldMergeConversationEntry(
 
   if (kind === "tool" && nextEntry.kind === "tool") {
     if (previousEntry.turnId !== nextEntry.turnId) {
+      return false;
+    }
+    // Reply result cards are first-class rows; never merge them into a tool
+    // group (the renderer shows one ReplyCardRow per cell and would drop the
+    // other entries).
+    if (previousEntry.replyCard || nextEntry.replyCard) {
+      return false;
+    }
+    // Patch entries only merge inside a known turn: two entries whose turn id
+    // is unknown may belong to different turns, so keep them separate.
+    if (
+      (previousEntry.fileChange || nextEntry.fileChange) &&
+      previousEntry.turnId === undefined
+    ) {
       return false;
     }
     if (
@@ -93,6 +108,10 @@ function shouldMergeConversationEntry(
     ) {
       return false;
     }
+    // Actual inter-agent rows (with `interAgent` presentation) are first-class
+    // visible rows: never merge them with an adjacent ordinary tool. Plain
+    // agent-query tools (`read_agent`, `list_agents`, `wait`, `closeAgent`) have
+    // no `interAgent` and may group like any other tool.
     if (Boolean(previousEntry.interAgent) !== Boolean(nextEntry.interAgent)) {
       return false;
     }
@@ -105,6 +124,11 @@ function shouldMergeConversationEntry(
     previousEntry.role === "agent" &&
     nextEntry.role === "agent"
   ) {
+    // An explicit reply row is a first-class visible answer; keep it separate
+    // from surrounding agent "thinking" so it never merges into a folded run.
+    if (previousEntry.replyRow || nextEntry.replyRow) {
+      return false;
+    }
     if (
       compactSummaryEntryIds.has(previousEntry.id) ||
       compactSummaryEntryIds.has(nextEntry.id)
@@ -144,4 +168,20 @@ function isStandaloneNotificationEntry(entry: ConversationEntry) {
     entry.toolCategory === "childCompletion" ||
     entry.toolCategory === "subagentNotification"
   );
+}
+
+/// Identity used to decide whether two adjacent `mcpInput` entries belong to the
+/// same cluster. `external_app` sources must also match on `label` and the
+/// chat/thread they came from, so a cluster never mixes facts from different
+/// conversations; other kinds merge on kind alone.
+function mcpInputSourceKey(entry: ConversationEntry): string {
+  const source = entry.mcpInput?.source;
+  const kind = source?.kind ?? "unknown";
+  if (kind === "external_app") {
+    const lark = entry.mcpInput?.lark;
+    const chat = lark?.chatId ?? "";
+    const thread = lark?.threadId ?? "";
+    return `${kind}:${source?.label?.trim() ?? ""}:${chat}:${thread}`;
+  }
+  return kind;
 }

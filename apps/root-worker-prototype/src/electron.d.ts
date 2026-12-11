@@ -134,6 +134,21 @@ declare global {
         reason?: string;
       }>;
       setUiLocale: (locale: "en" | "zh-CN") => Promise<{ locale: "en" | "zh-CN" }>;
+      listCloudAgentInstances: () => Promise<unknown>;
+      listCloudAgentProfiles: () => Promise<unknown>;
+      spawnCloudAgentInstance: (input: {
+        name: string;
+        description: string;
+        initialInstruction: string;
+        profileName: string;
+        appId: string;
+        appSecret: string;
+        newBot: boolean;
+      }) => Promise<unknown>;
+      sendCloudAgentInput: (threadId: string, text: string) => Promise<unknown>;
+      readCloudAgentConversation: (threadId: string) => Promise<unknown>;
+      beginCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
+      pollCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
       bootstrap: () => Promise<{
         workspace: string;
         threads: unknown[];
@@ -751,6 +766,7 @@ declare global {
         }>;
         annotations?: import("./lib/sendMessagePayload").ConversationAnnotationPayload[];
         expectedTurnId?: string | null;
+        queueForNextTurn?: boolean;
       }) => Promise<unknown>;
       interruptTurn: (payload: {
         threadId: string;
@@ -770,20 +786,6 @@ declare global {
         status: string;
         platform: string;
       }>;
-      startRealtime: (payload: {
-        threadId: string;
-        outputModality?: "text" | "audio";
-        prompt?: string | null;
-        realtimeSessionId?: string | null;
-        transport?:
-          | { type: "websocket" }
-          | {
-              type: "webrtc";
-              sdp: string;
-            };
-        voice?: string | null;
-      }) => Promise<unknown>;
-      stopRealtime: (payload: { threadId: string }) => Promise<unknown>;
       subscribe: (
         listener: (event: {
           type: "notification" | "request" | "status";
@@ -795,20 +797,12 @@ declare global {
             reason?: string;
             mobileConnection?: AndroidConnectionInfo;
             lifecycle?: {
-              type:
-                | "rendererReload"
-                | "installedArtifactUpdate"
-                | "clientRelaunch";
+              type: "rendererReload";
               phase:
                 | "received"
                 | "executing"
-                | "preparing"
-                | "selected"
                 | "shuttingDownAppServer"
                 | "exiting"
-                | "building"
-                | "updated"
-                | "relaunching"
                 | "reloading"
                 | "reloaded"
                 | "fullRelaunchFallback"

@@ -77,11 +77,10 @@ pub(super) fn matching_rollout_file_name(
         });
     };
     let file_name_text = file_name.to_string_lossy();
-    let required_file_suffix = format!("{thread_id}.jsonl");
-    let required_container_suffix = thread_id.to_string();
-    if file_name_text.ends_with(required_file_suffix.as_str())
-        || file_name_text.ends_with(required_container_suffix.as_str())
-    {
+    // Names no longer end with the thread id: a thread directory may carry
+    // `__<role>__<path>` suffixes. Parse the id embedded in the name instead.
+    let parsed_id = rollout::parse_uuid_from_rollout_name(file_name_text.as_ref());
+    if parsed_id.is_some_and(|uuid| uuid.to_string() == thread_id.to_string()) {
         Ok(file_name)
     } else {
         Err(ThreadStoreError::InvalidRequest {
@@ -172,7 +171,7 @@ fn head_path_for_directory_container(container: &Path) -> PathBuf {
     {
         return container.join(head);
     }
-    container.join("rollout.jsonl")
+    rollout::directory_base_segment_path(container)
 }
 
 fn related_flat_rollout_paths(base_path: &Path) -> ThreadStoreResult<Vec<PathBuf>> {
@@ -339,20 +338,31 @@ fn thread_id_from_rollout_path(path: &Path) -> Option<ThreadId> {
 }
 
 fn thread_id_from_rollout_name(name: &str) -> Option<ThreadId> {
-    let stem = name.strip_suffix(".jsonl").unwrap_or(name);
-    if stem.len() < 37 {
-        return None;
-    }
-    let uuid_start = stem.len().saturating_sub(36);
-    if !stem[..uuid_start].ends_with('-') {
-        return None;
-    }
-    ThreadId::from_string(&stem[uuid_start..]).ok()
+    let uuid = rollout::parse_uuid_from_rollout_name(name)?;
+    ThreadId::from_string(&uuid.to_string()).ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::is_safe_segment_file_name;
+    use super::matching_rollout_file_name;
+    use protocol::ThreadId;
+    use std::path::Path;
+    use uuid::Uuid;
+
+    #[test]
+    fn matching_rollout_file_name_accepts_role_and_path_suffix() {
+        let uuid = Uuid::from_u128(0x1234_5678_9abc_def0_1234_5678_9abc_def0);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+        let name = format!("rollout-{uuid}__project-pm__self-owner");
+        let path = Path::new("/tmp/sessions").join(&name);
+        let matched = matching_rollout_file_name(&path, thread_id, &path)
+            .expect("flat container name should match");
+        assert_eq!(matched.to_string_lossy(), name);
+
+        let other = ThreadId::from_string(&Uuid::from_u128(9).to_string()).expect("thread id");
+        assert!(matching_rollout_file_name(&path, other, &path).is_err());
+    }
 
     #[test]
     fn safe_segment_file_name_rejects_paths_outside_collection() {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Input 来源标识 + reply tool · 设计 Review</title>
+<title>input 统一右对齐带来源 · 消息间活动整体折叠 · 客户端 reply MCP server · 设计 Review</title>
 <style>
   :root{
     --bg:#fafaf9; --panel:#fefdfb; --line:rgba(0,0,0,.08); --line-strong:rgba(0,0,0,.14);
@@ -17,35 +17,32 @@
     font-family:"SF Pro Display","Segoe UI",sans-serif;
     font-size:14px; line-height:1.6; -webkit-font-smoothing:antialiased;
   }
-  .layout{display:grid; grid-template-columns:232px minmax(0,1fr); min-height:100vh}
-  /* ---------- left nav ---------- */
+  .layout{display:grid; grid-template-columns:248px minmax(0,1fr); min-height:100vh}
   nav.toc{
     position:sticky; top:0; align-self:start; height:100vh; overflow-y:auto;
-    padding:22px 16px 32px; border-right:1px solid var(--line);
-    background:rgba(250,250,249,.9); backdrop-filter:blur(8px);
+    padding:22px 14px 32px; border-right:1px solid var(--line);
+    background:rgba(250,250,249,.92); backdrop-filter:blur(8px);
   }
-  nav.toc .brand{font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-bottom:14px}
-  nav.toc ol{list-style:none; margin:0; padding:0; counter-reset:s}
-  nav.toc li{margin:0 0 2px}
+  nav.toc .brand{font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin-bottom:14px; line-height:1.5; overflow-wrap:anywhere}
+  nav.toc ol{list-style:none; margin:0; padding:0; min-width:0}
+  nav.toc li{margin:0 0 1px}
   nav.toc a{
-    display:block; padding:6px 10px; border-radius:8px; color:var(--text);
-    text-decoration:none; font-size:13px; line-height:1.4;
+    display:block; padding:5px 9px; border-radius:8px; color:var(--text);
+    text-decoration:none; font-size:12.5px; line-height:1.4; overflow-wrap:anywhere;
   }
   nav.toc a:hover{background:rgba(0,0,0,.05)}
   nav.toc a .n{color:var(--muted); font-variant-numeric:tabular-nums; margin-right:7px}
-  nav.toc .sep{height:1px; background:var(--line); margin:12px 6px}
-  /* ---------- content ---------- */
-  main{padding:34px 40px 96px; max-width:1180px}
-  section{scroll-margin-top:20px; padding-bottom:34px; margin-bottom:34px; border-bottom:1px solid var(--line)}
+  nav.toc .sep{height:1px; background:var(--line); margin:11px 6px}
+  main{padding:32px 38px 96px; max-width:1180px}
+  section{scroll-margin-top:20px; padding-bottom:32px; margin-bottom:32px; border-bottom:1px solid var(--line)}
   section:last-of-type{border-bottom:0}
   h1{font-size:21px; line-height:1.35; margin:0 0 6px; font-weight:600; letter-spacing:-.01em}
   h2{font-size:15px; margin:0 0 4px; font-weight:600}
   h2 .n{color:var(--muted); font-variant-numeric:tabular-nums; margin-right:8px; font-weight:500}
-  h3{font-size:13px; margin:18px 0 6px; font-weight:600; color:var(--muted); letter-spacing:.02em}
-  p{margin:6px 0; color:var(--text)}
+  h3{font-size:12.5px; margin:16px 0 5px; font-weight:600; color:var(--muted); letter-spacing:.02em}
+  p{margin:6px 0}
   p.sub{color:var(--muted); font-size:13px; margin-bottom:14px}
   .lead{font-size:13.5px; color:var(--muted)}
-  /* images */
   figure{margin:14px 0 0}
   button.shot{
     display:block; width:100%; padding:0; margin:0; border:1px solid var(--line-strong);
@@ -55,34 +52,36 @@
   button.shot:hover{border-color:rgba(0,0,0,.24)}
   button.shot:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
   button.shot img{display:block; width:100%; height:auto}
-  button.shot.narrow img{max-width:360px; margin:0 auto}
+  button.shot.narrow img{max-width:340px; margin:0 auto}
   figcaption{font-size:12px; color:var(--muted); margin-top:7px; display:flex; gap:8px; flex-wrap:wrap}
   figcaption .src{color:var(--muted)}
   .pair{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start}
-  .pair.tight{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
-  .label{
-    font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted);
-    margin:0 0 5px;
-  }
-  .note{
-    border-left:2px solid var(--line-strong); padding:2px 0 2px 12px;
-    color:var(--muted); font-size:13px; margin:14px 0;
-  }
+  .pair.tight{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+  .grid3{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; align-items:start}
+  .label{font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin:0 0 5px}
+  .note{border-left:2px solid var(--line-strong); padding:2px 0 2px 12px; color:var(--muted); font-size:13px; margin:14px 0}
   .note.warn{border-left-color:var(--warn)}
+  .refgap{
+    border:1px dashed rgba(178,59,59,.4); border-radius:12px; padding:14px 16px;
+    background:#fdf7f7; color:#7c3a3a; font-size:12.5px; line-height:1.55;
+  }
+  .refgap b{display:block; margin-bottom:4px; font-size:12px}
   ul.tight{margin:6px 0; padding-left:18px}
   ul.tight li{margin:3px 0}
   code{
     font-family:"SF Mono",ui-monospace,Menlo,monospace; font-size:12px;
     background:rgba(0,0,0,.05); padding:1px 5px; border-radius:4px;
+    overflow-wrap:anywhere;
   }
   table{border-collapse:collapse; width:100%; font-size:12.5px; margin:10px 0}
   th,td{text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top}
   th{color:var(--muted); font-weight:600; font-size:11.5px; letter-spacing:.03em}
-  td code{white-space:nowrap}
+  td code{white-space:normal; overflow-wrap:anywhere}
+  .tablewrap{overflow-x:auto}
   .tag{display:inline-block; font-size:11px; padding:0 6px; border-radius:5px; border:1px solid var(--line-strong); color:var(--muted)}
   .tag.ok{color:var(--ok); border-color:rgba(31,138,76,.35)}
   .tag.bad{color:var(--warn); border-color:rgba(178,59,59,.35)}
-  /* ---------- lightbox ---------- */
+  .srcchip{display:inline-flex; align-items:center; gap:4px; font-size:11.5px; color:var(--muted); border:1px solid var(--line-strong); border-radius:999px; padding:0 7px}
   dialog.review-lightbox{
     border:0; padding:0; background:transparent; max-width:none; max-height:none;
     width:100vw; height:100vh; overflow:hidden;
@@ -107,402 +106,704 @@
   }
   .review-lightbox__close:focus-visible{outline:2px solid #fff; outline-offset:2px}
   body.lb-open{overflow:hidden}
-  /* ---------- responsive ---------- */
   @media (max-width:860px){
-    .layout{grid-template-columns:1fr}
-    nav.toc{
+    .layout{grid-template-columns:minmax(0,1fr)}
+    nav.toc{min-width:0;
       position:sticky; top:0; height:auto; max-height:44vh; border-right:0;
       border-bottom:1px solid var(--line); padding:12px 14px;
     }
     main{padding:20px 16px 72px}
-    .pair,.pair.tight{grid-template-columns:1fr}
+    .pair,.pair.tight,.grid3{grid-template-columns:1fr}
+    table{display:block; overflow-x:auto; white-space:normal}
+    .review-lightbox__dialog{width:100vw; height:100vh; max-width:100vw; max-height:100vh; margin:0}
+    .review-lightbox__image{border-radius:0}
+    .review-lightbox__close{top:8px; right:8px; width:44px; height:44px}
   }
 </style>
 </head>
 <body>
 <div class="layout">
   <nav class="toc" aria-label="设计步骤目录">
-    <div class="brand">Input 来源 · Reply</div>
+    <div class="brand">input 统一 · 活动折叠 · reply MCP</div>
     <ol>
-      <li><a href="#overview"><span class="n">00</span>当前 baseline</a></li>
-      <li><a href="#step-1"><span class="n">01</span>来源标识常驻</a></li>
-      <li><a href="#step-2"><span class="n">02</span>展开查看明细</a></li>
-      <li><a href="#step-3"><span class="n">03</span>多来源并存</a></li>
-      <li><a href="#step-4"><span class="n">04</span>reply 定向送达</a></li>
-      <li><a href="#step-5"><span class="n">05</span>来源断开与恢复</a></li>
-      <li><a href="#step-6"><span class="n">06</span>窄屏重排</a></li>
-      <li><a href="#step-7"><span class="n">07</span>客户端来源</a></li>
+      <li><a href="#baseline"><span class="n">00</span>当前 baseline</a></li>
+      <li><a href="#identity"><span class="n">01</span>client input 与外部 input</a></li>
+      <li><a href="#sources"><span class="n">02</span>四种来源与同源合并</a></li>
+      <li><a href="#outer-fold"><span class="n">03</span>消息间活动整体折叠</a></li>
+      <li><a href="#inner"><span class="n">04</span>展开后的双层结构</a></li>
+      <li><a href="#segments"><span class="n">05</span>按消息切段</a></li>
+      <li><a href="#single"><span class="n">06</span>单条活动段</a></li>
+      <li><a href="#streaming"><span class="n">07</span>流式仍收起</a></li>
+      <li><a href="#reply"><span class="n">08</span>reply 按来源分发</a></li>
+      <li><a href="#narrow"><span class="n">09</span>窄屏对话</a></li>
     </ol>
     <div class="sep"></div>
     <ol>
-      <li><a href="#contract"><span class="n">A</span>交互与 typed 契约</a></li>
+      <li><a href="#contract"><span class="n">A</span>交互 contract</a></li>
       <li><a href="#brief"><span class="n">B</span>实现 brief</a></li>
       <li><a href="#accept"><span class="n">C</span>验收矩阵</a></li>
       <li><a href="#gaps"><span class="n">D</span>证据缺口</a></li>
+      <li><a href="#decisions"><span class="n">E</span>本轮决策</a></li>
     </ol>
   </nav>
 
   <main>
-    <h1>Input 来源标识 + reply tool + 非回复 item 默认折叠</h1>
-    <p class="lead">每条 input 带稳定 id 与来源；非 reply item 折叠为一行 debug 摘要；只有 <code>reply</code> 工具调用算对外回应。</p>
+    <h1>所有 input（含客户端）统一右对齐带来源 · 消息间活动整体折叠 · 客户端 reply MCP server</h1>
+    <p class="lead">客户端输入也走 MCP input：后端生成 <code>input_id</code>，<code>source.kind = "client"</code>，在对话区右侧以「你」呈现。所有 input 同侧右对齐，外部来源带来源图标与名称；不新增右侧 panel、不新增 rail 入口。消息之间的左侧活动 item 聚合成外层整体折叠块（input 与 artifact 行留在原位），展开后原样挂现有 <code>tool-v3-group</code>。reply 由客户端实现的 MCP server 提供，按来源 case by case，第一期 lark 仅文本、client 支持文本 / SVG / 图表源码。</p>
 
-    <section id="overview">
+    <section id="baseline">
       <h2><span class="n">00</span>当前 baseline</h2>
-      <p class="sub">浅色安装态，3456×2234。折叠行、气泡、侧栏与右面板的真实取值作为后续所有状态的底。</p>
+      <p class="sub">浅色安装态全窗 + 现有折叠行局部。后续所有状态沿用同一 shell、密度、右栏与 composer，不新造面板。</p>
       <figure>
         <button type="button" class="shot"
           data-morpheus-review-image="assets/baseline-morpheus-light.png"
           data-caption="Morpheus 当前安装态全窗 baseline（浅色）"
           data-source="Morpheus installed app · 3456×2234">
-          <img src="assets/baseline-morpheus-light.png" alt="Morpheus 当前安装态全窗截图，左侧项目列表，中间对话，右侧 Thread 分析面板">
+          <img src="assets/baseline-morpheus-light.png" alt="Morpheus 当前安装态全窗截图：左侧项目与 thread 列表，中间对话，右侧 Thread 分析面板，底部 composer 与 footer 指标">
         </button>
         <figcaption><span>真实 baseline</span><span class="src">安装态 3456×2234</span></figcaption>
       </figure>
-
-      <h3>现有折叠行的真实结构（可复用，不另造组件）</h3>
-      <figure>
-        <button type="button" class="shot"
-          data-morpheus-review-image="assets/baseline-collapsed-rows.png"
-          data-caption="现有 tool-v3 折叠行：单行摘要 + 右侧状态徽标"
-          data-source="Morpheus installed app · 裁切">
-          <img src="assets/baseline-collapsed-rows.png" alt="现有折叠行局部截图，显示单行摘要与右侧 N 项已完成徽标">
-        </button>
-        <figcaption><span>真实 baseline 局部</span><span class="src">tool-v3-group</span></figcaption>
-      </figure>
-      <div class="note">
-        DOM 事实：<code>article.tool-row.tool-v3-group</code> 内是 <code>button.tool-v3-header</code>（带 <code>aria-expanded</code> / <code>aria-controls</code>），展开容器 <code>.tool-v3-list</code> 默认 <code>hidden</code> 且 <code>role="group"</code>。本设计沿用这套语义，只增加「来源」这一维。
-      </div>
-    </section>
-
-    <section id="step-1" data-review-step="1">
-      <h2><span class="n">01</span>来源标识常驻，非回复内容压成一行</h2>
-      <p class="sub">用户发出问题 → agent 回应。每条 input 在 byline 上带来源与 id；思考与 Tool 默认折叠为一行。</p>
-      <figure>
-        <button type="button" class="shot"
-          data-morpheus-review-image="assets/story-collapsed.png"
-          data-caption="步骤 1：客户端输入与 agent 回复各自带来源 chip，思考与 Tool 折叠为一行"
-          data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-collapsed.png" alt="Morpheus 对话中用户消息带客户端来源与 id，agent 消息带 Agent 来源与 id，下方思考与 Tool 折叠为一行">
-        </button>
-        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
-      </figure>
-      <div class="pair tight" style="margin-top:14px">
+      <div class="pair tight">
         <figure>
-          <p class="label">参考 · 折叠行密度</p>
+          <p class="label">现有折叠行结构</p>
           <button type="button" class="shot"
-            data-morpheus-review-image="assets/ref-github-collapsed-activity.png"
-            data-caption="GitHub PR 时间线：非评论活动压缩成细窄单行"
-            data-source="github.com/microsoft/vscode/pull/200000">
-            <img src="assets/ref-github-collapsed-activity.png" alt="GitHub PR 时间线截图，标题变更与指派等系统活动显示为细窄单行">
+            data-morpheus-review-image="assets/baseline-collapsed-rows.png"
+            data-caption="现有 tool-v3 折叠行：apply_patch 与 Tool 组均为单行摘要 + 右侧已完成徽标"
+            data-source="Morpheus installed app · 裁切">
+            <img src="assets/baseline-collapsed-rows.png" alt="现有折叠行局部截图：apply_patch 一行摘要与 Tool 组一行摘要，右侧分别显示已完成与计数徽标">
           </button>
-          <figcaption><span>真实参考</span><span class="src">GitHub PR</span></figcaption>
+          <figcaption><span>真实 baseline 局部</span><span class="src">tool-v3-group · 裁自安装态</span></figcaption>
         </figure>
         <div>
-          <h3>采用 / 拒绝</h3>
+          <h3>保留</h3>
           <ul class="tight">
-            <li>采用：系统活动与人类内容用密度差区分，单行不抢注意力。</li>
-            <li>拒绝：灰色时间轴竖线与两列布局，Morpheus 保持单列 Conversation。</li>
+            <li>右侧 input 行的几何沿用现有 <code>.message-row-user</code>（<code>row-reverse</code>、无头像、<code>flex:0 1 76%</code>、<code>border-radius:16px</code>），视觉上与现在的「你」一致。</li>
+            <li><code>article.tool-row.tool-v3-group</code> / <code>button.tool-v3-header</code> 的语义、文案与密度保持现状（唯一例外见 E 节第 7 行：组内 apply_patch 的嵌套 header 已由 <code>9ec186a706</code> 改为同级行，不在本设计范围）。</li>
+            <li>右侧 rail、右栏、composer、footer 指标位置不变。</li>
           </ul>
-          <h3>为什么来源不能用颜色</h3>
+          <h3>修订</h3>
           <ul class="tight">
-            <li>来源是语义，不是装饰；必须有文本标签与可访问名称。</li>
-            <li>来源 chip 放在 byline，与发送者同一行；折叠行只表达「这里有内部活动」。</li>
+            <li>所有 input（含客户端）都以 <code>mcpInput</code> 渲染在对话区右侧；客户端输入不再走独立的 <code>UserMessage</code> 行。</li>
+            <li>新增一层比 tool-v3 更外层的整体折叠，两层折叠并存。</li>
+            <li>reply 改由客户端 MCP server 提供，渲染按来源分发；卡片不挂 ref 与目标 chip。</li>
           </ul>
         </div>
       </div>
+      <p class="note">现状源码里 input 由 <code>McpInputRow</code> 渲染成对话列里的 <code>article.mcp-input-row</code>（<code>apps/root-worker-prototype/src/components/Conversation.tsx</code>：<code>McpInputRow</code> 定义在 1909 行，<code>article.mcp-input-row</code> 在 1922 行）。本设计把它换成右侧来源簇，而不是移出对话区。</p>
     </section>
 
-    <section id="step-2" data-review-step="2">
-      <h2><span class="n">02</span>展开后逐项查看内部活动</h2>
-      <p class="sub">点击折叠行 → 展开逐项明细，含类型、摘要与耗时；这些都不是对外回应。</p>
+    <section id="identity" data-review-step="1">
+      <h2><span class="n">01</span>客户端输入也是 input，只是头部显示「你」</h2>
+      <p class="sub">agent 消息在左；所有 input 在右。客户端 input 头部是「你」，外部来源是「来源图标 + 来源名」；两者底层同构。下一步：看四种来源同时出现。</p>
       <figure>
         <button type="button" class="shot"
-          data-morpheus-review-image="assets/story-expanded.png"
-          data-caption="步骤 2：展开折叠组，逐项显示类型、摘要与耗时"
+          data-morpheus-review-image="assets/story-input-user-vs-source.png"
+          data-caption="步骤 1：左侧 agent 消息；右侧「你」（source.kind = client 的 input）+ 常规气泡；下方右侧「外部应用 · 飞书」+ 来源图标 + 入站气泡；消息之间为收起活动行"
           data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-expanded.png" alt="展开后的思考与 Tool 列表，每行显示类型、摘要与耗时">
+          <img src="assets/story-input-user-vs-source.png" alt="Morpheus 对话截图：左侧 agent 消息，右侧「你」input 与「外部应用 · 飞书」input，两者都右对齐，外部 input 头部带图标与来源名">
         </button>
-        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
       </figure>
       <div class="pair tight" style="margin-top:14px">
         <figure>
-          <p class="label">参考 · 紧凑行</p>
+          <p class="label">参考 · Morpheus 现有右侧输入行</p>
           <button type="button" class="shot"
-            data-morpheus-review-image="assets/ref-chatgpt-collapsed-row.png"
-            data-caption="ChatGPT 折叠的思考耗时行"
-            data-source="chatgpt.com">
-            <img src="assets/ref-chatgpt-collapsed-row.png" alt="ChatGPT 界面中显示用时 29s 的折叠思考行">
+            data-morpheus-review-image="assets/ref-morpheus-user-right.png"
+            data-caption="真实 Morpheus 对话：输入行右对齐、显示「You」、蓝底气泡；agent 消息左对齐带头像"
+            data-source="Morpheus 安装态 · inter-agent-directionality 取证 · 1584×993">
+            <img src="assets/ref-morpheus-user-right.png" alt="真实 Morpheus 对话截图，右侧 You 消息使用蓝色右对齐气泡，左侧为 agent 白色气泡">
           </button>
-          <figcaption><span>真实参考</span><span class="src">ChatGPT</span></figcaption>
+          <figcaption><span>真实参考</span><span class="src">Morpheus 自身 · 采用右对齐几何</span></figcaption>
         </figure>
-        <div>
-          <h3>采用 / 拒绝</h3>
-          <ul class="tight">
-            <li>采用：耗时 + 折叠箭头合成一个可点击头部。</li>
-            <li>拒绝：把展开项伪装成消息气泡；它们是 debug 信息，密度必须低于正文。</li>
-          </ul>
-          <h3>键盘</h3>
-          <ul class="tight">
-            <li>头部即 button：Enter / Space 切换，<code>aria-expanded</code> 同步。</li>
-            <li>展开后焦点进入第一行，Esc 收起并回到头部。</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <section id="step-3" data-review-step="3">
-      <h2><span class="n">03</span>多来源并存，来源必须可区分</h2>
-      <p class="sub">外部 App 输入与内部 agent 输入同屏时，每条都带自己的来源标识。</p>
-      <figure>
-        <button type="button" class="shot"
-          data-morpheus-review-image="assets/story-multi.png"
-          data-caption="步骤 3：四条 input 同屏，id 互不相同——客户端 in_01J8K2、Agent in_01J8K5、飞书 in_01J8KD、Agent in_01J8KF"
-          data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-multi.png" alt="对话中四条 input 同屏：你 16:20 客户端 in_01J8K2，/self 16:22 Agent in_01J8K5，王倩·设计群 16:31 外部来源·飞书 in_01J8KD，/self 16:32 Agent in_01J8KF">
-        </button>
-        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
-      </figure>
-      <div class="pair tight" style="margin-top:14px">
         <figure>
-          <p class="label">参考 · 常驻归属</p>
-          <button type="button" class="shot"
-            data-morpheus-review-image="assets/ref-zulip-recipient-header.png"
-            data-caption="Zulip topic 顶部常驻 recipient header：频道 › 话题"
-            data-source="chat.zulip.org">
-            <img src="assets/ref-zulip-recipient-header.png" alt="Zulip 话题页顶部显示频道与话题归属的 recipient header">
-          </button>
-          <figcaption><span>真实参考</span><span class="src">Zulip</span></figcaption>
-        </figure>
-        <div>
-          <h3>采用 / 拒绝</h3>
-          <ul class="tight">
-            <li>采用：归属用「层级文本」常驻表达，不靠颜色。</li>
-            <li>拒绝：三栏布局与头像堆叠。</li>
-          </ul>
-          <h3>约束</h3>
-          <ul class="tight">
-            <li>来源名用原始专名（飞书 / Slack / GitHub），不翻译。</li>
-            <li>同一来源多次输入共享来源标识，但每条 input 各自有 id。</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <section id="step-4" data-review-step="4">
-      <h2><span class="n">04</span>reply 按 id 定向送达</h2>
-      <p class="sub">agent 调用 <code>reply</code> → 独立 reply 卡片，目标 chip 与源消息同 id。</p>
-      <figure>
-        <button type="button" class="shot"
-          data-morpheus-review-image="assets/story-sent.png"
-          data-caption="步骤 4：reply 卡片的目标 chip 与飞书源消息同为 in_01J8KD"
-          data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-sent.png" alt="飞书来源消息下方的 Reply 卡片，目标 chip 显示同一 input id，右上角标记已送达">
-        </button>
-        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
-      </figure>
-      <div class="pair tight" style="margin-top:14px">
-        <figure>
-          <p class="label">参考 · 回复指向具体目标</p>
-          <button type="button" class="shot"
-            data-morpheus-review-image="assets/ref-discourse-quote-reply.png"
-            data-caption="Discourse 引用回复：被回复内容以带作者名的引用块呈现"
-            data-source="discuss.python.org">
-            <img src="assets/ref-discourse-quote-reply.png" alt="Discourse 论坛中回复上方带有被引用原帖与作者的引用块">
-          </button>
-          <figcaption><span>真实参考</span><span class="src">Discourse</span></figcaption>
-        </figure>
-        <div>
-          <h3>采用 / 拒绝</h3>
-          <ul class="tight">
-            <li>采用：目标归属跟着回复一起出现，不用回滚。</li>
-            <li>拒绝：整段正文引用，只保留一行目标标识 + 可展开原文。</li>
-          </ul>
-          <h3>语义边界</h3>
-          <ul class="tight">
-            <li>reply 是唯一对外回应；其余内容都是内部思考。</li>
-            <li>路由只认 <code>input_id</code>，不按顺序或文本猜测。</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <section id="step-5" data-review-step="5">
-      <h2><span class="n">05</span>来源断开：保留内容，可重试</h2>
-      <p class="sub">另一条飞书输入（in_01J8KE）来源已断开 → reply 标记「未送达」，正文不丢。这是 <code>unavailable</code> 态；<code>expired</code>（来源已过期）复用同一未送达视图，只换提示文案，重试与复制按钮不变。</p>
-      <figure>
-        <button type="button" class="shot"
-          data-morpheus-review-image="assets/story-failed.png"
-          data-caption="步骤 5：reply 未送达，行内提示来源已断开并提供重试/复制"
-          data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-failed.png" alt="飞书来源消息 in_01J8KE 下的 Reply 卡片标记未送达，红色提示来源已断开，附重试发送与复制内容按钮">
-        </button>
-        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
-      </figure>
-      <div class="pair tight" style="margin-top:14px">
-        <figure>
-          <p class="label">参考 · 线程内回复形态</p>
+          <p class="label">参考 · Slack 线程放在右侧面板（拒绝）</p>
           <button type="button" class="shot"
             data-morpheus-review-image="assets/ref-slack-thread.png"
-            data-caption="Slack 官方 thread 面板示意（mockup，非运行截图）"
-            data-source="Slack 官方产品示意">
-            <img src="assets/ref-slack-thread.png" alt="Slack 官方示意图中的 thread 回复面板">
+            data-caption="Slack 把线程回复放进右侧独立面板，主对话区只剩根消息"
+            data-source="Slack 桌面端 · 真实截图 · 1400×1063">
+            <img src="assets/ref-slack-thread.png" alt="Slack 桌面端截图，主频道在左，线程回复显示在右侧独立面板">
           </button>
-          <figcaption><span>官方示意（非实测）</span><span class="src">Slack</span></figcaption>
+          <figcaption><span>真实参考</span><span class="src">Slack · 拒绝右侧 panel 方案</span></figcaption>
         </figure>
+      </div>
+      <div class="pair tight">
         <div>
-          <h3>采用 / 拒绝</h3>
+          <h3>统一结构</h3>
           <ul class="tight">
-            <li>采用：回复留在原对话流内，按 id 定位目标。</li>
-            <li>拒绝：另开右侧 thread 面板；Morpheus 右侧已有 Thread 分析。</li>
-            <li>这张 Slack 图只支撑「回复归属可见」这一层，不支撑失败重试——失败态本身无对应参考。</li>
+            <li>客户端输入提交后由后端在 pending-input 入口生成 <code>input_id</code>，落成 <code>ThreadItem::McpInput</code>：<code>source.kind = "client"</code>、<code>created_at_ms</code>、<code>text</code> / <code>attachments</code>。</li>
+            <li>客户端只提交意图（<code>turn/start.input</code>），<b>不生成、不保存 <code>input_id</code></b>；<code>input_id</code> 完全由后端生成，客户端只读。</li>
+            <li>渲染上客户端 input 头部显示「你」，与现在的 user 视觉一致；不显示 <code>input_id</code>，但保留 <code>data-mcp-input-id</code> 与可访问描述。</li>
+            <li>外部来源头部显示「来源图标 + 来源名」+ 时间，永不出现「你」。</li>
+            <li>气泡底色：客户端 <code>rgba(250,250,249,.88)</code>（同现有 user），外部来源 <code>rgba(255,255,255,.6)</code>；不靠颜色承担语义。</li>
           </ul>
-          <h3>错误恢复</h3>
+        </div>
+        <div>
+          <h3>拒绝</h3>
           <ul class="tight">
-            <li>失败不弹 modal、不清空草稿、不回退到「最近来源」。</li>
-            <li>重试沿用同一 <code>input_id</code>，保证幂等。</li>
+            <li>拒绝把 input 放进右侧独立面板或 rail 入口（Slack 模式）。</li>
+            <li>拒绝为客户端输入保留一条独立的 <code>UserMessage</code> 渲染路径；<code>UserMessage</code> 只作为历史只读兼容。</li>
+            <li>拒绝用头像/颜色猜来源；来源只来自 typed <code>source.kind</code> 与 <code>label</code>。</li>
+            <li>拒绝客户端自行生成或持久化 <code>input_id</code>。</li>
           </ul>
         </div>
       </div>
     </section>
 
-    <section id="step-6" data-review-step="6">
-      <h2><span class="n">06</span>窄屏重排</h2>
-      <p class="sub">430px 视口下隐藏侧栏与分析面板，来源 chip 换行，reply 卡片不横向溢出。</p>
-      <figure>
-        <button type="button" class="shot narrow"
-          data-morpheus-review-image="assets/story-narrow.png"
-          data-caption="步骤 6：430×880 视口下同一对话的完整界面"
-          data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-narrow.png" alt="窄屏完整界面：顶栏、对话流与 composer，来源 chip 折行，reply 卡片占满宽度">
-        </button>
-        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 860×1760</span></figcaption>
-      </figure>
-      <div class="pair tight" style="margin-top:14px">
+    <section id="sources" data-review-step="2">
+      <h2><span class="n">02</span>四种来源各自有名字，连续同源合并成一簇</h2>
+      <p class="sub">客户端、Agent、事件、外部应用同时进来 → 每条簇头部显示对应图标与来源名；连续同源 input 合并，来源标识只出现一次。下一步：看活动如何折叠。</p>
+      <div class="pair tight">
         <figure>
-          <p class="label">参考 · 窄屏阅读</p>
-          <button type="button" class="shot narrow"
-            data-morpheus-review-image="assets/ref-discourse-narrow.png"
-            data-caption="Discourse 移动端帖子页：作者行、正文与操作在窄屏下重排"
-            data-source="discuss.python.org">
-            <img src="assets/ref-discourse-narrow.png" alt="Discourse 手机端帖子页面，作者行与正文在窄屏下纵向排列">
+          <p class="label">四种来源</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-four-sources.png"
+            data-caption="步骤 2a：外部应用 · 飞书 / 客户端 / Agent · dev-2 / 事件 · 每日复盘 依次右对齐出现，飞书 input 带 PDF 附件"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-four-sources.png" alt="Morpheus 对话中四条右对齐入站消息，分别标注外部应用飞书、客户端、Agent dev-2、事件每日复盘，并带来源图标">
           </button>
-          <figcaption><span>真实参考</span><span class="src">Discourse 移动端</span></figcaption>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
         </figure>
-        <div>
-          <h3>采用 / 拒绝</h3>
-          <ul class="tight">
-            <li>采用：作者行与正文上下分离，窄屏不靠横向滚动承载归属。</li>
-            <li>拒绝：移动端顶部导航与浮动分页按钮。</li>
-          </ul>
-          <h3>约束</h3>
-          <ul class="tight">
-            <li>来源 chip 优先折行，不截断、不省略 id。</li>
-            <li>reply 目标行允许折行，正文不截断。</li>
-            <li>折叠行徽标在窄屏下与标题同排，保持单行可点。</li>
-          </ul>
-        </div>
+        <figure>
+          <p class="label">连续同源合并</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-source-merged.png"
+            data-caption="步骤 2b：两条连续飞书 input 合并成一个右对齐簇，来源标识只出现一次；随后客户端 input 另起一簇"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-source-merged.png" alt="Morpheus 对话中两条连续飞书消息合并在同一来源头下，下一条客户端消息另起来源簇">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
       </div>
-    </section>
-
-    <section id="step-7" data-review-step="7">
-      <h2><span class="n">07</span>客户端来源：输入本身带 id</h2>
-      <p class="sub">用户从客户端输入 → reply 精确回到 <code>in_01J8K2</code>，验证 id 路由闭环。</p>
-      <figure>
-        <button type="button" class="shot"
-          data-morpheus-review-image="assets/story-client.png"
-          data-caption="步骤 7：reply 目标为客户端 in_01J8K2，与首条用户输入一致"
-          data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-client.png" alt="对话中 Reply 卡片目标 chip 为客户端 in_01J8K2，与首条用户输入 id 相同">
-        </button>
-        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
-      </figure>
       <div class="pair tight" style="margin-top:14px">
         <figure>
-          <p class="label">参考 · 多来源窗口</p>
+          <p class="label">参考 · 外部应用真实界面</p>
           <button type="button" class="shot"
             data-morpheus-review-image="assets/ref-feishu-window.png"
-            data-caption="飞书会话窗口：消息归属与发送者标识"
-            data-source="飞书桌面端">
-            <img src="assets/ref-feishu-window.png" alt="飞书桌面端会话窗口截图">
+            data-caption="飞书桌面端真实窗口：群聊、消息气泡与附件形态，作为「外部应用 · 飞书」来源命名的依据"
+            data-source="飞书桌面端 · 真实截图 · 3456×2170">
+            <img src="assets/ref-feishu-window.png" alt="飞书桌面端群聊窗口截图，包含消息气泡、发送者与附件">
           </button>
-          <figcaption><span>真实参考</span><span class="src">飞书</span></figcaption>
+          <figcaption><span>真实参考</span><span class="src">飞书 · 采用来源命名，不复制其视觉</span></figcaption>
         </figure>
+        <figure>
+          <p class="label">参考 · 来源写在消息头部</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-zulip-recipient-header.png"
+            data-caption="Zulip 群聊：每条消息头部给出发送者/收件人上下文，底部另有收件人栏"
+            data-source="Zulip Web · 真实截图 · 2880×2000">
+            <img src="assets/ref-zulip-recipient-header.png" alt="Zulip 群聊界面截图，消息头部显示发送者信息，底部有收件人输入栏">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">Zulip · 采用头部来源，拒绝底部收件人栏</span></figcaption>
+        </figure>
+      </div>
+      <h3>来源规则</h3>
+      <ul class="tight">
+        <li>枚举以 <code>codex-rs/protocol/src/mcp_input.rs</code> 为准；Rust 变体名与前端实际字符串值必须区分：<code>Client → "client"</code>、<code>Agent → "agent"</code>、<code>Event → "event"</code>、<code>ExternalApp → "external_app"</code>（<code>serde(rename_all = "snake_case")</code>）。前端 <code>ThreadItem.mcpInput.source.kind</code> 的联合类型就是这组 snake_case 字符串，实现时按字符串值判断，不要写 <code>ExternalApp</code>。</li>
+        <li>头部文本：<code>client</code> 显示「你」（用户视角自然，与现有输入行一致）；<code>agent</code> 显示「Agent · &lt;label&gt;」；<code>event</code> 显示「事件 · &lt;label&gt;」；<code>external_app</code> 显示「外部应用 · &lt;label&gt;」；<code>label</code> 缺失时退回 kind 名，不猜应用名。</li>
+        <li>现有 catalog 的 <code>agentSource</code>=「Agent 来源」、<code>eventSource</code>=「事件来源」、<code>externalSource</code>=「外部来源」改为「Agent / 事件 / 外部应用」并同步英文（Agent / Event / External app），属文案修订、key 不变；<code>clientSource</code> 保留但不再用于 input 头部（client 显示「你」），仅作其它位置备用。</li>
+        <li>图标：client 不显示图标（直接是「你」文本）；Agent=机器人、事件=铃铛、外部应用=对话气泡，13px、<code>currentColor</code>，与文字同色。</li>
+        <li>合并条件：相邻且 <code>kind</code> 字符串值相同；<code>kind === "external_app"</code> 时还要求 <code>label</code> 相同。合并后来源标识只在簇首出现一次，气泡按时间顺序堆叠。</li>
+        <li>client input 与其它来源永不合并；client 连续多条按同源合并规则处理，簇首仍只出现一次「你」。</li>
+        <li>附件（PDF 等）留在气泡内部，不提升为独立 item。</li>
+      </ul>
+    </section>
+
+    <section id="outer-fold" data-review-step="3">
+      <h2><span class="n">03</span>消息之间的活动压成一个整体折叠块</h2>
+      <p class="sub">一段消息之间夹着多条思考与工具调用 → 收起为单行「N 个活动」（见 01 图）；点开后原样露出内部 tool-v3 组与其余活动行。下一步：看两层折叠如何共存。</p>
+      <div class="pair">
+        <figure>
+          <p class="label">展开后</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-outer-expanded.png"
+            data-caption="步骤 3：点开第一段，56px 缩进 + 1px 左边线内先挂原样 tool-v3-group，再列该段其余活动行"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-outer-expanded.png" alt="Morpheus 对话中第一段活动展开，左侧细线内先显示原有 Tool 折叠组，再显示思考与 Tool 两行活动；右侧消息与第二段折叠行保持原样">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">参考 · Codex CLI 会话流</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-codex-cli-history.png"
+            data-caption="Codex CLI 0.166.0 会话：消息与活动同为无卡片纯文本流，活动以圆点起头并整体缩进"
+            data-source="本机 codex-cli 0.166.0 实跑 · TUI 暗色 / 英文">
+            <img src="assets/ref-codex-cli-history.png" alt="Codex CLI 终端会话截图，用户输入后是圆点起头的纯文本活动块与状态行，整体无边框无卡片">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">Codex CLI 0.166.0 · 本机实跑</span></figcaption>
+        </figure>
+      </div>
+      <div class="pair tight">
+        <figure>
+          <p class="label">参考 · 活动块与子项层级</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-codex-cli-activity.png"
+            data-caption="Codex CLI 0.166.0：活动块以圆点起头、标题加粗，子项用 └ 缩进，尾部表达折叠计数"
+            data-source="本机 codex-cli 0.166.0 实跑 · TUI 暗色 / 英文">
+            <img src="assets/ref-codex-cli-activity.png" alt="Codex CLI 终端截图，多个圆点起头的活动块，子项用缩进符号表示层级，最后一行显示折叠计数提示">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">Codex CLI 0.166.0 · 本机实跑</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">参考 · 活动行与正文的密度差</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-github-collapsed-activity.png"
+            data-caption="GitHub PR 时间线：非评论活动压缩为细窄单行，与正文拉开密度差"
+            data-source="GitHub PR 时间线 · 真实截图 · 2880×2000">
+            <img src="assets/ref-github-collapsed-activity.png" alt="GitHub PR 时间线截图，标题变更与指派等系统活动显示为细窄单行">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">GitHub · 采用密度差，拒绝时间轴竖线</span></figcaption>
+        </figure>
+      </div>
+      <div class="pair tight">
         <div>
           <h3>采用 / 拒绝</h3>
           <ul class="tight">
-            <li>采用：来源与发送者在同一行，读一眼就知道谁说的。</li>
-            <li>拒绝：完整 IM 侧栏与群成员列表，Morpheus 只借归属表达。</li>
+            <li>采用：消息与活动同为无卡片纯文本流，用缩进和密度区分层级。</li>
+            <li>采用：空心圆点起头 + 一行标题 + 右侧时间，展开后整体缩进并加细左边线。</li>
+            <li>拒绝：把 Codex 样式套进 <code>tool-v3-group</code> 内部，或替换其 header / 展开态 / 单条 patch 行。</li>
+            <li>拒绝：GitHub 式时间轴竖线贯穿整段对话。</li>
           </ul>
-          <h3>id 的位置</h3>
+        </div>
+        <div>
+          <h3>外层折叠规格</h3>
           <ul class="tight">
-            <li>id 对用户可见但不喧宾夺主，等宽小字，可复制。</li>
-            <li>id 由产生 input 的一侧生成，跨重放稳定。</li>
-            <li>同一个 id 只能对应一条正文与一种投递结果；重试不生成新 id。</li>
+            <li>单行、无边框无卡片：<code>button.fold-head</code>，<code>padding:5px 8px 5px 56px</code>（56 = 42px 头像列 + 14px gap），与消息正文列对齐。</li>
+            <li>标题只数本段左侧活动 item（思考 / Tool / patch），不含消息、input 与独立 artifact 行；右侧 <code>HH:MM</code> 取该段首个被计数 item 的时间。</li>
+            <li>展开容器：<code>margin-left:56px; padding-left:12px; border-left:1px solid rgba(16,24,40,.14)</code>，内部先挂原样 <code>tool-v3-group</code>，再列其余活动行（「思考 · …」「Tool · read_file …」）。</li>
+            <li>input 与独立 artifact 行留在原位、不进折叠容器；它们不计入「N 个活动」。</li>
+            <li>无活动的消息之间不产生折叠块，也不留空白。</li>
           </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="inner" data-review-step="4">
+      <h2><span class="n">04</span>外层展开后，内层 tool-v3-group 原样展开</h2>
+      <p class="sub">再点内层 header → 内层显示逐条 Tool 行与耗时，header 文案切到「本回合连续执行」；两层折叠互不替代。下一步：看消息如何切段。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-inner-expanded.png"
+          data-caption="步骤 4：外层展开 + 内层 tool-v3-group 展开，显示 read_file / grep / read_file 行与耗时，内层 header 为「Tool 本回合连续执行」"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-inner-expanded.png" alt="Morpheus 对话中外层活动已展开，内部 Tool 组也展开，逐行显示 read_file、grep、read_file 与耗时">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair tight">
+        <div>
+          <h3>层级与缩进</h3>
+          <ul class="tight">
+            <li>第 1 层：外层折叠行，左缩进 56px 对齐消息正文。</li>
+            <li>第 2 层：展开容器，左缩进 56px + 12px padding + 1px 左边线。</li>
+            <li>第 3 层：<code>tool-v3-cluster</code> 自带 1px 边框与 9px 圆角，不再额外加边线。</li>
+            <li>内层行保持 38px 行高、<code>18px / 1fr / auto</code> 网格、行间 1px 分隔。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>内层保持现状</h3>
+          <ul class="tight">
+            <li>header：<code>› / ⌄</code> + <strong>Tool</strong> + 文案 + 右侧 done/doing/blocked 徽标与 toolCount。</li>
+            <li>文案沿用 i18n：收起 <code>rowsHidden</code>=「条目已折叠」，展开 <code>continuous</code>=「本回合连续执行」。</li>
+            <li>内层 Esc 只收内层；外层 Esc 只收外层；焦点各自回到对应 header。</li>
+            <li>本设计不修改 <code>tool-v3-group</code> 的 header / 徽标 / 行样式，也不修改「一段只有一条 patch」时 <code>FileChangeRow</code> 的现有呈现；组内 apply_patch 的改动归 E 节第 7 行（已由 <code>9ec186a706</code> 落地），不属于本设计。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="segments" data-review-step="5">
+      <h2><span class="n">05</span>按「消息之间的活动段」切分，不按 turn</h2>
+      <p class="sub">同一段对话里消息交替出现 → 活动按消息切成独立段，各自收起；消息之间没有活动就不产生块。下一步：看只有一条活动的段。</p>
+      <div class="pair tight">
+        <figure>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-segments.png"
+            data-caption="步骤 5：两段活动分别计数 2 / 4，时间取各自段首 item，段间由 client input 隔开"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-segments.png" alt="Morpheus 对话中两段活动分别显示「2 个活动」「4 个活动」，每段位于两条消息之间">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+        <div>
+          <h3>切分规则</h3>
+          <ul class="tight">
+            <li>以 <code>kind === "message"</code> 为边界切段；跨 turn 不合并，同一 turn 内被消息打断也不合并。</li>
+            <li>段内计数只统计「左侧活动 item」（思考 / Tool / patch）；消息永不进入折叠块，input 也不计数——它已经在右侧单独可见，再计一次会让计数与画面不符。</li>
+            <li>不改变 <code>conversationCompact</code> 现有分组，新切分在其上层做。</li>
+            <li>input（含 client）不参与计数，也不进入折叠块内容；它始终留在自己的右侧位置。</li>
+            <li>artifact 行（client reply 的 <code>svg</code> / <code>chart</code>）同样是独立行，不进入折叠块、不计数；它与 input 一样保持「独立可见」，避免同一内容被折叠两次。</li>
+          </ul>
+        </div>
+      </div>
+      <p class="note">计数口径：只有左侧活动 item 计入「N 个活动」。input（含 client）已在右侧可见，不重复计数、不搬进折叠容器，避免「计数说 3 条、展开却看不到」的错位。</p>
+    </section>
+
+    <section id="single" data-review-step="6">
+      <h2><span class="n">06</span>只有一条活动的段仍折叠</h2>
+      <p class="sub">消息之间只有一次工具调用 → 仍是一个「1 个活动」单行，不直接暴露原始行。下一步：看流式新增时的行为。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-single-activity.png"
+          data-caption="步骤 6：单 item 段显示「1 个活动」，与多 item 段同一形态"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-single-activity.png" alt="Morpheus 对话中两条消息之间只有一行「1 个活动」折叠项">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <p class="note">不做「只有一条就展开」的特判：形态一致，用户只需记住一种交互。</p>
+    </section>
+
+    <section id="streaming" data-review-step="7">
+      <h2><span class="n">07</span>流式增长时保持收起</h2>
+      <p class="sub">agent 仍在输出，本段活动继续增长 → 标题变为「N 个活动 · 进行中」，右侧仍是段起点时间，块不自动展开。下一步：看 reply 按来源怎么分发。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-streaming.png"
+          data-caption="步骤 7：进行中的段显示「2 个活动 · 进行中」并保持收起，已展开的上一段不受影响"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-streaming.png" alt="Morpheus 对话中第一段活动已展开，第二段显示「2 个活动 · 进行中」且仍为收起单行">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <ul class="tight">
+        <li>进行中只在标题后追加「 · 进行中」，不改右侧时间、不自动展开、不抢滚动位置。</li>
+        <li>用户手动展开后，新增 item 追加在已展开容器末尾，不重置展开态。</li>
+        <li>段结束后移除「 · 进行中」，标题回到「N 个活动」。</li>
+        <li>新 input（含 client）到达时同理：追加到右侧对应簇末尾，不改变折叠块展开态。</li>
+      </ul>
+    </section>
+
+    <section id="reply" data-review-step="8">
+      <h2><span class="n">08</span>reply 是 morpheus-client 里的工具，按来源在 server 内分发</h2>
+      <p class="sub">客户端已有正式 MCP server <code>morpheus-client</code>（<code>electron/browserMcpServer.cjs</code>，HTTP <code>/mcp</code>）。<code>reply(input_id, content)</code> 作为它的新工具，能力判断与来源分发都在 server 内；渲染层只按 typed result 显示。下一步：看窄屏。</p>
+
+      <h3>lark 来源</h3>
+      <figure>
+        <p class="label">lark · 文本（v1 唯一支持）</p>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-reply-lark-text.png"
+          data-caption="步骤 8a：reply(input_id, {type:'text'}) → delivered · 飞书已回复文本 1 条，回显被引用文本"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-reply-lark-text.png" alt="lark 文本回复成功卡片：reply 工具，已送达，飞书已回复文本 1 条，下方回显被回复的文本">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair">
+        <figure>
+          <p class="label">lark · 图片/图表</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-lark-unsupported.png"
+            data-caption="步骤 8b：reply 返回 unsupported_content · 飞书 v1 仅支持文本，图片/图表未发送；内容已保留，不给重发"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-lark-unsupported.png" alt="lark 非文本回复卡片：暂不支持，说明 v1 仅支持文本、图片和图表未发送，并提示可改为文本后重新回复">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">lark · 来源断开</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-source-down.png"
+            data-caption="步骤 8c：unavailable · 飞书来源已断开，内容已保留；仅「重发这条内容」"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-source-down.png" alt="来源断开卡片：未送达，说明飞书来源已断开、内容已保留，下方只有重发这条内容按钮">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+      </div>
+
+      <h3>client 来源</h3>
+      <p class="note">client 来源不画 reply 卡片：agent 的正常消息就是回复。text 的 reply tool call 折叠在活动行里；artifact <b>成功</b>时 reply 自身不产生 tool 行（只有消息 + 独立 artifact 行），若同一段内还有 exec 包装或其它活动 item，仍会照常出现「N 个活动」。reply 失败时（isError）不命中 artifact 分支，会作为普通 tool 行留在活动行里。只有失败才在原消息下方加一行错误。</p>
+      <div class="pair">
+        <figure>
+          <p class="label">client · 文本</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-text.png"
+            data-caption="步骤 8d：reply(input_id, {type:'text'}) → 折叠活动行 + agent 普通消息，不额外画 reply 气泡"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-text.png" alt="客户端文本回复：右侧「你」提问，下方一行折叠活动，随后是 agent 普通文本消息">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">client · SVG artifact</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-svg.png"
+            data-caption="步骤 8e：reply(input_id, {type:'artifact', mimeType:'image/svg+xml'}) → agent 消息（仅引言）+ 独立 artifact-row 预览；artifact reply 不产生 tool 活动行"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-svg.png" alt="客户端 SVG 回复：agent 消息（仅引言）之后是独立 artifact 行，CodeIcon 图标 + teal 卡片，带预览/源码/复制/打开控件；没有 tool 活动行">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+      </div>
+      <div class="pair">
+        <figure>
+          <p class="label">client · mermaid（只展示源码）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-mermaid.png"
+            data-caption="步骤 8f：reply(input_id, {type:'artifact', mimeType:'text/mermaid'}) → agent 消息 + 独立 artifact-row 源码视图；artifact reply 不产生 tool 活动行"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-mermaid.png" alt="客户端 mermaid 回复：agent 消息之后是独立 artifact 行，源码页签选中，展示流程图源码；没有 tool 活动行">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">client · 表格（markdown 表格）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-table.png"
+            data-caption="步骤 8g：reply(input_id, {type:'artifact', mimeType:'text/markdown'}) → agent 消息 + 独立 artifact-row，markdown 预览按表格渲染；artifact reply 不产生 tool 活动行"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-table.png" alt="客户端表格回复：agent 消息之后是独立 artifact 行，markdown 预览渲染为季度/交付量/环比三列表格；没有 tool 活动行">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+      </div>
+      <div class="pair">
+        <figure>
+          <p class="label">client · 失败（普通错误，无重发）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-error.png"
+            data-caption="步骤 8h：client 来源回复失败 → 「1 个活动」（失败仍是 tool 行）+ agent 消息 + 下方错误行；无新消息行、无「重发」"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-error.png" alt="客户端回复失败：先是一行「1 个活动」折叠行（失败的 reply 仍作为 tool 行），随后 agent 消息气泡，下方一行红色错误「回复失败：客户端 reply 服务不可用，内容未发出」，没有重发按钮">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">client · 输入已失效</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-input-not-found.png"
+            data-caption="步骤 8i：input_not_found → 「1 个活动」（失败仍是 tool 行）+ agent 消息 + 下方「该输入已失效」；无重发"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-input-not-found.png" alt="客户端回复失败：先是一行「1 个活动」折叠行（失败的 reply 仍作为 tool 行），随后 agent 消息气泡，下方一行红色提示「该输入已失效」，没有重发按钮">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+      </div>
+
+      <h3>tool 返回结构（与实现一致）</h3>
+      <ul class="tight">
+        <li>成功：<code>{ ok: true }</code>。lark 额外带 <code>delivered: true</code>；client 带 <code>note</code>，artifact 带 <code>artifact</code>。成功没有 code 字段，<code>ok</code> 才是判定依据。</li>
+        <li>失败：<code>{ ok: false, error: { code, message } }</code>，同时 <code>isError: true</code>。渲染层只按 <code>error.code</code> 分支，不解析 message。</li>
+        <li><code>unsupported_content</code>：该来源不支持这种 content（lark 收到 artifact）；显示「暂不支持」+ 原因 + 内容已保留，不给重发。</li>
+        <li><code>unavailable</code>：来源或传输失败；显示「未送达」+ 原因 + 「重发这条内容」。</li>
+        <li><code>input_not_found</code>：<code>input_id</code> 失效；client 显示「该输入已失效」，无重发。</li>
+        <li><code>invalid_arguments</code>：参数不合法（属调用方 bug）；显示普通错误，不引导重发。</li>
+        <li><code>unsupported_source</code>：agent / event 调 reply；server 直接拒绝，不在渲染层出现。</li>
+      </ul>
+
+      <h3>能力与分发都在 server 内</h3>
+      <ul class="tight">
+        <li><code>reply(input_id, content)</code>，<code>content.type</code> 只有 <code>text</code> 与 <code>artifact</code>；<code>artifact</code> 复用 <code>publish_artifact</code> 的 bounds 校验与 <code>ArtifactRow</code> 渲染，预览/源码由 renderer 的 MIME 集合决定。</li>
+        <li>lark 只发 <code>text</code>；<code>client</code> 接受 <code>text</code> 与 <code>artifact</code>；<code>agent</code> / <code>event</code> 返回 <code>unsupported_source</code>；失效 id 返回 <code>input_not_found</code>。</li>
+        <li>server 按 thread 维护 <code>input_id → {source, ref}</code> 只读映射，数据来自客户端已收到的 thread items；<b>不把 input 列表放进 tool 参数</b>。</li>
+        <li>所有分支都不挂 ref、不挂目标 chip、不显示 <code>input_id</code>；归属由右侧 input 簇承担。</li>
+      </ul>
+    </section>
+
+    <section id="narrow" data-review-step="9">
+      <h2><span class="n">09</span>窄屏对话：右对齐簇与折叠行都不溢出</h2>
+      <p class="sub">430px 视口 → 只保留对话列，右栏与 rail 收起；client / 外部 input 簇保持右对齐且不撑破容器，折叠行单行省略、时间隐藏。下一步：读交互 contract。</p>
+      <div class="pair tight">
+        <figure>
+          <button type="button" class="shot narrow"
+            data-morpheus-review-image="assets/story-narrow.png"
+            data-caption="步骤 9：430×880 @2x 窄屏，仅对话列；「你」与「外部应用 · 飞书」右对齐不溢出，折叠行单行"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-narrow.png" alt="430 像素宽窄屏 Morpheus 对话，右侧 You 与外部应用飞书消息，消息之间为单行折叠项，无右侧面板">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 860×1760</span></figcaption>
+        </figure>
+        <div>
+          <h3>窄屏约束</h3>
+          <ul class="tight">
+            <li>input 簇（含 client）<code>flex-basis:min(90%,calc(100% - 44px))</code>，气泡 <code>overflow-wrap:anywhere</code>。</li>
+            <li>折叠行 <code>padding-left:44px</code>，标题单行省略，右侧时间隐藏；计数与「进行中」保留。</li>
+            <li>来源名可省略，但图标与 kind 文本至少保留一个可读标识。</li>
+          </ul>
+          <figure>
+            <p class="label">参考 · 窄屏消息密度</p>
+            <button type="button" class="shot narrow"
+              data-morpheus-review-image="assets/ref-discourse-narrow.png"
+              data-caption="Discourse 移动端：窄屏下单列消息、头像与正文压缩，无横向滚动"
+              data-source="Discourse 移动端 · 真实截图 · 1290×2796">
+              <img src="assets/ref-discourse-narrow.png" alt="Discourse 移动端窄屏消息列表截图，单列消息与紧凑头像">
+            </button>
+            <figcaption><span>真实参考</span><span class="src">Discourse · 采用单列密度，不复制其视觉</span></figcaption>
+          </figure>
         </div>
       </div>
     </section>
 
     <section id="contract">
-      <h2><span class="n">A</span>交互与 typed 契约</h2>
-      <table>
-        <thead><tr><th>对象</th><th>字段 / 行为</th><th>约束</th></tr></thead>
-        <tbody>
-          <tr><td>input source</td><td><code>source.kind</code>: <code>client</code> | <code>agent</code> | <code>event</code> | <code>external_app</code>；<code>source.label</code>；<code>source.ref</code></td><td>扩展既有 <code>InterAgentCommunication</code> 通道，不新建并行路径</td></tr>
-          <tr><td>input id</td><td><code>input_id</code>，稳定、可重放</td><td>由产生方生成；durable；同一 input 重放不变</td></tr>
-          <tr><td>reply tool</td><td>入参 <code>{ input_id, text }</code></td><td>只按 id 路由，禁止顺序/文本猜测</td></tr>
-          <tr><td>reply 返回</td><td><code>delivered</code> | <code>unavailable</code> | <code>expired</code></td><td><code>delivered</code> 送达；<code>unavailable</code> 与 <code>expired</code> 复用同一未送达视图，仅文案区分（来源已断开 / 来源已过期），重试与复制按钮不变</td></tr>
-          <tr><td>折叠行</td><td>默认折叠，一行摘要 + 计数徽标</td><td>沿用 <code>tool-v3-header</code> 语义</td></tr>
-          <tr><td>来源展示位</td><td>消息 byline，与发送者、时间同行</td><td>折叠行不承载来源，避免一处语义两处表达</td></tr>
-          <tr><td>a11y</td><td><code>aria-expanded</code>、可聚焦头部、文本来源标签</td><td>来源不可仅用颜色表达</td></tr>
-        </tbody>
-      </table>
+      <h2><span class="n">A</span>交互 contract</h2>
+      <h3>身份与来源</h3>
+      <ul class="tight">
+        <li>client input：右侧、「你」、<code>source.kind = "client"</code>、<code>input_id</code> 由后端生成；客户端不生成、不保存 <code>input_id</code>。</li>
+        <li>外部 input：对话区右侧、右对齐、来源图标 + 来源名 + 时间；永不显示「你」，永不与 client 合并。</li>
+        <li>历史 <code>UserMessage</code>：只读兼容，仍按现有「你」样式渲染，不迁移、不写新数据。</li>
+        <li>来源只读 typed <code>source.kind</code> / <code>source.label</code>；kind 缺失或未知时显示通用「输入」并保留气泡，不猜应用。</li>
+        <li>连续同源合并：相邻且 <code>kind</code> 字符串值相同（<code>kind === "external_app"</code> 还要求 <code>label</code> 相同）；来源标识只在簇首出现一次。</li>
+      </ul>
+      <h3>外层折叠</h3>
+      <ul class="tight">
+        <li><code>button</code> 承载 <code>aria-expanded</code> 与 <code>aria-controls</code>，Enter / Space 切换，Esc 收起并把焦点还给该 header；展开内容进入 tab 顺序。</li>
+        <li>默认态：全部外层块初始收起；流式新增、thread 重进、窗口变化都不改变用户显式选择。</li>
+        <li>计数只数本段左侧活动 item（思考 / Tool / patch），不含消息、input 与独立 artifact 行；时间取段内首个被计数 item 的 item 级 <code>createdAtMs</code>（<code>mcpToolCall</code> 现已有该字段），缺失时沿用现有 <code>formatItemTimestamp</code> 的 turn clock fallback，不回退到消息时间。</li>
+        <li>进行中：段末 item 仍在 streaming 时追加「 · 进行中」，只做文本，不做 loading 动效抢占。</li>
+        <li>内层保持现状：<code>tool-v3-group</code> 的 header 文案、连续执行标识、已完成徽标、内层 Esc 行为全部沿用；组内 apply_patch 的形态按 E 节第 7 行已由 <code>9ec186a706</code> 定为同级行，本设计不做规定。</li>
+      </ul>
+      <h3>reply</h3>
+      <ul class="tight">
+        <li>reply 是 <code>morpheus-client</code> MCP server（<code>electron/browserMcpServer.cjs</code>，HTTP <code>/mcp</code>）里的新工具：<code>reply(input_id, content)</code>，<code>content.type</code> 为 <code>text</code> 或 <code>artifact</code>。后端不做路由，只转发 tool call。</li>
+        <li>来源分发在 server 内：lark 只发 <code>text</code>；client 接受 <code>text</code> 与 <code>artifact</code>；<code>agent</code> / <code>event</code> 返回 <code>unsupported_source</code>；失效 id 返回 <code>input_not_found</code>。</li>
+        <li>tool 返回 <code>{ ok, error?: { code, message } }</code>：成功看 <code>ok === true</code>；失败按 <code>error.code</code> 分支，取值 <code>unsupported_content</code> / <code>unavailable</code> / <code>input_not_found</code> / <code>invalid_arguments</code> / <code>unsupported_source</code>。不解析 message。</li>
+        <li>client 来源的回复就是普通 assistant 消息，<b>不额外画 reply 气泡</b>；lark 等外部来源才出现 reply 卡片。</li>
+        <li>client 失败显示普通错误、<b>不给「重发」</b>；<code>input_not_found</code> 显示「该输入已失效」；外部来源 <code>unavailable</code> 才给「重发这条内容」。</li>
+        <li>卡片不出现 ref、目标 chip、<code>input_id</code>；归属由对话区右侧 input 簇承担。</li>
+      </ul>
+      <h3>typed ownership 与 a11y</h3>
+      <ul class="tight">
+        <li>客户端只渲染后端给出的 <code>source.kind</code>、<code>status</code>、<code>createdAtMs</code>，不按文本或顺序推断归属；失败原因来自 typed error。</li>
+        <li>来源标识同时有图标与文本，不依赖颜色；状态徽标有文本；折叠 header 有可读名称与计数。</li>
+        <li>焦点顺序：消息 → 外层 header → 展开内容（内层 header、行）→ 下一条消息；关闭/收起后回焦。</li>
+      </ul>
     </section>
 
     <section id="brief">
       <h2><span class="n">B</span>实现 brief</h2>
+      <h3>对话渲染</h3>
       <ul class="tight">
-        <li>协议：给 <code>UserInput</code> / <code>TurnStartParams</code> 增加 source 与 input id；复用 <code>InterAgentCommunication</code> 的 author/recipient 字段，补 <code>reply_to</code>。</li>
-        <li>工具：新增 <code>reply</code>，返回 typed 三态；失败时保留原文，重试幂等。</li>
-        <li>前端：<code>Conversation.tsx</code> 复用 <code>tool-v3-group</code> 折叠行，新增来源标签与 reply 卡片；沿用 <code>.inter-agent-*</code> 样式。</li>
-        <li>持久化：<code>input_id</code> 随 thread 历史存储，重放不生成新 id。</li>
+        <li>客户端输入改走 input：<code>turn/start.input</code> 只提交意图，后端在 pending-input 入口生成 <code>input_id</code> 并落成 <code>ThreadItem::McpInput</code>（<code>source.kind = "client"</code>）。客户端<b>不生成、不保存 <code>input_id</code></b>。</li>
+        <li>对话渲染删除客户端输入的 <code>UserMessage</code> 分支，统一走 <code>McpInputClusterRow</code>；client 来源头部显示「你」。<code>UserMessage</code> 仅保留历史只读兼容。</li>
+        <li>新增 input 簇组件 <code>McpInputClusterRow</code>，替换 <code>src/components/Conversation.tsx</code> 中的 <code>McpInputRow</code>（定义 1909 行、<code>article.mcp-input-row</code> 1922 行），并同步改 <code>ConversationVirtualList.tsx:1089</code> 的渲染调用。entry <code>role</code> 是 <code>system</code>，因此不复用 <code>MessageRow</code> 的 user 分支，右对齐几何复用 <code>.message-row-user</code> 的现有规则（<code>row-reverse</code>、无头像、<code>flex:0 1 76%</code>、<code>border-radius:16px</code>，<code>styles.css:3566</code>）；client 簇在 <code>.mcp-input-row</code> 上追加右对齐修饰类，不新建 <code>.message-row-inbound</code>。</li>
+        <li>按相邻同源合并；附件留在气泡内。<code>inputId</code> 不再内联显示，但保留为 <code>data-mcp-input-id</code> 与可访问描述，不丢失溯源。</li>
+        <li>在 <code>ConversationCell</code> 之上按 <code>kind === "message"</code> 切段，新增外层折叠组件；<code>conversationCompact</code> 的分组逻辑不改。</li>
+        <li>外层块内直接复用现有 <code>tool-v3-group</code> 渲染：<code>ToolRow</code> 定义在 <code>src/components/Conversation.tsx:787</code>，<code>article.tool-row.tool-v3-group</code> 在 829 行；不复制其样式。</li>
+        <li>单条 patch 自成 cell 的场景走 <code>FileChangeRow</code>（<code>ConversationVirtualList.tsx:1060</code> 的 <code>cell.entries.length === 1</code> 分支）；组内 patch 已由 <code>GroupedPatchRow</code>（<code>Conversation.tsx:961</code>，<code>ToolRow</code> 内调用 891 行）渲染为同级行，见 E 节第 7 行。</li>
+        <li>同步检查 <code>ConversationVirtualList.tsx:1088</code> 的 <code>cell.kind === "mcpInput"</code> 分支与 <code>lib/conversationCompact.ts:66</code>（现为 <code>mcpInput</code> 不参与 compact 合并）：新簇合并逻辑放在更上层，不修改 compact 既有规则。</li>
+        <li>input 簇与折叠块的虚拟列表 key 需稳定；展开态至少按 thread 记忆，避免滚动回收后丢失。</li>
+      </ul>
+      <h3>时间与类型</h3>
+      <ul class="tight">
+        <li>时间列使用 item 级 <code>created_at_ms</code>：canonical <code>f12654ca66</code> 已为 <code>McpToolCall</code> / <code>McpInput</code> 写入该字段；<code>ThreadReadResponse.json</code> 的 <code>mcpToolCall</code> / <code>mcpInput</code> 两个 variant 都已带 <code>createdAtMs</code>。</li>
+        <li>前端已就绪，无需补映射：<code>types.ts</code> 的 <code>ThreadItem</code> 继承 <code>ThreadItemTimestamps.createdAtMs</code>，<code>lib/conversation.ts</code> 的 <code>formatItemTimestamp</code> 已按 <code>createdAtMs ?? completedAtMs ?? startedAtMs</code> 取值；<code>mcpToolCall</code> 走 <code>createdAtMs ?? startedAtMs ?? completedAtMs</code>，让行时间停在开始时刻、不随完成跳变。</li>
+        <li>旧 rollout 缺 <code>created_at_ms</code> 时沿用 turn clock fallback；这是兼容路径，不是「时间只能到 turn 级」。</li>
+        <li>来源枚举与 <code>codex-rs/protocol/src/mcp_input.rs</code> 对齐：Rust 侧 <code>McpInputSourceKind{Client,Agent,Event,ExternalApp}</code>、<code>McpInputSource{kind,label?,ref?}</code>；前端侧 <code>kind</code> 取值是 <code>"client" | "agent" | "event" | "external_app"</code>，与 <code>src/types.ts</code> 现有联合类型一致。</li>
+      </ul>
+      <h3>客户端 MCP server（morpheus-client）</h3>
+      <ul class="tight">
+        <li>复用现有正式 server：<code>apps/root-worker-prototype/electron/browserMcpServer.cjs</code>（serverInfo <code>morpheus-client</code>，HTTP <code>/mcp</code>），已有 <code>browser</code>、<code>manage_project_tasks</code>、<code>schedule_*</code>、<code>request_runtime_restart</code>。</li>
+        <li><code>publish_artifact</code> 已随 <code>5e54164827</code> 迁入该 server（<code>browserMcpTools.cjs:604</code> 的 <code>artifactTool</code>），dynamic tool 声明已从 <code>threadConfig.cjs</code> 移除（现文件 120 行、<code>dynamicTools</code> 零命中）。<code>artifactTool.cjs</code> 只做 bounds 校验（长度/字节上限 + mimeType 非空），<b>没有 MIME 白名单</b>。</li>
+        <li>渲染侧已从 <code>mcpToolCall</code> 重建 artifact 卡片（<code>lib/conversation.ts:986-994</code> 命中即 <code>return [artifactEntry]</code>；<code>buildArtifactEntryFromMcpToolCall</code> 在 1407 行，<code>buildArtifactEntryFromDynamicToolCall</code> 在 1382 行仅作旧数据兼容）。</li>
+        <li><code>reply</code> 是<b>同一个 server</b> 的新工具：<code>reply(input_id, content)</code>，<code>content.type</code> = <code>text</code> | <code>artifact</code>。<code>artifact</code> 复用 <code>publish_artifact</code> 的 bounds 校验与 <code>ArtifactRow</code> 渲染；预览/源码由 renderer 的 <code>ARTIFACT_PREVIEW_MIME_TYPES</code> / <code>MARKDOWN_ARTIFACT_MIME_TYPES</code> / <code>UNSUPPORTED_ARTIFACT_MIME_TYPES</code> 决定。</li>
+        <li>来源分发在 server 内：lark 只发 <code>text</code>，收到 artifact 返回 <code>unsupported_content</code>；<code>client</code> 不产生额外气泡；<code>agent</code> / <code>event</code> 返回 <code>unsupported_source</code>；失效 id 返回 <code>input_not_found</code>；传输失败返回 <code>unavailable</code>。</li>
+        <li>server 按 thread 维护 <code>input_id → { source, ref }</code> <b>只读</b>映射，数据来自客户端已收到的 thread items（渲染层已有的 <code>mcpInput</code>）；<b>不把 input 列表放进 tool 参数</b>，不需要额外 socket 或状态文件通道。</li>
+        <li>注册方式沿用现有 server：<code>main.cjs</code> 起 <code>createBrowserMcpServer(...)</code> 后把 URL 通过 <code>MORPHEUS_BROWSER_MCP_URL</code> 交给 app-server（<code>main.cjs:457</code> 创建、<code>main.cjs:492</code> 注入 <code>MORPHEUS_BROWSER_MCP_URL</code>）；<code>reply</code> 与 <code>publish_artifact</code> 只是新增 tool，不新增 <code>[mcp_servers.*]</code> 条目。</li>
+        <li>后端职责只有两件：把 input（含 client）带 <code>input_id</code> 交给模型；把 tool call 转给 MCP server。不做来源路由、不实现 reply。</li>
+      </ul>
+      <h3>reply 渲染</h3>
+      <ul class="tight">
+        <li>渲染层按 <code>ok</code> + <code>error.code</code> 显示：<code>unsupported_content</code> / <code>unavailable</code> / <code>input_not_found</code> / <code>invalid_arguments</code>。</li>
+        <li>lark：卡片 = 工具名 <code>reply</code> + 结果 + 来源说明 + 引用文本；<code>unsupported_content</code> 显示「暂不支持」+ 原因 + 内容已保留，不给重发；<code>unavailable</code> 显示「未送达」+ 原因 + 「重发这条内容」。</li>
+        <li>client <code>text</code>：<b>不画 reply 卡片</b>，agent 普通消息即回复，reply tool call 留在活动行。<code>artifact</code> <b>成功</b>时不产生 tool 行（<code>conversation.ts:986-994</code> 命中即 <code>return [artifactEntry]</code>），只有消息 + 独立 artifact 行；同段内其它活动 item 仍照常计入「N 个活动」。<b>失败</b>时 reply 是 <code>isError</code> 的 <code>mcpToolCall</code>，不命中该分支，落成普通 tool 行，因此失败场景有「1 个活动」。失败只在原消息下方加一行错误，<b>不给「重发」</b>。</li>
+        <li>client 的 <code>artifact</code> 投影成独立的 <code>kind: "artifact"</code> entry，不是 message 气泡内嵌：agent 消息行只承载引言文字，其下另起 <code>article.artifact-row</code>（42px CodeIcon 图标列 + <code>.artifact-card</code> teal 渐变卡片，行间 18px）。</li>
+        <li>该结构与 runtime 一致：<code>ConversationVirtualList.tsx:1109</code> 按 <code>cell.kind === "artifact"</code> 渲染 <code>ArtifactRow</code>，<code>Conversation.tsx:1512-1516</code> 输出 <code>article.artifact-row</code> + <code>.event-icon.artifact-icon</code> + <code>.artifact-card</code>；<code>lib/conversationCompact.ts:70</code> 明确 artifact 不参与 compact 合并，因此不会与消息同 cell。</li>
+        <li><code>image/svg+xml</code> 走现有 artifact 预览（<code>ARTIFACT_PREVIEW_MIME_TYPES</code>，<code>Conversation.tsx:133</code>）。</li>
+        <li>client 的 mermaid：落在 <code>UNSUPPORTED_ARTIFACT_MIME_TYPES</code>（<code>text/mermaid</code> / <code>application/vnd.ant.mermaid</code>，<code>Conversation.tsx:135-138</code>），本期不改该集合，只展示源码；表格用 <code>text/markdown</code>（<code>MARKDOWN_ARTIFACT_MIME_TYPES</code>，<code>Conversation.tsx:134</code>），按 markdown 表格渲染。</li>
+        <li>所有分支都不挂 ref、不挂目标 chip、不显示 <code>input_id</code>。</li>
+      </ul>
+      <h3>能力协商（保留，不改）</h3>
+      <ul class="tight">
+        <li><code>initialize.extensions["mcp-input"]</code> 的 <code>accepts</code> / <code>limits</code> 语义不变。</li>
+        <li><code>notifications/mcp-input</code> 的投递、去重与排序语义不变；本需求只改渲染与展示。</li>
+        <li>不改 <code>mcp-input</code> 扩展语义；客户端输入复用既有 <code>mcpInput</code> item，不新增 item 类型。</li>
       </ul>
     </section>
 
     <section id="accept">
       <h2><span class="n">C</span>验收矩阵</h2>
+      <div class="tablewrap">
       <table>
         <thead><tr><th>#</th><th>检查</th><th>期望</th></tr></thead>
         <tbody>
-          <tr><td>1</td><td>非 reply item 默认态</td><td>折叠为一行，含计数</td></tr>
-          <tr><td>2</td><td>来源可读</td><td>每条 input 有文本来源标签</td></tr>
-          <tr><td>3</td><td>reply 路由</td><td>只回到对应 <code>input_id</code></td></tr>
-          <tr><td>4</td><td>来源断开 / 过期</td><td>返回 <code>unavailable</code> 或 <code>expired</code>，两者共用未送达视图、仅文案不同，内容保留可重试</td></tr>
-          <tr><td>5</td><td>键盘</td><td>折叠行 Enter/Space 切换，Esc 收起并回焦</td></tr>
-          <tr><td>6</td><td>窄屏</td><td>无横向溢出，标签折行</td></tr>
-          <tr><td>7</td><td>id 唯一性</td><td>同一 <code>input_id</code> 不出现两种正文或两种送达结果</td></tr>
-          <tr><td>8</td><td>来源可回复性</td><td>客户端与外部来源都能被 reply 回指</td></tr>
+          <tr><td>1</td><td>客户端输入走 input</td><td>客户端提交后落成 <code>McpInput</code>（<code>source.kind = "client"</code> + 后端生成的 <code>input_id</code>）；对话里不再产生新的 <code>UserMessage</code> 行，客户端不生成/保存 <code>input_id</code></td></tr>
+          <tr><td>2</td><td>input 右对齐</td><td>所有 input（含 client）在对话区右侧，复用 <code>.message-row-user</code> 几何，不出现右侧 panel / rail 入口</td></tr>
+          <tr><td>3</td><td>身份可区分</td><td><code>client</code> 头部显示「你」且无来源图标；其它来源头部为「图标 + 来源名」，永不出现「你」</td></tr>
+          <tr><td>4</td><td>四种来源</td><td><code>client</code> / <code>agent</code> / <code>event</code> / <code>external_app</code> 分别显示「你 / Agent · label / 事件 · label / 外部应用 · label」</td></tr>
+          <tr><td>5</td><td>同源合并</td><td>相邻同 <code>kind</code>（<code>external_app</code> 还要求同 <code>label</code>）合并为一簇，来源标识只出现一次；不同来源另起簇</td></tr>
+          <tr><td>6</td><td>client 与其它来源不合并</td><td>client 与 agent / event / external_app 相邻也不合并；client 内部相邻按同源规则合并</td></tr>
+          <tr><td>7</td><td>外层折叠默认收起</td><td>所有消息间活动段初始为单行；刷新、切 thread、流式新增都不自动展开</td></tr>
+          <tr><td>8</td><td>段切分</td><td>按消息切段，跨 turn 不合并；计数只含左侧活动 item（思考 / Tool / patch），不含消息、input 与独立 artifact 行；无活动则不产生块</td></tr>
+          <tr><td>9</td><td>单 item 段</td><td>显示「1 个活动」，与多 item 段同形态</td></tr>
+          <tr><td>10</td><td>展开结构</td><td>先原样 <code>tool-v3-group</code>，再列其余活动行；input 与 artifact 行不进折叠容器。组 header 文案 / 徽标 / 密度与内层 Esc 保持现状。组内 apply_patch 已由 <code>9ec186a706</code> 改为同级行，不属本设计验收项</td></tr>
+          <tr><td>11</td><td>双层键盘</td><td>外层 Enter/Space 展开、Esc 收起回焦；内层 Esc 只收内层；焦点顺序不跳层</td></tr>
+          <tr><td>12</td><td>内层文案</td><td>收起「条目已折叠」、展开「本回合连续执行」，与 i18n catalog 一致</td></tr>
+          <tr><td>13</td><td>流式</td><td>标题「N 个活动 · 进行中」且保持收起；已展开段追加内容不重置</td></tr>
+          <tr><td>14</td><td>时间</td><td>外层时间取段首 item 的 <code>createdAtMs</code>；旧数据缺失时走现有 turn clock fallback，不回退消息时间</td></tr>
+          <tr><td>15</td><td>reply 在 morpheus-client 内</td><td><code>browserMcpServer.cjs</code> 新增 <code>reply(input_id, content)</code> 工具，<code>publish_artifact</code> 同时从 dynamic tool 迁入；不新增 <code>[mcp_servers.reply]</code>；后端不做路由；渲染层不判断来源能力</td></tr>
+          <tr><td>16</td><td>lark v1 文本</td><td><code>reply(input_id, {type:'text'})</code> 成功显示「已送达」+ 来源说明 + 引用文本</td></tr>
+          <tr><td>17</td><td>lark v1 非文本</td><td>lark 收到任何 <code>content.type = "artifact"</code>（<code>image/svg+xml</code> / <code>text/mermaid</code> / <code>text/markdown</code> 等）均返回 <code>error.code = unsupported_content</code>，显示「暂不支持」+ 原因 + 内容已保留，不静默成功、不给重发</td></tr>
+          <tr><td>17b</td><td>来源故障重试</td><td><code>error.code = unavailable</code> 显示「未送达」+ 原因，仅「重发这条内容」；重放同一条内容，不弹 modal、不新建 input</td></tr>
+          <tr><td>17c</td><td>client 回复不画 reply 卡片</td><td>client 来源不产生 reply 气泡：<code>text</code> 只有 agent 普通消息且 reply tool call 留在活动行；<code>artifact</code> 成功时只有 agent 消息 + 独立 <code>artifact-row</code>（无 tool 行），失败时 reply 落成普通 tool 行并有「1 个活动」</td></tr>
+          <tr><td>17d</td><td>client artifact</td><td>投影为独立 <code>kind:"artifact"</code> entry（不与消息同 cell），由 <code>ArtifactRow</code> 渲染：<code>image/svg+xml</code> 预览；<code>text/mermaid</code> 只展示源码（不改 <code>UNSUPPORTED_ARTIFACT_MIME_TYPES</code>）；<code>text/markdown</code> 按 markdown 表格渲染</td></tr>
+          <tr><td>17e</td><td>client 失败</td><td>普通错误提示，无「重发」；失效 <code>input_id</code> 显示「该输入已失效」</td></tr>
+          <tr><td>17f</td><td>reply 归属移除</td><td>所有分支都无 ref、无目标 chip、无 <code>input_id</code>；归属由右侧 input 簇承担</td></tr>
+          <tr><td>18</td><td>窄屏</td><td>430px 下 input 簇（含 client）与折叠行均无横向溢出；折叠行单行省略，时间隐藏</td></tr>
+          <tr><td>19</td><td>a11y</td><td>折叠 header 为 button + <code>aria-expanded</code>；来源有图标 + 文本；状态不依赖颜色</td></tr>
+          <tr><td>20</td><td>能力协商</td><td><code>initialize.extensions["mcp-input"]</code> 与 <code>notifications/mcp-input</code> 行为不变</td></tr>
         </tbody>
       </table>
+      </div>
     </section>
 
     <section id="gaps">
       <h2><span class="n">D</span>证据缺口</h2>
       <ul class="tight">
-        <li><span class="tag bad">缺口</span> <code>story-*</code> 均为 fixture 合成，非安装态实测；未验证真实发送成功/失败行为。fixture 外壳按当前安装态（浅色、tab 栏、<code>6 个项目 · 1 个对话</code>、上下文 96%）复刻，但对话内容与 reply 卡片是设计推导，不是运行结果。</li>
-        <li><span class="tag bad">缺口</span> 无「点击消息 → Reply → 定向 composer」的真实截图；Zulip 匿名菜单无 Reply，Discourse 匿名 reply 不可点，此步为设计推导。</li>
-        <li><span class="tag bad">缺口</span> 「来源断开 → 未送达」这一失败态没有找到可核验的参考 App 截图，当前视觉为设计推导。</li>
-        <li><span class="tag">限定</span> <code>ref-slack-thread.png</code> 是未核验的官方示意图（mockup），只支撑回复归属的信息架构。</li>
-        <li><span class="tag">待定</span> input id 的持久化、重放与幂等策略需后端裁定。</li>
+        <li><span class="tag bad">缺口</span> 全部 <code>story-*</code> 为 fixture 合成，非安装态实测；未验证真实流式新增、真实发送成功/失败。</li>
+        <li><span class="tag bad">缺口</span> 没有真实外部 App 的「右对齐入站聊天」截图；当前右侧来源簇只由 Morpheus 现有右侧输入行（<code>ref-morpheus-user-right.png</code>）+ 来源头部设计推导。</li>
+        <li><span class="tag">兼容</span> 历史数据里的 <code>UserMessage</code> 仍要能正常显示（只读兼容，不迁移、不回写）；新旧两类 item 在时间线上按时间排序。</li>
+        <li><span class="tag bad">缺口</span> Codex 参考来自本机 codex-cli 0.166.0 TUI（暗色、英文），只支撑折叠层级与密度，不支撑 Morpheus 配色与中文文案。</li>
+        <li><span class="tag bad">缺口</span> reply 各来源分支没有可核验的参考 App 截图，当前视觉为设计推导；工具名统一为 <code>reply</code>，不再按来源拆多个工具。</li>
+        <li><span class="tag">限定</span> 窄屏图只证明对话侧不溢出；窄屏下右栏内容的进入路径不属于本设计。</li>
+        <li><span class="tag">待定</span> 外层块与 input 簇在虚拟列表中的稳定 key 需实现时确定；展开态按 thread 记忆（与 B 节一致）。</li>
+        <li><span class="tag ok">已核实</span> <code>createdAtMs</code> 已贯通协议、schema 与前端 <code>formatItemTimestamp</code>；旧稿「时间列只能到 turn 级」的说法已作废。</li>
+        <li><span class="tag">待定</span> input 簇的合并是否需要跨虚拟列表分页边界保持，需实现时确认数据层是否已按 thread 全量持有。</li>
       </ul>
     </section>
+
+    <section id="decisions">
+      <h2><span class="n">E</span>本轮决策（相对旧稿的变更）</h2>
+      <div class="tablewrap">
+      <table>
+        <thead><tr><th>#</th><th>决策</th><th>依据 / 影响</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>删除旧稿 06「右侧『输入』面板」整节</td><td>用户第 4 条：入站 input 在对话区右侧，不是右侧 panel、不是新 rail。旧稿 4 张 panel 图与 story-input-detail 一并移除。</td></tr>
+          <tr><td>2</td><td>客户端输入改走 input（撤销「user 保持 user」）</td><td>用户 2026-12-07 20:4x 新要求：客户端输入也走 MCP input，带 <code>input_id</code>，不再走 user input。视觉仍显示「你」，底层为 <code>source.kind = "client"</code>；<code>input_id</code> 由后端生成，客户端只提交意图。</td></tr>
+          <tr><td>3</td><td>外部来源失败态只留「重发这条内容」</td><td>用户要求「失败动作=重发这条内容」；旧稿的「复制内容」删除。client 来源例外：普通错误提示，不给重发（见第 10 行）。</td></tr>
+          <tr><td>4</td><td>input 不计入「N 个活动」</td><td>input（含 client）已在右侧可见，重复计数会让数字与展开内容不符；折叠块只收左侧活动 item。</td></tr>
+          <tr><td>5</td><td><code>input_id</code> 从 input 可见头部移除</td><td>右侧头部只留来源标识（client 为「你」、外部来源为图标 + 来源名）；<code>input_id</code> 保留为 <code>data-mcp-input-id</code> 与可访问描述，需要时可在 hover title 或详情中恢复。</td></tr>
+          <tr><td>6</td><td>「时间只能到 turn 级」的说法作废</td><td><code>f12654ca66</code> 已为 <code>McpToolCall</code> / <code>McpInput</code> 落地 item 级 <code>created_at_ms</code>，schema 与前端 <code>formatItemTimestamp</code> 均已贯通。</td></tr>
+          <tr><td>7</td><td>组内 apply_patch 由同级单行取代嵌套折叠组</td><td>属小改动，已由开发实现（面板任务 <code>48b61ca6</code>，落盘 <code>9ec186a706</code>），不在本设计范围。本设计只保证「一段只有一条 patch 自成 cell」时沿用 <code>FileChangeRow</code> 的现有呈现；tool 组内 patch 现由 <code>GroupedPatchRow</code> 渲染为同级行。</td></tr>
+          <tr><td>8</td><td>客户端输入统一为 source=client 的 input item，<code>input_id</code> 由后端生成</td><td>用户 2026-12-07 20:4x：客户端输入也走 MCP input，不再走 user input。客户端只提交意图（<code>turn/start.input</code>），不生成、不保存 <code>input_id</code>；视觉仍显示「你」。历史 <code>UserMessage</code> 只读兼容。</td></tr>
+          <tr><td>9</td><td>reply 不做通用 item，按来源 case by case</td><td>没有通用 item 能覆盖所有 tool。<b>分发在 <code>morpheus-client</code> MCP server 内</b>，渲染层只按 <code>ok</code> + <code>error.code</code> 显示；lark 仅 <code>text</code>，artifact 返回 <code>unsupported_content</code> 且不给重发；client 接受 <code>text</code> 与 <code>artifact</code>。</td></tr>
+          <tr><td>10</td><td>reply 在 morpheus-client 内，不是后端通用 reply</td><td>用户 2026-12-07 20:5x：客户端实现 reply 的 MCP tool。复用现有 <code>morpheus-client</code>（<code>browserMcpServer.cjs</code>，HTTP <code>/mcp</code>）新增 <code>reply(input_id, content)</code>；<code>publish_artifact</code> 已随 <code>5e54164827</code> 迁入、<code>threadConfig.cjs</code> 的 <code>dynamicTools</code> 已移除；server 按 thread 维护只读 <code>input_id → {source, ref}</code> 映射并决定能力，后端只转发 tool call。<code>content.type = "artifact"</code> 走 ArtifactRow：<code>image/svg+xml</code> 预览、<code>text/mermaid</code> 源码、<code>text/markdown</code> 表格。</td></tr>
+
+        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <div id="review" data-review-status="passed" class="note" style="margin-top:0">
+      状态：<span class="tag ok">reviewed · PASS</span> · 以 <code>5eae7660</code> 为复审基线，固定 reviewer 八轮复审通过（8h/8i 失败态「1 个活动」已闭合）· 可交付实现。
+    </div>
   </main>
 </div>
 
 <dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览">
   <div class="review-lightbox__dialog">
     <button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button>
-    <img class="review-lightbox__image" src="" alt="">
+    <img class="review-lightbox__image" src="assets/baseline-morpheus-light.png" alt="设计稿图片预览">
     <p class="review-lightbox__caption"></p>
   </div>
 </dialog>

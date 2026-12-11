@@ -36,7 +36,6 @@ pub(crate) use tool_service_api::build_request_plugin_install_elicitation_reques
 pub(crate) use tool_service_api::coalesce_loadable_tool_specs;
 pub(crate) use tool_service_api::collect_request_plugin_install_entries;
 pub(crate) use tool_service_api::default_namespace_description;
-pub(crate) use tool_service_api::filter_request_plugin_install_discoverable_tools_for_client;
 pub(crate) use tool_service_api::parse_tool_input_schema;
 
 pub(crate) use code_mode::collect_code_mode_exec_prompt_tool_definitions;
@@ -45,6 +44,7 @@ pub(crate) use dynamic_tool::parse_dynamic_tool;
 pub(crate) use hosted_spec::WebSearchToolOptions;
 pub(crate) use hosted_spec::create_web_search_tool;
 pub(crate) use mcp_tool::parse_mcp_tool;
+pub(crate) use mcp_tool::tool_info_to_spec;
 pub(crate) use mcp_schema_rejection::convert_mcp_tool_for_spec;
 #[cfg(test)]
 pub(crate) use mcp_schema_rejection::reset_registry_for_test;

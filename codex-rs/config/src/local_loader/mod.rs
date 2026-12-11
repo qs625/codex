@@ -123,7 +123,6 @@ const PROJECT_LOCAL_CONFIG_DENYLIST: &[&str] = &[
     "notify",
     "profile",
     "profiles",
-    "experimental_realtime_ws_base_url",
     "mcp_servers",
     "otel",
 ];

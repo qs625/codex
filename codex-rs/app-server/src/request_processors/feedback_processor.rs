@@ -74,10 +74,7 @@ impl FeedbackRequestProcessor {
         let mut upload_tags = tags.unwrap_or_default();
 
         let conversation_id = match thread_id.as_deref() {
-            Some(thread_id) => match ThreadId::from_string(thread_id) {
-                Ok(conversation_id) => Some(conversation_id),
-                Err(err) => return Err(invalid_request(format!("invalid thread id: {err}"))),
-            },
+            Some(thread_id) => Some(parse_thread_id(thread_id)?),
             None => None,
         };
 

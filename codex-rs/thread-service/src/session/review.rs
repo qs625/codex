@@ -121,7 +121,6 @@ pub(super) async fn spawn_review_thread(
         self_weak: OnceLock::new(),
         sub_id: review_turn_id.clone(),
         trace_id: current_span_trace_id(),
-        realtime_active: parent_turn_context.realtime_active,
         config: per_turn_config,
         auth_runtime: parent_turn_context.auth_runtime.clone(),
         model_info: model_info.clone(),

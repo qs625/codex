@@ -5,11 +5,13 @@ use config_types::AgentRoleToml;
 use config_types::AgentsToml;
 use config_types::PROJECT_CONFIG_DIR_NAME;
 use config_types::frontmatter::double_quote_end as agent_frontmatter_double_quote_end;
+use config_types::frontmatter::indent as agent_frontmatter_indent;
+use config_types::frontmatter::parse_flow_list as parse_agent_frontmatter_flow_list;
 use config_types::frontmatter::parse_single_quoted_scalar as parse_agent_frontmatter_single_quoted_scalar;
+use config_types::frontmatter::split_key_value as split_agent_frontmatter_key_value;
 use config_types::frontmatter::strip_inline_comment as strip_agent_frontmatter_inline_comment;
+use config_types::frontmatter::validate_trailing_comment as validate_agent_frontmatter_trailing_comment;
 use file_system::ExecutorFileSystem;
-use utils_absolute_path::AbsolutePathBuf;
-use utils_absolute_path::AbsolutePathBufGuard;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -17,12 +19,18 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
 use toml::Value as TomlValue;
+use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBufGuard;
 
 mod built_in;
 pub mod spawn_tool_spec;
 
 const MAX_AGENT_ROLE_DESCRIPTION_LEN: usize = 1024;
-const MAX_MARKDOWN_AGENT_BODY_LEN: usize = 8 * 1024;
+// 32K characters (not bytes) so real Chinese role documents fit: a normal
+// ~11.5K-character Chinese perf-owner role is ~20K bytes, and 8K characters
+// rejected it outright, dropping the role and blocking turn recovery. 32K
+// still keeps role bodies well inside the per-turn context budget.
+const MAX_MARKDOWN_AGENT_BODY_LEN: usize = 32 * 1024;
 
 /// The role name used when a caller omits `agent_type`.
 pub const DEFAULT_ROLE_NAME: &str = "default";
@@ -603,16 +611,23 @@ fn parse_markdown_agent_role_file_contents(
         parsed.description.as_deref(),
     )?;
     validate_agent_role_file_developer_instructions(role_file_label, Some(body), true)?;
+    // An oversized body must not drop the whole role (that blocks threads using
+    // it). Truncate on a char boundary and append a visible notice instead, so
+    // the role still loads and the file can be found and shortened.
     let body_len = body.chars().count();
-    if body_len > MAX_MARKDOWN_AGENT_BODY_LEN {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!(
-                "agent role file at {} body is {body_len} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}",
-                role_file_label.display(),
-            ),
-        ));
-    }
+    let body = if body_len > MAX_MARKDOWN_AGENT_BODY_LEN {
+        let truncated: String = body.chars().take(MAX_MARKDOWN_AGENT_BODY_LEN).collect();
+        tracing::warn!(
+            "truncating agent role body in {path}: {body_len} characters exceeds maximum of {max}; kept the first {max}",
+            path = role_file_label.display(),
+            max = MAX_MARKDOWN_AGENT_BODY_LEN
+        );
+        format!(
+            "{truncated}\n\n[agent role truncated: original {body_len} characters exceeds the {MAX_MARKDOWN_AGENT_BODY_LEN}-character limit; the remainder was dropped. Shorten the role file to remove this notice.]"
+        )
+    } else {
+        body.to_string()
+    };
     let role_name = markdown_agent_role_name(parsed.name.as_deref(), role_file_label)?;
     // Markdown agents use `inherit` to retain the caller's effective model.
     // Omit it from both metadata and the role layer, never send it as a model ID.
@@ -662,10 +677,18 @@ fn parse_agent_markdown_frontmatter(frontmatter: &str) -> Result<RawAgentRoleFil
             continue;
         }
 
-        let indent = agent_frontmatter_indent(line, line_number)?;
+        let indent = agent_frontmatter_indent(
+            line,
+            line_number,
+            "tabs are not supported in agent role frontmatter",
+        )?;
         let trimmed = &line[indent..];
         if indent == 0 {
-            let (key, value) = split_agent_frontmatter_key_value(trimmed, line_number)?;
+            let (key, value) = split_agent_frontmatter_key_value(
+                trimmed,
+                line_number,
+                "frontmatter key must not be empty",
+            )?;
             match key {
                 "name" => {
                     set_agent_frontmatter_string(&mut parsed.name, key, value, line_number)?;
@@ -763,7 +786,11 @@ fn parse_agent_frontmatter_allowlist_field(
     }
     if value.starts_with('[') {
         *target = Some(RawAgentCapabilityAllowlist::Patterns(
-            parse_agent_frontmatter_flow_list(value, line_number)?,
+            parse_agent_frontmatter_flow_list(
+                value,
+                line_number,
+                "unexpected content after scalar value",
+            )?,
         ));
         return Ok(AgentMarkdownFrontmatterBlock::None);
     }
@@ -802,38 +829,6 @@ fn parse_agent_frontmatter_allowlist_item(
     }
 }
 
-fn agent_frontmatter_indent(line: &str, line_number: usize) -> Result<usize, String> {
-    let mut indent = 0;
-    for byte in line.bytes() {
-        match byte {
-            b' ' => indent += 1,
-            b'\t' => {
-                return Err(format!(
-                    "line {line_number}: tabs are not supported in agent role frontmatter"
-                ));
-            }
-            _ => break,
-        }
-    }
-    Ok(indent)
-}
-
-fn split_agent_frontmatter_key_value(
-    line: &str,
-    line_number: usize,
-) -> Result<(&str, &str), String> {
-    let Some((key, value)) = line.split_once(':') else {
-        return Err(format!("line {line_number}: expected `key: value`"));
-    };
-    let key = key.trim();
-    if key.is_empty() {
-        return Err(format!(
-            "line {line_number}: frontmatter key must not be empty"
-        ));
-    }
-    Ok((key, value.trim_start()))
-}
-
 fn set_agent_frontmatter_string(
     target: &mut Option<String>,
     field: &str,
@@ -847,121 +842,6 @@ fn set_agent_frontmatter_string(
     Ok(())
 }
 
-fn parse_agent_frontmatter_flow_list(
-    value: &str,
-    line_number: usize,
-) -> Result<Vec<String>, String> {
-    let (inside, trailing) = agent_frontmatter_bracketed_list(value, line_number)?;
-    validate_agent_frontmatter_trailing_comment(trailing, line_number)?;
-    let mut items = Vec::new();
-    let mut rest = inside.trim();
-    while !rest.is_empty() {
-        let (item, next) = parse_agent_frontmatter_list_item(rest, line_number)?;
-        items.push(item);
-        rest = next.trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        let Some(after_comma) = rest.strip_prefix(',') else {
-            return Err(format!(
-                "line {line_number}: inline list items must be separated by commas"
-            ));
-        };
-        rest = after_comma.trim_start();
-        if rest.is_empty() {
-            return Err(format!(
-                "line {line_number}: inline list must not end with a trailing comma"
-            ));
-        }
-    }
-    Ok(items)
-}
-
-fn agent_frontmatter_bracketed_list(
-    value: &str,
-    line_number: usize,
-) -> Result<(&str, &str), String> {
-    let mut quote = None;
-    let mut escaped = false;
-    let mut iter = value.char_indices().skip(1).peekable();
-    while let Some((index, ch)) = iter.next() {
-        if let Some(active_quote) = quote {
-            if active_quote == '"' && escaped {
-                escaped = false;
-                continue;
-            }
-            if active_quote == '"' && ch == '\\' {
-                escaped = true;
-                continue;
-            }
-            if active_quote == '\''
-                && ch == '\''
-                && iter.peek().is_some_and(|(_, next)| *next == '\'')
-            {
-                iter.next();
-                continue;
-            }
-            if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '"' | '\'' => quote = Some(ch),
-            ']' => return Ok((&value[1..index], &value[index + 1..])),
-            _ => {}
-        }
-    }
-    Err(format!("line {line_number}: invalid inline list"))
-}
-
-fn parse_agent_frontmatter_list_item(
-    value: &str,
-    line_number: usize,
-) -> Result<(String, &str), String> {
-    if value.starts_with('"') {
-        let end = agent_frontmatter_double_quote_end(value, line_number)?;
-        validate_agent_frontmatter_scalar_separator(&value[end + 1..], line_number)?;
-        return serde_json::from_str::<String>(&value[..=end])
-            .map(|parsed| (parsed, &value[end + 1..]))
-            .map_err(|err| format!("line {line_number}: invalid double-quoted scalar: {err}"));
-    }
-    if value.starts_with('\'') {
-        let (parsed, trailing) = parse_agent_frontmatter_single_quoted_scalar(value, line_number)?;
-        validate_agent_frontmatter_scalar_separator(trailing, line_number)?;
-        return Ok((parsed, trailing));
-    }
-    let end = value
-        .char_indices()
-        .find_map(|(index, ch)| (ch == ',').then_some(index))
-        .unwrap_or(value.len());
-    let raw = value[..end].trim();
-    if raw.is_empty() {
-        return Err(format!(
-            "line {line_number}: inline list item must not be empty"
-        ));
-    }
-    if raw.starts_with('[') || raw.starts_with('{') {
-        return Err(format!(
-            "line {line_number}: nested inline collections are not supported"
-        ));
-    }
-    Ok((raw.to_string(), &value[end..]))
-}
-
-fn validate_agent_frontmatter_scalar_separator(
-    trailing: &str,
-    line_number: usize,
-) -> Result<(), String> {
-    let trailing = trailing.trim_start();
-    if trailing.is_empty() || trailing.starts_with(',') {
-        return Ok(());
-    }
-    Err(format!(
-        "line {line_number}: inline list items must be separated by commas"
-    ))
-}
-
 fn parse_agent_frontmatter_scalar(value: &str, line_number: usize) -> Result<String, String> {
     let value = value.trim();
     if value.is_empty() {
@@ -971,13 +851,21 @@ fn parse_agent_frontmatter_scalar(value: &str, line_number: usize) -> Result<Str
     }
     if value.starts_with('"') {
         let end = agent_frontmatter_double_quote_end(value, line_number)?;
-        validate_agent_frontmatter_trailing_comment(&value[end + 1..], line_number)?;
+        validate_agent_frontmatter_trailing_comment(
+            &value[end + 1..],
+            line_number,
+            "unexpected content after scalar value",
+        )?;
         return serde_json::from_str::<String>(&value[..=end])
             .map_err(|err| format!("line {line_number}: invalid double-quoted scalar: {err}"));
     }
     if value.starts_with('\'') {
         let (parsed, trailing) = parse_agent_frontmatter_single_quoted_scalar(value, line_number)?;
-        validate_agent_frontmatter_trailing_comment(trailing, line_number)?;
+        validate_agent_frontmatter_trailing_comment(
+            trailing,
+            line_number,
+            "unexpected content after scalar value",
+        )?;
         return Ok(parsed);
     }
     if value.starts_with('[') || value.starts_with('{') {
@@ -992,19 +880,6 @@ fn parse_agent_frontmatter_scalar(value: &str, line_number: usize) -> Result<Str
         ));
     }
     Ok(value.to_string())
-}
-
-fn validate_agent_frontmatter_trailing_comment(
-    trailing: &str,
-    line_number: usize,
-) -> Result<(), String> {
-    let trailing = trailing.trim();
-    if trailing.is_empty() || trailing.starts_with('#') {
-        return Ok(());
-    }
-    Err(format!(
-        "line {line_number}: unexpected content after scalar value"
-    ))
 }
 
 fn markdown_agent_role_name(name: Option<&str>, role_file_label: &Path) -> std::io::Result<String> {
@@ -1873,34 +1748,39 @@ Review carefully.
         assert_eq!(parsed.skill_allowlist, AgentCapabilityAllowlist::All);
     }
 
+    /// Oversized bodies must not drop the role (that blocks the thread). They
+    /// are truncated to the limit and get a model-visible notice at the end.
     #[test]
-    fn markdown_agent_body_has_hard_length_limit() {
+    fn markdown_agent_body_over_limit_is_truncated_with_notice() {
         let body_len = MAX_MARKDOWN_AGENT_BODY_LEN + 1;
         let body = "x".repeat(body_len);
-        // A single newline after the closing delimiter is stripped, so the body
-        // is exactly `body_len` characters.
         let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
 
-        let err = parse_agent_role_file_contents(
+        let parsed = parse_agent_role_file_contents(
             &contents,
             Path::new("reviewer.md"),
             Path::new("."),
             /*role_name_hint*/ None,
         )
-        .expect_err("oversized body should be rejected");
+        .expect("an oversized body must still load, not drop the role");
+        assert_eq!(parsed.role_name, "reviewer");
 
-        let message = err.to_string();
-        // The message has to name both numbers so the offending file can be
-        // trimmed without re-reading the limit from source.
+        let instructions = parsed.config["developer_instructions"]
+            .as_str()
+            .expect("developer_instructions must be present");
         assert!(
-            message.contains(&format!(
-                "body is {body_len} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}"
-            )),
-            "unexpected message: {message}"
+            instructions.starts_with(&"x".repeat(MAX_MARKDOWN_AGENT_BODY_LEN)),
+            "the body must be kept up to the limit"
         );
         assert!(
-            message.starts_with("agent role file at reviewer.md "),
-            "message must keep its existing prefix: {message}"
+            instructions.contains(&format!(
+                "[agent role truncated: original {body_len} characters exceeds the {MAX_MARKDOWN_AGENT_BODY_LEN}-character limit"
+            )),
+            "the notice must name both numbers: {instructions}"
+        );
+        assert!(
+            instructions.ends_with("Shorten the role file to remove this notice.]"),
+            "the notice must be at the end: {instructions}"
         );
     }
 
@@ -1919,30 +1799,40 @@ Review carefully.
         assert_eq!(parsed.role_name, "reviewer");
 
         let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}x");
-        let err = parse_agent_role_file_contents(
+        let parsed = parse_agent_role_file_contents(
             &contents,
             Path::new("reviewer.md"),
             Path::new("."),
             /*role_name_hint*/ None,
         )
-        .expect_err("one character over the limit must be rejected");
+        .expect("one character over the limit must be truncated, not rejected");
+        let instructions = parsed.config["developer_instructions"]
+            .as_str()
+            .expect("developer_instructions must be present");
         let over_by_one = MAX_MARKDOWN_AGENT_BODY_LEN + 1;
         assert!(
-            err.to_string().contains(&format!(
-                "body is {over_by_one} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}"
+            instructions.contains(&format!(
+                "[agent role truncated: original {over_by_one} characters"
             )),
-            "unexpected message: {err}"
+            "unexpected instructions: {instructions}"
         );
     }
 
     #[test]
     fn markdown_agent_body_accepts_a_realistic_role_document() {
-        // Live role documents run to several thousand characters (the largest
-        // in-repo role is about 8_264), so the limit must stay comfortably above
-        // them. This body is a literal on purpose: deriving it from
-        // MAX_MARKDOWN_AGENT_BODY_LEN would make the test pass even if the limit
-        // were lowered to something real roles cannot fit in.
-        let body = "x".repeat(6_000);
+        // Real Chinese role documents are much longer in characters than the
+        // previous limit allowed: a normal perf-owner role is ~11.5K characters
+        // (~20K bytes). This body is generated independently of
+        // MAX_MARKDOWN_AGENT_BODY_LEN on purpose, so restoring the old limit
+        // makes this test fail again.
+        let sentence = "性能分析角色负责采集指标、定位回归并给出可验证的优化建议。";
+        let body = sentence.repeat(11_000 / sentence.chars().count() + 1);
+        let body_len = body.chars().count();
+        assert!(
+            body_len >= 11_000,
+            "fixture must be realistic scale: {body_len}"
+        );
+        assert!(body.len() > body_len * 2, "fixture must be multi-byte CJK");
         let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
 
         let parsed = parse_agent_role_file_contents(
@@ -1973,6 +1863,38 @@ Review carefully.
         assert_eq!(parsed.role_name, "reviewer");
     }
 
+    /// Truncating an oversized multi-byte body must cut on a char boundary: no
+    /// panic, still valid UTF-8, and the role still loads with the notice.
+    #[test]
+    fn markdown_agent_body_truncates_multibyte_body_without_panic() {
+        let body = "角".repeat(MAX_MARKDOWN_AGENT_BODY_LEN + 17);
+        let body_len = body.chars().count();
+        let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
+
+        let parsed = parse_agent_role_file_contents(
+            &contents,
+            Path::new("reviewer.md"),
+            Path::new("."),
+            /*role_name_hint*/ None,
+        )
+        .expect("an oversized multi-byte body must still load");
+        let instructions = parsed.config["developer_instructions"]
+            .as_str()
+            .expect("developer_instructions must be present");
+        // `str` is already valid UTF-8; assert the kept prefix is exactly the
+        // first MAX chars of the original body.
+        assert!(
+            instructions.starts_with(&"角".repeat(MAX_MARKDOWN_AGENT_BODY_LEN)),
+            "truncation must keep whole characters up to the limit"
+        );
+        assert!(
+            instructions.contains(&format!(
+                "[agent role truncated: original {body_len} characters"
+            )),
+            "the notice must report the original length"
+        );
+    }
+
     #[test]
     fn agent_role_warning_states_the_role_is_ignored() {
         let mut warnings = Vec::new();
@@ -1980,7 +1902,10 @@ Review carefully.
             &mut warnings,
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "agent role file at project-pm.agent.md body is 8264 characters; limit is 8192",
+                format!(
+                    "agent role file at project-pm.agent.md body is {} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}",
+                    MAX_MARKDOWN_AGENT_BODY_LEN + 1
+                ),
             ),
         );
 

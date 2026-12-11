@@ -5,8 +5,30 @@
 use crate::bundled_models_response;
 use crate::model_info::construct_model_info_from_candidates;
 use model_service_api::ModelsManagerConfig;
+use model_service_api::ModelProviderInfo;
+use protocol::config_types::ModelProviderAuthInfo;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelPreset;
+use std::num::NonZeroU64;
+
+/// Build a provider whose auth is a shell command, for command-auth tests.
+#[expect(clippy::expect_used, reason = "test fixture built from fixed literals")]
+pub fn provider_info_with_command_auth() -> ModelProviderInfo {
+    ModelProviderInfo {
+        auth: Some(ModelProviderAuthInfo {
+            command: "print-token".to_string(),
+            args: Vec::new(),
+            timeout_ms: NonZeroU64::new(5_000).expect("timeout should be non-zero"),
+            refresh_interval_ms: 300_000,
+            cwd: std::env::current_dir()
+                .expect("current dir should be available")
+                .try_into()
+                .expect("current dir should be absolute"),
+        }),
+        requires_openai_auth: false,
+        ..ModelProviderInfo::create_openai_provider(/*base_url*/ None)
+    }
+}
 
 /// Get model identifier without consulting remote state or cache.
 pub fn get_model_offline_for_tests(model: Option<&str>) -> String {

@@ -11,14 +11,11 @@ members = [
     "agent-roles",
     "openai-backend-client",
     "bwrap",
-    "ansi-escape",
     "async-utils",
     "app-server",
     "app-server-transport",
-    "app-server-daemon",
     "app-server-client",
     "app-server-protocol",
-    "app-server-test-client",
     "debug-client",
     "apply-patch",
     "arg0",
@@ -26,7 +23,6 @@ members = [
     "feedback",
     "feedback-api",
     "features",
-    "install-context",
     "jsonrpc-types",
     "codex-backend-openapi-models",
     "client-identity",
@@ -34,14 +30,8 @@ members = [
     "code-mode",
     "code-mode-api",
     "cloud-requirements",
-    "cloud-tasks",
-    "cloud-tasks-client",
-    "cloud-tasks-mock-client",
-    "cli",
-    "collaboration-mode-templates",
     "command-service",
     "command-service-api",
-    "compact-service-api",
     "connectors",
     "connectors-api",
     "config",
@@ -71,7 +61,6 @@ members = [
     "exec-server",
     "ext/extension-api",
     "ext/guardian",
-    "ext/memories",
     "file-subscription",
     "external-agent-migration",
     "external-agent-sessions",
@@ -104,8 +93,6 @@ members = [
     "permissions-service-api",
     "process-hardening",
     "protocol",
-    "realtime",
-    "realtime-webrtc",
     "rollout",
     "rollout-api",
     "rollout-trace-api",
@@ -118,37 +105,25 @@ members = [
     "thread-service",
     "thread-history",
     "session-telemetry-api",
-    "stdio-to-uds",
     "otel",
     "otel-init",
-    "tui",
     "tool-config",
     "tool-service-api",
     "tool-service",
     "tool-types",
     "turn-items",
     "turn-metadata",
-    "v8-poc",
     "utils/absolute-path",
     "utils/backoff",
     "utils/cargo-bin",
     "git-baseline",
     "utils/image",
     "utils/json-to-toml",
-    "utils/home-dir",
     "utils/pty",
-    "utils/readiness",
     "utils/rustls-provider",
     "utils/string",
     "utils/cli",
-    "utils/elapsed",
-    "utils/sandbox-summary",
-    "utils/sleep-inhibitor",
-    "utils/approval-presets",
-    "utils/oss",
     "utils/output-truncation",
-    "utils/path-utils",
-    "utils/fuzzy-match",
     "utils/stream-parser",
     "utils/template",
     "transport-client",
@@ -188,34 +163,26 @@ agent-identity = { path = "agent-identity" }
 agent-identity-api = { path = "agent-identity-api" }
 agent-runtime = { path = "agent-runtime" }
 agent-roles = { path = "agent-roles" }
-ansi-escape = { path = "ansi-escape" }
 aws-auth = { path = "aws-auth" }
 app-server = { path = "app-server" }
 app-server-transport = { path = "app-server-transport" }
-app-server-daemon = { path = "app-server-daemon" }
 app-server-client = { path = "app-server-client" }
 app-server-protocol = { path = "app-server-protocol" }
 thread-history = { path = "thread-history" }
-app-server-test-client = { path = "app-server-test-client" }
 apply-patch = { path = "apply-patch" }
 arg0 = { path = "arg0" }
 async-utils = { path = "async-utils" }
 auth-types = { path = "auth-types" }
 openai-backend-client = { path = "openai-backend-client" }
 chatgpt = { path = "chatgpt" }
-cli = { path = "cli" }
 transport-client = { path = "transport-client" }
 transport-client-types = { path = "client-types" }
-collaboration-mode-templates = { path = "collaboration-mode-templates" }
 cloud-requirements = { path = "cloud-requirements" }
-cloud-tasks-client = { path = "cloud-tasks-client" }
-cloud-tasks-mock-client = { path = "cloud-tasks-mock-client" }
 code-mode = { path = "code-mode" }
 code-mode-api = { path = "code-mode-api" }
 transport-client-identity = { path = "client-identity" }
 command-service = { path = "command-service" }
 command-service-api = { path = "command-service-api" }
-compact-service-api = { path = "compact-service-api" }
 config-service = { path = "config" }
 config-permissions = { path = "config-permissions" }
 config-requirements = { path = "config-requirements" }
@@ -230,7 +197,6 @@ plugin-service = { path = "plugin-service" }
 plugin-service-api = { path = "plugin-service-api" }
 skill-service-api = { path = "skill-service-api" }
 skill-service = { path = "skill-service" }
-exec = { path = "exec" }
 file-system = { path = "file-system" }
 goal-service = { path = "goal-service" }
 goal-service-api = { path = "goal-service-api" }
@@ -245,7 +211,6 @@ experimental-api-macros = { path = "codex-experimental-api-macros" }
 features = { path = "features" }
 feedback = { path = "feedback" }
 feedback-api = { path = "feedback-api" }
-install-context = { path = "install-context" }
 jsonrpc-types = { path = "jsonrpc-types" }
 file-search = { path = "file-search" }
 file-subscription = { path = "file-subscription" }
@@ -258,7 +223,6 @@ keyring-store = { path = "keyring-store" }
 linux-sandbox = { path = "linux-sandbox" }
 lmstudio = { path = "lmstudio" }
 login = { path = "login" }
-message-history = { path = "message-history" }
 memory-service-api = { path = "memory-service-api" }
 memory-service = { path = "memory-service" }
 model-service = { path = "model-service" }
@@ -278,9 +242,6 @@ otel = { path = "otel" }
 otel-init = { path = "otel-init" }
 process-hardening = { path = "process-hardening" }
 protocol = { path = "protocol" }
-realtime = { path = "realtime" }
-realtime-webrtc = { path = "realtime-webrtc" }
-responses-api-proxy = { path = "responses-api-proxy" }
 rmcp-client = { path = "rmcp-client" }
 rollout = { path = "rollout" }
 rollout-api = { path = "rollout-api" }
@@ -295,7 +256,6 @@ thread-service = { path = "thread-service" }
 session-telemetry-api = { path = "session-telemetry-api" }
 skills = { path = "skills" }
 state = { path = "state" }
-stdio-to-uds = { path = "stdio-to-uds" }
 terminal-detection = { path = "terminal-detection" }
 test-binary-support = { path = "test-binary-support" }
 thread-service-api = { path = "thread-service-api" }
@@ -305,33 +265,23 @@ tool-config = { path = "tool-config" }
 tool-service-api = { path = "tool-service-api" }
 tool-service = { path = "tool-service" }
 tool-types = { path = "tool-types" }
-tui = { path = "tui" }
 turn-items = { path = "turn-items" }
 turn-metadata = { path = "turn-metadata" }
 uds = { path = "uds" }
 user-info = { path = "user-info" }
 workflow-api = { path = "workflow-api" }
 utils-absolute-path = { path = "utils/absolute-path" }
-utils-approval-presets = { path = "utils/approval-presets" }
 utils-backoff = { path = "utils/backoff" }
 utils-cargo-bin = { path = "utils/cargo-bin" }
 utils-cli = { path = "utils/cli" }
-utils-elapsed = { path = "utils/elapsed" }
-utils-fuzzy-match = { path = "utils/fuzzy-match" }
-utils-home-dir = { path = "utils/home-dir" }
 utils-image = { path = "utils/image" }
 utils-json-to-toml = { path = "utils/json-to-toml" }
-utils-oss = { path = "utils/oss" }
 utils-output-truncation = { path = "utils/output-truncation" }
-utils-path = { path = "utils/path-utils" }
 utils-pty = { path = "utils/pty" }
 utils-rustls-provider = { path = "utils/rustls-provider" }
-utils-sandbox-summary = { path = "utils/sandbox-summary" }
-utils-sleep-inhibitor = { path = "utils/sleep-inhibitor" }
 utils-stream-parser = { path = "utils/stream-parser" }
 utils-string = { path = "utils/string" }
 utils-template = { path = "utils/template" }
-windows-sandbox = { path = "windows-sandbox-rs" }
 workflow = { path = "workflow" }
 core_test_support = { path = "core-test-support" }
 mcp_test_support = { path = "mcp-server/tests/common" }
@@ -339,9 +289,7 @@ mcp_test_support = { path = "mcp-server/tests/common" }
 # External
 httpdate = "1.0.3"
 age = "0.11.1"
-ansi-to-tui = "7.0.0"
 anyhow = "1"
-arboard = { version = "3", features = ["wayland-data-control"] }
 arc-swap = "1.9.0"
 assert_cmd = "2"
 assert_matches = "1.5.0"
@@ -359,16 +307,11 @@ bytes = "1.10.1"
 chardetng = "0.1.17"
 chrono = "0.4.43"
 clap = "4"
-clap_complete = "4"
-color-eyre = "0.6.3"
 constant_time_eq = "0.3.1"
 crossbeam-channel = "0.5.15"
 crypto_box = { version = "0.9.1", features = ["seal"] }
-crossterm = "0.28.1"
 ctor = "0.6.3"
 deno_core_icudata = "0.77.0"
-derive_more = "2"
-diffy = "0.4.2"
 dirs = "6"
 dns-lookup = "3.0.1"
 dotenvy = "0.15.7"
@@ -390,7 +333,6 @@ image = { version = "^0.25.9", default-features = false }
 include_dir = "0.7.4"
 insta = "1.46.3"
 inventory = "0.3.19"
-itertools = "0.14.0"
 jsonwebtoken = "9.3.1"
 keyring = { version = "3.6", default-features = false }
 landlock = "0.4.4"
@@ -403,6 +345,9 @@ memchr = "2"
 mime_guess = "2.0.5"
 multimap = "0.10.0"
 notify = "8.2.0"
+# Pinned to this fork rev: file-search needs `Snapshot::matches()` to read per-match
+# scores (exposed via FileMatch.score and used for ranking). Registry 0.5.0 has no
+# such API, and the fork also carries matcher behavior fixes; see T21a evidence.
 nucleo = { git = "https://github.com/helix-editor/nucleo.git", rev = "4253de9faabb4e5c6d81d946a5e35a90f87347ee" }
 once_cell = "1.20.2"
 openssl-sys = "*"
@@ -413,14 +358,10 @@ opentelemetry-semantic-conventions = "0.31.0"
 opentelemetry_sdk = "0.31.0"
 os_info = "3.12.0"
 owo-colors = "4.3.0"
-pathdiff = "0.2"
 portable-pty = "0.9.0"
 predicates = "3"
 pretty_assertions = "1.4.1"
-pulldown-cmark = "0.10"
 rand = "0.9"
-ratatui = "0.29.0"
-ratatui-macros = "0.6.0"
 rcgen = { version = "0.14.7", default-features = false, features = [
     "aws_lc_rs",
     "pem",
@@ -429,7 +370,6 @@ regex = "1.12.3"
 regex-lite = "0.1.8"
 reqwest = { version = "0.12", features = ["cookies"] }
 rmcp = { version = "0.15.0", default-features = false }
-runfiles = { git = "https://github.com/dzbarsky/rules_rust", rev = "b56cbaa8465e74127f1ea216f813cd377295ad81" }
 rustls = { version = "0.23", default-features = false, features = [
     "ring",
     "std",
@@ -467,7 +407,6 @@ supports-color = "3.0.2"
 tar = { version = "=0.4.45", default-features = false }
 tempfile = "3.23.0"
 test-log = "0.2.19"
-textwrap = "0.16.2"
 thiserror = "2.0.17"
 time = "0.3.47"
 tiny_http = "0.12"
@@ -481,7 +420,6 @@ tokio-util = "0.7.18"
 toml = "0.9.5"
 toml_edit = "0.24.0"
 tracing = "0.1.44"
-tracing-appender = "0.2.3"
 tracing-opentelemetry = "0.32.0"
 tracing-subscriber = "0.3.22"
 tracing-test = "0.2.5"
@@ -492,13 +430,10 @@ tree-sitter-bash = "0.25"
 ts-rs = "11"
 tungstenite = { version = "0.27.0", features = ["deflate", "proxy"] }
 uds_windows = "1.1.0"
-unicode-segmentation = "1.12.0"
-unicode-width = "0.2"
 url = "2"
 urlencoding = "2.1"
 uuid = "1"
 v8 = "=146.4.0"
-vt100 = "0.16.2"
 walkdir = "2.5.0"
 webbrowser = "1.0"
 which = "8"
@@ -555,10 +490,8 @@ unwrap_used = "warn"
 # silence the false positive here instead of deleting a real dependency.
 [workspace.metadata.cargo-shear]
 ignored = [
-    "memories-extension",
     "icu_provider",
     "openssl-sys",
-    "v8-poc",
 ]
 
 [profile.dev]
@@ -595,17 +528,26 @@ debug = "limited"
 inherits = "test"
 opt-level = 0
 
+# The tokio-tungstenite/tungstenite forks are intentionally kept instead of
+# switching to registry 0.30.0, which lacks both features we rely on:
+#   1. WebSocket proxy support (`proxy`): the fork's `connect_socket` resolves
+#      HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/NO_PROXY for ws/wss. This is roughly the
+#      env-var proxy semantics reqwest's default system proxy uses, but not
+#      identical: wss additionally falls back to HTTP_PROXY, and NO_PROXY only
+#      matches exact hosts / suffixes (no CIDR), no OS-level system proxy.
+#      Registry connects directly with no proxy, which regresses WS
+#      connectivity in proxied environments. Introduced in #9409, reverted in
+#      #9693, then relanded in #9719.
+#   2. permessage-deflate (`deflate` + ExtensionsConfig/DeflateConfig), enabled in
+#      #10966 for WS compression.
+# Registry 0.30.0 ships neither the `deflate`/`proxy` features nor the
+# `extensions` module or `WebSocketConfig::extensions` field our code sets, so a
+# straight switch fails to resolve ("does not have that feature") and would not
+# compile even if only the features were added. Do not remove this patch until
+# upstream ships these features or the WS proxy dependency is deliberately dropped.
 [patch.crates-io]
-# Uncomment to debug local changes.
-# ratatui = { path = "../../ratatui" }
-crossterm = { git = "https://github.com/nornagon/crossterm", rev = "87db8bfa6dc99427fd3b071681b07fc31c6ce995" }
-ratatui = { git = "https://github.com/nornagon/ratatui", rev = "9b2ad1298408c45918ee9f8241a6f95498cdbed2" }
 tokio-tungstenite = { git = "https://github.com/openai-oss-forks/tokio-tungstenite", rev = "132f5b39c862e3a970f731d709608b3e6276d5f6" }
 tungstenite = { git = "https://github.com/openai-oss-forks/tungstenite-rs", rev = "9200079d3b54a1ff51072e24d81fd354f085156f" }
 
 # Uncomment to debug local changes.
 # rmcp = { path = "../../rust-sdk/crates/rmcp" }
-
-[patch."ssh://git@github.com/openai-oss-forks/tungstenite-rs.git"]
-tungstenite = { git = "https://github.com/openai-oss-forks/tungstenite-rs", rev = "9200079d3b54a1ff51072e24d81fd354f085156f" }
-tool-types = { path = "tool-types" }

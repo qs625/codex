@@ -288,6 +288,7 @@ async fn run_compact_task_with_identity(
     let compaction_item = ContextCompactionItem::new();
     let summary_display_id = format!("{}:summary", compaction_item.id);
     let mut compaction_committed = false;
+    let recorded_compact_prompt = retained_suffix.is_empty();
     let result = run_compact_task_inner_impl(
         Arc::clone(&sess),
         Arc::clone(&turn_context),
@@ -309,6 +310,22 @@ async fn run_compact_task_with_identity(
         Ok(compacted_message) => Ok(compacted_message),
         Err(source) => {
             if !compaction_committed {
+                if recorded_compact_prompt {
+                    // A non-staged compact records its prompt control item into
+                    // history before sampling. If the attempt fails, that item
+                    // must not survive: otherwise the next pre-sampling compact
+                    // appends another copy and the request body grows on every
+                    // retry. Staged recovery installs and restores its own
+                    // history at the caller, so it is excluded here.
+                    if remove_failed_compact_prompt_control_item(
+                        sess.as_ref(),
+                        turn_context.compact_prompt(),
+                    )
+                    .await
+                    {
+                        sess.recompute_token_usage(turn_context.as_ref()).await;
+                    }
+                }
                 retract_failed_compaction(
                     || {
                         let sess = Arc::clone(&sess);
@@ -333,6 +350,30 @@ async fn run_compact_task_with_identity(
 }
 
 const COMPACT_RETRACTION_ATTEMPTS: u64 = 3;
+
+/// Drops a failed non-staged compact attempt's prompt control item from
+/// in-memory history.
+///
+/// Non-staged compact appends its prompt control item before sampling. Leaving
+/// it behind makes every later pre-sampling compact send one more copy, so the
+/// request body grows until it exceeds the byte limit forever. A successful
+/// compact replaces history and never retains the item, so any copy found here
+/// belongs to a failed attempt and is safe to remove.
+async fn remove_failed_compact_prompt_control_item(
+    sess: &Session,
+    compact_prompt: &str,
+) -> bool {
+    let mut snapshot = sess.clone_in_memory_history_snapshot().await;
+    let before = snapshot.items.len();
+    snapshot
+        .items
+        .retain(|item| !is_compact_prompt_control_item(item, compact_prompt));
+    if snapshot.items.len() == before {
+        return false;
+    }
+    sess.restore_in_memory_history_snapshot(snapshot).await;
+    true
+}
 
 async fn retract_failed_compaction<F, Fut>(mut retract: F, source: &ProtocolErr) -> ProtocolResult<()>
 where
@@ -1018,6 +1059,7 @@ async fn run_isolated_compact_sampling_inner(
             session_telemetry: turn_context.session_telemetry.clone(),
             turn_metadata_header: turn_metadata_header.map(ToOwned::to_owned),
             inference_trace,
+            request_retry_observer: None,
         })
         .await
         .map_err(model_service_api::ModelRequestError::into_codex_err)?;
@@ -1560,7 +1602,7 @@ fn compact_prompt_control_item(compact_prompt: &str) -> ResponseItem {
     }
 }
 
-fn is_compact_prompt_control_item(item: &ResponseItem, compact_prompt: &str) -> bool {
+pub(crate) fn is_compact_prompt_control_item(item: &ResponseItem, compact_prompt: &str) -> bool {
     matches!(
         item,
         ResponseItem::Message { role, content, .. }
