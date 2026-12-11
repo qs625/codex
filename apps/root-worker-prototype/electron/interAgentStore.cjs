@@ -336,6 +336,39 @@ class InterAgentStore {
     }
   }
 
+  /// Idempotently marks the record bound to `threadId` as closed.
+  ///
+  /// Manual archive/delete in the desktop client must retire the client-owned
+  /// identity too, otherwise the archived agent still satisfies
+  /// `closed_at IS NULL` and `list_agents` / `followup_task` / `read_agent` keep
+  /// addressing a ghost thread. Unlike `close`, an already-closed or missing
+  /// record is not an error: archive/delete are idempotent operations, and
+  /// `close_agent` may have closed the row already.
+  closeByThreadId(threadId) {
+    if (typeof threadId !== "string" || !threadId) {
+      return { ok: true, closed: false };
+    }
+    try {
+      const record = this.getByThreadId(threadId);
+      if (!record) {
+        return { ok: true, closed: false };
+      }
+      if (record.closedAt != null) {
+        return { ok: true, closed: false };
+      }
+      const at = this.now();
+      this.db
+        .prepare("UPDATE inter_agents SET closed_at = ? WHERE thread_id = ? AND closed_at IS NULL")
+        .run(at, threadId);
+      return { ok: true, closed: true, agentPath: record.agentPath };
+    } catch (error) {
+      return agentError(
+        "store_error",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
   row(value) {
     if (!value) {
       return null;

@@ -16,6 +16,7 @@ const {
 } = require("./projectTaskStore.cjs");
 const { InterAgentStore } = require("./interAgentStore.cjs");
 const { registerThreadIdentity } = require("./threadIdentity.cjs");
+const { retireAgentIdentities } = require("./archiveIdentity.cjs");
 const { ScheduleStore } = require("./scheduleStore.cjs");
 const {
   recomputeNextFire,
@@ -1777,6 +1778,10 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   await appServerClient.request("thread/archive", { threadId });
   threadRuntimeById.delete(threadId);
   purgeSchedulesForThread(threadId);
+  // Retire the client-owned identity too, or the archived agent keeps being
+  // listed/addressable (`closed_at IS NULL`). Idempotent: `close_agent` may
+  // have closed the row already, and repeat archive must not error.
+  retireAgentIdentities(getInterAgentStore(), threadId);
   return { ok: true };
 });
 
@@ -1785,6 +1790,7 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   for (const deletedThreadId of response?.deletedThreadIds ?? []) {
     threadRuntimeById.delete(deletedThreadId);
     purgeSchedulesForThread(deletedThreadId);
+    retireAgentIdentities(getInterAgentStore(), deletedThreadId);
   }
   return response;
 });
