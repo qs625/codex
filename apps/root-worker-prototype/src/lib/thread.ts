@@ -639,11 +639,15 @@ export type ThreadTreeParentIndex = {
  *
  * A malformed `agentPath` (present but not usable) is ignored — the thread
  * falls back to step 2 — and reported via `console.warn` so the degradation is
- * never silent. Warnings are deduped per thread id across builds because this
- * index is rebuilt by several hot render paths. Missing `agentPath` (including
- * a bare `/`) is normal for legacy threads and is not warned about.
+ * never silent. Warnings are deduped per thread id for the lifetime of the
+ * process (a module-level, never-reset set) because this index is rebuilt by
+ * several hot render paths; a malformed path that is later fixed and then
+ * breaks again will not warn a second time. Missing `agentPath` (including a
+ * bare `/`) is normal for legacy threads and is not warned about.
  */
 
+// Process-scoped, append-only dedupe for malformed-path warnings. See the note
+// on `buildThreadTreeParentIndex`: this is intentionally not reset per build.
 const warnedInvalidAgentPathThreadIds = new Set<string>();
 
 export function buildThreadTreeParentIndex(
@@ -848,6 +852,10 @@ export function getThreadSubtreeIdsChildrenFirst(
 ) {
   const index = buildThreadTreeParentIndex(threads);
   const { parentIdByThreadId } = index;
+  // Subtree membership uses the record-level view (via
+  // `getThreadSubtreeIdsFromIndex`) while depth uses the id-level view, matching
+  // the pre-existing behavior. For duplicate ids the two views can disagree, so
+  // the depth is best-effort there; normal (unique-id) data is unaffected.
   const depthOf = (threadId: string) => {
     let depth = 0;
     let parentId = parentIdByThreadId.get(threadId) ?? null;
