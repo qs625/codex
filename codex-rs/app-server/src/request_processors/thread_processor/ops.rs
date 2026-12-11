@@ -450,6 +450,7 @@ impl ThreadRequestProcessor {
         typesafe_overrides: ConfigOverrides,
         dynamic_tools: Option<Vec<ApiDynamicToolSpec>>,
         thread_mode: Option<app_server_protocol::ThreadMode>,
+        system_thread: Option<app_server_protocol::SystemThreadKind>,
         thread_start_agent: Option<ThreadStartAgent>,
         session_start_source: Option<app_server_protocol::ThreadStartSource>,
         thread_source: Option<protocol::protocol::ThreadSource>,
@@ -631,6 +632,24 @@ impl ThreadRequestProcessor {
             if agent.agent_role.is_some() {
                 thread.agent_role = agent.agent_role.clone();
             }
+        }
+        if let Some(system_thread) = system_thread
+            && let Err(err) = thread_store
+                .update_thread_metadata(thread_store_api::UpdateThreadMetadataParams {
+                    thread_id,
+                    patch: StoreThreadMetadataPatch {
+                        system_thread: Some(system_thread),
+                        ..Default::default()
+                    },
+                    include_archived: false,
+                })
+                .await
+        {
+            tracing::warn!(
+                %thread_id,
+                ?system_thread,
+                "failed to persist system thread marker: {err}"
+            );
         }
 
         // Auto-attach a thread listener when starting a thread.

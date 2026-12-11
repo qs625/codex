@@ -334,6 +334,9 @@ async fn write_metadata_update(
     if let Some(root_thread_mode) = patch.root_thread_mode {
         metadata.root_thread_mode = Some(root_thread_mode);
     }
+    if let Some(system_thread) = patch.system_thread {
+        metadata.system_thread = Some(system_thread);
+    }
     if let Some(agent_nickname) = patch.agent_nickname {
         metadata.agent_nickname = agent_nickname;
     }
@@ -500,6 +503,7 @@ fn has_observed_metadata_facts(patch: &ThreadMetadataPatch) -> bool {
         || patch.source.is_some()
         || patch.thread_source.is_some()
         || patch.root_thread_mode.is_some()
+        || patch.system_thread.is_some()
         || patch.agent_nickname.is_some()
         || patch.agent_role.is_some()
         || patch.agent_path.is_some()

@@ -815,6 +815,11 @@ async fn thread_start_self_project_preserves_exact_system_identity_after_restart
         persisted.root_thread_mode,
         Some(protocol::protocol::RootThreadMode::Project)
     );
+    assert_eq!(
+        persisted.system_thread,
+        Some(protocol::protocol::SystemThreadKind::SelfProject),
+        "self project must persist the system thread marker, not rely on its display name"
+    );
     drop(mcp);
 
     let mut restarted = McpProcess::new(codex_home.path()).await?;

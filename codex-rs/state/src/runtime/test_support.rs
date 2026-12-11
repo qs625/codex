@@ -50,6 +50,7 @@ pub(super) fn test_thread_metadata(
         source: "cli".to_string(),
         thread_source: None,
         root_thread_mode: None,
+        system_thread: None,
         agent_nickname: None,
         agent_role: None,
         model_provider: "test-provider".to_string(),

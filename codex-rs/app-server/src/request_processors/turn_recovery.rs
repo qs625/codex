@@ -524,7 +524,16 @@ impl TurnRequestProcessor {
             .live_thread_presentation_identity(thread_id)
             .await
             .map_err(|err| internal_error(format!("failed to inspect recovery thread: {err}")))?;
-        if presentation_identity.name.as_deref() != Some("/self")
+        let persisted_system_thread = match self.state_db.as_ref() {
+            Some(state_db) => state_db
+                .get_thread(thread_id)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|metadata| metadata.system_thread.is_some()),
+            None => false,
+        };
+        if !(persisted_system_thread || presentation_identity.name.as_deref() == Some("/self"))
             || presentation_identity.forked_from_id.is_some()
             || !matches!(
                 live_snapshot.config_snapshot.session_source,

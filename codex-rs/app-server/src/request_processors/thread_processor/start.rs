@@ -421,6 +421,7 @@ impl ThreadRequestProcessor {
                 typesafe_overrides,
                 dynamic_tools,
                 thread_mode,
+                system_thread,
                 thread_start_agent,
                 session_start_source,
                 thread_source.map(Into::into),

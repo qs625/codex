@@ -32,6 +32,7 @@ SELECT
     threads.source,
     threads.thread_source,
     threads.root_thread_mode,
+    threads.system_thread,
     threads.agent_nickname,
     threads.agent_role,
     threads.model_provider,
@@ -339,6 +340,7 @@ INSERT INTO threads (
     source,
     thread_source,
     root_thread_mode,
+    system_thread,
     agent_nickname,
     agent_role,
     model_provider,
@@ -362,7 +364,7 @@ INSERT INTO threads (
     subscriptions,
     thread_status,
     title_initialized
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO NOTHING
             "#,
         )
@@ -379,6 +381,7 @@ ON CONFLICT(id) DO NOTHING
                 .map(protocol::protocol::ThreadSource::as_str),
         )
         .bind(metadata.root_thread_mode.map(root_thread_mode_as_str))
+        .bind(metadata.system_thread.map(system_thread_as_str))
         .bind(metadata.agent_nickname.as_deref())
         .bind(metadata.agent_role.as_deref())
         .bind(metadata.model_provider.as_str())
@@ -598,6 +601,7 @@ INSERT INTO threads (
     source,
     thread_source,
     root_thread_mode,
+    system_thread,
     agent_nickname,
     agent_role,
     model_provider,
@@ -621,7 +625,7 @@ INSERT INTO threads (
     subscriptions,
     thread_status,
     title_initialized
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     rollout_path = excluded.rollout_path,
     created_at = excluded.created_at,
@@ -631,6 +635,7 @@ ON CONFLICT(id) DO UPDATE SET
     source = excluded.source,
     thread_source = excluded.thread_source,
     root_thread_mode = COALESCE(excluded.root_thread_mode, threads.root_thread_mode),
+    system_thread = COALESCE(excluded.system_thread, threads.system_thread),
     agent_nickname = excluded.agent_nickname,
     agent_role = excluded.agent_role,
     model_provider = excluded.model_provider,
@@ -670,6 +675,7 @@ ON CONFLICT(id) DO UPDATE SET
                 .map(protocol::protocol::ThreadSource::as_str),
         )
         .bind(metadata.root_thread_mode.map(root_thread_mode_as_str))
+        .bind(metadata.system_thread.map(system_thread_as_str))
         .bind(metadata.agent_nickname.as_deref())
         .bind(metadata.agent_role.as_deref())
         .bind(metadata.model_provider.as_str())
@@ -1096,6 +1102,7 @@ SELECT
     threads.source,
     threads.thread_source,
     threads.root_thread_mode,
+    threads.system_thread,
     threads.agent_nickname,
     threads.agent_role,
     threads.model_provider,
@@ -1361,6 +1368,12 @@ fn metadata_preview(metadata: &crate::ThreadMetadata) -> &str {
 fn thread_title_is_initialized(metadata: &crate::ThreadMetadata) -> bool {
     let title = metadata.title.trim();
     !title.is_empty() && metadata.first_user_message.as_deref().map(str::trim) != Some(title)
+}
+
+fn system_thread_as_str(mode: protocol::protocol::SystemThreadKind) -> &'static str {
+    match mode {
+        protocol::protocol::SystemThreadKind::SelfProject => "selfProject",
+    }
 }
 
 fn root_thread_mode_as_str(mode: protocol::protocol::RootThreadMode) -> &'static str {

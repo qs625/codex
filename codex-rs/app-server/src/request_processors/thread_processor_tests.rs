@@ -3932,6 +3932,7 @@ mod thread_processor_behavior_tests {
             source: SessionSource::Cli,
             thread_source: Some(protocol::protocol::ThreadSource::User),
             root_thread_mode: None,
+            system_thread: None,
             agent_nickname: None,
             agent_role: None,
             git_info: None,

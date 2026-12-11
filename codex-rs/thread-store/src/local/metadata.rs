@@ -18,6 +18,7 @@ pub(super) struct ThreadMetadataOverlay {
     agent_role: Option<String>,
     agent_path: Option<String>,
     root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+    system_thread: Option<protocol::protocol::SystemThreadKind>,
 }
 
 impl ThreadMetadataOverlay {
@@ -28,6 +29,7 @@ impl ThreadMetadataOverlay {
             agent_role: metadata.agent_role.clone(),
             agent_path: None,
             root_thread_mode: metadata.root_thread_mode,
+            system_thread: metadata.system_thread,
         }
     }
 
@@ -46,6 +48,9 @@ impl ThreadMetadataOverlay {
         }
         if thread.root_thread_mode.is_none() {
             thread.root_thread_mode = self.root_thread_mode;
+        }
+        if thread.system_thread.is_none() {
+            thread.system_thread = self.system_thread;
         }
     }
 }
@@ -118,6 +123,7 @@ pub(super) async fn stored_thread_from_sqlite_metadata_with_forked_from_id(
         source: thread_store_api::parse_session_source(&metadata.source),
         thread_source: metadata.thread_source,
         root_thread_mode: metadata.root_thread_mode,
+        system_thread: metadata.system_thread,
         agent_nickname: metadata.agent_nickname,
         agent_role: metadata.agent_role,
         agent_path: None,
@@ -157,6 +163,9 @@ pub(super) fn apply_sqlite_metadata_overlay_to_rollout_thread(
     if thread.root_thread_mode.is_none() {
         thread.root_thread_mode = metadata.root_thread_mode;
     }
+    if thread.system_thread.is_none() {
+        thread.system_thread = metadata.system_thread;
+    }
 
     let existing_git_info = thread.git_info.take();
     let (fallback_sha, fallback_branch, fallback_origin_url) = match existing_git_info {
@@ -183,6 +192,9 @@ pub(super) fn prefer_rollout_summary_with_sqlite_metadata(
     }
     rollout_thread.git_info = sqlite_thread.git_info;
     rollout_thread.thread_status = sqlite_thread.thread_status;
+    if rollout_thread.system_thread.is_none() {
+        rollout_thread.system_thread = sqlite_thread.system_thread;
+    }
     if rollout_thread.skills.is_empty() {
         rollout_thread.skills = sqlite_thread.skills;
     }

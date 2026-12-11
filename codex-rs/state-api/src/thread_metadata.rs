@@ -78,6 +78,8 @@ pub struct ThreadMetadata {
     pub thread_source: Option<ThreadSource>,
     /// Product-level identity mode for root threads.
     pub root_thread_mode: Option<RootThreadMode>,
+    /// Narrow system-owned root identity, when this thread was started as one.
+    pub system_thread: Option<protocol::protocol::SystemThreadKind>,
     /// Optional random unique nickname assigned to an AgentControl-spawned sub-agent.
     pub agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to an AgentControl-spawned sub-agent.
@@ -139,6 +141,8 @@ pub struct ThreadMetadataBuilder {
     pub thread_source: Option<ThreadSource>,
     /// Product-level identity mode for root threads.
     pub root_thread_mode: Option<RootThreadMode>,
+    /// Narrow system-owned root identity, when this thread was started as one.
+    pub system_thread: Option<protocol::protocol::SystemThreadKind>,
     /// Optional random unique nickname assigned to the session.
     pub agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to the session.
@@ -179,6 +183,7 @@ impl ThreadMetadataBuilder {
             source,
             thread_source: None,
             root_thread_mode: None,
+            system_thread: None,
             agent_nickname: None,
             agent_role: None,
             model_provider: None,
@@ -211,6 +216,7 @@ impl ThreadMetadataBuilder {
             source,
             thread_source: self.thread_source,
             root_thread_mode: self.root_thread_mode,
+            system_thread: self.system_thread,
             agent_nickname: self.agent_nickname.clone(),
             agent_role: self.agent_role.clone(),
             model_provider: self
@@ -256,6 +262,9 @@ impl ThreadMetadata {
         }
         if self.root_thread_mode.is_none() {
             self.root_thread_mode = existing.root_thread_mode;
+        }
+        if self.system_thread.is_none() {
+            self.system_thread = existing.system_thread;
         }
         if self.agent_nickname.is_none() {
             self.agent_nickname.clone_from(&existing.agent_nickname);

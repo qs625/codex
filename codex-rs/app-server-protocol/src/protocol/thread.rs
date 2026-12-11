@@ -54,13 +54,7 @@ pub enum ThreadMode {
     Project,
 }
 
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
-pub enum SystemThreadKind {
-    SelfProject,
-}
+pub use protocol::protocol::SystemThreadKind;
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Debug, Clone, PartialEq)]

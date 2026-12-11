@@ -347,10 +347,8 @@ impl ThreadRequestProcessor {
             let agent_role_known = std::sync::Arc::new(
                 restart_recovery_agent_role_known(&self.config_manager, &data).await,
             );
-            let marker_count = data
-                .iter()
-                .filter(|thread| thread.name.as_deref() == Some("/self"))
-                .count();
+            let self_marker_ids = self.self_marker_thread_ids(&data).await;
+            let marker_count = self_marker_ids.len();
             // Rows are independent of each other: each holds only its own
             // status-transition lock, and the per-thread runtime snapshots are
             // read-only. The durable boundary scan dominates the cost, so fan
@@ -389,7 +387,7 @@ impl ThreadRequestProcessor {
             )
             .await;
             let (ids, scanned_threads, cache_hits) =
-                apply_restart_recovery_verdicts(&data, &verdicts, marker_count);
+                apply_restart_recovery_verdicts(&data, &verdicts, &self_marker_ids);
             timings.restart_recovery = restart_recovery_started.map(|started| started.elapsed());
             timings.restart_recovery_scanned_threads = scanned_threads;
             timings.restart_recovery_cache_hits = cache_hits;
@@ -850,6 +848,38 @@ impl ThreadRequestProcessor {
         }
         projected_threads
     }
+
+    /// Resolves the `/self` system-root rows for restart-recovery diagnostics.
+    ///
+    /// The durable `system_thread` marker written at `thread/start` is the
+    /// authority; the legacy `/self` name remains a fallback for rows created
+    /// before the marker existed. Returns the matching thread ids.
+    async fn self_marker_thread_ids(&self, threads: &[Thread]) -> HashSet<String> {
+        let Some(state_db) = self.state_db.clone() else {
+            return threads
+                .iter()
+                .filter(|thread| thread.name.as_deref() == Some("/self"))
+                .map(|thread| thread.id.clone())
+                .collect();
+        };
+        let mut marker_ids = HashSet::new();
+        for thread in threads {
+            let Ok(thread_id) = ThreadId::from_string(&thread.id) else {
+                continue;
+            };
+            match state_db.get_thread(thread_id).await {
+                Ok(Some(metadata)) if metadata.system_thread.is_some() => {
+                    marker_ids.insert(thread.id.clone());
+                }
+                Ok(_) if thread.name.as_deref() == Some("/self") => {
+                    marker_ids.insert(thread.id.clone());
+                }
+                _ => {}
+            }
+        }
+        marker_ids
+    }
+
 
     async fn fetch_thread_list_pages(
         &self,
@@ -2338,7 +2368,7 @@ async fn restart_recovery_row_verdict<'a>(
 fn apply_restart_recovery_verdicts(
     data: &[Thread],
     verdicts: &[RestartRecoveryVerdict],
-    marker_count: usize,
+    self_marker_ids: &HashSet<String>,
 ) -> (Vec<String>, usize, usize) {
     debug_assert_eq!(
         data.len(),
@@ -2372,12 +2402,12 @@ fn apply_restart_recovery_verdicts(
                 "skipping restart recovery candidate with unresolvable stored agent role"
             );
         }
-        if marker_count == 1 && thread.name.as_deref() == Some("/self") {
-            tracing::info!(target: "app_server.restart_recovery", marker_count, decision = verdict.decision, "self_marker");
+        if self_marker_ids.len() == 1 && self_marker_ids.contains(&thread.id) {
+            tracing::info!(target: "app_server.restart_recovery", marker_count = self_marker_ids.len(), decision = verdict.decision, "self_marker");
         }
     }
-    if marker_count > 1 {
-        tracing::warn!(target: "app_server.restart_recovery", marker_count, decision = "ambiguous", "self_marker");
+    if self_marker_ids.len() > 1 {
+        tracing::warn!(target: "app_server.restart_recovery", marker_count = self_marker_ids.len(), decision = "ambiguous", "self_marker");
     }
     (ids, scanned_threads, cache_hits)
 }
@@ -2925,12 +2955,13 @@ mod tests {
             .iter()
             .map(|verdict| (verdict.decision.to_string(), verdict.scanned))
             .collect();
-        let marker_count = threads
+        let self_marker_ids: HashSet<String> = threads
             .iter()
             .filter(|thread| thread.name.as_deref() == Some("/self"))
-            .count();
+            .map(|thread| thread.id.clone())
+            .collect();
         let (ids, scanned, _cache_hits) =
-            apply_restart_recovery_verdicts(&threads, &verdicts, marker_count);
+            apply_restart_recovery_verdicts(&threads, &verdicts, &self_marker_ids);
         (per_row, ids, scanned)
     }
 
@@ -3414,7 +3445,7 @@ mod tests {
         let captured = Captured::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
         let (ids, scanned, cache_hits) = tracing::subscriber::with_default(subscriber, || {
-            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 2)
+            apply_restart_recovery_verdicts(&data, &verdicts, &data.iter().map(|thread| thread.id.clone()).collect())
         });
 
         assert_eq!(ids, vec![data[0].id.clone()]);
@@ -3489,7 +3520,7 @@ mod tests {
         let captured = Captured::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
         let _ = tracing::subscriber::with_default(subscriber, || {
-            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 1)
+            apply_restart_recovery_verdicts(&data, &verdicts, &data.iter().map(|thread| thread.id.clone()).collect())
         });
 
         let events = captured.events.lock().unwrap().clone();
@@ -3529,7 +3560,7 @@ mod tests {
             },
         ];
         let (_ids, scanned, cache_hits) =
-            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 0);
+            apply_restart_recovery_verdicts(&data, &verdicts, &HashSet::new());
         assert_eq!(scanned, 2, "two rows issued the durable probe");
         assert_eq!(cache_hits, 1, "one of those probes was a cache hit");
     }
@@ -3590,7 +3621,7 @@ mod tests {
         let captured = Captured::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
         let (ids, scanned, _) = tracing::subscriber::with_default(subscriber, || {
-            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 0)
+            apply_restart_recovery_verdicts(&data, &verdicts, &HashSet::new())
         });
         assert!(ids.is_empty());
         assert_eq!(scanned, 0);
@@ -4191,6 +4222,7 @@ mod tests {
             source,
             thread_source: None,
             root_thread_mode: None,
+            system_thread: None,
             agent_nickname: None,
             agent_role: None,
             git_info: None,

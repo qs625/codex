@@ -30,6 +30,7 @@ pub(crate) struct ThreadRow {
     source: String,
     thread_source: Option<String>,
     root_thread_mode: Option<String>,
+    system_thread: Option<String>,
     agent_nickname: Option<String>,
     agent_role: Option<String>,
     model_provider: String,
@@ -63,6 +64,7 @@ impl ThreadRow {
             source: row.try_get("source")?,
             thread_source: row.try_get("thread_source")?,
             root_thread_mode: row.try_get("root_thread_mode")?,
+            system_thread: row.try_get("system_thread")?,
             agent_nickname: row.try_get("agent_nickname")?,
             agent_role: row.try_get("agent_role")?,
             model_provider: row.try_get("model_provider")?,
@@ -100,6 +102,7 @@ impl TryFrom<ThreadRow> for ThreadMetadata {
             source,
             thread_source,
             root_thread_mode,
+            system_thread,
             agent_nickname,
             agent_role,
             model_provider,
@@ -126,6 +129,12 @@ impl TryFrom<ThreadRow> for ThreadMetadata {
             .map(|thread_source| thread_source.parse())
             .transpose()
             .map_err(anyhow::Error::msg)?;
+        let system_thread = system_thread
+            .map(|mode| match mode.as_str() {
+                "selfProject" => Ok(protocol::protocol::SystemThreadKind::SelfProject),
+                _ => Err(anyhow::anyhow!("invalid system thread: {mode}")),
+            })
+            .transpose()?;
         let root_thread_mode = root_thread_mode
             .map(|mode| match mode.as_str() {
                 "chat" => Ok(RootThreadMode::Chat),
@@ -147,6 +156,7 @@ impl TryFrom<ThreadRow> for ThreadMetadata {
             source,
             thread_source,
             root_thread_mode,
+            system_thread,
             agent_nickname,
             agent_role,
             model_provider,
@@ -208,6 +218,7 @@ mod tests {
             source: "cli".to_string(),
             thread_source: None,
             root_thread_mode: None,
+            system_thread: None,
             agent_nickname: None,
             agent_role: None,
             model_provider: "openai".to_string(),
@@ -242,6 +253,7 @@ mod tests {
             source: "cli".to_string(),
             thread_source: None,
             root_thread_mode: None,
+            system_thread: None,
             agent_nickname: None,
             agent_role: None,
             model_provider: "openai".to_string(),

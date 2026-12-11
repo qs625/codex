@@ -4842,6 +4842,7 @@
       "type": "object"
     },
     "SystemThreadKind": {
+      "description": "Narrow system-owned root identity requested at thread creation.",
       "enum": [
         "selfProject"
       ],

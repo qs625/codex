@@ -611,6 +611,7 @@ mod tests {
             source: "cli".to_string(),
             thread_source: None,
             root_thread_mode: None,
+            system_thread: None,
             agent_nickname: None,
             agent_role: None,
             model_provider: "openai".to_string(),

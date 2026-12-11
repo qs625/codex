@@ -315,6 +315,14 @@ pub enum RootThreadMode {
     Project,
 }
 
+/// Narrow system-owned root identity requested at thread creation.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub enum SystemThreadKind {
+    SelfProject,
+}
+
 impl ThreadSource {
     pub fn as_str(self) -> &'static str {
         match self {
