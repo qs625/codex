@@ -2104,6 +2104,9 @@ test("buildAgentTree falls back to spawn parentage for a malformed agentPath", (
       tree[0]?.children.map((node) => node.threadId),
       [malformed.id],
     );
+    // Rebuilding the index on a hot path must not repeat the same warning.
+    buildAgentTree([root, malformed], null);
+    getThreadSubtreeIdsChildrenFirst([root, malformed], root.id);
   } finally {
     console.warn = originalWarn;
   }
@@ -2111,6 +2114,50 @@ test("buildAgentTree falls back to spawn parentage for a malformed agentPath", (
   assert.equal(warnings.length, 1);
   assert.match(warnings[0] ?? "", /malformed agentPath/);
   assert.match(warnings[0] ?? "", /warn-child/);
+});
+
+test("buildAgentTree treats a bare slash agentPath as missing, not malformed", () => {
+  const root = makeSidebarThread({
+    id: "slash-root",
+    agentPath: "/",
+    createdAt: 1,
+  });
+  const child = makeSidebarThread({
+    id: "slash-child",
+    agentPath: "/self/slash-child",
+    createdAt: 2,
+    source: {
+      subAgent: {
+        thread_spawn: {
+          parent_thread_id: root.id,
+          depth: 1,
+          agent_path: null,
+          agent_nickname: null,
+          agent_role: null,
+        },
+      },
+    },
+    threadSource: "subagent",
+  });
+
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  };
+  try {
+    const tree = buildAgentTree([root, child], null);
+    assert.equal(tree.length, 1);
+    assert.equal(tree[0]?.threadId, root.id);
+    assert.deepEqual(
+      tree[0]?.children.map((node) => node.threadId),
+      [child.id],
+    );
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.deepEqual(warnings, []);
 });
 
 test("buildProjectAgentSidebar preserves child ordering across duplicate roots", () => {
