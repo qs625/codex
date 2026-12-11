@@ -95,7 +95,7 @@ const NATIVE_THREAD_PROVIDER_CAPABILITIES: ThreadProviderRuntimeCapabilities =
         event_stream: true,
         spawn_child: true,
         compact: true,
-        workflow: true,
+        workflow: false,
         poll_event: true,
         command_session: true,
         permissions: true,

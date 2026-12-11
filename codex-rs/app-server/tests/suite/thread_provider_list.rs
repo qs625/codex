@@ -62,7 +62,7 @@ async fn thread_provider_list_scopes_native_roles_and_capabilities() -> Result<(
     );
     assert!(native.capabilities.start_thread);
     assert!(native.capabilities.compact);
-    assert!(native.capabilities.workflow);
+    assert!(!native.capabilities.workflow);
     assert!(native.capabilities.poll_event);
     assert!(native.capabilities.fork_thread);
     assert!(

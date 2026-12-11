@@ -209,7 +209,7 @@ mod root_thread_provider_route_tests {
                     event_stream: true,
                     spawn_child: true,
                     compact: true,
-                    workflow: true,
+                    workflow: false,
                     poll_event: true,
                     command_session: true,
                     permissions: true,

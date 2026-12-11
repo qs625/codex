@@ -350,7 +350,6 @@ use context_manager::ApprovedCommandPrefixSaved;
 use context_manager::AvailableAgentsInstructions;
 use context_manager::AvailablePluginsInstructions;
 use context_manager::AvailableSkillsInstructions;
-use context_manager::AvailableWorkflowsInstructions;
 use context_manager::CollaborationModeInstructions;
 use context_manager::ContextualUserFragment;
 use context_manager::McpServerInstructionsEntry;

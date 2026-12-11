@@ -10,7 +10,6 @@ pub(crate) mod goal;
 pub(crate) mod image_generation;
 pub(crate) mod mcp;
 pub(crate) mod runtime_state;
-pub(crate) mod workflow;
 
 use crate::planning::merge_tool_specs_into_namespaces;
 use tool_service_api::ErasedToolArgumentDiffConsumer;
@@ -41,7 +40,6 @@ pub(crate) enum ToolDomain {
     ImageGeneration,
     Mcp,
     RuntimeState,
-    Workflow,
     Legacy,
 }
 
@@ -49,9 +47,7 @@ pub(crate) fn classify_tool_name(
     request: &TypedToolSpecRequest<'_>,
     tool_name: &ToolName,
 ) -> ToolDomain {
-    if workflow::owns_tool_name(tool_name) {
-        ToolDomain::Workflow
-    } else if goal::owns_tool_name(request, tool_name) {
+    if goal::owns_tool_name(request, tool_name) {
         ToolDomain::Goal
     } else if image_generation::owns_tool_name(request, tool_name) {
         ToolDomain::ImageGeneration
@@ -162,7 +158,6 @@ pub(crate) fn model_visible_nested_specs(request: &TypedToolSpecRequest<'_>) -> 
     specs.extend(goal::specs(request));
     specs.extend(image_generation::specs(request));
     specs.extend(mcp::specs(request));
-    specs.extend(workflow::specs());
 
     merge_tool_specs_into_namespaces(specs)
 }
@@ -187,7 +182,6 @@ pub(crate) fn create_diff_consumer(
         ToolDomain::ImageGeneration => image_generation::create_diff_consumer(&request, tool_name),
         ToolDomain::Mcp => mcp::create_diff_consumer(&request, tool_name),
         ToolDomain::RuntimeState => runtime_state::create_diff_consumer(&request, tool_name),
-        ToolDomain::Workflow => workflow::create_diff_consumer(tool_name),
         ToolDomain::Legacy => None,
     }
 }
@@ -210,7 +204,6 @@ pub(crate) fn supports_parallel(
         ToolDomain::ImageGeneration => image_generation::supports_parallel(&request, call),
         ToolDomain::Mcp => mcp::supports_parallel(&request, call),
         ToolDomain::RuntimeState => runtime_state::supports_parallel(&request, call),
-        ToolDomain::Workflow => workflow::supports_parallel(call),
         ToolDomain::Legacy => false,
     }
 }

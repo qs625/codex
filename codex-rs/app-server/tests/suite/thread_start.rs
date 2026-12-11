@@ -328,32 +328,6 @@ async fn legacy_state_run_config_survives_full_app_server_restart() -> Result<()
     Ok(())
 }
 
-fn write_workflow(root: &Path, id: &str, description: &str) -> Result<()> {
-    let workflow_dir = root.join(id);
-    std::fs::create_dir_all(&workflow_dir)?;
-    std::fs::write(workflow_dir.join("workflow.ts"), "export default {};")?;
-    std::fs::write(
-        workflow_dir.join("WORKFLOW.md"),
-        format!(
-            r#"---
-id: {id}
-name: Feature Development
-description: {description}
-entry: workflow.ts
-when_to_use:
-  - feature work
-inputs:
-  objective:
-    type: string
-    description: Goal
----
-Use this workflow when feature work needs a structured process.
-"#
-        ),
-    )?;
-    Ok(())
-}
-
 async fn wait_for_startup_injected_context_completed(
     mcp: &mut McpProcess,
     thread_id: &str,
@@ -1703,7 +1677,6 @@ async fn thread_start_with_project_context_displays_initial_context() -> Result<
     create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
     let workspace = TempDir::new()?;
     let project_config_dir = workspace.path().join(".morpheus");
-    std::fs::create_dir_all(project_config_dir.join("workflows"))?;
     let instruction_dir = workspace.path().join("instructions");
     std::fs::create_dir_all(&instruction_dir)?;
     let project_instruction_path = instruction_dir.join("project-understanding.md");
@@ -1725,12 +1698,6 @@ instruction_files = [
 ]
 "#,
     )?;
-    write_workflow(
-        &project_config_dir.join("workflows"),
-        "feature-dev",
-        "structured feature workflow",
-    )?;
-
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
