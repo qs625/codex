@@ -2867,6 +2867,7 @@ fn fill_missing_thread_item_metadata(item: &mut ThreadItem, state_item: ThreadIt
         source,
         thread_source,
         root_thread_mode,
+        system_thread,
         agent_nickname,
         agent_role,
         agent_path,
@@ -2906,6 +2907,9 @@ fn fill_missing_thread_item_metadata(item: &mut ThreadItem, state_item: ThreadIt
     }
     if item.root_thread_mode.is_none() {
         item.root_thread_mode = root_thread_mode;
+    }
+    if item.system_thread.is_none() {
+        item.system_thread = system_thread;
     }
     if item.agent_nickname.is_none() {
         item.agent_nickname = agent_nickname;
@@ -4258,6 +4262,7 @@ fn thread_item_from_state_metadata(item: state_api::ThreadMetadata) -> ThreadIte
         ),
         thread_source: item.thread_source,
         root_thread_mode: item.root_thread_mode,
+        system_thread: item.system_thread,
         agent_nickname: item.agent_nickname,
         agent_role: item.agent_role,
         agent_path: None,

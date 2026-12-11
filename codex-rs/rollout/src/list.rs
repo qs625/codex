@@ -69,6 +69,8 @@ pub struct ThreadItem {
     pub thread_source: Option<ThreadSource>,
     /// Product-level identity mode from session metadata.
     pub root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+    /// Narrow system-owned root identity from state metadata.
+    pub system_thread: Option<protocol::protocol::SystemThreadKind>,
     /// Random unique nickname from session metadata for AgentControl-spawned sub-agents.
     pub agent_nickname: Option<String>,
     /// Role (agent_role) from session metadata for AgentControl-spawned sub-agents.
@@ -614,6 +616,7 @@ fn thread_item_from_summary(
         source,
         thread_source,
         root_thread_mode,
+        system_thread: None,
         agent_nickname,
         agent_role,
         agent_path,

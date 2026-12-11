@@ -337,6 +337,11 @@ impl ThreadRequestProcessor {
         let backwards_cursor = stored_threads.first().and_then(|thread| {
             thread_backwards_cursor_for_sort_key(thread, store_sort_key, sort_direction)
         });
+        // Resolve the system `/self` rows from the already-read metadata before
+        // the stored threads are consumed by projection: the durable marker is
+        // authoritative and the legacy name is only a fallback, so this needs
+        // no extra per-row state DB reads.
+        let self_marker_ids = self_marker_thread_ids(&stored_threads);
         let project_started = timings.trace_enabled.then(std::time::Instant::now);
         let data = self
             .project_listed_threads(stored_threads, use_state_db_only, timings)
@@ -347,7 +352,6 @@ impl ThreadRequestProcessor {
             let agent_role_known = std::sync::Arc::new(
                 restart_recovery_agent_role_known(&self.config_manager, &data).await,
             );
-            let self_marker_ids = self.self_marker_thread_ids(&data).await;
             let marker_count = self_marker_ids.len();
             // Rows are independent of each other: each holds only its own
             // status-transition lock, and the per-thread runtime snapshots are
@@ -847,37 +851,6 @@ impl ThreadRequestProcessor {
             projected_threads.push(thread);
         }
         projected_threads
-    }
-
-    /// Resolves the `/self` system-root rows for restart-recovery diagnostics.
-    ///
-    /// The durable `system_thread` marker written at `thread/start` is the
-    /// authority; the legacy `/self` name remains a fallback for rows created
-    /// before the marker existed. Returns the matching thread ids.
-    async fn self_marker_thread_ids(&self, threads: &[Thread]) -> HashSet<String> {
-        let Some(state_db) = self.state_db.clone() else {
-            return threads
-                .iter()
-                .filter(|thread| thread.name.as_deref() == Some("/self"))
-                .map(|thread| thread.id.clone())
-                .collect();
-        };
-        let mut marker_ids = HashSet::new();
-        for thread in threads {
-            let Ok(thread_id) = ThreadId::from_string(&thread.id) else {
-                continue;
-            };
-            match state_db.get_thread(thread_id).await {
-                Ok(Some(metadata)) if metadata.system_thread.is_some() => {
-                    marker_ids.insert(thread.id.clone());
-                }
-                Ok(_) if thread.name.as_deref() == Some("/self") => {
-                    marker_ids.insert(thread.id.clone());
-                }
-                _ => {}
-            }
-        }
-        marker_ids
     }
 
 
@@ -2410,6 +2383,21 @@ fn apply_restart_recovery_verdicts(
         tracing::warn!(target: "app_server.restart_recovery", marker_count = self_marker_ids.len(), decision = "ambiguous", "self_marker");
     }
     (ids, scanned_threads, cache_hits)
+}
+
+/// Resolves the `/self` system-root rows for restart-recovery diagnostics.
+///
+/// The durable `system_thread` marker written at `thread/start` is the
+/// authority; the legacy `/self` display name remains a fallback for rows
+/// created before the marker existed.
+fn self_marker_thread_ids(threads: &[StoredThread]) -> HashSet<String> {
+    threads
+        .iter()
+        .filter(|thread| {
+            thread.system_thread.is_some() || thread.name.as_deref() == Some("/self")
+        })
+        .map(|thread| thread.thread_id.to_string())
+        .collect()
 }
 
 fn trim_owned_nonempty(mut value: String) -> Option<String> {

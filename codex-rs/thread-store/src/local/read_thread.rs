@@ -1013,6 +1013,8 @@ fn stored_thread_from_meta_line_with_skills(
         source: meta_line.meta.source,
         thread_source: meta_line.meta.thread_source,
         root_thread_mode: meta_line.meta.root_thread_mode,
+        // The rollout head has no system-thread fact; the SQLite metadata
+        // overlay supplies it on the read/list paths.
         system_thread: None,
         agent_nickname: meta_line.meta.agent_nickname,
         agent_role: meta_line.meta.agent_role,
