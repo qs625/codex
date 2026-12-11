@@ -136,3 +136,13 @@ Earlier records are archived verbatim and do not override the active queue:
   `9852a77→54ceea6→1c9a5caf→04d49d70`），每次重建都会清空服务端内存 session 并短暂 NotReady（1–3 分钟）。
   `/healthz` 恢复后连续 6 次探测均 200。TCE 侧无对应 deployment 工单，怀疑是调度/节点侧重建；
   若继续频繁发生需查 TCE 重调度原因（memory store 也会因此丢全部实例与 lark 绑定）。
+
+### 2026-12-11 11:37 DB PSM 配置停止（用户决策）
+
+- 两个 DDL 工单全部完成：`120782357`（instances 补 4 列，10:20）与 `120776625`（lark_profiles 补 2 列，经马诗麒审批后我执行，11:32 end）。
+  线上 `SHOW CREATE TABLE` 已核实两表结构齐备。
+- 配 `MORPHEUS_CONTROL_DB_PSM` 三条路全部失败：`tce cluster update` → 477 缺 `tce.cluster.update`；
+  `tce service update` → 工单 433380211 / 433381981 只有 ConfirmStep 无实际部署；`env service upgrade-tce` → PPE 泳道工具不适用 prod。
+- **用户 11:37 决策「算了 封禁就不要做了」→ 停止推进权限申请与 DB PSM 配置**。服务保持 MemoryStore
+  （`/healthz = ok store=memory`）。两个 service update 工单对集群零改动，无需回滚。
+- 代码侧与 DDL 侧均已就绪，只缺集群 env 两个变量；将来拿到 `tce.cluster.update` 后可一次性补齐。
