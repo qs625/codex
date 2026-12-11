@@ -23,20 +23,13 @@ threadProvider?: string | null, /**
  * compatibility for older clients.
  */
 threadMode?: ThreadMode | null, /**
- * Narrow system-owned root identity. This is separate from the
- * client-supplied `agentPath` used by ordinary Project roots.
+ * Narrow system-owned root identity. The canonical `/self` identity is
+ * maintained by the client.
  */
 systemThread?: SystemThreadKind | null, model?: string | null, modelProvider?: string | null, reasoningEffort?: ReasoningEffort | null, serviceTier?: string | null | null, cwd?: string | null, /**
- * Canonical global identity for a newly created root thread. Typed
- * Project clients should send this field instead of overloading
- * `taskName`; omitted Project identities retain the cwd-derived virtual
- * compatibility path.
+ * Optional agent role configuration for this thread.
  */
-agentPath?: string | null, /**
- * Legacy root identity alias used only when `agentPath` is omitted.
- * `agentPath` always takes precedence.
- */
-taskName?: string | null, agentType?: string | null, approvalPolicy?: AskForApproval | null, /**
+agentType?: string | null, approvalPolicy?: AskForApproval | null, /**
  * Override where approval requests are routed for review on this thread
  * and subsequent turns.
  */

@@ -228,7 +228,6 @@ export type { InitContextAgentsFact } from "./InitContextAgentsFact";
 export type { InitContextAppsFact } from "./InitContextAppsFact";
 export type { InitContextEnvironmentEntryFact } from "./InitContextEnvironmentEntryFact";
 export type { InitContextEnvironmentFact } from "./InitContextEnvironmentFact";
-export type { InitContextMultiAgentFact } from "./InitContextMultiAgentFact";
 export type { InitContextNetworkFact } from "./InitContextNetworkFact";
 export type { InitContextPermissionsFact } from "./InitContextPermissionsFact";
 export type { InitContextPluginFact } from "./InitContextPluginFact";
