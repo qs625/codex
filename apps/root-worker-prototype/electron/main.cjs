@@ -15,6 +15,7 @@ const {
   normalizeProjectPath,
 } = require("./projectTaskStore.cjs");
 const { InterAgentStore } = require("./interAgentStore.cjs");
+const { registerThreadIdentity } = require("./threadIdentity.cjs");
 const { ScheduleStore } = require("./scheduleStore.cjs");
 const {
   recomputeNextFire,
@@ -445,8 +446,27 @@ const browserMcpAdapter = {
       chatCompatCwd: buildChatCompatCwd(app.getPath("userData")),
     });
     const start = await appServerClient.request("thread/start", params);
-    rememberThreadIdentity(start.thread);
+    // A spawned child gets its identity from `spawn_agent` (allocatePath +
+    // attachThread); do not derive a root path for it here.
+    rememberThreadCwd(start.thread?.id, normalizePathValue(start.thread?.cwd));
     return start;
+  },
+  // Called by `spawn_agent` after it attaches the child identity, so the
+  // renderer learns the client-owned path/parent without waiting for a list.
+  onAgentThreadAttached: (threadId) => {
+    const record = threadId ? getInterAgentStore().getByThreadId(threadId) : null;
+    if (!record) {
+      return;
+    }
+    rememberThreadAgentPath(record.threadId, record.agentPath);
+    broadcast("codex:notification", {
+      method: "thread/identity/updated",
+      params: {
+        threadId: record.threadId,
+        agentPath: record.agentPath,
+        parentThreadId: record.parentThreadId,
+      },
+    });
   },
   // Inter-agent follow-up/spawn text goes through the turn-agnostic
   // `thread/input` RPC: idle threads start a turn immediately, active threads
@@ -458,7 +478,12 @@ const browserMcpAdapter = {
   },
   archiveAgentThread: (threadId) => appServerClient.request("thread/archive", { threadId }),
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
-  threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
+  // Store-first: the client identity table is authoritative. The map is only a
+  // cache populated when a list/start registered the thread.
+  threadAgentPath: (threadId) => {
+    const stored = threadId ? getInterAgentStore().getByThreadId(threadId) : null;
+    return stored?.agentPath ?? threadAgentPathById.get(threadId) ?? null;
+  },
   broadcastProjectTasksChanged,
   scheduleStore: () => getScheduleStore(),
   // Client MCP `request_runtime_restart`: gracefully shut the owned app-server
@@ -1382,16 +1407,38 @@ function rememberThreadAgentPath(threadId, agentPath) {
   }
 }
 
-// Record both the cwd and agent path from a listed thread, so the task tool can
-// resolve a project id for a thread the client has listed but not yet opened.
+// Record cwd plus the client-owned agent identity for a listed thread. The
+// identity table (`inter-agents.sqlite`) is authoritative; the in-memory map is
+// only a fast cache for tool calls between a list and the next read. Identity
+// registration is idempotent and never overwrites an existing row.
 function rememberThreadIdentity(thread) {
   rememberThreadCwd(thread?.id, normalizePathValue(thread?.cwd));
-  rememberThreadAgentPath(thread?.id, thread?.agentPath);
+  // Attach-only: never derive a root path here. A freshly spawned child is not
+  // yet attached and must not be mistaken for a root before `spawn_agent`
+  // records its real path.
+  const record = registerThreadIdentity(getInterAgentStore(), thread);
+  if (record?.agentPath) {
+    rememberThreadAgentPath(record.threadId, record.agentPath);
+  }
 }
 
+// List-time backfill: derive root identities for parentless threads so an
+// upgraded client can address roots that predate client-owned identity. Runs
+// over a whole list (startup/bootstrap) and is idempotent.
 function rememberThreadIdentities(threads) {
   for (const thread of threads ?? []) {
-    rememberThreadIdentity(thread);
+    rememberThreadCwd(thread?.id, normalizePathValue(thread?.cwd));
+    const record = registerThreadIdentity(getInterAgentStore(), thread, {
+      deriveRoot: true,
+    });
+    if (record?.agentPath) {
+      rememberThreadAgentPath(record.threadId, record.agentPath);
+      // The normalized thread objects are freshly built per list, so attach the
+      // client identity directly: the renderer reads `agentPath` from them and
+      // must not depend on a second lookup.
+      thread.agentPath = record.agentPath;
+      thread.agentParentThreadId = record.parentThreadId;
+    }
   }
 }
 
@@ -1675,9 +1722,14 @@ ipcMain.handle("codex:createThread", async (_event, payload) => {
     serviceTier: start.serviceTier ?? null,
   };
   rememberThreadRuntime(start.thread.id, runtime);
-  // Record identity from the start response directly: the thread/started
-  // notification also does, but a task tool call in between would otherwise
-  // fall back to the cwd.
+  // A UI-created thread is always a root: derive its client identity now (the
+  // server no longer assigns one) so a task tool call in between does not fall
+  // back to the cwd. `normalizeThread` then attaches the stored path.
+  registerThreadIdentity(
+    getInterAgentStore(),
+    { ...start.thread, name: name ?? start.thread.name },
+    { deriveRoot: true },
+  );
   rememberThreadIdentity(start.thread);
   return {
     thread: normalizeThread(
@@ -5060,6 +5112,12 @@ async function listThreads() {
     );
     if (result.created) {
       rememberThreadRuntime(result.thread.id, result.runtime);
+      // A freshly materialized `/self` root is a root: derive its identity now
+      // (the earlier backfill pass ran before this thread existed).
+      registerThreadIdentity(getInterAgentStore(), result.thread, {
+        deriveRoot: true,
+      });
+      rememberThreadIdentity(result.thread);
     }
     recordBootstrapRecovery(bootstrapRecoveryLogger, "selfProject", "end");
     return {
@@ -5342,7 +5400,7 @@ function normalizeThread(thread, runtime = null) {
     : null;
   const threadUsage = { tokenUsage, contextUsage };
 
-  return normalizeThreadSnapshot({
+  const normalized = normalizeThreadSnapshot({
     ...applyThreadRuntimeOverlay(thread, runtime),
     lifecycleStatus: normalizeThreadLifecycleStatus(
       thread.lifecycleStatus ?? thread.status,
@@ -5360,6 +5418,18 @@ function normalizeThread(thread, runtime = null) {
       : {}),
     turns: (thread.turns ?? []).map(normalizeTurn),
   });
+  // Attach the client-owned identity so the renderer never reads a server
+  // `agentPath`. Registration is idempotent; a thread whose identity is not
+  // recoverable (legacy sub-agent) simply stays unregistered.
+  const record = registerThreadIdentity(getInterAgentStore(), normalized);
+  if (!record) {
+    return normalized;
+  }
+  return {
+    ...normalized,
+    agentPath: record.agentPath,
+    agentParentThreadId: record.parentThreadId,
+  };
 }
 
 function normalizeThreadSkill(skill) {

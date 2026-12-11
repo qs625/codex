@@ -28,7 +28,7 @@ test("readStoredRightPanelView restores a valid stored view", () => {
     "context-inspector",
   );
   assert.equal(readStoredRightPanelView(makeStorage("terminal")), "terminal");
-  assert.equal(readStoredRightPanelView(makeStorage("workflow")), "workflow");
+  assert.equal(readStoredRightPanelView(makeStorage("git")), "git");
 });
 
 test("readStoredRightPanelView falls back for invalid stored values", () => {
@@ -88,26 +88,26 @@ test("storeRightPanelView persists the selected view", () => {
 test("resolveRightPanelTabClick toggles collapse for the active view", () => {
   assert.deepEqual(
     resolveRightPanelTabClick({
-      activeView: "workflow",
-      clickedView: "workflow",
+      activeView: "skills",
+      clickedView: "skills",
       isCollapsed: false,
     }),
-    { nextView: "workflow", nextCollapsed: true },
+    { nextView: "skills", nextCollapsed: true },
   );
   assert.deepEqual(
     resolveRightPanelTabClick({
-      activeView: "workflow",
-      clickedView: "workflow",
+      activeView: "skills",
+      clickedView: "skills",
       isCollapsed: true,
     }),
-    { nextView: "workflow", nextCollapsed: false },
+    { nextView: "skills", nextCollapsed: false },
   );
 });
 
 test("resolveRightPanelTabClick switches inactive tabs and expands panel", () => {
   assert.deepEqual(
     resolveRightPanelTabClick({
-      activeView: "workflow",
+      activeView: "skills",
       clickedView: "browser",
       isCollapsed: true,
     }),

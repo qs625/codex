@@ -230,11 +230,6 @@ function validateStructuredContext(
         isOptionalNullable(structured.timezone, isString) &&
         isOptionalNullable(structured.network, isNetworkFact)
       );
-    case "multiAgentContext":
-      return (
-        isString(structured.currentThreadPath) &&
-        isArrayOf(structured.directSubagentPaths, isString)
-      );
     case "runtimeActivity":
       return (
         isArrayOf(structured.runningCommands, isRunningCommandFact) &&
@@ -558,10 +553,13 @@ function presentationCopy(
       };
     case "environment":
       return { eyebrow: t("environment"), summaryLabel: t("environmentSummary") };
-    case "multiAgentContext":
-      return { eyebrow: t("multiAgentEyebrow"), summaryLabel: t("multiAgentSummary") };
     case "runtimeActivity":
       return { eyebrow: t("runtimeEyebrow"), summaryLabel: t("runtimeSummary") };
+    default:
+      // Client no longer renders multi-agent context (identity is client-owned
+      // and shown in the tree). Any unhandled/removed variant falls back to a
+      // neutral label; the section still renders as exact text.
+      return { eyebrow: t("context"), summaryLabel: t("exactSummary") };
   }
 }
 

@@ -89,7 +89,9 @@ test("buildCreateThreadStartParams creates read-only chat thread params", () => 
   assert.equal(params.threadMode, "chat");
   assert.equal(params.sandbox, undefined);
   assert.equal(params.approvalPolicy, "never");
-  assert.equal(params.taskName, "Ask about tools");
+  // Agent identity is client-owned: thread/start must not carry it.
+  assert.equal(params.taskName, undefined);
+  assert.equal(params.agentPath, undefined);
   assert.equal(params.threadProvider, "native");
   assert.equal(params.model, "gpt-5");
   assert.equal(params.serviceTier, null);
@@ -101,6 +103,7 @@ test("buildCreateThreadStartParams preserves project thread sandbox behavior", (
     threadMode: "project",
     cwd: " /work/project ",
     agentPath: "/owner_dev",
+    taskName: "owner_dev",
   });
 
   assert.equal(params.cwd, "/work/project");
@@ -108,7 +111,7 @@ test("buildCreateThreadStartParams preserves project thread sandbox behavior", (
   assert.equal(params.threadMode, "project");
   assert.equal(params.permissions, undefined);
   assert.equal(params.approvalPolicy, "never");
-  assert.equal(params.agentPath, "/owner_dev");
+  assert.equal(params.agentPath, undefined);
   assert.equal(params.taskName, undefined);
   assert.equal(params.config.features.unified_exec, true);
 });

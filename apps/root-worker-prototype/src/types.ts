@@ -689,7 +689,17 @@ export type Thread = {
   threadSource: string | null;
   agentNickname: string | null;
   agentRole: string | null;
+  /**
+   * Client-owned agent identity, attached by the main process from
+   * `inter-agents.sqlite`. app-server no longer sends `agentPath`; this field
+   * is the desktop client's authoritative path for the thread.
+   */
   agentPath?: string | null;
+  /**
+   * Client-owned parent thread id from `inter-agents.sqlite` (roots: null).
+   * Server spawn parentage is gone, so this is the only parent source.
+   */
+  agentParentThreadId?: string | null;
   gitInfo: unknown | null;
   name: string | null;
   skills: ThreadSkill[];
@@ -1210,7 +1220,6 @@ export type RightPanelView =
   | "git"
   | "browser"
   | "terminal"
-  | "workflow"
   | "context-inspector";
 
 export type ProjectTaskStatus = "todo" | "doing" | "done";

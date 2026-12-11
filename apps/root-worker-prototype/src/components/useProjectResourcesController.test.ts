@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import type { ThreadSkill, WorkflowSummary } from "../types";
+import type { ThreadSkill } from "../types";
 import { createProjectResourcesController } from "./useProjectResourcesController";
 
 function deferred<T>() {
@@ -19,46 +19,27 @@ function skill(name: string) {
   return { name } as ThreadSkill;
 }
 
-function workflow(id: string) {
-  return { id } as WorkflowSummary;
-}
-
 function createHarness({
   listSkills = async () => [] as ThreadSkill[],
-  listWorkflows = async () => [] as WorkflowSummary[],
 }: {
   listSkills?: (cwd: string) => Promise<ThreadSkill[]>;
-  listWorkflows?: (cwd: string) => Promise<WorkflowSummary[]>;
 } = {}) {
   const skillUpdates: ThreadSkill[][] = [[skill("existing")]];
-  const workflowUpdates: WorkflowSummary[][] = [[workflow("existing")]];
   const errors: unknown[] = [];
   const controller = createProjectResourcesController({
     applySkills: (skills) => skillUpdates.push(skills),
-    applyWorkflows: (workflows) => workflowUpdates.push(workflows),
     listSkills,
-    listWorkflows,
     reportInitialError: (error) => errors.push(error),
   });
 
-  return {
-    controller,
-    errors,
-    skillUpdates,
-    workflowUpdates,
-  };
+  return { controller, errors, skillUpdates };
 }
 
-test("no cwd clears resources without starting discovery", async () => {
+test("no cwd clears skills without starting discovery", async () => {
   let skillsCalls = 0;
-  let workflowCalls = 0;
   const harness = createHarness({
     listSkills: async () => {
       skillsCalls += 1;
-      return [];
-    },
-    listWorkflows: async () => {
-      workflowCalls += 1;
       return [];
     },
   });
@@ -67,51 +48,38 @@ test("no cwd clears resources without starting discovery", async () => {
   await harness.controller.loadInitial();
 
   assert.deepEqual(harness.skillUpdates.at(-1), []);
-  assert.deepEqual(harness.workflowUpdates.at(-1), []);
   assert.equal(skillsCalls, 0);
-  assert.equal(workflowCalls, 0);
 });
 
 test("same-cwd selection change immediately resets and reloads", async () => {
   const firstSkills = deferred<ThreadSkill[]>();
-  const firstWorkflows = deferred<WorkflowSummary[]>();
   const secondSkills = deferred<ThreadSkill[]>();
-  const secondWorkflows = deferred<WorkflowSummary[]>();
   const skillsRequests = [firstSkills, secondSkills];
-  const workflowRequests = [firstWorkflows, secondWorkflows];
   const harness = createHarness({
     listSkills: async () => skillsRequests.shift()!.promise,
-    listWorkflows: async () => workflowRequests.shift()!.promise,
   });
 
   harness.controller.setIdentity({ cwd: "/repo", selectionKey: "thread-a" });
   const firstLoad = harness.controller.loadInitial();
   harness.controller.setIdentity({ cwd: "/repo", selectionKey: "thread-b" });
   assert.deepEqual(harness.skillUpdates.at(-1), []);
-  assert.deepEqual(harness.workflowUpdates.at(-1), []);
   const secondLoad = harness.controller.loadInitial();
 
   firstSkills.resolve([skill("stale")]);
-  firstWorkflows.resolve([workflow("stale")]);
   await firstLoad;
   assert.deepEqual(harness.skillUpdates.at(-1), []);
-  assert.deepEqual(harness.workflowUpdates.at(-1), []);
 
   secondSkills.resolve([skill("fresh")]);
-  secondWorkflows.resolve([workflow("fresh")]);
   await secondLoad;
   assert.equal(harness.skillUpdates.at(-1)?.[0]?.name, "fresh");
-  assert.equal(harness.workflowUpdates.at(-1)?.[0]?.id, "fresh");
 });
 
-test("prior selection normal and background results are generation-fenced", async () => {
+test("prior selection and background results are generation-fenced", async () => {
   const initialSkills = deferred<ThreadSkill[]>();
-  const initialWorkflows = deferred<WorkflowSummary[]>();
   const backgroundSkills = deferred<ThreadSkill[]>();
   const skillRequests = [initialSkills, backgroundSkills];
   const harness = createHarness({
     listSkills: async () => skillRequests.shift()!.promise,
-    listWorkflows: async () => initialWorkflows.promise,
   });
 
   harness.controller.setIdentity({ cwd: "/repo-a", selectionKey: "thread-a" });
@@ -120,46 +88,23 @@ test("prior selection normal and background results are generation-fenced", asyn
   harness.controller.setIdentity({ cwd: "/repo-b", selectionKey: "thread-b" });
 
   initialSkills.resolve([skill("stale-initial")]);
-  initialWorkflows.resolve([workflow("stale-initial")]);
   backgroundSkills.resolve([skill("stale-background")]);
   await Promise.all([initialLoad, backgroundLoad]);
 
   assert.deepEqual(harness.skillUpdates.at(-1), []);
-  assert.deepEqual(harness.workflowUpdates.at(-1), []);
 });
 
-test("initial skills and workflows settle independently on partial failure", async () => {
+test("initial skills failure reports the error and clears skills", async () => {
   const skillsError = new Error("skills failed");
-  const skillsFailure = createHarness({
+  const harness = createHarness({
     listSkills: async () => {
       throw skillsError;
     },
-    listWorkflows: async () => [workflow("workflow-ok")],
   });
-  skillsFailure.controller.setIdentity({
-    cwd: "/repo",
-    selectionKey: "thread-a",
-  });
-  await skillsFailure.controller.loadInitial();
-  assert.deepEqual(skillsFailure.skillUpdates.at(-1), []);
-  assert.equal(skillsFailure.workflowUpdates.at(-1)?.[0]?.id, "workflow-ok");
-  assert.deepEqual(skillsFailure.errors, [skillsError]);
-
-  const workflowError = new Error("workflows failed");
-  const workflowFailure = createHarness({
-    listSkills: async () => [skill("skill-ok")],
-    listWorkflows: async () => {
-      throw workflowError;
-    },
-  });
-  workflowFailure.controller.setIdentity({
-    cwd: "/repo",
-    selectionKey: "thread-a",
-  });
-  await workflowFailure.controller.loadInitial();
-  assert.equal(workflowFailure.skillUpdates.at(-1)?.[0]?.name, "skill-ok");
-  assert.deepEqual(workflowFailure.workflowUpdates.at(-1), []);
-  assert.deepEqual(workflowFailure.errors, [workflowError]);
+  harness.controller.setIdentity({ cwd: "/repo", selectionKey: "thread-a" });
+  await harness.controller.loadInitial();
+  assert.deepEqual(harness.skillUpdates.at(-1), []);
+  assert.deepEqual(harness.errors, [skillsError]);
 });
 
 test("background refresh updates skills on success and retains them on failure", async () => {
@@ -185,7 +130,7 @@ test("background refresh updates skills on success and retains them on failure",
   assert.deepEqual(harness.errors, []);
 });
 
-test("App keeps one global subscription and delegates only skills refresh", () => {
+test("App delegates only skills and no longer lists workflows", () => {
   const appSource = readFileSync(
     new URL("../App.tsx", import.meta.url),
     "utf8",
@@ -211,8 +156,10 @@ test("App keeps one global subscription and delegates only skills refresh", () =
   assert.doesNotMatch(skillsChangedCase, /workflow|listWorkflows|setError/);
   assert.doesNotMatch(appSource, /setAvailableSkills|setAvailableWorkflows/);
   assert.doesNotMatch(appSource, /listSkills\(|listWorkflows\(/);
+  // Workflows are retired: the controller no longer requests them at all.
+  assert.doesNotMatch(controllerSource, /listWorkflows/);
   assert.match(
     controllerSource,
-    /Promise\.allSettled\([\s\S]*listSkills\(requestIdentity\.cwd\),[\s\S]*listWorkflows\(requestIdentity\.cwd\)/,
+    /Promise\.allSettled\([\s\S]*listSkills\(requestIdentity\.cwd\)/,
   );
 });

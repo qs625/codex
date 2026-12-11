@@ -218,7 +218,6 @@ import {
   queuePendingThreadUpdate,
   reclaimThreadTurns,
   retractThreadItems,
-  rootAgentPathFromTaskName,
   resolveSelectedThread,
   type SelectedThreadHint,
   selectThreadTreeSession,
@@ -2060,6 +2059,20 @@ function App() {
     updateThreadLocally(threadId, (thread) => ({ ...thread, name }));
   }
 
+  // Client-owned identity attached after `spawn_agent` (the server no longer
+  // sends agent paths). Updates the tree/task scope without a full reload.
+  function updateThreadIdentityLocally(
+    threadId: string,
+    agentPath: string | null,
+    parentThreadId: string | null,
+  ) {
+    updateThreadLocally(threadId, (thread) => ({
+      ...thread,
+      agentPath,
+      agentParentThreadId: parentThreadId,
+    }));
+  }
+
   function updateThreadRunConfigLocally(
     threadId: string,
     selection: ThreadRunConfigSelection,
@@ -2296,7 +2309,9 @@ function App() {
     const existingProject = findProjectByRootIdentity(
       projectSidebar.projects,
       projectCwd,
-      rootAgentPathFromTaskName(draft.taskName),
+      // Root identity is client-derived from the cwd basename now (the server
+      // no longer receives a task name), so match on that same identity.
+      defaultNewThreadStartParams(projectCwd).pathPreview,
     );
     if (existingProject) {
       setError(null);
@@ -2339,13 +2354,6 @@ function App() {
         ...(projectCwd ? { cwd: projectCwd } : {}),
         threadMode: draft?.mode === "chat" ? "chat" : "project",
         name,
-        ...(draft?.mode === "chat"
-          ? {}
-          : {
-              agentPath:
-                rootAgentPathFromTaskName(draft?.taskName) ??
-                defaultNewThreadStartParams(projectCwd ?? "").pathPreview,
-            }),
         threadProvider: draft?.threadProvider,
         agentType: draft?.agentType,
         model: draft?.model,
@@ -3143,6 +3151,19 @@ function App() {
           break;
         }
         case "workflow/run/updated": {
+          break;
+        }
+        case "thread/identity/updated": {
+          const notification = params as {
+            threadId: string;
+            agentPath?: string | null;
+            parentThreadId?: string | null;
+          };
+          updateThreadIdentityLocally(
+            notification.threadId,
+            notification.agentPath ?? null,
+            notification.parentThreadId ?? null,
+          );
           break;
         }
         case "thread/name/updated":

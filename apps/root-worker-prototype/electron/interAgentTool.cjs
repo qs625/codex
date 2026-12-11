@@ -28,6 +28,10 @@ const INTER_AGENT_TOOL_NAMES = [
   CLOSE_AGENT_TOOL_NAME,
 ];
 
+// Client-owned nesting limit. The server no longer enforces spawn depth, so
+// the client caps the parent chain it maintains in `InterAgentStore`.
+const MAX_AGENT_DEPTH = 8;
+
 // Default nickname pool mirrors the protocol's `agent_names.txt` so a
 // client-spawned agent looks the same as a backend-spawned one. Deterministic
 // selection keeps tests stable.
@@ -297,10 +301,6 @@ function findThread(threads, threadId) {
   return (threads ?? []).find((thread) => thread?.id === threadId || thread?.threadId === threadId) ?? null;
 }
 
-function findThreadByPath(threads, agentPath) {
-  return (threads ?? []).find((thread) => thread?.agentPath === agentPath) ?? null;
-}
-
 function rootPathOf(agentPath) {
   if (typeof agentPath !== "string" || !agentPath.startsWith("/")) {
     return null;
@@ -396,6 +396,15 @@ async function spawnAgent(args, deps) {
       "Cannot resolve this thread's agent path; spawn_agent needs the caller's canonical path.",
     );
   }
+  // The parent's depth comes from the client store (server depth is gone).
+  // A child would sit one level deeper; reject once that exceeds the cap.
+  const parentDepth = store.depthOf(parentPath);
+  if (parentDepth + 1 > MAX_AGENT_DEPTH) {
+    return errorResult(
+      "max_depth_exceeded",
+      `spawn_agent depth limit reached (${MAX_AGENT_DEPTH}); ${parentPath} is at depth ${parentDepth}.`,
+    );
+  }
   const allocation = store.allocatePath({
     parentPath,
     taskName: args?.task_name,
@@ -415,7 +424,6 @@ async function spawnAgent(args, deps) {
           ? args.cwd.trim()
           : (deps.callerCwd ?? undefined),
       threadMode: "project",
-      agentPath: allocation.agentPath,
       agentType: typeof args?.agent_type === "string" ? args.agent_type : undefined,
       model: typeof args?.model === "string" ? args.model : undefined,
       reasoningEffort:
@@ -451,6 +459,13 @@ async function spawnAgent(args, deps) {
     );
   }
   // Deliver the initial task as the first user turn.
+  // Let the client surface the just-attached identity immediately (the server
+  // no longer emits agent paths), then deliver the task.
+  try {
+    deps.onThreadAttached?.(threadId);
+  } catch {
+    // Identity broadcast is best-effort; the store row is already written.
+  }
   try {
     await deps.sendInput(threadId, message);
   } catch (error) {
@@ -537,9 +552,7 @@ async function listAgents(args, deps) {
     const rootRecord =
       records.find((record) => record.agentPath === rootPath) ??
       store.getByPath(rootPath);
-    const rootThread = rootRecord
-      ? findThread(live, rootRecord.threadId)
-      : findThreadByPath(live, rootPath);
+    const rootThread = rootRecord ? findThread(live, rootRecord.threadId) : null;
     agents.push({
       agentName: rootPath,
       agentNickname: rootRecord?.nickname ?? null,
@@ -673,6 +686,7 @@ module.exports = {
   INTER_AGENT_TOOL_NAMES,
   INTER_AGENT_TOOL_SPECS,
   LIST_AGENTS_TOOL_NAME,
+  MAX_AGENT_DEPTH,
   READ_AGENT_TOOL_NAME,
   SPAWN_AGENT_TOOL_NAME,
   executeInterAgentTool,

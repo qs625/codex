@@ -377,7 +377,8 @@ test("MCP spawn_agent allocates a client-owned agent path and starts a thread", 
     assert.equal(reply.result.isError, false);
     assert.equal(reply.result.structuredContent.agentPath, "/self/owner_dev");
     assert.equal(reply.result.structuredContent.threadId, "child-1");
-    assert.equal(started[0].agentPath, "/self/owner_dev");
+    // Agent identity is client-owned: thread/start no longer carries it.
+    assert.equal(started[0].agentPath, undefined);
     assert.deepEqual(sent, [{ threadId: "child-1", text: "do the work" }]);
     assert.equal(store.getByPath("/self/owner_dev").threadId, "child-1");
   } finally {

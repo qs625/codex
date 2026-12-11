@@ -204,6 +204,72 @@ class InterAgentStore {
     }
   }
 
+  /// Registers a root (or any already-known) identity idempotently.
+  ///
+  /// Used for root threads and for lazy backfill of pre-existing threads. A
+  /// row that already exists is never overwritten: identity is immutable, and
+  /// re-registering the same thread must stay a no-op. The path is accepted
+  /// even if the parent segment is not yet registered (roots have no parent).
+  registerIdentity({
+    agentPath,
+    threadId,
+    parentThreadId = null,
+    nickname = null,
+    agentRole = null,
+  }) {
+    const normalizedPath = normalizeAgentPath(agentPath);
+    if (!normalizedPath) {
+      return agentError("invalid_agent_path", "agentPath is not a valid agent path.");
+    }
+    if (typeof threadId !== "string" || !threadId.trim()) {
+      return agentError("invalid_thread", "threadId is required.");
+    }
+    const taskName = normalizedPath.slice(normalizedPath.lastIndexOf("/") + 1);
+    try {
+      // `INSERT OR IGNORE` keeps identity immutable: an existing row (same
+      // path or same thread id, both unique) is left untouched.
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO inter_agents
+             (agent_path, thread_id, parent_thread_id, task_name, nickname, agent_role, created_at, closed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+        )
+        .run(
+          normalizedPath,
+          threadId,
+          parentThreadId ?? null,
+          taskName,
+          nickname ?? null,
+          agentRole ?? null,
+          this.now(),
+        );
+      return { ok: true, agentPath: normalizedPath };
+    } catch (error) {
+      return agentError(
+        "store_error",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /// Nesting depth of an agent: root = 0, its child = 1, and so on. Walks the
+  /// client-owned `parent_thread_id` chain, so it never needs server depth.
+  depthOf(agentPath) {
+    let record = this.getByPath(agentPath);
+    let depth = 0;
+    const visited = new Set();
+    while (record && record.parentThreadId && !visited.has(record.parentThreadId)) {
+      visited.add(record.parentThreadId);
+      const parent = this.getByThreadId(record.parentThreadId);
+      if (!parent) {
+        break;
+      }
+      depth += 1;
+      record = parent;
+    }
+    return depth;
+  }
+
   getByPath(agentPath) {
     const normalized = normalizeAgentPath(agentPath);
     if (!normalized) {

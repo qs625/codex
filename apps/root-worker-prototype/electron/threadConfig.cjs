@@ -46,8 +46,9 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
     ...(cwd ? { cwd } : {}),
     threadProvider,
     threadMode: isChatThread ? "chat" : "project",
-    agentPath: payloadObject.agentPath || undefined,
-    taskName: payloadObject.taskName || undefined,
+    // Agent identity is client-owned: `thread/start` never carries
+    // `agentPath`/`taskName`. The desktop client derives and stores the root
+    // path itself (see `agentIdentity.cjs` + `InterAgentStore`).
     agentType: payloadObject.agentType || undefined,
     model: payloadObject.model || undefined,
     modelProvider: payloadObject.modelProvider || undefined,

@@ -77,9 +77,6 @@ function makeItem(itemId: string): ContextItem {
         environments: [{ id: "dev", cwd: "/a/very/long/path/which/must/wrap/without/losing/any/of/the/captured/characters", shell: "zsh" }],
         network: { allowedDomains: [], deniedDomains: ["example.test"] },
       } },
-      { id: "multi", label: "Multi-agent Context", text: "exact multi", structured: {
-        type: "multiAgentContext", currentThreadPath: "/self/owner", directSubagentPaths: [],
-      } },
       { id: "runtime", label: "Runtime Activity", text: "exact runtime", structured: {
         type: "runtimeActivity", runningCommands: [{ commandId: 7, label: "Build", callId: "call7", tty: false, notifyOn: "exit", latestOutputTail: "", outputTruncated: true }],
         activeSubscriptionCount: 0, pendingPollEventSourceCount: 0, pendingPollEventItemCount: 0,

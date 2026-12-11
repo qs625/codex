@@ -8,6 +8,10 @@ import {
 
 import type { ThreadSkill, WorkflowSummary } from "../types";
 
+// Workflows are retired in the UI; a stable empty list keeps downstream memo
+// dependencies from churning on every render.
+const NO_WORKFLOWS: WorkflowSummary[] = [];
+
 type ProjectResourcesIdentity = {
   cwd: string | null;
   selectionKey: string | null;
@@ -15,17 +19,13 @@ type ProjectResourcesIdentity = {
 
 type ProjectResourcesControllerOptions = {
   applySkills: (skills: ThreadSkill[]) => void;
-  applyWorkflows: (workflows: WorkflowSummary[]) => void;
   listSkills: (cwd: string) => Promise<ThreadSkill[]>;
-  listWorkflows: (cwd: string) => Promise<WorkflowSummary[]>;
   reportInitialError: (error: unknown) => void;
 };
 
 export function createProjectResourcesController({
   applySkills,
-  applyWorkflows,
   listSkills,
-  listWorkflows,
   reportInitialError,
 }: ProjectResourcesControllerOptions) {
   let generation = 0;
@@ -49,7 +49,6 @@ export function createProjectResourcesController({
     generation += 1;
     identity = nextIdentity;
     applySkills([]);
-    applyWorkflows([]);
   }
 
   async function loadInitial() {
@@ -62,10 +61,11 @@ export function createProjectResourcesController({
       cwd: requestCwd,
       selectionKey: identity.selectionKey,
     };
-    const [skillsResult, workflowsResult] = await Promise.allSettled([
+    // Workflows are retired: the client no longer lists them (the server no
+    // longer serves workflow runs), so only skills are loaded here.
+    const skillsResult = await Promise.allSettled([
       listSkills(requestIdentity.cwd),
-      listWorkflows(requestIdentity.cwd),
-    ]);
+    ]).then(([result]) => result);
     if (!isCurrent(requestGeneration, requestIdentity)) {
       return;
     }
@@ -75,13 +75,6 @@ export function createProjectResourcesController({
     } else {
       applySkills([]);
       reportInitialError(skillsResult.reason);
-    }
-
-    if (workflowsResult.status === "fulfilled") {
-      applyWorkflows(workflowsResult.value);
-    } else {
-      applyWorkflows([]);
-      reportInitialError(workflowsResult.reason);
     }
   }
 
@@ -125,13 +118,6 @@ async function listSkills(cwd: string) {
   return payload.skills;
 }
 
-async function listWorkflows(cwd: string) {
-  const payload = (await window.codexDesktop.listWorkflows(cwd)) as {
-    workflows: WorkflowSummary[];
-  };
-  return payload.workflows;
-}
-
 export function useProjectResourcesController({
   cwd,
   onInitialError,
@@ -140,9 +126,6 @@ export function useProjectResourcesController({
   onInitialError: (error: unknown) => void;
 }) {
   const [availableSkills, setAvailableSkills] = useState<ThreadSkill[]>([]);
-  const [availableWorkflows, setAvailableWorkflows] = useState<
-    WorkflowSummary[]
-  >([]);
   const onInitialErrorRef = useRef(onInitialError);
   const controllerRef = useRef<ReturnType<
     typeof createProjectResourcesController
@@ -155,9 +138,7 @@ export function useProjectResourcesController({
   if (!controllerRef.current) {
     controllerRef.current = createProjectResourcesController({
       applySkills: setAvailableSkills,
-      applyWorkflows: setAvailableWorkflows,
       listSkills,
-      listWorkflows,
       reportInitialError: (error) => onInitialErrorRef.current(error),
     });
   }
@@ -180,7 +161,7 @@ export function useProjectResourcesController({
 
   return {
     availableSkills,
-    availableWorkflows,
+    availableWorkflows: NO_WORKFLOWS,
     refreshSkills,
   };
 }

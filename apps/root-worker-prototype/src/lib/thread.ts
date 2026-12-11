@@ -549,16 +549,20 @@ export function getThreadPath(thread: Thread): string {
 
 export function isSubagentThread(thread: Thread) {
   return (
-    getThreadSpawnSource(thread) !== null || thread.threadSource === "subagent"
+    Boolean(thread.agentParentThreadId) ||
+    getThreadSpawnSource(thread) !== null ||
+    thread.threadSource === "subagent"
   );
 }
 
+/**
+ * Parent thread id from the client-owned identity table. app-server no longer
+ * stores spawn edges, so the desktop client (`inter-agents.sqlite`) is the only
+ * source of parentage.
+ */
 export function getParentThreadId(thread: Thread): string | null {
-  const threadSpawn = getThreadSpawnSource(thread);
-  if (threadSpawn) {
-    return threadSpawn.parentThreadId ?? threadSpawn.parent_thread_id ?? null;
-  }
-  return null;
+  const parent = thread.agentParentThreadId;
+  return typeof parent === "string" && parent ? parent : null;
 }
 
 /**
@@ -628,22 +632,24 @@ export type ThreadTreeParentIndex = {
 /**
  * Builds the client-owned thread tree parentage.
  *
- * Parenting priority per thread:
- * 1. `agentPath` prefix match: a thread whose normalized `agentPath` is
+ * Parenting priority per thread (server spawn edges no longer exist, so this is
+ * fully client-owned):
+ * 1. client `agentParentThreadId` (from `inter-agents.sqlite`) when that parent
+ *    thread is in the list — this is the authoritative edge the store wrote at
+ *    spawn time.
+ * 2. `agentPath` prefix fallback: a thread whose client `agentPath` is
  *    `/self/a/b` nests under the thread whose `agentPath` is exactly `/self/a`.
  *    Matching is by whole path segments, so `/self/abc` never nests under
- *    `/self/a`.
- * 2. fallback to the spawn `parent_thread_id` / `parentThreadId` (legacy and
- *    cross-session parents).
+ *    `/self/a`. This only recovers legacy identities whose parent record is
+ *    missing but whose path is still known.
  * 3. otherwise the thread is a root.
  *
- * A malformed `agentPath` (present but not usable) is ignored — the thread
- * falls back to step 2 — and reported via `console.warn` so the degradation is
- * never silent. Warnings are deduped per thread id for the lifetime of the
- * process (a module-level, never-reset set) because this index is rebuilt by
- * several hot render paths; a malformed path that is later fixed and then
- * breaks again will not warn a second time. Missing `agentPath` (including a
- * bare `/`) is normal for legacy threads and is not warned about.
+ * A malformed `agentPath` (present but not usable) is ignored and reported via
+ * `console.warn` so the degradation is never silent. Warnings are deduped per
+ * thread id for the lifetime of the process (a module-level, never-reset set)
+ * because this index is rebuilt by several hot render paths; a malformed path
+ * that is later fixed and then breaks again will not warn a second time.
+ * Missing `agentPath` (including a bare `/`) is normal and not warned about.
  */
 
 // Process-scoped, append-only dedupe for malformed-path warnings. See the note
@@ -678,21 +684,23 @@ export function buildThreadTreeParentIndex(
       newlyInvalidAgentPaths.push(thread.id);
     }
 
+    // 1. Authoritative client parent edge. Like the old spawn-parent fallback,
+    // the parent id is kept even if that thread is not in this list: an orphan
+    // stays hidden (unreachable root) instead of being promoted to a root.
     let parentId: string | null = null;
-    if (normalized) {
+    const clientParentId = getParentThreadId(thread);
+    if (clientParentId && clientParentId !== thread.id) {
+      parentId = clientParentId;
+    }
+
+    // 2. Path-prefix fallback for legacy identities without a parent record.
+    if (parentId === null && normalized) {
       const parentPath = parentAgentTreePath(normalized);
       const pathParentId = parentPath
         ? pathToThreadId.get(parentPath) ?? null
         : null;
       if (pathParentId && pathParentId !== thread.id) {
         parentId = pathParentId;
-      }
-    }
-
-    if (parentId === null) {
-      const spawnParentId = getParentThreadId(thread);
-      if (spawnParentId && spawnParentId !== thread.id) {
-        parentId = spawnParentId;
       }
     }
 

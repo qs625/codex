@@ -56,7 +56,8 @@ test("spawn_agent assigns a child path, parent link and nickname", async () => {
   assert.equal(payload.taskName, "owner_dev");
   assert.equal(payload.threadId, "thread-1");
   assert.ok(payload.nickname);
-  assert.equal(started[0].agentPath, "/self/owner_dev");
+  // Agent identity is client-owned: thread/start no longer carries it.
+  assert.equal(started[0].agentPath, undefined);
   assert.equal(started[0].cwd, "/repo/main");
   assert.deepEqual(sent, [{ threadId: "thread-1", text: "do the work" }]);
   const record = store.getByPath("/self/owner_dev");
@@ -112,6 +113,32 @@ test("spawn_agent refuses to guess a parent when the caller path is unknown", as
   assert.equal(result.structuredContent.error.code, "unknown_caller");
   assert.deepEqual(started, []);
   assert.deepEqual(store.list(), []);
+});
+
+test("spawn_agent enforces the client-owned nesting depth limit", async () => {
+  const store = makeStore();
+  // Build a chain at the depth cap: root(0) -> n1(1) -> ... -> n8(8).
+  store.registerIdentity({ agentPath: "/self", threadId: "t0", parentThreadId: null });
+  let parentThreadId = "t0";
+  let parentPath = "/self";
+  for (let depth = 1; depth <= 8; depth += 1) {
+    const path = `${parentPath}/n${depth}`;
+    store.registerIdentity({ agentPath: path, threadId: `t${depth}`, parentThreadId });
+    parentThreadId = `t${depth}`;
+    parentPath = path;
+  }
+  const { deps, started } = makeDeps({
+    store,
+    deps: { callerThreadId: parentThreadId, callerAgentPath: parentPath },
+  });
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "too_deep", message: "x" },
+    deps,
+  );
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "max_depth_exceeded");
+  assert.deepEqual(started, []);
 });
 
 test("list_agents refuses to enumerate the global store without a caller path", async () => {

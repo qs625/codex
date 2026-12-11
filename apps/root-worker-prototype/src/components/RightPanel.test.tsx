@@ -520,12 +520,6 @@ test("context inspector renders every structured variant without deriving Markdo
       ],
     },
     {
-      type: "multiAgentContext" as const,
-      currentThreadPath: "/self/owner",
-      directSubagentPaths: ["/self/owner/reviewer", "/self/owner/explorer"],
-      expected: ["/self/owner", "/self/owner/reviewer", "/self/owner/explorer"],
-    },
-    {
       type: "runtimeActivity" as const,
       runningCommands: [
         {
@@ -955,8 +949,9 @@ test("right panel caches only time-independent prop projections", () => {
   assertMatches(viewModelSource, [
     /const todoStats = useMemo\(\(\) => buildTodoStats\(todoItems\), \[todoItems\]\);/,
     /const threadAnalysis = buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*\);/,
-    /const workflowPanel = useMemo\([\s\S]*buildWorkflowPanelViewModel\(thread, availableWorkflows\),[\s\S]*\[availableWorkflows, thread, locale\],[\s\S]*\);/,
   ]);
+  // Workflows are retired: the panel no longer builds a workflow view model.
+  assert.doesNotMatch(viewModelSource, /buildWorkflowPanelViewModel/);
   assert.doesNotMatch(viewModelSource, /const threadAnalysis = useMemo/);
   assert.equal(todoBuilderSource.match(/for \(/g)?.length, 1);
   assertDoesNotMatchAny(todoBuilderSource, [
@@ -1913,7 +1908,8 @@ test("right panel keeps file terminal and browser entry points by default", () =
   assert.match(markup, /aria-label="Browser"/);
   assert.match(markup, /aria-label="Thread Analysis"/);
   assert.match(markup, /aria-label="Git Changes"/);
-  assert.match(markup, /aria-label="Workflow"/);
+  // Workflow is retired from the UI; its rail entry is gone.
+  assert.doesNotMatch(markup, /aria-label="Workflow"/);
   assert.doesNotMatch(markup, /aria-label="Search"/);
   assert.doesNotMatch(markup, /aria-label="Artifacts"/);
 });
@@ -1928,9 +1924,9 @@ test("the removed project task board no longer renders a rail button", () => {
   assert.doesNotMatch(markup, /aria-label="Project task board"/);
   assert.doesNotMatch(markup, /project-task-board/);
   // Exactly the remaining rail views: Thread Analysis, Init, File Preview,
-  // Git Changes, Browser, Terminal, Workflow (7 buttons).
+  // Git Changes, Browser, Terminal (6 buttons; Workflow retired).
   const railButtons = markup.match(/class="panel-rail-button[^"]*"/g) ?? [];
-  assert.equal(railButtons.length, 7);
+  assert.equal(railButtons.length, 6);
 });
 
 test("renders browser panel and rail button", () => {
@@ -3520,55 +3516,6 @@ test("collapsed browser panel keeps rail and omits browser content", () => {
   assert.match(markup, /aria-label="Browser"/);
   assert.doesNotMatch(markup, /Browser URL/);
   assert.doesNotMatch(markup, /Open a page in the right panel/);
-});
-
-test("renders workflow empty state with available workflows", () => {
-  const markup = renderRightPanel(makeThread([]), "workflow");
-
-  assert.match(markup, /No workflow activity in this thread/);
-  assert.match(markup, /Feature Development/);
-  assert.match(markup, /aria-label="Workflow"/);
-});
-
-test("renders workflow run summary, feature-dev graph fallback, and timeline", () => {
-  const markup = renderRightPanel(
-    makeThread([
-      makeWorkflowProgressItem("started", {
-        message: "Workflow started",
-        runnerStatus: "runner_starting",
-      }),
-    ]),
-    "workflow",
-  );
-
-  assert.match(markup, /Feature Development/);
-  assert.match(markup, /workflow-status-pill running">Started/);
-  assert.match(markup, /title="wf_1">wf_1/);
-  assert.match(markup, /title="Started">Started/);
-  assert.match(markup, /runner_starting/);
-  assert.match(markup, /Research/);
-  assert.match(markup, /Implement/);
-  assert.match(markup, /Review\/Fix/);
-  assert.match(markup, /Verify/);
-  assert.match(markup, /Using built-in feature-dev stage fallback/);
-  assert.match(markup, /Workflow started/);
-});
-
-test("renders aborted workflow progress without marking it running", () => {
-  const markup = renderRightPanel(
-    makeThread([
-      makeWorkflowProgressItem("aborted", {
-        message: "User aborted",
-        runnerStatus: "aborted",
-      }),
-    ]),
-    "workflow",
-  );
-
-  assert.match(markup, /Aborted/);
-  assert.match(markup, /User aborted/);
-  assert.match(markup, /workflow-status-pill aborted/);
-  assert.doesNotMatch(markup, /workflow-status-pill running/);
 });
 
 test("renders thread goal details in thread analysis", () => {
