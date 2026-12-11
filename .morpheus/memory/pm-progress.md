@@ -28,7 +28,12 @@ Earlier records are archived verbatim and do not override the active queue:
 - 已收口：`fc2d606e` DB 降级不致命（`52e47aa`）、`3ce5e40e` list/stop 工具（`4a7e92d`）。
 - 沙箱：用户 2026-12-10 22:56 决策「先不管沙箱了」，`db8dda4b` 置为不阻塞；模板权限仍缺
   `service_center.psm.create`。另发现 `8f8c1e4a`：沙箱未写 `mcp_servers` config，实例内拿不到中心工具。
-- 域名：`a8991a75` 待用户给 TLB reviewer（service 工单要求 reviewer ≠ operator）。
+- 域名：`a8991a75` **TLB service 已建成**（工单 `3751348` review→canary→full→close 全通过，529/529 pod，
+  service id `116841` @ `internal_rd_lb`）。**新阻塞**：建单 `sd_type` 写成 `custom`，需改 `consul` 才能按 PSM
+  发现 TCE pod（实测 `tlb/tce_clusters?psm=sia.cp.morpheus_control` 返回 `[]`，而 `rog.rog.cp`（`consul`）返回
+  `["default"]`）；location 工单因此被 precheck 拒。我无权限自改（`PUT /api/v4/services/` 403，
+  `role_level 10 < 70`）。按用户 13:01 指令**不再主动联系审批人**，挂起等 TLB 侧自行处理。
+- 审批催办规则：**不要主动私聊/建群联系审批人**，先等审批流转（2026-12-11 用户明确要求，已入 Stable Preferences）。
 - 待审批 RDS DDL：`120776625`（lark 两列）、`120782357`（instances 补 4 列，线上只有 2 列）。
 - `18d79ad6` / `fc2d606e` 已派 `owner_dev_2_cloudfix`（分支 `fix/db-degrade-not-fatal`）：DB 失败降级 MemoryStore +
   `MORPHEUS_CONTROL_DB_REQUIRED` + `/healthz` 标注 store 后端。
@@ -120,8 +125,8 @@ Earlier records are archived verbatim and do not override the active queue:
   实机：`tools/list` 9 个工具；`list_instances` 返回 `{"instances":[]}`；`/healthz` = `ok store=memory`。
 - 仍缺：`MORPHEUS_CONTROL_DB_PSM` 未配置（RDS DDL 工单 `120776625` / `120782357` 仍在 DB owner 审批），
   配置时 PSM 必须用基名 `toutiao.mysql.sia`（byted_sqlx 自拼 `_read`/`_write`）。
-- 域名：`netlink list-services --psm sia.cp.morpheus_control` = 0；TLB service 工单要求 reviewer ≠ operator（我即 operator），
-  待用户给 reviewer 账号（任务 `a8991a75`）。TCE 自带 `*.tce.byted.org` 入口 80/443 超时不可用。
+- 域名：TLB service 已建成（`116841`，工单 `3751348` 全阶段通过），但 `sd_type=custom` 需改 `consul`；
+  reviewer 已按用户指令取最近工单实际审批人 `shenyuji`。TCE 自带 `*.tce.byted.org` 入口 80/443 超时不可用。
 
 ### 2026-12-11 01:2x 云端 Agent 管理页安装态收口
 
