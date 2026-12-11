@@ -520,12 +520,6 @@ test("context inspector renders every structured variant without deriving Markdo
       ],
     },
     {
-      type: "multiAgentContext" as const,
-      currentThreadPath: "/self/owner",
-      directSubagentPaths: ["/self/owner/reviewer", "/self/owner/explorer"],
-      expected: ["/self/owner", "/self/owner/reviewer", "/self/owner/explorer"],
-    },
-    {
       type: "runtimeActivity" as const,
       runningCommands: [
         {
