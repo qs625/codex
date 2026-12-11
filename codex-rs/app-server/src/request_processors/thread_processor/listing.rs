@@ -340,8 +340,12 @@ impl ThreadRequestProcessor {
         // Resolve the system `/self` rows from the already-read metadata before
         // the stored threads are consumed by projection: the durable marker is
         // authoritative and the legacy name is only a fallback, so this needs
-        // no extra per-row state DB reads.
-        let self_marker_ids = self_marker_thread_ids(&stored_threads);
+        // no extra per-row state DB reads. Only restart recovery consumes it.
+        let self_marker_ids = if include_restart_recovery == Some(true) {
+            self_marker_thread_ids(&stored_threads)
+        } else {
+            HashSet::new()
+        };
         let project_started = timings.trace_enabled.then(std::time::Instant::now);
         let data = self
             .project_listed_threads(stored_threads, use_state_db_only, timings)
@@ -352,7 +356,6 @@ impl ThreadRequestProcessor {
             let agent_role_known = std::sync::Arc::new(
                 restart_recovery_agent_role_known(&self.config_manager, &data).await,
             );
-            let marker_count = self_marker_ids.len();
             // Rows are independent of each other: each holds only its own
             // status-transition lock, and the per-thread runtime snapshots are
             // read-only. The durable boundary scan dominates the cost, so fan
@@ -4222,6 +4225,31 @@ mod tests {
             skills: Vec::new(),
             history: None,
         }
+    }
+
+    #[test]
+    fn self_marker_ids_prefer_persisted_marker_over_display_name() {
+        let mut marked = stored_thread_for_filter(SessionSource::Cli, test_path_buf("/workspace"));
+        marked.system_thread = Some(protocol::protocol::SystemThreadKind::SelfProject);
+        marked.name = Some("Self Project".to_string());
+
+        let mut named = stored_thread_for_filter(SessionSource::Cli, test_path_buf("/workspace"));
+        named.name = Some("/self".to_string());
+
+        let other = stored_thread_for_filter(SessionSource::Cli, test_path_buf("/workspace"));
+
+        let ids = self_marker_thread_ids(&[marked.clone(), named.clone(), other.clone()]);
+
+        assert!(
+            ids.contains(&marked.thread_id.to_string()),
+            "a persisted systemThread marker must be recognized without the /self name"
+        );
+        assert!(
+            ids.contains(&named.thread_id.to_string()),
+            "legacy rows without the marker must still fall back to the /self name"
+        );
+        assert!(!ids.contains(&other.thread_id.to_string()));
+        assert_eq!(ids.len(), 2);
     }
 
     fn thread_list_query_for_filter(

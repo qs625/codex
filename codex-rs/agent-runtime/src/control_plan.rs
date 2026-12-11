@@ -164,7 +164,12 @@ pub fn thread_spawn_parent_thread_id(_session_source: &SessionSource) -> Option<
 }
 
 pub fn should_register_session_root(session_source: &SessionSource) -> bool {
-    thread_spawn_parent_thread_id(session_source).is_none()
+    // Thread hierarchy is client-owned, so `SubAgent(ThreadSpawn)` no longer
+    // carries a parent thread id; classify by the source variant itself.
+    !matches!(
+        session_source,
+        SessionSource::SubAgent(SubAgentSource::ThreadSpawn { .. })
+    )
 }
 
 pub fn current_agent_path_for_session(
@@ -911,20 +916,19 @@ mod tests {
     }
 
     #[test]
-    fn current_agent_path_prefers_source_then_metadata_then_root() {
-        let source_path = AgentPath::try_from("/root/source").expect("agent path");
+    fn current_agent_path_prefers_metadata_then_root() {
         let metadata_path = AgentPath::try_from("/root/metadata").expect("agent path");
         let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
-        let no_path_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
         let metadata = metadata_with_path(metadata_path.clone());
 
         assert_eq!(
             current_agent_path_for_session(&source, Some(&metadata)),
-            source_path
+            metadata_path
         );
         assert_eq!(
-            current_agent_path_for_session(&no_path_source, Some(&metadata)),
-            metadata_path
+            current_agent_path_for_session(&source, None),
+            AgentPath::root(),
+            "ThreadSpawn sources no longer carry a path, so they fall back to root"
         );
         assert_eq!(
             current_agent_path_for_session(&SessionSource::Exec, None),

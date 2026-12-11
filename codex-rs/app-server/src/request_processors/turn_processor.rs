@@ -339,8 +339,9 @@ pub(crate) struct TurnStartObservation {
 ///
 /// The server does not own agent identity: `author` / `recipient` are client
 /// strings recorded verbatim after only non-empty + bounded-length checks, and
-/// the operation label is mapped leniently. `sender_thread_id` is the target
-/// thread (the receiving thread); no recipient thread is inferred.
+/// the operation label is mapped leniently. The envelope targets `thread_id`,
+/// so it is recorded as the recipient thread; the sender thread id stays
+/// unknown because the client owns that mapping.
 fn build_client_inter_agent_communication(
     author: &str,
     recipient: &str,
@@ -361,7 +362,7 @@ fn build_client_inter_agent_communication(
         operation,
     )
     .with_trigger_turn(true);
-    communication.sender_thread_id = Some(thread_id);
+    communication.recipient_thread_id = Some(thread_id);
     Ok(communication)
 }
 
@@ -540,7 +541,20 @@ impl TurnRequestProcessor {
         let (inter_agent_items, text_items): (Vec<_>, Vec<_>) = input
             .into_iter()
             .partition(|item| matches!(item, app_server_protocol::UserInput::InterAgent { .. }));
+        if inter_agent_items.is_empty() && text_items.is_empty() {
+            return Err(invalid_request("input must not be empty"));
+        }
         if !inter_agent_items.is_empty() {
+            // Inter-agent envelopes skip the steer path, so enforce the same
+            // text bound here; otherwise a client could write an unbounded
+            // `content` into the rollout and model context.
+            let inter_agent_chars: usize = inter_agent_items
+                .iter()
+                .map(app_server_protocol::UserInput::text_char_count)
+                .sum();
+            if inter_agent_chars > MAX_USER_INPUT_TEXT_CHARS {
+                return Err(Self::input_too_large_error(inter_agent_chars));
+            }
             let thread_uuid = parse_thread_id(&thread_id)?;
             for item in inter_agent_items {
                 let app_server_protocol::UserInput::InterAgent {
