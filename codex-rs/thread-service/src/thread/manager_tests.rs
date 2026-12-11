@@ -795,14 +795,15 @@ async fn ephemeral_root_start_preserves_default_identity_without_persistence() {
         environments: Vec::new(),
     }).await.unwrap_or_else(|err| panic!("ephemeral root startup failed: {err}"));
     let snapshot = started.thread.config_snapshot().await;
-    let expected_path = root_agent_path_from_cwd(config.cwd.as_path()).expect("root path");
-    assert_eq!(snapshot.root_agent_path.as_deref(), Some(expected_path.as_str()));
+    // Root agent_path is client-owned: an ephemeral root started without an
+    // explicit path no longer derives one from cwd.
+    assert_eq!(snapshot.root_agent_path.as_deref(), None);
     assert_eq!(snapshot.cwd, config.cwd);
     assert!(snapshot.ephemeral);
     assert_eq!(
         manager.agent_control().get_agent_metadata(started.thread_id)
             .and_then(|metadata| metadata.agent_path),
-        Some(expected_path),
+        None,
     );
     assert!(started.session_configured.rollout_path.is_none());
     assert!(started.thread.rollout_path().is_none());
@@ -964,10 +965,18 @@ async fn ephemeral_root_start_modes_keep_memory_identity_and_skip_durable_factor
         assert_eq!(probe.creates.load(Ordering::SeqCst), 0);
         assert_eq!(probe.updates.load(Ordering::SeqCst), 0);
         if explicit_path.is_some() {
-            let error = manager.start_thread_with_options_and_root_mode(options(), mode)
-                .await.err().expect("same root path must still conflict");
-            assert!(error.to_string().contains("already exists"));
-            assert_eq!(manager.list_thread_ids().await.len(), 1);
+            // Root agent_path is client-owned: a second root may reuse the same
+            // path and must both start (no server-side uniqueness).
+            let second = manager
+                .start_thread_with_options_and_root_mode(options(), mode)
+                .await
+                .unwrap_or_else(|err| panic!("mode {mode:?}: same path root must start: {err}"));
+            assert_eq!(manager.list_thread_ids().await.len(), 2);
+            manager
+                .state
+                .shutdown_live_thread(second.thread_id)
+                .await
+                .expect("shutdown second");
         }
         manager.state.shutdown_live_thread(started.thread_id).await.expect("shutdown");
     }
@@ -1012,10 +1021,8 @@ async fn persistent_root_start_checks_metadata_write_and_releases_failed_reserva
     assert_eq!(probe.shutdowns.load(Ordering::SeqCst), 1);
     let failed_id = probe.created_ids.lock().expect("probe lock")[0];
     assert!(manager.agent_control().get_agent_metadata(failed_id).is_none());
-    // The reservation must be reusable even though the failed spawn had an ID.
-    let reservation = manager.agent_control().reserve_root_scope_agent_path(&path)
-        .expect("failed root reservation must be released");
-    drop(reservation);
+    // Root paths are no longer reserved, so reusing the same path after a
+    // failed create is always allowed.
     // A failed persistent create can leave durable metadata; use a new path for
     // the healthy control, rather than assuming rollback deletes stored facts.
     let healthy_path = AgentPath::try_from("/persistent_healthy").expect("path");
@@ -1037,7 +1044,7 @@ async fn persistent_root_start_checks_metadata_write_and_releases_failed_reserva
 }
 
 #[tokio::test]
-async fn start_thread_rejects_duplicate_root_scope_agent_path() {
+async fn start_thread_allows_duplicate_root_scope_agent_path() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1068,21 +1075,30 @@ async fn start_thread_rejects_duplicate_root_scope_agent_path() {
         environments: Vec::new(),
     };
 
-    manager
+    let first = manager
         .start_thread_with_options(start_options())
         .await
         .expect("first thread should start");
-    let duplicate = manager.start_thread_with_options(start_options()).await;
-
-    let Err(error) = duplicate else {
-        panic!("duplicate agent path should fail");
-    };
-    assert!(error.to_string().contains("already exists"));
-    assert_eq!(manager.list_thread_ids().await.len(), 1);
+    // Root agent_path is client-owned; the same path may be reused by another
+    // root and both threads read it back.
+    let second = manager
+        .start_thread_with_options(start_options())
+        .await
+        .expect("duplicate agent path root should start");
+    assert_eq!(manager.list_thread_ids().await.len(), 2);
+    for thread_id in [first.thread_id, second.thread_id] {
+        assert_eq!(
+            manager
+                .agent_control()
+                .get_agent_metadata(thread_id)
+                .and_then(|metadata| metadata.agent_path),
+            Some(agent_path.clone())
+        );
+    }
 }
 
 #[tokio::test]
-async fn concurrent_start_thread_materializes_only_one_root_scope_agent_path() {
+async fn concurrent_start_thread_allows_duplicate_root_scope_agent_path() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1118,14 +1134,23 @@ async fn concurrent_start_thread_materializes_only_one_root_scope_agent_path() {
         manager.start_thread_with_options(start_options())
     );
 
-    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
-    let error = first.err().or_else(|| second.err()).expect("one rejection");
-    assert!(error.to_string().contains("already exists"));
-    assert_eq!(manager.list_thread_ids().await.len(), 1);
+    // Both concurrent roots share the client-owned path and both must start.
+    let first = first.expect("first concurrent root should start");
+    let second = second.expect("second concurrent root should start");
+    assert_eq!(manager.list_thread_ids().await.len(), 2);
+    for thread_id in [first.thread_id, second.thread_id] {
+        assert_eq!(
+            manager
+                .agent_control()
+                .get_agent_metadata(thread_id)
+                .and_then(|metadata| metadata.agent_path),
+            Some(agent_path.clone())
+        );
+    }
 }
 
 #[tokio::test]
-async fn concurrent_pathless_roots_with_the_same_cwd_materialize_only_one_derived_path() {
+async fn concurrent_pathless_roots_with_the_same_cwd_both_start_without_derived_path() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1146,28 +1171,24 @@ async fn concurrent_pathless_roots_with_the_same_cwd_materialize_only_one_derive
         manager.start_thread(config.clone())
     );
 
-    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
-    let successful_thread_id = first
-        .as_ref()
-        .ok()
-        .or_else(|| second.as_ref().ok())
-        .map(|thread| thread.thread_id)
-        .expect("one successful thread");
-    let error = first.err().or_else(|| second.err()).expect("one rejection");
-    assert!(error.to_string().contains("already exists"));
-    let derived_path = AgentPath::try_from("/shared_project").expect("derived path");
-    assert_eq!(
-        manager
-            .agent_control()
-            .get_agent_metadata(successful_thread_id)
-            .and_then(|metadata| metadata.agent_path),
-        Some(derived_path)
-    );
-    assert_eq!(manager.list_thread_ids().await.len(), 1);
+    // Pathless roots no longer derive a path from cwd, so both start with no
+    // agent_path and there is no derived-path collision.
+    let first = first.expect("first pathless root should start");
+    let second = second.expect("second pathless root should start");
+    assert_eq!(manager.list_thread_ids().await.len(), 2);
+    for thread_id in [first.thread_id, second.thread_id] {
+        assert_eq!(
+            manager
+                .agent_control()
+                .get_agent_metadata(thread_id)
+                .and_then(|metadata| metadata.agent_path),
+            None
+        );
+    }
 }
 
 #[tokio::test]
-async fn plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it() {
+async fn plain_resume_reads_back_client_owned_path_and_fork_does_not_inherit_it() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1186,8 +1207,23 @@ async fn plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it() {
         TEST_INSTALLATION_ID.to_string(),
     );
 
+    let source_path = AgentPath::try_from("/shared_project").expect("source path");
     let source = manager
-        .start_thread(config.clone())
+        .start_thread_with_options(StartThreadOptions {
+            config: config.clone(),
+            initial_history: InitialHistory::New,
+            session_source: None,
+            agent_metadata: Some(AgentMetadata {
+                agent_path: Some(source_path.clone()),
+                ..Default::default()
+            }),
+            thread_source: None,
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
+            parent_trace: None,
+            environments: Vec::new(),
+        })
         .await
         .expect("start source thread");
     source
@@ -1200,7 +1236,9 @@ async fn plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it() {
         .await
         .expect("remove source thread");
 
-    let fork_error = match manager
+    // A fresh fork does not carry the source's client-owned path (fork passes
+    // no agent_metadata), so it starts without claiming that path.
+    let forked = manager
         .fork_thread_from_history(
             ForkSnapshot::Interrupted,
             config.clone(),
@@ -1216,15 +1254,18 @@ async fn plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it() {
             /*parent_trace*/ None,
         )
         .await
-    {
-        Ok(_) => panic!("fresh fork must not claim the persisted cwd-derived path"),
-        Err(error) => error,
-    };
-    assert!(
-        fork_error
-            .to_string()
-            .contains("already belongs to persisted thread")
+        .expect("fresh fork should start");
+    assert_eq!(
+        manager
+            .agent_control()
+            .get_agent_metadata(forked.thread_id)
+            .and_then(|metadata| metadata.agent_path),
+        None
     );
+    manager
+        .remove_thread(&forked.thread_id)
+        .await
+        .expect("remove fork thread");
 
     let resume = || {
         manager.resume_thread_with_history(
@@ -1259,13 +1300,13 @@ async fn plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it() {
             .agent_control()
             .get_agent_metadata(resumed.thread_id)
             .and_then(|metadata| metadata.agent_path),
-        Some(AgentPath::try_from("/shared_project").expect("derived path"))
+        Some(source_path)
     );
     assert_eq!(manager.list_thread_ids().await, vec![source.thread_id]);
 }
 
 #[tokio::test]
-async fn concurrent_cold_resume_of_same_thread_id_cannot_materialize_two_paths() {
+async fn concurrent_cold_resume_of_same_thread_id_reuses_one_live_thread() {
     let temp_dir = tempdir().expect("tempdir");
     let mut base_config = test_config().await;
     base_config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1345,6 +1386,8 @@ async fn concurrent_cold_resume_of_same_thread_id_cannot_materialize_two_paths()
     let second = second.expect("second resume should materialize the thread");
     assert!(Arc::ptr_eq(&first.thread, &second.thread));
     assert_eq!(manager.list_thread_ids().await, vec![thread_id]);
+    // Root resume no longer derives a path from cwd, so neither cwd-derived
+    // path is materialized; the two resumes converge on one live thread.
     let first_owner = manager
         .state
         .root_agent_registry
@@ -1354,7 +1397,7 @@ async fn concurrent_cold_resume_of_same_thread_id_cannot_materialize_two_paths()
         .root_agent_registry
         .agent_id_for_path(&second_path);
     assert_eq!(first_owner, None);
-    assert_eq!(second_owner, Some(thread_id));
+    assert_eq!(second_owner, None);
     let turn = first
         .thread
         .codex
@@ -1382,7 +1425,7 @@ async fn concurrent_cold_resume_of_same_thread_id_cannot_materialize_two_paths()
         std::fs::canonicalize(temp_dir.path().join("second"))
             .expect("canonicalize persisted winner cwd")
     );
-    assert_eq!(persisted.agent_path.as_deref(), Some("/second"));
+    assert_eq!(persisted.agent_path.as_deref(), None);
 }
 
 #[tokio::test]
@@ -2843,9 +2886,8 @@ async fn resume_reclaims_stale_thread_entry_before_spawning_again() -> anyhow::R
     Ok(())
 }
 
-/// A stale entry must also release its agent path metadata. Otherwise the
-/// following resume cannot reserve the same path and fails with
-/// `agent path ... already exists`.
+/// A stale entry must also release its agent metadata so a following resume
+/// does not observe leftover thread-keyed registration for the dead thread.
 #[tokio::test]
 async fn resume_reclaims_stale_thread_agent_path_metadata() -> anyhow::Result<()> {
     let temp_dir = tempdir()?;
@@ -2882,12 +2924,14 @@ async fn resume_reclaims_stale_thread_agent_path_metadata() -> anyhow::Result<()
         })
         .await?;
     let thread_id = started.thread_id;
+    // Root threads register by thread id (not path key), so the path lookup is
+    // intentionally None while the thread-keyed metadata carries the path.
     assert_eq!(
         manager
-            .state
-            .root_agent_registry
-            .agent_id_for_path(&agent_path),
-        Some(thread_id)
+            .agent_control()
+            .get_agent_metadata(thread_id)
+            .and_then(|metadata| metadata.agent_path),
+        Some(agent_path.clone())
     );
 
     started.thread.shutdown_and_wait().await?;
@@ -2902,17 +2946,14 @@ async fn resume_reclaims_stale_thread_agent_path_metadata() -> anyhow::Result<()
     assert!(resumed.is_none(), "a dead entry must not be resumed live");
     assert_eq!(
         manager
-            .state
-            .root_agent_registry
-            .agent_id_for_path(&agent_path),
+            .agent_control()
+            .get_agent_metadata(thread_id),
         None,
-        "stale resume must release the agent path metadata"
+        "stale resume must release the agent metadata"
     );
 
-    manager
-        .agent_control()
-        .reserve_root_scope_agent_path_for_thread(&agent_path, thread_id)
-        .expect("the stale thread's path must be reservable again");
+    // The client-owned path is always reusable; no server-side reservation
+    // remains to reclaim.
     Ok(())
 }
 

@@ -4693,8 +4693,9 @@ async fn global_list_omits_ambiguous_cwd_root_without_poisoning_other_prefixes()
     let self_path = AgentPath::try_from("/self").expect("self path");
     let normal_path = AgentPath::try_from("/normal_project").expect("normal path");
     let duplicate_cwd = harness.config.codex_home.join("duplicated-project");
-    let duplicate_path = root_agent_path_from_cwd(duplicate_cwd.as_path())
-        .expect("cwd should derive a root agent path");
+    let duplicate_path = thread_service_api::project_root_agent_path_from_cwd(
+        duplicate_cwd.as_path(),
+    );
     let start_root = |agent_path: AgentPath| crate::thread::StartThreadOptions {
         config: harness.config.clone(),
         initial_history: InitialHistory::New,
@@ -4818,6 +4819,111 @@ async fn global_list_omits_ambiguous_cwd_root_without_poisoning_other_prefixes()
     );
 }
 
+/// PM risk check: a root registered by thread id (not path key) must still be
+/// discoverable so the real child-spawn derivation (`thread_spawn_source`) can
+/// compute `<root_path>/<task_name>` and pass it to the spawn plan.
+#[tokio::test]
+async fn root_thread_keyed_registration_still_allows_child_spawn_path_derivation() {
+    let harness = AgentControlHarness::new().await;
+    let root_path = AgentPath::try_from("/client_owned_root").expect("root path");
+    let root = harness
+        .manager
+        .start_thread_with_options(crate::thread::StartThreadOptions {
+            config: harness.config.clone(),
+            initial_history: InitialHistory::New,
+            session_source: None,
+            agent_metadata: Some(AgentMetadata {
+                agent_path: Some(root_path.clone()),
+                ..Default::default()
+            }),
+            thread_source: None,
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
+            parent_trace: None,
+            environments: Vec::new(),
+        })
+        .await
+        .expect("root should start");
+    let root_thread_id = root.thread_id;
+
+    // Root metadata is stored thread-keyed; the path is still readable by id.
+    assert_eq!(
+        harness
+            .control
+            .get_agent_metadata(root_thread_id)
+            .and_then(|metadata| metadata.agent_path),
+        Some(root_path.clone())
+    );
+    // Lock the key semantics: the root must NOT be registered under a path key.
+    // A regression back to path-keyed root registration would make this fail.
+    assert_eq!(
+        harness.control.state.agent_id_for_path(&root_path),
+        None,
+        "root must not be path-keyed"
+    );
+
+    // Resolve the parent path exactly as the spawn entrypoint does: read the
+    // thread-keyed root path and inject it into the parent session source, then
+    // let the real `thread_spawn_source` derive `<parent>/<task_name>`.
+    let parent_path = harness
+        .control
+        .current_agent_path(root_thread_id, &SessionSource::Exec);
+    assert_eq!(
+        parent_path, root_path,
+        "thread-keyed root must resolve as the parent path"
+    );
+    let parent_session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+        parent_thread_id: root_thread_id,
+        depth: 0,
+        agent_path: Some(parent_path),
+        agent_nickname: None,
+        agent_role: None,
+    });
+    let child_source = crate::agent::spawn_support::thread_spawn_source(
+        root_thread_id,
+        &parent_session_source,
+        1,
+        None,
+        Some("child_task".to_string()),
+    )
+    .expect("thread_spawn_source should derive a child path");
+    let derived_child_path = child_source
+        .get_agent_path()
+        .expect("derived child source should carry an agent path");
+    assert_eq!(
+        derived_child_path,
+        root_path.join("child_task").expect("child path join"),
+        "thread_spawn_source must derive <root_path>/<task_name>"
+    );
+
+    let child_thread_id = harness
+        .control
+        .spawn_agent_with_metadata(
+            harness.config.clone(),
+            text_input("child task"),
+            Some(child_source),
+            SpawnAgentOptions::default(),
+        )
+        .await
+        .expect("child spawn with a derived path should succeed")
+        .thread_id;
+
+    let child_path = harness
+        .control
+        .get_agent_metadata(child_thread_id)
+        .and_then(|metadata| metadata.agent_path)
+        .expect("child should carry an agent path");
+    assert_eq!(
+        child_path,
+        derived_child_path,
+        "child must carry the path derived from the thread-keyed root"
+    );
+
+    let _ = harness.control.shutdown_live_agent(child_thread_id).await;
+    let _ = root.thread.submit(Op::Shutdown {}).await;
+}
+
 #[test]
 fn typed_projects_with_duplicate_cwd_basenames_remain_ambiguous_after_restart() {
     run_large_resume_test(typed_projects_with_duplicate_cwd_basenames_test_body);
@@ -4892,63 +4998,6 @@ async fn typed_projects_with_duplicate_cwd_basenames_test_body() {
         } if agent_path == duplicate_path.as_str()
             && thread_ids.contains(&first.thread_id)
             && thread_ids.contains(&second.thread_id)
-    );
-}
-
-#[tokio::test]
-async fn explicit_root_resume_cannot_take_an_active_path_reservation() {
-    let harness = AgentControlHarness::new().await;
-    let owner_path = AgentPath::try_from("/self/reserved_owner").expect("owner path");
-    let root = harness
-        .manager
-        .start_thread_with_options(crate::thread::StartThreadOptions {
-            config: harness.config.clone(),
-            initial_history: InitialHistory::New,
-            session_source: None,
-            agent_metadata: Some(AgentMetadata {
-                agent_path: Some(owner_path.clone()),
-                ..Default::default()
-            }),
-            thread_source: None,
-            dynamic_tools: Vec::new(),
-            persist_extended_history: false,
-            metrics_service_name: None,
-            parent_trace: None,
-            environments: Vec::new(),
-        })
-        .await
-        .expect("root should start");
-    persist_thread_for_tree_resume(&root.thread, "root persisted").await;
-
-    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let competing_materialization = restarted_control
-        .reserve_root_scope_agent_path(&owner_path)
-        .expect("reserve root path before explicit resume");
-
-    let error = resume_agent_from_rollout_boxed(
-        &restarted_control,
-        harness.config.clone(),
-        root.thread_id,
-        SessionSource::Exec,
-    )
-    .await
-    .expect_err("explicit resume must not bypass an active path reservation");
-    assert!(error.to_string().contains("already exists"));
-    assert!(
-        restarted_manager.list_thread_ids().await.is_empty(),
-        "path admission must fail before the resumed thread is materialized"
-    );
-
-    competing_materialization
-        .commit(AgentMetadata {
-            agent_id: Some(root.thread_id),
-            agent_path: Some(owner_path.clone()),
-            ..Default::default()
-        })
-        .expect("original path reservation should remain committable");
-    assert_eq!(
-        restarted_control.state.agent_id_for_path(&owner_path),
-        Some(root.thread_id)
     );
 }
 

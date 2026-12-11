@@ -484,6 +484,49 @@ impl AgentRegistry {
             .map(|_| ())
     }
 
+    /// Register a root thread's agent metadata without path uniqueness.
+    ///
+    /// The client owns thread hierarchy and may create multiple root threads
+    /// that share the same `agent_path`; the server must not reject or merge
+    /// them. Root metadata is therefore stored under a single thread-keyed
+    /// entry (never a path key), so duplicate paths coexist and cleanup that
+    /// removes by thread id stays leak-free. Root threads remain discoverable
+    /// by id via `agent_metadata_for_thread`, which child spawns use to derive
+    /// the parent path.
+    pub fn register_root_agent_metadata_without_uniqueness(
+        &self,
+        agent_metadata: AgentMetadata,
+    ) -> Result<()> {
+        let Some(thread_id) = agent_metadata.agent_id else {
+            return Err(ProtocolErr::UnsupportedOperation(
+                "root agent registration requires a thread id".to_string(),
+            ));
+        };
+        let mut active_agents = self
+            .active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if active_agents.agent_is_unavailable(thread_id) {
+            return Ok(());
+        }
+        // Drop any stale entries that already point at this thread so the
+        // thread-keyed entry below is the single source of truth.
+        let stale_keys: Vec<String> = active_agents
+            .agent_tree
+            .iter()
+            .filter_map(|(key, metadata)| {
+                (metadata.agent_id == Some(thread_id)).then(|| key.clone())
+            })
+            .collect();
+        for key in stale_keys {
+            active_agents.agent_tree.remove(&key);
+        }
+        active_agents
+            .agent_tree
+            .insert(format!("thread:{thread_id}"), agent_metadata);
+        Ok(())
+    }
+
     /// Re-register metadata for a thread that is already loaded in the runtime.
     ///
     /// Unlike spawn admission, this reconciles an existing live fact and therefore
