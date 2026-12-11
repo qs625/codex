@@ -348,7 +348,14 @@ function isInCallerTree(record, callerAgentPath) {
 /// - `callerThreadId`: the MCP caller's thread id
 /// - `callerAgentPath`: that thread's agent path (or null)
 /// - `startThread(payload)`: `thread/start` via app-server; returns `{ thread }`
-/// - `sendInput(threadId, text)`: delivers follow-up input
+/// - `sendInput(threadId, text)`: delivers follow-up input. TODAY this is
+///   `turn/start`, which app-server routes through `steer_input`: a target
+///   with an active turn gets the text injected into that turn (steer/mix),
+///   NOT queued. The backend's own `InterAgentCommunication` path instead
+///   enqueues into the mailbox and starts a turn only when the target is idle,
+///   so this is a real behavioral difference, not just an API swap. Replace
+///   with `thread/input` (`{ threadId, input }`) once T1 lands; that RPC
+///   queues while active and starts a turn when idle, matching the backend.
 /// - `archiveThread(threadId)`: closes via app-server
 async function executeInterAgentTool(name, args, deps) {
   if (!isInterAgentToolName(name)) {
@@ -487,6 +494,12 @@ async function followupTask(args, deps) {
     return errorResult("invalid_arguments", "followup_task requires non-empty text content.");
   }
   try {
+    // TEMPORARY (T1 pending): `turn/start` steers this text into the target's
+    // ACTIVE turn instead of queueing it. That diverges from the backend's
+    // queue-then-start semantics: an active agent can be interrupted/mixed
+    // mid-answer. Do not treat followup_task as behavior-complete until this
+    // call is replaced with `thread/input` (`{ threadId, input }`), which
+    // queues while active and starts a turn when idle.
     await deps.sendInput(record.threadId, text);
   } catch (error) {
     return errorResult(

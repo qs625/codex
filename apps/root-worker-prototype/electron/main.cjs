@@ -445,6 +445,9 @@ const browserMcpAdapter = {
     rememberThreadIdentity(start.thread);
     return start;
   },
+  // TEMPORARY (T1 pending): `turn/start` steers into an active turn; it does
+  // not queue. `followup_task` must switch to `thread/input` (`{ threadId,
+  // input }`) once available to match the backend's queue-then-start behavior.
   sendAgentInput: (threadId, text) => startThreadTurn({ threadId, text }),
   archiveAgentThread: (threadId) => appServerClient.request("thread/archive", { threadId }),
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
