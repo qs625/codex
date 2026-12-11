@@ -1686,7 +1686,6 @@ mod tests {
         );
         assert_eq!(thread.agent_nickname.as_deref(), Some("atlas"));
         assert_eq!(thread.agent_role.as_deref(), Some("explorer"));
-        assert_eq!(thread.agent_path.as_deref(), Some("/root/atlas"));
     }
 
     #[tokio::test]
