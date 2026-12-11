@@ -1,11 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::agent::multi_agent;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::thread::ThreadService;
-use agent_runtime::SpawnAgentProvider;
 use protocol::error::ProtocolResult;
 use protocol::models::ResponseItem;
 use thread_service_api::AgentDirectoryListRequest;
@@ -21,11 +19,8 @@ use thread_service_api::ThreadAgentDeletionRuntime;
 use thread_service_api::ThreadAgentDetails;
 use thread_service_api::ThreadAgentDirectoryRuntime;
 use thread_service_api::ThreadAgentRoleLoadResult;
-use thread_service_api::ThreadCloseAgentResult;
 use thread_service_api::ThreadCreatedEvent;
 use thread_service_api::ThreadLifecycleRuntime;
-use thread_service_api::ThreadListAgentsResult;
-use thread_service_api::ThreadListedAgent;
 use thread_service_api::ThreadPollEventRequest;
 use thread_service_api::ThreadPollEventResult;
 use thread_service_api::ThreadPollEventTimeoutMetadata;
@@ -34,11 +29,8 @@ use thread_service_api::ThreadProviderRootCapability;
 use thread_service_api::ThreadProviderRuntimeCapabilities;
 use thread_service_api::ThreadProviderRuntimeDescriptor;
 use thread_service_api::ThreadProviderRuntimeKind;
-use thread_service_api::ThreadReadAgentResult;
 use thread_service_api::ThreadServiceFuture;
 use thread_service_api::ThreadShutdownReport;
-use thread_service_api::ThreadSpawnAgentRequest;
-use thread_service_api::ThreadSpawnAgentResult;
 use thread_service_api::ThreadTurnCapability;
 use tokio::sync::broadcast;
 use tool_service_api::FunctionCallError;
@@ -65,24 +57,6 @@ fn bound_turn_context(turn: &dyn ThreadTurnCapability) -> Result<crate::bound_to
 fn session(turn: &TurnContext) -> Arc<Session> {
     turn.session_arc()
 }
-
-fn to_runtime_spawn_request(
-    request: ThreadSpawnAgentRequest,
-) -> agent_runtime::SpawnAgentToolRequest {
-    agent_runtime::SpawnAgentToolRequest {
-        message: request.message,
-        task_name: request.task_name,
-        provider: request.provider.map(|provider| match provider {
-            thread_service_api::ThreadSpawnAgentProvider::Native => SpawnAgentProvider::Native,
-        }),
-        agent_type: request.agent_type,
-        cwd: request.cwd,
-        model: request.model,
-        reasoning_effort: request.reasoning_effort,
-        service_tier: request.service_tier,
-    }
-}
-
 
 const NATIVE_THREAD_PROVIDER_CAPABILITIES: ThreadProviderRuntimeCapabilities =
     ThreadProviderRuntimeCapabilities {
@@ -139,63 +113,6 @@ fn resolve_runtime_root_thread_provider(
     }
     match descriptor.kind {
         ThreadProviderRuntimeKind::Native => Ok(RootThreadProviderRoute::Native),
-    }
-}
-
-
-fn from_runtime_spawn_result(
-    result: agent_runtime::SpawnAgentToolResult,
-) -> ThreadSpawnAgentResult {
-    match result {
-        agent_runtime::SpawnAgentToolResult::WithNickname {
-            task_name,
-            nickname,
-        } => ThreadSpawnAgentResult::WithNickname {
-            task_name,
-            nickname,
-        },
-        agent_runtime::SpawnAgentToolResult::HiddenMetadata { task_name } => {
-            ThreadSpawnAgentResult::HiddenMetadata { task_name }
-        }
-    }
-}
-
-fn from_runtime_close_result(
-    result: agent_runtime::CloseAgentToolResult,
-) -> ThreadCloseAgentResult {
-    ThreadCloseAgentResult {
-        previous_status: result.previous_status,
-    }
-}
-
-fn from_runtime_list_result(
-    result: agent_runtime::ListAgentsToolResult,
-) -> ThreadListAgentsResult {
-    ThreadListAgentsResult {
-        agents: result
-            .agents
-            .into_iter()
-            .map(|agent| ThreadListedAgent {
-                agent_name: agent.agent_name,
-                agent_nickname: agent.agent_nickname,
-                agent_role: agent.agent_role,
-                lifecycle_status: agent.lifecycle_status,
-            })
-            .collect(),
-    }
-}
-
-fn from_runtime_read_agent_result(
-    result: agent_runtime::ReadAgentToolResult,
-) -> ThreadReadAgentResult {
-    ThreadReadAgentResult {
-        agent: ThreadAgentDetails {
-            agent_name: result.agent.agent_name,
-            agent_nickname: result.agent.agent_nickname,
-            agent_role: result.agent.agent_role,
-            lifecycle_status: result.agent.lifecycle_status,
-            last_task_message: result.agent.last_task_message,
-        },
     }
 }
 
@@ -265,102 +182,6 @@ impl ThreadLifecycleRuntime for ThreadService {
 }
 
 impl NativeAgentRuntime for ThreadService {
-    fn spawn_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        request: ThreadSpawnAgentRequest,
-    ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>> {
-        Box::pin(async move {
-            let execution = bound_turn_context(turn.as_ref())?;
-            let turn = turn_context(turn)?;
-            multi_agent::spawn_agent_tool(
-                session(turn.as_ref()),
-                execution,
-                call_id,
-                to_runtime_spawn_request(request),
-            )
-            .await
-            .map(from_runtime_spawn_result)
-        })
-    }
-
-    fn followup_task<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-        input: thread_service_api::ThreadFollowupTaskInput,
-    ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>> {
-        Box::pin(async move {
-            let execution = bound_turn_context(turn.as_ref())?;
-            let turn = turn_context(turn)?;
-            multi_agent::followup_task_tool(
-                session(turn.as_ref()),
-                execution,
-                call_id,
-                target,
-                input.message,
-                input.content_parts,
-            )
-            .await
-        })
-    }
-
-    fn close_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadCloseAgentResult, FunctionCallError>> {
-        Box::pin(async move {
-            let execution = bound_turn_context(turn.as_ref())?;
-            let turn = turn_context(turn)?;
-            multi_agent::close_agent_tool(
-                session(turn.as_ref()),
-                execution,
-                call_id,
-                target,
-            )
-            .await
-            .map(from_runtime_close_result)
-        })
-    }
-
-    fn list_agents<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        path_prefix: Option<String>,
-    ) -> ThreadServiceFuture<'a, Result<ThreadListAgentsResult, FunctionCallError>> {
-        Box::pin(async move {
-            let execution = bound_turn_context(turn.as_ref())?;
-            let turn = turn_context(turn)?;
-            multi_agent::list_agents_tool(
-                session(turn.as_ref()),
-                execution,
-                call_id,
-                path_prefix,
-            )
-            .await
-            .map(from_runtime_list_result)
-        })
-    }
-
-    fn read_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadReadAgentResult, FunctionCallError>> {
-        Box::pin(async move {
-            let turn = turn_context(turn)?;
-            multi_agent::read_agent_tool(session(turn.as_ref()), Arc::clone(&turn), call_id, target)
-                .await
-                .map(from_runtime_read_agent_result)
-        })
-    }
-
     fn load_agent_role<'a>(
         &'a self,
         turn: Arc<dyn ThreadTurnCapability>,
