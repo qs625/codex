@@ -8599,3 +8599,77 @@ test("conversation clocks follow locale and default timezone changes across buil
     localeStore.setPreference(previousLocale);
   }
 });
+
+function mcpInterAgentThread(
+  tool: string,
+  args: Record<string, unknown>,
+  overrides: { server?: string; result?: unknown } = {},
+): Thread {
+  return {
+    ...makeThread([
+      {
+        type: "mcpToolCall" as const,
+        id: `mcp-${tool}`,
+        server: overrides.server ?? "morpheus_browser",
+        tool,
+        status: "completed",
+        arguments: args,
+        result: overrides.result ?? null,
+        error: null,
+        durationMs: 4,
+      },
+    ]),
+    agentPath: "/self/owner_dev",
+  };
+}
+
+test("mcp spawn_agent renders an outgoing inter-agent spawn card", () => {
+  const entry = buildConversationEntries(
+    mcpInterAgentThread("spawn_agent", {
+      task_name: "reviewer",
+      message: "review the diff",
+    }),
+  )[0]!;
+  assert.equal(entry.toolCategory, "multiAgent");
+  assert.equal(entry.interAgent?.kind, "spawn");
+  assert.equal(entry.interAgent?.direction, "outgoing");
+  assert.equal(entry.interAgent?.senderPath, "/self/owner_dev");
+  assert.equal(entry.interAgent?.title, "@reviewer");
+  assert.deepEqual(entry.interAgent?.targetPaths, ["/reviewer"]);
+  assert.equal(entry.interAgent?.body, "review the diff");
+});
+
+test("mcp followup_task renders an outgoing followup card with sender and target", () => {
+  const entry = buildConversationEntries(
+    mcpInterAgentThread("followup_task", {
+      target: "/self/owner_dev/reviewer",
+      content: [{ type: "text", text: "status?" }],
+    }),
+  )[0]!;
+  assert.equal(entry.interAgent?.kind, "followup");
+  assert.equal(entry.interAgent?.direction, "outgoing");
+  assert.equal(entry.interAgent?.senderPath, "/self/owner_dev");
+  assert.deepEqual(entry.interAgent?.targetPaths, ["/self/owner_dev/reviewer"]);
+  assert.equal(entry.interAgent?.title, "@reviewer");
+  assert.equal(entry.interAgent?.body, "status?");
+});
+
+test("mcp close_agent renders an inter-agent completion card", () => {
+  const entry = buildConversationEntries(
+    mcpInterAgentThread("close_agent", { target: "/self/owner_dev/reviewer" }),
+  )[0]!;
+  assert.equal(entry.interAgent?.kind, "completion");
+  assert.deepEqual(entry.interAgent?.targetPaths, ["/self/owner_dev/reviewer"]);
+});
+
+test("a non morpheus_browser server cannot impersonate inter-agent tools", () => {
+  const entry = buildConversationEntries(
+    mcpInterAgentThread(
+      "spawn_agent",
+      { task_name: "reviewer", message: "x" },
+      { server: "third_party" },
+    ),
+  )[0]!;
+  assert.equal(entry.interAgent, undefined);
+  assert.equal(entry.toolCategory, "external");
+});

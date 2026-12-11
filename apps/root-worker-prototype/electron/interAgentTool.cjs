@@ -14,6 +14,8 @@
 // (resolved by the server), never from the model. Every path returns a typed
 // tool result; nothing may throw into the MCP transport.
 
+const { buildInterAgentInput } = require("./turnInput.cjs");
+
 const SPAWN_AGENT_TOOL_NAME = "spawn_agent";
 const FOLLOWUP_TASK_TOOL_NAME = "followup_task";
 const LIST_AGENTS_TOOL_NAME = "list_agents";
@@ -348,10 +350,13 @@ function isInCallerTree(record, callerAgentPath) {
 /// - `callerThreadId`: the MCP caller's thread id
 /// - `callerAgentPath`: that thread's agent path (or null)
 /// - `startThread(payload)`: `thread/start` via app-server; returns `{ thread }`
-/// - `sendInput(threadId, text)`: delivers follow-up input via the
+/// - `sendInput(threadId, envelope)`: delivers follow-up input via the
 ///   turn-agnostic `thread/input` RPC (`{ threadId, input }`): it queues while
 ///   the target is active and starts a turn when idle, matching the backend's
-///   queue-then-start semantics.
+///   queue-then-start semantics. `envelope` is an inter-agent `UserInput`
+///   (`{ type:"inter_agent", author, recipient, operation, content }`) built by
+///   `buildInterAgentInput`, so the server persists the @envelope instead of a
+///   bare text message.
 /// - `archiveThread(threadId)`: closes via app-server
 async function executeInterAgentTool(name, args, deps) {
   if (!isInterAgentToolName(name)) {
@@ -467,7 +472,17 @@ async function spawnAgent(args, deps) {
     // Identity broadcast is best-effort; the store row is already written.
   }
   try {
-    await deps.sendInput(threadId, message);
+    // Send the inter-agent envelope (author/recipient/operation/content), not
+    // bare text, so the model and UI keep the @agent identity.
+    await deps.sendInput(
+      threadId,
+      buildInterAgentInput({
+        authorPath: parentPath,
+        recipientPath: allocation.agentPath,
+        operation: "spawn_agent",
+        content: message,
+      }),
+    );
   } catch (error) {
     return errorResult(
       "spawn_input_failed",
@@ -505,7 +520,15 @@ async function followupTask(args, deps) {
     return errorResult("invalid_arguments", "followup_task requires non-empty text content.");
   }
   try {
-    await deps.sendInput(record.threadId, text);
+    await deps.sendInput(
+      record.threadId,
+      buildInterAgentInput({
+        authorPath: deps.callerAgentPath,
+        recipientPath: record.agentPath,
+        operation: "followup_task",
+        content: text,
+      }),
+    );
   } catch (error) {
     return errorResult(
       "followup_failed",

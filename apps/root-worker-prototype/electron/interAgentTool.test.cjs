@@ -31,8 +31,8 @@ function makeDeps(overrides = {}) {
       threads.push(thread);
       return { thread };
     },
-    sendInput: async (threadId, text) => {
-      sent.push({ threadId, text });
+    sendInput: async (threadId, input) => {
+      sent.push({ threadId, input });
     },
     archiveThread: async (threadId) => {
       archived.push(threadId);
@@ -59,7 +59,16 @@ test("spawn_agent assigns a child path, parent link and nickname", async () => {
   // Agent identity is client-owned: thread/start no longer carries it.
   assert.equal(started[0].agentPath, undefined);
   assert.equal(started[0].cwd, "/repo/main");
-  assert.deepEqual(sent, [{ threadId: "thread-1", text: "do the work" }]);
+  assert.deepEqual(sent, [{
+    threadId: "thread-1",
+    input: {
+      type: "inter_agent",
+      author: "/self",
+      recipient: "/self/owner_dev",
+      operation: "spawn_agent",
+      content: "do the work",
+    },
+  }]);
   const record = store.getByPath("/self/owner_dev");
   assert.equal(record.threadId, "thread-1");
   assert.equal(record.parentThreadId, "caller-1");
@@ -189,7 +198,16 @@ test("followup_task resolves an agent path and rejects unknown targets", async (
     deps,
   );
   assert.equal(ok.isError, false);
-  assert.deepEqual(sent.at(-1), { threadId: "thread-1", text: "status?" });
+  assert.deepEqual(sent.at(-1), {
+    threadId: "thread-1",
+    input: {
+      type: "inter_agent",
+      author: "/self",
+      recipient: "/self/worker",
+      operation: "followup_task",
+      content: "status?",
+    },
+  });
 
   const byThread = await executeInterAgentTool(
     "followup_task",

@@ -1073,6 +1073,16 @@ function buildConversationItemEntries(
       if (larkReplyCardEntry) {
         return [larkReplyCardEntry];
       }
+      // Client-owned inter-agent tools (spawn/followup/list/read/close) render
+      // as outgoing inter-agent cards, not generic MCP tool rows.
+      const interAgentEntry = buildInterAgentEntryFromMcpToolCall(
+        item,
+        author,
+        timestamp,
+      );
+      if (interAgentEntry) {
+        return [interAgentEntry];
+      }
     }
     const structuredOutput =
       item.type === "dynamicToolCall"
@@ -1563,6 +1573,123 @@ function buildArtifactEntryFromMcpToolCall(
   return normalized.artifact
     ? artifactConversationEntry(item.id, normalized.artifact, author, timestamp)
     : null;
+}
+
+// Client-owned inter-agent tools run through the in-process morpheus_browser
+// MCP server, so app-server records them as ordinary `McpToolCall` items. The
+// model and UI would otherwise see only a generic tool row with no @target and
+// no sender. These five tools get an outgoing inter-agent card; a third-party
+// server exposing the same names must not be impersonated.
+const INTER_AGENT_MCP_TOOLS = new Set([
+  "spawn_agent",
+  "followup_task",
+  "list_agents",
+  "read_agent",
+  "close_agent",
+]);
+
+function buildInterAgentEntryFromMcpToolCall(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  author: string,
+  timestamp: string,
+): ConversationEntry | null {
+  if (item.server !== MORPHEUS_BROWSER_SERVER_NAME) {
+    return null;
+  }
+  if (!INTER_AGENT_MCP_TOOLS.has(item.tool)) {
+    return null;
+  }
+  const args = objectOrNull(item.arguments) ?? {};
+  const status = isToolStatusInProgress(item.status) ? "sending" : item.status;
+  const senderPath = stringOrNull(author) ?? null;
+  const result = objectOrNull(item.result);
+
+  // Target path per tool. spawn_agent has no target path until it allocates
+  // one, so fall back to the returned agentPath, then the bare task_name.
+  const taskName = stringOrNull(args.task_name);
+  const spawnTarget =
+    stringOrNull(result?.agentPath) ?? (taskName ? `/${taskName}` : null);
+  const followupTarget = stringOrNull(args.target);
+  const closeTarget = stringOrNull(args.target);
+  const listPrefix = stringOrNull(args.path_prefix);
+
+  const targetPath =
+    item.tool === "spawn_agent"
+      ? spawnTarget
+      : item.tool === "followup_task"
+        ? followupTarget
+        : item.tool === "close_agent"
+          ? closeTarget
+          : listPrefix;
+  const targetPaths = targetPath ? [targetPath] : [];
+  const primaryPath = targetPath ?? senderPath ?? "unknown";
+
+  const kind: NonNullable<ConversationEntry["interAgent"]>["kind"] =
+    item.tool === "spawn_agent"
+      ? "spawn"
+      : item.tool === "followup_task"
+        ? "followup"
+        : item.tool === "close_agent"
+          ? "completion"
+          : "status";
+
+  const body =
+    item.tool === "spawn_agent"
+      ? stringOrNull(args.message)
+      : item.tool === "followup_task"
+        ? interAgentContentText(args.content)
+        : null;
+
+  const title = formatAgentMention(primaryPath);
+  const text =
+    item.tool === "spawn_agent"
+      ? `${senderPath ?? "agent"} -> ${targetPath ?? "agent"}`
+      : item.tool === "followup_task"
+        ? `${senderPath ?? "agent"} -> ${targetPath ?? "agent"}`
+        : title;
+
+  return {
+    id: item.id,
+    kind: "tool" as const,
+    author,
+    role: "system" as const,
+    text,
+    timestamp,
+    attachments: [],
+    toolName: item.tool,
+    toolStatus: item.status,
+    toolDurationMs: item.durationMs,
+    toolCategory: "multiAgent",
+    interAgent: {
+      kind,
+      direction: "outgoing",
+      senderPath,
+      targetPaths,
+      primaryPath,
+      title,
+      body,
+      status,
+      chips: [],
+    },
+  };
+}
+
+// followup_task content is an array of `{type:"text", text}` parts; join the
+// text parts into the visible body.
+function interAgentContentText(content: unknown): string | null {
+  if (!Array.isArray(content)) {
+    return null;
+  }
+  const text = content
+    .map((part) =>
+      part && typeof part === "object" && (part as { type?: unknown }).type === "text"
+        ? stringOrNull((part as { text?: unknown }).text)
+        : null,
+    )
+    .filter((value): value is string => Boolean(value))
+    .join("\n\n")
+    .trim();
+  return text || null;
 }
 
 function artifactConversationEntry(

@@ -468,12 +468,13 @@ const browserMcpAdapter = {
       },
     });
   },
-  // Inter-agent follow-up/spawn text goes through the turn-agnostic
-  // `thread/input` RPC: idle threads start a turn immediately, active threads
-  // queue for the next turn. This matches the backend's queue-then-start
-  // semantics, unlike `turn/start`, which steers into an active turn.
-  sendAgentInput: (threadId, text) => {
-    const request = buildThreadInputRequest({ threadId, text });
+  // Inter-agent follow-up/spawn goes through the turn-agnostic `thread/input`
+  // RPC: idle threads start a turn immediately, active threads queue for the
+  // next turn. `input` is the inter-agent envelope (author/recipient/operation/
+  // content) built by `buildInterAgentInput`, not bare text, so the server
+  // persists the @agent envelope instead of a plain user message.
+  sendAgentInput: (threadId, input) => {
+    const request = buildThreadInputRequest({ threadId, input });
     return appServerClient.request(request.method, request.params);
   },
   archiveAgentThread: (threadId) => appServerClient.request("thread/archive", { threadId }),

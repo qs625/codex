@@ -126,6 +126,52 @@ function boundedString(value, maxLength) {
   return typeof value === "string" ? value.slice(0, maxLength) : "";
 }
 
+// Inter-agent envelope operations, serialized snake_case to match the
+// `thread/input` `UserInput` tag style (server contract: `type: "inter_agent"`).
+const INTER_AGENT_OPERATIONS = new Set([
+  "spawn_agent",
+  "followup_task",
+  "send_message",
+  "child_completion",
+  "unknown",
+]);
+
+/// Builds the inter-agent `UserInput` item that travels in `thread/input`.
+///
+/// spawn_agent/followup_task used to send bare text, which the server stored as
+/// an ordinary user message: the model lost the `Inter-agent communication
+/// received. / Author / Recipient / Operation / Content` envelope and the UI
+/// lost its @agent card. This constructs the typed envelope instead; the server
+/// persists it verbatim and projects it back to `collabAgentMessage`.
+///
+/// Shape (snake_case fields, matching the server's `UserInput::InterAgent`):
+///   { type: "inter_agent", author, recipient, operation, content }
+function buildInterAgentInput({ authorPath, recipientPath, operation, content }) {
+  const author = typeof authorPath === "string" ? authorPath.trim() : "";
+  const recipient =
+    typeof recipientPath === "string" ? recipientPath.trim() : "";
+  const text = typeof content === "string" ? content.trim() : "";
+  // The server only accepts absolute paths (leading `/`). Refuse to build a
+  // malformed envelope rather than letting the server reject the whole input.
+  if (!author.startsWith("/") || !recipient.startsWith("/")) {
+    throw new TypeError("inter-agent input needs absolute author/recipient paths");
+  }
+  if (!text) {
+    throw new TypeError("inter-agent input needs non-empty content");
+  }
+  const normalizedOperation = INTER_AGENT_OPERATIONS.has(operation)
+    ? operation
+    : "unknown";
+  return {
+    type: "inter_agent",
+    author,
+    recipient,
+    operation: normalizedOperation,
+    content: text,
+  };
+}
+
 module.exports = {
+  buildInterAgentInput,
   buildTurnInput,
 };
