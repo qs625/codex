@@ -40,6 +40,12 @@ Earlier records are archived verbatim and do not override the active queue:
   `[features] collab = false`，配置加载后再强制关闭防各层级重新开启，写失败则 fail closed）+ `bin/start.sh`
   （60 行，TCE 入口）。验证：`cargo check -p app-server --all-targets` 通过、`cloud_config` 9/9 测试通过。
   注意 `thread/input` 仍不在 main（属被 revert 的另一条线），由 T1 在 `feat/thread-input-rpc` 落地。
+- **T2 客户端 inter-agent 工具已合入 main（2026-12-11 15:3x）**：merge commit `601ba7d4df`，7 文件 +1561/-1。
+  新增 `electron/interAgentStore.cjs`（SQLite 身份树，`BEGIN IMMEDIATE` 原子占位防并发同名，agent_path 不可变）
+  与 `electron/interAgentTool.cjs`（5 工具 spec + 执行器），接线 `browserMcpTools.cjs`/`main.cjs`。
+  main 上验证：tsc 0 error、interAgentTool 19/19、browserMcpServer 30/30、build 通过。
+  **遗留必做**：`followup_task` 现用 `turn/start`（服务端走 `steer_input`，目标 active turn 会被注入而非排队），
+  T1 `thread/input` 落地后必须替换并补「active 排队不打断」测试。代码内已加 TEMPORARY 注释。
 - 审批催办规则：**不要主动私聊/建群联系审批人**，先等审批流转（2026-12-11 用户明确要求，已入 Stable Preferences）。
 - 待审批 RDS DDL：`120776625`（lark 两列）、`120782357`（instances 补 4 列，线上只有 2 列）。
 - `18d79ad6` / `fc2d606e` 已派 `owner_dev_2_cloudfix`（分支 `fix/db-degrade-not-fatal`）：DB 失败降级 MemoryStore +
