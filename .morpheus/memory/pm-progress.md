@@ -28,11 +28,13 @@ Earlier records are archived verbatim and do not override the active queue:
 - 已收口：`fc2d606e` DB 降级不致命（`52e47aa`）、`3ce5e40e` list/stop 工具（`4a7e92d`）。
 - 沙箱：用户 2026-12-10 22:56 决策「先不管沙箱了」，`db8dda4b` 置为不阻塞；模板权限仍缺
   `service_center.psm.create`。另发现 `8f8c1e4a`：沙箱未写 `mcp_servers` config，实例内拿不到中心工具。
-- 域名：`a8991a75` **TLB service 已建成**（工单 `3751348` review→canary→full→close 全通过，529/529 pod，
-  service id `116841` @ `internal_rd_lb`）。**新阻塞**：建单 `sd_type` 写成 `custom`，需改 `consul` 才能按 PSM
-  发现 TCE pod（实测 `tlb/tce_clusters?psm=sia.cp.morpheus_control` 返回 `[]`，而 `rog.rog.cp`（`consul`）返回
-  `["default"]`）；location 工单因此被 precheck 拒。我无权限自改（`PUT /api/v4/services/` 403，
-  `role_level 10 < 70`）。按用户 13:01 指令**不再主动联系审批人**，挂起等 TLB 侧自行处理。
+- 域名：`a8991a75` TLB service 已建成（工单 `3751348` 全阶段通过，529/529 pod，service id `116841`）。
+  **根因（2026-12-11 13:18 更正，推翻先前 sd_type 结论）**：`internal_rd_lb` 只覆盖 10 个 idc
+  （lf/lq/hl、hj/jj/yz/zjg、xh/gl2/zb），而我们的 TCE pod 在 **TJDT**（`physical_cluster=Kaiser`）。
+  按 pod 机房分组验证：pod 在 LQ/LF/HL 的全部 resolved=true，在 PDDT/TJDT 的全部 resolved=false（100% 吻合）。
+  `sd_type=custom` 只是相关不是原因。两条路：A 在 TCE 加一个 internal_rd_lb 覆盖机房的集群（preflight 已过，
+  可选 China-North HL/LQ/LF，PM 可自走，无需 shenyuji）；B 换 control_panel_ag_v3（覆盖 tjdt/pddt）。已建议 A，待用户拍板。
+  附带：`sia.cp.http_api` 的 `/api/v1/sia/` 与 `/*path` 两条 location 当前同样解析不到后端。
 - 审批催办规则：**不要主动私聊/建群联系审批人**，先等审批流转（2026-12-11 用户明确要求，已入 Stable Preferences）。
 - 待审批 RDS DDL：`120776625`（lark 两列）、`120782357`（instances 补 4 列，线上只有 2 列）。
 - `18d79ad6` / `fc2d606e` 已派 `owner_dev_2_cloudfix`（分支 `fix/db-degrade-not-fatal`）：DB 失败降级 MemoryStore +
