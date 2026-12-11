@@ -28,7 +28,6 @@ use tool_service_api::ToolName;
 use tool_service_api::ToolPayload;
 
 use crate::context::TypedToolSpecRequest;
-use crate::output::FunctionToolOutput;
 use crate::support::function_tool_json_output;
 
 // The inter-agent collaboration tools (spawn_agent / followup_task / list_agents

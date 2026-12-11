@@ -4820,7 +4820,9 @@ async fn global_list_omits_ambiguous_cwd_root_without_poisoning_other_prefixes()
 }
 
 /// PM risk check: a root registered by thread id (not path key) must still be
-/// discoverable so a child spawn derives `<root_path>/<task_name>` from it.
+/// discoverable so the child-spawn path derivation (done by `thread_spawn_source`
+/// in `multi_agent`, which reads the parent path via `current_agent_path`) can
+/// compute `<root_path>/<task_name>` and pass it to the spawn plan.
 #[tokio::test]
 async fn root_thread_keyed_registration_still_allows_child_spawn_path_derivation() {
     let harness = AgentControlHarness::new().await;
@@ -4855,6 +4857,20 @@ async fn root_thread_keyed_registration_still_allows_child_spawn_path_derivation
         Some(root_path.clone())
     );
 
+    // This is exactly what `thread_spawn_source` does: read the parent agent
+    // path (from the thread-keyed root registration) and join the task name.
+    // The plan itself never derives a path; the caller must supply it.
+    let parent_path = harness
+        .control
+        .current_agent_path(root_thread_id, &SessionSource::Exec);
+    assert_eq!(
+        parent_path, root_path,
+        "thread-keyed root must resolve as the parent path"
+    );
+    let derived_child_path = parent_path
+        .join("child_task")
+        .expect("child path join");
+
     let child_thread_id = harness
         .control
         .spawn_agent_with_metadata(
@@ -4863,14 +4879,14 @@ async fn root_thread_keyed_registration_still_allows_child_spawn_path_derivation
             Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
                 parent_thread_id: root_thread_id,
                 depth: 1,
-                agent_path: None,
+                agent_path: Some(derived_child_path.clone()),
                 agent_nickname: None,
                 agent_role: None,
             })),
             SpawnAgentOptions::default(),
         )
         .await
-        .expect("child spawn from a thread-keyed root should succeed")
+        .expect("child spawn with a derived path should succeed")
         .thread_id;
 
     let child_path = harness
@@ -4880,8 +4896,8 @@ async fn root_thread_keyed_registration_still_allows_child_spawn_path_derivation
         .expect("child should carry an agent path");
     assert_eq!(
         child_path,
-        root_path.join("child_task").expect("child path join"),
-        "child path must derive from the thread-keyed root path"
+        derived_child_path,
+        "child must carry the path derived from the thread-keyed root"
     );
 
     let _ = harness.control.shutdown_live_agent(child_thread_id).await;
