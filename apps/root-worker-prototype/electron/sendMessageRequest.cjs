@@ -16,6 +16,20 @@ function buildSteerRequest(payload) {
   };
 }
 
+/// Turn-agnostic input submission for inter-agent follow-ups. `thread/input`
+/// starts a turn when the thread is idle and queues for the next turn when it
+/// is active, so the client never steers into a live turn.
+function buildThreadInputRequest(payload) {
+  return {
+    method: "thread/input",
+    params: {
+      threadId: payload.threadId,
+      input: buildTurnInput(payload),
+    },
+  };
+}
+
 module.exports = {
   buildSteerRequest,
+  buildThreadInputRequest,
 };

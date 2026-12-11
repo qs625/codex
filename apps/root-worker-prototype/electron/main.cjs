@@ -216,7 +216,10 @@ const {
   sendSelfCommandToThread,
 } = require("./selfProjectThread.cjs");
 const { buildTurnInput } = require("./turnInput.cjs");
-const { buildSteerRequest } = require("./sendMessageRequest.cjs");
+const {
+  buildSteerRequest,
+  buildThreadInputRequest,
+} = require("./sendMessageRequest.cjs");
 const {
   applyThreadRuntimeOverlay,
   buildTurnStartParams,
@@ -445,10 +448,14 @@ const browserMcpAdapter = {
     rememberThreadIdentity(start.thread);
     return start;
   },
-  // TEMPORARY (T1 pending): `turn/start` steers into an active turn; it does
-  // not queue. `followup_task` must switch to `thread/input` (`{ threadId,
-  // input }`) once available to match the backend's queue-then-start behavior.
-  sendAgentInput: (threadId, text) => startThreadTurn({ threadId, text }),
+  // Inter-agent follow-up/spawn text goes through the turn-agnostic
+  // `thread/input` RPC: idle threads start a turn immediately, active threads
+  // queue for the next turn. This matches the backend's queue-then-start
+  // semantics, unlike `turn/start`, which steers into an active turn.
+  sendAgentInput: (threadId, text) => {
+    const request = buildThreadInputRequest({ threadId, text });
+    return appServerClient.request(request.method, request.params);
+  },
   archiveAgentThread: (threadId) => appServerClient.request("thread/archive", { threadId }),
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,

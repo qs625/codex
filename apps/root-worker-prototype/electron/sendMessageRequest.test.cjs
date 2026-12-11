@@ -1,7 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { buildSteerRequest } = require("./sendMessageRequest.cjs");
+const {
+  buildSteerRequest,
+  buildThreadInputRequest,
+} = require("./sendMessageRequest.cjs");
 
 test("active-turn app annotation stays typed through the IPC request boundary", () => {
   const request = buildSteerRequest({
@@ -95,4 +98,17 @@ test("queueForNextTurn is forwarded and omitted when unset", () => {
     images: [],
   });
   assert.equal(Object.hasOwn(plain.params, "queueForNextTurn"), false);
+});
+
+test("inter-agent input uses turn-agnostic thread/input", () => {
+  const request = buildThreadInputRequest({
+    threadId: "thread-9",
+    text: "  status?  ",
+  });
+
+  assert.equal(request.method, "thread/input");
+  assert.deepEqual(request.params, {
+    threadId: "thread-9",
+    input: [{ type: "text", text: "status?", text_elements: [] }],
+  });
 });
