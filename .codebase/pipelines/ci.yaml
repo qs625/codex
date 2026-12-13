@@ -144,6 +144,18 @@ jobs:
           # NOTE: Bits runs all `commands` entries in one shell with a shared
           # cwd, so this must be a single line that `cd`s only once.
           - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && cargo check --workspace --all-targets --offline
+      # `cargo check` only type-checks; it never runs the `#[test]` bodies. The
+      # thread-service lib suite carries the assertion-level regression coverage
+      # for agent control / goal post-turn / guardian orchestration, and 30 of
+      # those tests silently drifted red because nothing executed them in CI.
+      # Run just this one lib target (not `--all-targets`, not `--workspace`) to
+      # keep the job inside the 5-minute budget; `--offline` reuses the registry
+      # and target caches populated by the fetch/check step above.
+      # RUST_MIN_STACK matches the installed runtime's worker stack so tests
+      # that spawn blocking-pool threads don't overflow on the CI machine.
+      - name: Thread service lib tests
+        commands:
+          - cd codex-rs && RUST_MIN_STACK=8388608 cargo test -p thread-service --lib --offline
       # `cargo check` does not exercise the generated JSON/TypeScript schema
       # fixtures, so a protocol change can land with stale fixtures and nothing
       # notices until someone regenerates them by hand (this already happened
