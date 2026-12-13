@@ -343,9 +343,6 @@ async fn registered_metadata_uses_effective_tool_projection_including_hidden_ove
         Arc::clone(&session.services.goal_service),
         Arc::clone(&session.services.mcp_service),
         Arc::new(permissions_service::PermissionsService),
-        Arc::new(workflow::WorkflowService::new(
-            turn.config.codex_home.clone(), runtime.clone(),
-        )),
         runtime,
     ));
     turn.dynamic_tools = vec![DynamicToolSpec {
@@ -8274,10 +8271,6 @@ async fn rejects_escalated_permissions_when_policy_not_on_request() {
         Arc::clone(&session.services.goal_service),
         Arc::clone(&session.services.mcp_service),
         Arc::new(permissions_service::PermissionsService),
-        Arc::new(workflow::WorkflowService::new(
-            turn_context_raw.config.codex_home.clone(),
-            thread_runtime.clone(),
-        )),
         thread_runtime,
     ));
     // Ensure policy is NOT OnRequest so the early rejection path triggers

@@ -27,7 +27,6 @@ test-support = [
     "skill-service",
     "state",
     "thread-store",
-    "workflow",
 ]
 
 [dependencies]
@@ -115,8 +114,6 @@ utils-pty = { workspace = true }
 utils-string = { workspace = true }
 utils-stream-parser = { workspace = true }
 utils-template = { workspace = true }
-workflow-api = { workspace = true }
-workflow = { workspace = true, optional = true }
 futures = { workspace = true, features = ["executor"] }
 http = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

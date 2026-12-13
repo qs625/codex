@@ -217,13 +217,7 @@ Example with notification opt-out:
 - `config/value/write` — write a single config key/value to the user's config.toml on disk; dotted paths such as `desktop.someKey` use the same generic write surface.
 - `config/batchWrite` — apply multiple config edits atomically to the user's config.toml on disk, with optional `reloadUserConfig: true` to hot-reload loaded threads, including multiple `desktop.*` edits. When `reloadUserConfig` is true, the server also queues an MCP server refresh for loaded threads; the refreshed MCP tool surface is applied on each thread's next active turn.
 - `configRequirements/read` — fetch loaded requirements constraints from `requirements.toml` and/or MDM (or `null` if none are configured), including allow-lists (`allowedApprovalPolicies`, `allowedSandboxModes`, `allowedWebSearchModes`), lifecycle hook lockdown (`allowManagedHooksOnly`), pinned feature values (`featureRequirements`), managed lifecycle hooks (`hooks`), `enforceResidency`, and `network` constraints such as canonical domain/socket permissions plus `managedAllowedDomainsOnly` and `dangerFullAccessDenylistOnly`.
-- `workflow/list` — list home and project workflows for an optional `cwd`, including diagnostics. Project workflows shadow home workflows with the same id.
-- `workflow/describe` — read one workflow's `WORKFLOW.md` frontmatter summary and instructions body for an optional `cwd`.
-- `workflow/start` — create a durable workflow run, snapshot the workflow directory into `$MORPHEUS_HOME/workflow-runs/<runId>/`, and start the Node runner.
-- `workflow/status` — read the latest in-memory or durable workflow run snapshot.
-- `workflow/resume` — update optional inputs and re-run the workflow from its stored snapshot.
-- `workflow/abort` — abort a live workflow runner when present and persist the run as aborted.
-- `workflow/run/updated` — notification emitted when a workflow run starts/resumes/aborts and again when the runner completes or fails.
+- `workflow/*` — deprecated and disabled. The `workflow/list`, `workflow/describe`, `workflow/start`, `workflow/status`, `workflow/resume`, and `workflow/abort` methods still exist for protocol compatibility but every call returns `method_not_found`; the `workflow/run/updated` notification is no longer emitted. The dynamic workflow runtime was removed.
 
 ### Example: Start or resume a thread
 

@@ -38,7 +38,6 @@ pub use instructions::ApprovedCommandPrefixSaved;
 pub use instructions::AvailableAgentsInstructions;
 pub use instructions::AvailablePluginsInstructions;
 pub use instructions::AvailableSkillsInstructions;
-pub use instructions::AvailableWorkflowsInstructions;
 pub use instructions::CollaborationModeInstructions;
 pub use instructions::EnvironmentContext;
 pub use instructions::EnvironmentContextEnvironment;

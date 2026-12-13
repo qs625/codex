@@ -585,8 +585,6 @@ dependencies = [
  "utils-pty",
  "uuid",
  "wiremock",
- "workflow",
- "workflow-api",
 ]
 
 [[package]]
@@ -2487,7 +2485,6 @@ dependencies = [
  "utils-image",
  "utils-output-truncation",
  "utils-template",
- "workflow-api",
 ]
 
 [[package]]
@@ -2655,7 +2652,6 @@ dependencies = [
  "utils-cargo-bin",
  "walkdir",
  "wiremock",
- "workflow",
  "zstd",
 ]
 
@@ -6860,7 +6856,6 @@ dependencies = [
  "utils-cli",
  "utils-json-to-toml",
  "wiremock",
- "workflow",
 ]
 
 [[package]]
@@ -11649,8 +11644,6 @@ dependencies = [
  "which 8.0.0",
  "windows-sandbox",
  "wiremock",
- "workflow",
- "workflow-api",
  "zstd",
 ]
 
@@ -12113,8 +12106,6 @@ dependencies = [
  "utils-output-truncation",
  "utils-string",
  "uuid",
- "workflow",
- "workflow-api",
 ]
 
 [[package]]
@@ -13740,37 +13731,6 @@ name = "wit-bindgen"
 version = "0.51.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d7249219f66ced02969388cf2bb044a09756a083d0fab1e566056b04d9fbcaa5"
-
-[[package]]
-name = "workflow"
-version = "0.0.0"
-dependencies = [
- "once_cell",
- "pretty_assertions",
- "protocol",
- "serde",
- "serde_json",
- "tempfile",
- "thread-service-api",
- "tokio",
- "tool-types",
- "utils-absolute-path",
- "workflow-api",
-]
-
-[[package]]
-name = "workflow-api"
-version = "0.0.0"
-dependencies = [
- "config-state",
- "config-types",
- "pretty_assertions",
- "protocol",
- "serde",
- "serde_json",
- "tempfile",
- "thread-service-api",
-]
 
 [[package]]
 name = "writeable"

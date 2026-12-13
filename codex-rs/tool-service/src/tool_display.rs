@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn real_dispatch_preserves_goal_plan_workflow_and_early_errors() {
+    async fn real_dispatch_preserves_goal_and_early_errors() {
         let (session, turn, runtime) =
             thread_service::test_support::make_session_and_context_with_native_runtime(
                 None,
@@ -238,7 +238,6 @@ mod tests {
             )
             .await;
         let agent: Arc<dyn crate::AgentToolRuntime> = runtime.clone();
-        let workflow: Arc<dyn workflow::WorkflowThreadRuntime> = runtime;
         let approvals = Arc::new(approval_service::ApprovalService);
         let service = ToolService::new(
             approvals.clone(),
@@ -246,10 +245,6 @@ mod tests {
             Arc::new(goal_service::GoalService),
             Arc::new(mcp_service::McpService::new(approvals)),
             Arc::new(permissions_service::PermissionsService),
-            Arc::new(workflow::WorkflowService::new(
-                turn.config.codex_home.clone(),
-                Arc::downgrade(&workflow),
-            )),
             Arc::downgrade(&agent),
         );
         for (index, (name, args)) in [

@@ -54,7 +54,7 @@ use tokio_util::sync::CancellationToken;
 /// `exec_command` tool instead of hitting the stub's dispatch error.
 fn install_real_tool_service(
     session: &mut crate::session::session::Session,
-    turn: &TurnContext,
+    _turn: &TurnContext,
 ) {
     let runtime = std::sync::Weak::<crate::ThreadService>::new();
     session.services.tool_service = Arc::new(tool_service::ToolService::new(
@@ -63,10 +63,6 @@ fn install_real_tool_service(
         Arc::clone(&session.services.goal_service),
         Arc::clone(&session.services.mcp_service),
         Arc::new(permissions_service::PermissionsService),
-        Arc::new(workflow::WorkflowService::new(
-            turn.config.codex_home.clone(),
-            runtime.clone(),
-        )),
         runtime,
     ));
 }

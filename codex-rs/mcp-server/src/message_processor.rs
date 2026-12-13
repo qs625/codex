@@ -91,12 +91,6 @@ impl MessageProcessor {
         let thread_service = Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
             let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                 thread_service.clone();
-            let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
-                thread_service.clone();
-            let workflow_service = Arc::new(workflow::WorkflowService::new(
-                config.codex_home.clone(),
-                workflow_thread_runtime,
-            ));
             let approval_service = Arc::new(approval_service::ApprovalService);
             let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
             let command_service = Arc::new(command_service::CommandService::new());
@@ -106,7 +100,6 @@ impl MessageProcessor {
                 Arc::new(goal_service::GoalService),
                 mcp_service.clone(),
                 Arc::new(permissions_service::PermissionsService),
-                workflow_service,
                 agent_tool_runtime,
             ));
             ThreadService::new_with_openai_file_uploader(

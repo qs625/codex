@@ -42,7 +42,7 @@ async fn dispatch_lifecycle_trace_records_direct_and_code_mode_requesters() -> a
         Arc::clone(&session),
         Arc::clone(&turn),
         "direct-call",
-        tool_service_api::ToolName::plain("workflow_list"),
+        tool_service_api::ToolName::plain("list_commands"),
         ToolCallSource::Direct,
         ToolPayload::Function {
             arguments: r#"{}"#.to_string(),
@@ -53,7 +53,7 @@ async fn dispatch_lifecycle_trace_records_direct_and_code_mode_requesters() -> a
         session,
         turn,
         "code-mode-call",
-        tool_service_api::ToolName::plain("workflow_list"),
+        tool_service_api::ToolName::plain("list_commands"),
         ToolCallSource::CodeMode {
             cell_id: "cell-1".to_string(),
             runtime_tool_call_id: "tool-1".to_string(),
@@ -120,9 +120,6 @@ fn install_real_tools(session: &mut Session, turn: &TurnContext) {
         Arc::clone(&session.services.goal_service),
         Arc::clone(&session.services.mcp_service),
         Arc::new(permissions_service::PermissionsService),
-        Arc::new(workflow::WorkflowService::new(
-            turn.config.codex_home.clone(), runtime.clone(),
-        )),
         runtime,
     ));
 }
@@ -144,7 +141,7 @@ async fn bound_dispatch_trace_keeps_execution_owner_and_original_cell_on_success
     let owner = session.new_default_turn_with_sub_id("distinct-execution".into()).await;
     session.services.rollout_thread_trace.record_codex_turn_started(&owner.sub_id);
     for (call_id, tool_name, success) in [
-        ("bound-success", "workflow_list", true),
+        ("bound-success", "list_commands", true),
         ("bound-failure", "missing_tool", false),
     ] {
         let bound = crate::bound_tool_execution::BoundTurnCapabilities::new(
@@ -279,7 +276,7 @@ async fn dispatch_lifecycle_trace_records_incompatible_payload_failures() -> any
         session,
         turn,
         "incompatible-call",
-        tool_service_api::ToolName::plain("workflow_describe"),
+        tool_service_api::ToolName::plain("list_commands"),
         ToolCallSource::Direct,
         ToolPayload::Custom {
             input: "{}".to_string(),
@@ -312,7 +309,7 @@ async fn direct_tool_without_code_cell_traces_only_the_tool_call() -> anyhow::Re
         session,
         turn,
         "goal-call",
-        tool_service_api::ToolName::plain("workflow_list"),
+        tool_service_api::ToolName::plain("list_commands"),
         ToolCallSource::Direct,
         ToolPayload::Function {
             arguments: r#"{}"#.to_string(),
