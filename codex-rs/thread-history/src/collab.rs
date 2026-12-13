@@ -25,7 +25,7 @@ impl ThreadHistoryBuilder {
             prompt: Some(payload.prompt.clone()),
             content_parts: Vec::new(),
             model: Some(payload.model.clone()),
-            reasoning_effort: Some(payload.reasoning_effort),
+            reasoning_effort: Some(payload.reasoning_effort.clone()),
             agents_states: HashMap::new(),
         };
         self.upsert_item_in_current_turn(item);
@@ -65,7 +65,7 @@ impl ThreadHistoryBuilder {
             prompt: Some(payload.prompt.clone()),
             content_parts: Vec::new(),
             model: Some(payload.model.clone()),
-            reasoning_effort: Some(payload.reasoning_effort),
+            reasoning_effort: Some(payload.reasoning_effort.clone()),
             agents_states,
         });
     }

@@ -127,7 +127,7 @@ fn add_active_configured_model(models: &mut Vec<Model>, config: &Config, model: 
         } else {
             models.push(configured_model_from_option(
                 option,
-                config.model_reasoning_effort,
+                config.model_reasoning_effort.clone(),
                 description,
             ));
         }
@@ -148,7 +148,7 @@ fn add_active_configured_model(models: &mut Vec<Model>, config: &Config, model: 
     models.push(configured_model(
         &config.model_provider_id,
         model,
-        config.model_reasoning_effort,
+        config.model_reasoning_effort.clone(),
         configured_model_description(provider_name.as_deref()),
     ));
 }
@@ -176,7 +176,7 @@ fn add_configured_model_options(models: &mut Vec<Model>, config: &Config) -> Res
         } else {
             models.push(configured_model_from_option(
                 option,
-                config.model_reasoning_effort,
+                config.model_reasoning_effort.clone(),
                 description,
             ));
         }
@@ -256,7 +256,7 @@ fn configured_model(
     model_reasoning_effort: Option<ReasoningEffort>,
     description: String,
 ) -> Model {
-    let default_reasoning_effort = model_reasoning_effort.unwrap_or(ReasoningEffort::Medium);
+    let default_reasoning_effort = model_reasoning_effort.unwrap_or(ReasoningEffort::MEDIUM);
     Model {
         id: configured_model_id(provider_id, model),
         model: model.to_string(),
@@ -268,7 +268,7 @@ fn configured_model(
         description,
         hidden: false,
         supported_reasoning_efforts: vec![ReasoningEffortOption {
-            reasoning_effort: default_reasoning_effort,
+            reasoning_effort: default_reasoning_effort.clone(),
             description: "当前配置的默认 reasoning".to_string(),
         }],
         default_reasoning_effort,
@@ -355,7 +355,7 @@ fn model_from_preset(preset: ModelPreset, model_provider_id: &str) -> Model {
         supported_reasoning_efforts: reasoning_efforts_from_preset(
             preset.supported_reasoning_efforts,
         ),
-        default_reasoning_effort: preset.default_reasoning_effort,
+        default_reasoning_effort: preset.default_reasoning_effort.clone(),
         input_modalities: preset.input_modalities,
         context_window: preset.context_window,
         max_context_window: preset.max_context_window,
@@ -381,7 +381,7 @@ fn reasoning_efforts_from_preset(
     efforts
         .iter()
         .map(|preset| ReasoningEffortOption {
-            reasoning_effort: preset.effort,
+            reasoning_effort: preset.effort.clone(),
             description: preset.description.to_string(),
         })
         .collect()
@@ -629,19 +629,19 @@ mod tests {
             hidden: false,
             supported_reasoning_efforts: vec![
                 ReasoningEffortOption {
-                    reasoning_effort: ReasoningEffort::Low,
+                    reasoning_effort: ReasoningEffort::LOW,
                     description: "low".to_string(),
                 },
                 ReasoningEffortOption {
-                    reasoning_effort: ReasoningEffort::High,
+                    reasoning_effort: ReasoningEffort::HIGH,
                     description: "high".to_string(),
                 },
                 ReasoningEffortOption {
-                    reasoning_effort: ReasoningEffort::Max,
+                    reasoning_effort: ReasoningEffort::MAX,
                     description: "max".to_string(),
                 },
             ],
-            default_reasoning_effort: ReasoningEffort::High,
+            default_reasoning_effort: ReasoningEffort::HIGH,
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: Some(1_048_576),
             max_context_window: Some(1_048_576),
@@ -667,7 +667,7 @@ mod tests {
 
         assert_eq!(model.id, "configured:deepseek:deepseek-flash");
         assert_eq!(model.supported_reasoning_efforts, reasoning);
-        assert_eq!(model.default_reasoning_effort, ReasoningEffort::High);
+        assert_eq!(model.default_reasoning_effort, ReasoningEffort::HIGH);
         assert_eq!(model.context_window, Some(1_048_576));
         assert_eq!(model.max_context_window, Some(1_048_576));
     }

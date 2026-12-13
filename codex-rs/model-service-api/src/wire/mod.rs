@@ -1034,7 +1034,7 @@ mod tests {
                 let mut request = responses_request(vec![input]);
                 request.model = "deepseek-flash".to_string();
                 request.reasoning = Some(Reasoning {
-                    effort: Some(ReasoningEffortConfig::High),
+                    effort: Some(ReasoningEffortConfig::HIGH),
                     summary: None,
                 });
                 let finalized = FinalizedResponsesApiRequest::finalize_with_provider_capabilities(

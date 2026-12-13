@@ -185,7 +185,7 @@ async fn agent_role_load_config_uses_current_session_overlays_as_base() {
         codex_home.path(),
         None,
         |config| {
-            config.model_reasoning_effort = Some(protocol::openai_models::ReasoningEffort::Medium);
+            config.model_reasoning_effort = Some(protocol::openai_models::ReasoningEffort::MEDIUM);
             config.service_tier = Some("flex".to_string());
             let agents_dir = config.codex_home.join("agents");
             std::fs::create_dir_all(&agents_dir).expect("create agents dir");

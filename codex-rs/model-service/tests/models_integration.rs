@@ -56,19 +56,19 @@ async fn models_client_hits_models_endpoint() {
             slug: "gpt-test".to_string(),
             display_name: "gpt-test".to_string(),
             description: Some("desc".to_string()),
-            default_reasoning_level: Some(ReasoningEffort::Medium),
+            default_reasoning_level: Some(ReasoningEffort::MEDIUM),
             supported_reasoning_levels: vec![
                 ReasoningEffortPreset {
-                    effort: ReasoningEffort::Low,
-                    description: ReasoningEffort::Low.to_string(),
+                    effort: ReasoningEffort::LOW,
+                    description: ReasoningEffort::LOW.to_string(),
                 },
                 ReasoningEffortPreset {
-                    effort: ReasoningEffort::Medium,
-                    description: ReasoningEffort::Medium.to_string(),
+                    effort: ReasoningEffort::MEDIUM,
+                    description: ReasoningEffort::MEDIUM.to_string(),
                 },
                 ReasoningEffortPreset {
-                    effort: ReasoningEffort::High,
-                    description: ReasoningEffort::High.to_string(),
+                    effort: ReasoningEffort::HIGH,
+                    description: ReasoningEffort::HIGH.to_string(),
                 },
             ],
             shell_type: ConfigShellToolType::ShellCommand,

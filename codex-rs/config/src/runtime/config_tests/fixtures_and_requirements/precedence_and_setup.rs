@@ -89,7 +89,7 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         zsh_path: None,
         hide_agent_reasoning: false,
         show_raw_agent_reasoning: false,
-        model_reasoning_effort: Some(ReasoningEffort::High),
+        model_reasoning_effort: Some(ReasoningEffort::HIGH),
         plan_mode_reasoning_effort: None,
         model_reasoning_summary: Some(ReasoningSummary::Detailed),
         model_supports_reasoning_summaries: None,

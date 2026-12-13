@@ -2313,7 +2313,7 @@ impl Session {
             next_configuration.collaboration_mode =
                 next_configuration.collaboration_mode.with_updates(
                     Some(model),
-                    Some(resume_config.model_reasoning_effort),
+                    Some(resume_config.model_reasoning_effort.clone()),
                     None,
                 );
             next_configuration.model_reasoning_summary =
@@ -2718,7 +2718,7 @@ impl Session {
             let state = self.state.lock().await;
             let collaboration_mode = state.session_configuration.collaboration_mode.with_updates(
                 Some(run_config.model.clone()),
-                Some(run_config.reasoning_effort),
+                Some(run_config.reasoning_effort.clone()),
                 /*developer_instructions*/ None,
             );
             let updates = SessionSettingsUpdate {
@@ -2812,7 +2812,7 @@ impl Session {
         live_thread.flush().await.map_err(|err| err.to_string())?;
 
         let model = next_config.model.clone().unwrap_or_default();
-        let reasoning_effort = next_config.model_reasoning_effort;
+        let reasoning_effort = next_config.model_reasoning_effort.clone();
         let (previous_config, new_config, config) = {
             let mut state = self.state.lock().await;
             let previous_config =

@@ -355,11 +355,11 @@ stream_max_retries = 0
     let stale_run_config = protocol::protocol::ThreadRunConfig {
         model: "deepseek-flash".to_string(),
         model_provider: "deepseek".to_string(),
-        reasoning_effort: Some(ReasoningEffort::Low),
+        reasoning_effort: Some(ReasoningEffort::LOW),
         service_tier: None,
     };
     let mut newer_turn_context = turn_context_item("DeepSeek-V4.1-Flash");
-    newer_turn_context.effort = Some(ReasoningEffort::Low);
+    newer_turn_context.effort = Some(ReasoningEffort::LOW);
     append_rollout_items(
         codex_home.path(),
         filename_ts,
@@ -391,7 +391,7 @@ stream_max_retries = 0
     // `turn_context` carries no provider, so this column keeps the last known
     // provider, exactly as the live metadata sync would leave it.
     metadata.model_provider = "deepseek".to_string();
-    metadata.reasoning_effort = Some(ReasoningEffort::Low);
+    metadata.reasoning_effort = Some(ReasoningEffort::LOW);
     metadata.run_config = Some(stale_run_config);
     metadata.cwd = PathBuf::from("/");
     state_db.upsert_thread(&metadata).await?;
@@ -3048,7 +3048,7 @@ async fn seed_store_thread_with_history(
             patch: ThreadMetadataPatch {
                 model_provider: Some("openai".to_string()),
                 model: Some("stored-model".to_string()),
-                reasoning_effort: Some(ReasoningEffort::High),
+                reasoning_effort: Some(ReasoningEffort::HIGH),
                 source: Some(ProtocolSessionSource::VSCode),
                 thread_source: Some(Some(protocol::protocol::ThreadSource::User)),
                 cwd: Some(cwd.to_path_buf()),

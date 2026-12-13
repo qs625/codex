@@ -1433,7 +1433,7 @@ fn bundled_models_json_roundtrips() {
     assert!(gpt_6_1.show_in_picker);
     assert!(gpt_6_1.supported_in_api);
     assert!(gpt_6_1.is_default);
-    assert_eq!(gpt_6_1.default_reasoning_effort, ReasoningEffort::Low);
+    assert_eq!(gpt_6_1.default_reasoning_effort, ReasoningEffort::LOW);
     assert_eq!(
         gpt_6_1
             .supported_reasoning_efforts
@@ -1441,12 +1441,12 @@ fn bundled_models_json_roundtrips() {
             .map(|preset| preset.effort)
             .collect::<Vec<_>>(),
         vec![
-            ReasoningEffort::Low,
-            ReasoningEffort::Medium,
-            ReasoningEffort::High,
-            ReasoningEffort::XHigh,
-            ReasoningEffort::Max,
-            ReasoningEffort::Ultra,
+            ReasoningEffort::LOW,
+            ReasoningEffort::MEDIUM,
+            ReasoningEffort::HIGH,
+            ReasoningEffort::XHIGH,
+            ReasoningEffort::MAX,
+            ReasoningEffort::ULTRA,
         ]
     );
     for legacy_slug in ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"] {

@@ -496,7 +496,7 @@ impl ModelClient {
     ) -> Option<Reasoning> {
         if model_info.supports_reasoning_summaries {
             Some(Reasoning {
-                effort: effort.or(model_info.default_reasoning_level),
+                effort: effort.or_else(|| model_info.default_reasoning_level.clone()),
                 summary: if summary == ReasoningSummaryConfig::None {
                     None
                 } else {
@@ -1018,12 +1018,12 @@ mod tests {
 
             let reasoning = ModelClient::build_reasoning(
                 model_info,
-                Some(ReasoningEffort::Low),
+                Some(ReasoningEffort::LOW),
                 ReasoningSummaryConfig::Auto,
             )
             .unwrap_or_else(|| panic!("{provider_id}: first turn must send a reasoning object"));
 
-            assert_eq!(reasoning.effort, Some(ReasoningEffort::Low));
+            assert_eq!(reasoning.effort, Some(ReasoningEffort::LOW));
         }
     }
 }

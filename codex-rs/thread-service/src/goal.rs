@@ -1154,7 +1154,7 @@ impl Session {
 
         let mut metadata = builder.build(config.model_provider_id.as_str());
         metadata.model = Some(thread_config.model);
-        metadata.reasoning_effort = thread_config.reasoning_effort;
+        metadata.reasoning_effort = thread_config.reasoning_effort.clone();
         metadata
     }
 

@@ -134,7 +134,7 @@ async fn turn_start_exec_approval_toggle_v2() -> Result<()> {
             approval_policy: Some(app_server_protocol::AskForApproval::Never),
             sandbox_policy: Some(app_server_protocol::SandboxPolicy::DangerFullAccess),
             model: Some("mock-model".to_string()),
-            effort: Some(ReasoningEffort::Medium),
+            effort: Some(ReasoningEffort::MEDIUM),
             summary: Some(ReasoningSummary::Auto),
             ..Default::default()
         })
@@ -378,7 +378,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
             permissions: None,
             model: Some("mock-model".to_string()),
             model_provider: None,
-            effort: Some(ReasoningEffort::Medium),
+            effort: Some(ReasoningEffort::MEDIUM),
             summary: Some(ReasoningSummary::Auto),
             service_tier: None,
             personality: None,
@@ -416,7 +416,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
             permissions: None,
             model: Some("mock-model".to_string()),
             model_provider: None,
-            effort: Some(ReasoningEffort::Medium),
+            effort: Some(ReasoningEffort::MEDIUM),
             summary: Some(ReasoningSummary::Auto),
             service_tier: None,
             personality: None,

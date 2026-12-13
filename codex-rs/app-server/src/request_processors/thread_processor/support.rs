@@ -842,7 +842,7 @@ pub(crate) fn thread_from_stored_thread(
             thread.model_provider
         },
         model: thread.model,
-        reasoning_effort: thread.reasoning_effort,
+        reasoning_effort: thread.reasoning_effort.clone(),
         created_at: thread.created_at.timestamp(),
         updated_at: thread.updated_at.timestamp(),
         lifecycle_status: thread
@@ -1017,7 +1017,7 @@ pub(crate) fn build_thread_from_snapshot(
         ephemeral: config_snapshot.ephemeral,
         model_provider: config_snapshot.model_provider_id.clone(),
         model: Some(config_snapshot.model.clone()),
-        reasoning_effort: config_snapshot.reasoning_effort,
+        reasoning_effort: config_snapshot.reasoning_effort.clone(),
         created_at: now,
         updated_at: now,
         lifecycle_status: ThreadLifecycleStatus::NotLoaded,

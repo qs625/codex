@@ -1047,7 +1047,7 @@ async fn run_isolated_compact_sampling_inner(
                 output_schema: prompt.output_schema,
                 output_schema_strict: prompt.output_schema_strict,
                 model: Some(turn_context.model_info.slug.clone()),
-                reasoning_effort: turn_context.reasoning_effort,
+                reasoning_effort: turn_context.reasoning_effort.clone(),
                 reasoning_summary: turn_context.reasoning_summary,
                 service_tier: crate::session::turn::model_service_tier(
                     turn_context.config.service_tier.as_deref(),

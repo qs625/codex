@@ -798,9 +798,9 @@ mod tests {
     #[test]
     fn sparse_decode_applies_provider_capability_bits() {
         let defaults = SparseModelDefaults {
-            default_reasoning_level: ReasoningEffort::High,
+            default_reasoning_level: ReasoningEffort::HIGH,
             supported_reasoning_levels: vec![ReasoningEffortPreset {
-                effort: ReasoningEffort::Low,
+                effort: ReasoningEffort::LOW,
                 description: "low".to_string(),
             }],
             context_window: 500_000,
@@ -830,7 +830,7 @@ mod tests {
     #[test]
     fn sparse_decode_keeps_stub_truncation_when_defaults_omit_it() {
         let defaults = SparseModelDefaults {
-            default_reasoning_level: ReasoningEffort::High,
+            default_reasoning_level: ReasoningEffort::HIGH,
             supported_reasoning_levels: Vec::new(),
             context_window: 500_000,
             max_context_window: 1_048_576,
@@ -885,16 +885,16 @@ mod tests {
         // Metadata comes from the response, not from a stub/default.
         assert_eq!(glm.context_window, Some(1_048_576));
         assert_eq!(glm.max_context_window, Some(1_048_576));
-        assert_eq!(glm.default_reasoning_level, Some(ReasoningEffort::Max));
+        assert_eq!(glm.default_reasoning_level, Some(ReasoningEffort::MAX));
         assert_eq!(
             glm.supported_reasoning_levels
                 .iter()
                 .map(|preset| preset.effort)
                 .collect::<Vec<_>>(),
             vec![
-                ReasoningEffort::Low,
-                ReasoningEffort::High,
-                ReasoningEffort::Max
+                ReasoningEffort::LOW,
+                ReasoningEffort::HIGH,
+                ReasoningEffort::MAX
             ]
         );
         assert!(glm.supported_in_api);
@@ -906,7 +906,7 @@ mod tests {
         assert!(!glm.used_fallback_model_metadata);
 
         let gpt = &response.models[1];
-        assert_eq!(gpt.default_reasoning_level, Some(ReasoningEffort::High));
+        assert_eq!(gpt.default_reasoning_level, Some(ReasoningEffort::HIGH));
     }
 
     /// Ark advertises some models without any context window; the decode must
@@ -967,9 +967,9 @@ mod tests {
     #[test]
     fn sparse_data_entry_still_applies_defaults() {
         let defaults = SparseModelDefaults {
-            default_reasoning_level: ReasoningEffort::High,
+            default_reasoning_level: ReasoningEffort::HIGH,
             supported_reasoning_levels: vec![ReasoningEffortPreset {
-                effort: ReasoningEffort::High,
+                effort: ReasoningEffort::HIGH,
                 description: "high".to_string(),
             }],
             context_window: 500_000,
@@ -989,7 +989,7 @@ mod tests {
         assert_eq!(model.slug, "traex-model");
         assert_eq!(model.context_window, Some(500_000));
         assert_eq!(model.max_context_window, Some(1_048_576));
-        assert_eq!(model.default_reasoning_level, Some(ReasoningEffort::High));
+        assert_eq!(model.default_reasoning_level, Some(ReasoningEffort::HIGH));
         assert!(model.supports_reasoning_summaries);
         assert!(model.supports_parallel_tool_calls);
     }
@@ -1000,7 +1000,7 @@ mod tests {
     #[test]
     fn wrong_typed_metadata_field_is_ignored_not_fatal() {
         let defaults = SparseModelDefaults {
-            default_reasoning_level: ReasoningEffort::High,
+            default_reasoning_level: ReasoningEffort::HIGH,
             supported_reasoning_levels: Vec::new(),
             context_window: 500_000,
             max_context_window: 1_048_576,
@@ -1022,7 +1022,7 @@ mod tests {
         assert_eq!(model.slug, "reshaped-model");
         // The bad `effort`/`modalities`/`context_window`/`name` were dropped, so
         // defaults and the id-derived display name apply.
-        assert_eq!(model.default_reasoning_level, Some(ReasoningEffort::High));
+        assert_eq!(model.default_reasoning_level, Some(ReasoningEffort::HIGH));
         assert_eq!(model.context_window, Some(500_000));
         assert_eq!(model.display_name, "reshaped-model");
     }
@@ -1084,7 +1084,7 @@ mod tests {
         let glm = &response.models[0];
         assert_eq!(glm.slug, "glm-5-4-261123");
         assert_eq!(glm.context_window, Some(1_048_576));
-        assert_eq!(glm.default_reasoning_level, Some(ReasoningEffort::Max));
+        assert_eq!(glm.default_reasoning_level, Some(ReasoningEffort::MAX));
 
         let gemini = &response.models[1];
         assert_eq!(gemini.slug, "gemini-4-neon-261118");
@@ -1094,10 +1094,10 @@ mod tests {
                 .map(|preset| preset.effort)
                 .collect::<Vec<_>>(),
             vec![
-                ReasoningEffort::Low,
-                ReasoningEffort::Medium,
-                ReasoningEffort::High,
-                ReasoningEffort::XHigh
+                ReasoningEffort::LOW,
+                ReasoningEffort::MEDIUM,
+                ReasoningEffort::HIGH,
+                ReasoningEffort::XHIGH
             ]
         );
         // `video`/`audio` mapping: audio maps, video is dropped.

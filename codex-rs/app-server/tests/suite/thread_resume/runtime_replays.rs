@@ -1457,7 +1457,7 @@ description: Wrong PM role fixture.
             cwd: Some(project.path().to_string_lossy().to_string()),
             agent_type: Some("pm".to_string()),
             model: Some("gpt-5.4".to_string()),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::HIGH),
             ..Default::default()
         })
         .await?;
@@ -1607,7 +1607,7 @@ instruction_files = [
         .send_thread_start_request(ThreadStartParams {
             cwd: Some(stale_project.path().to_string_lossy().to_string()),
             model: Some("gpt-5.4".to_string()),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::HIGH),
             ..Default::default()
         })
         .await?;
@@ -1652,7 +1652,7 @@ instruction_files = [
     metadata.cwd = project.path().to_path_buf();
     metadata.agent_role = None;
     metadata.model = Some("gpt-5.4".to_string());
-    metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::High);
+    metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::HIGH);
     state_db.upsert_thread(&metadata).await?;
 
     let read_id = mcp
@@ -1753,7 +1753,7 @@ description: Project PM role fixture.
         .send_thread_start_request(ThreadStartParams {
             cwd: Some(stale_project.path().to_string_lossy().to_string()),
             model: Some("gpt-5.4".to_string()),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::HIGH),
             ..Default::default()
         })
         .await?;
@@ -1808,7 +1808,7 @@ description: Project PM role fixture.
     metadata.cwd = project.path().to_path_buf();
     metadata.agent_role = Some("pm".to_string());
     metadata.model = Some("gpt-5.4".to_string());
-    metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::High);
+    metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::HIGH);
     state_db.upsert_thread(&metadata).await?;
 
     let read_id = mcp

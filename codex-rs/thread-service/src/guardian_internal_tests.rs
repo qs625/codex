@@ -1938,7 +1938,7 @@ async fn guardian_review_session_config_preserves_parent_network_proxy() {
         &parent_config,
         /*live_network_config*/ None,
         "parent-active-model",
-        Some(protocol::openai_models::ReasoningEffort::Low),
+        Some(protocol::openai_models::ReasoningEffort::LOW),
     )
     .expect("guardian config");
 
@@ -1949,7 +1949,7 @@ async fn guardian_review_session_config_preserves_parent_network_proxy() {
     );
     assert_eq!(
         guardian_config.model_reasoning_effort,
-        Some(protocol::openai_models::ReasoningEffort::Low)
+        Some(protocol::openai_models::ReasoningEffort::LOW)
     );
     assert_eq!(
         guardian_config.permissions.approval_policy,
@@ -2110,7 +2110,7 @@ async fn guardian_review_session_config_keeps_bedrock_provider_for_bedrock_gpt_5
         &parent_config,
         /*live_network_config*/ None,
         AMAZON_BEDROCK_GPT_5_4_MODEL_ID,
-        Some(ReasoningEffort::Low),
+        Some(ReasoningEffort::LOW),
     )
     .expect("guardian config");
 

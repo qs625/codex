@@ -285,7 +285,7 @@ mod tests {
 
         assert_eq!(
             metadata,
-            expected_thread_metadata(Some(ReasoningEffort::High))
+            expected_thread_metadata(Some(ReasoningEffort::HIGH))
         );
     }
 

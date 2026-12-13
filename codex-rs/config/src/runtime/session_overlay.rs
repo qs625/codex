@@ -116,7 +116,7 @@ mod tests {
             cwd: workspace_root(),
             workspace_roots: vec![workspace_root()],
             model: "gpt-test".to_string(),
-            model_reasoning_effort: Some(ReasoningEffort::High),
+            model_reasoning_effort: Some(ReasoningEffort::HIGH),
             model_reasoning_summary: Some(ReasoningSummary::Detailed),
             service_tier: Some("priority".to_string()),
             personality: None,
@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(config.workspace_roots, vec![workspace_root()]);
         assert_eq!(config.permissions.workspace_roots(), &[workspace_root()]);
         assert_eq!(config.model.as_deref(), Some("gpt-test"));
-        assert_eq!(config.model_reasoning_effort, Some(ReasoningEffort::High));
+        assert_eq!(config.model_reasoning_effort, Some(ReasoningEffort::HIGH));
         assert_eq!(
             config.model_reasoning_summary,
             Some(ReasoningSummary::Detailed)
@@ -190,7 +190,7 @@ mod tests {
             mode: ModeKind::Default,
             settings: Settings {
                 model: "gpt-test".to_string(),
-                reasoning_effort: Some(ReasoningEffort::Medium),
+                reasoning_effort: Some(ReasoningEffort::MEDIUM),
                 developer_instructions: None,
             },
         };
@@ -203,7 +203,7 @@ mod tests {
 
         assert_eq!(
             overlay.model_reasoning_effort,
-            Some(ReasoningEffort::Medium)
+            Some(ReasoningEffort::MEDIUM)
         );
     }
 }

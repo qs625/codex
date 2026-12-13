@@ -2548,7 +2548,7 @@ fn codex_turn_event_params(
             permission_profile,
             permission_profile_cwd.as_path(),
         )),
-        reasoning_effort: (*reasoning_effort).map(|value| value.to_string()),
+        reasoning_effort: reasoning_effort.as_ref().map(|value| value.to_string()),
         reasoning_summary: reasoning_summary_mode(*reasoning_summary),
         service_tier: (*service_tier)
             .map(|value| value.to_string())
@@ -2688,7 +2688,7 @@ mod resolved_config_tests {
                 model_provider: "test-provider".to_string(),
                 permission_profile: profile,
                 permission_profile_cwd: PathBuf::from("/tmp/analytics-test"),
-                reasoning_effort: options.then_some(protocol::openai_models::ReasoningEffort::High),
+                reasoning_effort: options.then_some(protocol::openai_models::ReasoningEffort::HIGH),
                 reasoning_summary: options.then_some(ReasoningSummary::Detailed),
                 service_tier: options.then_some(protocol::config_types::ServiceTier::Fast),
                 approval_policy: protocol::protocol::AskForApproval::Never,

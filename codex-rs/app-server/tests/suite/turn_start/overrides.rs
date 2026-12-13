@@ -40,7 +40,7 @@ async fn turn_start_accepts_collaboration_mode_override_v2() -> Result<()> {
         mode: ModeKind::Default,
         settings: Settings {
             model: "mock-model-collab".to_string(),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             developer_instructions: None,
         },
     };
@@ -53,7 +53,7 @@ async fn turn_start_accepts_collaboration_mode_override_v2() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             model: Some("mock-model-override".to_string()),
-            effort: Some(ReasoningEffort::Low),
+            effort: Some(ReasoningEffort::LOW),
             summary: Some(ReasoningSummary::Auto),
             output_schema: None,
             collaboration_mode: Some(collaboration_mode),
@@ -216,7 +216,7 @@ async fn turn_start_uses_thread_feature_overrides_for_request_user_input_tool_de
         mode: ModeKind::Default,
         settings: Settings {
             model: "mock-model-collab".to_string(),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             developer_instructions: None,
         },
     };
@@ -229,7 +229,7 @@ async fn turn_start_uses_thread_feature_overrides_for_request_user_input_tool_de
                 text_elements: Vec::new(),
             }],
             model: Some("mock-model-override".to_string()),
-            effort: Some(ReasoningEffort::Low),
+            effort: Some(ReasoningEffort::LOW),
             summary: Some(ReasoningSummary::Auto),
             output_schema: None,
             collaboration_mode: Some(collaboration_mode),

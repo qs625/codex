@@ -129,7 +129,7 @@ fn thread_identity_round_trips_when_legacy_and_canonical_fields_are_present() {
     assert_eq!(round_tripped.model.as_deref(), Some("gpt-5.5"));
     assert_eq!(
         round_tripped.reasoning_effort,
-        Some(protocol::openai_models::ReasoningEffort::Medium)
+        Some(protocol::openai_models::ReasoningEffort::MEDIUM)
     );
 }
 

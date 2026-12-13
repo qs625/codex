@@ -573,7 +573,7 @@ pub(crate) async fn run_review_session(
         .unwrap_or_default();
     let preferred_reasoning_effort = |supports_low: bool, fallback| {
         if supports_low {
-            Some(protocol::openai_models::ReasoningEffort::Low)
+            Some(protocol::openai_models::ReasoningEffort::LOW)
         } else {
             fallback
         }
@@ -587,8 +587,8 @@ pub(crate) async fn run_review_session(
             preset
                 .supported_reasoning_efforts
                 .iter()
-                .any(|effort| effort.effort == protocol::openai_models::ReasoningEffort::Low),
-            Some(preset.default_reasoning_effort),
+                .any(|effort| effort.effort == protocol::openai_models::ReasoningEffort::LOW),
+            Some(preset.default_reasoning_effort.clone()),
         );
         (preferred_model_id.to_string(), reasoning_effort)
     } else {
@@ -596,9 +596,10 @@ pub(crate) async fn run_review_session(
             turn.model_info
                 .supported_reasoning_levels
                 .iter()
-                .any(|preset| preset.effort == protocol::openai_models::ReasoningEffort::Low),
+                .any(|preset| preset.effort == protocol::openai_models::ReasoningEffort::LOW),
             turn.reasoning_effort
-                .or(turn.model_info.default_reasoning_level),
+                .clone()
+                .or_else(|| turn.model_info.default_reasoning_level.clone()),
         );
         (turn.model_info.slug.clone(), reasoning_effort)
     };
@@ -606,7 +607,7 @@ pub(crate) async fn run_review_session(
         turn.config.as_ref(),
         live_network_config.clone(),
         guardian_model.as_str(),
-        guardian_reasoning_effort,
+        guardian_reasoning_effort.clone(),
     );
     let guardian_config = match guardian_config {
         Ok(config) => config,

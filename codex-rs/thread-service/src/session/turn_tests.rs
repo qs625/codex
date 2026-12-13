@@ -157,7 +157,7 @@ fn prompt_handoff_moves_model_input_without_cloning() {
         },
         None,
         "test-model".to_string(),
-        Some(protocol::openai_models::ReasoningEffort::High),
+        Some(protocol::openai_models::ReasoningEffort::HIGH),
         protocol::config_types::ReasoningSummary::Detailed,
         Some(protocol::config_types::ServiceTier::Fast),
         Some("turn-metadata".to_string()),
@@ -193,7 +193,7 @@ fn prompt_handoff_moves_model_input_without_cloning() {
     assert_eq!(request.model.as_deref(), Some("test-model"));
     assert_eq!(
         request.reasoning_effort,
-        Some(protocol::openai_models::ReasoningEffort::High)
+        Some(protocol::openai_models::ReasoningEffort::HIGH)
     );
     assert_eq!(
         request.reasoning_summary,

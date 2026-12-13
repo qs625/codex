@@ -204,7 +204,7 @@ fn preserve_runtime_session_fields(
         next_config.model = current_config.model.clone();
     }
     if role_preserves_field(current_config, role_layer_toml, "model_reasoning_effort") {
-        next_config.model_reasoning_effort = current_config.model_reasoning_effort;
+        next_config.model_reasoning_effort = current_config.model_reasoning_effort.clone();
     }
     if role_preserves_field(current_config, role_layer_toml, "model_reasoning_summary") {
         next_config.model_reasoning_summary = current_config.model_reasoning_summary;
@@ -448,7 +448,7 @@ mod reload {
             insert_serialized_option(
                 &mut table,
                 "model_reasoning_effort",
-                config.model_reasoning_effort,
+                config.model_reasoning_effort.clone(),
             )?;
         }
         if role_preserves_field(config, role_layer_toml, "model_reasoning_summary") {

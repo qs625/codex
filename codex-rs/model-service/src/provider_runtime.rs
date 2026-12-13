@@ -434,18 +434,18 @@ pub(crate) fn sparse_model_defaults_for_tests(provider_id: &str) -> Option<Spars
 fn sparse_model_defaults(provider_id: &str) -> Option<SparseModelDefaults> {
     match provider_id {
         DEEPSEEK_PROVIDER_ID => Some(SparseModelDefaults {
-            default_reasoning_level: ReasoningEffort::High,
+            default_reasoning_level: ReasoningEffort::HIGH,
             supported_reasoning_levels: vec![
                 ReasoningEffortPreset {
-                    effort: ReasoningEffort::Low,
+                    effort: ReasoningEffort::LOW,
                     description: "Fast responses with lighter reasoning".to_string(),
                 },
                 ReasoningEffortPreset {
-                    effort: ReasoningEffort::High,
+                    effort: ReasoningEffort::HIGH,
                     description: "Greater reasoning depth for complex problems".to_string(),
                 },
                 ReasoningEffortPreset {
-                    effort: ReasoningEffort::Max,
+                    effort: ReasoningEffort::MAX,
                     description: "Maximum reasoning depth for the hardest problems".to_string(),
                 },
             ],
@@ -464,18 +464,18 @@ fn sparse_model_defaults(provider_id: &str) -> Option<SparseModelDefaults> {
         // Enables provider catalog refresh so reasoning/context metadata comes
         // from the provider instead of fallback defaults.
         TRAEX_PROVIDER_ID => Some(SparseModelDefaults {
-            default_reasoning_level: ReasoningEffort::High,
+            default_reasoning_level: ReasoningEffort::HIGH,
             supported_reasoning_levels: vec![
                 ReasoningEffortPreset {
-                    effort: ReasoningEffort::Low,
+                    effort: ReasoningEffort::LOW,
                     description: "Fast responses with lighter reasoning".to_string(),
                 },
                 ReasoningEffortPreset {
-                    effort: ReasoningEffort::Medium,
+                    effort: ReasoningEffort::MEDIUM,
                     description: "Balances speed and reasoning depth".to_string(),
                 },
                 ReasoningEffortPreset {
-                    effort: ReasoningEffort::High,
+                    effort: ReasoningEffort::HIGH,
                     description: "Greater reasoning depth for complex problems".to_string(),
                 },
             ],
@@ -743,7 +743,7 @@ mod tests {
     fn traex_enables_provider_catalog_refresh() {
         let traex = sparse_model_defaults(TRAEX_PROVIDER_ID)
             .expect("traex must expose a provider-owned model catalog");
-        assert_eq!(traex.default_reasoning_level, ReasoningEffort::High);
+        assert_eq!(traex.default_reasoning_level, ReasoningEffort::HIGH);
         assert!(sparse_model_defaults(OPENAI_PROVIDER_ID).is_none());
     }
 

@@ -1126,7 +1126,7 @@ impl ModelClientSession {
                             prepared_tools_json,
                             model_info,
                             session_telemetry,
-                            effort,
+                            effort.clone(),
                             summary,
                             service_tier.clone(),
                             turn_metadata_header,

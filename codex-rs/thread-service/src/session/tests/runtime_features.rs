@@ -1102,7 +1102,7 @@ async fn includes_timed_out_message() {
 #[tokio::test]
 async fn turn_context_with_model_updates_model_fields() {
     let (session, mut turn_context) = make_session_and_context().await;
-    turn_context.reasoning_effort = Some(ReasoningEffortConfig::Minimal);
+    turn_context.reasoning_effort = Some(ReasoningEffortConfig::MINIMAL);
     let updated = turn_context
         .with_model("gpt-5.4".to_string(), &session.services.model_service)
         .await;
@@ -1118,15 +1118,15 @@ async fn turn_context_with_model_updates_model_fields() {
     assert_eq!(updated.model_info, expected_model_info);
     assert_eq!(
         updated.reasoning_effort,
-        Some(ReasoningEffortConfig::Medium)
+        Some(ReasoningEffortConfig::MEDIUM)
     );
     assert_eq!(
         updated.collaboration_mode.reasoning_effort(),
-        Some(ReasoningEffortConfig::Medium)
+        Some(ReasoningEffortConfig::MEDIUM)
     );
     assert_eq!(
         updated.config.model_reasoning_effort,
-        Some(ReasoningEffortConfig::Medium)
+        Some(ReasoningEffortConfig::MEDIUM)
     );
     assert_eq!(
         updated.truncation_policy,
@@ -2255,10 +2255,10 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
 async fn run_config_persistence_failure_does_not_change_live_configuration() {
     let (session, _) = make_session_and_context().await;
     let before = session.thread_config_snapshot().await;
-    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
-        Some(ReasoningEffortConfig::Low)
+    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::HIGH) {
+        Some(ReasoningEffortConfig::LOW)
     } else {
-        Some(ReasoningEffortConfig::High)
+        Some(ReasoningEffortConfig::HIGH)
     };
 
     let error = session
@@ -2330,10 +2330,10 @@ async fn assert_blocking_run_config_append_serializes_turn(fail_append: bool) {
     }));
     let session = Arc::new(session);
     let before = session.thread_config_snapshot().await;
-    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
-        Some(ReasoningEffortConfig::Low)
+    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::HIGH) {
+        Some(ReasoningEffortConfig::LOW)
     } else {
-        Some(ReasoningEffortConfig::High)
+        Some(ReasoningEffortConfig::HIGH)
     };
     let requested = ThreadRunConfig {
         model: before.model.clone(),
@@ -2479,10 +2479,10 @@ async fn turn_rebuilds_from_authoritative_config_when_settings_change_mid_build(
     let (entered, release) = install_unlocked_turn_build_hook(&session);
     let session = Arc::new(session);
     let before = session.thread_config_snapshot().await;
-    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
-        ReasoningEffortConfig::Low
+    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::HIGH) {
+        ReasoningEffortConfig::LOW
     } else {
-        ReasoningEffortConfig::High
+        ReasoningEffortConfig::HIGH
     };
     let mode = {
         let state = session.state.lock().await;
@@ -2630,10 +2630,10 @@ async fn turn_never_publishes_stale_snapshot_under_repeated_contention() {
     let mut expected_effort = before.reasoning_effort;
     for _ in 0..2 {
         wait_hook_entered(entered.as_ref()).await;
-        expected_effort = if expected_effort == Some(ReasoningEffortConfig::High) {
-            Some(ReasoningEffortConfig::Low)
+        expected_effort = if expected_effort == Some(ReasoningEffortConfig::HIGH) {
+            Some(ReasoningEffortConfig::LOW)
         } else {
-            Some(ReasoningEffortConfig::High)
+            Some(ReasoningEffortConfig::HIGH)
         };
         session
             .update_settings(SessionSettingsUpdate {
@@ -2834,10 +2834,10 @@ async fn compact_interleaved_with_settings_update_never_publishes_stale_snapshot
         let state = session.state.lock().await;
         state.session_configuration.collaboration_mode.mode
     };
-    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
-        ReasoningEffortConfig::Low
+    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::HIGH) {
+        ReasoningEffortConfig::LOW
     } else {
-        ReasoningEffortConfig::High
+        ReasoningEffortConfig::HIGH
     };
 
     let snapshot = {
@@ -2925,10 +2925,10 @@ async fn discarded_turn_attempt_does_not_rewrite_mcp_policy() {
 
     // Park the first (soon-to-be-discarded) attempt, then supersede it.
     wait_hook_entered(entered.as_ref()).await;
-    let newest_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
-        ReasoningEffortConfig::Low
+    let newest_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::HIGH) {
+        ReasoningEffortConfig::LOW
     } else {
-        ReasoningEffortConfig::High
+        ReasoningEffortConfig::HIGH
     };
     session
         .update_settings(SessionSettingsUpdate {

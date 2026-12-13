@@ -105,7 +105,7 @@ async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn
         .send_thread_start_request(ThreadStartParams {
             model: Some("initial-model".to_string()),
             model_provider: Some("mock_provider".to_string()),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: Some(Some("priority".to_string())),
             ..Default::default()
         })
@@ -146,7 +146,7 @@ async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn
     let stale_projection = ThreadRunConfig {
         model: "initial-model".to_string(),
         model_provider: "mock_provider".to_string(),
-        reasoning_effort: Some(ReasoningEffort::Low),
+        reasoning_effort: Some(ReasoningEffort::LOW),
         service_tier: Some("priority".to_string()),
     };
     let state_db =
@@ -272,7 +272,7 @@ async fn legacy_state_run_config_survives_full_app_server_restart() -> Result<()
         .send_thread_start_request(ThreadStartParams {
             model: Some("legacy-model".to_string()),
             model_provider: Some("mock_provider".to_string()),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             ..Default::default()
         })
         .await?;
@@ -289,7 +289,7 @@ async fn legacy_state_run_config_survives_full_app_server_restart() -> Result<()
     let legacy_run_config = ThreadRunConfig {
         model: "legacy-model".to_string(),
         model_provider: "mock_provider".to_string(),
-        reasoning_effort: Some(ReasoningEffort::Low),
+        reasoning_effort: Some(ReasoningEffort::LOW),
         service_tier: Some("priority".to_string()),
     };
     let state_db =
@@ -1851,7 +1851,7 @@ model_reasoning_effort = "high"
         reasoning_effort, ..
     } = to_response::<ThreadStartResponse>(resp)?;
 
-    assert_eq!(reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(reasoning_effort, Some(ReasoningEffort::HIGH));
     Ok(())
 }
 
@@ -2224,7 +2224,7 @@ model_reasoning_effort = "high"
     } = to_response::<ThreadStartResponse>(second_response)?;
 
     assert_eq!(approval_policy, AskForApproval::OnRequest);
-    assert_eq!(reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(reasoning_effort, Some(ReasoningEffort::HIGH));
 
     let config_toml = std::fs::read_to_string(codex_home.path().join("config.toml"))?;
     let workspace_abs = workspace.path().to_path_buf().abs();
@@ -2389,7 +2389,7 @@ model_reasoning_effort = "high"
     } = to_response::<ThreadStartResponse>(response)?;
 
     assert_eq!(approval_policy, AskForApproval::OnRequest);
-    assert_eq!(reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(reasoning_effort, Some(ReasoningEffort::HIGH));
 
     let config_after = std::fs::read_to_string(codex_home.path().join("config.toml"))?;
     assert_eq!(config_after, config_before);

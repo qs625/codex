@@ -97,7 +97,7 @@ fn config_lock_build_input(sc: &SessionConfiguration) -> anyhow::Result<ConfigLo
         config: ConfigLockResolvedConfigFields {
             web_search: config.web_search_mode.value(),
             model_provider: config.model_provider_id.clone(),
-            plan_mode_reasoning_effort: config.plan_mode_reasoning_effort,
+            plan_mode_reasoning_effort: config.plan_mode_reasoning_effort.clone(),
             model_verbosity: config.model_verbosity,
             include_permissions_instructions: config.include_permissions_instructions,
             include_apps_instructions: config.include_apps_instructions,

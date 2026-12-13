@@ -163,7 +163,7 @@ mod tests {
             mode: ModeKind::Default,
             settings: Settings {
                 model: "gpt-current".to_string(),
-                reasoning_effort: Some(ReasoningEffort::Low),
+                reasoning_effort: Some(ReasoningEffort::LOW),
                 developer_instructions: Some("keep me".to_string()),
             },
         }
@@ -180,7 +180,7 @@ mod tests {
                 sandbox_policy: SandboxPolicy::DangerFullAccess,
                 permission_profile: None,
                 model: "gpt-next".to_string(),
-                effort: Some(ReasoningEffort::High),
+                effort: Some(ReasoningEffort::HIGH),
                 summary: None,
                 service_tier: Some(Some("priority".to_string())),
                 final_output_json_schema: None,
@@ -236,7 +236,7 @@ mod tests {
                 windows_sandbox_level: None,
                 model: Some("gpt-updated".to_string()),
                 model_provider: Some("openai".to_string()),
-                effort: Some(Some(ReasoningEffort::Medium)),
+                effort: Some(Some(ReasoningEffort::MEDIUM)),
                 summary: None,
                 service_tier: None,
                 collaboration_mode: None,
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(collaboration_mode.settings.model, "gpt-updated");
         assert_eq!(
             collaboration_mode.settings.reasoning_effort,
-            Some(ReasoningEffort::Medium)
+            Some(ReasoningEffort::MEDIUM)
         );
         assert_eq!(
             submission.updates.final_output_json_schema,

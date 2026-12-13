@@ -1815,7 +1815,7 @@ pub(crate) fn durable_turn_context_item(
         model: item.model.clone(),
         personality: item.personality.clone(),
         collaboration_mode: item.collaboration_mode.clone(),
-        effort: item.effort,
+        effort: item.effort.clone(),
         summary: item.summary,
         user_instructions: item.user_instructions.clone(),
         developer_instructions: item.developer_instructions.clone(),
