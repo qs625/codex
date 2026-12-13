@@ -112,3 +112,7 @@ generated_images/
 
 # lark-cli local runtime state (per-machine, never commit)
 /.lark-cli/
+
+# Per-task agent working artifacts (probes, build/test logs). Keep them inside
+# the checkout instead of the ~/.morpheus config dir.
+.morpheus/analysis/

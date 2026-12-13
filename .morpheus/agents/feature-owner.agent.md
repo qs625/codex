@@ -94,9 +94,9 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 - 至少在这三个节点各 `append_progress` 一条：**开工**（branch 与目标）、**实现完成/提交**（commit hash 与关键验证）、**review PASS**（结论与残余风险）。brief 里给出的 task id 用它；没有 task id 就先向 PM 要，不要自己 `create`。
 - 只写可核验事实（commit、耗时、测试结果、阻塞原因），不写流水账，不改任务状态（状态推进由 PM 负责）。
 
-临时归因探针（instrumentation、`eprintln!`、只读 benchmark harness）在提交前必须移除；但**探针产出的测量数据要先落盘**到 `~/.morpheus/analysis-artifacts/<task>/`，不要只留在终端输出里。
+临时归因探针（instrumentation、`eprintln!`、只读 benchmark harness）在提交前必须移除；但**探针产出的测量数据要先落盘**到当前 checkout 的 `.morpheus/analysis/<task>/`（即 cwd 内，已 gitignore），不要写进 `~/.morpheus/` 配置目录，也不要只留在终端输出里。
 
-**磁盘是硬门禁。** 跑完整套件、release A/B 或任何大构建前先 `df -h`，低于 30GiB 就停下来先报告，不要开跑。测试日志一律写进 `~/.morpheus/analysis-artifacts/<task>/`，不要留在 `/tmp`。重负载测试用 `CARGO_INCREMENTAL=0`。日志里出现 `No space left on device` / `StorageFull` 的那次运行**作废**，必须重跑，既不能算通过也不能算失败；回报时必须给出该次运行的可用空间数字。
+**磁盘是硬门禁。** 跑完整套件、release A/B 或任何大构建前先 `df -h`，低于 30GiB 就停下来先报告，不要开跑。测试日志一律写进当前 checkout 的 `.morpheus/analysis/<task>/`（cwd 内，已 gitignore），不要写进 `~/.morpheus/` 配置目录，也不要留在 `/tmp`。重负载测试用 `CARGO_INCREMENTAL=0`。日志里出现 `No space left on device` / `StorageFull` 的那次运行**作废**，必须重跑，既不能算通过也不能算失败；回报时必须给出该次运行的可用空间数字。
 
 **基线隔离禁止 `git stash`。** 需要对照基线时用 `git worktree` 或临时 clone；本仓多个 checkout 共享同一个 stash 栈，stash 会互相污染。若已误用，必须在回报中说明是否有残留。
 
