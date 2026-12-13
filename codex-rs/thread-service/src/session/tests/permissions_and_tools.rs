@@ -2911,33 +2911,7 @@ async fn build_settings_update_items_omits_environment_item_when_disabled() {
 }
 
 #[tokio::test]
-async fn build_initial_context_emits_standalone_multiagent_context() {
-    let (session, turn_context) = make_session_and_context().await;
-
-    let initial_context = session.build_initial_context(&turn_context).await;
-    let user_texts = user_input_texts(&initial_context);
-    let environment_context = user_texts
-        .iter()
-        .find(|text| text.contains("<environment_context>"))
-        .expect("expected environment context");
-    let multiagent_context = user_texts
-        .iter()
-        .find(|text| text.contains("<multiagent_context>"))
-        .expect("expected multiagent context");
-
-    assert!(
-        !environment_context.contains("<subagents>"),
-        "did not expect subagents in environment context, got {environment_context}"
-    );
-    assert!(
-        multiagent_context
-            .contains("<current_thread_canonical_path>/root</current_thread_canonical_path>"),
-        "expected root canonical path in multiagent context, got {multiagent_context}"
-    );
-}
-
-#[tokio::test]
-async fn build_initial_context_uses_root_scope_agent_metadata_path() {
+async fn build_initial_context_omits_multiagent_context_section() {
     let (session, turn_context) = make_session_and_context().await;
     {
         let mut state = session.state.lock().await;
@@ -2953,15 +2927,11 @@ async fn build_initial_context_uses_root_scope_agent_metadata_path() {
 
     let initial_context = session.build_initial_context(&turn_context).await;
     let user_texts = user_input_texts(&initial_context);
-    let multiagent_context = user_texts
-        .iter()
-        .find(|text| text.contains("<multiagent_context>"))
-        .expect("expected multiagent context");
-
     assert!(
-        multiagent_context
-            .contains("<current_thread_canonical_path>/owner_dev</current_thread_canonical_path>"),
-        "expected root-scope agent canonical path in multiagent context, got {multiagent_context}"
+        user_texts
+            .iter()
+            .all(|text| !text.contains("<multiagent_context>")),
+        "multiagent context injection is client-owned and must not be emitted"
     );
 }
 
@@ -3170,13 +3140,7 @@ async fn build_initial_context_adds_multi_agent_v2_root_usage_hint_as_developer_
 #[tokio::test]
 async fn build_initial_context_adds_multi_agent_v2_subagent_usage_hint_as_developer_message() {
     let (session, mut turn_context) = make_multi_agent_v2_usage_hint_test_session().await;
-    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: ThreadId::new(),
-        depth: 1,
-        agent_path: Some(AgentPath::try_from("/root/worker").expect("agent path should parse")),
-        agent_nickname: Some("worker".to_string()),
-        agent_role: None,
-    });
+    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: None });
     session
         .state
         .lock()

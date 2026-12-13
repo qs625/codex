@@ -342,7 +342,6 @@ impl TracingHarness {
                     request_id: RequestId::Integer(request_id),
                     params: ThreadStartParams {
                         ephemeral: Some(false),
-                        agent_path: Some(format!("/tracing_{request_id}")),
                         ..ThreadStartParams::default()
                     },
                 },
@@ -902,7 +901,6 @@ fn live_caller_flags_survive_read_and_turn_repairs() -> Result<()> {
                         request_id: RequestId::Integer(base),
                         params: ThreadStartParams {
                             config, ephemeral: Some(false),
-                            agent_path: Some(format!("/live_flags_{index}")),
                             ..Default::default()
                         },
                     }, None,

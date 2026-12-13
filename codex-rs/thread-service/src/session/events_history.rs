@@ -2056,63 +2056,6 @@ impl Session {
         ))
     }
 
-    fn init_context_workflow_registry(
-        &self,
-        turn_context: &TurnContext,
-    ) -> workflow_api::WorkflowRegistry {
-        let trusted_discovery = turn_context.discovery_context();
-        let mut registry = workflow_api::load_workflow_registry_from_roots(
-            trusted_discovery.home_root.clone(),
-            trusted_discovery.project_roots.clone(),
-        );
-        let mut _temp_roots = Vec::new();
-        let mut disabled_project_roots = Vec::new();
-        for layer in turn_context.config.config_layer_stack.get_layers(
-            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
-            /*include_disabled*/ true,
-        ) {
-            let config_types::ConfigLayerSource::Project { dot_codex_folder } = &layer.name
-            else {
-                continue;
-            };
-            if layer.disabled_reason.is_none() {
-                continue;
-            }
-            let Some(project_root) = dot_codex_folder.parent() else {
-                continue;
-            };
-            let workflow_root = dot_codex_folder.join("workflows");
-            if let Some((temp_root, copied_root)) =
-                copy_safe_disabled_workflow_root_for_display(workflow_root.as_path(), &project_root)
-            {
-                _temp_roots.push(temp_root);
-                disabled_project_roots.push(copied_root);
-            }
-        }
-
-        if disabled_project_roots.is_empty() {
-            return registry;
-        }
-
-        let disabled_registry = workflow_api::load_workflow_registry_from_roots(
-            trusted_discovery.home_root,
-            disabled_project_roots,
-        );
-        let trusted_ids = registry
-            .workflows
-            .iter()
-            .map(|workflow| workflow.id.clone())
-            .collect::<std::collections::HashSet<_>>();
-        registry.workflows.extend(
-            disabled_registry
-                .workflows
-                .into_iter()
-                .filter(|workflow| !trusted_ids.contains(&workflow.id)),
-        );
-        registry.diagnostics.extend(disabled_registry.diagnostics);
-        registry
-    }
-
     async fn current_user_instructions_for_turn(
         &self,
         turn_context: &TurnContext,
@@ -2303,65 +2246,14 @@ impl Session {
 
     async fn maybe_notify_parent_of_child_status_for_source(
         &self,
-        sub_id: &str,
+        _sub_id: &str,
         session_source: &SessionSource,
     ) {
-        let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            agent_path: Some(child_agent_path),
-            ..
-        }) = session_source
-        else {
-            return;
-        };
-        if self
-            .services
-            .agent_control
-            .is_agent_unavailable(self.conversation_id)
-            .await
-        {
-            return;
-        }
-
-        let status = self.agent_status.borrow().clone();
-        if self
-            .services
-            .agent_control
-            .get_agent_metadata(self.conversation_id)
-            .is_some_and(|metadata| metadata.agent_mode == AgentMode::Management)
-        {
-            return;
-        }
-        let post_turn_state = Box::pin(self.thread_post_turn_state()).await;
-        let system_error = self
-            .last_system_error_message
-            .lock()
-            .await
-            .clone()
-            .map(Some);
-        let Some(lifecycle_status) =
-            Self::child_notification_lifecycle_status(&post_turn_state, &status, system_error)
-        else {
-            return;
-        };
-        {
-            let last_status = self.last_parent_child_notification_status.lock().await;
-            if last_status.as_ref() == Some(&lifecycle_status) {
-                return;
-            }
-        }
-
-        let delivered = Box::pin(self.forward_child_notification_to_parent(
-            sub_id,
-            *parent_thread_id,
-            child_agent_path,
-            status,
-            lifecycle_status.clone(),
-        ))
-        .await;
-        if delivered {
-            *self.last_parent_child_notification_status.lock().await = Some(lifecycle_status);
-        }
+        // The server no longer carries the parent thread id in the session
+        // source; the client owns thread hierarchy and observes child
+        // completion through thread notifications. No parent notification is
+        // sent from the server.
+        let _ = session_source;
     }
 
     /// Sends the child status notification from a spawned MultiAgentV2 child to its parent.
@@ -3800,7 +3692,6 @@ impl Session {
             collaboration_mode,
             base_instructions,
             session_source,
-            root_agent_metadata,
             session_user_instructions,
         ) = {
             let state = self.state.lock().await;
@@ -3809,7 +3700,6 @@ impl Session {
                 state.session_configuration.collaboration_mode.clone(),
                 state.session_configuration.base_instructions.clone(),
                 state.session_configuration.session_source.clone(),
-                state.session_configuration.root_agent_metadata.clone(),
                 state.session_configuration.user_instructions.clone(),
             )
         };
@@ -4008,20 +3898,6 @@ impl Session {
                 );
             }
         }
-        let workflow_registry = self.init_context_workflow_registry(turn_context);
-        if let Some(workflow_instructions) =
-            AvailableWorkflowsInstructions::from_registry(&workflow_registry)
-        {
-            let structured = workflow_instructions.structured_fact();
-            push_init_context_section(
-                &mut developer_sections,
-                &mut display_section_drafts,
-                "developer",
-                "workflows",
-                workflow_instructions.render(),
-                Some(InitContextStructured::Workflows(structured)),
-            );
-        }
         if let Some(agent_instructions) =
             AvailableAgentsInstructions::from_agent_roles(&turn_context.config.agent_roles)
         {
@@ -4137,31 +4013,6 @@ impl Session {
                 "environment",
                 environment.render(),
                 Some(InitContextStructured::Environment(environment_structured)),
-            );
-            let multiagent = MultiagentContext::new(
-                agent_runtime::current_agent_path_for_session(
-                    &session_source,
-                    self.services
-                        .agent_control
-                        .get_agent_metadata(self.conversation_id)
-                        .as_ref()
-                        .or(root_agent_metadata.as_ref()),
-                ),
-                self.services
-                    .agent_control
-                    .direct_subagent_paths(self.conversation_id)
-                    .await,
-            );
-            let multiagent_structured = multiagent.structured_fact();
-            push_init_context_section(
-                &mut contextual_user_sections,
-                &mut display_section_drafts,
-                "user",
-                "multiAgentContext",
-                multiagent.render(),
-                Some(InitContextStructured::MultiAgentContext(
-                    multiagent_structured,
-                )),
             );
             let running_commands = self
                 .services
@@ -4871,92 +4722,6 @@ pub(super) fn rollout_item_contains_retracted_preview(
 
 fn is_display_only_response_item(item: &ResponseItem) -> bool {
     matches!(item, ResponseItem::CommandExecutionNotification { .. })
-}
-
-fn copy_safe_disabled_workflow_root_for_display(
-    workflow_root: &std::path::Path,
-    project_root: &std::path::Path,
-) -> Option<(tempfile::TempDir, std::path::PathBuf)> {
-    let canonical_project_root = std::fs::canonicalize(project_root).ok()?;
-    let workflow_root_meta = std::fs::symlink_metadata(workflow_root).ok()?;
-    if !workflow_root_meta.is_dir() || workflow_root_meta.file_type().is_symlink() {
-        return None;
-    }
-    canonical_path_within_root(workflow_root, &canonical_project_root)?;
-
-    let temp_root = tempfile::tempdir().ok()?;
-    let copied_root = temp_root.path().join("workflows");
-    std::fs::create_dir_all(&copied_root).ok()?;
-
-    for entry in std::fs::read_dir(workflow_root).ok()? {
-        let entry = entry.ok()?;
-        let source_path = entry.path();
-        let file_type = entry.file_type().ok()?;
-        if !file_type.is_dir() || file_type.is_symlink() {
-            continue;
-        }
-
-        if canonical_path_within_root(&source_path, &canonical_project_root).is_none() {
-            continue;
-        }
-
-        let destination = copied_root.join(entry.file_name());
-        if copy_directory_without_symlinks(&source_path, &destination, &canonical_project_root)
-            .is_err()
-        {
-            let _ = std::fs::remove_dir_all(&destination);
-        }
-    }
-
-    Some((temp_root, copied_root))
-}
-
-fn copy_directory_without_symlinks(
-    source: &std::path::Path,
-    destination: &std::path::Path,
-    canonical_project_root: &std::path::Path,
-) -> std::io::Result<()> {
-    std::fs::create_dir_all(destination)?;
-    for entry in std::fs::read_dir(source)? {
-        let entry = entry?;
-        let source_path = entry.path();
-        let destination_path = destination.join(entry.file_name());
-        let metadata = std::fs::symlink_metadata(&source_path)?;
-        let file_type = metadata.file_type();
-        if file_type.is_symlink() {
-            return Err(std::io::Error::other("symlink not allowed"));
-        }
-        if file_type.is_dir() {
-            if canonical_path_within_root(&source_path, canonical_project_root).is_none() {
-                return Err(std::io::Error::other("directory escapes project root"));
-            }
-            copy_directory_without_symlinks(
-                &source_path,
-                &destination_path,
-                canonical_project_root,
-            )?;
-            continue;
-        }
-        if !file_type.is_file() {
-            continue;
-        }
-
-        if canonical_path_within_root(&source_path, canonical_project_root).is_none() {
-            return Err(std::io::Error::other("file escapes project root"));
-        }
-        std::fs::copy(&source_path, &destination_path)?;
-    }
-    Ok(())
-}
-
-fn canonical_path_within_root(
-    path: &std::path::Path,
-    canonical_project_root: &std::path::Path,
-) -> Option<std::path::PathBuf> {
-    let canonical_path = std::fs::canonicalize(path).ok()?;
-    canonical_path
-        .starts_with(canonical_project_root)
-        .then_some(canonical_path)
 }
 
 #[cfg(test)]

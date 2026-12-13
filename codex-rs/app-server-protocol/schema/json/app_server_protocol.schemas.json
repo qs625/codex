@@ -9411,33 +9411,6 @@
         },
         {
           "properties": {
-            "currentThreadPath": {
-              "type": "string"
-            },
-            "directSubagentPaths": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "type": {
-              "enum": [
-                "multiAgentContext"
-              ],
-              "title": "MultiAgentContextInitContextStructuredType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "currentThreadPath",
-            "directSubagentPaths",
-            "type"
-          ],
-          "title": "MultiAgentContextInitContextStructured",
-          "type": "object"
-        },
-        {
-          "properties": {
             "activeSubscriptionCount": {
               "format": "uint",
               "minimum": 0.0,
@@ -17948,6 +17921,7 @@
         },
         {
           "additionalProperties": false,
+          "description": "Legacy thread-spawn provenance marker. Older rollouts carried `parent_thread_id`, `depth`, and `agent_path`; those fields are ignored on deserialize and are no longer part of the server model.",
           "properties": {
             "thread_spawn": {
               "properties": {
@@ -17958,36 +17932,14 @@
                     "null"
                   ]
                 },
-                "agent_path": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/definitions/AgentPath"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null
-                },
                 "agent_role": {
                   "default": null,
                   "type": [
                     "string",
                     "null"
                   ]
-                },
-                "depth": {
-                  "format": "int32",
-                  "type": "integer"
-                },
-                "parent_thread_id": {
-                  "$ref": "#/definitions/ThreadId"
                 }
               },
-              "required": [
-                "depth",
-                "parent_thread_id"
-              ],
               "type": "object"
             }
           },
@@ -18024,6 +17976,7 @@
       "type": "object"
     },
     "SystemThreadKind": {
+      "description": "Narrow system-owned root identity requested at thread creation.",
       "enum": [
         "selfProject"
       ],
@@ -18432,13 +18385,6 @@
         },
         "agentNickname": {
           "description": "Optional random unique nickname assigned to an AgentControl-spawned sub-agent.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "agentPath": {
-          "description": "Optional canonical agent path assigned to this thread.",
           "type": [
             "string",
             "null"
@@ -22225,14 +22171,8 @@
     },
     "ThreadStartParams": {
       "properties": {
-        "agentPath": {
-          "description": "Canonical global identity for a newly created root thread. Typed Project clients should send this field instead of overloading `taskName`; omitted Project identities retain the cwd-derived virtual compatibility path.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "agentType": {
+          "description": "Optional agent role configuration for this thread.",
           "type": [
             "string",
             "null"
@@ -22363,14 +22303,7 @@
               "type": "null"
             }
           ],
-          "description": "Narrow system-owned root identity. This is separate from the client-supplied `agentPath` used by ordinary Project roots."
-        },
-        "taskName": {
-          "description": "Legacy root identity alias used only when `agentPath` is omitted. `agentPath` always takes precedence.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "Narrow system-owned root identity. The canonical `/self` identity is maintained by the client."
         },
         "threadMode": {
           "anyOf": [
@@ -23401,6 +23334,39 @@
             "type"
           ],
           "title": "ConversationAnnotationUserInput",
+          "type": "object"
+        },
+        {
+          "description": "Client-authored inter-agent message envelope.\n\nThe client owns agent identity, so `author` / `recipient` are opaque strings the server records verbatim. The tag is `inter_agent` to match the shipped client wire form.",
+          "properties": {
+            "author": {
+              "type": "string"
+            },
+            "content": {
+              "default": "",
+              "type": "string"
+            },
+            "operation": {
+              "default": "",
+              "type": "string"
+            },
+            "recipient": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "inter_agent"
+              ],
+              "title": "InterAgentUserInputType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "author",
+            "recipient",
+            "type"
+          ],
+          "title": "InterAgentUserInput",
           "type": "object"
         }
       ]

@@ -273,7 +273,6 @@ async fn write_metadata_update(
         builder.thread_source = patch.thread_source.flatten();
         builder.agent_nickname = patch.agent_nickname.clone().flatten();
         builder.agent_role = patch.agent_role.clone().flatten();
-        builder.agent_path = patch.agent_path.clone().flatten();
         builder.cwd = patch.cwd.clone().map(normalize_cwd).unwrap_or_default();
         builder.cli_version = patch.cli_version.clone();
         let mut metadata = builder.build(store.config.default_model_provider_id.as_str());
@@ -335,14 +334,14 @@ async fn write_metadata_update(
     if let Some(root_thread_mode) = patch.root_thread_mode {
         metadata.root_thread_mode = Some(root_thread_mode);
     }
+    if let Some(system_thread) = patch.system_thread {
+        metadata.system_thread = Some(system_thread);
+    }
     if let Some(agent_nickname) = patch.agent_nickname {
         metadata.agent_nickname = agent_nickname;
     }
     if let Some(agent_role) = patch.agent_role {
         metadata.agent_role = agent_role;
-    }
-    if let Some(agent_path) = patch.agent_path {
-        metadata.agent_path = agent_path;
     }
     if let Some(cwd) = patch.cwd {
         metadata.cwd = normalize_cwd(cwd);
@@ -504,6 +503,7 @@ fn has_observed_metadata_facts(patch: &ThreadMetadataPatch) -> bool {
         || patch.source.is_some()
         || patch.thread_source.is_some()
         || patch.root_thread_mode.is_some()
+        || patch.system_thread.is_some()
         || patch.agent_nickname.is_some()
         || patch.agent_role.is_some()
         || patch.agent_path.is_some()
@@ -2986,7 +2986,6 @@ mod tests {
             .expect("sqlite metadata");
         assert_eq!(metadata.agent_nickname.as_deref(), Some("owner"));
         assert_eq!(metadata.agent_role.as_deref(), Some("project-pm"));
-        assert_eq!(metadata.agent_path.as_deref(), Some("/self"));
 
         store
             .update_thread_metadata(UpdateThreadMetadataParams {
@@ -3005,7 +3004,6 @@ mod tests {
             .expect("read sqlite metadata")
             .expect("sqlite metadata");
         assert_eq!(metadata.agent_role.as_deref(), Some("feature-owner"));
-        assert_eq!(metadata.agent_path.as_deref(), Some("/self"));
 
         store
             .update_thread_metadata(UpdateThreadMetadataParams {
@@ -3025,7 +3023,6 @@ mod tests {
             .expect("sqlite metadata");
         assert_eq!(metadata.agent_role, None);
         assert_eq!(metadata.agent_nickname.as_deref(), Some("owner"));
-        assert_eq!(metadata.agent_path.as_deref(), Some("/self"));
     }
 
     #[tokio::test]

@@ -318,7 +318,6 @@ mod tests {
             cli_version: "0.0.0".to_string(),
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             source: protocol::protocol::SessionSource::Cli.into(),
             thread_source: Some(app_server_protocol::ThreadSource::User),
             git_info: None,

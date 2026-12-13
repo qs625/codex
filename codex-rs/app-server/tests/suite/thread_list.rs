@@ -965,7 +965,6 @@ sqlite = true
         .await?
         .expect("thread should be repaired into sqlite");
     metadata.cwd = stale_cwd.clone();
-    metadata.agent_path = Some("/my_codex".to_string());
     let metadata_status = ThreadLifecycleStatus::system_error(Some(
         "persisted metadata system error payload".repeat(8),
     ));
@@ -1138,10 +1137,6 @@ sqlite = true
         .map(|thread| thread.id.as_str())
         .collect();
     assert_eq!(ids, vec![thread_id.as_str()]);
-    assert_eq!(
-        state_db_only_response.data[0].agent_path.as_deref(),
-        Some("/my_codex")
-    );
     let stored_path = state_db
         .find_rollout_path_by_id(thread_uuid, Some(false))
         .await?;
@@ -1250,13 +1245,7 @@ async fn thread_list_filters_by_source_kind_subagent_thread_spawn() -> Result<()
         "SubAgent",
         Some("mock_provider"),
         /*git_info*/ None,
-        CoreSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        }),
+        CoreSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
     )?;
 
     let mut mcp = init_mcp(codex_home.path()).await?;
@@ -1306,13 +1295,7 @@ sqlite = true
         "SubAgent",
         Some("mock_provider"),
         /*git_info*/ None,
-        CoreSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        }),
+        CoreSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
     )?;
     let rollout_path = rollout_path(
         codex_home.path(),
@@ -1329,18 +1312,11 @@ sqlite = true
         thread_id,
         rollout_path,
         DateTime::parse_from_rfc3339("2025-02-01T11:00:00Z")?.with_timezone(&Utc),
-        CoreSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        }),
+        CoreSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
     );
     builder.model_provider = Some("mock_provider".to_string());
     builder.cwd = Path::new("/").to_path_buf();
     builder.cli_version = Some("0.0.0".to_string());
-    builder.agent_path = Some("/root/researcher".to_string());
     let mut metadata = builder.build("mock_provider");
     metadata.preview = Some("SubAgent".to_string());
     metadata.first_user_message = Some("SubAgent".to_string());
@@ -1362,13 +1338,7 @@ sqlite = true
     assert_eq!(data[0].id, subagent_id);
     assert_eq!(
         data[0].source,
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: Some(AgentPath::try_from("/root/researcher").map_err(anyhow::Error::msg)?),
-            agent_nickname: None,
-            agent_role: None,
-        })
+        SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None })
     );
 
     Ok(())
@@ -1406,13 +1376,7 @@ async fn thread_list_filters_by_subagent_variant() -> Result<()> {
         "Spawn",
         Some("mock_provider"),
         /*git_info*/ None,
-        CoreSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        }),
+        CoreSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
     )?;
     let other_id = create_fake_rollout_with_source(
         codex_home.path(),

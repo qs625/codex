@@ -120,9 +120,7 @@ pub struct ToolsConfig {
     /// nested-only tools must stay exposed at the top level.
     pub freeform_exec_tool: bool,
     pub can_request_original_image_detail: bool,
-    pub collab_tools: bool,
     pub goal_tools: bool,
-    pub multi_agent_v2: bool,
     pub multi_agent_v2_non_code_mode_only: bool,
     pub hide_spawn_agent_metadata: bool,
     pub spawn_agent_usage_hint: bool,
@@ -184,7 +182,6 @@ impl ToolsConfig {
         let include_code_mode = features.enabled(Feature::CodeMode);
         let include_code_mode_only = include_code_mode && features.enabled(Feature::CodeModeOnly);
         let include_goal_tools = features.enabled(Feature::Goals);
-        let include_collab_tools = features.enabled(Feature::Collab);
         let include_agent_jobs = features.enabled(Feature::SpawnCsv);
         let include_tool_suggest = features.enabled(Feature::ToolSuggest)
             && features.enabled(Feature::Plugins);
@@ -272,9 +269,7 @@ impl ToolsConfig {
             code_mode_only_enabled: include_code_mode_only,
             freeform_exec_tool: provider_capabilities.freeform_exec_tool,
             can_request_original_image_detail: include_original_image_detail,
-            collab_tools: include_collab_tools,
             goal_tools: include_goal_tools,
-            multi_agent_v2: include_collab_tools,
             multi_agent_v2_non_code_mode_only: false,
             hide_spawn_agent_metadata: false,
             spawn_agent_usage_hint: true,
@@ -321,8 +316,7 @@ impl ToolsConfig {
         mut self,
         multi_agent_v2_non_code_mode_only: bool,
     ) -> Self {
-        self.multi_agent_v2_non_code_mode_only =
-            self.multi_agent_v2 && multi_agent_v2_non_code_mode_only;
+        self.multi_agent_v2_non_code_mode_only = multi_agent_v2_non_code_mode_only;
         self
     }
 

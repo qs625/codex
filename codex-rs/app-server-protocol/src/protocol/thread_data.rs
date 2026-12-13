@@ -418,8 +418,6 @@ pub struct Thread {
     pub agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to an AgentControl-spawned sub-agent.
     pub agent_role: Option<String>,
-    /// Optional canonical agent path assigned to this thread.
-    pub agent_path: Option<String>,
     /// Optional Git metadata captured when the thread was created.
     pub git_info: Option<GitInfo>,
     /// Optional user-facing thread title.
@@ -503,8 +501,6 @@ struct ThreadExport {
     agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to an AgentControl-spawned sub-agent.
     agent_role: Option<String>,
-    /// Optional canonical agent path assigned to this thread.
-    agent_path: Option<String>,
     /// Optional Git metadata captured when the thread was created.
     git_info: Option<GitInfo>,
     /// Optional user-facing thread title.
@@ -626,7 +622,6 @@ struct ThreadWire {
     thread_source: Option<ThreadSource>,
     agent_nickname: Option<String>,
     agent_role: Option<String>,
-    agent_path: Option<String>,
     git_info: Option<GitInfo>,
     name: Option<String>,
     #[serde(default)]
@@ -679,7 +674,6 @@ impl<'de> Deserialize<'de> for Thread {
             thread_source: wire.thread_source,
             agent_nickname: wire.agent_nickname,
             agent_role: wire.agent_role,
-            agent_path: wire.agent_path,
             git_info: wire.git_info,
             name: wire.name,
             skills: wire.skills,
@@ -741,7 +735,6 @@ impl Serialize for Thread {
         state.serialize_field("threadSource", &self.thread_source)?;
         state.serialize_field("agentNickname", &self.agent_nickname)?;
         state.serialize_field("agentRole", &self.agent_role)?;
-        state.serialize_field("agentPath", &self.agent_path)?;
         state.serialize_field("gitInfo", &self.git_info)?;
         state.serialize_field("name", &self.name)?;
         state.serialize_field("skills", &self.skills)?;
@@ -895,7 +888,6 @@ mod context_usage_knownness_tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             name: None,
             skills: Vec::new(),

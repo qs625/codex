@@ -288,6 +288,51 @@ async fn thread_input_rejects_oversized_text_input() -> Result<()> {
 }
 
 #[tokio::test]
+async fn thread_input_rejects_oversized_inter_agent_content() -> Result<()> {
+    let tmp = TempDir::new()?;
+    let codex_home = tmp.path().join("codex_home");
+    std::fs::create_dir(&codex_home)?;
+
+    let server = create_mock_responses_server_sequence(vec![]).await;
+    write_mock_responses_config_toml_with_chatgpt_base_url(
+        &codex_home,
+        &server.uri(),
+        &server.uri(),
+    )?;
+
+    let mut mcp = McpProcess::new_without_managed_config(&codex_home).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let ThreadStartResponse { thread, .. } = start_thread(&mut mcp).await?;
+
+    let oversized_content = "x".repeat(MAX_USER_INPUT_TEXT_CHARS + 1);
+    let input_req = mcp
+        .send_thread_input_request(ThreadInputParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::InterAgent {
+                author: "/self/owner".to_string(),
+                recipient: "/self".to_string(),
+                operation: "followup_task".to_string(),
+                content: oversized_content.clone(),
+            }],
+        })
+        .await?;
+    let input_err: JSONRPCError = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(input_req)),
+    )
+    .await??;
+
+    assert_eq!(input_err.error.code, INVALID_PARAMS_ERROR_CODE);
+    let data = input_err
+        .error
+        .data
+        .expect("expected structured error data");
+    assert_eq!(data["input_error_code"], INPUT_TOO_LARGE_ERROR_CODE);
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn thread_input_rejects_empty_input() -> Result<()> {
     let tmp = TempDir::new()?;
     let codex_home = tmp.path().join("codex_home");

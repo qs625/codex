@@ -1,3 +1,5 @@
+//! DEPRECATED: workflow surface is disabled; do not add new consumers.
+
 pub mod runner_bridge;
 pub mod service;
 pub mod workflow_runs;

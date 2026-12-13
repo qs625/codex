@@ -341,7 +341,6 @@ async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Resul
         Arc::new(config.clone()),
         config.cwd.clone(),
         None,
-        None,
         thread_service_api::LiveThreadHooksPolicy::Rebuild,
     ));
     assert!(futures::poll!(&mut applying).is_pending());
@@ -795,9 +794,6 @@ async fn ephemeral_root_start_preserves_default_identity_without_persistence() {
         environments: Vec::new(),
     }).await.unwrap_or_else(|err| panic!("ephemeral root startup failed: {err}"));
     let snapshot = started.thread.config_snapshot().await;
-    // Root agent_path is client-owned: an ephemeral root started without an
-    // explicit path no longer derives one from cwd.
-    assert_eq!(snapshot.root_agent_path.as_deref(), None);
     assert_eq!(snapshot.cwd, config.cwd);
     assert!(snapshot.ephemeral);
     assert_eq!(
@@ -935,8 +931,10 @@ async fn ephemeral_root_start_modes_keep_memory_identity_and_skip_durable_factor
         } else {
             explicit_path.map(|p| AgentPath::try_from(p).expect("path"))
         };
-        let metadata = expected_path.clone().map(|path| AgentMetadata {
-            agent_path: Some(path), agent_role: Some("test-role".into()), ..Default::default()
+        let metadata = Some(AgentMetadata {
+            agent_path: expected_path.clone(),
+            agent_role: Some("test-role".into()),
+            ..Default::default()
         });
         let options = || StartThreadOptions {
             config: config.clone(), initial_history: InitialHistory::New,
@@ -949,13 +947,12 @@ async fn ephemeral_root_start_modes_keep_memory_identity_and_skip_durable_factor
             .await.unwrap_or_else(|err| panic!("mode {mode:?}: {err}"));
         let snapshot = started.thread.config_snapshot().await;
         assert!(snapshot.ephemeral);
-        assert_eq!(snapshot.root_agent_path, expected_path.as_ref().map(ToString::to_string));
         assert_eq!(snapshot.root_agent_role.as_deref(), explicit_path.map(|_| "test-role"));
         assert_eq!(snapshot.cwd, config.cwd);
         assert_eq!(crate::session::tests::root_mode_for_startup_test(
             &started.thread.codex.session).await, mode);
         let registered = manager.agent_control().get_agent_metadata(started.thread_id);
-        assert_eq!(registered.as_ref().and_then(|m| m.agent_path.clone()), expected_path);
+        assert_eq!(registered.as_ref().and_then(|m| m.agent_path.clone()), None);
         assert_eq!(registered.and_then(|m| m.agent_role), explicit_path.map(|_| "test-role".into()));
         assert!(started.session_configured.rollout_path.is_none());
         assert!(started.thread.rollout_path().is_none());
@@ -964,9 +961,7 @@ async fn ephemeral_root_start_modes_keep_memory_identity_and_skip_durable_factor
         assert!(!config.codex_home.join("sessions").exists());
         assert_eq!(probe.creates.load(Ordering::SeqCst), 0);
         assert_eq!(probe.updates.load(Ordering::SeqCst), 0);
-        if explicit_path.is_some() {
-            // Root agent_path is client-owned: a second root may reuse the same
-            // path and must both start (no server-side uniqueness).
+        {
             let second = manager
                 .start_thread_with_options_and_root_mode(options(), mode)
                 .await
@@ -999,12 +994,11 @@ async fn persistent_root_start_checks_metadata_write_and_releases_failed_reserva
         store.clone(), None, TEST_INSTALLATION_ID.to_string(),
         Arc::new(DisabledApiRuntimeFactory), Arc::new(StartupProbeFactory(probe.clone())),
     );
-    let path = AgentPath::try_from("/persistent_root").expect("path");
-    let options = |agent_path: AgentPath| StartThreadOptions {
+    let options = || StartThreadOptions {
         config: config.clone(), initial_history: InitialHistory::New,
         session_source: Some(SessionSource::VSCode),
         agent_metadata: Some(AgentMetadata {
-            agent_path: Some(agent_path), agent_role: Some("test-role".into()),
+            agent_role: Some("test-role".into()),
             ..Default::default()
         }),
         thread_source: Some(ThreadSource::User), dynamic_tools: Vec::new(),
@@ -1012,7 +1006,7 @@ async fn persistent_root_start_checks_metadata_write_and_releases_failed_reserva
         parent_trace: None, environments: Vec::new(),
     };
     let mode = Some(protocol::protocol::RootThreadMode::Project);
-    let error = manager.start_thread_with_options_and_root_mode(options(path.clone()), mode)
+    let error = manager.start_thread_with_options_and_root_mode(options(), mode)
         .await.err().expect("metadata failure must be checked");
     assert!(error.to_string().contains("failed to persist root agent metadata"));
     assert!(error.to_string().contains("injected startup metadata failure"));
@@ -1025,26 +1019,25 @@ async fn persistent_root_start_checks_metadata_write_and_releases_failed_reserva
     // failed create is always allowed.
     // A failed persistent create can leave durable metadata; use a new path for
     // the healthy control, rather than assuming rollback deletes stored facts.
-    let healthy_path = AgentPath::try_from("/persistent_healthy").expect("path");
-    let started = manager.start_thread_with_options_and_root_mode(options(healthy_path.clone()), mode)
+    let started = manager.start_thread_with_options_and_root_mode(options(), mode)
         .await.expect("healthy persistent write");
     assert_eq!(probe.updates.load(Ordering::SeqCst), 2);
     started.thread.flush_rollout().await.expect("flush persistent metadata");
     let stored = store.read_thread(ReadThreadParams {
         thread_id: started.thread_id, include_archived: true, include_history: false,
     }).await.expect("read actual stored thread");
-    assert_eq!(stored.agent_path.as_deref(), Some(healthy_path.as_str()));
+    assert_eq!(stored.agent_path, None);
     assert_eq!(stored.agent_role.as_deref(), Some("test-role"));
     assert_eq!(stored.root_thread_mode, mode);
     assert_eq!(stored.cwd, config.cwd.to_path_buf());
     assert!(started.session_configured.rollout_path.is_some());
     assert_eq!(manager.agent_control().get_agent_metadata(started.thread_id)
-        .and_then(|m| m.agent_path), Some(healthy_path));
+        .and_then(|m| m.agent_path), None);
     manager.state.shutdown_live_thread(started.thread_id).await.expect("shutdown");
 }
 
 #[tokio::test]
-async fn start_thread_allows_duplicate_root_scope_agent_path() {
+async fn pathless_roots_do_not_register_root_agent_path() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1058,15 +1051,11 @@ async fn start_thread_allows_duplicate_root_scope_agent_path() {
         config.codex_home.to_path_buf(),
         Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
-    let agent_path = AgentPath::try_from("/project_alpha").expect("agent path");
     let start_options = || StartThreadOptions {
         config: config.clone(),
         initial_history: InitialHistory::New,
         session_source: None,
-        agent_metadata: Some(AgentMetadata {
-            agent_path: Some(agent_path.clone()),
-            ..Default::default()
-        }),
+        agent_metadata: None,
         thread_source: None,
         dynamic_tools: Vec::new(),
         persist_extended_history: false,
@@ -1079,12 +1068,10 @@ async fn start_thread_allows_duplicate_root_scope_agent_path() {
         .start_thread_with_options(start_options())
         .await
         .expect("first thread should start");
-    // Root agent_path is client-owned; the same path may be reused by another
-    // root and both threads read it back.
     let second = manager
         .start_thread_with_options(start_options())
         .await
-        .expect("duplicate agent path root should start");
+        .expect("second pathless root should start");
     assert_eq!(manager.list_thread_ids().await.len(), 2);
     for thread_id in [first.thread_id, second.thread_id] {
         assert_eq!(
@@ -1092,13 +1079,13 @@ async fn start_thread_allows_duplicate_root_scope_agent_path() {
                 .agent_control()
                 .get_agent_metadata(thread_id)
                 .and_then(|metadata| metadata.agent_path),
-            Some(agent_path.clone())
+            None
         );
     }
 }
 
 #[tokio::test]
-async fn concurrent_start_thread_allows_duplicate_root_scope_agent_path() {
+async fn concurrent_pathless_roots_do_not_register_root_agent_path() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1112,15 +1099,11 @@ async fn concurrent_start_thread_allows_duplicate_root_scope_agent_path() {
         config.codex_home.to_path_buf(),
         Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
-    let agent_path = AgentPath::try_from("/project_alpha").expect("agent path");
     let start_options = || StartThreadOptions {
         config: config.clone(),
         initial_history: InitialHistory::New,
         session_source: None,
-        agent_metadata: Some(AgentMetadata {
-            agent_path: Some(agent_path.clone()),
-            ..Default::default()
-        }),
+        agent_metadata: None,
         thread_source: None,
         dynamic_tools: Vec::new(),
         persist_extended_history: false,
@@ -1134,7 +1117,6 @@ async fn concurrent_start_thread_allows_duplicate_root_scope_agent_path() {
         manager.start_thread_with_options(start_options())
     );
 
-    // Both concurrent roots share the client-owned path and both must start.
     let first = first.expect("first concurrent root should start");
     let second = second.expect("second concurrent root should start");
     assert_eq!(manager.list_thread_ids().await.len(), 2);
@@ -1144,7 +1126,7 @@ async fn concurrent_start_thread_allows_duplicate_root_scope_agent_path() {
                 .agent_control()
                 .get_agent_metadata(thread_id)
                 .and_then(|metadata| metadata.agent_path),
-            Some(agent_path.clone())
+            None
         );
     }
 }
@@ -1188,7 +1170,7 @@ async fn concurrent_pathless_roots_with_the_same_cwd_both_start_without_derived_
 }
 
 #[tokio::test]
-async fn plain_resume_reads_back_client_owned_path_and_fork_does_not_inherit_it() {
+async fn resume_and_fork_do_not_register_root_agent_path() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1207,16 +1189,12 @@ async fn plain_resume_reads_back_client_owned_path_and_fork_does_not_inherit_it(
         TEST_INSTALLATION_ID.to_string(),
     );
 
-    let source_path = AgentPath::try_from("/shared_project").expect("source path");
     let source = manager
         .start_thread_with_options(StartThreadOptions {
             config: config.clone(),
             initial_history: InitialHistory::New,
             session_source: None,
-            agent_metadata: Some(AgentMetadata {
-                agent_path: Some(source_path.clone()),
-                ..Default::default()
-            }),
+            agent_metadata: None,
             thread_source: None,
             dynamic_tools: Vec::new(),
             persist_extended_history: false,
@@ -1300,7 +1278,7 @@ async fn plain_resume_reads_back_client_owned_path_and_fork_does_not_inherit_it(
             .agent_control()
             .get_agent_metadata(resumed.thread_id)
             .and_then(|metadata| metadata.agent_path),
-        Some(source_path)
+        None
     );
     assert_eq!(manager.list_thread_ids().await, vec![source.thread_id]);
 }
@@ -1425,7 +1403,6 @@ async fn concurrent_cold_resume_of_same_thread_id_reuses_one_live_thread() {
         std::fs::canonicalize(temp_dir.path().join("second"))
             .expect("canonicalize persisted winner cwd")
     );
-    assert_eq!(persisted.agent_path.as_deref(), None);
 }
 
 #[tokio::test]
@@ -1468,7 +1445,7 @@ async fn detached_review_fork_with_parent_cwd_materializes_as_non_root() {
 }
 
 #[tokio::test]
-async fn removed_root_scope_agent_path_can_be_reused() {
+async fn root_threads_start_repeatedly_without_server_identity_registration() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1482,15 +1459,11 @@ async fn removed_root_scope_agent_path_can_be_reused() {
         config.codex_home.to_path_buf(),
         Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
-    let agent_path = AgentPath::try_from("/project_alpha").expect("agent path");
     let start_options = || StartThreadOptions {
         config: config.clone(),
         initial_history: InitialHistory::New,
         session_source: None,
-        agent_metadata: Some(AgentMetadata {
-            agent_path: Some(agent_path.clone()),
-            ..Default::default()
-        }),
+        agent_metadata: None,
         thread_source: None,
         dynamic_tools: Vec::new(),
         persist_extended_history: false,
@@ -1505,124 +1478,20 @@ async fn removed_root_scope_agent_path_can_be_reused() {
         .expect("first thread should start");
     let removed = manager.remove_thread(&first.thread_id).await;
     assert!(removed.is_some());
-
     manager
         .start_thread_with_options(start_options())
         .await
-        .expect("agent path should be reusable after live removal");
-}
+        .expect("a new root should start after live removal");
 
-#[tokio::test]
-async fn shutdown_root_scope_agent_path_can_be_reused() {
-    let temp_dir = tempdir().expect("tempdir");
-    let mut config = test_config().await;
-    config.codex_home = temp_dir.path().join("codex-home").abs();
-    config.cwd = config.codex_home.abs();
-    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
-
-    let manager = ThreadService::with_models_provider_and_home_for_tests(
-        AuthMethod::from_api_key("dummy"),
-        config.model_provider.clone(),
-        crate::test_support::model_provider_factory_for_tests(),
-        config.codex_home.to_path_buf(),
-        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
-    );
-    let agent_path = AgentPath::try_from("/project_alpha").expect("agent path");
-    let start_options = || StartThreadOptions {
-        config: config.clone(),
-        initial_history: InitialHistory::New,
-        session_source: None,
-        agent_metadata: Some(AgentMetadata {
-            agent_path: Some(agent_path.clone()),
-            ..Default::default()
-        }),
-        thread_source: None,
-        dynamic_tools: Vec::new(),
-        persist_extended_history: false,
-        metrics_service_name: None,
-        parent_trace: None,
-        environments: Vec::new(),
-    };
-
-    let first = manager
-        .start_thread_with_options(start_options())
-        .await
-        .expect("first thread should start");
     let report = manager
         .shutdown_all_threads_bounded(Duration::from_secs(10))
         .await;
-    assert_eq!(report.completed, vec![first.thread_id]);
     assert!(report.submit_failed.is_empty());
     assert!(report.timed_out.is_empty());
-
     manager
         .start_thread_with_options(start_options())
         .await
-        .expect("agent path should be reusable after shutdown removal");
-}
-
-#[tokio::test]
-async fn root_scope_project_agent_path_is_not_listed_under_root_prefix() {
-    let temp_dir = tempdir().expect("tempdir");
-    let mut config = test_config().await;
-    config.codex_home = temp_dir.path().join("codex-home").abs();
-    config.cwd = config.codex_home.abs();
-    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
-
-    let manager = ThreadService::with_models_provider_and_home_for_tests(
-        AuthMethod::from_api_key("dummy"),
-        config.model_provider.clone(),
-        crate::test_support::model_provider_factory_for_tests(),
-        config.codex_home.to_path_buf(),
-        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
-    );
-    let alpha_path = AgentPath::try_from("/project_alpha").expect("agent path");
-    let beta_path = AgentPath::try_from("/project_beta").expect("agent path");
-    let start_root = |agent_path: AgentPath| StartThreadOptions {
-        config: config.clone(),
-        initial_history: InitialHistory::New,
-        session_source: None,
-        agent_metadata: Some(AgentMetadata {
-            agent_path: Some(agent_path),
-            ..Default::default()
-        }),
-        thread_source: None,
-        dynamic_tools: Vec::new(),
-        persist_extended_history: false,
-        metrics_service_name: None,
-        parent_trace: None,
-        environments: Vec::new(),
-    };
-    let alpha_thread = manager
-        .start_thread_with_options(start_root(alpha_path.clone()))
-        .await
-        .expect("alpha thread should start");
-    manager
-        .start_thread_with_options(start_root(beta_path.clone()))
-        .await
-        .expect("beta thread should start");
-
-    let control = manager.agent_control();
-    let root_prefixed = control
-        .list_agents(alpha_thread.thread_id, &SessionSource::Exec, Some("/root"))
-        .await
-        .expect("list root prefix");
-    assert!(root_prefixed.is_empty());
-
-    let all_agents = control
-        .list_agents(alpha_thread.thread_id, &SessionSource::Exec, None)
-        .await
-        .expect("list all agents");
-    assert!(
-        all_agents
-            .iter()
-            .any(|agent| agent.agent_name == alpha_path.to_string())
-    );
-    assert!(
-        all_agents
-            .iter()
-            .any(|agent| agent.agent_name == beta_path.to_string())
-    );
+        .expect("a new root should start after shutdown removal");
 }
 
 #[tokio::test]
@@ -1676,7 +1545,7 @@ async fn start_thread_keeps_internal_threads_hidden_from_normal_lookups() {
             .agent_control()
             .get_agent_metadata(root_thread.thread_id)
             .and_then(|metadata| metadata.agent_path)
-            .is_some()
+            .is_none()
     );
 
     let report = manager
@@ -2889,7 +2758,7 @@ async fn resume_reclaims_stale_thread_entry_before_spawning_again() -> anyhow::R
 /// A stale entry must also release its agent metadata so a following resume
 /// does not observe leftover thread-keyed registration for the dead thread.
 #[tokio::test]
-async fn resume_reclaims_stale_thread_agent_path_metadata() -> anyhow::Result<()> {
+async fn resume_releases_stale_root_agent_metadata() -> anyhow::Result<()> {
     let temp_dir = tempdir()?;
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -2905,16 +2774,12 @@ async fn resume_reclaims_stale_thread_agent_path_metadata() -> anyhow::Result<()
         state_db,
         TEST_INSTALLATION_ID.to_string(),
     );
-    let agent_path = AgentPath::try_from("/stale_resume_project").expect("agent path");
     let started = manager
         .start_thread_with_options(StartThreadOptions {
             config: config.clone(),
             initial_history: InitialHistory::New,
             session_source: None,
-            agent_metadata: Some(AgentMetadata {
-                agent_path: Some(agent_path.clone()),
-                ..Default::default()
-            }),
+            agent_metadata: None,
             thread_source: None,
             dynamic_tools: Vec::new(),
             persist_extended_history: false,
@@ -2924,14 +2789,12 @@ async fn resume_reclaims_stale_thread_agent_path_metadata() -> anyhow::Result<()
         })
         .await?;
     let thread_id = started.thread_id;
-    // Root threads register by thread id (not path key), so the path lookup is
-    // intentionally None while the thread-keyed metadata carries the path.
     assert_eq!(
         manager
             .agent_control()
             .get_agent_metadata(thread_id)
             .and_then(|metadata| metadata.agent_path),
-        Some(agent_path.clone())
+        None
     );
 
     started.thread.shutdown_and_wait().await?;

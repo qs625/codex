@@ -2,9 +2,7 @@ use super::listing::project_thread_from_runtime_snapshots;
 use super::*;
 use crate::request_processors::thread_processor::ops::ThreadStartAgent;
 use crate::request_processors::thread_processor::ops::parse_thread_start_agent;
-use agent_runtime::AgentMetadata;
 use futures::StreamExt;
-use protocol::AgentPath;
 use std::future::Future;
 
 const STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY: usize = 8;
@@ -211,7 +209,7 @@ mod root_thread_provider_route_tests {
                     event_stream: true,
                     spawn_child: true,
                     compact: true,
-                    workflow: true,
+                    workflow: false,
                     poll_event: true,
                     command_session: true,
                     permissions: true,
@@ -308,8 +306,6 @@ impl ThreadRequestProcessor {
             reasoning_effort,
             service_tier,
             cwd,
-            agent_path,
-            task_name,
             agent_type,
             runtime_workspace_roots,
             approval_policy,
@@ -338,28 +334,12 @@ impl ThreadRequestProcessor {
             system_thread,
             Some(app_server_protocol::SystemThreadKind::SelfProject)
         );
-        let is_chat_thread = matches!(thread_mode, Some(app_server_protocol::ThreadMode::Chat));
         if is_self_project {
             if !matches!(thread_mode, Some(app_server_protocol::ThreadMode::Project)) {
                 return Err(invalid_request(
                     "systemThread `selfProject` requires threadMode `project`",
                 ));
             }
-            if task_name.is_some() {
-                return Err(invalid_request(
-                    "systemThread `selfProject` cannot be combined with taskName",
-                ));
-            }
-            if agent_path.is_some() {
-                return Err(invalid_request(
-                    "systemThread `selfProject` cannot be combined with agentPath",
-                ));
-            }
-        }
-        if is_chat_thread && agent_path.is_some() {
-            return Err(invalid_request(
-                "threadMode `chat` cannot be combined with agentPath",
-            ));
         }
         if sandbox.is_some() && permissions.is_some() {
             return Err(invalid_request(
@@ -372,34 +352,7 @@ impl ThreadRequestProcessor {
         }
         let environment_selections =
             parse_environment_selections(environments, self.environment_runtime.as_ref())?;
-        let mut thread_start_agent = parse_thread_start_agent(
-            agent_path,
-            if is_chat_thread { None } else { task_name },
-            agent_type,
-        )?;
-        if is_chat_thread {
-            let agent_path = thread_service_api::new_chat_root_agent_path();
-            match thread_start_agent.as_mut() {
-                Some(agent) => agent.agent_path = Some(agent_path),
-                None => {
-                    thread_start_agent = Some(ThreadStartAgent {
-                        agent_path: Some(agent_path),
-                        agent_role: None,
-                    });
-                }
-            }
-        } else if is_self_project {
-            let agent_path = AgentPath::try_from("/self").expect("/self is a valid path");
-            match thread_start_agent.as_mut() {
-                Some(agent) => agent.agent_path = Some(agent_path),
-                None => {
-                    thread_start_agent = Some(ThreadStartAgent {
-                        agent_path: Some(agent_path),
-                        agent_role: None,
-                    });
-                }
-            }
-        }
+        let thread_start_agent = parse_thread_start_agent(agent_type)?;
         if let Some(reasoning_effort) = reasoning_effort {
             request_overrides
                 .get_or_insert_with(std::collections::HashMap::new)
@@ -468,6 +421,7 @@ impl ThreadRequestProcessor {
                 typesafe_overrides,
                 dynamic_tools,
                 thread_mode,
+                system_thread,
                 thread_start_agent,
                 session_start_source,
                 thread_source.map(Into::into),
@@ -692,37 +646,7 @@ impl ThreadRequestProcessor {
                 Some(protocol::protocol::RootThreadMode::Chat)
             )
         });
-        let resume_is_legacy_chat = resume_source_thread.as_ref().is_some_and(|thread| {
-            if thread.source.is_non_root_agent() {
-                return false;
-            }
-            let root_thread_mode = persisted_metadata
-                .as_ref()
-                .and_then(|metadata| metadata.root_thread_mode)
-                .or(thread.root_thread_mode);
-            if root_thread_mode.is_some() {
-                return false;
-            }
-            let thread_source = persisted_metadata
-                .as_ref()
-                .and_then(|metadata| metadata.thread_source)
-                .or(thread.thread_source);
-            let has_typed_generated_path = resume_agent_metadata
-                .as_ref()
-                .and_then(|metadata| metadata.agent_path.as_ref())
-                .is_some_and(|agent_path| {
-                    thread_service_api::is_generated_chat_root_agent_path(agent_path.as_str())
-                });
-            matches!(thread_source, Some(protocol::protocol::ThreadSource::User))
-                && has_typed_generated_path
-        });
-        if resume_is_legacy_chat && let Some(source_thread) = resume_source_thread.as_ref() {
-            let metadata = resume_agent_metadata.get_or_insert_with(AgentMetadata::default);
-            metadata.agent_path = Some(thread_service_api::chat_root_agent_path(
-                source_thread.thread_id,
-            ));
-        }
-        let resume_is_chat = resume_is_typed_chat || resume_is_legacy_chat;
+        let resume_is_chat = resume_is_typed_chat;
         let resume_agent_role = native_agent_role_for_resume(
             resume_session_source.as_ref(),
             resume_agent_metadata.as_ref(),
@@ -1523,7 +1447,6 @@ impl ThreadRequestProcessor {
         )?;
         let resume_agent_role =
             native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref());
-        let stored_agent_path = stored_thread.agent_path.clone();
         let stored_agent_role = stored_thread.agent_role.clone();
         let mut request_overrides = None;
         let mut typesafe_overrides = self.build_thread_config_overrides(
@@ -1674,10 +1597,6 @@ impl ThreadRequestProcessor {
                     stored_cwd,
                     persisted_metadata
                         .as_ref()
-                        .and_then(|metadata| metadata.agent_path.clone())
-                        .or_else(|| stored_thread.agent_path.clone()),
-                    persisted_metadata
-                        .as_ref()
                         .and_then(|metadata| metadata.agent_role.clone())
                         .or_else(|| stored_thread.agent_role.clone()),
                     // A read-only refresh publishes the same session settings.
@@ -1813,7 +1732,6 @@ impl ThreadRequestProcessor {
             .await;
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
-            stored_agent_path,
             stored_agent_role,
         );
         let lifecycle_status = self
@@ -2187,18 +2105,10 @@ impl ThreadRequestProcessor {
             .await?;
         let source_thread_id = source_thread.thread_id;
         let source_is_chat = !source_thread.source.is_non_root_agent()
-            && (matches!(
+            && matches!(
                 source_thread.root_thread_mode,
                 Some(protocol::protocol::RootThreadMode::Chat)
-            ) || (source_thread.root_thread_mode.is_none()
-                && matches!(
-                    source_thread.thread_source,
-                    Some(protocol::protocol::ThreadSource::User)
-                )
-                && source_thread
-                    .agent_path
-                    .as_deref()
-                    .is_some_and(thread_service_api::is_generated_chat_root_agent_path)));
+            );
         let fork_root_thread_mode = source_thread
             .root_thread_mode
             .or_else(|| source_is_chat.then_some(protocol::protocol::RootThreadMode::Chat));
@@ -2270,10 +2180,7 @@ impl ThreadRequestProcessor {
                     history: history_items.clone(),
                     rollout_path: source_thread.rollout_path.clone(),
                 }),
-                source_is_chat.then(|| AgentMetadata {
-                    agent_path: Some(thread_service_api::new_chat_root_agent_path()),
-                    ..Default::default()
-                }),
+                None,
                 fork_root_thread_mode,
                 thread_source.map(Into::into),
                 /*persist_extended_history*/ false,

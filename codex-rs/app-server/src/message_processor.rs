@@ -9,6 +9,7 @@ use crate::attestation::app_server_attestation_provider;
 use crate::config_manager::ConfigManager;
 use crate::connection_rpc_gate::ConnectionRpcGate;
 use crate::error_code::invalid_request;
+use crate::error_code::method_not_found;
 use crate::extensions::FileSubscriptionThreadHost;
 use crate::extensions::thread_extensions;
 use crate::fs_watch::FsWatchManager;
@@ -36,7 +37,6 @@ use crate::request_processors::ThreadGoalRequestProcessor;
 use crate::request_processors::ThreadRequestProcessor;
 use crate::request_processors::TurnRequestProcessor;
 use crate::request_processors::WindowsSandboxRequestProcessor;
-use crate::request_processors::WorkflowRequestProcessor;
 use crate::request_serialization::QueuedInitializedRequest;
 use crate::request_serialization::RequestSerializationQueueKey;
 use crate::request_serialization::RequestSerializationQueues;
@@ -241,7 +241,6 @@ pub(crate) struct MessageProcessor {
     thread_processor: ThreadRequestProcessor,
     turn_processor: TurnRequestProcessor,
     windows_sandbox_processor: WindowsSandboxRequestProcessor,
-    workflow_processor: WorkflowRequestProcessor,
     thread_state_manager: ThreadStateManager,
     request_serialization_queues: RequestSerializationQueues,
     runtime_shutdown: OnceCell<futures::future::Shared<futures::future::BoxFuture<'static, Result<(), String>>>>,
@@ -733,7 +732,7 @@ impl MessageProcessor {
         if let Some(delay) = delay {
             thread_service.start_native_registry_count_diagnostic(delay);
         }
-        let workflow_service = workflow_service_slot
+        let _workflow_service = workflow_service_slot
             .into_inner()
             .unwrap_or_else(|| panic!("workflow service should be initialized"));
         plugins_manager.set_plugin_analytics_event_sink(Arc::new(
@@ -911,9 +910,6 @@ impl MessageProcessor {
             Arc::clone(&config),
             config_manager.clone(),
         );
-        let workflow_processor =
-            WorkflowRequestProcessor::new(config_manager, outgoing.clone(), workflow_service);
-
         // Start the app-server's single global MCP push channel, if a push-capable
         // HTTP server is configured. It outlives individual threads so an
         // offline thread can still receive server pushes; each push names its
@@ -947,7 +943,6 @@ impl MessageProcessor {
             thread_processor,
             turn_processor,
             windows_sandbox_processor,
-            workflow_processor,
             thread_state_manager,
             request_serialization_queues: RequestSerializationQueues::default(),
             runtime_shutdown: OnceCell::new(),
@@ -1609,36 +1604,14 @@ impl MessageProcessor {
                 .config_requirements_read()
                 .await
                 .map(|response| Some(response.into())),
-            ClientRequest::WorkflowList { params, .. } => self
-                .workflow_processor
-                .list(params)
-                .await
-                .map(|response| Some(response.into())),
-            ClientRequest::WorkflowDescribe { params, .. } => self
-                .workflow_processor
-                .describe(params)
-                .await
-                .map(|response| Some(response.into())),
-            ClientRequest::WorkflowStart { params, .. } => self
-                .workflow_processor
-                .start(params)
-                .await
-                .map(|response| Some(response.into())),
-            ClientRequest::WorkflowStatus { params, .. } => self
-                .workflow_processor
-                .status(params)
-                .await
-                .map(|response| Some(response.into())),
-            ClientRequest::WorkflowResume { params, .. } => self
-                .workflow_processor
-                .resume(params)
-                .await
-                .map(|response| Some(response.into())),
-            ClientRequest::WorkflowAbort { params, .. } => self
-                .workflow_processor
-                .abort(params)
-                .await
-                .map(|response| Some(response.into())),
+            ClientRequest::WorkflowList { .. }
+            | ClientRequest::WorkflowDescribe { .. }
+            | ClientRequest::WorkflowStart { .. }
+            | ClientRequest::WorkflowStatus { .. }
+            | ClientRequest::WorkflowResume { .. }
+            | ClientRequest::WorkflowAbort { .. } => Err(method_not_found(
+                "workflow surface is deprecated and disabled",
+            )),
             ClientRequest::EnvironmentAdd { params, .. } => {
                 self.environment_processor.environment_add(params).await
             }

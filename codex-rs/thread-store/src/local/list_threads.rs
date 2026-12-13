@@ -445,7 +445,6 @@ mod tests {
         builder.cli_version = Some("test_version".to_string());
         builder.agent_nickname = Some("atlas".to_string());
         builder.agent_role = Some("explorer".to_string());
-        builder.agent_path = Some("/root/atlas".to_string());
         let metadata = builder.build(config.default_model_provider_id.as_str());
         runtime
             .upsert_thread(&metadata)
@@ -472,7 +471,6 @@ mod tests {
         assert_eq!(page.items[0].thread_id, thread_id);
         assert_eq!(page.items[0].agent_nickname.as_deref(), Some("atlas"));
         assert_eq!(page.items[0].agent_role.as_deref(), Some("explorer"));
-        assert_eq!(page.items[0].agent_path.as_deref(), Some("/root/atlas"));
     }
 
     #[tokio::test]

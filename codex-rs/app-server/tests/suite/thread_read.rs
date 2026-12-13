@@ -451,16 +451,7 @@ async fn thread_read_preserves_cold_persisted_active_status_over_completed_histo
         "2025-01-05T12-05-00",
         "2025-01-05T12:05:00Z",
         "running persisted thread",
-        ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: Some(
-                protocol::AgentPath::from_string("/root/retired_owner".to_string())
-                    .map_err(anyhow::Error::msg)?,
-            ),
-            agent_nickname: Some("retired_owner".to_string()),
-            agent_role: Some("removed_agent_type".to_string()),
-        }),
+        ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("retired_owner".to_string()), agent_role: Some("removed_agent_type".to_string()) }),
         ThreadLifecycleStatus::Active {
             active_flags: vec![ThreadLifecycleActiveFlag::Running],
         },
@@ -514,16 +505,7 @@ async fn cold_thread_read_preserves_durable_status_over_completed_history() -> R
         "2025-01-05T12-07-00",
         "2025-01-05T12:07:00Z",
         "stale system error completed thread",
-        ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: Some(
-                protocol::AgentPath::from_string("/root/cold_system_error".to_string())
-                    .map_err(anyhow::Error::msg)?,
-            ),
-            agent_nickname: Some("cold_system_error".to_string()),
-            agent_role: Some("removed_agent_type".to_string()),
-        }),
+        ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("cold_system_error".to_string()), agent_role: Some("removed_agent_type".to_string()) }),
         ThreadLifecycleStatus::system_error(Some("stale failure".to_string())),
     )
     .await?;
@@ -532,16 +514,7 @@ async fn cold_thread_read_preserves_durable_status_over_completed_history() -> R
         "2025-01-05T12-07-30",
         "2025-01-05T12:07:30Z",
         "stale terminal error completed thread",
-        ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: Some(
-                protocol::AgentPath::from_string("/root/cold_terminal_error".to_string())
-                    .map_err(anyhow::Error::msg)?,
-            ),
-            agent_nickname: Some("cold_terminal_error".to_string()),
-            agent_role: Some("removed_agent_type".to_string()),
-        }),
+        ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("cold_terminal_error".to_string()), agent_role: Some("removed_agent_type".to_string()) }),
         ThreadLifecycleStatus::errored(Some("old failure".to_string())),
     )
     .await?;
@@ -741,13 +714,7 @@ async fn thread_read_preserves_cold_persisted_subagent_completed_status() -> Res
         "2025-01-05T12-10-00",
         "2025-01-05T12:10:00Z",
         "completed persisted subagent",
-        ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: None,
-            agent_nickname: Some("reviewer".to_string()),
-            agent_role: Some("code-review".to_string()),
-        }),
+        ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("reviewer".to_string()), agent_role: Some("code-review".to_string()) }),
         ThreadLifecycleStatus::completed(Some("done".to_string())),
     )
     .await?;
@@ -928,13 +895,7 @@ async fn thread_read_unknown_agent_role_returns_persisted_read_only_view() -> Re
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
     let parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000321")?;
-    let source = ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id,
-        depth: 1,
-        agent_path: None,
-        agent_nickname: Some("reviewer".to_string()),
-        agent_role: Some("missing-reviewer-role".to_string()),
-    });
+    let source = ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("reviewer".to_string()), agent_role: Some("missing-reviewer-role".to_string()) });
     let thread_id = create_fake_rollout_with_source(
         codex_home.path(),
         "2025-01-05T12-20-00",
@@ -2985,7 +2946,8 @@ fn turn_user_texts(turns: &[app_server_protocol::Turn]) -> Vec<&str> {
                 | UserInput::LocalImage { .. }
                 | UserInput::Skill { .. }
                 | UserInput::Mention { .. }
-                | UserInput::ConversationAnnotation { .. } => None,
+                | UserInput::ConversationAnnotation { .. }
+                | UserInput::InterAgent { .. } => None,
             },
             _ => None,
         })
@@ -3140,7 +3102,6 @@ fn append_schedule_subscription_snapshot(
         root_thread_mode: None,
         agent_nickname: None,
         agent_role: None,
-        agent_path: None,
         model_provider: Some("mock_provider".to_string()),
         base_instructions: None,
         dynamic_tools: None,

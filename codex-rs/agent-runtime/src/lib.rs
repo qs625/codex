@@ -77,8 +77,6 @@ pub use registry::AgentPathReservation;
 pub use registry::AgentRegistry;
 pub use registry::AgentSubtreeDeletionAdmission;
 pub use registry::SpawnReservation;
-pub use registry::exceeds_thread_spawn_depth_limit;
-pub use registry::next_thread_spawn_depth;
 pub use role_config::AGENT_TYPE_UNAVAILABLE_ERROR;
 pub use role_config::AgentRoleLayer;
 pub use role_config::RoleConfigTimings;

@@ -53,38 +53,6 @@ fn format_agent_nickname_adds_ordinals_after_reset() {
 }
 
 #[test]
-fn session_depth_defaults_to_zero_for_root_sources() {
-    assert_eq!(session_depth(&SessionSource::Cli), 0);
-}
-
-#[test]
-fn thread_spawn_depth_increments_and_enforces_limit() {
-    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: ThreadId::new(),
-        depth: 1,
-        agent_path: None,
-        agent_nickname: None,
-        agent_role: None,
-    });
-    let child_depth = next_thread_spawn_depth(&session_source);
-    assert_eq!(child_depth, 2);
-    assert!(exceeds_thread_spawn_depth_limit(
-        child_depth,
-        /*max_depth*/ 1
-    ));
-}
-
-#[test]
-fn non_thread_spawn_subagents_default_to_depth_zero() {
-    let session_source = SessionSource::SubAgent(SubAgentSource::Review);
-    assert_eq!(session_depth(&session_source), 0);
-    assert_eq!(next_thread_spawn_depth(&session_source), 1);
-    assert!(!exceeds_thread_spawn_depth_limit(
-        /*depth*/ 1, /*max_depth*/ 1
-    ));
-}
-
-#[test]
 fn reservation_drop_releases_slot() {
     let registry = Arc::new(AgentRegistry::default());
     let reservation = registry.reserve_spawn_slot(Some(1)).expect("reserve slot");

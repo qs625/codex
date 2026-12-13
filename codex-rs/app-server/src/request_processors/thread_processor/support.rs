@@ -1,7 +1,6 @@
 use super::*;
 use app_server_protocol::ThreadStats;
 use agent_runtime::AgentMetadata;
-use protocol::AgentPath;
 use protocol::subscriptions::PersistedSubscription;
 #[cfg(test)]
 use thread_service_api::ActiveEventSubscriptionTracker;
@@ -762,7 +761,6 @@ pub(crate) fn stored_thread_session_source_with_agent_metadata(
         thread.source.clone(),
         thread.agent_nickname.clone(),
         thread.agent_role.clone(),
-        thread.agent_path.clone(),
     )
 }
 
@@ -770,18 +768,10 @@ pub(crate) fn stored_thread_root_agent_metadata(thread: &StoredThread) -> Option
     if thread.source.is_non_root_agent() {
         return None;
     }
-    let agent_path = thread.agent_path.as_ref().and_then(|path| {
-        AgentPath::try_from(path.as_str())
-            .map_err(|err| {
-                warn!("stored root thread agent_path is invalid and will be ignored: {err}");
-            })
-            .ok()
-    });
-    if agent_path.is_none() && thread.agent_role.is_none() {
+    if thread.agent_role.is_none() {
         return None;
     }
     Some(AgentMetadata {
-        agent_path,
         agent_role: thread.agent_role.clone(),
         ..Default::default()
     })
@@ -796,37 +786,12 @@ pub(crate) fn stored_thread_root_agent_metadata_with_persisted(
     }
 
     let mut metadata = stored_thread_root_agent_metadata(thread).unwrap_or_default();
-    let mut has_metadata = metadata.agent_path.is_some() || metadata.agent_role.is_some();
+    let mut has_metadata = metadata.agent_role.is_some();
     if let Some(persisted_metadata) = persisted_metadata {
-        if let Some(agent_path) = persisted_metadata.agent_path.as_ref() {
-            match AgentPath::try_from(agent_path.as_str()) {
-                Ok(agent_path) => {
-                    metadata.agent_path = Some(agent_path);
-                    has_metadata = true;
-                }
-                Err(err) => {
-                    return Err(invalid_request(format!(
-                        "invalid persisted agent_path: {err}"
-                    )));
-                }
-            }
-        }
         if let Some(agent_role) = persisted_metadata.agent_role.as_ref() {
             metadata.agent_role = Some(agent_role.clone());
             has_metadata = true;
         }
-    }
-    let root_thread_mode = persisted_metadata
-        .and_then(|metadata| metadata.root_thread_mode)
-        .or(thread.root_thread_mode);
-    if metadata.agent_path.is_none()
-        && matches!(
-            root_thread_mode,
-            Some(protocol::protocol::RootThreadMode::Chat)
-        )
-    {
-        metadata.agent_path = Some(thread_service_api::chat_root_agent_path(thread.thread_id));
-        has_metadata = true;
     }
 
     Ok(has_metadata.then_some(metadata))
@@ -836,11 +801,6 @@ pub(crate) fn overlay_live_root_agent_metadata(
     thread: &mut Thread,
     config_snapshot: &ThreadConfigSnapshot,
 ) {
-    if config_snapshot.root_agent_path.is_some() {
-        thread
-            .agent_path
-            .clone_from(&config_snapshot.root_agent_path);
-    }
     if config_snapshot.root_agent_role.is_some() {
         thread
             .agent_role
@@ -853,7 +813,6 @@ pub(crate) fn thread_from_stored_thread(
     fallback_provider: &str,
     fallback_cwd: &AbsolutePathBuf,
 ) -> (Thread, Option<thread_store::StoredThreadHistory>) {
-    let stored_agent_path = thread.agent_path.clone();
     let stored_agent_role = thread.agent_role.clone();
     let source = stored_thread_session_source_with_agent_metadata(&thread);
     let path = thread.rollout_path;
@@ -869,18 +828,6 @@ pub(crate) fn thread_from_stored_thread(
         warn!("failed to normalize thread cwd while reading stored thread: {err}");
         fallback_cwd.clone()
     });
-    let projected_agent_path = stored_agent_path
-        .or_else(|| source.get_agent_path().map(Into::into))
-        .or_else(|| {
-            (!source.is_non_root_agent()
-                && matches!(
-                    thread.root_thread_mode,
-                    Some(protocol::protocol::RootThreadMode::Project)
-                ))
-            .then(|| {
-                thread_service_api::project_root_agent_path_from_cwd(cwd.as_path()).to_string()
-            })
-        });
     let history = thread.history;
     let thread_id = thread.thread_id.to_string();
     let mut thread = Thread {
@@ -906,7 +853,6 @@ pub(crate) fn thread_from_stored_thread(
         cli_version: thread.cli_version,
         agent_nickname: source.get_nickname(),
         agent_role: stored_agent_role.or_else(|| source.get_agent_role()),
-        agent_path: projected_agent_path,
         source: source.into(),
         thread_source: thread.thread_source.map(Into::into),
         git_info,
@@ -930,12 +876,8 @@ pub(crate) fn thread_from_stored_thread(
 
 pub(crate) fn apply_stored_agent_metadata_to_loaded_thread(
     loaded_thread: &mut Thread,
-    stored_agent_path: Option<String>,
     stored_agent_role: Option<String>,
 ) {
-    if stored_agent_path.is_some() {
-        loaded_thread.agent_path = stored_agent_path;
-    }
     if stored_agent_role.is_some() {
         loaded_thread.agent_role = stored_agent_role;
     }
@@ -966,7 +908,6 @@ mod stored_agent_metadata_tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             name: None,
             skills: Vec::new(),
@@ -982,33 +923,13 @@ mod stored_agent_metadata_tests {
     }
 
     #[test]
-    fn stored_agent_metadata_preserves_snapshot_path_when_stored_path_is_missing() {
+    fn stored_agent_metadata_applies_only_the_stored_role() {
         let mut thread = loaded_thread();
-        thread.agent_path = Some("/root/legacy_child".to_string());
         thread.agent_role = Some("default".to_string());
 
-        apply_stored_agent_metadata_to_loaded_thread(
-            &mut thread,
-            None,
-            Some("feature-owner".to_string()),
-        );
+        apply_stored_agent_metadata_to_loaded_thread(&mut thread, Some("feature-owner".to_string()));
 
-        assert_eq!(thread.agent_path.as_deref(), Some("/root/legacy_child"));
         assert_eq!(thread.agent_role.as_deref(), Some("feature-owner"));
-    }
-
-    #[test]
-    fn stored_agent_metadata_overrides_snapshot_path_when_stored_path_exists() {
-        let mut thread = loaded_thread();
-        thread.agent_path = Some("/root/from_source".to_string());
-
-        apply_stored_agent_metadata_to_loaded_thread(
-            &mut thread,
-            Some("/root/from_metadata".to_string()),
-            None,
-        );
-
-        assert_eq!(thread.agent_path.as_deref(), Some("/root/from_metadata"));
     }
 }
 
@@ -1108,12 +1029,6 @@ pub(crate) fn build_thread_from_snapshot(
             .root_agent_role
             .clone()
             .or_else(|| config_snapshot.session_source.get_agent_role()),
-        agent_path: config_snapshot.root_agent_path.clone().or_else(|| {
-            config_snapshot
-                .session_source
-                .get_agent_path()
-                .map(Into::into)
-        }),
         source: config_snapshot.session_source.clone().into(),
         thread_source: config_snapshot.thread_source.map(Into::into),
         git_info: None,

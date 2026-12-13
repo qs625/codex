@@ -2403,13 +2403,7 @@ async fn subagent_turn_start_marker_is_gated_and_stamped_on_the_delivery_clock()
     }
 
     async fn run_one_subagent_turn() -> String {
-        let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: ThreadId::new(),
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        });
+        let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
         let (session, _rx) = make_session_with_history_source_and_agent_control_and_rx(
             InitialHistory::New,
             session_source,

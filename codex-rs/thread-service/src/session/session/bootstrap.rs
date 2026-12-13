@@ -144,11 +144,7 @@ impl Session {
                                             .root_agent_metadata
                                             .as_ref()
                                             .and_then(|metadata| metadata.agent_role.clone()),
-                                        root_agent_path: session_configuration
-                                            .root_agent_metadata
-                                            .as_ref()
-                                            .and_then(|metadata| metadata.agent_path.as_ref())
-                                            .map(ToString::to_string),
+                                        root_agent_path: None,
                                         root_thread_mode: session_configuration.root_thread_mode,
                                     },
                                     event_persistence_mode: init.event_persistence_mode,
@@ -290,10 +286,7 @@ impl Session {
             } else {
                 None
             };
-            let trace_agent_path = session_configuration
-                .session_source
-                .get_agent_path()
-                .unwrap_or_else(protocol::AgentPath::root);
+            let trace_agent_path = protocol::AgentPath::root();
             let trace_task_name =
                 (!trace_agent_path.is_root()).then_some(trace_agent_path.name().to_string());
             let trace_metadata = ThreadStartedTraceMetadata {

@@ -84,6 +84,16 @@ pub fn project_user_input(items: Vec<UserInput>) -> ProjectedUserInput {
                 }
                 .prompt_text(),
             }],
+            UserInput::InterAgent {
+                author,
+                recipient,
+                operation,
+                content,
+            } => vec![ContentItem::InputText {
+                text: protocol::models::inter_agent_envelope_text(
+                    &author, &recipient, &operation, &content,
+                ),
+            }],
             UserInput::Skill { .. } | UserInput::Mention { .. } => Vec::new(),
             _ => Vec::new(),
         };

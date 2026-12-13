@@ -253,7 +253,6 @@ impl TurnRequestProcessor {
         )?;
         let resume_agent_role =
             native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref());
-        let stored_agent_path = stored_thread.agent_path.clone();
         let stored_agent_role = stored_thread.agent_role.clone();
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
@@ -358,10 +357,6 @@ impl TurnRequestProcessor {
                     expected_owner,
                     Arc::new(config),
                     stored_cwd,
-                    persisted_metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.agent_path.clone())
-                        .or_else(|| stored_thread.agent_path.clone()),
                     persisted_metadata
                         .as_ref()
                         .and_then(|metadata| metadata.agent_role.clone())
@@ -480,7 +475,6 @@ impl TurnRequestProcessor {
         cold_lap = phases.enabled.then(std::time::Instant::now);
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
-            stored_agent_path,
             stored_agent_role,
         );
         mark(&mut cold_lap, &mut phases.resume.cold_stored_agent_metadata);
@@ -530,7 +524,16 @@ impl TurnRequestProcessor {
             .live_thread_presentation_identity(thread_id)
             .await
             .map_err(|err| internal_error(format!("failed to inspect recovery thread: {err}")))?;
-        if presentation_identity.name.as_deref() != Some("/self")
+        let persisted_system_thread = match self.state_db.as_ref() {
+            Some(state_db) => state_db
+                .get_thread(thread_id)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|metadata| metadata.system_thread.is_some()),
+            None => false,
+        };
+        if !(persisted_system_thread || presentation_identity.name.as_deref() == Some("/self"))
             || presentation_identity.forked_from_id.is_some()
             || !matches!(
                 live_snapshot.config_snapshot.session_source,

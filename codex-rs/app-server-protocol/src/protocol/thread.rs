@@ -54,13 +54,7 @@ pub enum ThreadMode {
     Project,
 }
 
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
-pub enum SystemThreadKind {
-    SelfProject,
-}
+pub use protocol::protocol::SystemThreadKind;
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -116,8 +110,8 @@ pub struct ThreadStartParams {
     /// compatibility for older clients.
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub thread_mode: Option<ThreadMode>,
-    /// Narrow system-owned root identity. This is separate from the
-    /// client-supplied `agentPath` used by ordinary Project roots.
+    /// Narrow system-owned root identity. The canonical `/self` identity is
+    /// maintained by the client.
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub system_thread: Option<SystemThreadKind>,
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
@@ -136,16 +130,7 @@ pub struct ThreadStartParams {
     pub service_tier: Option<Option<String>>,
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub cwd: Option<String>,
-    /// Canonical global identity for a newly created root thread. Typed
-    /// Project clients should send this field instead of overloading
-    /// `taskName`; omitted Project identities retain the cwd-derived virtual
-    /// compatibility path.
-    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
-    pub agent_path: Option<String>,
-    /// Legacy root identity alias used only when `agentPath` is omitted.
-    /// `agentPath` always takes precedence.
-    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
-    pub task_name: Option<String>,
+    /// Optional agent role configuration for this thread.
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub agent_type: Option<String>,
     /// Replace the thread's runtime workspace roots. Relative paths are

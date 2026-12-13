@@ -2457,7 +2457,6 @@ async fn unlocked_turn_build_does_not_block_resume_metadata() {
             (*config).clone(),
             config.cwd.clone(),
             None,
-            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         ),
     )
@@ -2578,7 +2577,6 @@ async fn turn_rebuilds_when_resume_metadata_changes_model_mid_build() {
         .apply_persisted_resume_metadata(
             resume_config.clone(),
             resume_config.cwd.clone(),
-            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -3817,13 +3815,7 @@ async fn resumed_subagent_session_keeps_inherited_session_id() {
     let parent_thread_id = ThreadId::new();
     let parent_session_id = SessionId::from(parent_thread_id);
     let thread_id = ThreadId::new();
-    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id,
-        depth: 1,
-        agent_path: None,
-        agent_nickname: None,
-        agent_role: None,
-    });
+    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
     let (session, rx_event) = make_session_with_history_source_and_agent_control_and_rx(
         InitialHistory::Resumed(ResumedHistory {
             conversation_id: thread_id,
@@ -4125,7 +4117,6 @@ async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding
             config.clone(),
             config.cwd.clone(),
             None,
-            None,
             thread_service_api::LiveThreadHooksPolicy::Skip,
         )
         .await
@@ -4399,7 +4390,6 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
             config.clone(),
             config.cwd.clone(),
             None,
-            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4415,7 +4405,6 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
-            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4434,7 +4423,6 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
-            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4544,7 +4532,6 @@ async fn resume_metadata_rebuild_hooks_policy_republishes_hook_runtime() {
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
-            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4713,7 +4700,6 @@ async fn first_warm_turn_does_not_clear_a_shared_plugin_cache() -> anyhow::Resul
             config.clone(),
             config.cwd.clone(),
             None,
-            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4750,7 +4736,6 @@ async fn a_changed_plugin_config_version_still_clears_the_cache() -> anyhow::Res
             config.clone(),
             config.cwd.clone(),
             None,
-            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4777,7 +4762,6 @@ async fn a_changed_plugin_config_version_still_clears_the_cache() -> anyhow::Res
         .apply_persisted_resume_metadata(
             changed.clone(),
             changed.cwd.clone(),
-            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4868,7 +4852,6 @@ async fn two_sessions_share_one_plugin_cache_across_first_turns() -> anyhow::Res
             config.clone(),
             config.cwd.clone(),
             None,
-            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4884,7 +4867,6 @@ async fn two_sessions_share_one_plugin_cache_across_first_turns() -> anyhow::Res
             config.clone(),
             config.cwd.clone(),
             None,
-            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4896,7 +4878,6 @@ async fn two_sessions_share_one_plugin_cache_across_first_turns() -> anyhow::Res
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
-            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4937,7 +4918,6 @@ async fn an_explicit_clear_is_not_repeated_by_the_next_admission() -> anyhow::Re
             config.clone(),
             config.cwd.clone(),
             None,
-            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4952,7 +4932,6 @@ async fn an_explicit_clear_is_not_repeated_by_the_next_admission() -> anyhow::Re
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
-            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )

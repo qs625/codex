@@ -820,44 +820,9 @@ pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
 
 /// Morpheus native agent runtime operations.
 ///
-/// These methods carry native role/type/model semantics.
+/// Thread hierarchy, inter-agent routing and agent identity are client-owned;
+/// the only remaining native operation is loading an agent role onto a turn.
 pub trait NativeAgentRuntime: Send + Sync + 'static {
-    fn spawn_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        request: ThreadSpawnAgentRequest,
-    ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>>;
-
-    fn followup_task<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-        input: ThreadFollowupTaskInput,
-    ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>>;
-
-    fn close_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadCloseAgentResult, FunctionCallError>>;
-
-    fn list_agents<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        path_prefix: Option<String>,
-    ) -> ThreadServiceFuture<'a, Result<ThreadListAgentsResult, FunctionCallError>>;
-
-    fn read_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadReadAgentResult, FunctionCallError>>;
-
     fn load_agent_role<'a>(
         &'a self,
         turn: Arc<dyn ThreadTurnCapability>,

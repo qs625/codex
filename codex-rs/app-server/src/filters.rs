@@ -135,13 +135,7 @@ mod tests {
         let parent_thread_id =
             ThreadId::from_string(&Uuid::new_v4().to_string()).expect("valid thread id");
         let review = CoreSessionSource::SubAgent(CoreSubAgentSource::Review);
-        let spawn = CoreSessionSource::SubAgent(CoreSubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        });
+        let spawn = CoreSessionSource::SubAgent(CoreSubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
 
         assert!(source_kind_matches(
             &review,

@@ -12,7 +12,7 @@ where
     };
     const KNOWN: &[&str] = &[
         "tools", "permissions", "apps", "skills", "workflows", "agents", "plugins",
-        "agentRole", "environment", "multiAgentContext", "runtimeActivity",
+        "agentRole", "environment", "runtimeActivity",
     ];
     if !KNOWN.contains(&tag) {
         return Ok(None);
@@ -96,7 +96,7 @@ fn tools_payload_matches_prechange_helper() {
     cases.push(r#"{"label":"Fixture","text":"exact","structured":{"type":"tools","tools":[]},"structured":null}"#.into());
     for tag in [
         "permissions", "apps", "skills", "workflows", "agents", "plugins",
-        "agentRole", "environment", "multiAgentContext", "runtimeActivity",
+        "agentRole", "environment", "runtimeActivity",
     ] {
         cases.push(format!(r#"{{"label":"Fixture","text":"exact","structured":{{"type":"{tag}"}}}}"#));
     }

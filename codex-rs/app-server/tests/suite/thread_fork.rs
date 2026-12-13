@@ -158,11 +158,6 @@ async fn thread_fork_from_chat_assigns_a_fresh_chat_identity() -> Result<()> {
     .await??;
     let ThreadStartResponse { thread: source, .. } =
         to_response::<ThreadStartResponse>(start_resp)?;
-    let source_path = source
-        .agent_path
-        .as_deref()
-        .expect("chat source should have an identity")
-        .to_string();
 
     let fork_id = mcp
         .send_thread_fork_request(ThreadForkParams {
@@ -177,13 +172,6 @@ async fn thread_fork_from_chat_assigns_a_fresh_chat_identity() -> Result<()> {
     )
     .await??;
     let ThreadForkResponse { thread: fork, .. } = to_response::<ThreadForkResponse>(fork_resp)?;
-    let fork_path = fork
-        .agent_path
-        .as_deref()
-        .expect("chat fork should have an identity");
-    assert!(source_path.starts_with("/chat_"));
-    assert!(fork_path.starts_with("/chat_"));
-    assert_ne!(source_path, fork_path);
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
     let persisted_fork = state_db
@@ -194,7 +182,6 @@ async fn thread_fork_from_chat_assigns_a_fresh_chat_identity() -> Result<()> {
         persisted_fork.root_thread_mode,
         Some(protocol::protocol::RootThreadMode::Chat)
     );
-    assert_eq!(persisted_fork.agent_path.as_deref(), Some(fork_path));
 
     Ok(())
 }
@@ -210,7 +197,6 @@ async fn thread_fork_ignores_chat_like_task_name_for_project_identity() -> Resul
     let start_id = mcp
         .send_thread_start_request(ThreadStartParams {
             thread_mode: Some(ThreadMode::Project),
-            task_name: Some("chat_ops".to_string()),
             thread_source: Some(ThreadSource::User),
             ..Default::default()
         })
@@ -222,12 +208,6 @@ async fn thread_fork_ignores_chat_like_task_name_for_project_identity() -> Resul
     .await??;
     let ThreadStartResponse { thread: source, .. } =
         to_response::<ThreadStartResponse>(start_resp)?;
-    let expected_agent_path =
-        thread_service_api::project_root_agent_path_from_cwd(codex_home.path()).to_string();
-    assert_eq!(
-        source.agent_path.as_deref(),
-        Some(expected_agent_path.as_str())
-    );
     let source_id = source.id.clone();
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
@@ -239,7 +219,6 @@ async fn thread_fork_ignores_chat_like_task_name_for_project_identity() -> Resul
         persisted_source.root_thread_mode,
         Some(protocol::protocol::RootThreadMode::Project)
     );
-    assert!(persisted_source.agent_path.is_none());
 
     let fork_id = mcp
         .send_thread_fork_request(ThreadForkParams {
@@ -254,13 +233,6 @@ async fn thread_fork_ignores_chat_like_task_name_for_project_identity() -> Resul
     )
     .await??;
     let ThreadForkResponse { thread: fork, .. } = to_response::<ThreadForkResponse>(fork_resp)?;
-    assert!(
-        !fork
-            .agent_path
-            .as_deref()
-            .is_some_and(thread_service_api::is_generated_chat_root_agent_path),
-        "project fork must not be reclassified as a generated Chat root"
-    );
     let persisted_fork = state_db
         .get_thread(ThreadId::from_string(&fork.id)?)
         .await?
@@ -268,11 +240,6 @@ async fn thread_fork_ignores_chat_like_task_name_for_project_identity() -> Resul
     assert_eq!(
         persisted_fork.root_thread_mode,
         Some(protocol::protocol::RootThreadMode::Project)
-    );
-    assert!(persisted_fork.agent_path.is_none());
-    assert_eq!(
-        fork.agent_path.as_deref(),
-        Some(expected_agent_path.as_str())
     );
 
     Ok(())

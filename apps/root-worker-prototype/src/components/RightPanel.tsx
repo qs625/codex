@@ -1831,22 +1831,6 @@ function StructuredContextFacts({
           ) : null}
         </div>
       );
-    case "multiAgentContext":
-      return (
-        <>
-          <ContextFactList facts={[[t("currentThread"), structured.currentThreadPath || t("unknownPath")]]} />
-          <h4>{t("directSubagents")}</h4>
-          {structured.directSubagentPaths.length > 0 ? (
-            <ul className="context-inspector-compact-list">
-              {structured.directSubagentPaths.map((path) => (
-                <li key={path}>{path}</li>
-              ))}
-            </ul>
-          ) : (
-            <TypedEmpty copy={t("noSubagents")} />
-          )}
-        </>
-      );
     case "runtimeActivity":
       return (
         <div className="context-inspector-status-groups">

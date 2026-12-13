@@ -771,13 +771,11 @@ pub(crate) fn subagent_source_name(subagent_source: &SubAgentSource) -> String {
     }
 }
 
-pub(crate) fn subagent_parent_thread_id(subagent_source: &SubAgentSource) -> Option<String> {
-    match subagent_source {
-        SubAgentSource::ThreadSpawn {
-            parent_thread_id, ..
-        } => Some(parent_thread_id.to_string()),
-        _ => None,
-    }
+pub(crate) fn subagent_parent_thread_id(_subagent_source: &SubAgentSource) -> Option<String> {
+    // The server no longer records parent thread ids in the session source; the
+    // client owns thread hierarchy. Callers fall back to an explicit
+    // `parent_thread_id` field when available.
+    None
 }
 
 fn analytics_hook_status(status: HookRunStatus) -> HookRunStatus {

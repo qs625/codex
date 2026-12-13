@@ -108,16 +108,6 @@ impl ToolService {
     ) -> ToolServiceFuture<'_, Result<ToolCallOutcome, FunctionCallError>> {
         let tool_request = Self::typed_request(request.tool);
         let domain = domains::classify_tool_name(&tool_request, &request.call.tool_name);
-        if matches!(domain, domains::ToolDomain::Workflow) {
-            let workflow_api = Arc::clone(&self.workflow_api);
-            let turn = Arc::clone(&tool_request.turn);
-            let call = request.call;
-            return Box::pin(async move {
-                domains::workflow::dispatch(workflow_api, turn, call)
-                    .await
-                    .map(ToolCallOutcome::ReturnToModel)
-            });
-        }
         let code_mode_nested_tool_specs = if matches!(domain, domains::ToolDomain::CodeMode)
             && domains::code_mode::requires_nested_tool_specs(&request.call)
         {
@@ -327,7 +317,6 @@ impl ToolService {
                     )
                     .await
                 }
-                domains::ToolDomain::Workflow => unreachable!("workflow handled above"),
                 // An unrecognised tool name is a model mistake, not a runtime
                 // fault: returning it to the model lets the turn continue with a
                 // corrected call. Making this fatal killed whole turns whenever a

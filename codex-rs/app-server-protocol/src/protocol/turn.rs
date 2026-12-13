@@ -313,6 +313,21 @@ pub enum UserInput {
         comment: String,
         selections: Vec<ConversationAnnotationSelection>,
     },
+    /// Client-authored inter-agent message envelope.
+    ///
+    /// The client owns agent identity, so `author` / `recipient` are opaque
+    /// strings the server records verbatim. The tag is `inter_agent` to match
+    /// the shipped client wire form.
+    #[serde(rename = "inter_agent")]
+    #[cfg_attr(feature = "schema-export", ts(rename = "inter_agent"))]
+    InterAgent {
+        author: String,
+        recipient: String,
+        #[serde(default)]
+        operation: String,
+        #[serde(default)]
+        content: String,
+    },
 }
 
 impl UserInput {
@@ -348,6 +363,17 @@ impl UserInput {
                 comment,
                 selections,
             },
+            UserInput::InterAgent {
+                author,
+                recipient,
+                operation,
+                content,
+            } => CoreUserInput::InterAgent {
+                author,
+                recipient,
+                operation,
+                content,
+            },
         }
     }
 }
@@ -379,6 +405,17 @@ impl From<CoreUserInput> for UserInput {
                 comment,
                 selections,
             },
+            CoreUserInput::InterAgent {
+                author,
+                recipient,
+                operation,
+                content,
+            } => UserInput::InterAgent {
+                author,
+                recipient,
+                operation,
+                content,
+            },
             _ => unreachable!("unsupported user input variant"),
         }
     }
@@ -392,6 +429,15 @@ impl UserInput {
             | UserInput::LocalImage { .. }
             | UserInput::Skill { .. }
             | UserInput::Mention { .. } => 0,
+            UserInput::InterAgent {
+                author,
+                recipient,
+                operation,
+                content,
+            } => author.chars().count()
+                + recipient.chars().count()
+                + operation.chars().count()
+                + content.chars().count(),
             UserInput::ConversationAnnotation {
                 id,
                 destination_thread_id,

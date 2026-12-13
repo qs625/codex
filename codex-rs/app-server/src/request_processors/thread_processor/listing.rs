@@ -337,6 +337,15 @@ impl ThreadRequestProcessor {
         let backwards_cursor = stored_threads.first().and_then(|thread| {
             thread_backwards_cursor_for_sort_key(thread, store_sort_key, sort_direction)
         });
+        // Resolve the system `/self` rows from the already-read metadata before
+        // the stored threads are consumed by projection: the durable marker is
+        // authoritative and the legacy name is only a fallback, so this needs
+        // no extra per-row state DB reads. Only restart recovery consumes it.
+        let self_marker_ids = if include_restart_recovery == Some(true) {
+            self_marker_thread_ids(&stored_threads)
+        } else {
+            HashSet::new()
+        };
         let project_started = timings.trace_enabled.then(std::time::Instant::now);
         let data = self
             .project_listed_threads(stored_threads, use_state_db_only, timings)
@@ -347,13 +356,6 @@ impl ThreadRequestProcessor {
             let agent_role_known = std::sync::Arc::new(
                 restart_recovery_agent_role_known(&self.config_manager, &data).await,
             );
-            let marker_count = data
-                .iter()
-                .filter(|thread| {
-                    thread.agent_path.as_deref() == Some("/self")
-                        || thread.name.as_deref() == Some("/self")
-                })
-                .count();
             // Rows are independent of each other: each holds only its own
             // status-transition lock, and the per-thread runtime snapshots are
             // read-only. The durable boundary scan dominates the cost, so fan
@@ -392,7 +394,7 @@ impl ThreadRequestProcessor {
             )
             .await;
             let (ids, scanned_threads, cache_hits) =
-                apply_restart_recovery_verdicts(&data, &verdicts, marker_count);
+                apply_restart_recovery_verdicts(&data, &verdicts, &self_marker_ids);
             timings.restart_recovery = restart_recovery_started.map(|started| started.elapsed());
             timings.restart_recovery_scanned_threads = scanned_threads;
             timings.restart_recovery_cache_hits = cache_hits;
@@ -853,6 +855,7 @@ impl ThreadRequestProcessor {
         }
         projected_threads
     }
+
 
     async fn fetch_thread_list_pages(
         &self,
@@ -2341,7 +2344,7 @@ async fn restart_recovery_row_verdict<'a>(
 fn apply_restart_recovery_verdicts(
     data: &[Thread],
     verdicts: &[RestartRecoveryVerdict],
-    marker_count: usize,
+    self_marker_ids: &HashSet<String>,
 ) -> (Vec<String>, usize, usize) {
     debug_assert_eq!(
         data.len(),
@@ -2375,17 +2378,29 @@ fn apply_restart_recovery_verdicts(
                 "skipping restart recovery candidate with unresolvable stored agent role"
             );
         }
-        if marker_count == 1
-            && (thread.agent_path.as_deref() == Some("/self")
-                || thread.name.as_deref() == Some("/self"))
-        {
-            tracing::info!(target: "app_server.restart_recovery", marker_count, decision = verdict.decision, "self_marker");
+        if self_marker_ids.len() == 1 && self_marker_ids.contains(&thread.id) {
+            tracing::info!(target: "app_server.restart_recovery", marker_count = self_marker_ids.len(), decision = verdict.decision, "self_marker");
         }
     }
-    if marker_count > 1 {
-        tracing::warn!(target: "app_server.restart_recovery", marker_count, decision = "ambiguous", "self_marker");
+    if self_marker_ids.len() > 1 {
+        tracing::warn!(target: "app_server.restart_recovery", marker_count = self_marker_ids.len(), decision = "ambiguous", "self_marker");
     }
     (ids, scanned_threads, cache_hits)
+}
+
+/// Resolves the `/self` system-root rows for restart-recovery diagnostics.
+///
+/// The durable `system_thread` marker written at `thread/start` is the
+/// authority; the legacy `/self` display name remains a fallback for rows
+/// created before the marker existed.
+fn self_marker_thread_ids(threads: &[StoredThread]) -> HashSet<String> {
+    threads
+        .iter()
+        .filter(|thread| {
+            thread.system_thread.is_some() || thread.name.as_deref() == Some("/self")
+        })
+        .map(|thread| thread.thread_id.to_string())
+        .collect()
 }
 
 fn trim_owned_nonempty(mut value: String) -> Option<String> {
@@ -2623,7 +2638,6 @@ mod tests {
     use app_server_protocol::ThreadSourceKind;
     use chrono::DateTime;
     use chrono::Utc;
-    use protocol::AgentPath;
     use protocol::protocol::AskForApproval;
     use protocol::protocol::SandboxPolicy;
     use protocol::protocol::SessionSource;
@@ -2742,7 +2756,6 @@ mod tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             name: None,
             skills: Vec::new(),
@@ -2933,15 +2946,13 @@ mod tests {
             .iter()
             .map(|verdict| (verdict.decision.to_string(), verdict.scanned))
             .collect();
-        let marker_count = threads
+        let self_marker_ids: HashSet<String> = threads
             .iter()
-            .filter(|thread| {
-                thread.agent_path.as_deref() == Some("/self")
-                    || thread.name.as_deref() == Some("/self")
-            })
-            .count();
+            .filter(|thread| thread.name.as_deref() == Some("/self"))
+            .map(|thread| thread.id.clone())
+            .collect();
         let (ids, scanned, _cache_hits) =
-            apply_restart_recovery_verdicts(&threads, &verdicts, marker_count);
+            apply_restart_recovery_verdicts(&threads, &verdicts, &self_marker_ids);
         (per_row, ids, scanned)
     }
 
@@ -3405,7 +3416,7 @@ mod tests {
         }
 
         let mut first = recovery_thread(ThreadId::new(), interrupted(), false);
-        first.agent_path = Some("/self".to_string());
+        first.name = Some("/self".to_string());
         let mut second = recovery_thread(ThreadId::new(), interrupted(), false);
         second.name = Some("/self".to_string());
         let data = vec![first, second];
@@ -3425,7 +3436,7 @@ mod tests {
         let captured = Captured::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
         let (ids, scanned, cache_hits) = tracing::subscriber::with_default(subscriber, || {
-            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 2)
+            apply_restart_recovery_verdicts(&data, &verdicts, &data.iter().map(|thread| thread.id.clone()).collect())
         });
 
         assert_eq!(ids, vec![data[0].id.clone()]);
@@ -3489,7 +3500,7 @@ mod tests {
         }
 
         let mut thread = recovery_thread(ThreadId::new(), interrupted(), false);
-        thread.agent_path = Some("/self".to_string());
+        thread.name = Some("/self".to_string());
         let data = vec![thread];
         let verdicts = vec![RestartRecoveryVerdict {
             decision: "eligible",
@@ -3500,7 +3511,7 @@ mod tests {
         let captured = Captured::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
         let _ = tracing::subscriber::with_default(subscriber, || {
-            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 1)
+            apply_restart_recovery_verdicts(&data, &verdicts, &data.iter().map(|thread| thread.id.clone()).collect())
         });
 
         let events = captured.events.lock().unwrap().clone();
@@ -3540,7 +3551,7 @@ mod tests {
             },
         ];
         let (_ids, scanned, cache_hits) =
-            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 0);
+            apply_restart_recovery_verdicts(&data, &verdicts, &HashSet::new());
         assert_eq!(scanned, 2, "two rows issued the durable probe");
         assert_eq!(cache_hits, 1, "one of those probes was a cache hit");
     }
@@ -3601,7 +3612,7 @@ mod tests {
         let captured = Captured::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
         let (ids, scanned, _) = tracing::subscriber::with_default(subscriber, || {
-            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 0)
+            apply_restart_recovery_verdicts(&data, &verdicts, &HashSet::new())
         });
         assert!(ids.is_empty());
         assert_eq!(scanned, 0);
@@ -4188,6 +4199,7 @@ mod tests {
             thread_id: ThreadId::new(),
             rollout_path: None,
             forked_from_id: None,
+            agent_path: None,
             preview: "preview".to_string(),
             name: None,
             model_provider: "openai".to_string(),
@@ -4201,9 +4213,9 @@ mod tests {
             source,
             thread_source: None,
             root_thread_mode: None,
+            system_thread: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             approval_mode: AskForApproval::OnRequest,
             sandbox_policy: SandboxPolicy::new_read_only_policy(),
@@ -4213,6 +4225,31 @@ mod tests {
             skills: Vec::new(),
             history: None,
         }
+    }
+
+    #[test]
+    fn self_marker_ids_prefer_persisted_marker_over_display_name() {
+        let mut marked = stored_thread_for_filter(SessionSource::Cli, test_path_buf("/workspace"));
+        marked.system_thread = Some(protocol::protocol::SystemThreadKind::SelfProject);
+        marked.name = Some("Self Project".to_string());
+
+        let mut named = stored_thread_for_filter(SessionSource::Cli, test_path_buf("/workspace"));
+        named.name = Some("/self".to_string());
+
+        let other = stored_thread_for_filter(SessionSource::Cli, test_path_buf("/workspace"));
+
+        let ids = self_marker_thread_ids(&[marked.clone(), named.clone(), other.clone()]);
+
+        assert!(
+            ids.contains(&marked.thread_id.to_string()),
+            "a persisted systemThread marker must be recognized without the /self name"
+        );
+        assert!(
+            ids.contains(&named.thread_id.to_string()),
+            "legacy rows without the marker must still fall back to the /self name"
+        );
+        assert!(!ids.contains(&other.thread_id.to_string()));
+        assert_eq!(ids.len(), 2);
     }
 
     fn thread_list_query_for_filter(
@@ -4254,7 +4291,6 @@ mod tests {
                 reasoning_effort: None,
                 personality: None,
                 session_source: protocol::protocol::SessionSource::Cli,
-                root_agent_path: None,
                 root_agent_role: None,
                 thread_source: None,
             },
@@ -4283,13 +4319,7 @@ mod tests {
                 ThreadSourceKind::SubAgentOther,
             ),
             (
-                SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                    parent_thread_id,
-                    depth: 1,
-                    agent_path: None,
-                    agent_nickname: None,
-                    agent_role: None,
-                }),
+                SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
                 ThreadSourceKind::SubAgentThreadSpawn,
             ),
         ];
@@ -4305,17 +4335,9 @@ mod tests {
 
     #[test]
     fn post_store_filter_ignores_thread_spawn_metadata_payload() {
-        let nested_path = AgentPath::try_from("/nested/agent").expect("agent path");
         for nested_metadata in [false, true] {
-            let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: ThreadId::new(),
-                depth: 2,
-                agent_path: nested_metadata.then_some(nested_path.clone()),
-                agent_nickname: nested_metadata.then(|| "nested".to_string()),
-                agent_role: nested_metadata.then(|| "nested-role".to_string()),
-            });
+            let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: nested_metadata.then(|| "nested".to_string()), agent_role: nested_metadata.then(|| "nested-role".to_string()) });
             let mut thread = stored_thread_for_filter(source, test_path_buf("/workspace"));
-            thread.agent_path = Some("/top-level/conflict".to_string());
             thread.agent_nickname = Some("top-level".to_string());
             thread.agent_role = Some("top-level-role".to_string());
 
@@ -4383,7 +4405,6 @@ mod tests {
                 reasoning_effort: None,
                 personality: None,
                 session_source: protocol::protocol::SessionSource::Cli,
-                root_agent_path: None,
                 root_agent_role: None,
                 thread_source: None,
             },
@@ -5565,7 +5586,6 @@ mod live_restart_history_cache_tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             name: None,
             skills: Vec::new(),

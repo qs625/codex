@@ -653,6 +653,39 @@
           ],
           "title": "ConversationAnnotationUserInput",
           "type": "object"
+        },
+        {
+          "description": "Client-authored inter-agent message envelope.\n\nThe client owns agent identity, so `author` / `recipient` are opaque strings the server records verbatim. The tag is `inter_agent` to match the shipped client wire form.",
+          "properties": {
+            "author": {
+              "type": "string"
+            },
+            "content": {
+              "default": "",
+              "type": "string"
+            },
+            "operation": {
+              "default": "",
+              "type": "string"
+            },
+            "recipient": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "inter_agent"
+              ],
+              "title": "InterAgentUserInputType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "author",
+            "recipient",
+            "type"
+          ],
+          "title": "InterAgentUserInput",
+          "type": "object"
         }
       ]
     }

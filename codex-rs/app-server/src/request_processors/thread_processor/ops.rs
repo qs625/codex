@@ -5,7 +5,6 @@ use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleActiveFlag;
 use app_server_protocol::ThreadLifecycleFinalStatus;
 use app_server_protocol::ThreadLifecycleWaitReason;
-use protocol::AgentPath;
 use protocol::protocol::AgentStatus;
 use thread_service_api::ThreadRuntimeStatus;
 
@@ -42,49 +41,17 @@ pub(super) async fn send_thread_snapshot_injected_context_item_notifications(
 
 #[derive(Debug, Clone)]
 pub(super) struct ThreadStartAgent {
-    pub(super) agent_path: Option<AgentPath>,
     pub(super) agent_role: Option<String>,
 }
 
 pub(super) fn parse_thread_start_agent(
-    agent_path: Option<String>,
-    task_name: Option<String>,
     agent_type: Option<String>,
 ) -> Result<Option<ThreadStartAgent>, JSONRPCErrorError> {
-    let agent_path = agent_path
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-    let task_name = task_name
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
     let agent_role = agent_type
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
 
-    if let Some(agent_path) = agent_path {
-        let agent_path = AgentPath::try_from(agent_path.as_str())
-            .map_err(|err| invalid_request(format!("invalid agentPath `{agent_path}`: {err}")))?;
-        return Ok(Some(ThreadStartAgent {
-            agent_path: Some(agent_path),
-            agent_role,
-        }));
-    }
-
-    if let Some(task_name) = task_name {
-        let agent_path = if task_name.starts_with('/') {
-            AgentPath::try_from(task_name.as_str())
-        } else {
-            AgentPath::derive(None, task_name.as_str())
-        }
-        .map_err(|err| invalid_request(format!("invalid taskName `{task_name}`: {err}")))?;
-        return Ok(Some(ThreadStartAgent {
-            agent_path: Some(agent_path),
-            agent_role,
-        }));
-    }
-
     Ok(agent_role.map(|agent_role| ThreadStartAgent {
-        agent_path: None,
         agent_role: Some(agent_role),
     }))
 }
@@ -483,6 +450,7 @@ impl ThreadRequestProcessor {
         typesafe_overrides: ConfigOverrides,
         dynamic_tools: Option<Vec<ApiDynamicToolSpec>>,
         thread_mode: Option<app_server_protocol::ThreadMode>,
+        system_thread: Option<app_server_protocol::SystemThreadKind>,
         thread_start_agent: Option<ThreadStartAgent>,
         session_start_source: Option<app_server_protocol::ThreadStartSource>,
         thread_source: Option<protocol::protocol::ThreadSource>,
@@ -604,13 +572,10 @@ impl ThreadRequestProcessor {
                     agent_metadata: thread_start_agent
                         .clone()
                         .map(|agent| AgentMetadata {
-                            agent_path: agent.agent_path,
                             agent_role: agent.agent_role,
                             ..Default::default()
                         })
-                        .filter(|metadata| {
-                            metadata.agent_path.is_some() || metadata.agent_role.is_some()
-                        }),
+                        .filter(|metadata| metadata.agent_role.is_some()),
                     thread_source,
                     dynamic_tools: core_dynamic_tools,
                     persist_extended_history: false,
@@ -667,16 +632,23 @@ impl ThreadRequestProcessor {
             if agent.agent_role.is_some() {
                 thread.agent_role = agent.agent_role.clone();
             }
-            if let Some(agent_path) = agent.agent_path.as_ref() {
-                thread.agent_path = Some(agent_path.to_string());
-            }
         }
-        if thread.agent_path.is_none()
-            && matches!(thread_mode, Some(app_server_protocol::ThreadMode::Project))
+        if let Some(system_thread) = system_thread
+            && let Err(err) = thread_store
+                .update_thread_metadata(thread_store_api::UpdateThreadMetadataParams {
+                    thread_id,
+                    patch: StoreThreadMetadataPatch {
+                        system_thread: Some(system_thread),
+                        ..Default::default()
+                    },
+                    include_archived: false,
+                })
+                .await
         {
-            thread.agent_path = Some(
-                thread_service_api::project_root_agent_path_from_cwd(config_snapshot.cwd.as_path())
-                    .to_string(),
+            tracing::warn!(
+                %thread_id,
+                ?system_thread,
+                "failed to persist system thread marker: {err}"
             );
         }
 
@@ -1223,80 +1195,18 @@ mod tests {
     use app_server_protocol::ThreadLifecycleWaitReason;
 
     #[test]
-    fn parse_thread_start_agent_derives_path_from_task_name() {
-        let agent = parse_thread_start_agent(
-            None,
-            Some("owner_dev".to_string()),
-            Some("feature-owner".to_string()),
-        )
-        .expect("valid agent")
-        .expect("agent metadata");
-
-        assert_eq!(
-            agent.agent_path.as_ref().map(ToString::to_string),
-            Some("/owner_dev".to_string())
-        );
-        assert_eq!(agent.agent_role.as_deref(), Some("feature-owner"));
-    }
-
-    #[test]
-    fn parse_thread_start_agent_accepts_root_level_agent_path() {
-        let agent = parse_thread_start_agent(
-            None,
-            Some("/owner_dev".to_string()),
-            Some("feature-owner".to_string()),
-        )
-        .expect("valid agent path")
-        .expect("agent metadata");
-
-        assert_eq!(
-            agent.agent_path.as_ref().map(ToString::to_string),
-            Some("/owner_dev".to_string())
-        );
-        assert_eq!(agent.agent_role.as_deref(), Some("feature-owner"));
-    }
-
-    #[test]
-    fn parse_thread_start_agent_rejects_invalid_task_name() {
-        let error = parse_thread_start_agent(None, Some("OwnerDev".to_string()), None)
-            .expect_err("invalid task name should fail");
-
-        assert!(error.message.contains("invalid taskName"));
-    }
-
-    #[test]
-    fn parse_thread_start_agent_role_only_does_not_create_root_metadata() {
-        let agent = parse_thread_start_agent(None, None, Some("feature-owner".to_string()))
+    fn parse_thread_start_agent_keeps_role_only() {
+        let agent = parse_thread_start_agent(Some("feature-owner".to_string()))
             .expect("valid role")
             .expect("role should be preserved");
 
-        assert!(agent.agent_path.is_none());
         assert_eq!(agent.agent_role.as_deref(), Some("feature-owner"));
     }
 
     #[test]
-    fn parse_thread_start_agent_prefers_canonical_agent_path() {
-        let agent = parse_thread_start_agent(
-            Some("/sia_agent_session_hub".to_string()),
-            Some("legacy_alias".to_string()),
-            Some("feature-owner".to_string()),
-        )
-        .expect("valid canonical path")
-        .expect("agent metadata");
-
-        assert_eq!(
-            agent.agent_path.as_ref().map(ToString::to_string),
-            Some("/sia_agent_session_hub".to_string())
-        );
-        assert_eq!(agent.agent_role.as_deref(), Some("feature-owner"));
-    }
-
-    #[test]
-    fn parse_thread_start_agent_rejects_invalid_canonical_agent_path() {
-        let error = parse_thread_start_agent(Some("relative".to_string()), None, None)
-            .expect_err("canonical path must be absolute");
-
-        assert!(error.message.contains("invalid agentPath"));
+    fn parse_thread_start_agent_ignores_blank_role() {
+        assert!(parse_thread_start_agent(Some("   ".to_string())).expect("blank is accepted").is_none());
+        assert!(parse_thread_start_agent(None).expect("missing is accepted").is_none());
     }
 
     #[test]

@@ -65,7 +65,6 @@ fn apply_session_meta_from_item(metadata: &mut ThreadMetadata, meta_line: &Sessi
     metadata.root_thread_mode = meta_line.meta.root_thread_mode;
     metadata.agent_nickname = meta_line.meta.agent_nickname.clone();
     metadata.agent_role = meta_line.meta.agent_role.clone();
-    metadata.agent_path = meta_line.meta.agent_path.clone();
     if let Some(provider) = meta_line.meta.model_provider.as_deref() {
         metadata.model_provider = provider.to_string();
     }
@@ -108,12 +107,7 @@ fn apply_event_msg(metadata: &mut ThreadMetadata, event: &EventMsg) {
                 metadata.first_user_message = preview.clone();
             }
             set_preview_if_empty(metadata, preview);
-            let title_eligible = metadata.root_thread_mode == Some(RootThreadMode::Chat)
-                || (metadata.root_thread_mode.is_none()
-                    && metadata
-                        .agent_path
-                        .as_deref()
-                        .is_some_and(protocol::is_generated_chat_root_agent_path));
+            let title_eligible = metadata.root_thread_mode == Some(RootThreadMode::Chat);
             if title_eligible && metadata.title.is_empty() {
                 let title = strip_user_message_prefix(user.message.as_str());
                 if !title.is_empty() {
@@ -300,7 +294,6 @@ mod tests {
     #[test]
     fn event_msg_user_messages_do_not_set_title_without_typed_chat_mode() {
         let mut metadata = metadata_for_test();
-        metadata.agent_path = Some("/project".to_string());
         let item = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
             message: format!("{USER_MESSAGE_BEGIN} legacy project request"),
             images: Some(vec![]),
@@ -317,24 +310,6 @@ mod tests {
         );
         assert_eq!(metadata.preview.as_deref(), Some("legacy project request"));
         assert_eq!(metadata.title, "");
-    }
-
-    #[test]
-    fn event_msg_user_messages_set_title_for_legacy_generated_chat_path() {
-        let mut metadata = metadata_for_test();
-        metadata.agent_path = Some("/chat_0123456789abcdef0123456789abcdef".to_string());
-        let item = RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
-            message: format!("{USER_MESSAGE_BEGIN} legacy chat request"),
-            images: Some(vec![]),
-            local_images: vec![],
-            skills: Vec::new(),
-            text_elements: vec![],
-        }));
-
-        apply_rollout_item(&mut metadata, &item, "test-provider");
-
-        assert_eq!(metadata.preview.as_deref(), Some("legacy chat request"));
-        assert_eq!(metadata.title, "legacy chat request");
     }
 
     #[test]
@@ -444,8 +419,7 @@ mod tests {
                     source: SessionSource::Cli,
                     thread_source: None,
                     root_thread_mode: None,
-                    agent_path: None,
-                    agent_nickname: None,
+                            agent_nickname: None,
                     agent_role: None,
                     model_provider: Some("openai".to_string()),
                     base_instructions: None,
@@ -580,8 +554,7 @@ mod tests {
                     source: SessionSource::Cli,
                     thread_source: None,
                     root_thread_mode: None,
-                    agent_path: None,
-                    agent_nickname: None,
+                            agent_nickname: None,
                     agent_role: None,
                     model_provider: Some("openai".to_string()),
                     base_instructions: None,
@@ -638,7 +611,7 @@ mod tests {
             source: "cli".to_string(),
             thread_source: None,
             root_thread_mode: None,
-            agent_path: None,
+            system_thread: None,
             agent_nickname: None,
             agent_role: None,
             model_provider: "openai".to_string(),

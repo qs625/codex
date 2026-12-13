@@ -327,7 +327,6 @@ impl ConsolidationThreadConfig {
         config.mcp_servers = Constrained::allow_only(HashMap::new());
         config.permissions.approval_policy = Constrained::allow_only(AskForApproval::Never);
         let _ = config.features.disable(Feature::SpawnCsv);
-        let _ = config.features.disable(Feature::Collab);
         let _ = config.features.disable(Feature::MemoryTool);
         let _ = config.features.disable(Feature::Plugins);
         let _ = config.features.disable(Feature::SkillMcpDependencyInstall);
@@ -607,7 +606,6 @@ mod tests {
             reasoning_effort: None,
             personality: None,
             session_source: SessionSource::Cli,
-            root_agent_path: None,
             root_agent_role: None,
             thread_source: Some(ThreadSource::User),
         };

@@ -650,7 +650,22 @@ impl InterAgentCommunication {
 }
 
 impl InterAgentOperation {
-    fn model_context_label(self) -> &'static str {
+    /// Parse an opaque client-supplied operation label.
+    ///
+    /// Accepts both the canonical snake_case wire form (`spawn_agent`) and the
+    /// legacy camelCase label. Unknown labels map to `Unknown` rather than
+    /// failing, since the operation is a client fact.
+    pub fn from_client_label(label: &str) -> Self {
+        match label.trim() {
+            "spawn_agent" | "spawnAgent" => Self::SpawnAgent,
+            "send_message" | "sendMessage" => Self::SendMessage,
+            "followup_task" | "followupTask" => Self::FollowupTask,
+            "child_completion" | "childCompletion" => Self::ChildCompletion,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub(crate) fn model_context_label(self) -> &'static str {
         match self {
             Self::Unknown => "unknown",
             Self::SpawnAgent => "spawn_agent",

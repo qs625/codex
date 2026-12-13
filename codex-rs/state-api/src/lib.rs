@@ -58,14 +58,6 @@ pub use thread_metadata::epoch_millis_to_datetime;
 /// Environment variable for overriding the SQLite state database home directory.
 pub const SQLITE_HOME_ENV: &str = "CODEX_SQLITE_HOME";
 
-/// Status attached to a directional thread-spawn edge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, AsRefStr, Display, EnumString)]
-#[strum(serialize_all = "snake_case")]
-pub enum DirectionalThreadSpawnEdgeStatus {
-    Open,
-    Closed,
-}
-
 /// Durable lifecycle state for an agent subtree deletion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, AsRefStr, Display, EnumString)]
 #[strum(serialize_all = "snake_case")]
@@ -81,14 +73,6 @@ pub enum AgentDeletionAdmission {
     Started,
     AlreadyDeleted,
     Conflict,
-}
-
-/// Result of atomically admitting a persisted parent-child spawn edge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThreadSpawnEdgeAdmission {
-    Persisted,
-    ParentUnavailable,
-    ChildUnavailable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

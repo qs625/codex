@@ -18,7 +18,7 @@ use crate::domains::ToolDomain;
 
 fn needs_display(domain: ToolDomain, name: &str) -> bool {
     match domain {
-        ToolDomain::Discovery | ToolDomain::Goal | ToolDomain::Workflow => true,
+        ToolDomain::Discovery | ToolDomain::Goal => true,
         ToolDomain::Function => matches!(
             name,
             "request_permissions"
@@ -209,10 +209,10 @@ mod tests {
         // The removed update_plan tool must not reappear in any spec surface,
         // including the code-mode exec definition list.
         assert!(!names.contains("update_plan"));
-        let expected = "poll_event agent_role_load apply_patch command_write_stdin tool_search request_plugin_install exec_command list_commands list_subscriptions request_permissions request_user_input view_image get_goal create_goal update_goal imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource workflow_list workflow_describe workflow_start workflow_status workflow_resume workflow_abort exec cancel_exec"
+        let expected = "poll_event agent_role_load apply_patch command_write_stdin tool_search request_plugin_install exec_command list_commands list_subscriptions request_permissions request_user_input view_image get_goal create_goal update_goal imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource exec cancel_exec"
             .split_whitespace().map(str::to_string).collect::<BTreeSet<_>>();
         assert_eq!(names, expected);
-        assert_eq!(names.len(), 27);
+        assert_eq!(names.len(), 21);
         let wrapped = names
             .iter()
             .filter(|name| {
@@ -257,12 +257,6 @@ mod tests {
             ),
             ("get_goal", "{}"),
             ("update_goal", r#"{"status":"complete"}"#),
-            ("workflow_list", "{}"),
-            ("workflow_describe", "{}"),
-            ("workflow_start", "{}"),
-            ("workflow_status", "{}"),
-            ("workflow_resume", "{}"),
-            ("workflow_abort", "{}"),
             ("get_goal", "{"),
             ("list_commands", "{"),
             ("read_agent", "{"),
@@ -309,8 +303,6 @@ mod tests {
                     code_mode_host: None,
                 })
                 .await;
-            // The first five calls are the ones that succeed; the removed
-            // update_plan entry no longer shifts this window.
             let expected_ok = index <= 4;
             if expected_ok {
                 assert!(

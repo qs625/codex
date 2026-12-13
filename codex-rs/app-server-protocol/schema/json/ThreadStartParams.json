@@ -121,6 +121,7 @@
       "type": "string"
     },
     "SystemThreadKind": {
+      "description": "Narrow system-owned root identity requested at thread creation.",
       "enum": [
         "selfProject"
       ],
@@ -165,14 +166,8 @@
     }
   },
   "properties": {
-    "agentPath": {
-      "description": "Canonical global identity for a newly created root thread. Typed Project clients should send this field instead of overloading `taskName`; omitted Project identities retain the cwd-derived virtual compatibility path.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "agentType": {
+      "description": "Optional agent role configuration for this thread.",
       "type": [
         "string",
         "null"
@@ -303,14 +298,7 @@
           "type": "null"
         }
       ],
-      "description": "Narrow system-owned root identity. This is separate from the client-supplied `agentPath` used by ordinary Project roots."
-    },
-    "taskName": {
-      "description": "Legacy root identity alias used only when `agentPath` is omitted. `agentPath` always takes precedence.",
-      "type": [
-        "string",
-        "null"
-      ]
+      "description": "Narrow system-owned root identity. The canonical `/self` identity is maintained by the client."
     },
     "threadMode": {
       "anyOf": [

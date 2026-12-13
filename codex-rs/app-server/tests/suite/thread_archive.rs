@@ -27,7 +27,6 @@ use rollout::ARCHIVED_SESSIONS_SUBDIR;
 use rollout::SESSIONS_SUBDIR;
 use rollout::find_archived_thread_path_by_id_str;
 use rollout::find_thread_path_by_id_str;
-use state::DirectionalThreadSpawnEdgeStatus;
 use state::StateRuntime;
 use state::ThreadMetadata;
 use std::path::Path;
@@ -226,10 +225,10 @@ async fn thread_archive_missing_rollout_file_with_metadata_is_idempotent_success
             source: "cli".to_string(),
             thread_source: None,
             root_thread_mode: None,
+            system_thread: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
-            model_provider: "mock_provider".to_string(),
+                model_provider: "mock_provider".to_string(),
             model: Some("mock-model".to_string()),
             reasoning_effort: None,
             run_config: None,
@@ -327,20 +326,6 @@ async fn thread_archive_archives_spawned_descendants() -> Result<()> {
     state_db
         .mark_backfill_complete(/*last_watermark*/ None)
         .await?;
-    state_db
-        .upsert_thread_spawn_edge(
-            parent_thread_id,
-            child_thread_id,
-            DirectionalThreadSpawnEdgeStatus::Closed,
-        )
-        .await?;
-    state_db
-        .upsert_thread_spawn_edge(
-            child_thread_id,
-            grandchild_thread_id,
-            DirectionalThreadSpawnEdgeStatus::Open,
-        )
-        .await?;
 
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
@@ -437,20 +422,6 @@ async fn thread_archive_succeeds_when_descendant_archive_fails() -> Result<()> {
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
     state_db
         .mark_backfill_complete(/*last_watermark*/ None)
-        .await?;
-    state_db
-        .upsert_thread_spawn_edge(
-            parent_thread_id,
-            child_thread_id,
-            DirectionalThreadSpawnEdgeStatus::Closed,
-        )
-        .await?;
-    state_db
-        .upsert_thread_spawn_edge(
-            child_thread_id,
-            grandchild_thread_id,
-            DirectionalThreadSpawnEdgeStatus::Open,
-        )
         .await?;
 
     let child_rollout_path =
@@ -558,13 +529,6 @@ async fn thread_archive_succeeds_when_spawned_descendant_is_missing() -> Result<
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
     state_db
         .mark_backfill_complete(/*last_watermark*/ None)
-        .await?;
-    state_db
-        .upsert_thread_spawn_edge(
-            parent_thread_id,
-            missing_child_thread_id,
-            DirectionalThreadSpawnEdgeStatus::Closed,
-        )
         .await?;
 
     let mut mcp = McpProcess::new(codex_home.path()).await?;

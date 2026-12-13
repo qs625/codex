@@ -393,19 +393,6 @@ fn canonicalize_snapshot_text(text: &str) -> String {
         }
         return "<ENVIRONMENT_CONTEXT>".to_string();
     }
-    if text.starts_with("<multiagent_context>") {
-        let direct_subagent_count = text
-            .split_once("<direct_subagents>")
-            .and_then(|(_, rest)| rest.split_once("</direct_subagents>"))
-            .map(|(subagents, _)| {
-                subagents
-                    .lines()
-                    .filter(|line| line.contains("<canonical_path>"))
-                    .count()
-            })
-            .unwrap_or(0);
-        return format!("<MULTIAGENT_CONTEXT:direct_subagents={direct_subagent_count}>");
-    }
     if text.starts_with("You are performing a CONTEXT CHECKPOINT COMPACTION.") {
         return "<SUMMARIZATION_PROMPT>".to_string();
     }
@@ -668,28 +655,6 @@ mod tests {
         );
 
         assert_eq!(rendered, "00:message/user:<ENVIRONMENT_CONTEXT:cwd=<CWD>>");
-    }
-
-    #[test]
-    fn redacted_text_mode_normalizes_multiagent_context() {
-        let items = vec![json!({
-            "type": "message",
-            "role": "user",
-            "content": [{
-                "type": "input_text",
-                "text": "<multiagent_context>\n  <current_thread_canonical_path>/root</current_thread_canonical_path>\n  <direct_subagents>\n    <canonical_path>/root/atlas</canonical_path>\n    <canonical_path>/root/juniper</canonical_path>\n  </direct_subagents>\n</multiagent_context>"
-            }]
-        })];
-
-        let rendered = format_response_items_snapshot(
-            &items,
-            &ContextSnapshotOptions::default().render_mode(ContextSnapshotRenderMode::RedactedText),
-        );
-
-        assert_eq!(
-            rendered,
-            "00:message/user:<MULTIAGENT_CONTEXT:direct_subagents=2>"
-        );
     }
 
     #[test]

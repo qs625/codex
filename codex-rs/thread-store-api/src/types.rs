@@ -406,6 +406,8 @@ pub struct StoredThread {
     pub thread_source: Option<ThreadSource>,
     /// Product-level identity mode for root threads.
     pub root_thread_mode: Option<RootThreadMode>,
+    /// Narrow system-owned root identity, when this thread was started as one.
+    pub system_thread: Option<protocol::protocol::SystemThreadKind>,
     /// Optional random nickname for thread-spawn sub-agents.
     pub agent_nickname: Option<String>,
     /// Optional role for thread-spawn sub-agents.
@@ -594,6 +596,8 @@ pub struct ThreadMetadataPatch {
     pub thread_source: ClearableField<ThreadSource>,
     /// Product-level identity mode for root threads.
     pub root_thread_mode: Option<RootThreadMode>,
+    /// Narrow system-owned root identity, when this thread was started as one.
+    pub system_thread: Option<protocol::protocol::SystemThreadKind>,
     /// Optional agent nickname.
     #[serde(
         default,
@@ -687,6 +691,9 @@ impl ThreadMetadataPatch {
         if next.root_thread_mode.is_some() {
             self.root_thread_mode = next.root_thread_mode;
         }
+        if next.system_thread.is_some() {
+            self.system_thread = next.system_thread;
+        }
         if next.agent_nickname.is_some() {
             self.agent_nickname = next.agent_nickname;
         }
@@ -747,6 +754,7 @@ impl ThreadMetadataPatch {
             && self.source.is_none()
             && self.thread_source.is_none()
             && self.root_thread_mode.is_none()
+            && self.system_thread.is_none()
             && self.agent_nickname.is_none()
             && self.agent_role.is_none()
             && self.agent_path.is_none()

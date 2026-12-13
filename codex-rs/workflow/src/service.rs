@@ -18,15 +18,11 @@ use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::InterAgentOperation;
 use serde::Deserialize;
 use serde_json::Value;
-use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
-use thread_service_api::ThreadFollowupTaskInput;
 use thread_service_api::ThreadPollEvent;
 use thread_service_api::ThreadPollEventRequest;
 use thread_service_api::ThreadPollEventResult;
 use thread_service_api::ThreadServiceFuture;
-use thread_service_api::ThreadSpawnAgentRequest;
-use thread_service_api::ThreadSpawnAgentResult;
 use thread_service_api::ThreadTurnCapability;
 use tokio::sync::Mutex;
 use tool_types::FunctionCallError;
@@ -54,37 +50,13 @@ use workflow_api::WorkflowRuntimeError;
 use workflow_api::WorkflowRuntimeRequest;
 use workflow_api::WorkflowStartArgs;
 use workflow_api::WorkflowStatusArgs;
-use workflow_api::workflow_followup_task_tool_call;
 use workflow_api::workflow_legacy_agent_wait_tool_call;
 use workflow_api::workflow_poll_event_tool_call;
-use workflow_api::workflow_spawn_agent_tool_call;
 use workflow_api::workflow_tool_call_id;
 
 pub struct WorkflowService {
     workflow_runs: Arc<dyn WorkflowRunController>,
     thread_runtime: Weak<dyn WorkflowThreadRuntime>,
-}
-
-/// Native agent operations used by workflow runner scripts.
-///
-/// Workflow execution is currently exposed only for the native provider, so
-/// these methods intentionally keep native `spawn_agent` / `followup_task`
-/// semantics rather than pretending to be provider-neutral child spawning.
-pub trait WorkflowNativeAgentRuntime: Send + Sync + 'static {
-    fn spawn_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        request: ThreadSpawnAgentRequest,
-    ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>>;
-
-    fn followup_task<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-        input: ThreadFollowupTaskInput,
-    ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>>;
 }
 
 /// Native turn-bound poll/progress adapter used by workflow runner scripts.
@@ -105,39 +77,9 @@ pub trait WorkflowNativeTurnEventRuntime: Send + Sync + 'static {
     ) -> ThreadServiceFuture<'a, Result<(), String>>;
 }
 
-pub trait WorkflowThreadRuntime:
-    WorkflowNativeAgentRuntime + WorkflowNativeTurnEventRuntime + Send + Sync + 'static
-{
-}
+pub trait WorkflowThreadRuntime: WorkflowNativeTurnEventRuntime + Send + Sync + 'static {}
 
-impl<T> WorkflowThreadRuntime for T where
-    T: WorkflowNativeAgentRuntime + WorkflowNativeTurnEventRuntime + Send + Sync + 'static
-{
-}
-
-impl<T> WorkflowNativeAgentRuntime for T
-where
-    T: NativeAgentRuntime,
-{
-    fn spawn_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        request: ThreadSpawnAgentRequest,
-    ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>> {
-        NativeAgentRuntime::spawn_agent(self, turn, call_id, request)
-    }
-
-    fn followup_task<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-        input: ThreadFollowupTaskInput,
-    ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>> {
-        NativeAgentRuntime::followup_task(self, turn, call_id, target, input)
-    }
-}
+impl<T> WorkflowThreadRuntime for T where T: WorkflowNativeTurnEventRuntime + Send + Sync + 'static {}
 
 impl<T> WorkflowNativeTurnEventRuntime for T
 where
@@ -380,50 +322,9 @@ impl WorkflowRuntimeBridge for ThreadWorkflowRuntimeBridge {
                 ));
             };
             match request.method.as_str() {
-                "agent.spawn" => {
-                    let tool_call = workflow_spawn_agent_tool_call(&request)?;
-                    let spawn_request = workflow_spawn_agent_request(tool_call.arguments.clone())
-                        .map_err(runtime_error_from_tool_error)?;
-                    let result = thread_runtime
-                        .spawn_agent(
-                            Arc::clone(&turn),
-                            workflow_tool_call_id(&request, "spawn_agent"),
-                            spawn_request,
-                        )
-                        .await
-                        .map_err(runtime_error_from_tool_error)?;
-                    let agent_path = match result {
-                        ThreadSpawnAgentResult::WithNickname { task_name, .. }
-                        | ThreadSpawnAgentResult::HiddenMetadata { task_name } => task_name,
-                    };
-                    serde_json::to_value(WorkflowAgentBinding {
-                        stage_id: Some(tool_call.agent_id.clone()),
-                        agent_id: tool_call.agent_id,
-                        agent_path,
-                        workflow_id: Some(request.workflow_id),
-                        run_id: Some(request.run_id),
-                        thread_id: None,
-                        status: None,
-                        options: tool_call.options,
-                    })
-                    .map_err(|err| WorkflowRuntimeError::invalid_request(err.to_string()))
-                }
-                "agent.followup" => {
-                    let tool_call = workflow_followup_task_tool_call(&request)?;
-                    thread_runtime
-                        .followup_task(
-                            Arc::clone(&turn),
-                            workflow_tool_call_id(&request, "followup_task"),
-                            tool_call.target,
-                            ThreadFollowupTaskInput {
-                                message: tool_call.message,
-                                content_parts: Vec::new(),
-                            },
-                        )
-                        .await
-                        .map_err(runtime_error_from_tool_error)?;
-                    Ok(serde_json::json!({ "ok": true }))
-                }
+                "agent.spawn" | "agent.followup" => Err(WorkflowRuntimeError::unsupported(
+                    "workflow agent spawning is no longer supported: thread hierarchy and inter-agent routing are client-owned",
+                )),
                 "agent.wait" => {
                     let tool_call = workflow_legacy_agent_wait_tool_call(&request)?;
                     wait_for_workflow_agent(
@@ -761,45 +662,6 @@ impl WorkflowProgressSink for ThreadWorkflowProgressSink {
                 .await;
         })
     }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WorkflowSpawnAgentArgs {
-    message: String,
-    task_name: String,
-    agent_type: Option<String>,
-    cwd: Option<utils_absolute_path::AbsolutePathBuf>,
-    model: Option<String>,
-    reasoning_effort: Option<protocol::openai_models::ReasoningEffort>,
-    service_tier: Option<String>,
-}
-
-impl WorkflowSpawnAgentArgs {
-    fn into_request(self) -> Result<ThreadSpawnAgentRequest, FunctionCallError> {
-        Ok(ThreadSpawnAgentRequest {
-            message: self.message,
-            task_name: self.task_name,
-            provider: None,
-            agent_type: self.agent_type,
-            cwd: self.cwd,
-            model: self.model,
-            reasoning_effort: self.reasoning_effort,
-            service_tier: self.service_tier,
-        })
-    }
-}
-
-fn workflow_spawn_agent_request(
-    arguments: Value,
-) -> Result<ThreadSpawnAgentRequest, FunctionCallError> {
-    serde_json::from_value::<WorkflowSpawnAgentArgs>(arguments)
-        .map_err(|err| {
-            FunctionCallError::RespondToModel(format!(
-                "failed to parse workflow spawn_agent arguments: {err}"
-            ))
-        })?
-        .into_request()
 }
 
 fn runtime_error_from_tool_error(error: FunctionCallError) -> WorkflowRuntimeError {
