@@ -846,17 +846,9 @@ function makeSubagentThread(
     cwd: overrides.cwd ?? "/other/cwd/that/should/not/group",
     createdAt: overrides.createdAt ?? 10,
     updatedAt: overrides.updatedAt ?? 10,
-    source: {
-      subAgent: {
-        thread_spawn: {
-          parent_thread_id: parentThreadId,
-          depth: 1,
-          agent_path: agentPath,
-          agent_nickname: agentPath.split("/").at(-1) ?? id,
-          agent_role: overrides.agentRole ?? "worker",
-        },
-      },
-    },
+    // Server spawn edges are gone; parentage and identity are client-owned.
+    agentParentThreadId: parentThreadId,
+    agentPath,
     threadSource: "subagent",
     agentRole: overrides.agentRole ?? "worker",
     ...overrides,
@@ -2067,7 +2059,7 @@ test("buildAgentTree promotes a thread to root when its path parent is missing",
   );
 });
 
-test("buildAgentTree falls back to spawn parentage for a malformed agentPath", () => {
+test("buildAgentTree falls back to the client parent for a malformed agentPath", () => {
   const root = makeSidebarThread({
     id: "warn-root",
     agentPath: "/self",
@@ -2077,17 +2069,7 @@ test("buildAgentTree falls back to spawn parentage for a malformed agentPath", (
     id: "warn-child",
     agentPath: "self/relative",
     createdAt: 2,
-    source: {
-      subAgent: {
-        thread_spawn: {
-          parent_thread_id: root.id,
-          depth: 1,
-          agent_path: null,
-          agent_nickname: null,
-          agent_role: null,
-        },
-      },
-    },
+    agentParentThreadId: root.id,
     threadSource: "subagent",
   });
 
@@ -2126,17 +2108,7 @@ test("buildAgentTree treats a bare slash agentPath as missing, not malformed", (
     id: "slash-child",
     agentPath: "/self/slash-child",
     createdAt: 2,
-    source: {
-      subAgent: {
-        thread_spawn: {
-          parent_thread_id: root.id,
-          depth: 1,
-          agent_path: null,
-          agent_nickname: null,
-          agent_role: null,
-        },
-      },
-    },
+    agentParentThreadId: root.id,
     threadSource: "subagent",
   });
 
@@ -13973,7 +13945,7 @@ test("treeThreadLifecycleStatusClass leaves completed trees unchanged", () => {
   );
 });
 
-test("thread path helpers read snake_case thread spawn metadata", () => {
+test("thread path helpers read snake_case spawn metadata for display only", () => {
   const thread = {
     ...makeThread(),
     source: {
@@ -13987,13 +13959,15 @@ test("thread path helpers read snake_case thread spawn metadata", () => {
         },
       },
     },
+    // Parentage is client-owned now, not server spawn metadata.
+    agentParentThreadId: "parent-1",
   } satisfies Thread;
 
   assert.equal(getThreadPath(thread), "/root/worker");
   assert.equal(getParentThreadId(thread), "parent-1");
 });
 
-test("thread path helpers read camelCase thread spawn metadata", () => {
+test("thread path helpers read camelCase spawn metadata for display only", () => {
   const thread = {
     ...makeThread(),
     source: {
@@ -14007,6 +13981,7 @@ test("thread path helpers read camelCase thread spawn metadata", () => {
         },
       },
     } as unknown as Thread["source"],
+    agentParentThreadId: "parent-2",
   };
 
   assert.equal(getThreadPath(thread), "/root/reviewer");
@@ -14025,51 +14000,24 @@ test("buildCurrentThreadTodoItems only returns direct child threads", () => {
     id: "child",
     updatedAt: directChildUpdatedAt,
     name: "Direct Child",
-    source: {
-      subAgent: {
-        thread_spawn: {
-          parent_thread_id: "parent",
-          depth: 1,
-          agent_path: "/root/child",
-          agent_nickname: "child",
-          agent_role: "worker",
-        },
-      },
-    },
+    agentParentThreadId: "parent",
+    agentPath: "/root/child",
   } satisfies Thread;
   const sibling = {
     ...makeThread(),
     id: "sibling",
     updatedAt: 5,
     name: "Sibling",
-    source: {
-      subAgent: {
-        thread_spawn: {
-          parent_thread_id: "other-parent",
-          depth: 1,
-          agent_path: "/root/sibling",
-          agent_nickname: "sibling",
-          agent_role: "worker",
-        },
-      },
-    },
+    agentParentThreadId: "other-parent",
+    agentPath: "/root/sibling",
   } satisfies Thread;
   const grandchild = {
     ...makeThread(),
     id: "grandchild",
     updatedAt: 6,
     name: "Grandchild",
-    source: {
-      subAgent: {
-        thread_spawn: {
-          parent_thread_id: "child",
-          depth: 2,
-          agent_path: "/root/child/grandchild",
-          agent_nickname: "grandchild",
-          agent_role: "worker",
-        },
-      },
-    },
+    agentParentThreadId: "child",
+    agentPath: "/root/child/grandchild",
   } satisfies Thread;
 
   assert.deepEqual(

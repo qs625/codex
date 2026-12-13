@@ -1781,9 +1781,6 @@ function ConversationPanelImpl({
   const skillSlashSuggestions = slashSuggestions.filter(
     (suggestion) => suggestion.type === "skill",
   );
-  const workflowSlashSuggestions = slashSuggestions.filter(
-    (suggestion) => suggestion.type === "workflow",
-  );
   useEffect(() => {
     const initialResponse = emptyConversationSearchResponse(
       conversationSearchQuery,
@@ -2401,17 +2398,6 @@ function ConversationPanelImpl({
                       selectedOptionRef={selectedSlashOptionRef}
                       suggestions={commandSlashSuggestions}
                       title={tComposer("commands")}
-                      onSelect={selectSlashSuggestion}
-                      onSelectIndex={setSelectedSlashIndex}
-                    />
-                  ) : null}
-                  {workflowSlashSuggestions.length > 0 ? (
-                    <SlashMenuGroup
-                      allSuggestions={slashSuggestions}
-                      selectedIndex={selectedSlashIndex}
-                      selectedOptionRef={selectedSlashOptionRef}
-                      suggestions={workflowSlashSuggestions}
-                      title={tComposer("workflows")}
                       onSelect={selectSlashSuggestion}
                       onSelectIndex={setSelectedSlashIndex}
                     />

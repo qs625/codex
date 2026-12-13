@@ -166,6 +166,22 @@ class InterAgentStore {
       return agentError("invalid_thread", "threadId is required.");
     }
     try {
+      // Race guard: a concurrent list backfill can bind this just-started
+      // thread to a *derived root* path (parent_thread_id IS NULL) before
+      // spawn_agent attaches its real child path, which makes the unique
+      // thread_id index reject the UPDATE. Spawn is authoritative here, so when
+      // the existing binding is a parentless derived root at a different path,
+      // drop that mis-registration and bind the reserved path instead.
+      const existing = this.getByThreadId(threadId);
+      if (
+        existing &&
+        existing.agentPath !== normalizedPath &&
+        existing.parentThreadId == null
+      ) {
+        this.db
+          .prepare("DELETE FROM inter_agents WHERE thread_id = ? AND parent_thread_id IS NULL AND agent_path <> ?")
+          .run(threadId, normalizedPath);
+      }
       const updated = this.db
         .prepare(
           `UPDATE inter_agents
@@ -202,6 +218,82 @@ class InterAgentStore {
         error instanceof Error ? error.message : String(error),
       );
     }
+  }
+
+  /// Registers a root (or any already-known) identity idempotently.
+  ///
+  /// Used for root threads and for lazy backfill of pre-existing threads. A
+  /// row that already exists is never overwritten: identity is immutable, and
+  /// re-registering the same thread must stay a no-op. The path is accepted
+  /// even if the parent segment is not yet registered (roots have no parent).
+  registerIdentity({
+    agentPath,
+    threadId,
+    parentThreadId = null,
+    nickname = null,
+    agentRole = null,
+  }) {
+    const normalizedPath = normalizeAgentPath(agentPath);
+    if (!normalizedPath) {
+      return agentError("invalid_agent_path", "agentPath is not a valid agent path.");
+    }
+    if (typeof threadId !== "string" || !threadId.trim()) {
+      return agentError("invalid_thread", "threadId is required.");
+    }
+    const taskName = normalizedPath.slice(normalizedPath.lastIndexOf("/") + 1);
+    try {
+      // `INSERT OR IGNORE` keeps identity immutable: an existing row (same
+      // path or same thread id, both unique) is left untouched.
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO inter_agents
+             (agent_path, thread_id, parent_thread_id, task_name, nickname, agent_role, created_at, closed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+        )
+        .run(
+          normalizedPath,
+          threadId,
+          parentThreadId ?? null,
+          taskName,
+          nickname ?? null,
+          agentRole ?? null,
+          this.now(),
+        );
+      return { ok: true, agentPath: normalizedPath };
+    } catch (error) {
+      return agentError(
+        "store_error",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /// Nesting depth of an agent: root = 0, its child = 1, and so on. Walks the
+  /// client-owned `parent_thread_id` chain, so it never needs server depth.
+  depthOf(agentPath) {
+    const normalized = normalizeAgentPath(agentPath);
+    if (!normalized) {
+      return 0;
+    }
+    // Path-derived depth is a hard floor: `/self/a/b` is depth 2 regardless of
+    // whether intermediate rows still exist. A broken parent chain (a missing
+    // ancestor row) must never *lower* the depth, or the spawn depth cap could
+    // be bypassed by a gap in the client table.
+    const pathDepth = normalized.slice(1).split("/").length - 1;
+    let record = this.getByPath(normalized);
+    let walkedDepth = 0;
+    const visited = new Set();
+    while (record && record.parentThreadId && !visited.has(record.parentThreadId)) {
+      visited.add(record.parentThreadId);
+      const parent = this.getByThreadId(record.parentThreadId);
+      if (!parent) {
+        break;
+      }
+      walkedDepth += 1;
+      record = parent;
+    }
+    // Use whichever is larger: the walked chain or the path segment count.
+    return Math.max(walkedDepth, pathDepth);
   }
 
   getByPath(agentPath) {
@@ -268,6 +360,67 @@ class InterAgentStore {
         error instanceof Error ? error.message : String(error),
       );
     }
+  }
+
+  /// Idempotently marks the record bound to `threadId` as closed.
+  ///
+  /// Manual archive/delete in the desktop client must retire the client-owned
+  /// identity too, otherwise the archived agent still satisfies
+  /// `closed_at IS NULL` and `list_agents` / `followup_task` / `read_agent` keep
+  /// addressing a ghost thread. Unlike `close`, an already-closed or missing
+  /// record is not an error: archive/delete are idempotent operations, and
+  /// `close_agent` may have closed the row already.
+  closeByThreadId(threadId) {
+    if (typeof threadId !== "string" || !threadId) {
+      return { ok: true, closed: false };
+    }
+    try {
+      const record = this.getByThreadId(threadId);
+      if (!record) {
+        return { ok: true, closed: false };
+      }
+      if (record.closedAt != null) {
+        return { ok: true, closed: false };
+      }
+      const at = this.now();
+      this.db
+        .prepare("UPDATE inter_agents SET closed_at = ? WHERE thread_id = ? AND closed_at IS NULL")
+        .run(at, threadId);
+      return { ok: true, closed: true, agentPath: record.agentPath };
+    } catch (error) {
+      return agentError(
+        "store_error",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /// Thread id of the record at `threadId` plus every live descendant, walked
+  /// through the client-owned `parent_thread_id` chain. Used so archiving a
+  /// thread also retires the client identities of its subtree (the server-side
+  /// archive cascades; the client identity table must match).
+  subtreeThreadIds(threadId) {
+    if (typeof threadId !== "string" || !threadId) {
+      return [];
+    }
+    const ids = [];
+    const seen = new Set();
+    const queue = [threadId];
+    const live = this.list();
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current || seen.has(current)) {
+        continue;
+      }
+      seen.add(current);
+      ids.push(current);
+      for (const child of live) {
+        if (child.parentThreadId === current) {
+          queue.push(child.threadId);
+        }
+      }
+    }
+    return ids;
   }
 
   row(value) {

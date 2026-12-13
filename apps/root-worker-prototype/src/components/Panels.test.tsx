@@ -89,17 +89,9 @@ function makeSubagentThread(
 ): Thread {
   return {
     ...makeThread(id, cwd, name),
-    source: {
-      subAgent: {
-        thread_spawn: {
-          parent_thread_id: parentThreadId,
-          depth,
-          agent_path: `/${name}`,
-          agent_nickname: name,
-          agent_role: null,
-        },
-      },
-    },
+    // Server spawn edges are gone; parentage and identity are client-owned.
+    agentParentThreadId: parentThreadId,
+    agentPath: `/${name}`,
     threadSource: "subagent",
   };
 }
@@ -1244,13 +1236,18 @@ test("Chat creation keeps its display title independent of the agent name field"
   );
 });
 
-test("Project creation sends the previewed identity as canonical agentPath", () => {
+test("Project creation no longer sends an agent identity to thread/start", () => {
   const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 
-  assert.match(
-    source,
-    /draft\?\.mode === "chat"[\s\S]*agentPath:[\s\S]*rootAgentPathFromTaskName\(draft\?\.taskName\)/,
+  // Identity is client-owned now: createProjectThread must not send
+  // `agentPath`/`taskName` to thread/start (the server no longer receives them).
+  const createCall = source.slice(
+    source.indexOf("window.codexDesktop.createThread({"),
+    source.indexOf("serviceTier: draft?.serviceTier,") + 40,
   );
+  assert.doesNotMatch(createCall, /agentPath/);
+  assert.doesNotMatch(createCall, /taskName/);
+  assert.doesNotMatch(source, /rootAgentPathFromTaskName/);
   assert.doesNotMatch(
     source,
     /threadMode: draft\?\.mode === "chat" \? "chat" : "project",\s*name,\s*taskName:/,

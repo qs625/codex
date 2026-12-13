@@ -14,6 +14,8 @@
 // (resolved by the server), never from the model. Every path returns a typed
 // tool result; nothing may throw into the MCP transport.
 
+const { buildInterAgentInput } = require("./turnInput.cjs");
+
 const SPAWN_AGENT_TOOL_NAME = "spawn_agent";
 const FOLLOWUP_TASK_TOOL_NAME = "followup_task";
 const LIST_AGENTS_TOOL_NAME = "list_agents";
@@ -27,6 +29,10 @@ const INTER_AGENT_TOOL_NAMES = [
   READ_AGENT_TOOL_NAME,
   CLOSE_AGENT_TOOL_NAME,
 ];
+
+// Client-owned nesting limit. The server no longer enforces spawn depth, so
+// the client caps the parent chain it maintains in `InterAgentStore`.
+const MAX_AGENT_DEPTH = 8;
 
 // Default nickname pool mirrors the protocol's `agent_names.txt` so a
 // client-spawned agent looks the same as a backend-spawned one. Deterministic
@@ -297,10 +303,6 @@ function findThread(threads, threadId) {
   return (threads ?? []).find((thread) => thread?.id === threadId || thread?.threadId === threadId) ?? null;
 }
 
-function findThreadByPath(threads, agentPath) {
-  return (threads ?? []).find((thread) => thread?.agentPath === agentPath) ?? null;
-}
-
 function rootPathOf(agentPath) {
   if (typeof agentPath !== "string" || !agentPath.startsWith("/")) {
     return null;
@@ -348,10 +350,13 @@ function isInCallerTree(record, callerAgentPath) {
 /// - `callerThreadId`: the MCP caller's thread id
 /// - `callerAgentPath`: that thread's agent path (or null)
 /// - `startThread(payload)`: `thread/start` via app-server; returns `{ thread }`
-/// - `sendInput(threadId, text)`: delivers follow-up input via the
+/// - `sendInput(threadId, envelope)`: delivers follow-up input via the
 ///   turn-agnostic `thread/input` RPC (`{ threadId, input }`): it queues while
 ///   the target is active and starts a turn when idle, matching the backend's
-///   queue-then-start semantics.
+///   queue-then-start semantics. `envelope` is an inter-agent `UserInput`
+///   (`{ type:"inter_agent", author, recipient, operation, content }`) built by
+///   `buildInterAgentInput`, so the server persists the @envelope instead of a
+///   bare text message.
 /// - `archiveThread(threadId)`: closes via app-server
 async function executeInterAgentTool(name, args, deps) {
   if (!isInterAgentToolName(name)) {
@@ -396,6 +401,15 @@ async function spawnAgent(args, deps) {
       "Cannot resolve this thread's agent path; spawn_agent needs the caller's canonical path.",
     );
   }
+  // The parent's depth comes from the client store (server depth is gone).
+  // A child would sit one level deeper; reject once that exceeds the cap.
+  const parentDepth = store.depthOf(parentPath);
+  if (parentDepth + 1 > MAX_AGENT_DEPTH) {
+    return errorResult(
+      "max_depth_exceeded",
+      `spawn_agent depth limit reached (${MAX_AGENT_DEPTH}); ${parentPath} is at depth ${parentDepth}.`,
+    );
+  }
   const allocation = store.allocatePath({
     parentPath,
     taskName: args?.task_name,
@@ -415,7 +429,6 @@ async function spawnAgent(args, deps) {
           ? args.cwd.trim()
           : (deps.callerCwd ?? undefined),
       threadMode: "project",
-      agentPath: allocation.agentPath,
       agentType: typeof args?.agent_type === "string" ? args.agent_type : undefined,
       model: typeof args?.model === "string" ? args.model : undefined,
       reasoningEffort:
@@ -444,16 +457,43 @@ async function spawnAgent(args, deps) {
   });
   if (!attached.ok) {
     // The thread already exists, so the name must stay taken; releasing it
-    // would let a retry create a second thread at the same path.
+    // would let a retry create a second thread at the same path. Still settle
+    // the in-flight spawn so list backfill stops skipping this thread.
+    try {
+      deps.onThreadSettled?.(threadId);
+    } catch {
+      // Cleanup is best-effort.
+    }
     return errorResult(
       attached.error.code,
       `${attached.error.message} (thread ${threadId} exists at ${allocation.agentPath})`,
     );
   }
   // Deliver the initial task as the first user turn.
+  // Let the client surface the just-attached identity immediately (the server
+  // no longer emits agent paths), then deliver the task.
   try {
-    await deps.sendInput(threadId, message);
+    deps.onThreadAttached?.(threadId);
+  } catch {
+    // Identity broadcast is best-effort; the store row is already written.
+  }
+  try {
+    // Send the inter-agent envelope (author/recipient/operation/content), not
+    // bare text, so the model and UI keep the @agent identity.
+    await deps.sendInput(
+      threadId,
+      buildInterAgentInput({
+        authorPath: parentPath,
+        recipientPath: allocation.agentPath,
+        operation: "spawn_agent",
+        content: message,
+      }),
+    );
   } catch (error) {
+    // Deliberately do NOT auto-close: the agent thread exists and is attached,
+    // so the caller can still recover by sending the task with followup_task
+    // (the thread is live). Auto-closing would destroy a usable agent on a
+    // transient input failure. The message tells the caller exactly how.
     return errorResult(
       "spawn_input_failed",
       `Agent ${allocation.agentPath} was created (thread ${threadId}) but its first message failed: ${
@@ -490,7 +530,15 @@ async function followupTask(args, deps) {
     return errorResult("invalid_arguments", "followup_task requires non-empty text content.");
   }
   try {
-    await deps.sendInput(record.threadId, text);
+    await deps.sendInput(
+      record.threadId,
+      buildInterAgentInput({
+        authorPath: deps.callerAgentPath,
+        recipientPath: record.agentPath,
+        operation: "followup_task",
+        content: text,
+      }),
+    );
   } catch (error) {
     return errorResult(
       "followup_failed",
@@ -537,9 +585,7 @@ async function listAgents(args, deps) {
     const rootRecord =
       records.find((record) => record.agentPath === rootPath) ??
       store.getByPath(rootPath);
-    const rootThread = rootRecord
-      ? findThread(live, rootRecord.threadId)
-      : findThreadByPath(live, rootPath);
+    const rootThread = rootRecord ? findThread(live, rootRecord.threadId) : null;
     agents.push({
       agentName: rootPath,
       agentNickname: rootRecord?.nickname ?? null,
@@ -673,6 +719,7 @@ module.exports = {
   INTER_AGENT_TOOL_NAMES,
   INTER_AGENT_TOOL_SPECS,
   LIST_AGENTS_TOOL_NAME,
+  MAX_AGENT_DEPTH,
   READ_AGENT_TOOL_NAME,
   SPAWN_AGENT_TOOL_NAME,
   executeInterAgentTool,

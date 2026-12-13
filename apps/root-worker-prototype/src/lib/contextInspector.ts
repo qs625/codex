@@ -555,6 +555,11 @@ function presentationCopy(
       return { eyebrow: t("environment"), summaryLabel: t("environmentSummary") };
     case "runtimeActivity":
       return { eyebrow: t("runtimeEyebrow"), summaryLabel: t("runtimeSummary") };
+    default:
+      // Client no longer renders multi-agent context (identity is client-owned
+      // and shown in the tree). Any unhandled/removed variant falls back to a
+      // neutral label; the section still renders as exact text.
+      return { eyebrow: t("context"), summaryLabel: t("exactSummary") };
   }
 }
 

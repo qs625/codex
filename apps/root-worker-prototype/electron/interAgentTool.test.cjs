@@ -31,8 +31,8 @@ function makeDeps(overrides = {}) {
       threads.push(thread);
       return { thread };
     },
-    sendInput: async (threadId, text) => {
-      sent.push({ threadId, text });
+    sendInput: async (threadId, input) => {
+      sent.push({ threadId, input });
     },
     archiveThread: async (threadId) => {
       archived.push(threadId);
@@ -56,9 +56,19 @@ test("spawn_agent assigns a child path, parent link and nickname", async () => {
   assert.equal(payload.taskName, "owner_dev");
   assert.equal(payload.threadId, "thread-1");
   assert.ok(payload.nickname);
-  assert.equal(started[0].agentPath, "/self/owner_dev");
+  // Agent identity is client-owned: thread/start no longer carries it.
+  assert.equal(started[0].agentPath, undefined);
   assert.equal(started[0].cwd, "/repo/main");
-  assert.deepEqual(sent, [{ threadId: "thread-1", text: "do the work" }]);
+  assert.deepEqual(sent, [{
+    threadId: "thread-1",
+    input: {
+      type: "inter_agent",
+      author: "/self",
+      recipient: "/self/owner_dev",
+      operation: "spawn_agent",
+      content: "do the work",
+    },
+  }]);
   const record = store.getByPath("/self/owner_dev");
   assert.equal(record.threadId, "thread-1");
   assert.equal(record.parentThreadId, "caller-1");
@@ -114,6 +124,32 @@ test("spawn_agent refuses to guess a parent when the caller path is unknown", as
   assert.deepEqual(store.list(), []);
 });
 
+test("spawn_agent enforces the client-owned nesting depth limit", async () => {
+  const store = makeStore();
+  // Build a chain at the depth cap: root(0) -> n1(1) -> ... -> n8(8).
+  store.registerIdentity({ agentPath: "/self", threadId: "t0", parentThreadId: null });
+  let parentThreadId = "t0";
+  let parentPath = "/self";
+  for (let depth = 1; depth <= 8; depth += 1) {
+    const path = `${parentPath}/n${depth}`;
+    store.registerIdentity({ agentPath: path, threadId: `t${depth}`, parentThreadId });
+    parentThreadId = `t${depth}`;
+    parentPath = path;
+  }
+  const { deps, started } = makeDeps({
+    store,
+    deps: { callerThreadId: parentThreadId, callerAgentPath: parentPath },
+  });
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "too_deep", message: "x" },
+    deps,
+  );
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "max_depth_exceeded");
+  assert.deepEqual(started, []);
+});
+
 test("list_agents refuses to enumerate the global store without a caller path", async () => {
   const { deps, store } = makeDeps({ deps: { callerAgentPath: null } });
   const other = store.allocatePath({ parentPath: "/other", taskName: "worker" });
@@ -153,6 +189,25 @@ test("spawn_agent keeps the name reserved when the thread cannot be attached", a
   assert.equal(store.getByPath("/self/worker").threadId, "already-bound");
 });
 
+test("spawn_agent settles the in-flight flag when attach fails", async () => {
+  const settled = [];
+  const { deps, store } = makeDeps({ deps: { onThreadSettled: (id) => settled.push(id) } });
+  const realAllocate = store.allocatePath.bind(store);
+  store.allocatePath = (options) => {
+    const allocated = realAllocate(options);
+    store.attachThread({ agentPath: allocated.agentPath, threadId: "already-bound", parentThreadId: null });
+    return allocated;
+  };
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "a" },
+    deps,
+  );
+  assert.equal(result.isError, true);
+  // The just-started thread must be settled so list backfill stops skipping it.
+  assert.deepEqual(settled, ["thread-1"]);
+});
+
 test("followup_task resolves an agent path and rejects unknown targets", async () => {
   const { deps, sent } = makeDeps();
   await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
@@ -162,7 +217,16 @@ test("followup_task resolves an agent path and rejects unknown targets", async (
     deps,
   );
   assert.equal(ok.isError, false);
-  assert.deepEqual(sent.at(-1), { threadId: "thread-1", text: "status?" });
+  assert.deepEqual(sent.at(-1), {
+    threadId: "thread-1",
+    input: {
+      type: "inter_agent",
+      author: "/self",
+      recipient: "/self/worker",
+      operation: "followup_task",
+      content: "status?",
+    },
+  });
 
   const byThread = await executeInterAgentTool(
     "followup_task",

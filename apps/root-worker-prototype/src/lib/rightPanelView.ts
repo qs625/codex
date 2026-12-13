@@ -9,7 +9,6 @@ const RIGHT_PANEL_VIEWS = new Set<RightPanelView>([
   "git",
   "browser",
   "terminal",
-  "workflow",
   "context-inspector",
 ]);
 

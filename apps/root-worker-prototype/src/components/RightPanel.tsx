@@ -91,13 +91,6 @@ import {
   type ContextInspectorMode,
   type InjectedContextItem,
 } from "../lib/contextInspector";
-import {
-  buildWorkflowPanelViewModel,
-  formatWorkflowTimestamp,
-  type WorkflowRunView,
-  type WorkflowStageView,
-  type WorkflowTimelineItem,
-} from "../lib/workflowProgress";
 import type {
   FilePanelView,
   FileLocation,
@@ -232,7 +225,6 @@ export function RightPanel({
   onOpenWorkspaceFiles,
   onGitDiffPreviewChange,
   availableSkillCount,
-  availableWorkflows,
   isCollapsed,
   onNavigateToSymbol,
   onOpenPreviewExternally,
@@ -298,7 +290,11 @@ export function RightPanel({
   onOpenWorkspaceFiles?: () => void;
   onGitDiffPreviewChange?: (state: GitDiffPreviewState) => void;
   availableSkillCount: number;
-  availableWorkflows: WorkflowSummary[];
+  /**
+   * Retained for callers: workflows are retired in the UI, so this is always an
+   * empty list and no longer drives a panel or the rail.
+   */
+  availableWorkflows?: WorkflowSummary[];
   isCollapsed: boolean;
   onNavigateToSymbol: (
     destination: FileLocation,
@@ -378,16 +374,17 @@ export function RightPanel({
     availableSkillCount,
     modelContextWindowOverride,
   );
-  const workflowPanel = useMemo(
-    () => buildWorkflowPanelViewModel(thread, availableWorkflows),
-    [availableWorkflows, thread, locale],
-  );
   const { contextUsage } = threadAnalysis;
   // The task board and the task list share one scope: the agent path wins so a
   // sub-agent shows its parent project's tasks, and a chat thread has none.
   const threadProjectTaskCwd =
     thread && !isChatCompatCwd(thread.cwd)
-      ? resolveProjectTaskScope(thread.agentPath, thread.cwd)
+      ? resolveProjectTaskScope(
+          // `agentPath` is the client-owned identity attached by the main
+          // process (server no longer sends it).
+          thread.agentPath,
+          thread.cwd,
+        )
       : null;
   const [terminalCommandFocusRequest, setTerminalCommandFocusRequest] =
     useState<TerminalCommandFocusRequest | null>(null);
@@ -582,8 +579,6 @@ export function RightPanel({
                 focusTerminalTabRequest={terminalTabFocusRequest}
                 detachedTerminalTabIds={detachedTerminalTabIds}
               />
-            ) : activeView === "workflow" ? (
-              <WorkflowPanel model={workflowPanel} />
             ) : (
               <FilePreviewPanel
                 expandedTreeDirectories={expandedTreeDirectories}
@@ -666,17 +661,6 @@ export function RightPanel({
                 icon: <TerminalIcon />,
                 badge: String(countActiveCommandItemsWithProcess(thread) || ""),
               },
-              {
-                view: "workflow",
-                label: t("workflow"),
-                icon: <GridIcon />,
-                badge:
-                  workflowPanel.selectedRun?.statusTone === "running"
-                    ? "1"
-                    : workflowPanel.runs.length > 0
-                      ? String(workflowPanel.runs.length)
-                      : "",
-              },
             ] satisfies Array<{
               view: RightPanelView;
               label: string;
@@ -739,236 +723,6 @@ export function RightPanel({
       </div>
     </aside>
   );
-}
-
-function WorkflowPanel({
-  model,
-}: {
-  model: ReturnType<typeof buildWorkflowPanelViewModel>;
-}) {
-  const t = workspaceText();
-  const run = model.selectedRun;
-  return (
-    <div className="skills-panel workflow-panel">
-      <header className="panel-content-header">
-        <div className="panel-content-copy">
-          <h2>{run ? run.workflowName : t("workflow")}</h2>
-        </div>
-        {run ? (
-          <span className={`workflow-status-pill ${run.statusTone}`}>
-            {run.statusLabel}
-          </span>
-        ) : null}
-      </header>
-
-      <div className="skills-scroll workflow-scroll">
-        {run ? (
-          <>
-            <WorkflowRunSummary run={run} />
-            <WorkflowStageRail run={run} />
-            <WorkflowTimeline timeline={run.timeline} />
-          </>
-        ) : (
-          <WorkflowEmptyState availableWorkflows={model.availableWorkflows} />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function WorkflowRunSummary({ run }: { run: WorkflowRunView }) {
-  const t = workspaceText();
-  return (
-    <section className="workflow-summary-card">
-      <div className="workflow-summary-grid">
-        <WorkflowSummaryMetric
-          label={t("runner")}
-          value={run.runnerStatus || t("unknown")}
-        />
-        <WorkflowSummaryMetric
-          label={t("run")}
-          value={run.statusLabel}
-          tone={run.statusTone}
-        />
-        <WorkflowSummaryMetric
-          label={t("updated")}
-          value={formatWorkflowTimestamp(run.updatedAt)}
-        />
-      </div>
-      <div className="workflow-message" title={run.message}>
-        {run.message || t("noWorkflowMessage")}
-      </div>
-      <div className="workflow-run-meta">
-        <span title={run.runId}>{run.runId}</span>
-        <span>{run.source}</span>
-      </div>
-    </section>
-  );
-}
-
-function WorkflowSummaryMetric({
-  label,
-  value,
-  tone = "unknown",
-}: {
-  label: string;
-  value: string;
-  tone?: WorkflowRunView["statusTone"];
-}) {
-  return (
-    <div className={`workflow-summary-metric ${tone}`}>
-      <span>{label}</span>
-      <strong title={value}>{value}</strong>
-    </div>
-  );
-}
-
-function WorkflowStageRail({ run }: { run: WorkflowRunView }) {
-  const t = workspaceText();
-  return (
-    <section className="context-section-card workflow-graph-card">
-      <div className="context-section-header">
-        <div>
-          <span className="context-section-eyebrow">{t("graph")}</span>
-          <strong>{t("stages")}</strong>
-        </div>
-        <span className={`workflow-graph-source ${run.graphSource}`}>
-          {run.graphSource}
-        </span>
-      </div>
-
-      {run.stages.length > 0 ? (
-        <ol className="workflow-stage-list" aria-label={t("workflowStages")}>
-          {run.stages.map((stage, index) => (
-            <WorkflowStageRow
-              key={stage.id}
-              isLast={index === run.stages.length - 1}
-              stage={stage}
-            />
-          ))}
-        </ol>
-      ) : (
-        <div className="workflow-graph-empty">{t("graphUnavailable")}</div>
-      )}
-
-      {run.graphNote ? (
-        <p className="workflow-graph-note">{run.graphNote}</p>
-      ) : null}
-    </section>
-  );
-}
-
-function WorkflowStageRow({
-  isLast,
-  stage,
-}: {
-  isLast: boolean;
-  stage: WorkflowStageView;
-}) {
-  return (
-    <li className={`workflow-stage-row ${stage.status}`}>
-      <span className="workflow-stage-marker" aria-hidden="true">
-        <span className="workflow-stage-dot" />
-        {!isLast ? <span className="workflow-stage-line" /> : null}
-      </span>
-      <span className="workflow-stage-label">{stage.label}</span>
-      <span className={`workflow-stage-status ${stage.status}`}>
-        {formatWorkflowStageStatus(stage.status)}
-      </span>
-    </li>
-  );
-}
-
-function WorkflowTimeline({ timeline }: { timeline: WorkflowTimelineItem[] }) {
-  const t = workspaceText();
-  return (
-    <section className="context-section-card workflow-timeline-card">
-      <div className="context-section-header">
-        <div>
-          <span className="context-section-eyebrow">{t("progress")}</span>
-          <strong>{t("recentEvents")}</strong>
-        </div>
-        <span className="context-inline-metric">
-          {t("events", { count: timeline.length })}
-        </span>
-      </div>
-
-      <div className="workflow-timeline-list">
-        {timeline.map((item) => (
-          <article key={item.id} className="workflow-timeline-row">
-            <div className="workflow-timeline-main">
-              <div className="workflow-timeline-head">
-                <strong>{item.label}</strong>
-                <span className={`workflow-status-pill ${item.statusTone}`}>
-                  {item.statusLabel}
-                </span>
-              </div>
-              <span title={item.message}>
-                {item.message || item.runnerStatus}
-              </span>
-              <time dateTime={new Date(item.updatedAt * 1000).toISOString()}>
-                {formatWorkflowTimestamp(item.updatedAt)}
-              </time>
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function WorkflowEmptyState({
-  availableWorkflows,
-}: {
-  availableWorkflows: WorkflowSummary[];
-}) {
-  const t = workspaceText();
-  return (
-    <div className="workflow-empty-state">
-      <div className="empty-card">
-        <p>{t("noWorkflow")}</p>
-      </div>
-      {availableWorkflows.length > 0 ? (
-        <section className="context-section-card workflow-available-card">
-          <div className="context-section-header">
-            <div>
-              <span className="context-section-eyebrow">{t("available")}</span>
-              <strong>{t("workflows")}</strong>
-            </div>
-            <span className="context-inline-metric">
-              {availableWorkflows.length}
-            </span>
-          </div>
-          <div className="workflow-available-list">
-            {availableWorkflows.slice(0, 5).map((workflow) => (
-              <article key={workflow.id} className="workflow-available-row">
-                <strong>{workflow.name || workflow.id}</strong>
-                <span>{workflow.description || workflow.id}</span>
-              </article>
-            ))}
-          </div>
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
-function formatWorkflowStageStatus(status: WorkflowStageView["status"]) {
-  const t = workspaceText();
-  switch (status) {
-    case "completed":
-      return t("done");
-    case "current":
-      return t("current");
-    case "failed":
-      return t("failed");
-    case "aborted":
-      return t("aborted");
-    case "pending":
-      return t("waiting");
-    default:
-      return t("unknown");
-  }
 }
 
 function ThreadAnalysisPanel({
@@ -1913,7 +1667,12 @@ function StructuredContextFacts({
         </div>
       );
     default:
-      return assertNever(structured);
+      // The client no longer renders `multiAgentContext` (agent identity is
+      // client-owned and shown in the tree). Any unhandled/removed variant is
+      // treated like an unknown structured shape: fall back to exact text.
+      return (
+        <TypedEmpty copy={t("unrecognized")} />
+      );
   }
 }
 

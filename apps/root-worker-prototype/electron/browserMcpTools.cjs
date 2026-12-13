@@ -320,6 +320,10 @@ async function callInterAgentTool(toolName, input, { threadId, adapter }) {
     startThread: (payload) => adapter.startAgentThread?.(payload),
     sendInput: (targetThreadId, text) =>
       adapter.sendAgentInput?.(targetThreadId, text),
+    onThreadAttached: (targetThreadId) =>
+      adapter.onAgentThreadAttached?.(targetThreadId),
+    onThreadSettled: (targetThreadId) =>
+      adapter.onAgentThreadSettled?.(targetThreadId),
     archiveThread: (targetThreadId) =>
       adapter.archiveAgentThread?.(targetThreadId),
   });

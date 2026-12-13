@@ -360,7 +360,7 @@ test("MCP spawn_agent allocates a client-owned agent path and starts a thread", 
       threads.push(thread);
       return { thread };
     },
-    sendAgentInput: async (threadId, text) => { sent.push({ threadId, text }); },
+    sendAgentInput: async (threadId, input) => { sent.push({ threadId, input }); },
     archiveAgentThread: async () => {},
   });
   const { server, post } = startTaskServer(tools);
@@ -377,8 +377,9 @@ test("MCP spawn_agent allocates a client-owned agent path and starts a thread", 
     assert.equal(reply.result.isError, false);
     assert.equal(reply.result.structuredContent.agentPath, "/self/owner_dev");
     assert.equal(reply.result.structuredContent.threadId, "child-1");
-    assert.equal(started[0].agentPath, "/self/owner_dev");
-    assert.deepEqual(sent, [{ threadId: "child-1", text: "do the work" }]);
+    // Agent identity is client-owned: thread/start no longer carries it.
+    assert.equal(started[0].agentPath, undefined);
+    assert.deepEqual(sent, [{ threadId: "child-1", input: { type: "inter_agent", author: "/self", recipient: "/self/owner_dev", operation: "spawn_agent", content: "do the work" } }]);
     assert.equal(store.getByPath("/self/owner_dev").threadId, "child-1");
   } finally {
     await server.stop();
@@ -400,7 +401,7 @@ test("MCP followup_task and spawn_agent share the sendAgentInput seam", async ()
       threads.push(thread);
       return { thread };
     },
-    sendAgentInput: async (threadId, text) => { sent.push({ threadId, text }); },
+    sendAgentInput: async (threadId, input) => { sent.push({ threadId, input }); },
     archiveAgentThread: async () => {},
   });
   const { server, post } = startTaskServer(tools);
@@ -427,8 +428,8 @@ test("MCP followup_task and spawn_agent share the sendAgentInput seam", async ()
     });
     assert.equal(followup.result.isError, false);
     assert.deepEqual(sent, [
-      { threadId: "child-1", text: "do the work" },
-      { threadId: "child-1", text: "status?" },
+      { threadId: "child-1", input: { type: "inter_agent", author: "/self", recipient: "/self/owner_dev", operation: "spawn_agent", content: "do the work" } },
+      { threadId: "child-1", input: { type: "inter_agent", author: "/self", recipient: "/self/owner_dev", operation: "followup_task", content: "status?" } },
     ]);
   } finally {
     await server.stop();

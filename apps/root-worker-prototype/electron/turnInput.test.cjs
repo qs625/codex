@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { buildTurnInput } = require("./turnInput.cjs");
+const { buildInterAgentInput, buildTurnInput } = require("./turnInput.cjs");
 const { buildTurnStartParams } = require("./turnStart.cjs");
 
 test("buildTurnInput uses app-server image url field", () => {
@@ -344,4 +344,51 @@ test("buildTurnInput binds multiple App and mixed annotations to the exact wire 
   );
   assert.equal(input[0].comment, "");
   assert.equal(input[0].selections.length, 1);
+});
+
+test("buildInterAgentInput builds the snake_case inter-agent envelope", () => {
+  const input = buildInterAgentInput({
+    authorPath: "/self",
+    recipientPath: "/self/owner_dev",
+    operation: "spawn_agent",
+    content: "  do the work  ",
+  });
+  assert.deepEqual(input, {
+    type: "inter_agent",
+    author: "/self",
+    recipient: "/self/owner_dev",
+    operation: "spawn_agent",
+    content: "do the work",
+  });
+});
+
+test("buildInterAgentInput maps followup and rejects bad input", () => {
+  assert.equal(
+    buildInterAgentInput({
+      authorPath: "/self",
+      recipientPath: "/self/worker",
+      operation: "followup_task",
+      content: "status?",
+    }).operation,
+    "followup_task",
+  );
+  // Unknown operation degrades to "unknown" rather than throwing.
+  assert.equal(
+    buildInterAgentInput({
+      authorPath: "/self",
+      recipientPath: "/self/worker",
+      operation: "bogus",
+      content: "x",
+    }).operation,
+    "unknown",
+  );
+  // Relative author/recipient or empty content is a programming error.
+  assert.throws(
+    () => buildInterAgentInput({ authorPath: "self", recipientPath: "/self/w", operation: "followup_task", content: "x" }),
+    /absolute/,
+  );
+  assert.throws(
+    () => buildInterAgentInput({ authorPath: "/self", recipientPath: "/self/w", operation: "followup_task", content: "   " }),
+    /content/,
+  );
 });
