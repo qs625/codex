@@ -196,6 +196,20 @@ async fn resume_thread_from_rollout_succeeds_for_archived_rollout() -> anyhow::R
     assert_eq!(resumed.thread_id, thread_id);
     assert!(resumed.thread.is_running());
 
+    // The resume must write back the resumed cwd while leaving the thread
+    // archived (resume is not an implicit unarchive).
+    let persisted = state_db
+        .as_ref()
+        .unwrap()
+        .get_thread(thread_id)
+        .await?
+        .expect("resumed metadata row should remain");
+    assert_eq!(persisted.cwd, config.cwd.to_path_buf());
+    assert!(
+        persisted.archived_at.is_some(),
+        "resuming an archived thread must not implicitly unarchive it"
+    );
+
     manager
         .shutdown_all_threads_bounded(Duration::from_secs(10))
         .await;
