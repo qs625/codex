@@ -740,7 +740,11 @@ async fn start_thread_rejects_explicit_local_environment_when_default_provider_i
     assert!(manager.list_thread_ids().await.is_empty());
 }
 
-#[tokio::test]
+// Paused clock: `start_thread` schedules a startup-prewarm websocket connect
+// whose failure timeout would otherwise wait out real wall-clock time. The
+// test only asserts on the materialized environment context, so advancing the
+// virtual clock past that timeout is correct.
+#[tokio::test(start_paused = true)]
 async fn start_thread_uses_all_default_environments_from_codex_home() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;

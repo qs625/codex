@@ -626,7 +626,7 @@ async fn compact_test_session_with_rx() -> (
     (session, Arc::new(turn_context), rx)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn compact_hidden_http_fallback_failure_retries_http_until_success() {
     for (trigger, retained_suffix) in [
         (CompactionTrigger::Manual, Vec::new()),
@@ -662,7 +662,7 @@ async fn compact_hidden_http_fallback_failure_retries_http_until_success() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ordinary_compact_retries_websocket_once_then_uses_http() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (client, request_count, http_request_count, fallback_activations) =
@@ -689,7 +689,7 @@ async fn ordinary_compact_retries_websocket_once_then_uses_http() {
     assert!(failures.retracted_item_ids.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ordinary_compact_succeeds_when_tool_capture_is_unavailable() {
     let (session, turn_context, _rx) = compact_test_session_with_rx().await;
     let (client, _request_count, _http_request_count, _fallback_activations) =
@@ -721,7 +721,7 @@ async fn ordinary_compact_succeeds_when_tool_capture_is_unavailable() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn compact_falls_back_when_sampled_summary_contains_tool_markers() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (mut client, _request_count, _http_request_count, _fallback_activations) =
@@ -782,7 +782,7 @@ async fn compact_falls_back_when_sampled_summary_contains_tool_markers() {
     assert!(failures.retracted_item_ids.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn isolated_compact_falls_back_when_summary_contains_tool_markers() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (mut client, _request_count, _http_request_count, _fallback_activations) =
@@ -811,7 +811,7 @@ async fn isolated_compact_falls_back_when_summary_contains_tool_markers() {
     assert!(failures.retracted_item_ids.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn isolated_compact_falls_back_when_streamed_summary_contains_tool_markers() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (mut client, _request_count, _http_request_count, _fallback_activations) =
@@ -1021,7 +1021,7 @@ async fn compact_does_not_retry_when_first_summary_is_usable() {
     assert!(failures.retracted_item_ids.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ordinary_compact_keeps_retrying_http_until_success() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (client, request_count, http_request_count, fallback_activations) =
@@ -1048,7 +1048,7 @@ async fn ordinary_compact_keeps_retrying_http_until_success() {
     assert!(failures.retracted_item_ids.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn staged_compact_keeps_retrying_http_until_success_without_emitting_errors() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
     let (client, request_count, http_request_count, fallback_activations) =
@@ -1929,7 +1929,7 @@ async fn failed_non_staged_compact_does_not_accumulate_its_prompt_item() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn staged_compact_retry_budget_survives_transport_switch_reset() {
     let (session, turn_context, _rx) = compact_test_session_with_rx().await;
     let mut turn_context =
