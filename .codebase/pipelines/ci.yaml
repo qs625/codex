@@ -144,18 +144,6 @@ jobs:
           # NOTE: Bits runs all `commands` entries in one shell with a shared
           # cwd, so this must be a single line that `cd`s only once.
           - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && cargo check --workspace --all-targets --offline
-      # `cargo check` only type-checks; it never runs the `#[test]` bodies. The
-      # thread-service lib suite carries the assertion-level regression coverage
-      # for agent control / goal post-turn / guardian orchestration, and 30 of
-      # those tests silently drifted red because nothing executed them in CI.
-      # Run just this one lib target (not `--all-targets`, not `--workspace`) to
-      # keep the job inside the 5-minute budget; `--offline` reuses the registry
-      # and target caches populated by the fetch/check step above.
-      # RUST_MIN_STACK matches the installed runtime's worker stack so tests
-      # that spawn blocking-pool threads don't overflow on the CI machine.
-      - name: Thread service lib tests
-        commands:
-          - cd codex-rs && RUST_MIN_STACK=8388608 cargo test -p thread-service --lib --offline
       # `cargo check` does not exercise the generated JSON/TypeScript schema
       # fixtures, so a protocol change can land with stale fixtures and nothing
       # notices until someone regenerates them by hand (this already happened
@@ -172,6 +160,97 @@ jobs:
       - name: Report target cache size
         commands:
           - du -sh codex-rs/target 2>/dev/null || echo "codex-rs/target not present"
+
+  # `cargo check` only type-checks; it never runs `#[test]` bodies, so the
+  # thread-service lib suite (assertion-level regression coverage for agent
+  # control / goal post-turn / guardian orchestration) had 30 tests silently
+  # drift red with nothing executing them. This runs that one lib target.
+  #
+  # It is a SEPARATE job on purpose: the suite is ~7-8 min wall (≈165s cold
+  # test codegen — `cargo check` emits no codegen, so this cannot be warmed by
+  # the check target cache — plus ≈244s of test execution dominated by real
+  # HTTP-retry cases). Appending it to `rust-check` pushed that job to ~10 min
+  # because the stages run serially. As its own job it runs in parallel with
+  # `rust-check` and `node-test`, so pipeline wall-clock is max(job), not sum.
+  # Each job gets its own runner, so there is no `codex-rs/target` lock
+  # contention with `rust-check`.
+  rust-thread-service-tests:
+    name: Thread service lib tests
+    image: hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
+    # Matches rust-check's budget; the job's own wall is ~8 min, well under it.
+    timeout: 90
+    envs:
+      RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout
+        inputs:
+          depth: 1
+      - uses: actions/setup-proxy
+      - name: Install system dependencies
+        commands:
+          - apt-get update
+          - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+      - id: cargo_checksum
+        uses: actions/checksum@v1
+        inputs:
+          paths:
+            - codex-rs/Cargo.lock
+            - codex-rs/rust-toolchain.toml
+      # Same registry/git caches as rust-check so `cargo fetch --locked` finds
+      # the pinned revs offline (the git deps otherwise re-hit github.com).
+      - name: Cache cargo registry
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/registry
+          key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      - name: Cache cargo git deps
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/git
+          key: cargo-git-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - cargo-git-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Distinct key prefix (`rust-target-ts-`) from rust-check's
+      # (`rust-target-`): both jobs run on separate runners and would otherwise
+      # race to write the same first-writer-wins key. This job restores the
+      # newest `rust-target-ts-main-` (test-codegen-warmed, written when this
+      # job runs on main) and falls back to rust-check's `rust-target-main-`
+      # (metadata-only, from `cargo check`) so at least the dep metadata is warm.
+      - name: Cache rust target
+        uses: actions/cache
+        inputs:
+          paths:
+            - codex-rs/target
+          key: rust-target-ts-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - rust-target-ts-main-
+            - rust-target-main-
+      - name: Report runner resources
+        commands:
+          - echo "nproc=$(nproc) cgroup=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown) mem=$(free -g 2>/dev/null | awk '/Mem:/{print $2"G"}' || echo unknown)"
+          - echo "rustc=$(rustc --version 2>&1 || echo missing) cargo=$(cargo --version 2>&1 || echo missing)"
+      - name: Thread service lib tests
+        commands:
+          - git config --global http.proxy "$http_proxy"
+          # Populate the registry/git caches (with the same retry budget as
+          # rust-check), then run offline. `--lib` scopes to just this target;
+          # RUST_MIN_STACK matches the installed runtime's worker stack so
+          # tests that spawn blocking-pool threads don't overflow on CI.
+          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=8388608 cargo test -p thread-service --lib --offline
 
   node-test:
     name: Frontend tests and build
