@@ -500,41 +500,14 @@ impl AgentControl {
         thread_id: ThreadId,
         session_source: &SessionSource,
     ) -> ProtocolResult<()> {
-        let state = self.upgrade()?;
-        let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
-            ProtocolErr::UnsupportedOperation(format!(
-                "loaded agent thread `{thread_id}` is missing persisted state"
-            ))
-        })?;
-        let metadata = state_db_ctx
-            .get_thread(thread_id)
-            .await
-            .map_err(|err| {
-                ProtocolErr::Fatal(format!(
-                    "failed to load persisted metadata for live agent {thread_id}: {err}"
-                ))
-            })?
-            .ok_or(ProtocolErr::ThreadNotFound(thread_id))?;
-        if metadata.id != thread_id {
-            return Err(ProtocolErr::Fatal(format!(
-                "persisted metadata id {} does not match live agent {thread_id}",
-                metadata.id
-            )));
-        }
-        // Only sub-agents keep a persisted runtime path. Roots are client-owned
-        // and must not be rehydrated into the server agent directory.
-        let agent_metadata = persisted_agent_metadata_from_state_metadata(thread_id, &metadata)
-            .ok_or_else(|| {
-                ProtocolErr::UnsupportedOperation(format!(
-                    "loaded agent thread `{thread_id}` is missing valid persisted agent metadata"
-                ))
-            })?;
-        let counted = matches!(
-            session_source,
-            SessionSource::SubAgent(SubAgentSource::ThreadSpawn { .. })
-        );
-        self.state
-            .rehydrate_live_agent_metadata(agent_metadata, counted)
+        // This runs only on the live-resume fast path, where the thread is
+        // already running and its in-memory registration is authoritative.
+        // Thread identity/hierarchy is client-owned now, so there is no
+        // server-side agent identity to reconstruct from persistence; requiring
+        // sub-agent-only persisted metadata here would reject a legitimate
+        // live resume (roots/`Exec` never carry it).
+        let _ = (thread_id, session_source);
+        Ok(())
     }
 
     /// Send rich user input items to an existing agent thread.
@@ -1259,19 +1232,6 @@ impl AgentControl {
             self.live_thread_spawn_children().await?,
         ))
     }
-}
-
-fn persisted_agent_metadata_from_state_metadata(
-    thread_id: ThreadId,
-    metadata: &state_api::ThreadMetadata,
-) -> Option<AgentMetadata> {
-    if metadata.archived_at.is_some() {
-        return None;
-    }
-    // The server no longer persists an agent path; there is no persisted
-    // agent-path identity to reconstruct.
-    let _ = (thread_id, metadata);
-    None
 }
 
 #[cfg(test)]

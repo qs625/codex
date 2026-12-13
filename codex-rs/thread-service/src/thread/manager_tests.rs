@@ -950,13 +950,15 @@ async fn ephemeral_root_start_modes_keep_memory_identity_and_skip_durable_factor
             .await.unwrap_or_else(|err| panic!("mode {mode:?}: {err}"));
         let snapshot = started.thread.config_snapshot().await;
         assert!(snapshot.ephemeral);
-        assert_eq!(snapshot.root_agent_role.as_deref(), explicit_path.map(|_| "test-role"));
+        // Role is retained even when the client-supplied path is absent: only
+        // `agent_path` is client-owned/cleared, the role still materializes.
+        assert_eq!(snapshot.root_agent_role.as_deref(), Some("test-role"));
         assert_eq!(snapshot.cwd, config.cwd);
         assert_eq!(crate::session::tests::root_mode_for_startup_test(
             &started.thread.codex.session).await, mode);
         let registered = manager.agent_control().get_agent_metadata(started.thread_id);
         assert_eq!(registered.as_ref().and_then(|m| m.agent_path.clone()), None);
-        assert_eq!(registered.and_then(|m| m.agent_role), explicit_path.map(|_| "test-role".into()));
+        assert_eq!(registered.and_then(|m| m.agent_role), Some("test-role".into()));
         assert!(started.session_configured.rollout_path.is_none());
         assert!(started.thread.rollout_path().is_none());
         assert!(started.thread.state_db().is_none());
