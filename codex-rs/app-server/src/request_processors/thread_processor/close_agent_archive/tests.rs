@@ -5,7 +5,6 @@ use crate::thread_state::ThreadStateManager;
 use crate::thread_status::ThreadWatchManager;
 use analytics::AnalyticsEventsClient;
 use app_server_protocol::ServerNotification;
-use tempfile::TempDir;
 use thread_service_api::LiveThreadInfo;
 use thread_service_api::ThreadServiceFuture;
 use thread_store::CreateThreadParams;
@@ -179,7 +178,6 @@ struct Harness {
 fn build_harness(
     store: Arc<InMemoryThreadStore>,
     inspection: Arc<FakeInspection>,
-    state_db: Option<rollout::StateDbHandle>,
 ) -> Harness {
     let (tx, rx) = mpsc::channel(16);
     let outgoing = Arc::new(OutgoingMessageSender::new(
@@ -197,7 +195,6 @@ fn build_harness(
         },
         thread_store: store.clone(),
         thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
-        state_db,
     };
     Harness { deps, rx }
 }
@@ -218,29 +215,15 @@ fn drain_archived(rx: &mut mpsc::Receiver<OutgoingEnvelope>) -> Vec<String> {
     }
     archived
 }
-
-
-async fn state_db(codex_home: &std::path::Path) -> Arc<state::StateRuntime> {
-    let db = state::StateRuntime::init(codex_home.to_path_buf(), "test-provider".into())
-        .await
-        .expect("init state db");
-    db.mark_backfill_complete(/*last_watermark*/ None)
-        .await
-        .expect("backfill complete");
-    db
-}
-
 #[tokio::test]
 async fn archives_receiver_once_and_notifies() {
-    let home = TempDir::new().unwrap();
-    let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000001");
     let unrelated = tid("00000000-0000-0000-0000-000000000003");
     let inspection = FakeInspection::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
     create_thread(&store, receiver).await;
     create_thread(&store, unrelated).await;
-    let mut harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
+    let mut harness = build_harness(store.clone(), inspection);
 
     assert!(harness.deps.should_archive(receiver).await);
     let archived = harness
@@ -278,14 +261,12 @@ async fn archives_receiver_once_and_notifies() {
 
 #[tokio::test]
 async fn skips_archive_when_receiver_still_live() {
-    let home = TempDir::new().unwrap();
-    let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000010");
     // A still-live receiver is never archived: a running agent is never torn
     // down by the archive side effect, regardless of any other state.
     let inspection = FakeInspection::new([receiver]);
     let store = Arc::new(InMemoryThreadStore::default());
-    let harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
+    let harness = build_harness(store.clone(), inspection);
 
     assert!(!harness.deps.should_archive(receiver).await);
     assert_eq!(store.calls().await.archive_thread, 0);
@@ -297,12 +278,10 @@ async fn archives_non_live_receiver_regardless_of_pre_close_status() {
     // live can still be closed successfully. The authoritative signal is the
     // non-live receiver alone (thread hierarchy is client-owned), not the
     // (stale) pre-close status.
-    let home = TempDir::new().unwrap();
-    let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000020");
     let inspection = FakeInspection::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
-    let harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
+    let harness = build_harness(store.clone(), inspection);
 
     assert!(harness.deps.should_archive(receiver).await);
 }
@@ -312,12 +291,10 @@ async fn archives_based_on_liveness_without_edge_state() {
     // Thread hierarchy is client-owned, so there is no spawn-edge state to
     // consult: a non-live receiver is archived once its persisted thread
     // exists. With no persisted row the archive is a no-op, not an error.
-    let home = TempDir::new().unwrap();
-    let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000040");
     let inspection = FakeInspection::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
-    let mut harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
+    let mut harness = build_harness(store.clone(), inspection);
 
     assert!(harness.deps.should_archive(receiver).await);
     assert!(
@@ -333,13 +310,13 @@ async fn archives_based_on_liveness_without_edge_state() {
 }
 
 #[tokio::test]
-async fn falls_back_to_liveness_without_state_db() {
-    // No durable edge to consult: the liveness fact alone decides.
+async fn archives_non_live_receiver_without_durable_state() {
+    // Thread hierarchy is client-owned: the liveness fact alone decides.
     let receiver = tid("00000000-0000-0000-0000-000000000050");
     let store = Arc::new(InMemoryThreadStore::default());
     create_thread(&store, receiver).await;
     let inspection = FakeInspection::new([]);
-    let harness = build_harness(store.clone(), inspection, None);
+    let harness = build_harness(store.clone(), inspection);
 
     assert!(harness.deps.should_archive(receiver).await);
 }
@@ -348,14 +325,12 @@ async fn falls_back_to_liveness_without_state_db() {
 async fn archive_skips_missing_thread_and_still_notifies_archived_receiver() {
     // Archiving is best-effort and single-thread: a missing thread is skipped
     // without error, and an existing receiver is still archived and announced.
-    let home = TempDir::new().unwrap();
-    let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000030");
     let missing = tid("00000000-0000-0000-0000-000000000031");
     let inspection = FakeInspection::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
     create_thread(&store, receiver).await;
-    let mut harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
+    let mut harness = build_harness(store.clone(), inspection);
 
     assert!(
         harness

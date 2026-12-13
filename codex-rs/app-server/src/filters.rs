@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn source_kind_matches_distinguishes_subagent_variants() {
-        let parent_thread_id =
+        let _parent_thread_id =
             ThreadId::from_string(&Uuid::new_v4().to_string()).expect("valid thread id");
         let review = CoreSessionSource::SubAgent(CoreSubAgentSource::Review);
         let spawn = CoreSessionSource::SubAgent(CoreSubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });

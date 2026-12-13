@@ -123,6 +123,7 @@ impl FsSubscriptionRegistry {
         }
     }
 
+    #[cfg(not(test))]
     fn subscription_entry(
         cancel_tx: oneshot::Sender<()>,
         persisted: PersistedSubscription,

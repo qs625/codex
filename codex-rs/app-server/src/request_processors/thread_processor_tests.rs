@@ -3978,7 +3978,7 @@ mod thread_processor_behavior_tests {
 
     fn subagent_stored_thread(
         created_at: DateTime<Utc>,
-        parent_thread_id: ThreadId,
+        _parent_thread_id: ThreadId,
         thread_status: Option<ThreadLifecycleStatus>,
     ) -> StoredThread {
         StoredThread {

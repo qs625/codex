@@ -5,7 +5,6 @@ use protocol::ThreadId;
 use protocol::error::ProtocolErr;
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 fn agent_path(path: &str) -> AgentPath {
     AgentPath::try_from(path).expect("valid agent path")

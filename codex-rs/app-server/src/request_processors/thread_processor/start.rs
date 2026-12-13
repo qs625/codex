@@ -1,6 +1,5 @@
 use super::listing::project_thread_from_runtime_snapshots;
 use super::*;
-use crate::request_processors::thread_processor::ops::ThreadStartAgent;
 use crate::request_processors::thread_processor::ops::parse_thread_start_agent;
 use futures::StreamExt;
 use std::future::Future;
@@ -623,7 +622,7 @@ impl ThreadRequestProcessor {
                 &mut typesafe_overrides,
             )
             .await?;
-        let mut resume_agent_metadata = resume_source_thread
+        let resume_agent_metadata = resume_source_thread
             .as_ref()
             .and_then(|thread| {
                 stored_thread_root_agent_metadata_with_persisted(

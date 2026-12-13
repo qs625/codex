@@ -127,9 +127,6 @@ pub(crate) struct CloseAgentArchiveDeps {
     pub(crate) archive: ThreadArchiveDeps,
     pub(crate) thread_store: Arc<dyn ThreadStore>,
     pub(crate) thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
-    /// Persisted spawn-edge authority. Used to confirm a close actually
-    /// transitioned the receiver's edge to `Closed` before archiving.
-    pub(crate) state_db: Option<rollout::StateDbHandle>,
 }
 
 impl CloseAgentArchiveDeps {
@@ -140,16 +137,11 @@ impl CloseAgentArchiveDeps {
     /// `NotFound` for a cold-but-open agent) and must not be used as a success
     /// flag: an errored or cold-but-open agent can still be closed successfully.
     ///
-    /// The authoritative success fact is the durable spawn-edge transition.
-    /// `close_agent` only moves the receiver's edge from `Open` to `Closed` when
-    /// the close actually succeeds; on failure it either leaves the edge `Open`
-    /// or never had an open edge to begin with. So we archive only when the
-    /// persisted edge is `Closed`. As a secondary guard we also require the
-    /// receiver to be non-live (a successful close shuts it down), which avoids
-    /// tearing down a running agent if the edge state were ever stale.
-    ///
-    /// When no state DB is configured there is no durable edge to consult; we
-    /// fall back to the liveness fact alone, which is the best signal available.
+    /// Thread hierarchy is client-owned: there is no server-side spawn edge to
+    /// consult, so the authoritative signal is liveness. A successful close
+    /// shuts the receiver down, so we archive only once the receiver is no
+    /// longer live; a still-live receiver means the close did not shut it down
+    /// and must not be torn down by the archive side effect.
     pub(crate) async fn should_archive(&self, receiver_thread_id: ThreadId) -> bool {
         if self
             .archive

@@ -52,10 +52,6 @@ pub mod schema {
     pub use config_service::schema::*;
 }
 
-pub(crate) mod agent_roles {
-    pub(crate) use config_service::agent_roles::*;
-}
-
 #[cfg(test)]
 pub(crate) async fn test_config() -> Config {
     let codex_home = tempfile::tempdir().expect("create temp dir");

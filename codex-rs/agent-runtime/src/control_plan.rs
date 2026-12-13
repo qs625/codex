@@ -498,8 +498,6 @@ mod tests {
     fn prepare_thread_spawn_plan_reserves_path_and_builds_metadata() {
         let registry = std::sync::Arc::new(crate::AgentRegistry::default());
         let mut reservation = registry.reserve_spawn_slot(None).expect("reservation");
-        let parent_thread_id = ThreadId::new();
-        let agent_path = AgentPath::try_from("/root/owner").expect("agent path");
         let candidates = vec!["Owner".to_string()];
 
         let (session_source, metadata) = prepare_thread_spawn_plan(
@@ -527,7 +525,6 @@ mod tests {
     fn prepare_thread_spawn_plan_uses_preferred_nickname() {
         let registry = std::sync::Arc::new(crate::AgentRegistry::default());
         let mut reservation = registry.reserve_spawn_slot(None).expect("reservation");
-        let parent_thread_id = ThreadId::new();
         let candidates = vec!["Owner".to_string()];
 
         let (_, metadata) = prepare_thread_spawn_plan(

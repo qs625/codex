@@ -2583,7 +2583,7 @@ impl Session {
     #[expect(clippy::await_holding_invalid_type, reason = "the settings-update and state locks are held in fixed order so the agent-role snapshot is consistent for the next turn")]
     pub(crate) async fn load_agent_role_for_next_turn(
         &self,
-        turn: &TurnContext,
+        _turn: &TurnContext,
         agent_role: String,
     ) -> Result<thread_service_api::ThreadAgentRoleLoadResult, String> {
         let _settings_update_guard = self.settings_update_lock.lock().await;

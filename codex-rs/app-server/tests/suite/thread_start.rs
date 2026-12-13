@@ -525,7 +525,7 @@ async fn thread_start_ignores_removed_agent_path_field() -> Result<()> {
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
-    let wire = serde_json::to_value(&thread)?;
+    let _wire = serde_json::to_value(&thread)?;
     assert_eq!(thread.id.len(), 36);
 
     Ok(())
@@ -730,7 +730,7 @@ async fn thread_start_does_not_accept_task_name_identity() -> Result<()> {
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(resp)?;
-    let wire = serde_json::to_value(&thread)?;
+    let _wire = serde_json::to_value(&thread)?;
 
     let notification = timeout(
         DEFAULT_READ_TIMEOUT,
@@ -752,7 +752,7 @@ async fn thread_start_does_not_accept_task_name_identity() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(list_req_id)),
     )
     .await??;
-    let listed = to_response::<ThreadListResponse>(list_resp)?
+    let _listed = to_response::<ThreadListResponse>(list_resp)?
         .data
         .into_iter()
         .find(|listed| listed.id == thread.id)
@@ -774,7 +774,7 @@ async fn thread_start_does_not_accept_task_name_identity() -> Result<()> {
     )
     .await??;
     let ThreadResumeResponse {
-        thread: resumed, ..
+        thread: _resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_resp)?;
 
     Ok(())
@@ -836,7 +836,7 @@ async fn thread_start_self_project_preserves_exact_system_identity_after_restart
     )
     .await??;
     let ThreadResumeResponse {
-        thread: resumed, ..
+        thread: _resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_response)?;
 
     let list_id = restarted
@@ -847,7 +847,7 @@ async fn thread_start_self_project_preserves_exact_system_identity_after_restart
         restarted.read_stream_until_response_message(RequestId::Integer(list_id)),
     )
     .await??;
-    let listed = to_response::<ThreadListResponse>(list_response)?
+    let _listed = to_response::<ThreadListResponse>(list_response)?
         .data
         .into_iter()
         .find(|candidate| candidate.id == thread.id)
@@ -1222,7 +1222,7 @@ async fn thread_start_project_does_not_persist_client_agent_identity() -> Result
     )
     .await??;
     let ThreadResumeResponse {
-        thread: resumed, ..
+        thread: _resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_response)?;
 
     let list_id = restarted
@@ -1233,7 +1233,7 @@ async fn thread_start_project_does_not_persist_client_agent_identity() -> Result
         restarted.read_stream_until_response_message(RequestId::Integer(list_id)),
     )
     .await??;
-    let listed = to_response::<ThreadListResponse>(list_response)?
+    let _listed = to_response::<ThreadListResponse>(list_response)?
         .data
         .into_iter()
         .find(|candidate| candidate.id == thread.id)
@@ -1454,7 +1454,7 @@ async fn legacy_chat_resume_returns_and_lists_the_migrated_identity() -> Result<
     )
     .await??;
     let ThreadResumeResponse {
-        thread: resumed, ..
+        thread: _resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_response)?;
 
     let list_id = mcp
@@ -1465,7 +1465,7 @@ async fn legacy_chat_resume_returns_and_lists_the_migrated_identity() -> Result<
         mcp.read_stream_until_response_message(RequestId::Integer(list_id)),
     )
     .await??;
-    let listed = to_response::<ThreadListResponse>(list_response)?
+    let _listed = to_response::<ThreadListResponse>(list_response)?
         .data
         .into_iter()
         .find(|candidate| candidate.id == thread_id)

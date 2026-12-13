@@ -329,38 +329,6 @@ mod tests {
 
     use thread_service::test_support;
 
-    struct StubAgentToolRuntime;
-
-    impl AgentToolRuntime for StubAgentToolRuntime {
-        fn load_agent_role<'a>(
-            &'a self,
-            _turn: Arc<dyn thread_service_api::ThreadTurnCapability>,
-            _call_id: String,
-            _agent_type: String,
-        ) -> ThreadServiceFuture<'a, Result<ThreadAgentRoleLoadResult, FunctionCallError>> {
-            Box::pin(async { unreachable!("load_agent_role should not be called in this test") })
-        }
-
-        fn poll_event<'a>(
-            &'a self,
-            _turn: Arc<dyn thread_service_api::ThreadTurnCapability>,
-            _request: ThreadPollEventRequest,
-        ) -> ThreadServiceFuture<'a, Result<ThreadPollEventResult, FunctionCallError>> {
-            Box::pin(async { unreachable!("poll_event should not be called in this test") })
-        }
-
-        fn poll_event_timeout_metadata<'a>(
-            &'a self,
-            _turn: Arc<dyn thread_service_api::ThreadTurnCapability>,
-            _request: ThreadPollEventRequest,
-        ) -> ThreadServiceFuture<'a, Result<ThreadPollEventTimeoutMetadata, FunctionCallError>>
-        {
-            Box::pin(async {
-                unreachable!("poll_event_timeout_metadata should not be called in this test")
-            })
-        }
-    }
-
     fn display_event(event: &EventMsg) -> (&BuiltinToolCallDisplayEvent, bool) {
         match event {
             EventMsg::BuiltinToolCallStarted(event) => (event, true),
