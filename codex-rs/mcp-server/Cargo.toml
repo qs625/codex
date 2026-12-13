@@ -48,7 +48,6 @@ terminal-detection = { workspace = true }
 thread-store = { workspace = true }
 tool-config = { workspace = true }
 tool-service = { workspace = true }
-workflow = { workspace = true }
 utils-cli = { workspace = true }
 utils-json-to-toml = { workspace = true }
 rmcp = { workspace = true }

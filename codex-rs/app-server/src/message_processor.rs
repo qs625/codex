@@ -635,20 +635,10 @@ impl MessageProcessor {
         ));
         let thread_service_plugin_runtime: plugin_service_api::SharedPluginRuntime =
             plugins_manager.clone();
-        let workflow_service_slot = std::sync::OnceLock::new();
         let thread_service: Arc<ThreadService> =
             Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
                 let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                     thread_service.clone();
-                let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
-                    thread_service.clone();
-                let workflow_service = Arc::new(workflow::WorkflowService::new(
-                    config.codex_home.clone(),
-                    workflow_thread_runtime,
-                ));
-                workflow_service_slot
-                    .set(Arc::clone(&workflow_service))
-                    .unwrap_or_else(|_| panic!("workflow service slot should only be set once"));
                 let approval_service = Arc::new(approval_service::ApprovalService);
                 let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
                 let tool_service = Arc::new(tool_service::ToolService::new(
@@ -657,7 +647,6 @@ impl MessageProcessor {
                     Arc::new(goal_service::GoalService),
                     mcp_service.clone(),
                     Arc::new(permissions_service::PermissionsService),
-                    workflow_service,
                     agent_tool_runtime,
                 ));
                 let runtime_environment_provider: Arc<dyn ExecEnvironmentProvider> =
@@ -732,9 +721,6 @@ impl MessageProcessor {
         if let Some(delay) = delay {
             thread_service.start_native_registry_count_diagnostic(delay);
         }
-        let _workflow_service = workflow_service_slot
-            .into_inner()
-            .unwrap_or_else(|| panic!("workflow service should be initialized"));
         plugins_manager.set_plugin_analytics_event_sink(Arc::new(
             AppServerPluginAnalyticsEventSink {
                 analytics_events_client: analytics_events_client.clone(),

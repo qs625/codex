@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::sync::Weak;
 
 use approval_service_api::ApprovalServiceApi;
-use workflow_api::WorkflowApi;
 use command_service_api::CommandServiceApi;
 use goal_service_api::GoalServiceApi;
 use mcp_service::McpServiceApi;
@@ -45,7 +44,6 @@ impl ToolService {
         goal_api: Arc<dyn GoalServiceApi>,
         mcp_service_api: Arc<dyn McpServiceApi>,
         permissions_api: Arc<dyn PermissionsServiceApi>,
-        _workflow_api: Arc<dyn WorkflowApi>,
         agent_runtime: Weak<dyn AgentToolRuntime>,
     ) -> Self {
         Self {
@@ -426,7 +424,6 @@ mod dispatch_inventory_tests {
             )
             .await;
         let agent: Arc<dyn AgentToolRuntime> = runtime.clone();
-        let workflow: Arc<dyn workflow::WorkflowThreadRuntime> = runtime;
         let mut config = thread_service::test_support::code_mode_tool_spec_request(&session, &turn)
             .config
             .clone();
@@ -443,10 +440,6 @@ mod dispatch_inventory_tests {
             Arc::new(goal_service::GoalService),
             Arc::new(mcp_service::McpService::new(approvals)),
             Arc::new(permissions_service::PermissionsService),
-            Arc::new(workflow::WorkflowService::new(
-                turn.config.codex_home.clone(),
-                Arc::downgrade(&workflow),
-            )),
             Arc::downgrade(&agent),
         );
         service.model_visible_specs(request)
@@ -702,7 +695,6 @@ mod dispatch_inventory_tests {
             )
             .await;
         let agent: Arc<dyn AgentToolRuntime> = runtime.clone();
-        let workflow: Arc<dyn workflow::WorkflowThreadRuntime> = runtime;
         let approvals = Arc::new(approval_service::ApprovalService);
         let service = ToolService::new(
             approvals.clone(),
@@ -710,10 +702,6 @@ mod dispatch_inventory_tests {
             Arc::new(goal_service::GoalService),
             Arc::new(mcp_service::McpService::new(approvals)),
             Arc::new(permissions_service::PermissionsService),
-            Arc::new(workflow::WorkflowService::new(
-                turn.config.codex_home.clone(),
-                Arc::downgrade(&workflow),
-            )),
             Arc::downgrade(&agent),
         );
         let mut spec =

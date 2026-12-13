@@ -151,23 +151,16 @@ async fn run_main(arg0_paths: Arg0DispatchPaths) -> anyhow::Result<()> {
             );
             let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                 thread_service.clone();
-            let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
-                thread_service.clone();
             let command_service = Arc::new(command_service::CommandService::new());
             let approval_service = Arc::new(approval_service::ApprovalService);
             let goal_service = Arc::new(goal_service::GoalService);
             let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
-            let workflow_service = Arc::new(workflow::WorkflowService::new(
-                config.codex_home.clone(),
-                workflow_thread_runtime,
-            ));
             let tool_service = Arc::new(tool_service::ToolService::new(
                 approval_service.clone(),
                 command_service.clone(),
                 goal_service.clone(),
                 mcp_service.clone(),
                 Arc::new(permissions_service::PermissionsService),
-                workflow_service,
                 agent_tool_runtime,
             ));
             ThreadService::new(

@@ -45,9 +45,9 @@ mod tests {
     #[test]
     fn create_code_mode_tool_matches_expected_spec() {
         let enabled_tools = vec![code_mode_api::ToolDefinition {
-            name: "workflow_list".to_string(),
-            tool_name: ToolName::plain("workflow_list"),
-            description: "List available workflows".to_string(),
+            name: "get_goal".to_string(),
+            tool_name: ToolName::plain("get_goal"),
+            description: "Read the thread goal".to_string(),
             kind: code_mode_api::CodeModeToolKind::Function,
             input_schema: None,
             output_schema: None,
