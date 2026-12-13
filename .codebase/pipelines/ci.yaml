@@ -248,9 +248,12 @@ jobs:
           - git config --global http.proxy "$http_proxy"
           # Populate the registry/git caches (with the same retry budget as
           # rust-check), then run offline. `--lib` scopes to just this target;
-          # RUST_MIN_STACK matches the installed runtime's worker stack so
-          # tests that spawn blocking-pool threads don't overflow on CI.
-          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=8388608 cargo test -p thread-service --lib --offline
+          # RUST_MIN_STACK raises tokio's blocking-pool thread stack from std's
+          # 2 MiB default to the 16 MiB the installed runtime gives its workers
+          # (arg0 TOKIO_WORKER_STACK_SIZE_BYTES, mirrored by
+          # TEST_RUNTIME_STACK_BYTES in session/tests.rs), so tests that spawn
+          # blocking-pool threads don't overflow on CI.
+          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=16777216 cargo test -p thread-service --lib --offline
 
   node-test:
     name: Frontend tests and build
