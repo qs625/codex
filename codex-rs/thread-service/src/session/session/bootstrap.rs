@@ -869,7 +869,6 @@ impl Session {
                 mailbox,
                 mailbox_rx: Mutex::new(mailbox_rx),
                 idle_pending_input: Mutex::new(Vec::new()),
-                last_parent_child_notification_status: Mutex::new(None),
                 last_system_error_message: Mutex::new(None),
                 model_observed_display_events: Mutex::new(HashMap::new()),
                 code_mode_output_budget: Arc::new(tokio::sync::Semaphore::new(8)),

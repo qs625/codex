@@ -4177,9 +4177,9 @@ async fn delete_agent_subtree_rolls_back_every_archived_child_at_full_concurrenc
             .await
             .expect("worker spawn should succeed");
 
-        // Three children plus the worker give exactly four subtree threads,
-        // matching AGENT_DELETE_ARCHIVE_CONCURRENCY so every child archives in
-        // the same wave. One of them fails, and all successes must roll back.
+        // Three children plus the worker give four subtree threads, so the
+        // deletion covers several targets. One of them fails, and all
+        // successes must roll back.
         let child_ids = ["alpha", "beta", "gamma"];
         let mut spawned = vec![worker_thread_id];
         for name in child_ids {
