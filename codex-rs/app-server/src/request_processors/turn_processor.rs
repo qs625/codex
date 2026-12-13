@@ -957,7 +957,7 @@ impl TurnRequestProcessor {
                         profile_workspace_roots: profile_workspace_roots.clone(),
                         model_provider: model_provider.clone(),
                         model: model.clone(),
-                        effort,
+                        effort: effort.clone(),
                         summary,
                         service_tier: service_tier.clone(),
                         collaboration_mode: collaboration_mode.clone(),

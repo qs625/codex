@@ -504,7 +504,7 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                     (
                         run_config.model.as_str(),
                         run_config.model_provider.as_str(),
-                        run_config.reasoning_effort,
+                        run_config.reasoning_effort.clone(),
                     )
                 }),
                 Some((
@@ -611,7 +611,7 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
                     (
                         run_config.model.as_str(),
                         run_config.model_provider.as_str(),
-                        run_config.reasoning_effort,
+                        run_config.reasoning_effort.clone(),
                     )
                 }),
                 Some((
@@ -662,7 +662,7 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
                     (
                         run_config.model.as_str(),
                         run_config.model_provider.as_str(),
-                        run_config.reasoning_effort,
+                        run_config.reasoning_effort.clone(),
                     )
                 }),
                 Some((

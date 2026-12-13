@@ -159,7 +159,7 @@ async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn
     stale_metadata.run_config = Some(stale_projection.clone());
     stale_metadata.model = Some(stale_projection.model.clone());
     stale_metadata.model_provider = stale_projection.model_provider.clone();
-    stale_metadata.reasoning_effort = stale_projection.reasoning_effort;
+    stale_metadata.reasoning_effort = stale_projection.reasoning_effort.clone();
     state_db.upsert_thread(&stale_metadata).await?;
     assert_eq!(
         state_db
@@ -302,7 +302,7 @@ async fn legacy_state_run_config_survives_full_app_server_restart() -> Result<()
     metadata.run_config = Some(legacy_run_config.clone());
     metadata.model = Some(legacy_run_config.model.clone());
     metadata.model_provider = legacy_run_config.model_provider.clone();
-    metadata.reasoning_effort = legacy_run_config.reasoning_effort;
+    metadata.reasoning_effort = legacy_run_config.reasoning_effort.clone();
     state_db.upsert_thread(&metadata).await?;
 
     let mut restarted = McpProcess::new(codex_home.path()).await?;

@@ -56,11 +56,11 @@ fn model_from_preset(preset: &ModelPreset, model_provider_id: &str) -> Model {
             .supported_reasoning_efforts
             .iter()
             .map(|preset| ReasoningEffortOption {
-                reasoning_effort: preset.effort,
+                reasoning_effort: preset.effort.clone(),
                 description: preset.description.clone(),
             })
             .collect(),
-        default_reasoning_effort: preset.default_reasoning_effort,
+        default_reasoning_effort: preset.default_reasoning_effort.clone(),
         input_modalities: preset.input_modalities.clone(),
         context_window: preset.context_window,
         max_context_window: preset.max_context_window,
@@ -815,7 +815,7 @@ max_context_window = 1048576
         flash
             .supported_reasoning_efforts
             .iter()
-            .map(|option| option.reasoning_effort)
+            .map(|option| option.reasoning_effort.clone())
             .collect::<Vec<_>>(),
         vec![
             ReasoningEffort::LOW,

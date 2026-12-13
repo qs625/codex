@@ -835,7 +835,7 @@ async fn set_rate_limits_retains_previous_credits() {
     let model = get_model_offline_for_tests(config.model.as_deref());
     let model_info =
         construct_model_info_offline_for_tests(model.as_str(), &config.to_models_manager_config());
-    let reasoning_effort = config.model_reasoning_effort;
+    let reasoning_effort = config.model_reasoning_effort.clone();
     let collaboration_mode = CollaborationMode {
         mode: ModeKind::Default,
         settings: Settings {
@@ -947,7 +947,7 @@ async fn set_rate_limits_updates_plan_type_when_present() {
     let model = get_model_offline_for_tests(config.model.as_deref());
     let model_info =
         construct_model_info_offline_for_tests(model.as_str(), &config.to_models_manager_config());
-    let reasoning_effort = config.model_reasoning_effort;
+    let reasoning_effort = config.model_reasoning_effort.clone();
     let collaboration_mode = CollaborationMode {
         mode: ModeKind::Default,
         settings: Settings {
@@ -1472,7 +1472,7 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
     let model = get_model_offline_for_tests(config.model.as_deref());
     let model_info =
         construct_model_info_offline_for_tests(model.as_str(), &config.to_models_manager_config());
-    let reasoning_effort = config.model_reasoning_effort;
+    let reasoning_effort = config.model_reasoning_effort.clone();
     let collaboration_mode = CollaborationMode {
         mode: ModeKind::Default,
         settings: Settings {
@@ -2127,7 +2127,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         mode: ModeKind::Default,
         settings: Settings {
             model,
-            reasoning_effort: config.model_reasoning_effort,
+            reasoning_effort: config.model_reasoning_effort.clone(),
             developer_instructions: None,
         },
     };
@@ -2265,7 +2265,7 @@ async fn run_config_persistence_failure_does_not_change_live_configuration() {
         .update_run_config(ThreadRunConfig {
             model: before.model.clone(),
             model_provider: before.model_provider_id.clone(),
-            reasoning_effort: requested_effort,
+            reasoning_effort: requested_effort.clone(),
             service_tier: before.service_tier.clone(),
         })
         .await
@@ -2338,7 +2338,7 @@ async fn assert_blocking_run_config_append_serializes_turn(fail_append: bool) {
     let requested = ThreadRunConfig {
         model: before.model.clone(),
         model_provider: before.model_provider_id.clone(),
-        reasoning_effort: requested_effort,
+        reasoning_effort: requested_effort.clone(),
         service_tier: before.service_tier.clone(),
     };
 
@@ -2516,7 +2516,7 @@ async fn turn_rebuilds_from_authoritative_config_when_settings_change_mid_build(
                 mode,
                 settings: Settings {
                     model: before.model.clone(),
-                    reasoning_effort: Some(requested_effort),
+                    reasoning_effort: Some(requested_effort.clone()),
                     developer_instructions: None,
                 },
             }),
@@ -2641,7 +2641,7 @@ async fn turn_never_publishes_stale_snapshot_under_repeated_contention() {
                     mode,
                     settings: Settings {
                         model: before.model.clone(),
-                        reasoning_effort: expected_effort,
+                        reasoning_effort: expected_effort.clone(),
                         developer_instructions: None,
                     },
                 }),
@@ -2866,7 +2866,7 @@ async fn compact_interleaved_with_settings_update_never_publishes_stale_snapshot
                 mode,
                 settings: Settings {
                     model: before.model.clone(),
-                    reasoning_effort: Some(requested_effort),
+                    reasoning_effort: Some(requested_effort.clone()),
                     developer_instructions: None,
                 },
             }),
@@ -2936,7 +2936,7 @@ async fn discarded_turn_attempt_does_not_rewrite_mcp_policy() {
                 mode,
                 settings: Settings {
                     model: before.model.clone(),
-                    reasoning_effort: Some(newest_effort),
+                    reasoning_effort: Some(newest_effort.clone()),
                     developer_instructions: None,
                 },
             }),
@@ -3058,7 +3058,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
     let model = get_model_offline_for_tests(config.model.as_deref());
     let model_info =
         construct_model_info_offline_for_tests(model.as_str(), &config.to_models_manager_config());
-    let reasoning_effort = config.model_reasoning_effort;
+    let reasoning_effort = config.model_reasoning_effort.clone();
     let collaboration_mode = CollaborationMode {
         mode: ModeKind::Default,
         settings: Settings {
@@ -3451,7 +3451,7 @@ async fn make_session_with_shared_plugin_runtime(
         mode: ModeKind::Default,
         settings: Settings {
             model,
-            reasoning_effort: config.model_reasoning_effort,
+            reasoning_effort: config.model_reasoning_effort.clone(),
             developer_instructions: None,
         },
     };
@@ -3653,7 +3653,7 @@ async fn make_session_with_history_source_agent_control_and_timings(
         mode: ModeKind::Default,
         settings: Settings {
             model,
-            reasoning_effort: config.model_reasoning_effort,
+            reasoning_effort: config.model_reasoning_effort.clone(),
             developer_instructions: None,
         },
     };

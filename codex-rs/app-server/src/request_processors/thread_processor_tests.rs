@@ -1865,7 +1865,7 @@ mod thread_processor_behavior_tests {
             metadata
                 .run_config
                 .as_ref()
-                .map(|run_config| run_config.reasoning_effort),
+                .map(|run_config| run_config.reasoning_effort.clone()),
             Some(None),
             "the in-memory run config must be repaired to the cleared projection"
         );
