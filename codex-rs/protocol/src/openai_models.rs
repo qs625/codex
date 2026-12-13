@@ -836,6 +836,55 @@ mod tests {
     }
 
     #[test]
+    fn models_response_decodes_astra_with_persistent_effort() {
+        let response: ModelsResponse = serde_json::from_value(serde_json::json!({
+            "models": [{
+                "slug": "gpt-6.3-astra",
+                "display_name": "GPT-6.3 Astra",
+                "description": "Server catalog model with a new effort level",
+                "default_reasoning_level": "persistent",
+                "supported_reasoning_levels": [
+                    {"effort": "low", "description": "Low reasoning"},
+                    {"effort": "persistent", "description": "Persistent reasoning"}
+                ],
+                "shell_type": "shell_command",
+                "visibility": "list",
+                "minimal_client_version": [0, 1, 0],
+                "supported_in_api": true,
+                "priority": 0,
+                "upgrade": null,
+                "base_instructions": "base instructions",
+                "supports_reasoning_summaries": false,
+                "support_verbosity": false,
+                "default_verbosity": null,
+                "apply_patch_tool_type": null,
+                "truncation_policy": {"mode": "bytes", "limit": 10000},
+                "supports_parallel_tool_calls": false,
+                "supports_image_detail_original": false,
+                "context_window": 272000,
+                "max_context_window": 272000,
+                "experimental_supported_tools": []
+            }]
+        }))
+        .expect("a catalog model with an unknown effort level must decode");
+
+        let model = &response.models[0];
+        assert_eq!(model.slug, "gpt-6.3-astra");
+        assert_eq!(
+            model.default_reasoning_level,
+            Some(ReasoningEffort::from("persistent"))
+        );
+        assert_eq!(
+            model
+                .supported_reasoning_levels
+                .iter()
+                .map(|preset| preset.effort.as_str().to_string())
+                .collect::<Vec<_>>(),
+            vec!["low".to_string(), "persistent".to_string()]
+        );
+    }
+
+    #[test]
     fn get_model_instructions_uses_template_when_placeholder_present() {
         let model = test_model(Some(ModelMessages {
             instructions_template: Some("Hello {{ personality }}".to_string()),
