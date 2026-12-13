@@ -937,6 +937,13 @@ export const ToolRow = memo(function ToolRow({
           }}
         >
           <strong>{tConversation("tools")}</strong>
+          <span
+            className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`}
+            data-disclosure-state={isOpen ? "expanded" : "collapsed"}
+            aria-hidden="true"
+          >
+            <ChevronDownIcon />
+          </span>
           <span className="tool-v3-header-copy">
             {tConversation(isOpen ? "continuous" : "rowsHidden")}
           </span>
@@ -957,13 +964,6 @@ export const ToolRow = memo(function ToolRow({
               </span>
             ) : null}
             <span>{tConversation("toolCount", { count: entries.length })}</span>
-          </span>
-          <span
-            className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`}
-            data-disclosure-state={isOpen ? "expanded" : "collapsed"}
-            aria-hidden="true"
-          >
-            <ChevronDownIcon />
           </span>
         </button>
         <div
@@ -1113,6 +1113,15 @@ function GroupedPatchRow({
         />
         <span className="tool-v3-row-main">
           <strong>apply_patch</strong>
+          {hasFiles ? (
+            <span
+              className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`}
+              data-disclosure-state={isOpen ? "expanded" : "collapsed"}
+              aria-hidden="true"
+            >
+              <ChevronDownIcon />
+            </span>
+          ) : null}
           <span>
             {hasFiles ? t("patchFiles", { count: item.changes.length }) : t("patchNoFiles")}
           </span>
@@ -1130,15 +1139,6 @@ function GroupedPatchRow({
             )
           ) : null}
           {timestamp ? <time>{timestamp}</time> : null}
-          {hasFiles ? (
-            <span
-              className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`}
-              data-disclosure-state={isOpen ? "expanded" : "collapsed"}
-              aria-hidden="true"
-            >
-              <ChevronDownIcon />
-            </span>
-          ) : null}
         </span>
       </button>
       {hasFiles ? (
@@ -2159,7 +2159,6 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
         }}
       >
         <span className="fold-title">{title}</span>
-        <time className="fold-time">{firstTimestamp}</time>
         <span
           className={`fold-chevron${isOpen ? " is-open" : ""}`}
           data-fold-state={isOpen ? "expanded" : "collapsed"}
@@ -2167,6 +2166,7 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
         >
           <ChevronDownIcon />
         </span>
+        <time className="fold-time">{firstTimestamp}</time>
       </button>
       <div id={bodyId} className="fold-body" hidden={!isOpen}>
         {cells.map((cell) => {

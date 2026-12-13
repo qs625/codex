@@ -4493,6 +4493,9 @@ button.input-fact-content {
 
 .tool-v3-disclosure {
   flex: 0 0 auto;
+  /* `.tool-v3-row-main` aligns text on the baseline; an inline-flex SVG has no
+     baseline, so center it explicitly to keep the chevron level with the title. */
+  align-self: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -9954,7 +9957,6 @@ button.input-fact-content {
   justify-content: center;
   width: 14px;
   height: 14px;
-  margin-left: auto;
   color: #a8a29e;
   /* Collapsed points right (›); `.is-open` rotates it down (⌄). */
   transform: rotate(-90deg);
@@ -9984,6 +9986,7 @@ button.input-fact-content {
 }
 
 .fold-time {
+  margin-left: auto;
   color: #a8a29e;
   font-size: 11.5px;
   white-space: nowrap;

@@ -177,15 +177,22 @@ test("a patch merged with ordinary tools renders as one peer row inside the grou
   // peer `tool-v3-row` with its own single disclosure.
   assert.equal((markup.match(/<article\b/g) ?? []).length, 1);
   assert.equal((markup.match(/class="tool-v3-header"/g) ?? []).length, 1);
+  const groupTitleIndex = markup.indexOf("<strong>Tools</strong>");
   const summaryIndex = markup.indexOf('class="tool-v3-summary"');
   const disclosureIndex = markup.indexOf('class="tool-v3-disclosure"');
-  assert.ok(summaryIndex >= 0 && disclosureIndex > summaryIndex);
+  const headerCopyIndex = markup.indexOf('class="tool-v3-header-copy"');
+  assert.ok(groupTitleIndex >= 0 && disclosureIndex > groupTitleIndex);
+  assert.ok(
+    headerCopyIndex > disclosureIndex,
+    "disclosure sits directly after the title, before the header copy",
+  );
+  assert.ok(summaryIndex > disclosureIndex, "summary stays right of the disclosure");
   assert.match(markup.slice(disclosureIndex), /<svg viewBox="0 0 24 24" aria-hidden="true">/);
-  // The grouped patch row's own disclosure also trails its metadata.
+  // The grouped patch row's own disclosure follows apply_patch; metadata stays right.
   const patchMarkup = markup.slice(markup.indexOf('data-conversation-entry-ids="patch"'));
   const patchMetaIndex = patchMarkup.indexOf('class="tool-v3-row-meta"');
   const patchDisclosureIndex = patchMarkup.indexOf('class="tool-v3-disclosure"');
-  assert.ok(patchMetaIndex >= 0 && patchDisclosureIndex > patchMetaIndex);
+  assert.ok(patchDisclosureIndex >= 0 && patchMetaIndex > patchDisclosureIndex);
   assert.doesNotMatch(markup, /[⌄›]/);
   assert.match(markup, /class="tool-v3-row tool-v3-row-ordinary tool-v3-patch-row blocked"/);
   // The patch row is a direct child of the group body, not wrapped in a
@@ -449,11 +456,11 @@ test("activity fold renders a collapsed header with count and in-progress state"
   // Collapsed: chevron points right (no `is-open`), and it is a hidden icon.
   assert.match(markup, /class="fold-chevron" data-fold-state="collapsed" aria-hidden="true"/);
   assert.doesNotMatch(markup, /fold-chevron is-open/);
-  // Title first; time and chevron stay at the right edge.
+  // Title, then chevron; time is pushed to the far right.
   const titleIndex = markup.indexOf('class="fold-title"');
   const timeIndex = markup.indexOf('class="fold-time"');
   const chevronIndex = markup.indexOf('class="fold-chevron"');
-  assert.ok(titleIndex >= 0 && timeIndex > titleIndex && chevronIndex > timeIndex);
+  assert.ok(titleIndex >= 0 && chevronIndex > titleIndex && timeIndex > chevronIndex);
   assert.match(markup.slice(chevronIndex), /<svg viewBox="0 0 24 24" aria-hidden="true">/);
   assert.doesNotMatch(markup, /fold-dot/);
   // Collapsed: the child body is hidden.
@@ -495,7 +502,7 @@ test("activity fold chevron points down when expanded", () => {
   // Expanded: chevron carries `is-open` (points down) and reports expanded.
   assert.match(markup, /class="fold-chevron is-open" data-fold-state="expanded"/);
   assert.match(markup, /<span class="fold-chevron is-open" data-fold-state="expanded" aria-hidden="true">/);
-  assert.ok(markup.indexOf('class="fold-time"') < markup.indexOf('class="fold-chevron is-open"'));
+  assert.ok(markup.indexOf('class="fold-chevron is-open"') < markup.indexOf('class="fold-time"'));
 });
 
 test("activity fold renders an agent message child cell as a message row", () => {

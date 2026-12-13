@@ -227,9 +227,16 @@ test("renderer retains per-file availability, proposal labels, complete totals a
     assert.match(markup, /\+3/);
     assert.match(markup, /−3/);
     assert.match(markup, /old → new/);
+    const titleIndex = markup.indexOf("<strong>apply_patch</strong>");
     const summaryIndex = markup.indexOf('class="tool-v3-summary"');
     const disclosureIndex = markup.indexOf('class="tool-v3-disclosure is-open"');
-    assert.ok(summaryIndex >= 0 && disclosureIndex > summaryIndex);
+    const headerCopyIndex = markup.indexOf('class="tool-v3-header-copy"');
+    assert.ok(titleIndex >= 0 && disclosureIndex > titleIndex);
+    assert.ok(
+      headerCopyIndex > disclosureIndex,
+      "disclosure sits directly after the title, before the header copy",
+    );
+    assert.ok(summaryIndex > disclosureIndex, "summary stays right of the disclosure");
     assert.match(markup.slice(disclosureIndex), /<svg viewBox="0 0 24 24" aria-hidden="true">/);
     assert.equal((markup.match(/aria-disabled="false"/g) ?? []).length, 4);
     assert.match(markup, /aria-live="polite"><\/span>/);
