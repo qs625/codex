@@ -6331,7 +6331,6 @@ async fn built_tools_include_custom_agent_roles_in_default_agent_type_descriptio
 }
 
 #[tokio::test]
-#[tokio::test]
 async fn compact_turn_hides_model_visible_tools_without_affecting_regular_turns() {
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         AuthMethod::from_api_key("Test API Key"),

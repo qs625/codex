@@ -3901,7 +3901,6 @@ async fn list_agent_subtree_thread_ids_includes_anonymous_and_closed_descendants
 }
 
 
-#[tokio::test]
 #[ignore = "isolated delete timing baseline; run explicitly with --ignored --nocapture"]
 #[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
 fn delete_agent_subtree_isolated_timing_baseline() {
