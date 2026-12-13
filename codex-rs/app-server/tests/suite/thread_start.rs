@@ -1658,6 +1658,7 @@ async fn thread_start_with_project_context_displays_initial_context() -> Result<
     create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
     let workspace = TempDir::new()?;
     let project_config_dir = workspace.path().join(".morpheus");
+    std::fs::create_dir_all(&project_config_dir)?;
     let instruction_dir = workspace.path().join("instructions");
     std::fs::create_dir_all(&instruction_dir)?;
     let project_instruction_path = instruction_dir.join("project-understanding.md");
