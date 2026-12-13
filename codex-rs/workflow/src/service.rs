@@ -16,7 +16,6 @@ use protocol::models::WorkflowRunProgressKind;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::InterAgentOperation;
-use serde::Deserialize;
 use serde_json::Value;
 use thread_service_api::NativeTurnEventRuntime;
 use thread_service_api::ThreadPollEvent;
@@ -30,7 +29,6 @@ use tool_types::FunctionCallError;
 use crate::workflow_runs::WorkflowRunManager;
 
 use workflow_api::WorkflowAbortArgs;
-use workflow_api::WorkflowAgentBinding;
 use workflow_api::WorkflowApi;
 use workflow_api::WorkflowDescribeArgs;
 use workflow_api::WorkflowDetails;
@@ -52,7 +50,6 @@ use workflow_api::WorkflowStartArgs;
 use workflow_api::WorkflowStatusArgs;
 use workflow_api::workflow_legacy_agent_wait_tool_call;
 use workflow_api::workflow_poll_event_tool_call;
-use workflow_api::workflow_tool_call_id;
 
 pub struct WorkflowService {
     workflow_runs: Arc<dyn WorkflowRunController>,
