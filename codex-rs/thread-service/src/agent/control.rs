@@ -115,8 +115,6 @@ pub(crate) struct AgentControl {
     #[cfg(test)]
     resume_before_registration_hook:
         Arc<std::sync::Mutex<Option<Arc<ResumeBeforeRegistrationHook>>>>,
-    #[cfg(test)]
-    thread_spawn_edge_persist_attempts: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[cfg(test)]

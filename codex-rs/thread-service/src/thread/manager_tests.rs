@@ -159,7 +159,7 @@ async fn resume_thread_from_rollout_succeeds_for_archived_rollout() -> anyhow::R
     let started = manager.start_thread(config.clone()).await?;
     let thread_id = started.thread_id;
     started.thread.flush_rollout().await?;
-    let rollout_path = started
+    let _rollout_path = started
         .thread
         .rollout_path()
         .expect("persisted thread should have a rollout path");

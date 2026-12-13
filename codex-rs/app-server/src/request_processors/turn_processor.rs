@@ -1348,7 +1348,6 @@ impl TurnRequestProcessor {
                 },
                 thread_store: Arc::clone(&self.thread_store),
                 thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
-                state_db: self.state_db.clone(),
             }),
             codex_home: self.config.codex_home.to_path_buf(),
             skills_watcher: Arc::clone(&self.skills_watcher),

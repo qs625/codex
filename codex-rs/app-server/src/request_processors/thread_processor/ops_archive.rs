@@ -28,7 +28,6 @@ impl ThreadRequestProcessor {
             archive: self.thread_archive_deps(),
             thread_store: Arc::clone(&self.thread_store),
             thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
-            state_db: self.state_db.clone(),
         }
     }
 

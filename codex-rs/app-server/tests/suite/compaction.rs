@@ -504,7 +504,7 @@ async fn thread_compact_start_keeps_project_agent_path_server_neutral() -> Resul
         mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
+    let ThreadReadResponse { thread: _, .. } = to_response::<ThreadReadResponse>(read_resp)?;
 
     let resume_id = mcp
         .send_thread_resume_request(ThreadResumeParams {
@@ -517,7 +517,7 @@ async fn thread_compact_start_keeps_project_agent_path_server_neutral() -> Resul
         mcp.read_stream_until_response_message(RequestId::Integer(resume_id)),
     )
     .await??;
-    let ThreadResumeResponse { thread, .. } = to_response::<ThreadResumeResponse>(resume_resp)?;
+    let ThreadResumeResponse { thread: _, .. } = to_response::<ThreadResumeResponse>(resume_resp)?;
 
     let list_id = mcp
         .send_thread_list_request(thread_list_params(Some(10)))
@@ -528,7 +528,7 @@ async fn thread_compact_start_keeps_project_agent_path_server_neutral() -> Resul
     )
     .await??;
     let ThreadListResponse { data, .. } = to_response::<ThreadListResponse>(list_resp)?;
-    let listed_thread = data
+    let _listed_thread = data
         .iter()
         .find(|thread| thread.id == thread_id)
         .expect("thread/list should include compacted project thread");
@@ -548,7 +548,7 @@ async fn thread_compact_start_keeps_project_agent_path_server_neutral() -> Resul
         reloaded_mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
+    let ThreadReadResponse { thread: _, .. } = to_response::<ThreadReadResponse>(read_resp)?;
 
     let list_id = reloaded_mcp
         .send_thread_list_request(thread_list_params(Some(10)))
@@ -559,7 +559,7 @@ async fn thread_compact_start_keeps_project_agent_path_server_neutral() -> Resul
     )
     .await??;
     let ThreadListResponse { data, .. } = to_response::<ThreadListResponse>(list_resp)?;
-    let listed_thread = data
+    let _listed_thread = data
         .iter()
         .find(|thread| thread.id == thread_id)
         .expect("thread/list should include reloaded compacted project thread");

@@ -73,19 +73,6 @@ async fn test_config() -> (TempDir, Config) {
     test_config_with_cli_overrides(Vec::new()).await
 }
 
-async fn test_config_with_cwd_name(cwd_name: &str) -> (TempDir, Config) {
-    let home = TempDir::new().expect("create temp dir");
-    let cwd = home.path().join(cwd_name);
-    std::fs::create_dir_all(&cwd).expect("create cwd");
-    let config = ConfigBuilder::without_managed_config_for_tests()
-        .codex_home(home.path().to_path_buf())
-        .fallback_cwd(Some(cwd))
-        .build()
-        .await
-        .expect("load default test config");
-    (home, config)
-}
-
 fn text_input(text: &str) -> Op {
     vec![UserInput::Text {
         text: text.to_string(),
@@ -126,11 +113,6 @@ struct AgentControlHarness {
 impl AgentControlHarness {
     async fn new() -> Self {
         let (home, config) = test_config().await;
-        Self::from_home_and_config(home, config).await
-    }
-
-    async fn new_with_cwd_name(cwd_name: &str) -> Self {
-        let (home, config) = test_config_with_cwd_name(cwd_name).await;
         Self::from_home_and_config(home, config).await
     }
 
@@ -577,12 +559,11 @@ async fn any_probe_active_bounded_runs_every_probe_when_none_active() {
 /// returning their ids in order.
 async fn spawn_native_children(
     harness: &AgentControlHarness,
-    parent_thread_id: ThreadId,
+    _parent_thread_id: ThreadId,
     names: &[&str],
 ) -> Vec<ThreadId> {
     let mut children = Vec::new();
-    for name in names {
-        let path = AgentPath::root().join(name).expect("child path");
+    for _name in names {
         let child_id = harness
             .control
             .spawn_agent(
@@ -1212,7 +1193,7 @@ async fn spawn_agent_starts_with_independent_context() {
 #[tokio::test]
 async fn spawn_agent_does_not_inherit_unflushed_parent_rollout() {
     let harness = AgentControlHarness::new().await;
-    let (parent_thread_id, parent_thread) = harness.start_thread().await;
+    let (_parent_thread_id, parent_thread) = harness.start_thread().await;
     let turn_context = parent_thread.codex.session.new_default_turn().await;
     let parent_spawn_call_id = "spawn-call-unflushed".to_string();
     parent_thread
@@ -1264,7 +1245,7 @@ async fn spawn_agent_does_not_inherit_unflushed_parent_rollout() {
 #[tokio::test]
 async fn spawn_agent_never_inherits_parent_turn_window() {
     let harness = AgentControlHarness::new().await;
-    let (parent_thread_id, parent_thread) = harness.start_thread().await;
+    let (_parent_thread_id, parent_thread) = harness.start_thread().await;
 
     crate::thread::inject_user_message_without_turn_for_test(
         &parent_thread,
@@ -1677,7 +1658,7 @@ async fn repeated_live_resume_does_not_consume_an_extra_spawn_slot() {
 #[tokio::test]
 async fn child_shutdown_does_not_notify_parent_history() {
     let harness = AgentControlHarness::new().await;
-    let (parent_thread_id, parent_thread) = harness.start_thread().await;
+    let (_parent_thread_id, parent_thread) = harness.start_thread().await;
 
     let child_thread_id = harness
         .control
@@ -1708,7 +1689,7 @@ async fn child_shutdown_does_not_notify_parent_history() {
 #[tokio::test]
 async fn multi_agent_v2_completion_ignores_dead_direct_parent() {
     let harness = AgentControlHarness::new().await;
-    let (root_thread_id, root_thread) = harness.start_thread().await;
+    let (_root_thread_id, root_thread) = harness.start_thread().await;
     let mut config = harness.config.clone();
     let _ = config.features.enable(Feature::MultiAgentV2);
     let worker_path = AgentPath::root().join("worker_a").expect("worker path");
@@ -1800,10 +1781,10 @@ async fn multi_agent_v2_completion_ignores_dead_direct_parent() {
 #[tokio::test]
 async fn raw_final_status_does_not_notify_parent_with_child_completion() {
     let harness = AgentControlHarness::new().await;
-    let (root_thread_id, root_thread) = harness.start_thread().await;
+    let (_root_thread_id, root_thread) = harness.start_thread().await;
     let mut config = harness.config.clone();
     let _ = config.features.enable(Feature::MultiAgentV2);
-    let worker_path = AgentPath::root()
+    let _worker_path = AgentPath::root()
         .join("raw_status_worker")
         .expect("worker path");
     let worker_thread_id = harness
@@ -1945,8 +1926,8 @@ async fn multi_agent_v2_completion_never_notifies_parent_after_pending_input() {
 #[tokio::test]
 async fn child_spawn_does_not_register_completion_pending() {
     let harness = AgentControlHarness::new().await;
-    let (root_thread_id, root_thread) = harness.start_thread().await;
-    let worker_path = AgentPath::root().join("worker").expect("worker path");
+    let (_root_thread_id, root_thread) = harness.start_thread().await;
+    let _worker_path = AgentPath::root().join("worker").expect("worker path");
 
     harness
         .control
@@ -2257,7 +2238,7 @@ async fn resume_deleted_before_registration_cleans_live_thread_without_resume_no
         );
     }
 
-    let mut replacement = restarted_control
+    let replacement = restarted_control
         .state
         .reserve_spawn_slot(Some(1))
         .expect("rejected resume must release its spawn slot");
@@ -3096,7 +3077,7 @@ async fn multi_agent_v2_management_agent_does_not_notify_parent_on_completion() 
 #[tokio::test]
 async fn spawn_thread_subagent_gets_random_nickname_in_session_source() {
     let harness = AgentControlHarness::new().await;
-    let (parent_thread_id, _parent_thread) = harness.start_thread().await;
+    let (_parent_thread_id, _parent_thread) = harness.start_thread().await;
 
     let child_thread_id = harness
         .control
@@ -3135,7 +3116,7 @@ async fn spawn_thread_subagent_uses_role_specific_nickname_candidates() {
             ..Default::default()
         },
     );
-    let (parent_thread_id, _parent_thread) = harness.start_thread().await;
+    let (_parent_thread_id, _parent_thread) = harness.start_thread().await;
 
     let child_thread_id = harness
         .control
@@ -3182,7 +3163,7 @@ async fn resume_thread_subagent_restores_stored_nickname_and_role() {
         manager,
         control,
     };
-    let (parent_thread_id, _parent_thread) = harness.start_thread().await;
+    let (_parent_thread_id, _parent_thread) = harness.start_thread().await;
     let child_thread_id = harness
         .control
         .spawn_agent(
@@ -3378,6 +3359,7 @@ async fn list_agent_subtree_thread_ids_returns_only_the_requested_thread() {
 }
 
 
+#[test]
 #[ignore = "isolated delete timing baseline; run explicitly with --ignored --nocapture"]
 #[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
 fn delete_agent_subtree_isolated_timing_baseline() {
@@ -3398,9 +3380,8 @@ fn delete_agent_subtree_isolated_timing_baseline() {
                         let harness = AgentControlHarness::new().await;
                         let (root_id, root) = harness.start_thread().await;
                         persist_thread_for_tree_resume(&root, "fixture root").await;
-                        let mut parent_id = root_id;
                         let mut targets = Vec::new();
-                        for depth in 1..=target_count {
+                        for _depth in 1..=target_count {
                             let child = harness
                                 .manager
                                 .start_thread_with_options(crate::thread::StartThreadOptions {
@@ -3432,8 +3413,7 @@ fn delete_agent_subtree_isolated_timing_baseline() {
                                     .unwrap();
                                 harness.manager.remove_live_thread(child.thread_id).await;
                             }
-                            parent_id = child.thread_id;
-                            targets.push(parent_id);
+                            targets.push(child.thread_id);
                         }
                         eprintln!(
                             "delete_fixture sample={sample} targets={target_count} history_bytes_per_thread={history_bytes} loaded={loaded} agent_id={}",
@@ -3696,7 +3676,7 @@ async fn delete_agent_subtree_deletes_only_the_receiver() {
 #[tokio::test]
 async fn durable_blocked_deletion_remains_unavailable_after_restart() {
     let harness = AgentControlHarness::new().await;
-    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let (_root_thread_id, _root_thread) = harness.start_thread().await;
     let worker_path = AgentPath::root().join("worker").expect("worker path");
     let worker_thread_id = harness
         .control

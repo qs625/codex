@@ -1236,7 +1236,7 @@ async fn thread_list_filters_by_source_kind_subagent_thread_spawn() -> Result<()
         /*git_info*/ None,
     )?;
 
-    let parent_thread_id = ThreadId::from_string(&Uuid::new_v4().to_string())?;
+    let _parent_thread_id = ThreadId::from_string(&Uuid::new_v4().to_string())?;
     let subagent_id = create_fake_rollout_with_source(
         codex_home.path(),
         "2025-02-01T11-00-00",
@@ -1286,7 +1286,7 @@ sqlite = true
 "#,
     )?;
 
-    let parent_thread_id = ThreadId::from_string(&Uuid::new_v4().to_string())?;
+    let _parent_thread_id = ThreadId::from_string(&Uuid::new_v4().to_string())?;
     let subagent_id = create_fake_rollout_with_source(
         codex_home.path(),
         "2025-02-01T11-00-00",
@@ -1348,7 +1348,7 @@ async fn thread_list_filters_by_subagent_variant() -> Result<()> {
     let codex_home = TempDir::new()?;
     create_minimal_config(codex_home.path())?;
 
-    let parent_thread_id = ThreadId::from_string(&Uuid::new_v4().to_string())?;
+    let _parent_thread_id = ThreadId::from_string(&Uuid::new_v4().to_string())?;
 
     let review_id = create_fake_rollout_with_source(
         codex_home.path(),

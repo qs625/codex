@@ -2,19 +2,25 @@ pub(crate) mod control;
 
 pub(crate) mod role;
 
+#[cfg(test)]
 pub(crate) mod registry {
     pub(crate) use agent_runtime::AgentMode;
-    pub(crate) use agent_runtime::SpawnAgentOptions;
 }
 
 pub(crate) mod status {
+    #[cfg(test)]
     use protocol::protocol::AgentStatus;
 
     pub(crate) use agent_runtime::agent_status_from_event;
     pub(crate) use agent_runtime::is_final;
 
+    // The child-completion text projection is exercised only by the unit tests
+    // below; it is not part of any production call path, so it is compiled for
+    // tests only rather than left as dead code in the library build.
+    #[cfg(test)]
     const MAX_CHILD_COMPLETION_CONTENT_CHARS: usize = 12_000;
 
+    #[cfg(test)]
     pub(crate) fn child_completion_content_from_status(status: &AgentStatus) -> String {
         let content = match status {
             AgentStatus::Completed(Some(message)) if !message.trim().is_empty() => message.trim(),
@@ -30,6 +36,7 @@ pub(crate) mod status {
         truncate_child_completion_content(content)
     }
 
+    #[cfg(test)]
     fn truncate_child_completion_content(content: &str) -> String {
         if content.chars().count() <= MAX_CHILD_COMPLETION_CONTENT_CHARS {
             return content.to_string();
@@ -95,8 +102,4 @@ pub(crate) use control::AgentControl;
 pub(crate) use protocol::protocol::AgentStatus;
 #[cfg(test)]
 pub(crate) use registry::AgentMode;
-#[cfg(test)]
-pub(crate) use registry::SpawnAgentOptions;
 pub(crate) use status::agent_status_from_event;
-#[cfg(test)]
-pub(crate) use status::child_completion_content_from_status;

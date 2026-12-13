@@ -346,14 +346,6 @@ impl TurnContext {
         self.session_source.clone()
     }
 
-    pub(crate) fn next_child_spawn_depth(&self) -> i32 {
-        0
-    }
-
-    pub(crate) fn agent_max_depth(&self) -> i32 {
-        self.config.agent_max_depth
-    }
-
     pub(crate) fn default_wait_agent_timeouts(&self) -> (i64, i64) {
         (
             self.config.multi_agent_v2.default_wait_timeout_ms,
@@ -361,35 +353,10 @@ impl TurnContext {
         )
     }
 
-    pub(crate) fn service_tier(&self) -> Option<&str> {
-        self.config.service_tier.as_deref()
-    }
-
-    pub(crate) fn hide_spawn_agent_metadata(&self) -> bool {
-        self.config.multi_agent_v2.hide_spawn_agent_metadata
-    }
-
-    pub(crate) fn spawn_agent_environment_selections(
-        &self,
-        cwd: Option<&AbsolutePathBuf>,
-    ) -> Vec<TurnEnvironmentSelection> {
-        let mut environments = self.environments.to_selections();
-        if let Some(cwd) = cwd {
-            for environment in &mut environments {
-                environment.cwd = cwd.clone();
-            }
-        }
-        environments
-    }
-
-    pub(crate) fn record_multi_agent_spawn_metric(&self, role_tag: &str) {
-        self.session_telemetry.counter(
-            "codex.multi_agent.spawn",
-            /*inc*/ 1,
-            &[("role", role_tag)],
-        );
-    }
-
+    // These three form a single shared-config projection used only by the
+    // spawn-config unit test; gate them to tests so the library build carries
+    // no dead code while the test keeps its coverage.
+    #[cfg(test)]
     pub(crate) fn build_agent_shared_config(
         &self,
         cwd: Option<AbsolutePathBuf>,
@@ -399,6 +366,7 @@ impl TurnContext {
         Ok(config)
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_agent_shared_config(
         &self,
         config: &mut Config,
@@ -429,6 +397,7 @@ impl TurnContext {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_spawn_agent_runtime_overrides(
         &self,
         config: &mut Config,
@@ -456,12 +425,6 @@ impl TurnContext {
 
     pub(crate) fn model_slug(&self) -> &str {
         self.model_info.slug.as_str()
-    }
-
-    pub(crate) fn supported_reasoning_levels(
-        &self,
-    ) -> &[protocol::openai_models::ReasoningEffortPreset] {
-        &self.model_info.supported_reasoning_levels
     }
 
     pub fn supports_image_input(&self) -> bool {

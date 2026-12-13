@@ -4236,7 +4236,7 @@ mod tests {
 
     #[test]
     fn post_store_filter_matches_session_source_variants_without_enrichment() {
-        let parent_thread_id = ThreadId::new();
+        let _parent_thread_id = ThreadId::new();
         let cases = [
             (SessionSource::Cli, ThreadSourceKind::Cli),
             (SessionSource::VSCode, ThreadSourceKind::VsCode),

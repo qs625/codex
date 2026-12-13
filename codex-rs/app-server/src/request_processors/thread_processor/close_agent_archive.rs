@@ -127,9 +127,6 @@ pub(crate) struct CloseAgentArchiveDeps {
     pub(crate) archive: ThreadArchiveDeps,
     pub(crate) thread_store: Arc<dyn ThreadStore>,
     pub(crate) thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
-    /// Persisted spawn-edge authority. Used to confirm a close actually
-    /// transitioned the receiver's edge to `Closed` before archiving.
-    pub(crate) state_db: Option<rollout::StateDbHandle>,
 }
 
 impl CloseAgentArchiveDeps {

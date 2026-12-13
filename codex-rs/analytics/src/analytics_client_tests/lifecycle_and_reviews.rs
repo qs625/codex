@@ -166,8 +166,6 @@ async fn unrelated_client_responses_are_ignored_by_reducer() {
 async fn compaction_event_ingests_custom_fact() {
     let mut reducer = AnalyticsReducer::default();
     let mut events = Vec::new();
-    let parent_thread_id = protocol::ThreadId::from_string("22222222-2222-2222-2222-222222222222")
-        .expect("valid parent thread id");
 
     reducer
         .ingest(
@@ -889,8 +887,6 @@ fn subagent_thread_started_review_serializes_expected_shape() {
 
 #[test]
 fn subagent_thread_started_thread_spawn_serializes_parent_thread_id() {
-    let parent_thread_id = protocol::ThreadId::from_string("11111111-1111-1111-1111-111111111111")
-        .expect("valid thread id");
     let event = TrackEventRequest::ThreadInitialized(subagent_thread_started_event_request(
         SubAgentThreadStartedInput {
             thread_id: "thread-spawn".to_string(),

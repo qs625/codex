@@ -416,7 +416,7 @@ async fn thread_archive_succeeds_when_descendant_archive_fails() -> Result<()> {
     )?;
 
     let parent_thread_id = ThreadId::from_string(&parent_id)?;
-    let child_thread_id = ThreadId::from_string(&child_id)?;
+    let _child_thread_id = ThreadId::from_string(&child_id)?;
     let grandchild_thread_id = ThreadId::from_string(&grandchild_id)?;
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
@@ -522,8 +522,8 @@ async fn thread_archive_succeeds_when_spawned_descendant_is_missing() -> Result<
         Some("mock_provider"),
         /*git_info*/ None,
     )?;
-    let parent_thread_id = ThreadId::from_string(&parent_id)?;
-    let missing_child_thread_id = ThreadId::from_string("00000000-0000-0000-0000-000000000901")?;
+    let _parent_thread_id = ThreadId::from_string(&parent_id)?;
+    let _missing_child_thread_id = ThreadId::from_string("00000000-0000-0000-0000-000000000901")?;
 
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;

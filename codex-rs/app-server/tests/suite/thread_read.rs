@@ -445,7 +445,7 @@ async fn thread_read_preserves_cold_persisted_active_status_over_completed_histo
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
-    let parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000320")?;
+    let _parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000320")?;
     let thread_id = create_fake_rollout_with_persisted_thread_status(
         codex_home.path(),
         "2025-01-05T12-05-00",
@@ -499,7 +499,7 @@ async fn cold_thread_read_preserves_durable_status_over_completed_history() -> R
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
-    let parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000321")?;
+    let _parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000321")?;
     let stale_system_error_id = create_fake_rollout_with_persisted_thread_status(
         codex_home.path(),
         "2025-01-05T12-07-00",
@@ -708,7 +708,7 @@ async fn thread_read_preserves_cold_persisted_subagent_completed_status() -> Res
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
-    let parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000321")?;
+    let _parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000321")?;
     let thread_id = create_fake_rollout_with_persisted_thread_status(
         codex_home.path(),
         "2025-01-05T12-10-00",
@@ -894,7 +894,7 @@ async fn thread_read_unknown_agent_role_returns_persisted_read_only_view() -> Re
     let server = create_mock_responses_server_sequence_unchecked(Vec::new()).await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
-    let parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000321")?;
+    let _parent_thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000321")?;
     let source = ProtocolSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("reviewer".to_string()), agent_role: Some("missing-reviewer-role".to_string()) });
     let thread_id = create_fake_rollout_with_source(
         codex_home.path(),
