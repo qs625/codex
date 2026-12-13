@@ -1831,8 +1831,6 @@ pub(crate) struct ThreadRequestProcessor {
     pub(super) live_thread_elicitation: Arc<dyn LiveThreadElicitationRuntime>,
     pub(super) live_thread_turn: Arc<dyn LiveThreadTurnRuntime>,
     pub(super) persisted_thread_metadata_runtime: Arc<dyn PersistedThreadMetadataRuntime>,
-    pub(super) thread_agent_directory_runtime:
-        Arc<dyn thread_service_api::ThreadAgentDirectoryRuntime>,
     pub(super) thread_agent_deletion_runtime:
         Arc<dyn thread_service_api::ThreadAgentDeletionRuntime>,
     pub(super) thread_lifecycle_runtime: Arc<dyn thread_service_api::ThreadLifecycleRuntime>,
@@ -1889,7 +1887,6 @@ impl ThreadRequestProcessor {
             live_thread_elicitation: thread_service.clone(),
             live_thread_turn: thread_service.clone(),
             persisted_thread_metadata_runtime: thread_service.clone(),
-            thread_agent_directory_runtime: thread_service.clone(),
             thread_agent_deletion_runtime: thread_service.clone(),
             thread_lifecycle_runtime: thread_service,
             outgoing,

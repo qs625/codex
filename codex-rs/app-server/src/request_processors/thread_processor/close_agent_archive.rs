@@ -16,7 +16,6 @@ use super::*;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ThreadArchivedNotification;
 use thread_service_api::LiveThreadInspectionRuntime;
-use thread_service_api::ThreadAgentDirectoryRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
 use thread_store::ArchiveThreadParams;
 use thread_store::ReadThreadParams;
@@ -127,7 +126,6 @@ impl ThreadArchiveDeps {
 pub(crate) struct CloseAgentArchiveDeps {
     pub(crate) archive: ThreadArchiveDeps,
     pub(crate) thread_store: Arc<dyn ThreadStore>,
-    pub(crate) thread_agent_directory_runtime: Arc<dyn ThreadAgentDirectoryRuntime>,
     pub(crate) thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
     /// Persisted spawn-edge authority. Used to confirm a close actually
     /// transitioned the receiver's edge to `Closed` before archiving.
@@ -180,20 +178,9 @@ impl CloseAgentArchiveDeps {
         &self,
         receiver_thread_id: ThreadId,
     ) -> Vec<ThreadId> {
-        let subtree_thread_ids = match self
-            .thread_agent_directory_runtime
-            .list_agent_subtree_thread_ids(receiver_thread_id)
-            .await
-        {
-            Ok(subtree_thread_ids) => subtree_thread_ids,
-            Err(err) => {
-                warn!(
-                    "failed to resolve agent subtree for closed agent {receiver_thread_id}; archiving receiver only: {err}"
-                );
-                Vec::new()
-            }
-        };
-        let thread_ids = merge_subtree_thread_ids(receiver_thread_id, subtree_thread_ids);
+        // Thread hierarchy is client-owned; the server archives exactly the
+        // receiver and never cascades into a server-side spawn subtree.
+        let thread_ids = vec![receiver_thread_id];
 
         // Serialize the subtree teardown against concurrent establish/archive of
         // a child thread. Locks are acquired in ascending thread-id order, so
@@ -253,21 +240,6 @@ impl CloseAgentArchiveDeps {
             }
         }
     }
-}
-
-/// Deduplicate the receiver with its persisted subtree, receiver first.
-pub(crate) fn merge_subtree_thread_ids(
-    receiver_thread_id: ThreadId,
-    subtree_thread_ids: Vec<ThreadId>,
-) -> Vec<ThreadId> {
-    let mut thread_ids = vec![receiver_thread_id];
-    let mut seen = HashSet::from([receiver_thread_id]);
-    for thread_id in subtree_thread_ids {
-        if seen.insert(thread_id) {
-            thread_ids.push(thread_id);
-        }
-    }
-    thread_ids
 }
 
 /// Fire-and-forget archive of a closed agent's subtree.

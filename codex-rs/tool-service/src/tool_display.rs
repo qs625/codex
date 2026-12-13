@@ -177,7 +177,6 @@ mod tests {
             defer_loading: false,
         }];
         request.config = &config;
-        request.current_agent_path = Some("/self".parse().unwrap());
         request.params.mcp_tools = Some(&[]);
         request.params.discoverable_tools = Some(&plugins);
         request.params.dynamic_tools = &dynamic;

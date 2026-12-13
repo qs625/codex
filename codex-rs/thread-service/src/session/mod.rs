@@ -40,7 +40,6 @@ use chrono::Local;
 use chrono::Utc;
 use agent_runtime::AgentMetadata;
 use agent_runtime::BudgetLimitSteering;
-use agent_runtime::ListedAgent;
 use agent_runtime::LiveAgent;
 use agent_runtime::TerminalMetricEmission;
 use agent_runtime::ThreadIdleReason;
@@ -114,7 +113,6 @@ use model_service_api::SharedModelProviderFactory;
 use permissions_service::ExecPolicyLoader;
 use permissions_service::ExecPolicyManager;
 use permissions_service::validate_network_policy_amendment_host;
-use protocol::AgentPath;
 use protocol::ThreadId;
 use protocol::approvals::ExecPolicyAmendment;
 use protocol::approvals::NetworkPolicyAmendment;
@@ -819,78 +817,6 @@ impl Session {
             .record_ended(response);
     }
 
-    pub(crate) fn current_agent_path_for_turn(&self, turn: &TurnContext) -> AgentPath {
-        self.services
-            .agent_control
-            .current_agent_path(self.conversation_id, &turn.session_source())
-    }
-
-    pub(crate) fn register_session_root_for_turn(&self, turn: &TurnContext) {
-        self.services
-            .agent_control
-            .register_session_root(self.conversation_id, &turn.session_source());
-    }
-
-    pub(crate) async fn resolve_agent_reference_for_turn(
-        &self,
-        turn: &TurnContext,
-        target: &str,
-    ) -> ProtocolResult<ThreadId> {
-        let config = self.get_config().await.as_ref().clone();
-        self.services
-            .agent_control
-            .resolve_agent_reference(
-                self.conversation_id,
-                &turn.session_source(),
-                Some(config),
-                target,
-            )
-            .await
-    }
-
-    pub(crate) async fn resolve_agent_reference_for_read(
-        &self,
-        turn: &TurnContext,
-        target: &str,
-    ) -> ProtocolResult<ThreadId> {
-        self.services
-            .agent_control
-            .resolve_agent_reference_for_read(self.conversation_id, &turn.session_source(), target)
-            .await
-    }
-
-    pub(crate) async fn resolve_agent_thread_id_for_turn(
-        &self,
-        turn: &TurnContext,
-        target_thread_id: ThreadId,
-    ) -> ProtocolResult<ThreadId> {
-        let config = self.get_config().await.as_ref().clone();
-        self.services
-            .agent_control
-            .resolve_agent_thread_id(
-                self.conversation_id,
-                &turn.session_source(),
-                Some(config),
-                target_thread_id,
-            )
-            .await
-    }
-
-    pub(crate) async fn resolve_open_agent_target_for_close(
-        &self,
-        turn: &TurnContext,
-        target: &str,
-    ) -> ProtocolResult<(ThreadId, AgentMetadata)> {
-        self.services
-            .agent_control
-            .resolve_open_agent_target_for_close(
-                self.conversation_id,
-                &turn.session_source(),
-                target,
-            )
-            .await
-    }
-
     pub(crate) fn agent_metadata(&self, thread_id: ThreadId) -> AgentMetadata {
         self.services
             .agent_control
@@ -904,39 +830,6 @@ impl Session {
 
     pub(crate) fn subscribe_own_agent_status(&self) -> watch::Receiver<AgentStatus> {
         self.agent_status.subscribe()
-    }
-
-    pub(crate) async fn list_agents_for_turn(
-        &self,
-        turn: &TurnContext,
-        path_prefix: Option<&str>,
-    ) -> ProtocolResult<Vec<ListedAgent>> {
-        self.services
-            .agent_control
-            .list_agents(self.conversation_id, &turn.session_source(), path_prefix)
-            .await
-    }
-
-    pub(crate) async fn read_agent_for_turn(
-        &self,
-        turn: &TurnContext,
-        thread_id: ThreadId,
-    ) -> ProtocolResult<agent_runtime::AgentDetails> {
-        self.services
-            .agent_control
-            .read_agent(self.conversation_id, &turn.session_source(), thread_id)
-            .await
-    }
-
-    pub(crate) async fn read_resolved_agent_for_turn(
-        &self,
-        _turn: &TurnContext,
-        thread_id: ThreadId,
-    ) -> ProtocolResult<agent_runtime::AgentDetails> {
-        self.services
-            .agent_control
-            .read_resolved_agent(thread_id)
-            .await
     }
 
     pub(crate) async fn send_inter_agent_communication(

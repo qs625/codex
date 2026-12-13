@@ -166,7 +166,6 @@ pub enum ToolCallOutcome {
 #[derive(Clone)]
 pub struct ToolSpecRequest<'a> {
     pub config: &'a ToolsConfig,
-    pub current_agent_path: Option<protocol::AgentPath>,
     pub session_capability: Weak<dyn ThreadContextCapability>,
     pub session: Arc<dyn ThreadContextCapability>,
     pub approval_session: Arc<dyn ApprovalSessionCapability>,

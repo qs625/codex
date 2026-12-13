@@ -18,21 +18,6 @@ fn tid(raw: &str) -> ThreadId {
     ThreadId::from_string(raw).expect("valid thread id")
 }
 
-#[test]
-fn merge_subtree_thread_ids_keeps_receiver_first_and_dedups() {
-    let receiver = tid("00000000-0000-0000-0000-000000000001");
-    let child = tid("00000000-0000-0000-0000-000000000002");
-    let grandchild = tid("00000000-0000-0000-0000-000000000003");
-    let merged = merge_subtree_thread_ids(receiver, vec![receiver, grandchild, child, child]);
-    assert_eq!(merged, vec![receiver, grandchild, child]);
-}
-
-#[test]
-fn merge_subtree_thread_ids_without_descendants_keeps_only_receiver() {
-    let receiver = tid("00000000-0000-0000-0000-000000000001");
-    assert_eq!(merge_subtree_thread_ids(receiver, Vec::new()), vec![receiver]);
-}
-
 struct FakeInspection {
     live: std::sync::Mutex<std::collections::HashSet<ThreadId>>,
 }
@@ -163,61 +148,6 @@ impl ThreadLifecycleRuntime for FakeLifecycle {
     }
 }
 
-struct FakeDirectory {
-    subtrees: std::sync::Mutex<std::collections::HashMap<ThreadId, Vec<ThreadId>>>,
-}
-
-impl FakeDirectory {
-    fn new(subtrees: impl IntoIterator<Item = (ThreadId, Vec<ThreadId>)>) -> Arc<Self> {
-        Arc::new(Self {
-            subtrees: std::sync::Mutex::new(subtrees.into_iter().collect()),
-        })
-    }
-}
-
-impl ThreadAgentDirectoryRuntime for FakeDirectory {
-    fn list_agent_directory<'a>(
-        &'a self,
-        _request: thread_service_api::AgentDirectoryListRequest,
-    ) -> ThreadServiceFuture<
-        'a,
-        protocol::error::ProtocolResult<thread_service_api::AgentDirectoryListResult>,
-    > {
-        Box::pin(async { panic!("not used") })
-    }
-    fn resolve_agent_reference_in_directory<'a>(
-        &'a self,
-        _request: thread_service_api::AgentReferenceResolutionRequest,
-    ) -> ThreadServiceFuture<
-        'a,
-        protocol::error::ProtocolResult<thread_service_api::AgentReferenceResolution>,
-    > {
-        Box::pin(async { panic!("not used") })
-    }
-    fn list_agent_subtree_thread_ids<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, protocol::error::ProtocolResult<Vec<ThreadId>>> {
-        let ids = self
-            .subtrees
-            .lock()
-            .unwrap()
-            .get(&thread_id)
-            .cloned()
-            .unwrap_or_default();
-        Box::pin(async move { Ok(ids) })
-    }
-    fn thread_directory_metadata<'a>(
-        &'a self,
-        _thread_ids: Vec<ThreadId>,
-    ) -> ThreadServiceFuture<
-        'a,
-        protocol::error::ProtocolResult<Vec<thread_service_api::ThreadDirectoryMetadata>>,
-    > {
-        Box::pin(async { panic!("not used") })
-    }
-}
-
 async fn create_thread(store: &InMemoryThreadStore, thread_id: ThreadId) {
     store
         .create_thread(CreateThreadParams {
@@ -249,7 +179,6 @@ struct Harness {
 fn build_harness(
     store: Arc<InMemoryThreadStore>,
     inspection: Arc<FakeInspection>,
-    directory: Arc<FakeDirectory>,
     state_db: Option<rollout::StateDbHandle>,
 ) -> Harness {
     let (tx, rx) = mpsc::channel(16);
@@ -267,7 +196,6 @@ fn build_harness(
             thread_watch_manager: ThreadWatchManager::new(),
         },
         thread_store: store.clone(),
-        thread_agent_directory_runtime: directory,
         thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         state_db,
     };
@@ -303,26 +231,23 @@ async fn state_db(codex_home: &std::path::Path) -> Arc<state::StateRuntime> {
 }
 
 #[tokio::test]
-async fn archives_receiver_and_subtree_once_and_notifies() {
+async fn archives_receiver_once_and_notifies() {
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000001");
-    let child = tid("00000000-0000-0000-0000-000000000002");
     let unrelated = tid("00000000-0000-0000-0000-000000000003");
-    let _parent = tid("00000000-0000-0000-0000-0000000000aa");
-    let directory = FakeDirectory::new([(receiver, vec![child])]);
     let inspection = FakeInspection::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
-    let mut harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
+    let mut harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
 
     assert!(harness.deps.should_archive(receiver).await);
     let archived = harness
         .deps
         .archive_closed_agent_subtree(receiver)
         .await;
-    assert_eq!(archived, vec![receiver, child]);
+    assert_eq!(archived, vec![receiver]);
 
-    let mut expected = vec![receiver.to_string(), child.to_string()];
+    let mut expected = vec![receiver.to_string()];
     let mut got = drain_archived(&mut harness.rx);
     expected.sort();
     got.sort();
@@ -354,13 +279,11 @@ async fn skips_archive_when_receiver_still_live() {
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000010");
-    let parent = tid("00000000-0000-0000-0000-0000000000bb");
     // Even a Closed edge must not archive a still-live receiver: a running agent
     // is never torn down by the archive side effect.
     let inspection = FakeInspection::new([receiver]);
-    let directory = FakeDirectory::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
-    let harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
+    let harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
 
     assert!(!harness.deps.should_archive(receiver).await);
     assert_eq!(store.calls().await.archive_thread, 0);
@@ -374,11 +297,9 @@ async fn archives_when_edge_closed_even_if_pre_close_status_was_errored() {
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000020");
-    let parent = tid("00000000-0000-0000-0000-0000000000cc");
     let inspection = FakeInspection::new([]);
-    let directory = FakeDirectory::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
-    let harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
+    let harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
 
     assert!(harness.deps.should_archive(receiver).await);
 }
@@ -390,11 +311,9 @@ async fn does_not_archive_when_edge_still_open() {
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000040");
-    let parent = tid("00000000-0000-0000-0000-0000000000dd");
     let inspection = FakeInspection::new([]);
-    let directory = FakeDirectory::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
-    let harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
+    let harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
 
     assert!(!harness.deps.should_archive(receiver).await);
     assert_eq!(store.calls().await.archive_thread, 0);
@@ -407,8 +326,7 @@ async fn falls_back_to_liveness_without_state_db() {
     let store = Arc::new(InMemoryThreadStore::default());
     create_thread(&store, receiver).await;
     let inspection = FakeInspection::new([]);
-    let directory = FakeDirectory::new([]);
-    let harness = build_harness(store.clone(), inspection, directory, None);
+    let harness = build_harness(store.clone(), inspection, None);
 
     assert!(harness.deps.should_archive(receiver).await);
 }
@@ -418,12 +336,9 @@ async fn archive_failure_does_not_propagate_and_still_notifies_successes() {
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000030");
-    let child = tid("00000000-0000-0000-0000-000000000031");
-    let parent = tid("00000000-0000-0000-0000-0000000000ee");
-    let directory = FakeDirectory::new([(receiver, vec![child])]);
     let inspection = FakeInspection::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
-    let mut harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
+    let mut harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
 
     let archived = harness
         .deps

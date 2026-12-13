@@ -785,20 +785,6 @@ impl ThreadRequestProcessor {
         .into_iter()
         .collect::<HashMap<_, _>>();
         timings.git_info = git_info_started.map(|started| started.elapsed());
-        let live_metadata_thread_ids =
-            select_live_metadata_thread_ids(projections.iter().map(|projection| {
-                (
-                    projection.thread_id,
-                    projection.lifecycle_overlay.has_live_metadata_evidence,
-                )
-            }));
-        let mut agent_directory_entries = if live_metadata_thread_ids.is_empty() {
-            HashMap::new()
-        } else {
-            self.thread_directory_metadata_by_thread_id(live_metadata_thread_ids)
-                .await
-        };
-
         // Preserve the store row order and keep all writes and notifications
         // serialized. Only the read-only live facts above are collected
         // concurrently.
@@ -837,17 +823,9 @@ impl ThreadRequestProcessor {
                 &thread.lifecycle_status,
             )
             .await;
-            let directory_preview = if has_live_metadata_evidence {
-                agent_directory_entries
-                    .remove(&thread_id)
-                    .and_then(|entry| entry.last_task_message)
-            } else {
-                None
-            };
             Self::apply_live_thread_metadata_overlay(
                 &mut thread,
                 has_live_metadata_evidence,
-                directory_preview,
                 live_git_info,
             );
             thread.lifecycle_status = settle_list_lifecycle_status(thread.lifecycle_status);
@@ -1049,33 +1027,13 @@ impl ThreadRequestProcessor {
         Ok(view)
     }
 
-    async fn thread_directory_metadata_by_thread_id(
-        &self,
-        thread_ids: Vec<ThreadId>,
-    ) -> HashMap<ThreadId, thread_service_api::ThreadDirectoryMetadata> {
-        self.thread_agent_directory_runtime
-            .thread_directory_metadata(thread_ids)
-            .await
-            .map(|metadata| {
-                metadata
-                    .into_iter()
-                    .map(|entry| (entry.thread_id, entry))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
     fn apply_live_thread_metadata_overlay(
         thread: &mut Thread,
         has_live_metadata_evidence: bool,
-        directory_preview: Option<String>,
         live_git_info: Option<ApiGitInfo>,
     ) {
         if !has_live_metadata_evidence {
             return;
-        }
-        if let Some(preview) = directory_preview.and_then(trim_owned_nonempty) {
-            thread.preview = preview;
         }
         if let Some(git_info) = live_git_info {
             thread.git_info = Some(git_info);
@@ -2400,27 +2358,6 @@ fn self_marker_thread_ids(threads: &[StoredThread]) -> HashSet<String> {
             thread.system_thread.is_some() || thread.name.as_deref() == Some("/self")
         })
         .map(|thread| thread.thread_id.to_string())
-        .collect()
-}
-
-fn trim_owned_nonempty(mut value: String) -> Option<String> {
-    let start = value.len() - value.trim_start().len();
-    let end = value.trim_end().len();
-    if start >= end {
-        return None;
-    }
-    value.truncate(end);
-    value.drain(..start);
-    Some(value)
-}
-
-fn select_live_metadata_thread_ids(
-    rows: impl IntoIterator<Item = (ThreadId, bool)>,
-) -> Vec<ThreadId> {
-    rows.into_iter()
-        .filter_map(|(thread_id, has_live_metadata_evidence)| {
-            has_live_metadata_evidence.then_some(thread_id)
-        })
         .collect()
 }
 
@@ -4494,37 +4431,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn owned_directory_preview_trim_preserves_unicode_content() {
-        for (input, expected) in [
-            ("", None),
-            (" \t\n", None),
-            ("\u{2003}\u{3000}", None),
-            ("already trimmed", Some("already trimmed")),
-            (" \ttrimmed\r\n", Some("trimmed")),
-            ("\u{2003}你好 café\u{3000}", Some("你好 café")),
-        ] {
-            assert_eq!(
-                trim_owned_nonempty(input.to_string()).as_deref(),
-                expected,
-                "input: {input:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn owned_directory_preview_trim_reuses_allocation() {
-        let preview = String::from(" \u{2003}你好 café\u{3000} ");
-        let allocation = preview.as_ptr();
-        let capacity = preview.capacity();
-
-        let trimmed = trim_owned_nonempty(preview).expect("preview should remain non-empty");
-
-        assert_eq!(trimmed, "你好 café");
-        assert_eq!(trimmed.as_ptr(), allocation);
-        assert_eq!(trimmed.capacity(), capacity);
-    }
-
     #[tokio::test]
     async fn bounded_collection_preserves_per_row_errors() {
         let rows = collect_bounded_ordered(0..4, 2, |row_index| async move {
@@ -4757,29 +4663,6 @@ mod tests {
 
         assert!(known.is_empty());
         assert_eq!(loader.total_loads.load(Ordering::SeqCst), 0);
-    }
-
-    #[test]
-    fn live_metadata_thread_ids_skip_cold_rows_and_preserve_evidence_order() {
-        let first_cold = ThreadId::new();
-        let first_live = ThreadId::new();
-        let settled_live = ThreadId::new();
-        let second_live = ThreadId::new();
-
-        assert!(select_live_metadata_thread_ids(Vec::new()).is_empty());
-        assert!(
-            select_live_metadata_thread_ids([(first_cold, false), (settled_live, false),])
-                .is_empty()
-        );
-        assert_eq!(
-            select_live_metadata_thread_ids([
-                (first_cold, false),
-                (first_live, true),
-                (settled_live, false),
-                (second_live, true),
-            ]),
-            vec![first_live, second_live]
-        );
     }
 
     #[test]

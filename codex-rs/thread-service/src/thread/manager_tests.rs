@@ -1291,8 +1291,6 @@ async fn concurrent_cold_resume_of_same_thread_id_reuses_one_live_thread() {
     base_config.cwd = temp_dir.path().join("original").abs();
     std::fs::create_dir_all(&base_config.codex_home).expect("create codex home");
     std::fs::create_dir_all(&base_config.cwd).expect("create original cwd");
-    let first_path = AgentPath::try_from("/first").expect("first path");
-    let second_path = AgentPath::try_from("/second").expect("second path");
     let mut first_config = base_config.clone();
     first_config.cwd = temp_dir.path().join("first").abs();
     let mut second_config = base_config.clone();
@@ -1364,18 +1362,6 @@ async fn concurrent_cold_resume_of_same_thread_id_reuses_one_live_thread() {
     let second = second.expect("second resume should materialize the thread");
     assert!(Arc::ptr_eq(&first.thread, &second.thread));
     assert_eq!(manager.list_thread_ids().await, vec![thread_id]);
-    // Root resume no longer derives a path from cwd, so neither cwd-derived
-    // path is materialized; the two resumes converge on one live thread.
-    let first_owner = manager
-        .state
-        .root_agent_registry
-        .agent_id_for_path(&first_path);
-    let second_owner = manager
-        .state
-        .root_agent_registry
-        .agent_id_for_path(&second_path);
-    assert_eq!(first_owner, None);
-    assert_eq!(second_owner, None);
     let turn = first
         .thread
         .codex

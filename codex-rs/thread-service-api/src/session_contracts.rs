@@ -62,7 +62,6 @@ use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::InterAgentContentPart;
 use protocol::protocol::McpServerRefreshConfig;
 use protocol::protocol::Op;
-use protocol::protocol::SessionSource;
 use protocol::protocol::Submission;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::TokenUsage;
@@ -745,8 +744,9 @@ pub struct RestoreTimings {
     /// session-source resolution, agent-metadata derivation, the expected
     /// thread id, and the root agent-path reservation.
     pub resume_prepare: Option<Duration>,
-    /// `ensure_persisted_agent_path_materialization`, which scans persisted
-    /// agent paths for the resumed root.
+    /// Agent-path materialization bucket. The server no longer materializes
+    /// persisted agent paths, so this stays `None`; the bucket is retained so
+    /// the surrounding timing schema is unchanged.
     pub agent_path_materialization: Option<Duration>,
     /// `spawn_thread_with_source`: environment resolution, `Codex::spawn`,
     /// `finalize_thread_spawn`, and the resume lifecycle hooks. This is the
@@ -829,104 +829,6 @@ pub trait NativeAgentRuntime: Send + Sync + 'static {
         call_id: String,
         agent_type: String,
     ) -> ThreadServiceFuture<'a, Result<ThreadAgentRoleLoadResult, FunctionCallError>>;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AgentDirectoryEntrySource {
-    NativeLive,
-    Persisted,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentDirectoryEntry {
-    pub thread_id: ThreadId,
-    pub parent_thread_id: Option<ThreadId>,
-    pub depth: Option<i32>,
-    pub agent_path: Option<String>,
-    pub agent_nickname: Option<String>,
-    pub agent_role: Option<String>,
-    pub last_task_message: Option<String>,
-    pub lifecycle_status: ThreadLifecycleStatus,
-    pub source: AgentDirectoryEntrySource,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentDirectoryListRequest {
-    pub current_thread_id: ThreadId,
-    pub current_session_source: SessionSource,
-    pub path_prefix: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentDirectoryListResult {
-    pub entries: Vec<AgentDirectoryEntry>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThreadDirectoryMetadata {
-    pub thread_id: ThreadId,
-    pub last_task_message: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentReferenceResolutionRequest {
-    pub current_thread_id: ThreadId,
-    pub current_session_source: SessionSource,
-    pub agent_reference: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AgentReferenceResolution {
-    Live {
-        thread_id: ThreadId,
-    },
-    PersistedNative {
-        thread_id: ThreadId,
-        parent_thread_id: ThreadId,
-        depth: i32,
-        agent_path: String,
-    },
-    PersistedNativeRoot {
-        thread_id: ThreadId,
-        agent_path: String,
-    },
-    Unsupported {
-        agent_path: String,
-        message: String,
-    },
-    NotFound {
-        agent_path: String,
-    },
-}
-
-/// Provider-neutral agent directory and reference lookup boundary.
-///
-/// Implementations return copied facts about live and persisted agent trees.
-/// This surface must not expose native session handles, external input sinks,
-/// provider transports, or app-server protocol DTOs; callers decide which side
-/// effects, if any, are allowed after inspecting the returned facts.
-pub trait ThreadAgentDirectoryRuntime: Send + Sync + 'static {
-    fn list_agent_directory<'a>(
-        &'a self,
-        request: AgentDirectoryListRequest,
-    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentDirectoryListResult>>;
-
-    fn resolve_agent_reference_in_directory<'a>(
-        &'a self,
-        request: AgentReferenceResolutionRequest,
-    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentReferenceResolution>>;
-
-    fn list_agent_subtree_thread_ids<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadId>>>;
-
-    /// Returns copied directory metadata for exact thread IDs without performing
-    /// a global agent-path directory scan.
-    fn thread_directory_metadata<'a>(
-        &'a self,
-        thread_ids: Vec<ThreadId>,
-    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadDirectoryMetadata>>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -156,38 +156,6 @@ pub fn prepare_thread_spawn_plan(
     Ok((session_source, agent_metadata))
 }
 
-/// Parent thread ids are no longer carried on the session source; the client
-/// owns thread hierarchy. This always returns `None` and is retained only until
-/// the remaining spawn-edge consumers are removed.
-pub fn thread_spawn_parent_thread_id(_session_source: &SessionSource) -> Option<ThreadId> {
-    None
-}
-
-pub fn should_register_session_root(session_source: &SessionSource) -> bool {
-    // Thread hierarchy is client-owned, so `SubAgent(ThreadSpawn)` no longer
-    // carries a parent thread id; classify by the source variant itself.
-    !matches!(
-        session_source,
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn { .. })
-    )
-}
-
-pub fn current_agent_path_for_session(
-    _session_source: &SessionSource,
-    registry_metadata: Option<&AgentMetadata>,
-) -> AgentPath {
-    registry_metadata
-        .and_then(|metadata| metadata.agent_path.clone())
-        .unwrap_or_else(AgentPath::root)
-}
-
-pub fn resolve_agent_reference_path(
-    current_agent_path: &AgentPath,
-    agent_reference: &str,
-) -> Result<AgentPath, String> {
-    current_agent_path.resolve(agent_reference)
-}
-
 pub fn agent_subtree_thread_ids(
     root_thread_id: ThreadId,
     descendants: Vec<ThreadId>,
@@ -908,58 +876,9 @@ mod tests {
     }
 
     #[test]
-    fn should_register_session_root_only_for_non_thread_spawn_sources() {
-        assert!(should_register_session_root(&SessionSource::Exec));
-        assert!(!should_register_session_root(&SessionSource::SubAgent(
-            SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }
-        )));
-    }
-
     #[test]
-    fn current_agent_path_prefers_metadata_then_root() {
-        let metadata_path = AgentPath::try_from("/root/metadata").expect("agent path");
-        let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
-        let metadata = metadata_with_path(metadata_path.clone());
-
-        assert_eq!(
-            current_agent_path_for_session(&source, Some(&metadata)),
-            metadata_path
-        );
-        assert_eq!(
-            current_agent_path_for_session(&source, None),
-            AgentPath::root(),
-            "ThreadSpawn sources no longer carry a path, so they fall back to root"
-        );
-        assert_eq!(
-            current_agent_path_for_session(&SessionSource::Exec, None),
-            AgentPath::root()
-        );
-    }
-
     #[test]
-    fn resolve_agent_reference_path_resolves_relative_paths() {
-        let current = AgentPath::try_from("/root/owner").expect("agent path");
-
-        assert_eq!(
-            resolve_agent_reference_path(&current, "reviewer").expect("resolved"),
-            AgentPath::try_from("/root/owner/reviewer").expect("agent path")
-        );
-    }
-
     #[test]
-    fn resolve_agent_reference_path_keeps_absolute_paths_global() {
-        let current = AgentPath::try_from("/project_a/owner").expect("agent path");
-
-        assert_eq!(
-            resolve_agent_reference_path(&current, "/project_b/worker").expect("resolved"),
-            AgentPath::try_from("/project_b/worker").expect("agent path")
-        );
-        assert_eq!(
-            resolve_agent_reference_path(&current, "child").expect("resolved"),
-            AgentPath::try_from("/project_a/owner/child").expect("agent path")
-        );
-    }
-
     #[test]
     fn agent_subtree_thread_ids_keeps_root_first() {
         let root = fixed_thread_id(1);
