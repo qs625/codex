@@ -2844,7 +2844,7 @@ impl Session {
             state.session_configuration.collaboration_mode = state
                 .session_configuration
                 .collaboration_mode
-                .with_updates(Some(model.clone()), Some(reasoning_effort), None);
+                .with_updates(Some(model.clone()), Some(reasoning_effort.clone()), None);
             state.session_configuration.model_reasoning_summary =
                 next_config.model_reasoning_summary;
             state.session_configuration.developer_instructions =
