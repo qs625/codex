@@ -177,6 +177,16 @@ test("a patch merged with ordinary tools renders as one peer row inside the grou
   // peer `tool-v3-row` with its own single disclosure.
   assert.equal((markup.match(/<article\b/g) ?? []).length, 1);
   assert.equal((markup.match(/class="tool-v3-header"/g) ?? []).length, 1);
+  const summaryIndex = markup.indexOf('class="tool-v3-summary"');
+  const disclosureIndex = markup.indexOf('class="tool-v3-disclosure"');
+  assert.ok(summaryIndex >= 0 && disclosureIndex > summaryIndex);
+  assert.match(markup.slice(disclosureIndex), /<svg viewBox="0 0 24 24" aria-hidden="true">/);
+  // The grouped patch row's own disclosure also trails its metadata.
+  const patchMarkup = markup.slice(markup.indexOf('data-conversation-entry-ids="patch"'));
+  const patchMetaIndex = patchMarkup.indexOf('class="tool-v3-row-meta"');
+  const patchDisclosureIndex = patchMarkup.indexOf('class="tool-v3-disclosure"');
+  assert.ok(patchMetaIndex >= 0 && patchDisclosureIndex > patchMetaIndex);
+  assert.doesNotMatch(markup, /[⌄›]/);
   assert.match(markup, /class="tool-v3-row tool-v3-row-ordinary tool-v3-patch-row blocked"/);
   // The patch row is a direct child of the group body, not wrapped in a
   // cluster/second group, so it sits on the same row grid as its peers.
@@ -439,6 +449,12 @@ test("activity fold renders a collapsed header with count and in-progress state"
   // Collapsed: chevron points right (no `is-open`), and it is a hidden icon.
   assert.match(markup, /class="fold-chevron" data-fold-state="collapsed" aria-hidden="true"/);
   assert.doesNotMatch(markup, /fold-chevron is-open/);
+  // Title first; time and chevron stay at the right edge.
+  const titleIndex = markup.indexOf('class="fold-title"');
+  const timeIndex = markup.indexOf('class="fold-time"');
+  const chevronIndex = markup.indexOf('class="fold-chevron"');
+  assert.ok(titleIndex >= 0 && timeIndex > titleIndex && chevronIndex > timeIndex);
+  assert.match(markup.slice(chevronIndex), /<svg viewBox="0 0 24 24" aria-hidden="true">/);
   assert.doesNotMatch(markup, /fold-dot/);
   // Collapsed: the child body is hidden.
   assert.match(markup, /class="fold-body" hidden=""/);
@@ -479,6 +495,7 @@ test("activity fold chevron points down when expanded", () => {
   // Expanded: chevron carries `is-open` (points down) and reports expanded.
   assert.match(markup, /class="fold-chevron is-open" data-fold-state="expanded"/);
   assert.match(markup, /<span class="fold-chevron is-open" data-fold-state="expanded" aria-hidden="true">/);
+  assert.ok(markup.indexOf('class="fold-time"') < markup.indexOf('class="fold-chevron is-open"'));
 });
 
 test("activity fold renders an agent message child cell as a message row", () => {

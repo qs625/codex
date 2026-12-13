@@ -4492,9 +4492,29 @@ button.input-fact-content {
 }
 
 .tool-v3-disclosure {
-  width: 12px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
   color: #747980;
-  font-size: 14px;
+  transform: rotate(-90deg);
+  transition: transform 140ms ease;
+}
+
+.tool-v3-disclosure svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool-v3-disclosure.is-open {
+  transform: rotate(0deg);
 }
 
 .tool-v3-header > strong {
@@ -4515,6 +4535,18 @@ button.input-fact-content {
   gap: 7px;
   margin-left: auto;
   white-space: nowrap;
+}
+
+.tool-v3-trailing {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.tool-v3-trailing .tool-v3-summary {
+  margin-left: 0;
 }
 
 .tool-v3-summary-badge {
@@ -5779,7 +5811,7 @@ button.input-fact-content {
 .patch-group .tool-v3-summary { flex-wrap: wrap; justify-content: flex-end; }
 .patch-group .tool-v3-header { flex-wrap: wrap; }
 .tool-v3-patch-row .tool-v3-row-main { gap: 6px; }
-.tool-v3-patch-row .tool-v3-disclosure { flex: none; width: 12px; color: #747980; font-size: 13px; }
+.tool-v3-patch-row .tool-v3-disclosure { flex: none; width: 14px; }
 .tool-v3-patch-row .tool-v3-row-meta .patch-state { color: #737982; font-size: 11.5px; }
 .tool-v3-patch-row .patch-counts { font-size: 11.5px; }
 /* The patch row is wrapped so its file list can sit under it; keep the same
@@ -9898,7 +9930,7 @@ button.input-fact-content {
 
 .fold-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   width: 100%;
   padding: 5px 8px 5px 56px;
@@ -9922,6 +9954,7 @@ button.input-fact-content {
   justify-content: center;
   width: 14px;
   height: 14px;
+  margin-left: auto;
   color: #a8a29e;
   /* Collapsed points right (›); `.is-open` rotates it down (⌄). */
   transform: rotate(-90deg);
@@ -9951,7 +9984,6 @@ button.input-fact-content {
 }
 
 .fold-time {
-  margin-left: auto;
   color: #a8a29e;
   font-size: 11.5px;
   white-space: nowrap;
@@ -9964,6 +9996,13 @@ button.input-fact-content {
 
   .fold-time {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold-chevron,
+  .tool-v3-disclosure {
+    transition: none;
   }
 }
 
