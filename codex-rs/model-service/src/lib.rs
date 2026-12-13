@@ -133,7 +133,7 @@ pub fn bundled_models_response() -> std::result::Result<ModelsResponse, serde_js
 ///
 /// Update this only after validating request filtering, catalog decoding, cache compatibility,
 /// and model-list projection against the corresponding official OpenAI Codex catalog.
-pub const OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION: &str = "0.169.0";
+pub const OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION: &str = "0.177.4";
 
 /// Official Codex release contract implemented by ChatGPT-auth Responses requests.
 ///

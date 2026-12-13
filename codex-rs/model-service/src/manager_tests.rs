@@ -593,7 +593,7 @@ async fn openai_catalog_requests_use_validated_compatibility_version() {
 
     assert_eq!(
         endpoint.requested_versions(),
-        vec![Some("0.169.0".to_string())]
+        vec![Some(crate::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION.to_string())]
     );
 }
 
@@ -1026,7 +1026,7 @@ async fn refresh_available_models_refetches_when_0_159_catalog_is_cached() {
     assert_eq!(
         endpoint.fetch_count(),
         2,
-        "the 0.159.1 catalog must be refetched under the 0.169.0 contract"
+        "an older catalog must be refetched under the current compatibility contract"
     );
     assert_eq!(
         endpoint.requested_versions(),
