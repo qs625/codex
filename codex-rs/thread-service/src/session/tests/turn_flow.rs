@@ -5115,7 +5115,7 @@ async fn sampling_request_preserves_context_window_error_from_stream_start() {
     assert!(matches!(result, Err(ProtocolErr::ContextWindowExceeded)));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sampling_request_retries_websocket_once_then_uses_http() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let request_count = Arc::new(AtomicUsize::new(0));
@@ -5162,7 +5162,7 @@ async fn sampling_request_retries_websocket_once_then_uses_http() {
     assert!(visible_failures.stream_errors.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sampling_request_keeps_retrying_http_until_success() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let request_count = Arc::new(AtomicUsize::new(0));
@@ -5208,7 +5208,7 @@ async fn sampling_request_keeps_retrying_http_until_success() {
     assert!(visible_failures.stream_errors.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn turn_does_not_emit_terminal_error_for_retryable_http_disconnects() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let request_count = Arc::new(AtomicUsize::new(0));
@@ -5246,7 +5246,7 @@ async fn turn_does_not_emit_terminal_error_for_retryable_http_disconnects() {
     assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn hidden_http_fallback_failure_retries_http_until_success() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let request_count = Arc::new(AtomicUsize::new(0));
@@ -5572,7 +5572,7 @@ async fn final_wire_tools_follow_hosted_web_search_provider_capability_inner() -
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sampling_request_retracts_and_retries_when_no_item_reached_done() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let (session, turn_context) = with_test_persistence(session, turn_context).await;
@@ -5651,7 +5651,7 @@ async fn sampling_request_retracts_and_retries_when_no_item_reached_done() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sampling_request_rejects_response_completed_with_an_unfinished_item() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let (session, turn_context) = with_test_persistence(session, turn_context).await;
@@ -5808,7 +5808,7 @@ async fn sampling_request_without_prepared_display_identity_skips_audit() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sampling_request_continues_from_done_checkpoint_without_partial_payload() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let (session, turn_context) = with_test_persistence(session, turn_context).await;
@@ -9350,7 +9350,7 @@ async fn pre_sampling_compact_reads_previous_successful_reasoning_pair() {
     assert!(!session.state.lock().await.server_reasoning_included());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn reasoning_header_failed_and_cancelled_attempts_preserve_local_baseline() {
     for compact in [false, true] {
         for cancelled in [false, true] {
@@ -9965,7 +9965,7 @@ async fn run_retry_budget_sampling(
     )
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sampling_request_stops_at_stream_max_retries() {
     let (result, attempts, fallback_activations) =
         run_retry_budget_sampling(/*stream_max_retries*/ 2, None).await;
@@ -9978,7 +9978,7 @@ async fn sampling_request_stops_at_stream_max_retries() {
     assert_eq!(fallback_activations, 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sampling_request_retry_budget_survives_transport_switch_reset() {
     // A successful transport switch resets the short-term `retries` counter.
     // The hard budget must still cap the loop: 1 initial + 2 retries.

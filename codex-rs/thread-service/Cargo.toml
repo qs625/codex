@@ -196,6 +196,7 @@ tracing-opentelemetry = { workspace = true }
 tracing-subscriber = { workspace = true }
 tracing-test = { workspace = true, features = ["no-env-filter"] }
 tokio-tungstenite = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 walkdir = { workspace = true }
 which = { workspace = true }
 wiremock = { workspace = true }
