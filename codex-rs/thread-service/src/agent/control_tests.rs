@@ -30,7 +30,6 @@ use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use protocol::protocol::ThreadLifecycleStatus;
-use protocol::protocol::ThreadSource;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::TurnAbortedEvent;
 use protocol::protocol::TurnCompleteEvent;
@@ -3358,91 +3357,6 @@ async fn list_agent_subtree_thread_ids_returns_only_the_requested_thread() {
     assert_eq!(sibling_subtree_thread_ids, vec![sibling_thread_id]);
 }
 
-
-#[test]
-#[ignore = "isolated delete timing baseline; run explicitly with --ignored --nocapture"]
-#[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
-fn delete_agent_subtree_isolated_timing_baseline() {
-    run_large_resume_test(|| {
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::WARN)
-            .with_test_writer()
-            .finish();
-        tracing::instrument::WithSubscriber::with_subscriber(
-            async {
-                for (target_count, history_bytes, loaded) in [
-                    (1, 4096, true),
-                    (5, 4096, true),
-                    (5, 1_048_576, true),
-                    (5, 1_048_576, false),
-                ] {
-                    for sample in 0..3 {
-                        let harness = AgentControlHarness::new().await;
-                        let (root_id, root) = harness.start_thread().await;
-                        persist_thread_for_tree_resume(&root, "fixture root").await;
-                        let mut targets = Vec::new();
-                        for _depth in 1..=target_count {
-                            let child = harness
-                                .manager
-                                .start_thread_with_options(crate::thread::StartThreadOptions {
-                                    config: harness.config.clone(),
-                                    initial_history: InitialHistory::New,
-                                    session_source: Some(SessionSource::SubAgent(
-                                        SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None },
-                                    )),
-                                    agent_metadata: None,
-                                    thread_source: Some(ThreadSource::Subagent),
-                                    dynamic_tools: Vec::new(),
-                                    persist_extended_history: false,
-                                    metrics_service_name: None,
-                                    parent_trace: None,
-                                    environments: Vec::new(),
-                                })
-                                .await
-                                .unwrap();
-                            persist_thread_for_tree_resume(
-                                &child.thread,
-                                &"x".repeat(history_bytes),
-                            )
-                            .await;
-                            if !loaded {
-                                harness
-                                    .manager
-                                    .shutdown_live_thread(child.thread_id)
-                                    .await
-                                    .unwrap();
-                                harness.manager.remove_live_thread(child.thread_id).await;
-                            }
-                            targets.push(child.thread_id);
-                        }
-                        eprintln!(
-                            "delete_fixture sample={sample} targets={target_count} history_bytes_per_thread={history_bytes} loaded={loaded} agent_id={}",
-                            targets[0]
-                        );
-                        let result = timeout(
-                            Duration::from_secs(30),
-                            harness.control.delete_agent_subtree(targets[0]),
-                        )
-                        .await
-                        .expect("isolated fixture delete deadline")
-                        .unwrap();
-                        assert_eq!(result.thread_ids.len(), target_count as usize);
-                        let db = harness.state_db.as_ref().unwrap();
-                        for target in targets {
-                            assert!(db.get_thread(target).await.unwrap().is_none());
-                            assert_eq!(
-                                db.get_agent_deletion_state(target).await.unwrap(),
-                                Some(AgentDeletionState::Deleted)
-                            );
-                        }
-                        assert!(db.get_thread(root_id).await.unwrap().is_some());
-                    }
-                }
-            },
-            subscriber,
-        )
-    });
-}
 
 // Thread hierarchy is client-owned: a blocked/undeletable thread elsewhere must
 // not block deleting the requested thread, and the other thread must be left
