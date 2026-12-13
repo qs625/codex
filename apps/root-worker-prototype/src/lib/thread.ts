@@ -197,6 +197,14 @@ function buildProjectAgentSidebarContext(
     if (!parentlessThreadOrder.has(thread.id)) {
       parentlessThreadOrder.set(thread.id, index);
     }
+    // A subagent whose identity never reached the client table (legacy spawns
+    // from before agent identity moved into the desktop client) has neither a
+    // parent edge nor a client agent path. Promoting it would fabricate a
+    // project per cwd labelled `/root/<nickname>` and swallow every sibling
+    // thread as a duplicate root, so keep it hidden like any other orphan.
+    if (isSubagentThread(thread) && !thread.agentPath) {
+      continue;
+    }
     const projectCwd = normalizeProjectCwd(thread.cwd);
     if (!projectCwd || isChatCompatCwd(projectCwd)) {
       chatThreads.push(thread);
