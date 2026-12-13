@@ -982,6 +982,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn unknown_reasoning_effort_round_trips_into_the_wire_request() {
+        let mut request = responses_request(vec![ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![protocol::models::ContentItem::InputText {
+                text: "hi".to_string(),
+            }],
+            phase: None,
+        }]);
+        request.reasoning = Some(Reasoning {
+            effort: Some(ReasoningEffortConfig::from("persistent")),
+            summary: None,
+        });
+
+        let finalized = FinalizedResponsesApiRequest::finalize_with_provider_capabilities(
+            request,
+            ProviderCapabilities::default(),
+        );
+        let wire = serde_json::to_value(&finalized).expect("serialize finalized request");
+        assert_eq!(wire["reasoning"]["effort"], "persistent");
+    }
+
     fn source(call_id: &str) -> ModelInputItemReference {
         ModelInputItemReference {
             kind: ModelInputItemKind::FunctionCall,
@@ -1034,7 +1057,7 @@ mod tests {
                 let mut request = responses_request(vec![input]);
                 request.model = "deepseek-flash".to_string();
                 request.reasoning = Some(Reasoning {
-                    effort: Some(ReasoningEffortConfig::High),
+                    effort: Some(ReasoningEffortConfig::HIGH),
                     summary: None,
                 });
                 let finalized = FinalizedResponsesApiRequest::finalize_with_provider_capabilities(

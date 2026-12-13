@@ -1245,6 +1245,7 @@ pub(super) fn merge_persisted_resume_metadata(
                 "model_reasoning_effort".to_string(),
                 run_config
                     .reasoning_effort
+                    .clone()
                     .map(|effort| serde_json::Value::String(effort.to_string()))
                     .unwrap_or(serde_json::Value::Null),
             );
@@ -1252,7 +1253,7 @@ pub(super) fn merge_persisted_resume_metadata(
             typesafe_overrides.model = persisted_metadata.model.clone();
             typesafe_overrides.model_provider = Some(persisted_metadata.model_provider.clone());
 
-            if let Some(reasoning_effort) = persisted_metadata.reasoning_effort {
+            if let Some(reasoning_effort) = persisted_metadata.reasoning_effort.clone() {
                 request_overrides.get_or_insert_with(HashMap::new).insert(
                     "model_reasoning_effort".to_string(),
                     serde_json::Value::String(reasoning_effort.to_string()),
@@ -1468,6 +1469,7 @@ fn resume_request_replays_stale_model_projection(
             serde_json::Value::Null => run_config.reasoning_effort.is_none(),
             serde_json::Value::String(value) => run_config
                 .reasoning_effort
+                .as_ref()
                 .is_some_and(|effort| effort.to_string() == *value),
             _ => false,
         });
@@ -1502,12 +1504,12 @@ pub(super) fn last_model_fact(items: &[RolloutItem]) -> Option<LastModelFact> {
         RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => Some(LastModelFact {
             model: event.run_config.model.clone(),
             model_provider: Some(event.run_config.model_provider.clone()),
-            reasoning_effort: event.run_config.reasoning_effort,
+            reasoning_effort: event.run_config.reasoning_effort.clone(),
         }),
         RolloutItem::TurnContext(turn_context) => Some(LastModelFact {
             model: turn_context.model.clone(),
             model_provider: None,
-            reasoning_effort: turn_context.effort,
+            reasoning_effort: turn_context.effort.clone(),
         }),
         _ => None,
     })
@@ -1558,7 +1560,7 @@ fn reconcile_thread_metadata_with_live_config(
         metadata.model_provider = live_config.model_provider_id.clone();
     }
     if reasoning_changed {
-        metadata.reasoning_effort = live_config.reasoning_effort;
+        metadata.reasoning_effort = live_config.reasoning_effort.clone();
     }
     model_changed || provider_changed || reasoning_changed
 }
@@ -1577,7 +1579,7 @@ fn seed_model_overrides_from_reconciled_metadata(
     typesafe_overrides.model_provider = Some(persisted_metadata.model_provider.clone());
     set_override_reasoning_effort(
         request_overrides,
-        persisted_metadata.reasoning_effort,
+        persisted_metadata.reasoning_effort.clone(),
     );
 }
 
@@ -1593,7 +1595,7 @@ fn seed_model_overrides_from_live_config(
     typesafe_overrides.model = Some(live_config.model.clone());
     typesafe_overrides.model_provider = Some(live_config.model_provider_id.clone());
     typesafe_overrides.service_tier = Some(live_config.service_tier.clone());
-    set_override_reasoning_effort(request_overrides, live_config.reasoning_effort);
+    set_override_reasoning_effort(request_overrides, live_config.reasoning_effort.clone());
 }
 
 fn set_override_reasoning_effort(
@@ -1664,7 +1666,7 @@ fn reconciled_run_config_patch(metadata: &ThreadMetadata) -> StoreThreadMetadata
         model_columns_authoritative: column_only,
         model: metadata.model.clone(),
         model_provider: Some(metadata.model_provider.clone()),
-        reasoning_effort: metadata.reasoning_effort,
+        reasoning_effort: metadata.reasoning_effort.clone(),
         ..Default::default()
     }
 }
@@ -1683,7 +1685,7 @@ fn reconciled_run_config(metadata: &ThreadMetadata) -> Option<protocol::protocol
     Some(protocol::protocol::ThreadRunConfig {
         model: metadata.model.clone()?,
         model_provider: metadata.model_provider.clone(),
-        reasoning_effort: metadata.reasoning_effort,
+        reasoning_effort: metadata.reasoning_effort.clone(),
         service_tier: run_config.service_tier,
     })
 }

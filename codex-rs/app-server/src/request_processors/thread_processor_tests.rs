@@ -358,7 +358,7 @@ mod thread_processor_behavior_tests {
             ThreadRunConfig {
                 model: "custom-model".into(),
                 model_provider: "custom".into(),
-                reasoning_effort: Some(ReasoningEffort::High),
+                reasoning_effort: Some(ReasoningEffort::HIGH),
                 service_tier: None,
             },
         );
@@ -454,7 +454,7 @@ mod thread_processor_behavior_tests {
             ThreadRunConfig {
                 model: "modelhub-gpt-5".into(),
                 model_provider: "modelhub".into(),
-                reasoning_effort: Some(ReasoningEffort::High),
+                reasoning_effort: Some(ReasoningEffort::HIGH),
                 service_tier: None,
             },
         );
@@ -511,7 +511,7 @@ mod thread_processor_behavior_tests {
             ThreadRunConfig {
                 model: "modelhub-gpt-5".into(),
                 model_provider: "modelhub".into(),
-                reasoning_effort: Some(ReasoningEffort::High),
+                reasoning_effort: Some(ReasoningEffort::HIGH),
                 service_tier: None,
             },
         );
@@ -1101,13 +1101,13 @@ mod thread_processor_behavior_tests {
         let stale = ThreadRunConfig {
             model: "stale".to_string(),
             model_provider: "stale-provider".to_string(),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             service_tier: Some("priority".to_string()),
         };
         let older = ThreadRunConfig {
             model: "older".to_string(),
             model_provider: "older-provider".to_string(),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             service_tier: Some("priority".to_string()),
         };
         let latest = ThreadRunConfig {
@@ -1262,7 +1262,7 @@ mod thread_processor_behavior_tests {
         let run_config = ThreadRunConfig {
             model: "durable-model".into(),
             model_provider: "openai".into(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: Some("priority".into()),
         };
         let mut metadata = metadata_with_run_config(ThreadId::new(), run_config);
@@ -1299,7 +1299,7 @@ mod thread_processor_behavior_tests {
             Some("fresh role")
         );
         assert_eq!(refreshed.model.as_deref(), Some("durable-model"));
-        assert_eq!(refreshed.model_reasoning_effort, Some(ReasoningEffort::Low));
+        assert_eq!(refreshed.model_reasoning_effort, Some(ReasoningEffort::LOW));
         assert_eq!(refreshed.service_tier.as_deref(), Some("priority"));
         let default = load_resume_config_for_agent_role_with_live_layers(
             &manager,
@@ -1415,7 +1415,7 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(
             refreshed.model_reasoning_effort,
-            Some(ReasoningEffort::High)
+            Some(ReasoningEffort::HIGH)
         );
         assert!(!refreshed.include_skill_instructions);
         Ok(())
@@ -1427,7 +1427,7 @@ mod thread_processor_behavior_tests {
         let stale = ThreadRunConfig {
             model: "stale".to_string(),
             model_provider: "stale-provider".to_string(),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             service_tier: Some("priority".to_string()),
         };
         let latest = ThreadRunConfig {
@@ -1470,7 +1470,7 @@ mod thread_processor_behavior_tests {
             let fallback = ThreadRunConfig {
                 model: "fallback".to_string(),
                 model_provider: "fallback-provider".to_string(),
-                reasoning_effort: Some(ReasoningEffort::High),
+                reasoning_effort: Some(ReasoningEffort::HIGH),
                 service_tier: Some("priority".to_string()),
             };
             let mut metadata = metadata_with_run_config(thread_id, fallback.clone());
@@ -1520,7 +1520,7 @@ mod thread_processor_behavior_tests {
         let stale_run_config = ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         };
         // The explicit set happened before later turns switched model; the last
@@ -1529,14 +1529,14 @@ mod thread_processor_behavior_tests {
             conversation_id: thread_id,
             history: vec![
                 run_config_event(stale_run_config.clone()),
-                turn_context_item("DeepSeek-V4.1-Flash", Some(ReasoningEffort::Low)),
+                turn_context_item("DeepSeek-V4.1-Flash", Some(ReasoningEffort::LOW)),
             ],
             rollout_path: Some(test_path_buf("/tmp/rollout.jsonl")),
         });
         let mut metadata = metadata_with_run_config(thread_id, stale_run_config);
         metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
         metadata.model_provider = "traex".to_string();
-        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        metadata.reasoning_effort = Some(ReasoningEffort::LOW);
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
 
@@ -1566,13 +1566,13 @@ mod thread_processor_behavior_tests {
         let run_config = ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         };
         let history = InitialHistory::Resumed(protocol::protocol::ResumedHistory {
             conversation_id: thread_id,
             history: vec![
-                turn_context_item("older-model", Some(ReasoningEffort::High)),
+                turn_context_item("older-model", Some(ReasoningEffort::HIGH)),
                 run_config_event(run_config.clone()),
             ],
             rollout_path: Some(test_path_buf("/tmp/rollout.jsonl")),
@@ -1580,7 +1580,7 @@ mod thread_processor_behavior_tests {
         let mut metadata = metadata_with_run_config(thread_id, run_config);
         metadata.model = Some("older-model".to_string());
         metadata.model_provider = "openai".to_string();
-        metadata.reasoning_effort = Some(ReasoningEffort::High);
+        metadata.reasoning_effort = Some(ReasoningEffort::HIGH);
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
 
@@ -1597,7 +1597,7 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(metadata.model.as_deref(), Some("deepseek-flash"));
         assert_eq!(metadata.model_provider, "deepseek");
-        assert_eq!(metadata.reasoning_effort, Some(ReasoningEffort::Low));
+        assert_eq!(metadata.reasoning_effort, Some(ReasoningEffort::LOW));
     }
 
     #[test]
@@ -1608,18 +1608,18 @@ mod thread_processor_behavior_tests {
             ThreadRunConfig {
                 model: "stored-model".to_string(),
                 model_provider: "mock_provider".to_string(),
-                reasoning_effort: Some(ReasoningEffort::Low),
+                reasoning_effort: Some(ReasoningEffort::LOW),
                 service_tier: None,
             },
         );
         metadata.model = Some("stored-model".to_string());
         metadata.model_provider = "mock_provider".to_string();
-        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        metadata.reasoning_effort = Some(ReasoningEffort::LOW);
         let live_config = ThreadConfigSnapshot {
             model: "live-model".to_string(),
             model_provider_id: "mock_provider".to_string(),
             service_tier: None,
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             ..live_config_snapshot_fixture()
         };
         let mut request_overrides = None;
@@ -1653,7 +1653,7 @@ mod thread_processor_behavior_tests {
         let stale_run_config = ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         };
         // Head-only snapshots keep the run config but drop turn_context, so the
@@ -1661,12 +1661,12 @@ mod thread_processor_behavior_tests {
         let mut metadata = metadata_with_run_config(thread_id, stale_run_config);
         metadata.model = Some("deepseek-flash".to_string());
         metadata.model_provider = "deepseek".to_string();
-        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        metadata.reasoning_effort = Some(ReasoningEffort::LOW);
         let live_config = ThreadConfigSnapshot {
             model: "DeepSeek-V4.1-Flash".to_string(),
             model_provider_id: "traex".to_string(),
             service_tier: None,
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             ..live_config_snapshot_fixture()
         };
         let mut request_overrides = None;
@@ -1701,18 +1701,18 @@ mod thread_processor_behavior_tests {
             ThreadRunConfig {
                 model: "DeepSeek-V4.1-Flash".to_string(),
                 model_provider: "traex".to_string(),
-                reasoning_effort: Some(ReasoningEffort::Low),
+                reasoning_effort: Some(ReasoningEffort::LOW),
                 service_tier: None,
             },
         );
         metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
         metadata.model_provider = "traex".to_string();
-        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        metadata.reasoning_effort = Some(ReasoningEffort::LOW);
         let live_config = ThreadConfigSnapshot {
             model: "DeepSeek-V4.1-Flash".to_string(),
             model_provider_id: "traex".to_string(),
             service_tier: None,
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             ..live_config_snapshot_fixture()
         };
         let mut request_overrides = None;
@@ -1741,18 +1741,18 @@ mod thread_processor_behavior_tests {
             ThreadRunConfig {
                 model: "deepseek-flash".to_string(),
                 model_provider: "deepseek".to_string(),
-                reasoning_effort: Some(ReasoningEffort::High),
+                reasoning_effort: Some(ReasoningEffort::HIGH),
                 service_tier: Some("priority".to_string()),
             },
         );
         metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
         metadata.model_provider = "traex".to_string();
-        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        metadata.reasoning_effort = Some(ReasoningEffort::LOW);
         let live_config = ThreadConfigSnapshot {
             model: "DeepSeek-V4.1-Flash".to_string(),
             model_provider_id: "traex".to_string(),
             service_tier: None,
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             ..live_config_snapshot_fixture()
         };
         let mut request_overrides = None;
@@ -1772,7 +1772,7 @@ mod thread_processor_behavior_tests {
         let repaired = reconciled_run_config(&metadata).expect("run config should be repairable");
         assert_eq!(repaired.model, "DeepSeek-V4.1-Flash");
         assert_eq!(repaired.model_provider, "traex");
-        assert_eq!(repaired.reasoning_effort, Some(ReasoningEffort::Low));
+        assert_eq!(repaired.reasoning_effort, Some(ReasoningEffort::LOW));
         assert_eq!(
             repaired.service_tier.as_deref(),
             Some("priority"),
@@ -1807,7 +1807,7 @@ mod thread_processor_behavior_tests {
             ThreadRunConfig {
                 model: "old-model".to_string(),
                 model_provider: "old-provider".to_string(),
-                reasoning_effort: Some(ReasoningEffort::Low),
+                reasoning_effort: Some(ReasoningEffort::LOW),
                 service_tier: None,
             },
         );
@@ -1834,13 +1834,13 @@ mod thread_processor_behavior_tests {
             ThreadRunConfig {
                 model: "DeepSeek-V4.1-Flash".to_string(),
                 model_provider: "traex".to_string(),
-                reasoning_effort: Some(ReasoningEffort::Low),
+                reasoning_effort: Some(ReasoningEffort::LOW),
                 service_tier: None,
             },
         );
         metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
         metadata.model_provider = "traex".to_string();
-        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        metadata.reasoning_effort = Some(ReasoningEffort::LOW);
         // The live session cleared the effort override without a new
         // `turn_context` yet, so the projection is `None` while the DB is not.
         let live_config = ThreadConfigSnapshot {
@@ -1865,7 +1865,7 @@ mod thread_processor_behavior_tests {
             metadata
                 .run_config
                 .as_ref()
-                .map(|run_config| run_config.reasoning_effort),
+                .map(|run_config| run_config.reasoning_effort.clone()),
             Some(None),
             "the in-memory run config must be repaired to the cleared projection"
         );
@@ -1894,7 +1894,7 @@ mod thread_processor_behavior_tests {
         let run_config = ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         };
         let lines = [
@@ -1951,12 +1951,12 @@ mod thread_processor_behavior_tests {
         let mut projected_metadata = metadata_with_run_config(thread_id, run_config.clone());
         projected_metadata.model = Some("deepseek-flash".to_string());
         projected_metadata.model_provider = "deepseek".to_string();
-        projected_metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        projected_metadata.reasoning_effort = Some(ReasoningEffort::LOW);
         let live_config = ThreadConfigSnapshot {
             model: "DeepSeek-V4.1-Flash".to_string(),
             model_provider_id: "traex".to_string(),
             service_tier: None,
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             ..live_config_snapshot_fixture()
         };
         let mut request_overrides = None;
@@ -1995,7 +1995,7 @@ mod thread_processor_behavior_tests {
         let tail_run_config = ThreadRunConfig {
             model: "tail-run-config-model".to_string(),
             model_provider: "tail-provider".to_string(),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             service_tier: None,
         };
 
@@ -2065,18 +2065,18 @@ mod thread_processor_behavior_tests {
         .build("traex");
         metadata.model = Some("stale-model".to_string());
         metadata.model_provider = "traex".to_string();
-        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        metadata.reasoning_effort = Some(ReasoningEffort::LOW);
         metadata.run_config = Some(ThreadRunConfig {
             model: "stale-model".to_string(),
             model_provider: "traex".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         });
         let live_config = ThreadConfigSnapshot {
             model: "live-session-model".to_string(),
             model_provider_id: "traex".to_string(),
             service_tier: None,
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             ..live_config_snapshot_fixture()
         };
         let mut request_overrides = None;
@@ -4136,14 +4136,14 @@ mod thread_processor_behavior_tests {
             created_at.with_timezone(&Utc),
         );
         stored_thread.model = Some("gpt-5.6-sol".to_string());
-        stored_thread.reasoning_effort = Some(ReasoningEffort::Medium);
+        stored_thread.reasoning_effort = Some(ReasoningEffort::MEDIUM);
         let fallback_cwd = AbsolutePathBuf::from_absolute_path("/")?;
 
         let (thread, _) = thread_from_stored_thread(stored_thread, "fallback", &fallback_cwd);
 
         assert_eq!(thread.model_provider, "openai");
         assert_eq!(thread.model.as_deref(), Some("gpt-5.6-sol"));
-        assert_eq!(thread.reasoning_effort, Some(ReasoningEffort::Medium));
+        assert_eq!(thread.reasoning_effort, Some(ReasoningEffort::MEDIUM));
         Ok(())
     }
 
@@ -4496,7 +4496,7 @@ mod thread_processor_behavior_tests {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         let persisted_metadata =
-            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::High))?;
+            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::HIGH))?;
 
         merge_persisted_resume_metadata(
             &mut request_overrides,
@@ -4528,12 +4528,12 @@ mod thread_processor_behavior_tests {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         let mut persisted_metadata =
-            test_thread_metadata(Some("legacy-model"), Some(ReasoningEffort::Low))?;
+            test_thread_metadata(Some("legacy-model"), Some(ReasoningEffort::LOW))?;
         persisted_metadata.model_provider = "legacy-provider".to_string();
         persisted_metadata.run_config = Some(ThreadRunConfig {
             model: "gpt-6".to_string(),
             model_provider: "openai".to_string(),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             service_tier: None,
         });
 
@@ -4568,12 +4568,12 @@ mod thread_processor_behavior_tests {
             ..Default::default()
         };
         let mut persisted_metadata =
-            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::LOW))?;
         persisted_metadata.model_provider = "openai".to_string();
         persisted_metadata.run_config = Some(ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         });
 
@@ -4607,12 +4607,12 @@ mod thread_processor_behavior_tests {
             ..Default::default()
         };
         let mut persisted_metadata =
-            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::LOW))?;
         persisted_metadata.model_provider = "openai".to_string();
         persisted_metadata.run_config = Some(ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         });
 
@@ -4637,12 +4637,12 @@ mod thread_processor_behavior_tests {
             ..Default::default()
         };
         let mut persisted_metadata =
-            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::LOW))?;
         persisted_metadata.model_provider = "openai".to_string();
         persisted_metadata.run_config = Some(ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         });
 
@@ -4671,12 +4671,12 @@ mod thread_processor_behavior_tests {
             ..Default::default()
         };
         let mut persisted_metadata =
-            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::LOW))?;
         persisted_metadata.model_provider = "openai".to_string();
         persisted_metadata.run_config = Some(ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         });
 
@@ -4712,12 +4712,12 @@ mod thread_processor_behavior_tests {
             ..Default::default()
         };
         let mut persisted_metadata =
-            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::LOW))?;
         persisted_metadata.model_provider = "openai".to_string();
         persisted_metadata.run_config = Some(ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: None,
         });
 
@@ -4749,7 +4749,7 @@ mod thread_processor_behavior_tests {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         let mut persisted_metadata =
-            test_thread_metadata(Some("legacy-model"), Some(ReasoningEffort::Low))?;
+            test_thread_metadata(Some("legacy-model"), Some(ReasoningEffort::LOW))?;
         persisted_metadata.run_config = Some(ThreadRunConfig {
             model: "gpt-6".to_string(),
             model_provider: "openai".to_string(),
@@ -4785,7 +4785,7 @@ mod thread_processor_behavior_tests {
             ..Default::default()
         };
         let persisted_metadata =
-            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::High))?;
+            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::HIGH))?;
 
         merge_persisted_resume_metadata(
             &mut request_overrides,
@@ -4813,11 +4813,11 @@ mod thread_processor_behavior_tests {
             ..Default::default()
         };
         let mut persisted_metadata =
-            test_thread_metadata(Some("legacy-model"), Some(ReasoningEffort::Low))?;
+            test_thread_metadata(Some("legacy-model"), Some(ReasoningEffort::LOW))?;
         persisted_metadata.run_config = Some(ThreadRunConfig {
             model: "gpt-6".to_string(),
             model_provider: "openai".to_string(),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             service_tier: None,
         });
 
@@ -4846,7 +4846,7 @@ mod thread_processor_behavior_tests {
         )]));
         let mut typesafe_overrides = ConfigOverrides::default();
         let persisted_metadata =
-            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::High))?;
+            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::HIGH))?;
 
         merge_persisted_resume_metadata(
             &mut request_overrides,
@@ -4875,7 +4875,7 @@ mod thread_processor_behavior_tests {
             ..Default::default()
         };
         let persisted_metadata =
-            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::High))?;
+            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::HIGH))?;
 
         merge_persisted_resume_metadata(
             &mut request_overrides,
@@ -4898,7 +4898,7 @@ mod thread_processor_behavior_tests {
         )]));
         let mut typesafe_overrides = ConfigOverrides::default();
         let persisted_metadata =
-            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::High))?;
+            test_thread_metadata(Some("gpt-5.1-codex-max"), Some(ReasoningEffort::HIGH))?;
 
         merge_persisted_resume_metadata(
             &mut request_overrides,

@@ -473,7 +473,7 @@ model_reasoning_effort = "high"
     )
     .await?;
 
-    assert_eq!(config.model_reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(config.model_reasoning_effort, Some(ReasoningEffort::HIGH));
     assert_eq!(
         origins.get("model_reasoning_effort").expect("origin").name,
         ConfigLayerSource::Project {

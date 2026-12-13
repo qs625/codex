@@ -125,7 +125,7 @@ async fn turn_start_shell_zsh_fork_executes_command_v2() -> Result<()> {
             approval_policy: Some(app_server_protocol::AskForApproval::Never),
             sandbox_policy: Some(app_server_protocol::SandboxPolicy::DangerFullAccess),
             model: Some("mock-model".to_string()),
-            effort: Some(protocol::openai_models::ReasoningEffort::Medium),
+            effort: Some(protocol::openai_models::ReasoningEffort::MEDIUM),
             summary: Some(protocol::config_types::ReasoningSummary::Auto),
             ..Default::default()
         })
@@ -543,7 +543,7 @@ async fn turn_start_shell_zsh_fork_subcommand_decline_marks_parent_declined_v2()
                 exclude_slash_tmp: true,
             }),
             model: Some("mock-model".to_string()),
-            effort: Some(protocol::openai_models::ReasoningEffort::Medium),
+            effort: Some(protocol::openai_models::ReasoningEffort::MEDIUM),
             summary: Some(protocol::config_types::ReasoningSummary::Auto),
             ..Default::default()
         })

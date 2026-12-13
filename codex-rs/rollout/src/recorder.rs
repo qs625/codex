@@ -4104,7 +4104,7 @@ impl TurnContextWriteDedup {
             model: context.model.clone(),
             personality: context.personality,
             collaboration_mode: context.collaboration_mode.clone(),
-            effort: context.effort,
+            effort: context.effort.clone(),
             summary: context.summary,
             user_instructions: context.user_instructions.clone(),
             developer_instructions: context.developer_instructions.clone(),

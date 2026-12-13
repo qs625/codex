@@ -772,7 +772,7 @@ impl ThreadRequestProcessor {
                 overlay_live_root_agent_metadata(&mut thread, &config_snapshot);
                 thread.model = Some(config_snapshot.model.clone());
                 thread.model_provider = config_snapshot.model_provider_id.clone();
-                thread.reasoning_effort = config_snapshot.reasoning_effort;
+                thread.reasoning_effort = config_snapshot.reasoning_effort.clone();
 
                 self.thread_watch_manager
                     .upsert_thread(thread.clone())
@@ -813,7 +813,7 @@ impl ThreadRequestProcessor {
                     sandbox,
                     permission_profile: Some(config_snapshot.permission_profile.into()),
                     active_permission_profile,
-                    reasoning_effort: session_configured.reasoning_effort,
+                    reasoning_effort: session_configured.reasoning_effort.clone(),
                 };
 
                 let connection_id = request_id.connection_id;
@@ -2311,7 +2311,7 @@ impl ThreadRequestProcessor {
             sandbox,
             permission_profile: Some(config_snapshot.permission_profile.into()),
             active_permission_profile,
-            reasoning_effort: config_snapshot.reasoning_effort,
+            reasoning_effort: config_snapshot.reasoning_effort.clone(),
         };
 
         let notif = thread_started_notification(thread);

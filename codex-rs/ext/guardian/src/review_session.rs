@@ -704,7 +704,8 @@ where
     let guardian_reasoning_effort = if model_info.supports_reasoning_summaries {
         params
             .reasoning_effort
-            .or(model_info.default_reasoning_level)
+            .clone()
+            .or_else(|| model_info.default_reasoning_level.clone())
     } else {
         None
     };
@@ -774,7 +775,7 @@ where
             prompt_items.items,
             params.schema.clone(),
             params.model.clone(),
-            params.reasoning_effort,
+            params.reasoning_effort.clone(),
             params.reasoning_summary,
             params.personality,
         )),

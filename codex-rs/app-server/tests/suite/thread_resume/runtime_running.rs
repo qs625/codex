@@ -38,7 +38,7 @@ stream_max_retries = 0
     let run_config = ThreadRunConfig {
         model: "deepseek-flash".to_string(),
         model_provider: "deepseek".to_string(),
-        reasoning_effort: Some(ReasoningEffort::Low),
+        reasoning_effort: Some(ReasoningEffort::LOW),
         service_tier: None,
     };
     let session_meta = SessionMeta {
@@ -107,7 +107,7 @@ stream_max_retries = 0
     .build("openai");
     metadata.model = Some("deepseek-flash".to_string());
     metadata.model_provider = "openai".to_string();
-    metadata.reasoning_effort = Some(ReasoningEffort::Low);
+    metadata.reasoning_effort = Some(ReasoningEffort::LOW);
     metadata.run_config = Some(run_config.clone());
     metadata.cwd = codex_home.path().to_path_buf();
     state_db.upsert_thread(&metadata).await?;
@@ -135,7 +135,7 @@ stream_max_retries = 0
     )?;
     assert_eq!(resume_response.model, "deepseek-flash");
     assert_eq!(resume_response.model_provider, "deepseek");
-    assert_eq!(resume_response.reasoning_effort, Some(ReasoningEffort::Low));
+    assert_eq!(resume_response.reasoning_effort, Some(ReasoningEffort::LOW));
     assert_eq!(resume_response.thread.model_provider, "deepseek");
 
     let read_id = mcp
@@ -189,7 +189,7 @@ stream_max_retries = 0
         .expect("repaired metadata should remain durable");
     assert_eq!(repaired.model.as_deref(), Some("deepseek-flash"));
     assert_eq!(repaired.model_provider, "deepseek");
-    assert_eq!(repaired.reasoning_effort, Some(ReasoningEffort::Low));
+    assert_eq!(repaired.reasoning_effort, Some(ReasoningEffort::LOW));
     assert_eq!(repaired.run_config, Some(run_config));
     Ok(())
 }

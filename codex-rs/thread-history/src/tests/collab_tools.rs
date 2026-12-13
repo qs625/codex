@@ -220,7 +220,7 @@ use super::*;
                 new_agent_role: Some("explorer".into()),
                 prompt: "inspect the repo".into(),
                 model: "gpt-5.4-mini".into(),
-                reasoning_effort: protocol::openai_models::ReasoningEffort::Medium,
+                reasoning_effort: protocol::openai_models::ReasoningEffort::MEDIUM,
                 status: AgentStatus::Running,
             }),
         ];
@@ -246,7 +246,7 @@ use super::*;
                 prompt: Some("inspect the repo".into()),
                 content_parts: Vec::new(),
                 model: Some("gpt-5.4-mini".into()),
-                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Medium),
+                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::MEDIUM),
                 agents_states: [(
                     "00000000-0000-0000-0000-000000000002".into(),
                     CollabAgentState {
@@ -286,7 +286,7 @@ use super::*;
                 sender_agent_path: "/root".into(),
                 prompt: "inspect the repo".into(),
                 model: "gpt-5.4-mini".into(),
-                reasoning_effort: protocol::openai_models::ReasoningEffort::Medium,
+                reasoning_effort: protocol::openai_models::ReasoningEffort::MEDIUM,
             }),
             EventMsg::CollabAgentSpawnEnd(protocol::protocol::CollabAgentSpawnEndEvent {
                 call_id: "spawn-1".into(),
@@ -299,7 +299,7 @@ use super::*;
                 new_agent_role: Some("explorer".into()),
                 prompt: "inspect the repo".into(),
                 model: "gpt-5.4-mini".into(),
-                reasoning_effort: protocol::openai_models::ReasoningEffort::Medium,
+                reasoning_effort: protocol::openai_models::ReasoningEffort::MEDIUM,
                 status: AgentStatus::Running,
             }),
         ];
@@ -326,7 +326,7 @@ use super::*;
                 prompt: Some("inspect the repo".into()),
                 content_parts: Vec::new(),
                 model: Some("gpt-5.4-mini".into()),
-                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Medium),
+                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::MEDIUM),
                 agents_states: [(
                     "00000000-0000-0000-0000-000000000002".into(),
                     CollabAgentState {

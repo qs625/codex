@@ -8,7 +8,7 @@ fn preset_names_use_mode_display_names() {
     assert_eq!(plan_preset().model, None);
     assert_eq!(
         plan_preset().reasoning_effort,
-        Some(Some(ReasoningEffort::Medium))
+        Some(Some(ReasoningEffort::MEDIUM))
     );
     assert_eq!(default_preset().model, None);
     assert_eq!(default_preset().reasoning_effort, None);

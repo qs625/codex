@@ -262,7 +262,7 @@ impl TurnMetadataState {
             MODEL_KEY.to_string(),
             Value::String(context.model.to_string()),
         );
-        match context.reasoning_effort {
+        match context.reasoning_effort.clone() {
             Some(reasoning_effort) => {
                 metadata.insert(
                     REASONING_EFFORT_KEY.to_string(),

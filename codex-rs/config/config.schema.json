@@ -444,9 +444,6 @@
             "codex_git_commit": {
               "type": "boolean"
             },
-            "collab": {
-              "type": "boolean"
-            },
             "collaboration_modes": {
               "type": "boolean"
             },
@@ -511,9 +508,6 @@
               "type": "boolean"
             },
             "mentions_v2": {
-              "type": "boolean"
-            },
-            "multi_agent": {
               "type": "boolean"
             },
             "multi_agent_v2": {
@@ -678,7 +672,7 @@
           "type": "string"
         },
         "model_reasoning_effort": {
-          "$ref": "#/definitions/ReasoningEffort"
+          "type": "string"
         },
         "model_reasoning_summary": {
           "$ref": "#/definitions/ReasoningSummary"
@@ -693,7 +687,7 @@
           "$ref": "#/definitions/Personality"
         },
         "plan_mode_reasoning_effort": {
-          "$ref": "#/definitions/ReasoningEffort"
+          "type": "string"
         },
         "sandbox_mode": {
           "$ref": "#/definitions/SandboxMode"
@@ -2424,20 +2418,6 @@
         }
       },
       "type": "object"
-    },
-    "ReasoningEffort": {
-      "description": "See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning",
-      "enum": [
-        "none",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-        "ultra"
-      ],
-      "type": "string"
     },
     "ReasoningSummary": {
       "description": "A summary of the reasoning performed by the model. This can be useful for debugging and understanding the model's reasoning process. See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#reasoning-summaries",
@@ -4298,9 +4278,6 @@
         "codex_git_commit": {
           "type": "boolean"
         },
-        "collab": {
-          "type": "boolean"
-        },
         "collaboration_modes": {
           "type": "boolean"
         },
@@ -4365,9 +4342,6 @@
           "type": "boolean"
         },
         "mentions_v2": {
-          "type": "boolean"
-        },
-        "multi_agent": {
           "type": "boolean"
         },
         "multi_agent_v2": {
@@ -4699,7 +4673,7 @@
       "type": "object"
     },
     "model_reasoning_effort": {
-      "$ref": "#/definitions/ReasoningEffort"
+      "type": "string"
     },
     "model_reasoning_summary": {
       "$ref": "#/definitions/ReasoningSummary"
@@ -4766,7 +4740,7 @@
       "description": "Optionally specify a personality for the model"
     },
     "plan_mode_reasoning_effort": {
-      "$ref": "#/definitions/ReasoningEffort"
+      "type": "string"
     },
     "plugins": {
       "additionalProperties": {

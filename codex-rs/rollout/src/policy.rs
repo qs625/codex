@@ -412,7 +412,7 @@ mod tests {
             run_config: ThreadRunConfig {
                 model: "gpt-6".to_string(),
                 model_provider: "openai".to_string(),
-                reasoning_effort: Some(ReasoningEffort::High),
+                reasoning_effort: Some(ReasoningEffort::HIGH),
                 service_tier: None,
             },
         });
@@ -785,7 +785,7 @@ mod tests {
                 sender_agent_path: sender_agent_path.clone(),
                 prompt: "inspect".into(),
                 model: "gpt-5.4".into(),
-                reasoning_effort: ReasoningEffort::Medium,
+                reasoning_effort: ReasoningEffort::MEDIUM,
             }),
             EventMsg::CollabAgentSpawnEnd(CollabAgentSpawnEndEvent {
                 call_id: "spawn-end".into(),
@@ -798,7 +798,7 @@ mod tests {
                 new_agent_role: Some("worker".into()),
                 prompt: "inspect".into(),
                 model: "gpt-5.4".into(),
-                reasoning_effort: ReasoningEffort::Medium,
+                reasoning_effort: ReasoningEffort::MEDIUM,
                 status: AgentStatus::Running,
             }),
             EventMsg::CollabAgentInteractionBegin(CollabAgentInteractionBeginEvent {

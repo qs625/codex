@@ -382,7 +382,7 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
             let stale_run_config = protocol::protocol::ThreadRunConfig {
                 model: "superseded-model".to_string(),
                 model_provider: "mock_provider".to_string(),
-                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
                 service_tier: None,
             };
             let _: app_server_protocol::ThreadRunConfigSetResponse = harness
@@ -429,7 +429,7 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                 .expect("thread metadata should exist");
             metadata.model = Some("live-model".to_string());
             metadata.model_provider = "mock_provider".to_string();
-            metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::Low);
+            metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::LOW);
             metadata.run_config = Some(stale_run_config.clone());
             db.upsert_thread(&metadata).await?;
 
@@ -504,13 +504,13 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                     (
                         run_config.model.as_str(),
                         run_config.model_provider.as_str(),
-                        run_config.reasoning_effort,
+                        run_config.reasoning_effort.clone(),
                     )
                 }),
                 Some((
                     "live-model",
                     "mock_provider",
-                    Some(protocol::openai_models::ReasoningEffort::Low)
+                    Some(protocol::openai_models::ReasoningEffort::LOW)
                 )),
                 "the stored run config must be repaired to the reconciled projection"
             );
@@ -543,7 +543,7 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
             let stale_run_config = protocol::protocol::ThreadRunConfig {
                 model: "superseded-model".to_string(),
                 model_provider: "mock_provider".to_string(),
-                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
                 service_tier: None,
             };
             let _: app_server_protocol::ThreadRunConfigSetResponse = harness
@@ -611,13 +611,13 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
                     (
                         run_config.model.as_str(),
                         run_config.model_provider.as_str(),
-                        run_config.reasoning_effort,
+                        run_config.reasoning_effort.clone(),
                     )
                 }),
                 Some((
                     "live-model",
                     "mock_provider",
-                    Some(protocol::openai_models::ReasoningEffort::Low)
+                    Some(protocol::openai_models::ReasoningEffort::LOW)
                 )),
                 "the repair must be visible in the same thread/read response"
             );
@@ -662,13 +662,13 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
                     (
                         run_config.model.as_str(),
                         run_config.model_provider.as_str(),
-                        run_config.reasoning_effort,
+                        run_config.reasoning_effort.clone(),
                     )
                 }),
                 Some((
                     "live-model",
                     "mock_provider",
-                    Some(protocol::openai_models::ReasoningEffort::Low)
+                    Some(protocol::openai_models::ReasoningEffort::LOW)
                 )),
                 "a converged read must keep reporting the repaired run config"
             );

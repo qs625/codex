@@ -302,7 +302,7 @@ async fn write_metadata_update(
         if derive_model_columns_from_run_config {
             metadata.model_provider = run_config.model_provider.clone();
             metadata.model = Some(run_config.model.clone());
-            metadata.reasoning_effort = run_config.reasoning_effort;
+            metadata.reasoning_effort = run_config.reasoning_effort.clone();
         }
         metadata.run_config = Some(run_config);
     }
@@ -2172,7 +2172,7 @@ mod tests {
         let run_config = protocol::protocol::ThreadRunConfig {
             model: "run-config-model".to_string(),
             model_provider: "run-config-provider".to_string(),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
             service_tier: None,
         };
         // No explicit mode: the documented default is that the atomic run
@@ -2184,7 +2184,7 @@ mod tests {
                     run_config: Some(run_config.clone()),
                     model: Some("explicit-model".to_string()),
                     model_provider: Some("explicit-provider".to_string()),
-                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::HIGH),
                     model_columns_authoritative: true,
                     ..Default::default()
                 },
@@ -2203,7 +2203,7 @@ mod tests {
         assert_eq!(metadata.model_provider, "run-config-provider");
         assert_eq!(
             metadata.reasoning_effort,
-            Some(protocol::openai_models::ReasoningEffort::Low)
+            Some(protocol::openai_models::ReasoningEffort::LOW)
         );
     }
 
@@ -2224,7 +2224,7 @@ mod tests {
         let run_config = protocol::protocol::ThreadRunConfig {
             model: "deepseek-flash".to_string(),
             model_provider: "deepseek".to_string(),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
             service_tier: None,
         };
 
@@ -2234,7 +2234,7 @@ mod tests {
                 patch: ThreadMetadataPatch {
                     model: Some("wrong-model".to_string()),
                     model_provider: Some("openai".to_string()),
-                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::HIGH),
                     run_config: Some(run_config.clone()),
                     ..Default::default()
                 },
@@ -2252,7 +2252,7 @@ mod tests {
         assert_eq!(metadata.model_provider, "deepseek");
         assert_eq!(
             metadata.reasoning_effort,
-            Some(protocol::openai_models::ReasoningEffort::Low)
+            Some(protocol::openai_models::ReasoningEffort::LOW)
         );
         assert_eq!(metadata.run_config, Some(run_config));
     }
@@ -2279,7 +2279,7 @@ mod tests {
                 patch: ThreadMetadataPatch {
                     model: Some("live-model".to_string()),
                     model_provider: Some("live-provider".to_string()),
-                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
                     ..Default::default()
                 },
                 include_archived: false,
@@ -2290,7 +2290,7 @@ mod tests {
         let run_config = protocol::protocol::ThreadRunConfig {
             model: "live-model".to_string(),
             model_provider: "live-provider".to_string(),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
             service_tier: Some("priority".to_string()),
         };
         store
@@ -2316,7 +2316,7 @@ mod tests {
         assert_eq!(metadata.model_provider, "live-provider");
         assert_eq!(
             metadata.reasoning_effort,
-            Some(protocol::openai_models::ReasoningEffort::Low)
+            Some(protocol::openai_models::ReasoningEffort::LOW)
         );
     }
 
@@ -2341,7 +2341,7 @@ mod tests {
                 patch: ThreadMetadataPatch {
                     model: Some("live-model".to_string()),
                     model_provider: Some("live-provider".to_string()),
-                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
                     ..Default::default()
                 },
                 include_archived: false,
@@ -2352,7 +2352,7 @@ mod tests {
         let run_config = protocol::protocol::ThreadRunConfig {
             model: "older-model".to_string(),
             model_provider: "older-provider".to_string(),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::HIGH),
             service_tier: None,
         };
         store
@@ -2361,7 +2361,7 @@ mod tests {
                 patch: ThreadMetadataPatch {
                     model: Some("newest-model".to_string()),
                     model_provider: Some("newest-provider".to_string()),
-                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Medium),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::MEDIUM),
                     run_config: Some(run_config.clone()),
                     run_config_patch_mode: crate::RunConfigPatchMode::RunConfigColumnOnly,
                     ..Default::default()
@@ -2385,7 +2385,7 @@ mod tests {
         assert_eq!(metadata.model_provider, "newest-provider");
         assert_eq!(
             metadata.reasoning_effort,
-            Some(protocol::openai_models::ReasoningEffort::Medium)
+            Some(protocol::openai_models::ReasoningEffort::MEDIUM)
         );
     }
 
@@ -2410,7 +2410,7 @@ mod tests {
                 patch: ThreadMetadataPatch {
                     model: Some("live-model".to_string()),
                     model_provider: Some("live-provider".to_string()),
-                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
                     ..Default::default()
                 },
                 include_archived: false,
@@ -2461,7 +2461,7 @@ mod tests {
         assert_eq!(metadata.model_provider, "live-provider");
         assert_eq!(
             metadata.reasoning_effort,
-            Some(protocol::openai_models::ReasoningEffort::Low)
+            Some(protocol::openai_models::ReasoningEffort::LOW)
         );
     }
 
@@ -2486,7 +2486,7 @@ mod tests {
                 patch: ThreadMetadataPatch {
                     model: Some("live-model".to_string()),
                     model_provider: Some("live-provider".to_string()),
-                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
                     ..Default::default()
                 },
                 include_archived: false,
@@ -2551,7 +2551,7 @@ mod tests {
         let stale_run_config = protocol::protocol::ThreadRunConfig {
             model: "stale-model".to_string(),
             model_provider: "stale-provider".to_string(),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
             service_tier: None,
         };
         {
@@ -2594,7 +2594,7 @@ mod tests {
         let repaired_run_config = protocol::protocol::ThreadRunConfig {
             model: "live-model".to_string(),
             model_provider: "test-provider".to_string(),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
             service_tier: None,
         };
         store
@@ -2603,7 +2603,7 @@ mod tests {
                 patch: ThreadMetadataPatch {
                     model: Some("live-model".to_string()),
                     model_provider: Some("test-provider".to_string()),
-                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
                     run_config: Some(repaired_run_config.clone()),
                     run_config_patch_mode: crate::RunConfigPatchMode::RunConfigColumnOnly,
                     model_columns_authoritative: true,
@@ -2665,7 +2665,7 @@ mod tests {
             .update_thread_metadata(UpdateThreadMetadataParams {
                 thread_id,
                 patch: ThreadMetadataPatch {
-                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
                     ..Default::default()
                 },
                 include_archived: false,
@@ -2696,7 +2696,7 @@ mod tests {
             .expect("thread metadata should exist");
         assert_eq!(
             metadata.reasoning_effort,
-            Some(protocol::openai_models::ReasoningEffort::Low),
+            Some(protocol::openai_models::ReasoningEffort::LOW),
             "the authoritative flag must be inert without a run config"
         );
         assert_eq!(metadata.model.as_deref(), Some("live-model"));

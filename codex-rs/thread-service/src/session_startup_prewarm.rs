@@ -380,7 +380,7 @@ pub(crate) async fn schedule_startup_prewarm_inner(
                 output_schema: startup_prompt.output_schema.clone(),
                 output_schema_strict: startup_prompt.output_schema_strict,
                 model: Some(startup_turn_context.model_info.slug.clone()),
-                reasoning_effort: startup_turn_context.reasoning_effort,
+                reasoning_effort: startup_turn_context.reasoning_effort.clone(),
                 reasoning_summary: startup_turn_context.reasoning_summary,
                 service_tier: crate::session::turn::model_service_tier(
                     startup_turn_context.config.service_tier.as_deref(),

@@ -185,7 +185,7 @@ async fn agent_role_load_config_uses_current_session_overlays_as_base() {
         codex_home.path(),
         None,
         |config| {
-            config.model_reasoning_effort = Some(protocol::openai_models::ReasoningEffort::Medium);
+            config.model_reasoning_effort = Some(protocol::openai_models::ReasoningEffort::MEDIUM);
             config.service_tier = Some("flex".to_string());
             let agents_dir = config.codex_home.join("agents");
             std::fs::create_dir_all(&agents_dir).expect("create agents dir");
@@ -931,7 +931,7 @@ async fn user_turn_updates_approvals_reviewer() {
             sandbox_policy: config.legacy_sandbox_policy(),
             permission_profile: None,
             model: turn_context.model_info.slug.clone(),
-            effort: config.model_reasoning_effort,
+            effort: config.model_reasoning_effort.clone(),
             summary: config.model_reasoning_summary,
             service_tier: None,
             final_output_json_schema: None,
@@ -1996,7 +1996,7 @@ where
     let model = get_model_offline_for_tests(config.model.as_deref());
     let model_info =
         construct_model_info_offline_for_tests(model.as_str(), &config.to_models_manager_config());
-    let reasoning_effort = config.model_reasoning_effort;
+    let reasoning_effort = config.model_reasoning_effort.clone();
     let collaboration_mode = CollaborationMode {
         mode: ModeKind::Default,
         settings: Settings {

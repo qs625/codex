@@ -25,7 +25,7 @@ pub fn apply_rollout_item(
             metadata.run_config = Some(event.run_config.clone());
             metadata.model_provider = event.run_config.model_provider.clone();
             metadata.model = Some(event.run_config.model.clone());
-            metadata.reasoning_effort = event.run_config.reasoning_effort;
+            metadata.reasoning_effort = event.run_config.reasoning_effort.clone();
         }
         RolloutItem::EventMsg(event) => apply_event_msg(metadata, event),
         RolloutItem::ResponseItem(item) => apply_response_item(metadata, item),
@@ -89,7 +89,7 @@ fn apply_turn_context(metadata: &mut ThreadMetadata, turn_ctx: &TurnContextItem)
         metadata.cwd = turn_ctx.cwd.clone();
     }
     metadata.model = Some(turn_ctx.model.clone());
-    metadata.reasoning_effort = turn_ctx.effort;
+    metadata.reasoning_effort = turn_ctx.effort.clone();
     metadata.sandbox_policy = enum_to_string(&turn_ctx.sandbox_policy);
     metadata.approval_mode = enum_to_string(&turn_ctx.approval_policy);
 }
@@ -487,7 +487,7 @@ mod tests {
                 model: "gpt-5".to_string(),
                 personality: None,
                 collaboration_mode: None,
-                effort: Some(ReasoningEffort::High),
+                effort: Some(ReasoningEffort::HIGH),
                 summary: ReasoningSummary::Auto,
                 user_instructions: None,
                 developer_instructions: None,
@@ -521,7 +521,7 @@ mod tests {
                 model: "gpt-5".to_string(),
                 personality: None,
                 collaboration_mode: None,
-                effort: Some(ReasoningEffort::High),
+                effort: Some(ReasoningEffort::HIGH),
                 summary: ReasoningSummary::Auto,
                 user_instructions: None,
                 developer_instructions: None,
@@ -533,7 +533,7 @@ mod tests {
         );
 
         assert_eq!(metadata.model.as_deref(), Some("gpt-5"));
-        assert_eq!(metadata.reasoning_effort, Some(ReasoningEffort::High));
+        assert_eq!(metadata.reasoning_effort, Some(ReasoningEffort::HIGH));
     }
 
     #[test]
@@ -576,11 +576,11 @@ mod tests {
         let mut metadata = metadata_for_test();
         metadata.model_provider = "legacy-provider".to_string();
         metadata.model = Some("legacy-model".to_string());
-        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        metadata.reasoning_effort = Some(ReasoningEffort::LOW);
         let run_config = ThreadRunConfig {
             model: "gpt-6".to_string(),
             model_provider: "openai".to_string(),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             service_tier: None,
         };
 
@@ -597,7 +597,7 @@ mod tests {
         assert_eq!(metadata.run_config, Some(run_config));
         assert_eq!(metadata.model_provider, "openai");
         assert_eq!(metadata.model.as_deref(), Some("gpt-6"));
-        assert_eq!(metadata.reasoning_effort, Some(ReasoningEffort::High));
+        assert_eq!(metadata.reasoning_effort, Some(ReasoningEffort::HIGH));
     }
 
     fn metadata_for_test() -> ThreadMetadata {

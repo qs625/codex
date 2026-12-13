@@ -110,7 +110,7 @@ signal to remove stale memories derived only from those resources.
 mod stage_one {
     pub(super) const MODEL: &str = "gpt-5.4-mini";
     pub(super) const REASONING_EFFORT: protocol::openai_models::ReasoningEffort =
-        protocol::openai_models::ReasoningEffort::Low;
+        protocol::openai_models::ReasoningEffort::LOW;
     pub(super) const CONCURRENCY_LIMIT: usize = 8;
     pub(super) const JOB_LEASE_SECONDS: i64 = 3_600;
     pub(super) const JOB_RETRY_DELAY_SECONDS: i64 = 3_600;
@@ -124,7 +124,7 @@ mod stage_one {
 mod stage_two {
     pub(super) const MODEL: &str = "gpt-5.4";
     pub(super) const REASONING_EFFORT: protocol::openai_models::ReasoningEffort =
-        protocol::openai_models::ReasoningEffort::Medium;
+        protocol::openai_models::ReasoningEffort::MEDIUM;
     pub(super) const JOB_LEASE_SECONDS: i64 = 3_600;
     pub(super) const JOB_RETRY_DELAY_SECONDS: i64 = 3_600;
     pub(super) const JOB_HEARTBEAT_SECONDS: u64 = 90;

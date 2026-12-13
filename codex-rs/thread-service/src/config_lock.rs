@@ -110,7 +110,7 @@ fn save_session_resolved_fields(
     lock_config: &mut ConfigToml,
 ) {
     lock_config.model = Some(session.model.clone());
-    lock_config.model_reasoning_effort = session.model_reasoning_effort;
+    lock_config.model_reasoning_effort = session.model_reasoning_effort.clone();
     lock_config.model_reasoning_summary = session.model_reasoning_summary;
     lock_config.service_tier = session.service_tier.clone();
     lock_config.instructions = Some(session.instructions.clone());
@@ -129,7 +129,7 @@ fn save_config_resolved_fields(
 ) -> anyhow::Result<()> {
     lock_config.web_search = Some(config.web_search);
     lock_config.model_provider = Some(config.model_provider.clone());
-    lock_config.plan_mode_reasoning_effort = config.plan_mode_reasoning_effort;
+    lock_config.plan_mode_reasoning_effort = config.plan_mode_reasoning_effort.clone();
     lock_config.model_verbosity = config.model_verbosity;
     lock_config.include_permissions_instructions = Some(config.include_permissions_instructions);
     lock_config.include_apps_instructions = Some(config.include_apps_instructions);
@@ -226,7 +226,7 @@ mod tests {
             save_fields_resolved_from_model_catalog: save_session_fields,
             session: ConfigLockSessionResolvedFields {
                 model: "gpt-test".to_string(),
-                model_reasoning_effort: Some(ReasoningEffort::High),
+                model_reasoning_effort: Some(ReasoningEffort::HIGH),
                 model_reasoning_summary: Some(ReasoningSummary::Detailed),
                 service_tier: Some("priority".to_string()),
                 instructions: "base".to_string(),
@@ -239,7 +239,7 @@ mod tests {
             config: ConfigLockResolvedConfigFields {
                 web_search: WebSearchMode::Cached,
                 model_provider: "openai".to_string(),
-                plan_mode_reasoning_effort: Some(ReasoningEffort::Medium),
+                plan_mode_reasoning_effort: Some(ReasoningEffort::MEDIUM),
                 model_verbosity: Some(Verbosity::High),
                 include_permissions_instructions: true,
                 include_apps_instructions: true,
@@ -280,10 +280,10 @@ mod tests {
         assert_eq!(lock.developer_instructions.as_deref(), Some("dev"));
         assert_eq!(lock.compact_prompt.as_deref(), Some("compact"));
         assert_eq!(lock.web_search, Some(WebSearchMode::Cached));
-        assert_eq!(lock.model_reasoning_effort, Some(ReasoningEffort::High));
+        assert_eq!(lock.model_reasoning_effort, Some(ReasoningEffort::HIGH));
         assert_eq!(
             lock.plan_mode_reasoning_effort,
-            Some(ReasoningEffort::Medium)
+            Some(ReasoningEffort::MEDIUM)
         );
         assert_eq!(lock.model_verbosity, Some(Verbosity::High));
         assert_eq!(lock.background_terminal_max_timeout, Some(30_000));

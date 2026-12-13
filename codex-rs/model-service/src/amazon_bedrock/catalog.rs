@@ -44,7 +44,7 @@ fn gpt_5_4_cmb_bedrock_model(priority: i32) -> ModelInfo {
         slug: AMAZON_BEDROCK_GPT_5_4_MODEL_ID.to_string(),
         display_name: "gpt-5.4".to_string(),
         description: Some("Strong model for everyday coding.".to_string()),
-        default_reasoning_level: Some(ReasoningEffort::Medium),
+        default_reasoning_level: Some(ReasoningEffort::MEDIUM),
         supported_reasoning_levels: gpt_5_4_cmb_reasoning_levels(),
         shell_type: ConfigShellToolType::ShellCommand,
         visibility: ModelVisibility::List,
@@ -87,11 +87,11 @@ fn bedrock_oss_model(slug: &str, display_name: &str, priority: i32) -> ModelInfo
         slug: slug.to_string(),
         display_name: display_name.to_string(),
         description: Some(display_name.to_string()),
-        default_reasoning_level: Some(ReasoningEffort::Medium),
+        default_reasoning_level: Some(ReasoningEffort::MEDIUM),
         supported_reasoning_levels: vec![
-            reasoning_effort_preset(ReasoningEffort::Low),
-            reasoning_effort_preset(ReasoningEffort::Medium),
-            reasoning_effort_preset(ReasoningEffort::High),
+            reasoning_effort_preset(ReasoningEffort::LOW),
+            reasoning_effort_preset(ReasoningEffort::MEDIUM),
+            reasoning_effort_preset(ReasoningEffort::HIGH),
         ],
         shell_type: ConfigShellToolType::ShellCommand,
         visibility: ModelVisibility::List,
@@ -127,10 +127,10 @@ fn bedrock_oss_model(slug: &str, display_name: &str, priority: i32) -> ModelInfo
 
 fn gpt_5_4_cmb_reasoning_levels() -> Vec<ReasoningEffortPreset> {
     vec![
-        reasoning_effort_preset(ReasoningEffort::Minimal),
-        reasoning_effort_preset(ReasoningEffort::Low),
-        reasoning_effort_preset(ReasoningEffort::Medium),
-        reasoning_effort_preset(ReasoningEffort::High),
+        reasoning_effort_preset(ReasoningEffort::MINIMAL),
+        reasoning_effort_preset(ReasoningEffort::LOW),
+        reasoning_effort_preset(ReasoningEffort::MEDIUM),
+        reasoning_effort_preset(ReasoningEffort::HIGH),
     ]
 }
 

@@ -105,7 +105,7 @@ async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn
         .send_thread_start_request(ThreadStartParams {
             model: Some("initial-model".to_string()),
             model_provider: Some("mock_provider".to_string()),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             service_tier: Some(Some("priority".to_string())),
             ..Default::default()
         })
@@ -146,7 +146,7 @@ async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn
     let stale_projection = ThreadRunConfig {
         model: "initial-model".to_string(),
         model_provider: "mock_provider".to_string(),
-        reasoning_effort: Some(ReasoningEffort::Low),
+        reasoning_effort: Some(ReasoningEffort::LOW),
         service_tier: Some("priority".to_string()),
     };
     let state_db =
@@ -159,7 +159,7 @@ async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn
     stale_metadata.run_config = Some(stale_projection.clone());
     stale_metadata.model = Some(stale_projection.model.clone());
     stale_metadata.model_provider = stale_projection.model_provider.clone();
-    stale_metadata.reasoning_effort = stale_projection.reasoning_effort;
+    stale_metadata.reasoning_effort = stale_projection.reasoning_effort.clone();
     state_db.upsert_thread(&stale_metadata).await?;
     assert_eq!(
         state_db
@@ -272,7 +272,7 @@ async fn legacy_state_run_config_survives_full_app_server_restart() -> Result<()
         .send_thread_start_request(ThreadStartParams {
             model: Some("legacy-model".to_string()),
             model_provider: Some("mock_provider".to_string()),
-            reasoning_effort: Some(ReasoningEffort::Low),
+            reasoning_effort: Some(ReasoningEffort::LOW),
             ..Default::default()
         })
         .await?;
@@ -289,7 +289,7 @@ async fn legacy_state_run_config_survives_full_app_server_restart() -> Result<()
     let legacy_run_config = ThreadRunConfig {
         model: "legacy-model".to_string(),
         model_provider: "mock_provider".to_string(),
-        reasoning_effort: Some(ReasoningEffort::Low),
+        reasoning_effort: Some(ReasoningEffort::LOW),
         service_tier: Some("priority".to_string()),
     };
     let state_db =
@@ -302,7 +302,7 @@ async fn legacy_state_run_config_survives_full_app_server_restart() -> Result<()
     metadata.run_config = Some(legacy_run_config.clone());
     metadata.model = Some(legacy_run_config.model.clone());
     metadata.model_provider = legacy_run_config.model_provider.clone();
-    metadata.reasoning_effort = legacy_run_config.reasoning_effort;
+    metadata.reasoning_effort = legacy_run_config.reasoning_effort.clone();
     state_db.upsert_thread(&metadata).await?;
 
     let mut restarted = McpProcess::new(codex_home.path()).await?;
@@ -1851,7 +1851,7 @@ model_reasoning_effort = "high"
         reasoning_effort, ..
     } = to_response::<ThreadStartResponse>(resp)?;
 
-    assert_eq!(reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(reasoning_effort, Some(ReasoningEffort::HIGH));
     Ok(())
 }
 
@@ -2224,7 +2224,7 @@ model_reasoning_effort = "high"
     } = to_response::<ThreadStartResponse>(second_response)?;
 
     assert_eq!(approval_policy, AskForApproval::OnRequest);
-    assert_eq!(reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(reasoning_effort, Some(ReasoningEffort::HIGH));
 
     let config_toml = std::fs::read_to_string(codex_home.path().join("config.toml"))?;
     let workspace_abs = workspace.path().to_path_buf().abs();
@@ -2389,7 +2389,7 @@ model_reasoning_effort = "high"
     } = to_response::<ThreadStartResponse>(response)?;
 
     assert_eq!(approval_policy, AskForApproval::OnRequest);
-    assert_eq!(reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(reasoning_effort, Some(ReasoningEffort::HIGH));
 
     let config_after = std::fs::read_to_string(codex_home.path().join("config.toml"))?;
     assert_eq!(config_after, config_before);

@@ -1395,7 +1395,7 @@ async fn set_model_updates_defaults() -> anyhow::Result<()> {
     let codex_home = TempDir::new()?;
 
     ConfigEditsBuilder::new(codex_home.path())
-        .set_model(Some("gpt-5.4"), Some(ReasoningEffort::High))
+        .set_model(Some("gpt-5.4"), Some(ReasoningEffort::HIGH))
         .apply()
         .await?;
 
@@ -1403,7 +1403,7 @@ async fn set_model_updates_defaults() -> anyhow::Result<()> {
     let parsed: ConfigToml = toml::from_str(&serialized)?;
 
     assert_eq!(parsed.model.as_deref(), Some("gpt-5.4"));
-    assert_eq!(parsed.model_reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(parsed.model_reasoning_effort, Some(ReasoningEffort::HIGH));
 
     Ok(())
 }
@@ -1427,14 +1427,14 @@ async fn for_config_writes_selected_user_config_file() -> anyhow::Result<()> {
         .await?;
 
     ConfigEditsBuilder::for_config(&config)
-        .set_model(Some("gpt-new"), Some(ReasoningEffort::High))
+        .set_model(Some("gpt-new"), Some(ReasoningEffort::HIGH))
         .apply()
         .await?;
 
     let selected_serialized = tokio::fs::read_to_string(&selected_config).await?;
     let selected: ConfigToml = toml::from_str(&selected_serialized)?;
     assert_eq!(selected.model.as_deref(), Some("gpt-new"));
-    assert_eq!(selected.model_reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(selected.model_reasoning_effort, Some(ReasoningEffort::HIGH));
     assert_eq!(
         tokio::fs::read_to_string(&base_config).await?,
         r#"model_provider = "openai""#
@@ -1472,7 +1472,7 @@ model = "gpt-4.1"
     .await?;
 
     ConfigEditsBuilder::new(codex_home.path())
-        .set_model(Some("o4-mini"), Some(ReasoningEffort::High))
+        .set_model(Some("o4-mini"), Some(ReasoningEffort::HIGH))
         .apply()
         .await?;
 
@@ -1480,7 +1480,7 @@ model = "gpt-4.1"
     let parsed: ConfigToml = toml::from_str(&serialized)?;
 
     assert_eq!(parsed.model.as_deref(), Some("o4-mini"));
-    assert_eq!(parsed.model_reasoning_effort, Some(ReasoningEffort::High));
+    assert_eq!(parsed.model_reasoning_effort, Some(ReasoningEffort::HIGH));
     assert_eq!(
         parsed
             .profiles

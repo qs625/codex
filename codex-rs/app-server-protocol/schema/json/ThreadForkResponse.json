@@ -2435,20 +2435,6 @@
       ],
       "type": "object"
     },
-    "ReasoningEffort": {
-      "description": "See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning",
-      "enum": [
-        "none",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-        "ultra"
-      ],
-      "type": "string"
-    },
     "ReportedCacheUsage": {
       "properties": {
         "cachedInputTokens": {
@@ -2789,15 +2775,11 @@
           "type": "string"
         },
         "reasoningEffort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Latest persisted reasoning effort override for future turns, if known."
+          "description": "Latest persisted reasoning effort override for future turns, if known.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "runtimeSessionId": {
           "description": "Canonical runtime attachment/thread-tree id. Written alongside legacy `sessionId`.",
@@ -4465,13 +4447,9 @@
               ]
             },
             "reasoningEffort": {
-              "anyOf": [
-                {
-                  "$ref": "#/definitions/ReasoningEffort"
-                },
-                {
-                  "type": "null"
-                }
+              "type": [
+                "string",
+                "null"
               ]
             },
             "receiverPaths": {
@@ -5684,13 +5662,9 @@
       "type": "string"
     },
     "reasoningEffort": {
-      "anyOf": [
-        {
-          "$ref": "#/definitions/ReasoningEffort"
-        },
-        {
-          "type": "null"
-        }
+      "type": [
+        "string",
+        "null"
       ]
     },
     "sandbox": {

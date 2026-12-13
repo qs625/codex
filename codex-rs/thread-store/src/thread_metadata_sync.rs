@@ -261,7 +261,7 @@ impl ThreadMetadataSync {
                         update.cwd = Some(turn_ctx.cwd.clone());
                     }
                     update.model = Some(turn_ctx.model.clone());
-                    update.reasoning_effort = turn_ctx.effort;
+                    update.reasoning_effort = turn_ctx.effort.clone();
                     update.approval_mode = Some(turn_ctx.approval_policy);
                     update.sandbox_policy = Some(turn_ctx.sandbox_policy.clone());
                 }
@@ -306,7 +306,7 @@ impl ThreadMetadataSync {
                 RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => {
                     update.model_provider = Some(event.run_config.model_provider.clone());
                     update.model = Some(event.run_config.model.clone());
-                    update.reasoning_effort = event.run_config.reasoning_effort;
+                    update.reasoning_effort = event.run_config.reasoning_effort.clone();
                     update.run_config = Some(event.run_config.clone());
                 }
                 RolloutItem::SessionMeta(_)
@@ -753,7 +753,7 @@ mod tests {
         let run_config = ThreadRunConfig {
             model: "gpt-6".to_string(),
             model_provider: "openai".to_string(),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::HIGH),
             service_tier: None,
         };
         let sync = ThreadMetadataSync::for_resume(&resume_params(
@@ -771,7 +771,7 @@ mod tests {
         assert_eq!(update.patch.model.as_deref(), Some("gpt-6"));
         assert_eq!(
             update.patch.reasoning_effort,
-            Some(protocol::openai_models::ReasoningEffort::High)
+            Some(protocol::openai_models::ReasoningEffort::HIGH)
         );
     }
 

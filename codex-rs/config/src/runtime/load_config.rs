@@ -1292,10 +1292,12 @@ impl Config {
             guardian_policy_config,
             model_reasoning_effort: config_profile
                 .model_reasoning_effort
-                .or(cfg.model_reasoning_effort),
+                .clone()
+                .or_else(|| cfg.model_reasoning_effort.clone()),
             plan_mode_reasoning_effort: config_profile
                 .plan_mode_reasoning_effort
-                .or(cfg.plan_mode_reasoning_effort),
+                .clone()
+                .or_else(|| cfg.plan_mode_reasoning_effort.clone()),
             model_reasoning_summary: config_profile
                 .model_reasoning_summary
                 .or(cfg.model_reasoning_summary),

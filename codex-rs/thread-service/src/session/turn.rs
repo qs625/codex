@@ -1503,7 +1503,7 @@ pub(crate) async fn model_client_api_for_turn(
             session_id: sess.session_id(),
             thread_id: sess.conversation_id,
             session_source: turn_context.session_source.clone(),
-            reasoning_effort: turn_context.reasoning_effort,
+            reasoning_effort: turn_context.reasoning_effort.clone(),
             service_tier: model_service_tier(turn_context.config.service_tier.as_deref()),
             verbosity: None,
             chat_completions_max_tokens_by_model: HashMap::new(),
@@ -1552,7 +1552,7 @@ async fn track_turn_resolved_config_analytics(
                 permission_profile: turn_context.permission_profile(),
                 #[allow(deprecated)]
                 permission_profile_cwd: turn_context.cwd.to_path_buf(),
-                reasoning_effort: turn_context.reasoning_effort,
+                reasoning_effort: turn_context.reasoning_effort.clone(),
                 reasoning_summary: turn_context.reasoning_summary,
                 service_tier: turn_context.config.service_tier.clone(),
                 approval_policy: turn_context.approval_policy.value(),
@@ -3256,7 +3256,7 @@ async fn try_run_sampling_request_observed(
         model = turn_context.model_info.slug.clone(),
         approval_policy = turn_context.approval_policy.value(),
         sandbox_policy = &turn_context.sandbox_policy(),
-        effort = turn_context.reasoning_effort,
+        effort = turn_context.reasoning_effort.as_ref(),
         auth_mode = turn_context
             .auth_runtime
             .as_deref()
@@ -3272,7 +3272,7 @@ async fn try_run_sampling_request_observed(
         prompt,
         Some(prepared_tools_json),
         turn_context.model_info.slug.clone(),
-        turn_context.reasoning_effort,
+        turn_context.reasoning_effort.clone(),
         turn_context.reasoning_summary,
         model_service_tier(turn_context.config.service_tier.as_deref()),
         turn_metadata_header.map(ToOwned::to_owned),

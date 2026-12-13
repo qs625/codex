@@ -16,7 +16,7 @@ use tokio::process::Command;
 fn test_mcp_turn_metadata_context() -> McpTurnMetadataContext<'static> {
     McpTurnMetadataContext {
         model: "gpt-5.4",
-        reasoning_effort: Some(ReasoningEffortConfig::High),
+        reasoning_effort: Some(ReasoningEffortConfig::HIGH),
     }
 }
 

@@ -209,7 +209,7 @@ async fn open_with_model(session: &mut ModelClientSession, prompt: &Prompt, mode
     let tools = [json!({"type":"function","name":"lookup","parameters":{"type":"object"}})];
     session.stream(
         prompt, Some(&tools), model, &telemetry(),
-        Some(ReasoningEffortConfig::Medium), ReasoningSummaryConfig::None, None, None,
+        Some(ReasoningEffortConfig::MEDIUM), ReasoningSummaryConfig::None, None, None,
         &rollout_trace_api::InferenceTraceContext::disabled(),
     ).await.map(|(stream, _)| stream)
 }
@@ -409,7 +409,7 @@ fn ark_cache_trust_boundary_and_non_ark_wire_bytes() {
     for url in ["https://api.openai.com/v1", "https://aidp.bytedance.net/api/modelhub/online/v2/crawl", "https://x.openai.azure.com/openai"] {
         let provider = api::model_provider_info_to_api_provider(&provider(url), None);
         let raw = client.build_responses_request(
-            &provider, &prompt(), None, &model(), Some(ReasoningEffortConfig::Medium),
+            &provider, &prompt(), None, &model(), Some(ReasoningEffortConfig::MEDIUM),
             ReasoningSummaryConfig::None, None,
         ).unwrap();
         let expected = serde_json::to_vec(&serde_json::to_value(&raw).unwrap()).unwrap();
@@ -486,7 +486,7 @@ async fn ark_cache_provider_switch_retains_non_ark_real_http_wire() {
     let tools = [json!({"type":"function","name":"lookup","parameters":{"type":"object"}})];
     let expected = other.client.build_responses_request(
         &api_provider, &prompt, Some(&tools), &model(),
-        Some(ReasoningEffortConfig::Medium), ReasoningSummaryConfig::None, None,
+        Some(ReasoningEffortConfig::MEDIUM), ReasoningSummaryConfig::None, None,
     ).unwrap();
     let expected = FinalizedResponsesApiRequest::finalize(expected);
     assert_eq!(

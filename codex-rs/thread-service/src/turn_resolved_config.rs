@@ -80,7 +80,7 @@ mod tests {
             model_provider: "openai".to_string(),
             permission_profile: PermissionProfile::read_only(),
             permission_profile_cwd: PathBuf::from("/tmp/work"),
-            reasoning_effort: Some(ReasoningEffort::High),
+            reasoning_effort: Some(ReasoningEffort::HIGH),
             reasoning_summary: ReasoningSummary::Detailed,
             service_tier,
             approval_policy: AskForApproval::Never,
@@ -102,7 +102,7 @@ mod tests {
         assert!(fact.ephemeral);
         assert_eq!(fact.model, "gpt-test");
         assert_eq!(fact.model_provider, "openai");
-        assert_eq!(fact.reasoning_effort, Some(ReasoningEffort::High));
+        assert_eq!(fact.reasoning_effort, Some(ReasoningEffort::HIGH));
         assert_eq!(fact.reasoning_summary, Some(ReasoningSummary::Detailed));
         assert_eq!(fact.service_tier, Some(ServiceTier::Fast));
         assert_eq!(fact.approval_policy, AskForApproval::Never);

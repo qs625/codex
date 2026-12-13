@@ -56,11 +56,11 @@ fn model_from_preset(preset: &ModelPreset, model_provider_id: &str) -> Model {
             .supported_reasoning_efforts
             .iter()
             .map(|preset| ReasoningEffortOption {
-                reasoning_effort: preset.effort,
+                reasoning_effort: preset.effort.clone(),
                 description: preset.description.clone(),
             })
             .collect(),
-        default_reasoning_effort: preset.default_reasoning_effort,
+        default_reasoning_effort: preset.default_reasoning_effort.clone(),
         input_modalities: preset.input_modalities.clone(),
         context_window: preset.context_window,
         max_context_window: preset.max_context_window,
@@ -328,10 +328,10 @@ env_key = "CORP_API_KEY"
             description: "当前配置中的模型 · Corp Gateway".to_string(),
             hidden: false,
             supported_reasoning_efforts: vec![ReasoningEffortOption {
-                reasoning_effort: ReasoningEffort::High,
+                reasoning_effort: ReasoningEffort::HIGH,
                 description: "当前配置的默认 reasoning".to_string(),
             }],
-            default_reasoning_effort: ReasoningEffort::High,
+            default_reasoning_effort: ReasoningEffort::HIGH,
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: None,
             max_context_window: None,
@@ -423,7 +423,7 @@ ak = "test-key"
             description: "配置文件中的模型 · modelhub-gpt".to_string(),
             hidden: false,
             supported_reasoning_efforts: Vec::new(),
-            default_reasoning_effort: ReasoningEffort::None,
+            default_reasoning_effort: ReasoningEffort::NONE,
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: Some(128_000),
             max_context_window: Some(256_000),
@@ -522,10 +522,10 @@ env_key = "CORP_API_KEY"
             description: "当前配置中的模型 · Corp Gateway".to_string(),
             hidden: false,
             supported_reasoning_efforts: vec![ReasoningEffortOption {
-                reasoning_effort: ReasoningEffort::Medium,
+                reasoning_effort: ReasoningEffort::MEDIUM,
                 description: "当前配置的默认 reasoning".to_string(),
             }],
-            default_reasoning_effort: ReasoningEffort::Medium,
+            default_reasoning_effort: ReasoningEffort::MEDIUM,
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: None,
             max_context_window: None,
@@ -679,32 +679,32 @@ openai_base_url = "{server_uri}/v1"
             && item.supported_reasoning_efforts
                 == vec![
                     ReasoningEffortOption {
-                        reasoning_effort: ReasoningEffort::Low,
+                        reasoning_effort: ReasoningEffort::LOW,
                         description: "Fast responses with lighter reasoning".to_string(),
                     },
                     ReasoningEffortOption {
-                        reasoning_effort: ReasoningEffort::Medium,
+                        reasoning_effort: ReasoningEffort::MEDIUM,
                         description: "Balances speed and reasoning depth for everyday tasks"
                             .to_string(),
                     },
                     ReasoningEffortOption {
-                        reasoning_effort: ReasoningEffort::High,
+                        reasoning_effort: ReasoningEffort::HIGH,
                         description: "Greater reasoning depth for complex problems".to_string(),
                     },
                     ReasoningEffortOption {
-                        reasoning_effort: ReasoningEffort::XHigh,
+                        reasoning_effort: ReasoningEffort::XHIGH,
                         description: "Extra high reasoning depth for complex problems".to_string(),
                     },
                     ReasoningEffortOption {
-                        reasoning_effort: ReasoningEffort::Max,
+                        reasoning_effort: ReasoningEffort::MAX,
                         description: "Maximum reasoning depth for the hardest problems".to_string(),
                     },
                     ReasoningEffortOption {
-                        reasoning_effort: ReasoningEffort::Ultra,
+                        reasoning_effort: ReasoningEffort::ULTRA,
                         description: "Maximum reasoning with automatic task delegation".to_string(),
                     },
                 ]
-            && item.default_reasoning_effort == ReasoningEffort::Low
+            && item.default_reasoning_effort == ReasoningEffort::LOW
             && item.is_default
     }));
     assert!(
@@ -728,10 +728,10 @@ openai_base_url = "{server_uri}/v1"
             description: "当前配置中的模型 · OpenAI".to_string(),
             hidden: false,
             supported_reasoning_efforts: vec![ReasoningEffortOption {
-                reasoning_effort: ReasoningEffort::Medium,
+                reasoning_effort: ReasoningEffort::MEDIUM,
                 description: "当前配置的默认 reasoning".to_string(),
             }],
-            default_reasoning_effort: ReasoningEffort::Medium,
+            default_reasoning_effort: ReasoningEffort::MEDIUM,
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: None,
             max_context_window: None,
@@ -815,15 +815,15 @@ max_context_window = 1048576
         flash
             .supported_reasoning_efforts
             .iter()
-            .map(|option| option.reasoning_effort)
+            .map(|option| option.reasoning_effort.clone())
             .collect::<Vec<_>>(),
         vec![
-            ReasoningEffort::Low,
-            ReasoningEffort::High,
-            ReasoningEffort::Max
+            ReasoningEffort::LOW,
+            ReasoningEffort::HIGH,
+            ReasoningEffort::MAX
         ]
     );
-    assert_eq!(flash.default_reasoning_effort, ReasoningEffort::High);
+    assert_eq!(flash.default_reasoning_effort, ReasoningEffort::HIGH);
     assert_eq!(flash.context_window, Some(500_000));
     assert_eq!(flash.max_context_window, Some(1_048_576));
 
@@ -833,7 +833,7 @@ max_context_window = 1048576
         .expect("second sparse provider catalog model is listed");
     assert_eq!(pro.context_window, Some(640_000));
     assert_eq!(pro.max_context_window, Some(1_048_576));
-    assert_eq!(pro.default_reasoning_effort, ReasoningEffort::High);
+    assert_eq!(pro.default_reasoning_effort, ReasoningEffort::HIGH);
     Ok(())
 }
 

@@ -211,7 +211,7 @@ impl StageOneModelClientRequest<'_> {
             session_id: SessionId::from(self.thread_id),
             thread_id: self.thread_id,
             session_source: self.config_snapshot.session_source.clone(),
-            reasoning_effort: self.config.model_reasoning_effort,
+            reasoning_effort: self.config.model_reasoning_effort.clone(),
             service_tier: service_tier_from_string(self.config_snapshot.service_tier.clone()),
             verbosity: self.config.model_verbosity,
             chat_completions_max_tokens_by_model: chat_completions_max_tokens_by_model(
@@ -250,7 +250,7 @@ impl StageOneResponsesRequest {
             output_schema: self.prompt.output_schema,
             output_schema_strict: self.prompt.output_schema_strict,
             model: Some(self.model_slug),
-            reasoning_effort: self.reasoning_effort,
+            reasoning_effort: self.reasoning_effort.clone(),
             reasoning_summary: self.reasoning_summary,
             service_tier: self.service_tier,
             verbosity: self.verbosity,
@@ -429,7 +429,7 @@ impl MemoryStartupRuntime for AppServerMemoryStartupAdapter {
                     StageOneResponsesRequest {
                         prompt: request,
                         model_slug: context.model_info.slug.clone(),
-                        reasoning_effort: context.reasoning_effort,
+                        reasoning_effort: context.reasoning_effort.clone(),
                         reasoning_summary,
                         service_tier: service_tier_from_string(context.service_tier.clone()),
                         verbosity: self.config.model_verbosity,
@@ -638,14 +638,14 @@ mod tests {
         );
 
         let context = adapter
-            .stage_one_request_context(&model, ReasoningEffort::Low)
+            .stage_one_request_context(&model, ReasoningEffort::LOW)
             .await;
 
         assert_eq!(
             context.service_tier,
             Some(ServiceTier::Fast.request_value().to_string())
         );
-        assert_eq!(context.reasoning_effort, Some(ReasoningEffort::Low));
+        assert_eq!(context.reasoning_effort, Some(ReasoningEffort::LOW));
         Ok(())
     }
 

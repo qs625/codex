@@ -416,7 +416,8 @@ impl TurnContext {
         config.model_provider = model_provider;
         config.model_reasoning_effort = self
             .reasoning_effort
-            .or(self.model_info.default_reasoning_level);
+            .clone()
+            .or_else(|| self.model_info.default_reasoning_level.clone());
         config.model_reasoning_summary = Some(self.reasoning_summary);
         config.developer_instructions = self.developer_instructions.clone();
         config.compact_prompt = self.compact_prompt.clone();
@@ -659,7 +660,7 @@ impl TurnContext {
     }
 
     pub(crate) fn effective_reasoning_effort(&self) -> Option<ReasoningEffortConfig> {
-        effective_reasoning_effort(&self.model_info, self.reasoning_effort)
+        effective_reasoning_effort(&self.model_info, self.reasoning_effort.clone())
     }
 
     pub(crate) fn effective_reasoning_effort_for_tracing(&self) -> String {
@@ -692,28 +693,29 @@ impl TurnContext {
         let supported_reasoning_levels = model_info
             .supported_reasoning_levels
             .iter()
-            .map(|preset| preset.effort)
+            .map(|preset| preset.effort.clone())
             .collect::<Vec<_>>();
-        let reasoning_effort = if let Some(current_reasoning_effort) = self.reasoning_effort {
+        let reasoning_effort = if let Some(current_reasoning_effort) = self.reasoning_effort.clone()
+        {
             if supported_reasoning_levels.contains(&current_reasoning_effort) {
                 Some(current_reasoning_effort)
             } else {
                 supported_reasoning_levels
                     .get(supported_reasoning_levels.len().saturating_sub(1) / 2)
-                    .copied()
-                    .or(model_info.default_reasoning_level)
+                    .cloned()
+                    .or_else(|| model_info.default_reasoning_level.clone())
             }
         } else {
             supported_reasoning_levels
                 .get(supported_reasoning_levels.len().saturating_sub(1) / 2)
-                .copied()
-                .or(model_info.default_reasoning_level)
+                .cloned()
+                .or_else(|| model_info.default_reasoning_level.clone())
         };
-        config.model_reasoning_effort = reasoning_effort;
+        config.model_reasoning_effort = reasoning_effort.clone();
 
         let collaboration_mode = self.collaboration_mode.with_updates(
             Some(model.clone()),
-            Some(reasoning_effort),
+            Some(reasoning_effort.clone()),
             /*developer_instructions*/ None,
         );
         let features = self.features.clone();
@@ -872,7 +874,7 @@ impl TurnContext {
             model: self.model_info.slug.clone(),
             personality: self.personality,
             collaboration_mode: self.collaboration_mode.clone(),
-            effort: self.reasoning_effort,
+            effort: self.reasoning_effort.clone(),
             summary: self.reasoning_summary,
             user_instructions: self.user_instructions.clone(),
             developer_instructions: self.developer_instructions.clone(),
@@ -1781,7 +1783,7 @@ fn effective_reasoning_effort(
     reasoning_effort: Option<ReasoningEffortConfig>,
 ) -> Option<ReasoningEffortConfig> {
     if model_info.supports_reasoning_summaries {
-        reasoning_effort.or(model_info.default_reasoning_level)
+        reasoning_effort.or_else(|| model_info.default_reasoning_level.clone())
     } else {
         None
     }
@@ -1856,11 +1858,11 @@ mod reasoning_effort_tests {
             let fallback = configured_fallback_models_for_tests(provider_id, &overrides);
             let model_info = fallback.first().expect("configured fallback model");
 
-            let effective = effective_reasoning_effort(model_info, Some(ReasoningEffort::Low));
+            let effective = effective_reasoning_effort(model_info, Some(ReasoningEffort::LOW));
 
             assert_eq!(
                 effective,
-                Some(ReasoningEffort::Low),
+                Some(ReasoningEffort::LOW),
                 "{provider_id}: first turn must keep the configured reasoning effort"
             );
         }

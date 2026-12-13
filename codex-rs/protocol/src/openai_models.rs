@@ -3,13 +3,14 @@
 //! These types are serialized across core, TUI, app-server, and SDK boundaries, so field defaults
 //! are used to preserve compatibility when older payloads omit newly introduced attributes.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::str::FromStr;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
-use strum::IntoEnumIterator;
 use strum_macros::Display;
 use strum_macros::EnumIter;
 use ts_rs::TS;
@@ -47,41 +48,111 @@ fn warn_personality_fallback_once(slug: &str, personality: Personality) {
 }
 
 /// See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning
-#[derive(
-    Debug,
-    Serialize,
-    Deserialize,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Display,
-    JsonSchema,
-    TS,
-    EnumIter,
-    Hash,
-)]
-#[serde(rename_all = "lowercase")]
-#[strum(serialize_all = "lowercase")]
-pub enum ReasoningEffort {
-    None,
-    Minimal,
-    Low,
-    #[default]
-    Medium,
-    High,
-    XHigh,
-    Max,
-    Ultra,
+//
+// This is an open string type, not a closed enum: the model catalog is owned by
+// the server and can advertise new effort levels at any time. Unknown values are
+// preserved verbatim so they round-trip back to the provider unchanged. The
+// associated constants are the levels this client knows how to rank and label;
+// they are application-side conveniences, never a parse-time whitelist.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, Hash, JsonSchema, TS)]
+#[serde(transparent)]
+#[schemars(with = "String")]
+#[ts(type = "string")]
+pub struct ReasoningEffort(Cow<'static, str>);
+
+// `Cow<'static, str>` cannot use the derived `Deserialize` impl: serde requires
+// `'de: 'static` for borrowed data, which would make the type undecodable for
+// ordinary payloads. Always own the incoming string instead.
+impl<'de> Deserialize<'de> for ReasoningEffort {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        Ok(Self(Cow::Owned(String::deserialize(deserializer)?)))
+    }
 }
 
+impl ReasoningEffort {
+    pub const NONE: Self = Self(Cow::Borrowed("none"));
+    pub const MINIMAL: Self = Self(Cow::Borrowed("minimal"));
+    pub const LOW: Self = Self(Cow::Borrowed("low"));
+    pub const MEDIUM: Self = Self(Cow::Borrowed("medium"));
+    pub const HIGH: Self = Self(Cow::Borrowed("high"));
+    pub const XHIGH: Self = Self(Cow::Borrowed("xhigh"));
+    pub const MAX: Self = Self(Cow::Borrowed("max"));
+    pub const ULTRA: Self = Self(Cow::Borrowed("ultra"));
+
+    /// Levels with known ordering/labels, lowest to highest.
+    pub const KNOWN: [Self; 8] = [
+        Self::NONE,
+        Self::MINIMAL,
+        Self::LOW,
+        Self::MEDIUM,
+        Self::HIGH,
+        Self::XHIGH,
+        Self::MAX,
+        Self::ULTRA,
+    ];
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_ref()
+    }
+
+    /// Rank used for nearest-effort mapping; `None` for levels this client does
+    /// not know how to order.
+    pub(crate) fn rank(&self) -> Option<i32> {
+        match self.as_str() {
+            "none" => Some(0),
+            "minimal" => Some(1),
+            "low" => Some(2),
+            "medium" => Some(3),
+            "high" => Some(4),
+            "xhigh" => Some(5),
+            "max" => Some(6),
+            "ultra" => Some(7),
+            _ => None,
+        }
+    }
+}
+
+impl Default for ReasoningEffort {
+    fn default() -> Self {
+        Self::MEDIUM
+    }
+}
+
+impl std::fmt::Display for ReasoningEffort {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::ops::Deref for ReasoningEffort {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        self.as_str()
+    }
+}
+
+impl From<&str> for ReasoningEffort {
+    fn from(value: &str) -> Self {
+        Self(Cow::Owned(value.to_string()))
+    }
+}
+
+impl From<String> for ReasoningEffort {
+    fn from(value: String) -> Self {
+        Self(Cow::Owned(value))
+    }
+}
+
+/// Any string is a valid effort level: parsing never rejects an unknown level.
 impl FromStr for ReasoningEffort {
-    type Err = String;
+    type Err = Infallible;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        serde_json::from_value(serde_json::Value::String(s.to_string()))
-            .map_err(|_| format!("invalid reasoning_effort: {s}"))
+        Ok(Self(Cow::Owned(s.to_string())))
     }
 }
 
@@ -500,7 +571,7 @@ impl From<ModelInfo> for ModelPreset {
             description: info.description.unwrap_or_default(),
             default_reasoning_effort: info
                 .default_reasoning_level
-                .unwrap_or(ReasoningEffort::None),
+                .unwrap_or(ReasoningEffort::NONE),
             supported_reasoning_efforts: info.supported_reasoning_levels.clone(),
             supports_personality,
             additional_speed_tiers: info.additional_speed_tiers,
@@ -582,35 +653,42 @@ fn reasoning_effort_mapping_from_presets(
         return None;
     }
 
-    // Map every canonical effort to the closest supported effort for the new model.
-    let supported: Vec<ReasoningEffort> = presets.iter().map(|p| p.effort).collect();
+    // Map every effort this client knows to the closest supported effort for the
+    // new model. Unknown levels are not enumerated here; the map is best-effort
+    // upgrade guidance, not the request path.
+    let supported: Vec<ReasoningEffort> = presets.iter().map(|p| p.effort.clone()).collect();
     let mut map = HashMap::new();
-    for effort in ReasoningEffort::iter() {
-        let nearest = nearest_effort(effort, &supported);
+    for effort in ReasoningEffort::KNOWN {
+        let nearest = nearest_effort(effort.clone(), &supported);
         map.insert(effort, nearest);
     }
     Some(map)
 }
 
-fn effort_rank(effort: ReasoningEffort) -> i32 {
-    match effort {
-        ReasoningEffort::None => 0,
-        ReasoningEffort::Minimal => 1,
-        ReasoningEffort::Low => 2,
-        ReasoningEffort::Medium => 3,
-        ReasoningEffort::High => 4,
-        ReasoningEffort::XHigh => 5,
-        ReasoningEffort::Max => 6,
-        ReasoningEffort::Ultra => 7,
-    }
-}
-
 fn nearest_effort(target: ReasoningEffort, supported: &[ReasoningEffort]) -> ReasoningEffort {
-    let target_rank = effort_rank(target);
+    let Some(target_rank) = target.rank() else {
+        // Unknown target: keep it if the model supports it, else fall back to
+        // the model's highest-ranked supported level (or the target unchanged).
+        return if supported.contains(&target) {
+            target
+        } else {
+            supported
+                .iter()
+                .filter_map(|candidate| candidate.rank().map(|rank| (rank, candidate)))
+                .max_by_key(|(rank, _)| *rank)
+                .map(|(_, candidate)| candidate.clone())
+                .unwrap_or(target)
+        };
+    };
     supported
         .iter()
-        .copied()
-        .min_by_key(|candidate| (effort_rank(*candidate) - target_rank).abs())
+        .min_by_key(|candidate| match candidate.rank() {
+            Some(rank) => (rank - target_rank).abs(),
+            // Unknown candidates cannot be ordered; keep them farthest so a
+            // known level wins when one is available.
+            None => i32::MAX,
+        })
+        .cloned()
         .unwrap_or(target)
 }
 
@@ -668,10 +746,10 @@ mod tests {
 
     #[test]
     fn reasoning_effort_from_str_accepts_known_values() {
-        assert_eq!("high".parse(), Ok(ReasoningEffort::High));
-        assert_eq!("minimal".parse(), Ok(ReasoningEffort::Minimal));
-        assert_eq!("max".parse(), Ok(ReasoningEffort::Max));
-        assert_eq!("ultra".parse(), Ok(ReasoningEffort::Ultra));
+        assert_eq!("high".parse(), Ok(ReasoningEffort::HIGH));
+        assert_eq!("minimal".parse(), Ok(ReasoningEffort::MINIMAL));
+        assert_eq!("max".parse(), Ok(ReasoningEffort::MAX));
+        assert_eq!("ultra".parse(), Ok(ReasoningEffort::ULTRA));
     }
 
     #[test]
@@ -689,11 +767,11 @@ mod tests {
     #[test]
     fn reasoning_effort_serializes_latest_values() {
         assert_eq!(
-            serde_json::to_string(&ReasoningEffort::Max).unwrap(),
+            serde_json::to_string(&ReasoningEffort::MAX).unwrap(),
             r#""max""#
         );
         assert_eq!(
-            serde_json::to_string(&ReasoningEffort::Ultra).unwrap(),
+            serde_json::to_string(&ReasoningEffort::ULTRA).unwrap(),
             r#""ultra""#
         );
     }
@@ -732,23 +810,125 @@ mod tests {
         .expect("models response with latest reasoning efforts should decode");
 
         let model = &response.models[0];
-        assert_eq!(model.default_reasoning_level, Some(ReasoningEffort::Max));
+        assert_eq!(model.default_reasoning_level, Some(ReasoningEffort::MAX));
         assert_eq!(
             model
                 .supported_reasoning_levels
                 .iter()
-                .map(|preset| preset.effort)
+                .map(|preset| preset.effort.clone())
                 .collect::<Vec<_>>(),
-            vec![ReasoningEffort::Max, ReasoningEffort::Ultra]
+            vec![ReasoningEffort::MAX, ReasoningEffort::ULTRA]
         );
     }
 
     #[test]
-    fn reasoning_effort_from_str_rejects_unknown_values() {
+    fn reasoning_effort_from_str_accepts_unknown_values_verbatim() {
         assert_eq!(
-            "unsupported".parse::<ReasoningEffort>(),
-            Err("invalid reasoning_effort: unsupported".to_string())
+            "persistent"
+                .parse::<ReasoningEffort>()
+                .expect("any string parses"),
+            ReasoningEffort::from("persistent")
         );
+        assert_eq!(
+            serde_json::to_string(&"persistent".parse::<ReasoningEffort>().unwrap()).unwrap(),
+            r#""persistent""#
+        );
+    }
+
+    #[test]
+    fn models_response_decodes_astra_with_persistent_effort() {
+        let response: ModelsResponse = serde_json::from_value(serde_json::json!({
+            "models": [{
+                "slug": "gpt-6.3-astra",
+                "display_name": "GPT-6.3 Astra",
+                "description": "Server catalog model with a new effort level",
+                "default_reasoning_level": "persistent",
+                "supported_reasoning_levels": [
+                    {"effort": "low", "description": "Low reasoning"},
+                    {"effort": "persistent", "description": "Persistent reasoning"}
+                ],
+                "shell_type": "shell_command",
+                "visibility": "list",
+                "minimal_client_version": [0, 1, 0],
+                "supported_in_api": true,
+                "priority": 0,
+                "upgrade": null,
+                "base_instructions": "base instructions",
+                "supports_reasoning_summaries": false,
+                "support_verbosity": false,
+                "default_verbosity": null,
+                "apply_patch_tool_type": null,
+                "truncation_policy": {"mode": "bytes", "limit": 10000},
+                "supports_parallel_tool_calls": false,
+                "supports_image_detail_original": false,
+                "context_window": 272000,
+                "max_context_window": 272000,
+                "experimental_supported_tools": []
+            }]
+        }))
+        .expect("a catalog model with an unknown effort level must decode");
+
+        let model = &response.models[0];
+        assert_eq!(model.slug, "gpt-6.3-astra");
+        assert_eq!(
+            model.default_reasoning_level,
+            Some(ReasoningEffort::from("persistent"))
+        );
+        assert_eq!(
+            model
+                .supported_reasoning_levels
+                .iter()
+                .map(|preset| preset.effort.as_str().to_string())
+                .collect::<Vec<_>>(),
+            vec!["low".to_string(), "persistent".to_string()]
+        );
+    }
+
+    #[test]
+    fn nearest_effort_keeps_unknown_targets_and_falls_back_to_highest_known() {
+        let persistent = ReasoningEffort::from("persistent");
+
+        // A supported unknown target is preserved verbatim.
+        assert_eq!(
+            nearest_effort(
+                persistent.clone(),
+                &[ReasoningEffort::LOW, persistent.clone()]
+            ),
+            persistent
+        );
+        // An unsupported unknown target falls back to the highest known level.
+        assert_eq!(
+            nearest_effort(persistent, &[ReasoningEffort::LOW, ReasoningEffort::HIGH]),
+            ReasoningEffort::HIGH
+        );
+    }
+
+    #[test]
+    fn nearest_effort_prefers_known_candidates_over_unknown_ones() {
+        // Unknown candidates sort last (i32::MAX), so a known candidate wins
+        // even when the unknown one is textually closer to the target.
+        assert_eq!(
+            nearest_effort(
+                ReasoningEffort::HIGH,
+                &[ReasoningEffort::from("persistent"), ReasoningEffort::LOW]
+            ),
+            ReasoningEffort::LOW
+        );
+    }
+
+    #[test]
+    fn reasoning_effort_mapping_only_enumerates_known_levels() {
+        let map = reasoning_effort_mapping_from_presets(&[ReasoningEffortPreset {
+            effort: ReasoningEffort::from("persistent"),
+            description: "Persistent reasoning".to_string(),
+        }])
+        .expect("non-empty presets produce a mapping");
+
+        assert_eq!(map.len(), ReasoningEffort::KNOWN.len());
+        assert!(!map.contains_key(&ReasoningEffort::from("persistent")));
+        // Known targets still map to a supported level (the unknown candidate
+        // is ranked last, so the fallback keeps it only when nothing is known).
+        assert_eq!(map.get(&ReasoningEffort::MEDIUM), Some(&ReasoningEffort::from("persistent")));
     }
 
     #[test]

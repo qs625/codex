@@ -723,7 +723,7 @@ impl ThreadRequestProcessor {
             sandbox,
             permission_profile: Some(config_snapshot.permission_profile.into()),
             active_permission_profile,
-            reasoning_effort: config_snapshot.reasoning_effort,
+            reasoning_effort: config_snapshot.reasoning_effort.clone(),
         };
         let notif = thread_started_notification_with_turns(thread.clone());
         listener_task_context

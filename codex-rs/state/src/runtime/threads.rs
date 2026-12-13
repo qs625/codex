@@ -2834,7 +2834,7 @@ END
         let run_config = ThreadRunConfig {
             model: "gpt-6".to_string(),
             model_provider: "openai".to_string(),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::HIGH),
             service_tier: None,
         };
         metadata.run_config = Some(run_config.clone());

@@ -6,7 +6,7 @@ async fn set_model_updates_profile() -> anyhow::Result<()> {
 
     ConfigEditsBuilder::new(codex_home.path())
         .with_profile(Some("dev"))
-        .set_model(Some("gpt-5.4"), Some(ReasoningEffort::Medium))
+        .set_model(Some("gpt-5.4"), Some(ReasoningEffort::MEDIUM))
         .apply()
         .await?;
 
@@ -20,7 +20,7 @@ async fn set_model_updates_profile() -> anyhow::Result<()> {
     assert_eq!(profile.model.as_deref(), Some("gpt-5.4"));
     assert_eq!(
         profile.model_reasoning_effort,
-        Some(ReasoningEffort::Medium)
+        Some(ReasoningEffort::MEDIUM)
     );
 
     Ok(())
@@ -46,7 +46,7 @@ model = "gpt-5.4"
 
     ConfigEditsBuilder::new(codex_home.path())
         .with_profile(Some("dev"))
-        .set_model(Some("o4-high"), Some(ReasoningEffort::Medium))
+        .set_model(Some("o4-high"), Some(ReasoningEffort::MEDIUM))
         .apply()
         .await?;
 
@@ -60,7 +60,7 @@ model = "gpt-5.4"
     assert_eq!(dev_profile.model.as_deref(), Some("o4-high"));
     assert_eq!(
         dev_profile.model_reasoning_effort,
-        Some(ReasoningEffort::Medium)
+        Some(ReasoningEffort::MEDIUM)
     );
 
     assert_eq!(
