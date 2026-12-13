@@ -1,7 +1,6 @@
 use crate::AgentMetadata;
 use crate::AgentMode;
 use crate::SpawnReservation;
-use protocol::AgentPath;
 use protocol::ThreadId;
 use protocol::error::ProtocolErr;
 use protocol::protocol::AgentStatus;
@@ -13,11 +12,9 @@ use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadLifecycleWaitReason;
 use protocol::protocol::TurnEnvironmentSelection;
 use protocol::user_input::UserInput;
-use serde::Serialize;
 use std::collections::HashMap;
 
 const AGENT_NAMES: &str = include_str!("agent_names.txt");
-const ROOT_LAST_TASK_MESSAGE: &str = "Main thread";
 
 #[derive(Clone, Debug, Default)]
 pub struct SpawnAgentOptions {
@@ -30,47 +27,6 @@ pub struct LiveAgent {
     pub thread_id: ThreadId,
     pub metadata: crate::AgentMetadata,
     pub status: AgentStatus,
-}
-
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ListedAgent {
-    pub agent_name: String,
-    pub agent_nickname: Option<String>,
-    pub agent_role: Option<String>,
-    pub lifecycle_status: ThreadLifecycleStatus,
-}
-
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentDetails {
-    pub agent_name: String,
-    pub agent_nickname: Option<String>,
-    pub agent_role: Option<String>,
-    pub lifecycle_status: ThreadLifecycleStatus,
-    pub last_task_message: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListedAgentCandidate {
-    pub thread_id: ThreadId,
-    pub agent_name: String,
-    pub agent_nickname: Option<String>,
-    pub agent_role: Option<String>,
-    pub last_task_message: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListAgentsPlan {
-    pub include_root: bool,
-    pub candidates: Vec<ListedAgentCandidate>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ThreadSpawnChild {
-    pub parent_thread_id: ThreadId,
-    pub thread_id: ThreadId,
-    pub metadata: AgentMetadata,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +99,10 @@ pub fn prepare_thread_spawn_plan(
             &candidate_name_refs,
             preferred_agent_nickname,
         )?);
-    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: agent_nickname.clone(), agent_role: agent_role.clone() });
+    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+        agent_nickname: agent_nickname.clone(),
+        agent_role: agent_role.clone(),
+    });
     let agent_metadata = AgentMetadata {
         agent_id: None,
         agent_path: None,
@@ -154,24 +113,6 @@ pub fn prepare_thread_spawn_plan(
         counted: true,
     };
     Ok((session_source, agent_metadata))
-}
-
-pub fn agent_subtree_thread_ids(
-    root_thread_id: ThreadId,
-    descendants: Vec<ThreadId>,
-) -> Vec<ThreadId> {
-    let mut thread_ids = vec![root_thread_id];
-    thread_ids.extend(descendants);
-    thread_ids
-}
-
-pub fn direct_subagent_paths_from_children(
-    children: Vec<(ThreadId, AgentMetadata)>,
-) -> Vec<AgentPath> {
-    children
-        .into_iter()
-        .filter_map(|(_, metadata)| metadata.agent_path)
-        .collect()
 }
 
 pub fn should_release_agent_after_thread_request_error(error: &ProtocolErr) -> bool {
@@ -297,123 +238,6 @@ pub fn thread_lifecycle_from_final_agent_status(status: AgentStatus) -> ThreadLi
     }
 }
 
-pub fn any_agent_thread_active(active_flags: impl IntoIterator<Item = bool>) -> bool {
-    active_flags.into_iter().any(|active| active)
-}
-
-/// Spawn depth is no longer carried on the session source; the client enforces
-/// its own depth limit. Retained only until consumers are removed.
-pub fn thread_spawn_depth(_session_source: &SessionSource) -> Option<i32> {
-    None
-}
-
-pub fn agent_matches_prefix(agent_path: Option<&AgentPath>, prefix: &AgentPath) -> bool {
-    agent_path.is_some_and(|agent_path| {
-        agent_path == prefix
-            || agent_path
-                .as_str()
-                .strip_prefix(prefix.as_str())
-                .is_some_and(|suffix| suffix.starts_with('/'))
-    })
-}
-
-pub fn root_listed_agent(lifecycle_status: ThreadLifecycleStatus) -> ListedAgent {
-    ListedAgent {
-        agent_name: AgentPath::root().to_string(),
-        agent_nickname: None,
-        agent_role: None,
-        lifecycle_status,
-    }
-}
-
-pub fn root_last_task_message() -> String {
-    ROOT_LAST_TASK_MESSAGE.to_string()
-}
-
-pub fn list_agents_plan(
-    current_agent_path: &AgentPath,
-    path_prefix: Option<&str>,
-    mut live_agents: Vec<AgentMetadata>,
-) -> Result<ListAgentsPlan, String> {
-    let resolved_prefix = path_prefix
-        .map(|prefix| current_agent_path.resolve(prefix))
-        .transpose()?;
-
-    live_agents.sort_by(|left, right| {
-        left.agent_path
-            .as_deref()
-            .unwrap_or_default()
-            .cmp(right.agent_path.as_deref().unwrap_or_default())
-            .then_with(|| {
-                left.agent_id
-                    .map(|id| id.to_string())
-                    .unwrap_or_default()
-                    .cmp(&right.agent_id.map(|id| id.to_string()).unwrap_or_default())
-            })
-    });
-
-    let root_path = AgentPath::root();
-    let include_root = match resolved_prefix.as_ref() {
-        Some(prefix) => agent_matches_prefix(Some(&root_path), prefix),
-        None => agent_matches_prefix(Some(current_agent_path), &root_path),
-    };
-    let candidates = live_agents
-        .into_iter()
-        .filter_map(|metadata| {
-            let thread_id = metadata.agent_id?;
-            if resolved_prefix
-                .as_ref()
-                .is_some_and(|prefix| !agent_matches_prefix(metadata.agent_path.as_ref(), prefix))
-            {
-                return None;
-            }
-
-            let agent_name = metadata
-                .agent_path
-                .as_ref()
-                .map(ToString::to_string)
-                .unwrap_or_else(|| thread_id.to_string());
-            Some(ListedAgentCandidate {
-                thread_id,
-                agent_name,
-                agent_nickname: metadata.agent_nickname,
-                agent_role: metadata.agent_role,
-                last_task_message: metadata.last_task_message,
-            })
-        })
-        .collect();
-
-    Ok(ListAgentsPlan {
-        include_root,
-        candidates,
-    })
-}
-
-pub fn build_thread_spawn_children_by_parent(
-    children: Vec<ThreadSpawnChild>,
-) -> HashMap<ThreadId, Vec<(ThreadId, AgentMetadata)>> {
-    let mut children_by_parent = HashMap::<ThreadId, Vec<(ThreadId, AgentMetadata)>>::new();
-    for child in children {
-        children_by_parent
-            .entry(child.parent_thread_id)
-            .or_default()
-            .push((child.thread_id, child.metadata));
-    }
-
-    for children in children_by_parent.values_mut() {
-        children.sort_by(|left, right| {
-            left.1
-                .agent_path
-                .as_deref()
-                .unwrap_or_default()
-                .cmp(right.1.agent_path.as_deref().unwrap_or_default())
-                .then_with(|| left.0.to_string().cmp(&right.0.to_string()))
-        });
-    }
-
-    children_by_parent
-}
-
 pub fn thread_spawn_descendants(
     root_thread_id: ThreadId,
     mut children_by_parent: HashMap<ThreadId, Vec<(ThreadId, AgentMetadata)>>,
@@ -479,22 +303,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn agent_prefix_matches_root_and_descendants() {
-        let root = AgentPath::root();
-        let worker = AgentPath::try_from("/root/worker").expect("agent path");
-        let nested = AgentPath::try_from("/root/worker/reviewer").expect("agent path");
-        let sibling = AgentPath::try_from("/root/owner").expect("agent path");
-        let project = AgentPath::try_from("/project").expect("project path");
-
-        assert!(agent_matches_prefix(Some(&worker), &root));
-        assert!(agent_matches_prefix(Some(&worker), &worker));
-        assert!(agent_matches_prefix(Some(&nested), &worker));
-        assert!(!agent_matches_prefix(Some(&sibling), &worker));
-        assert!(!agent_matches_prefix(Some(&project), &root));
-        assert!(!agent_matches_prefix(None, &worker));
-    }
-
-    #[test]
     fn prepare_thread_spawn_plan_reserves_path_and_builds_metadata() {
         let registry = std::sync::Arc::new(crate::AgentRegistry::default());
         let mut reservation = registry.reserve_spawn_slot(None).expect("reservation");
@@ -513,7 +321,10 @@ mod tests {
 
         assert_eq!(
             session_source,
-            SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("Owner".to_string()), agent_role: Some("feature-owner".to_string()) })
+            SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                agent_nickname: Some("Owner".to_string()),
+                agent_role: Some("feature-owner".to_string())
+            })
         );
         assert_eq!(metadata.agent_path, None);
         assert_eq!(metadata.agent_nickname, Some("Owner".to_string()));
@@ -539,364 +350,6 @@ mod tests {
         .expect("spawn plan");
 
         assert_eq!(metadata.agent_nickname, Some("ResumedOwner".to_string()));
-    }
-
-    #[test]
-    fn list_agents_plan_filters_sorts_and_excludes_root_for_descendant_prefix() {
-        let root = AgentPath::root();
-        let worker = AgentPath::try_from("/root/worker").expect("agent path");
-        let reviewer = AgentPath::try_from("/root/worker/reviewer").expect("agent path");
-        let sibling = AgentPath::try_from("/root/sibling").expect("agent path");
-        let first_thread = ThreadId::new();
-        let second_thread = ThreadId::new();
-        let skipped_thread = ThreadId::new();
-
-        let plan = list_agents_plan(
-            &root,
-            Some("worker"),
-            vec![
-                AgentMetadata {
-                    agent_id: Some(skipped_thread),
-                    agent_path: Some(sibling),
-                    ..Default::default()
-                },
-                AgentMetadata {
-                    agent_id: Some(second_thread),
-                    agent_path: Some(reviewer),
-                    last_task_message: Some("review".to_string()),
-                    ..Default::default()
-                },
-                AgentMetadata {
-                    agent_id: Some(first_thread),
-                    agent_path: Some(worker),
-                    last_task_message: Some("work".to_string()),
-                    ..Default::default()
-                },
-                AgentMetadata {
-                    agent_id: None,
-                    agent_path: Some(AgentPath::try_from("/root/worker/pending").unwrap()),
-                    ..Default::default()
-                },
-            ],
-        )
-        .expect("plan");
-
-        assert!(!plan.include_root);
-        assert_eq!(
-            plan.candidates,
-            vec![
-                ListedAgentCandidate {
-                    thread_id: first_thread,
-                    agent_name: "/root/worker".to_string(),
-                    agent_nickname: None,
-                    agent_role: None,
-                    last_task_message: Some("work".to_string()),
-                },
-                ListedAgentCandidate {
-                    thread_id: second_thread,
-                    agent_name: "/root/worker/reviewer".to_string(),
-                    agent_nickname: None,
-                    agent_role: None,
-                    last_task_message: Some("review".to_string()),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn list_agents_plan_root_prefix_does_not_match_project_root_paths() {
-        let root_worker = AgentPath::try_from("/root/worker").expect("root worker path");
-        let project = AgentPath::try_from("/project").expect("project path");
-        let root_thread = ThreadId::new();
-        let project_thread = ThreadId::new();
-
-        let root_plan = list_agents_plan(
-            &project,
-            Some("/root"),
-            vec![
-                AgentMetadata {
-                    agent_id: Some(project_thread),
-                    agent_path: Some(project.clone()),
-                    ..Default::default()
-                },
-                AgentMetadata {
-                    agent_id: Some(root_thread),
-                    agent_path: Some(root_worker.clone()),
-                    ..Default::default()
-                },
-            ],
-        )
-        .expect("root prefix plan");
-
-        assert!(root_plan.include_root);
-        assert_eq!(
-            root_plan.candidates,
-            vec![ListedAgentCandidate {
-                thread_id: root_thread,
-                agent_name: root_worker.to_string(),
-                agent_nickname: None,
-                agent_role: None,
-                last_task_message: None,
-            }]
-        );
-
-        let all_plan = list_agents_plan(
-            &project,
-            None,
-            vec![AgentMetadata {
-                agent_id: Some(project_thread),
-                agent_path: Some(project.clone()),
-                ..Default::default()
-            }],
-        )
-        .expect("all agents plan");
-        assert!(!all_plan.include_root);
-        assert_eq!(
-            all_plan.candidates,
-            vec![ListedAgentCandidate {
-                thread_id: project_thread,
-                agent_name: project.to_string(),
-                agent_nickname: None,
-                agent_role: None,
-                last_task_message: None,
-            }]
-        );
-
-        let legacy_root_child = AgentPath::try_from("/root/worker").expect("root worker path");
-        let legacy_plan =
-            list_agents_plan(&legacy_root_child, None, Vec::new()).expect("legacy root plan");
-        assert!(legacy_plan.include_root);
-    }
-
-    #[test]
-    fn list_agents_plan_absolute_project_prefix_is_global() {
-        let project_a_worker = AgentPath::try_from("/project_a/worker").expect("agent path");
-        let project_b_worker = AgentPath::try_from("/project_b/worker").expect("agent path");
-        let project_b_reviewer =
-            AgentPath::try_from("/project_b/worker/reviewer").expect("agent path");
-        let current = AgentPath::try_from("/project_a/owner").expect("agent path");
-        let project_a_thread = ThreadId::new();
-        let project_b_thread = ThreadId::new();
-        let reviewer_thread = ThreadId::new();
-
-        let plan = list_agents_plan(
-            &current,
-            Some("/project_b"),
-            vec![
-                AgentMetadata {
-                    agent_id: Some(project_a_thread),
-                    agent_path: Some(project_a_worker),
-                    ..Default::default()
-                },
-                AgentMetadata {
-                    agent_id: Some(reviewer_thread),
-                    agent_path: Some(project_b_reviewer),
-                    ..Default::default()
-                },
-                AgentMetadata {
-                    agent_id: Some(project_b_thread),
-                    agent_path: Some(project_b_worker.clone()),
-                    ..Default::default()
-                },
-            ],
-        )
-        .expect("plan");
-
-        assert!(!plan.include_root);
-        assert_eq!(
-            plan.candidates
-                .into_iter()
-                .map(|candidate| candidate.agent_name)
-                .collect::<Vec<_>>(),
-            vec![
-                project_b_worker.to_string(),
-                "/project_b/worker/reviewer".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn list_agents_plan_uses_thread_id_when_path_is_missing() {
-        let thread_id = ThreadId::new();
-        let plan = list_agents_plan(
-            &AgentPath::root(),
-            None,
-            vec![AgentMetadata {
-                agent_id: Some(thread_id),
-                ..Default::default()
-            }],
-        )
-        .expect("plan");
-
-        assert_eq!(
-            plan.candidates,
-            vec![ListedAgentCandidate {
-                thread_id,
-                agent_name: thread_id.to_string(),
-                agent_nickname: None,
-                agent_role: None,
-                last_task_message: None,
-            }]
-        );
-    }
-
-    #[test]
-    fn list_agents_plan_includes_root_without_prefix() {
-        let plan = list_agents_plan(&AgentPath::root(), None, Vec::new()).expect("plan");
-
-        assert!(plan.include_root);
-        assert_eq!(plan.candidates, Vec::new());
-    }
-
-    #[test]
-    fn agent_tool_results_serialize_camel_case_detail_fields() {
-        let list_json = serde_json::to_value(crate::ListAgentsToolResult {
-            agents: vec![
-                ListedAgent {
-                    agent_name: "/root/worker".to_string(),
-                    agent_nickname: Some("Worker".to_string()),
-                    agent_role: Some("worker".to_string()),
-                    lifecycle_status: ThreadLifecycleStatus::completed(Some(
-                        "long final answer".to_string(),
-                    )),
-                },
-                ListedAgent {
-                    agent_name: "/root/quiet-worker".to_string(),
-                    agent_nickname: None,
-                    agent_role: Some("worker".to_string()),
-                    lifecycle_status: ThreadLifecycleStatus::completed(None),
-                },
-            ],
-        })
-        .expect("serialize list");
-
-        let listed = &list_json["agents"][0];
-        assert_eq!(listed["agentName"], "/root/worker");
-        assert_eq!(listed["agentNickname"], "Worker");
-        assert_eq!(listed["agentRole"], "worker");
-        assert!(listed["lastTaskMessage"].is_null());
-        assert_eq!(
-            listed["lifecycleStatus"]["result"]["last_agent_message"],
-            "long final answer"
-        );
-        assert!(
-            list_json["agents"][1]["lifecycleStatus"]["result"]["last_agent_message"].is_null()
-        );
-
-        let read_json = serde_json::to_value(crate::ReadAgentToolResult {
-            agent: AgentDetails {
-                agent_name: "/root/worker".to_string(),
-                agent_nickname: Some("Worker".to_string()),
-                agent_role: Some("worker".to_string()),
-                lifecycle_status: ThreadLifecycleStatus::completed(Some(
-                    "long final answer".to_string(),
-                )),
-                last_task_message: Some("do work".to_string()),
-            },
-        })
-        .expect("serialize read");
-
-        let detail = &read_json["agent"];
-        assert_eq!(detail["agentName"], "/root/worker");
-        assert_eq!(detail["lastTaskMessage"], "do work");
-        assert_eq!(
-            detail["lifecycleStatus"]["result"]["last_agent_message"],
-            "long final answer"
-        );
-    }
-
-    #[test]
-    fn build_thread_spawn_children_sorts_each_parent_by_path_then_thread_id() {
-        let parent_thread_id = fixed_thread_id(1);
-        let first_thread_id = fixed_thread_id(2);
-        let second_thread_id = fixed_thread_id(3);
-        let missing_path_thread_id = fixed_thread_id(4);
-        let first_path = AgentPath::try_from("/root/a").expect("agent path");
-        let second_path = AgentPath::try_from("/root/b").expect("agent path");
-
-        let children = build_thread_spawn_children_by_parent(vec![
-            ThreadSpawnChild {
-                parent_thread_id,
-                thread_id: second_thread_id,
-                metadata: metadata_with_path(second_path.clone()),
-            },
-            ThreadSpawnChild {
-                parent_thread_id,
-                thread_id: first_thread_id,
-                metadata: metadata_with_path(first_path.clone()),
-            },
-            ThreadSpawnChild {
-                parent_thread_id,
-                thread_id: missing_path_thread_id,
-                metadata: AgentMetadata::default(),
-            },
-        ]);
-
-        assert_eq!(
-            children.get(&parent_thread_id),
-            Some(&vec![
-                (missing_path_thread_id, AgentMetadata::default()),
-                (first_thread_id, metadata_with_path(first_path)),
-                (second_thread_id, metadata_with_path(second_path)),
-            ])
-        );
-    }
-
-    #[test]
-    fn thread_spawn_descendants_returns_depth_first_order_using_sorted_children() {
-        let root = fixed_thread_id(1);
-        let first_child = fixed_thread_id(2);
-        let second_child = fixed_thread_id(3);
-        let grandchild = fixed_thread_id(4);
-        let children = build_thread_spawn_children_by_parent(vec![
-            ThreadSpawnChild {
-                parent_thread_id: root,
-                thread_id: second_child,
-                metadata: metadata_with_path(AgentPath::try_from("/root/b").unwrap()),
-            },
-            ThreadSpawnChild {
-                parent_thread_id: first_child,
-                thread_id: grandchild,
-                metadata: metadata_with_path(AgentPath::try_from("/root/a/grandchild").unwrap()),
-            },
-            ThreadSpawnChild {
-                parent_thread_id: root,
-                thread_id: first_child,
-                metadata: metadata_with_path(AgentPath::try_from("/root/a").unwrap()),
-            },
-        ]);
-
-        assert_eq!(
-            thread_spawn_descendants(root, children),
-            vec![first_child, grandchild, second_child]
-        );
-    }
-
-    #[test]
-    fn agent_subtree_thread_ids_keeps_root_first() {
-        let root = fixed_thread_id(1);
-        let first = fixed_thread_id(2);
-        let second = fixed_thread_id(3);
-
-        assert_eq!(
-            agent_subtree_thread_ids(root, vec![first, second]),
-            vec![root, first, second]
-        );
-    }
-
-    #[test]
-    fn direct_subagent_paths_from_children_filters_missing_paths() {
-        let first = AgentPath::try_from("/root/first").expect("agent path");
-        let second = AgentPath::try_from("/root/second").expect("agent path");
-
-        assert_eq!(
-            direct_subagent_paths_from_children(vec![
-                (fixed_thread_id(1), metadata_with_path(first.clone())),
-                (fixed_thread_id(2), AgentMetadata::default()),
-                (fixed_thread_id(3), metadata_with_path(second.clone())),
-            ]),
-            vec![first, second]
-        );
     }
 
     #[test]
@@ -1187,12 +640,6 @@ mod tests {
     }
 
     #[test]
-    fn any_agent_thread_active_returns_true_for_any_active_flag() {
-        assert!(any_agent_thread_active([false, true, false]));
-        assert!(!any_agent_thread_active([false, false]));
-    }
-
-    #[test]
     fn render_input_preview_joins_text_items() {
         let op = Op::UserInput {
             items: vec![
@@ -1226,12 +673,5 @@ mod tests {
 
     fn fixed_thread_id(value: u128) -> ThreadId {
         ThreadId::from_string(&format!("{value:032x}")).expect("thread id")
-    }
-
-    fn metadata_with_path(agent_path: AgentPath) -> AgentMetadata {
-        AgentMetadata {
-            agent_path: Some(agent_path),
-            ..Default::default()
-        }
     }
 }
