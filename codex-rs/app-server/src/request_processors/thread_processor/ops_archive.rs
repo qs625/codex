@@ -27,7 +27,6 @@ impl ThreadRequestProcessor {
         CloseAgentArchiveDeps {
             archive: self.thread_archive_deps(),
             thread_store: Arc::clone(&self.thread_store),
-            thread_agent_directory_runtime: Arc::clone(&self.thread_agent_directory_runtime),
             thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
             state_db: self.state_db.clone(),
         }
@@ -48,19 +47,9 @@ impl ThreadRequestProcessor {
         params: AgentDeleteParams,
     ) -> Result<AgentDeleteResponse, JSONRPCErrorError> {
         let thread_id = parse_thread_id(&params.thread_id)?;
-        // Resolve the subtree first so every child can be locked (ascending id
-        // order) before deletion, serializing against concurrent child establish.
-        let subtree_thread_ids = self
-            .thread_agent_directory_runtime
-            .list_agent_subtree_thread_ids(thread_id)
-            .await
-            .map_err(|err| {
-                internal_error(format!(
-                    "failed to list agent subtree for thread id {thread_id}: {err}"
-                ))
-            })?;
-        let mut lifecycle_thread_ids = vec![thread_id];
-        lifecycle_thread_ids.extend(subtree_thread_ids);
+        // Thread hierarchy is client-owned; the server deletes exactly this
+        // thread and locks only its lifecycle.
+        let lifecycle_thread_ids = vec![thread_id];
         let _thread_lifecycle_guards = self
             .thread_lifecycle_locks
             .acquire_all(lifecycle_thread_ids)
@@ -107,23 +96,10 @@ impl ThreadRequestProcessor {
         let thread_id = parse_thread_id(&params.thread_id)?;
 
         let subtree_started = trace_enabled.then(std::time::Instant::now);
-        let subtree_thread_ids = self
-            .thread_agent_directory_runtime
-            .list_agent_subtree_thread_ids(thread_id)
-            .await
-            .map_err(|err| {
-                internal_error(format!(
-                    "failed to list agent subtree for thread id {thread_id}: {err}"
-                ))
-            })?;
+        // Thread hierarchy is client-owned; the server archives exactly this
+        // thread and never cascades into a server-side spawn subtree.
+        let thread_ids = vec![thread_id];
         let subtree_list = subtree_started.map(|started| started.elapsed());
-        let mut thread_ids = vec![thread_id];
-        let mut seen = HashSet::from([thread_id]);
-        for subtree_thread_id in subtree_thread_ids {
-            if seen.insert(subtree_thread_id) {
-                thread_ids.push(subtree_thread_id);
-            }
-        }
         // Serialize the whole-subtree teardown against any concurrent establish
         // of a child thread. Locks are acquired in ascending thread-id order so
         // overlapping subtrees cannot deadlock.

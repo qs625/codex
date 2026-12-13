@@ -240,6 +240,12 @@ fn parse_feature_requirements(
             continue;
         }
 
+        // Removed feature keys are still accepted in requirements so older
+        // managed configs keep loading; they no longer pin any behavior.
+        if features::REMOVED_FEATURE_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+
         push_feature_requirement_warning(
             &mut startup_warnings,
             format!("Ignoring unknown `features` requirement `{key}` from {source}"),

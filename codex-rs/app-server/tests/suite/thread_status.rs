@@ -940,9 +940,6 @@ sandbox_mode = "read-only"
 
 model_provider = "mock_provider"
 
-[features]
-collaboration_modes = true
-
 [features.multi_agent_v2]
 default_wait_timeout_ms = 60000
 max_wait_timeout_ms = 60000

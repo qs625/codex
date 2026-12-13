@@ -61,7 +61,6 @@ const SUPPORTED_EXPERIMENTAL_FEATURE_ENABLEMENT: &[&str] = &[
     "memories",
     "mentions_v2",
     "plugins",
-    "remote_control",
     "tool_search",
     "tool_suggest",
     "tool_call_mcp_elicitation",
@@ -327,6 +326,11 @@ impl ConfigRequestProcessor {
     ) -> Result<ExperimentalFeatureEnablementSetResponse, JSONRPCErrorError> {
         let ExperimentalFeatureEnablementSetParams { enablement } = params;
         for key in enablement.keys() {
+            if features::REMOVED_FEATURE_KEYS.contains(&key.as_str()) {
+                // Removed feature key: still accepted (and echoed back) so
+                // older clients keep working, but it resolves to no feature.
+                continue;
+            }
             if canonical_feature_for_key(key).is_some() {
                 if SUPPORTED_EXPERIMENTAL_FEATURE_ENABLEMENT.contains(&key.as_str()) {
                     continue;

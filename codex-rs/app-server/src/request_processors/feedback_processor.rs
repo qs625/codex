@@ -165,17 +165,9 @@ impl FeedbackRequestProcessor {
         let Some(conversation_id) = conversation_id else {
             return Vec::new();
         };
-        match self
-            .thread_runtime
-            .list_agent_subtree_thread_ids(conversation_id)
-            .await
-        {
-            Ok(thread_ids) => thread_ids,
-            Err(err) => {
-                warn!("failed to list feedback subtree for thread_id={conversation_id}: {err}");
-                vec![conversation_id]
-            }
-        }
+        // Thread hierarchy is client-owned; feedback for a thread covers exactly
+        // that thread, never a server-side spawn subtree.
+        vec![conversation_id]
     }
 
     async fn feedback_attachment_paths(

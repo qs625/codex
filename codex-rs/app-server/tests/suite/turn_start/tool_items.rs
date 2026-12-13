@@ -678,7 +678,6 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
         &BTreeMap::from([
             (Feature::ApplyPatchStreamingEvents, true),
             (Feature::Plugins, false),
-            (Feature::RemoteModels, false),
             (Feature::ShellSnapshot, false),
         ]),
     )?;
@@ -866,7 +865,6 @@ async fn turn_start_retracts_streamed_patch_preview_when_verification_fails_v2()
         &BTreeMap::from([
             (Feature::ApplyPatchStreamingEvents, true),
             (Feature::Plugins, false),
-            (Feature::RemoteModels, false),
             (Feature::ShellSnapshot, false),
         ]),
     )?;

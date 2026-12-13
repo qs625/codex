@@ -40,4 +40,3 @@ serde_json = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, features = ["sync"] }
 tokio-util = { workspace = true, features = ["rt"] }
-uuid = { workspace = true, features = ["v4"] }

@@ -17,9 +17,6 @@ export type ThreadOrigin =
   | { custom: string }
   | { subAgent: SubAgentSource };
 
-/** @deprecated Morpheus product identity is Thread; use ThreadOrigin. */
-export type SessionSource = ThreadOrigin;
-
 type SubAgentSource =
   | "review"
   | "compact"

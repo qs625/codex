@@ -125,3 +125,16 @@ collapsed = true"#;
 
     assert_eq!(error, None);
 }
+
+#[test]
+fn strict_config_accepts_removed_feature_keys() {
+    let path = Path::new("/tmp/config.toml");
+    let mut contents = String::from("[features]\n");
+    for key in features::REMOVED_FEATURE_KEYS {
+        contents.push_str(&format!("{key} = true\n"));
+    }
+
+    let error = config_error_from_ignored_toml_fields::<ConfigToml>(path, &contents);
+
+    assert_eq!(error, None);
+}

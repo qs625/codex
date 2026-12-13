@@ -758,7 +758,6 @@ pub fn code_mode_tool_spec_request<'a>(
     let capability = session.clone() as Arc<dyn thread_service_api::ThreadContextCapability>;
     tool_service_api::ToolSpecRequest {
         config: &turn.tools_config,
-        current_agent_path: None,
         session_capability: Arc::downgrade(&capability),
         session: capability,
         approval_session: session.clone(),

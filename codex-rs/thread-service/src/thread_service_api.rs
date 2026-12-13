@@ -6,10 +6,6 @@ use crate::session::turn_context::TurnContext;
 use crate::thread::ThreadService;
 use protocol::error::ProtocolResult;
 use protocol::models::ResponseItem;
-use thread_service_api::AgentDirectoryListRequest;
-use thread_service_api::AgentDirectoryListResult;
-use thread_service_api::AgentReferenceResolution;
-use thread_service_api::AgentReferenceResolutionRequest;
 use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
 use thread_service_api::PersistedThreadMetadataRuntime;
@@ -17,7 +13,6 @@ use thread_service_api::RootThreadProviderResolutionError;
 use thread_service_api::RootThreadProviderRoute;
 use thread_service_api::ThreadAgentDeletionRuntime;
 use thread_service_api::ThreadAgentDetails;
-use thread_service_api::ThreadAgentDirectoryRuntime;
 use thread_service_api::ThreadAgentRoleLoadResult;
 use thread_service_api::ThreadCreatedEvent;
 use thread_service_api::ThreadLifecycleRuntime;
@@ -212,49 +207,6 @@ impl ThreadProviderCatalogRuntime for ThreadService {
     }
 }
 
-impl ThreadAgentDirectoryRuntime for ThreadService {
-    fn list_agent_directory<'a>(
-        &'a self,
-        request: AgentDirectoryListRequest,
-    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentDirectoryListResult>> {
-        Box::pin(async move { self.agent_control().list_agent_directory(request).await })
-    }
-
-    fn resolve_agent_reference_in_directory<'a>(
-        &'a self,
-        request: AgentReferenceResolutionRequest,
-    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentReferenceResolution>> {
-        Box::pin(async move {
-            self.agent_control()
-                .resolve_agent_reference_in_directory(request)
-                .await
-        })
-    }
-
-    fn list_agent_subtree_thread_ids<'a>(
-        &'a self,
-        thread_id: protocol::ThreadId,
-    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<protocol::ThreadId>>> {
-        Box::pin(async move {
-            self.agent_control()
-                .list_agent_subtree_thread_ids(thread_id)
-                .await
-        })
-    }
-
-    fn thread_directory_metadata<'a>(
-        &'a self,
-        thread_ids: Vec<protocol::ThreadId>,
-    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<thread_service_api::ThreadDirectoryMetadata>>>
-    {
-        Box::pin(async move {
-            self.agent_control()
-                .thread_directory_metadata(thread_ids)
-                .await
-        })
-    }
-}
-
 impl ThreadAgentDeletionRuntime for ThreadService {
     fn delete_agent_subtree<'a>(
         &'a self,
@@ -359,7 +311,6 @@ mod tests {
         T: ThreadLifecycleRuntime
             + NativeAgentRuntime
             + ThreadProviderCatalogRuntime
-            + ThreadAgentDirectoryRuntime
             + NativeTurnEventRuntime,
     {
     }

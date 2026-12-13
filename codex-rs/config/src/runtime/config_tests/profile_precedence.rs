@@ -74,7 +74,7 @@ async fn cli_override_takes_precedence_over_profile_sandbox_mode() -> std::io::R
 }
 
 #[tokio::test]
-async fn feature_table_overrides_legacy_flags() -> std::io::Result<()> {
+async fn removed_feature_table_key_is_ignored_during_load() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
     let mut entries = BTreeMap::new();
     entries.insert("apply_patch_freeform".to_string(), false);
@@ -90,7 +90,9 @@ async fn feature_table_overrides_legacy_flags() -> std::io::Result<()> {
     )
     .await?;
 
-    assert!(!config.features.enabled(Feature::ApplyPatchFreeform));
+    // `apply_patch_freeform` was removed; the legacy key must still parse and
+    // leave the resolved feature set untouched.
+    assert_eq!(&*config.features, &features::Features::with_defaults());
 
     Ok(())
 }
