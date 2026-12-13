@@ -52,6 +52,13 @@ pub fn features_schema(schema_gen: &mut SchemaGenerator) -> Schema {
             .properties
             .insert(legacy_key.to_string(), schema_gen.subschema_for::<bool>());
     }
+    // Removed feature keys are still accepted by the loader for backward
+    // compatibility, so the schema must keep advertising them.
+    for removed_key in features::REMOVED_FEATURE_KEYS {
+        validation
+            .properties
+            .insert((*removed_key).to_string(), schema_gen.subschema_for::<bool>());
+    }
     validation.additional_properties = Some(Box::new(Schema::Bool(false)));
     object.object = Some(Box::new(validation));
 

@@ -49,34 +49,6 @@ fn use_legacy_landlock_is_deprecated_and_disabled_by_default() {
 }
 
 #[test]
-fn use_linux_sandbox_bwrap_is_removed_and_disabled_by_default() {
-    assert_eq!(Feature::UseLinuxSandboxBwrap.stage(), Stage::Removed);
-    assert_eq!(Feature::UseLinuxSandboxBwrap.default_enabled(), false);
-}
-
-#[test]
-fn undo_is_removed_and_disabled_by_default() {
-    assert_eq!(Feature::GhostCommit.stage(), Stage::Removed);
-    assert_eq!(Feature::GhostCommit.default_enabled(), false);
-}
-
-#[test]
-fn image_detail_original_is_removed_and_disabled_by_default() {
-    assert_eq!(Feature::ImageDetailOriginal.stage(), Stage::Removed);
-    assert_eq!(Feature::ImageDetailOriginal.default_enabled(), false);
-}
-
-#[test]
-fn apply_patch_freeform_is_removed_and_disabled_by_default() {
-    assert_eq!(Feature::ApplyPatchFreeform.stage(), Stage::Removed);
-    assert_eq!(Feature::ApplyPatchFreeform.default_enabled(), false);
-    assert_eq!(
-        feature_for_key("apply_patch_freeform"),
-        Some(Feature::ApplyPatchFreeform)
-    );
-}
-
-#[test]
 fn code_mode_only_requires_code_mode() {
     let mut features = Features::with_defaults();
     features.enable(Feature::CodeModeOnly);
@@ -214,15 +186,13 @@ fn browser_controls_are_stable_and_enabled_by_default() {
 }
 
 #[test]
-fn use_linux_sandbox_bwrap_is_a_removed_feature_key() {
+fn use_legacy_landlock_stays_mapped_and_bwrap_key_is_removed() {
     assert_eq!(
         feature_for_key("use_legacy_landlock"),
         Some(Feature::UseLegacyLandlock)
     );
-    assert_eq!(
-        feature_for_key("use_linux_sandbox_bwrap"),
-        Some(Feature::UseLinuxSandboxBwrap)
-    );
+    assert_eq!(feature_for_key("use_linux_sandbox_bwrap"), None);
+    assert!(crate::is_known_feature_key("use_linux_sandbox_bwrap"));
 }
 
 #[test]
@@ -254,28 +224,6 @@ fn use_legacy_landlock_config_records_deprecation_notice() {
 }
 
 #[test]
-fn image_detail_original_is_a_removed_feature_key() {
-    assert_eq!(
-        feature_for_key("image_detail_original"),
-        Some(Feature::ImageDetailOriginal)
-    );
-}
-
-#[test]
-fn js_repl_features_are_removed_feature_keys() {
-    assert_eq!(Feature::JsRepl.stage(), Stage::Removed);
-    assert_eq!(Feature::JsRepl.default_enabled(), false);
-    assert_eq!(feature_for_key("js_repl"), Some(Feature::JsRepl));
-
-    assert_eq!(Feature::JsReplToolsOnly.stage(), Stage::Removed);
-    assert_eq!(Feature::JsReplToolsOnly.default_enabled(), false);
-    assert_eq!(
-        feature_for_key("js_repl_tools_only"),
-        Some(Feature::JsReplToolsOnly)
-    );
-}
-
-#[test]
 fn tool_call_mcp_elicitation_is_stable_and_enabled_by_default() {
     assert_eq!(Feature::ToolCallMcpElicitation.stage(), Stage::Stable);
     assert_eq!(Feature::ToolCallMcpElicitation.default_enabled(), true);
@@ -292,24 +240,51 @@ fn auth_elicitation_is_stable_and_enabled_by_default() {
 }
 
 #[test]
-fn remote_control_is_removed_and_disabled_by_default() {
-    assert_eq!(Feature::RemoteControl.stage(), Stage::Removed);
-    assert_eq!(Feature::RemoteControl.default_enabled(), false);
-    assert_eq!(
-        feature_for_key("remote_control"),
-        Some(Feature::RemoteControl)
-    );
-}
-
-#[test]
-fn remote_control_config_is_ignored() {
+fn removed_feature_keys_are_accepted_but_map_to_no_feature() {
     let mut entries = BTreeMap::new();
-    entries.insert("remote_control".to_string(), true);
+    for key in crate::REMOVED_FEATURE_KEYS {
+        assert!(
+            crate::is_known_feature_key(key),
+            "removed key `{key}` must stay accepted so old configs keep loading"
+        );
+        assert_eq!(
+            feature_for_key(key),
+            None,
+            "removed key `{key}` must not map to a feature"
+        );
+        entries.insert((*key).to_string(), true);
+    }
 
     let mut features = Features::with_defaults();
     features.apply_map(&entries);
 
-    assert_eq!(features.enabled(Feature::RemoteControl), false);
+    assert_eq!(features, Features::with_defaults());
+    assert!(features.legacy_feature_usages().next().is_none());
+}
+
+#[test]
+fn legacy_config_with_every_removed_feature_key_still_parses() {
+    let mut table = String::from("[features]\n");
+    for key in crate::REMOVED_FEATURE_KEYS {
+        table.push_str(&format!("{key} = true\n"));
+    }
+    // Keep a live toggle alongside the removed ones to prove they coexist.
+    table.push_str("plugins = true\n");
+
+    let features: FeaturesToml =
+        toml::from_str(&table).expect("legacy config with removed keys must parse");
+    let resolved = Features::from_sources(
+        FeatureConfigSource {
+            features: Some(&features),
+            ..Default::default()
+        },
+        FeatureConfigSource::default(),
+        FeatureOverrides::default(),
+    );
+
+    let mut expected = Features::with_defaults();
+    expected.enable(Feature::Plugins);
+    assert_eq!(resolved, expected);
 }
 
 #[test]
@@ -365,7 +340,7 @@ fn from_sources_applies_base_profile_and_overrides() {
     assert_eq!(features.enabled(Feature::Plugins), true);
     assert_eq!(features.enabled(Feature::CodeModeOnly), true);
     assert_eq!(features.enabled(Feature::CodeMode), true);
-    assert_eq!(features.enabled(Feature::ApplyPatchFreeform), false);
+    assert_eq!(features.enabled(Feature::MemoryTool), false);
     assert_eq!(features.enabled(Feature::WebSearchRequest), false);
 }
 
@@ -594,7 +569,7 @@ fn materialize_resolved_enabled_writes_all_features_and_preserves_custom_config(
         FeatureConfigSource::default(),
         FeatureOverrides::default(),
     );
-    assert_eq!(replayed.enabled(Feature::ApplyPatchFreeform), false);
+    assert_eq!(replayed.enabled(Feature::MemoryTool), false);
 }
 
 #[test]

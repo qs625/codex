@@ -927,7 +927,10 @@ async fn ephemeral_root_start_modes_keep_memory_identity_and_skip_durable_factor
             Arc::new(DisabledApiRuntimeFactory), Arc::new(StartupProbeFactory(probe.clone())),
         );
         let expected_path = if mode == Some(RootThreadMode::Chat) {
-            Some(thread_service_api::new_chat_root_agent_path())
+            Some(
+                AgentPath::try_from("/chat_0123456789abcdef0123456789abcdef")
+                    .expect("chat root path"),
+            )
         } else {
             explicit_path.map(|p| AgentPath::try_from(p).expect("path"))
         };

@@ -36,7 +36,6 @@ use mcp_types::McpServerElicitationRequestParams;
 use mcp_types::McpToolApprovalMetadata;
 use mcp_types::SandboxState;
 use mcp_types::ToolInfo;
-use protocol::AgentPath;
 use protocol::ThreadId;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::WindowsSandboxLevel;
@@ -957,52 +956,6 @@ pub trait ThreadProviderCatalogRuntime: Send + Sync + 'static {
     ) -> Result<RootThreadProviderRoute, RootThreadProviderResolutionError>;
 }
 
-pub fn chat_root_agent_path(thread_id: ThreadId) -> AgentPath {
-    AgentPath::derive(
-        None,
-        format!("chat_{}", thread_id.to_string().replace('-', "")).as_str(),
-    )
-    .expect("thread ids always form valid chat agent path segments")
-}
-
-pub fn new_chat_root_agent_path() -> AgentPath {
-    AgentPath::derive(
-        None,
-        format!("chat_{}", uuid::Uuid::new_v4().simple()).as_str(),
-    )
-    .expect("UUIDs always form valid chat agent path segments")
-}
-
-pub fn is_generated_chat_root_agent_path(path: &str) -> bool {
-    protocol::is_generated_chat_root_agent_path(path)
-}
-
-pub fn project_root_agent_path_from_cwd(cwd: &Path) -> AgentPath {
-    let basename = cwd
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("project");
-    let mut sanitized = String::new();
-    let mut previous_underscore = false;
-    for ch in basename.chars().flat_map(char::to_lowercase) {
-        let is_allowed = ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_';
-        if is_allowed {
-            sanitized.push(ch);
-            previous_underscore = ch == '_';
-        } else if !previous_underscore {
-            sanitized.push('_');
-            previous_underscore = true;
-        }
-    }
-    let segment = sanitized.trim_matches('_');
-    let segment = if segment.is_empty() || segment == "root" {
-        "project"
-    } else {
-        segment
-    };
-    AgentPath::derive(None, segment).expect("sanitized cwd basenames form valid agent paths")
-}
-
 /// Native turn-bound event and workflow progress adapter.
 ///
 /// These methods still require a native `ThreadTurnCapability`; they adapt the
@@ -1514,14 +1467,6 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         response: &RuntimeResponse,
     );
 }
-
-/// Deprecated compatibility name for callers that still refer to a Morpheus
-/// thread runtime context as a session capability.
-#[deprecated(note = "use ThreadContextCapability; Morpheus product identity is Thread")]
-pub trait ThreadSessionCapability: ThreadContextCapability {}
-
-#[allow(deprecated)]
-impl<T> ThreadSessionCapability for T where T: ThreadContextCapability + ?Sized {}
 
 /// Common turn-runtime capability shared by tool services that need active turn
 /// identity, image-detail support, or filesystem-backed environment access.

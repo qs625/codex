@@ -3617,11 +3617,7 @@ async fn spawn_thread_subagent_uses_role_specific_nickname_candidates() {
 
 #[tokio::test]
 async fn resume_thread_subagent_restores_stored_nickname_and_role() {
-    let (home, mut config) = test_config().await;
-    config
-        .features
-        .enable(Feature::Sqlite)
-        .expect("test config should allow sqlite");
+    let (home, config) = test_config().await;
     let state_db = init_state_db(&config).await;
     let manager = ThreadService::with_models_provider_home_and_state_for_tests(
         AuthMethod::from_api_key("dummy"),
@@ -3640,9 +3636,6 @@ async fn resume_thread_subagent_restores_stored_nickname_and_role() {
         control,
     };
     let (parent_thread_id, _parent_thread) = harness.start_thread().await;
-    let agent_path = AgentPath::from_string("/root/explorer".to_string())
-        .expect("test agent path should be valid");
-
     let child_thread_id = harness
         .control
         .spawn_agent(
