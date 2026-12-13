@@ -8,6 +8,7 @@ const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
 const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
 const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./browserPanelPersistence.cjs");
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
+const { createModelCacheWatcher } = require("./modelCacheWatch.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
 const {
@@ -710,6 +711,14 @@ const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
 let bootstrapRuntimeRecovery = null;
 const bootstrapRecoveryLogger = createBootstrapRecoveryLogger(resolvePrototypeMorpheusHome());
+// Local model catalogs are written by app-server. The client only watches the
+// cache directory and asks renderers to re-run `model/list`; it never parses or
+// copies cache contents, so app-server stays the single catalog authority.
+const modelCacheWatcher = createModelCacheWatcher({
+  directory: resolvePrototypeMorpheusHome(),
+  onChanged: () => broadcast("codex:models:changed", { reason: "cache-file" }),
+});
+app.on("will-quit", () => modelCacheWatcher.close());
 // Set while the client MCP `request_runtime_restart` tool is stopping the
 // app-server and exiting the payload, so the supervisor treats the resulting
 // app-server exit as a controlled restart rather than a crash to recover.

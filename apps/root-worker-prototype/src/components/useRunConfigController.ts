@@ -99,12 +99,16 @@ export function createRunModelCatalogLoader({
   applyError,
   applyLoading,
   applyModels,
+  hasModels = () => true,
   listModels,
+  quiet = false,
 }: {
   applyError: (error: string) => void;
   applyLoading: (loading: boolean) => void;
   applyModels: (models: RunModel[]) => void;
+  hasModels?: () => boolean;
   listModels: () => Promise<RunModelListResponse>;
+  quiet?: boolean;
 }) {
   let cancelled = false;
   return {
@@ -116,18 +120,43 @@ export function createRunModelCatalogLoader({
         const response = await listModels();
         if (!cancelled) {
           applyModels(normalizeModelListResponse(response));
+          // A successful background refresh supersedes any earlier foreground
+          // failure; otherwise the list would update while a stale error stays
+          // visible.
+          applyError("");
         }
       } catch (error) {
-        if (!cancelled) {
+        // A quiet refresh normally keeps the current list on failure. If there
+        // is no list yet (the foreground load was cancelled), silence would
+        // leave an empty picker with no retry hint, so surface the error.
+        if (!cancelled && (!quiet || !hasModels())) {
           applyError(toErrorMessage(error));
         }
       } finally {
+        // Quiet refreshes keep the current list visible (no loading:true), but
+        // they must still settle a cancelled foreground load's loading state.
         if (!cancelled) {
           applyLoading(false);
         }
       }
     },
   };
+}
+
+export function subscribeModelCacheRefresh({
+  refreshModels,
+  subscribe,
+}: {
+  refreshModels: (options?: { quiet?: boolean }) => void;
+  subscribe:
+    | ((listener: () => void) => () => void)
+    | undefined;
+}) {
+  return subscribe?.(() => {
+    // A local cache write only signals "re-read app-server"; keep the current
+    // list visible while the quiet refresh is in flight.
+    refreshModels({ quiet: true });
+  });
 }
 
 export function useRunConfigController({
@@ -149,6 +178,7 @@ export function useRunConfigController({
   const [models, setModels] = useState<RunModel[]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<string | null>(null);
+  const modelsRef = useRef<RunModel[]>([]);
   const [applyingThreadIds, setApplyingThreadIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -168,6 +198,10 @@ export function useRunConfigController({
     reportGlobalError,
     selectedThreadId,
   ]);
+
+  useLayoutEffect(() => {
+    modelsRef.current = models;
+  }, [models]);
 
   const [controller] = useState(() =>
     createRunConfigController({
@@ -202,14 +236,19 @@ export function useRunConfigController({
   );
 
   const catalogLoadRef = useRef<ReturnType<typeof createRunModelCatalogLoader> | null>(null);
-  const refreshModels = useCallback(() => {
+  const refreshModels = useCallback((options?: { quiet?: boolean }) => {
+    const quiet = options?.quiet === true;
     catalogLoadRef.current?.cancel();
-    setModelsLoading(true);
-    setModelsError(null);
+    if (!quiet) {
+      setModelsLoading(true);
+      setModelsError(null);
+    }
     const loader = createRunModelCatalogLoader({
       applyError: setModelsError,
       applyLoading: setModelsLoading,
       applyModels: setModels,
+      hasModels: () => modelsRef.current.length > 0,
+      quiet,
       listModels: () =>
         window.codexDesktop.listModels() as Promise<RunModelListResponse>,
     });
@@ -219,7 +258,14 @@ export function useRunConfigController({
 
   useEffect(() => {
     refreshModels();
-    return () => catalogLoadRef.current?.cancel();
+    const unsubscribe = subscribeModelCacheRefresh({
+      refreshModels,
+      subscribe: window.codexDesktop.subscribeModelsChanged,
+    });
+    return () => {
+      unsubscribe?.();
+      catalogLoadRef.current?.cancel();
+    };
   }, [refreshModels]);
 
   return {
