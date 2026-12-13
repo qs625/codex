@@ -1,4 +1,4 @@
-use crate::AGENT_TYPE_UNAVAILABLE_ERROR;
+use crate::role_config::AGENT_TYPE_UNAVAILABLE_ERROR;
 use crate::apply_role_to_config;
 use crate::load_agent_role_layer;
 use agent_roles::AgentCapabilityAllowlist;

@@ -10,57 +10,11 @@ pub enum ExternalGoalStatusAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThreadGoalMutationPlan {
-    pub emit_created_metric: bool,
-    pub previous_status_for_terminal_metrics: Option<ThreadGoalStatus>,
-    pub previous_status_for_display: Option<ThreadGoalStatus>,
-    pub newly_active_goal_id: Option<String>,
-    pub clear_active_accounting: bool,
-    pub notify_parent_final_status: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalGoalMutationPlan {
     pub emit_created_metric: bool,
     pub previous_status_for_terminal_metrics: Option<ThreadGoalStatus>,
     pub status_action: ExternalGoalStatusAction,
     pub notify_parent_final_status: bool,
-}
-
-pub fn create_thread_goal_mutation_plan(goal: &ThreadGoal) -> ThreadGoalMutationPlan {
-    ThreadGoalMutationPlan {
-        emit_created_metric: true,
-        previous_status_for_terminal_metrics: None,
-        previous_status_for_display: None,
-        newly_active_goal_id: Some(goal.goal_id.clone()),
-        clear_active_accounting: false,
-        notify_parent_final_status: false,
-    }
-}
-
-pub fn set_thread_goal_mutation_plan(
-    previous_status: Option<ThreadGoalStatus>,
-    replacing_goal: bool,
-    goal: &ThreadGoal,
-) -> ThreadGoalMutationPlan {
-    let previous_status_for_display = if replacing_goal {
-        None
-    } else {
-        previous_status
-    };
-    let newly_active_goal_id = (goal.status == ThreadGoalStatus::Active
-        && (replacing_goal
-            || previous_status.is_some_and(|status| status != ThreadGoalStatus::Active)))
-    .then(|| goal.goal_id.clone());
-
-    ThreadGoalMutationPlan {
-        emit_created_metric: replacing_goal,
-        previous_status_for_terminal_metrics: previous_status_for_display,
-        previous_status_for_display,
-        newly_active_goal_id,
-        clear_active_accounting: goal.status != ThreadGoalStatus::Active,
-        notify_parent_final_status: goal.status != ThreadGoalStatus::Active,
-    }
 }
 
 pub fn external_goal_mutation_plan(
@@ -119,57 +73,6 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }
-    }
-
-    #[test]
-    fn create_plan_marks_new_active_goal() {
-        let goal = goal("goal-1", "ship it", ThreadGoalStatus::Active);
-
-        assert_eq!(
-            create_thread_goal_mutation_plan(&goal),
-            ThreadGoalMutationPlan {
-                emit_created_metric: true,
-                previous_status_for_terminal_metrics: None,
-                previous_status_for_display: None,
-                newly_active_goal_id: Some("goal-1".to_string()),
-                clear_active_accounting: false,
-                notify_parent_final_status: false,
-            }
-        );
-    }
-
-    #[test]
-    fn set_plan_treats_replacement_as_new_goal() {
-        let goal = goal("goal-2", "new objective", ThreadGoalStatus::Active);
-
-        assert_eq!(
-            set_thread_goal_mutation_plan(Some(ThreadGoalStatus::Complete), true, &goal),
-            ThreadGoalMutationPlan {
-                emit_created_metric: true,
-                previous_status_for_terminal_metrics: None,
-                previous_status_for_display: None,
-                newly_active_goal_id: Some("goal-2".to_string()),
-                clear_active_accounting: false,
-                notify_parent_final_status: false,
-            }
-        );
-    }
-
-    #[test]
-    fn set_plan_clears_and_notifies_for_non_active_status() {
-        let goal = goal("goal-1", "done", ThreadGoalStatus::Complete);
-
-        assert_eq!(
-            set_thread_goal_mutation_plan(Some(ThreadGoalStatus::Active), false, &goal),
-            ThreadGoalMutationPlan {
-                emit_created_metric: false,
-                previous_status_for_terminal_metrics: Some(ThreadGoalStatus::Active),
-                previous_status_for_display: Some(ThreadGoalStatus::Active),
-                newly_active_goal_id: None,
-                clear_active_accounting: true,
-                notify_parent_final_status: true,
-            }
-        );
     }
 
     #[test]

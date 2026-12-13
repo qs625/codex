@@ -304,14 +304,11 @@ dependencies = [
  "protocol",
  "rand 0.9.3",
  "serde",
- "serde_json",
  "state-api",
  "tempfile",
  "tokio",
  "toml 0.9.11+spec-1.1.0",
- "tool-service-api",
  "tracing",
- "utils-absolute-path",
  "utils-template",
 ]
 
