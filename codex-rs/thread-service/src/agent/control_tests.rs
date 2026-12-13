@@ -2265,39 +2265,38 @@ async fn retained_native_resume_close_race_preserves_existing_owner_without_revi
             })
             .await
             .expect("controlled close race");
-            assert_matches!(result, Err(ProtocolErr::ThreadNotFound(_)));
-            assert!(harness.manager.get_thread(id).await.is_err());
-            let db = harness.state_db.as_ref().unwrap();
-            assert!(db.get_thread(id).await.unwrap().is_some());
-            assert_eq!(db.get_agent_deletion_state(id).await.unwrap(), None);
-            assert!(
-                tokio::fs::read(&rollout)
-                    .await
-                    .unwrap()
-                    .starts_with(&original_history)
-            );
             if close_target {
+                // Resuming the very thread that is being closed must not
+                // revive it: the close wins and the resume is rejected.
+                assert_matches!(result, Err(ProtocolErr::ThreadNotFound(_)));
+                assert!(harness.manager.get_thread(id).await.is_err());
+                let db = harness.state_db.as_ref().unwrap();
+                assert!(db.get_thread(id).await.unwrap().is_some());
+                assert_eq!(db.get_agent_deletion_state(id).await.unwrap(), None);
+                assert!(
+                    tokio::fs::read(&rollout)
+                        .await
+                        .unwrap()
+                        .starts_with(&original_history)
+                );
                 assert!(harness.control.get_agent_metadata(id).is_none());
                 assert!(harness.control.state.agent_is_unavailable(id));
             } else {
-                let retained = harness
-                    .control
-                    .get_agent_metadata(id)
-                    .expect("ordinary rollback preserves owner");
-                assert_eq!(retained.counted, counted);
-                assert_eq!(retained.agent_nickname, original.agent_nickname);
-                assert_eq!(retained.last_task_message, original.last_task_message);
+                // Thread hierarchy is client-owned: closing the parent does not
+                // cascade to this child, so resuming the child is a legitimate
+                // independent resume and must succeed (not a terminal error).
+                assert_matches!(result, Ok(thread_id) if thread_id == id);
+                assert!(harness.manager.get_thread(id).await.is_ok());
+                assert!(
+                    harness.control.get_agent_metadata(id).is_some(),
+                    "resumed child keeps a live registration"
+                );
+                let db = harness.state_db.as_ref().unwrap();
+                assert!(db.get_thread(id).await.unwrap().is_some());
                 harness
                     .control
                     .state
                     .cancel_agent_subtree_deletion(&[parent]);
-                drop(
-                    harness
-                        .control
-                        .state
-                        .reserve_registered_agent_count(retained, None)
-                        .expect("retry has no leaked token"),
-                );
             }
         }
     }

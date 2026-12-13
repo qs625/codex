@@ -146,6 +146,77 @@ async fn archive_thread_for_agent_delete_uses_metadata_and_moves_rollout() -> an
 }
 
 #[tokio::test]
+async fn resume_thread_from_rollout_succeeds_for_archived_rollout() -> anyhow::Result<()> {
+    let config = test_config().await;
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
+        thread_store_from_config(&config, state_db.clone()),
+        state_db.clone(),
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let started = manager.start_thread(config.clone()).await?;
+    let thread_id = started.thread_id;
+    started.thread.flush_rollout().await?;
+    let rollout_path = started
+        .thread
+        .rollout_path()
+        .expect("persisted thread should have a rollout path");
+    started.thread.shutdown_and_wait().await?;
+    manager.remove_thread(&thread_id).await;
+
+    // Archive the thread so its metadata row and rollout are archived; resume
+    // reads archived threads (`include_archived = true`) and must be able to
+    // write the resumed cwd back without turning the resume into a fatal error.
+    assert!(
+        manager
+            .state
+            .archive_thread_for_agent_delete(thread_id)
+            .await?,
+        "archive should report a new archive"
+    );
+    let archived = state_db
+        .as_ref()
+        .unwrap()
+        .get_thread(thread_id)
+        .await?
+        .expect("archived metadata row should remain");
+    let archived_rollout_path = archived.rollout_path.clone();
+    assert!(archived.archived_at.is_some());
+
+    let resumed = manager
+        .resume_thread_from_rollout(
+            config.clone(),
+            archived_rollout_path,
+            /*parent_trace*/ None,
+        )
+        .await
+        .expect("archived rollout resume should succeed");
+    assert_eq!(resumed.thread_id, thread_id);
+    assert!(resumed.thread.is_running());
+
+    // The resume must write back the resumed cwd while leaving the thread
+    // archived (resume is not an implicit unarchive).
+    let persisted = state_db
+        .as_ref()
+        .unwrap()
+        .get_thread(thread_id)
+        .await?
+        .expect("resumed metadata row should remain");
+    assert_eq!(persisted.cwd, config.cwd.to_path_buf());
+    assert!(
+        persisted.archived_at.is_some(),
+        "resuming an archived thread must not implicitly unarchive it"
+    );
+
+    manager
+        .shutdown_all_threads_bounded(Duration::from_secs(10))
+        .await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn archive_thread_for_agent_delete_reports_unknown_thread_as_not_archived()
 -> anyhow::Result<()> {
     let config = test_config().await;
@@ -950,13 +1021,15 @@ async fn ephemeral_root_start_modes_keep_memory_identity_and_skip_durable_factor
             .await.unwrap_or_else(|err| panic!("mode {mode:?}: {err}"));
         let snapshot = started.thread.config_snapshot().await;
         assert!(snapshot.ephemeral);
-        assert_eq!(snapshot.root_agent_role.as_deref(), explicit_path.map(|_| "test-role"));
+        // Role is retained even when the client-supplied path is absent: only
+        // `agent_path` is client-owned/cleared, the role still materializes.
+        assert_eq!(snapshot.root_agent_role.as_deref(), Some("test-role"));
         assert_eq!(snapshot.cwd, config.cwd);
         assert_eq!(crate::session::tests::root_mode_for_startup_test(
             &started.thread.codex.session).await, mode);
         let registered = manager.agent_control().get_agent_metadata(started.thread_id);
         assert_eq!(registered.as_ref().and_then(|m| m.agent_path.clone()), None);
-        assert_eq!(registered.and_then(|m| m.agent_role), explicit_path.map(|_| "test-role".into()));
+        assert_eq!(registered.and_then(|m| m.agent_role), Some("test-role".into()));
         assert!(started.session_configured.rollout_path.is_none());
         assert!(started.thread.rollout_path().is_none());
         assert!(started.thread.state_db().is_none());

@@ -1288,8 +1288,15 @@ impl ThreadService {
         let materialized_cwd = options.config.cwd.to_path_buf();
         // Ephemeral roots already carry identity in their session configuration
         // and registry; they intentionally have no durable LiveThread handle.
-        let persist_root_metadata = !options.config.ephemeral
-            && (agent_metadata.is_some() || root_thread_mode.is_some());
+        //
+        // Resumed durable threads must record the cwd they were resumed with
+        // even when no agent metadata is supplied: root identity is
+        // client-owned and no longer synthesizes a default `AgentMetadata`, so
+        // gating on `agent_metadata.is_some()` would leave the persisted cwd
+        // stuck at the value from the original run.
+        let is_resumed_thread = matches!(&options.initial_history, InitialHistory::Resumed(_));
+        let persist_thread_metadata = !options.config.ephemeral
+            && (is_resumed_thread || agent_metadata.is_some() || root_thread_mode.is_some());
         let spawn_thread_started = timings.as_ref().map(|_| std::time::Instant::now());
         let new_thread = Box::pin(self.state.spawn_thread_with_source(
             options.config,
@@ -1319,20 +1326,28 @@ impl ThreadService {
         if let Some(agent_metadata) = agent_metadata.as_mut() {
             agent_metadata.agent_id = Some(new_thread.thread_id);
         }
-        if persist_root_metadata {
+        if persist_thread_metadata {
             if let Err(err) = new_thread
                 .thread
                 .update_thread_metadata(
                     ThreadMetadataPatch {
                         root_thread_mode,
+                        // Only overwrite the persisted role when one was
+                        // supplied; a metadata struct with `role = None` must
+                        // not clear an existing durable role.
                         agent_role: agent_metadata
                             .as_ref()
-                            .map(|metadata| metadata.agent_role.clone()),
+                            .and_then(|metadata| metadata.agent_role.clone())
+                            .map(Some),
                         agent_path: None,
                         cwd: Some(materialized_cwd),
                         ..Default::default()
                     },
-                    /*include_archived*/ false,
+                    // A resumed thread may be an archived rollout (resume reads
+                    // with `include_archived = true`); metadata writes must use
+                    // the same visibility or the update reports "thread not
+                    // found" and turns a recoverable resume into a fatal error.
+                    /*include_archived*/ true,
                 )
                 .await
             {
