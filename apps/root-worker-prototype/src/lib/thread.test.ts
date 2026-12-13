@@ -1002,6 +1002,46 @@ test("buildProjectAgentSidebar orders projects by the newest descendant update",
   );
 });
 
+test("buildProjectAgentSidebar hides identity-less legacy subagents instead of fabricating projects", () => {
+  const project = makeSidebarThread({
+    id: "project-root",
+    cwd: "/work/psm-analysis",
+    createdAt: 1,
+    updatedAt: 4,
+  });
+  // Legacy spawn recorded in the server source before identity moved into the
+  // desktop client: no `agentPath` and no `agentParentThreadId`, so the client
+  // cannot place it anywhere in the tree.
+  const legacyChild = makeSidebarThread({
+    id: "legacy-child",
+    sessionId: "session-legacy-child",
+    cwd: "/work/psm-analysis",
+    threadSource: "subagent",
+    agentRole: "perf-reviewer",
+    agentNickname: "Curie",
+    agentPath: null,
+    agentParentThreadId: null,
+    createdAt: 10,
+    updatedAt: 10,
+  });
+  const liveChild = makeSubagentThread("live-child", project.id, "/psm_analysis/worker");
+
+  const sidebar = buildProjectAgentSidebar([project, legacyChild, liveChild]);
+
+  assert.deepEqual(
+    sidebar.projects.map((item) => item.label),
+    ["psm-analysis"],
+  );
+  const root = sidebar.projects[0]!;
+  assert.equal(root.tree.threadId, "project-root");
+  assert.deepEqual(
+    root.tree.children.map((child) => child.threadId),
+    ["live-child"],
+  );
+  assert.equal(root.descendantCount, 1);
+  assert.equal(sidebar.chat.conversations.length, 0);
+});
+
 test("buildProjectAgentSidebar shows self command roots in ordinary project navigation", () => {
   const selfRoot = makeSidebarThread({
     id: "self-root",
