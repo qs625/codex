@@ -238,6 +238,8 @@ async fn archives_receiver_once_and_notifies() {
     let unrelated = tid("00000000-0000-0000-0000-000000000003");
     let inspection = FakeInspection::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
+    create_thread(&store, receiver).await;
+    create_thread(&store, unrelated).await;
     let mut harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
 
     assert!(harness.deps.should_archive(receiver).await);
@@ -279,8 +281,8 @@ async fn skips_archive_when_receiver_still_live() {
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000010");
-    // Even a Closed edge must not archive a still-live receiver: a running agent
-    // is never torn down by the archive side effect.
+    // A still-live receiver is never archived: a running agent is never torn
+    // down by the archive side effect, regardless of any other state.
     let inspection = FakeInspection::new([receiver]);
     let store = Arc::new(InMemoryThreadStore::default());
     let harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
@@ -290,10 +292,11 @@ async fn skips_archive_when_receiver_still_live() {
 }
 
 #[tokio::test]
-async fn archives_when_edge_closed_even_if_pre_close_status_was_errored() {
+async fn archives_non_live_receiver_regardless_of_pre_close_status() {
     // Regression for the pre-close status trap: an agent that errored but stayed
     // live can still be closed successfully. The authoritative signal is the
-    // Closed spawn edge + non-live receiver, not the (stale) pre-close status.
+    // non-live receiver alone (thread hierarchy is client-owned), not the
+    // (stale) pre-close status.
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000020");
@@ -305,17 +308,27 @@ async fn archives_when_edge_closed_even_if_pre_close_status_was_errored() {
 }
 
 #[tokio::test]
-async fn does_not_archive_when_edge_still_open() {
-    // A failed close leaves the edge Open; archiving would remove a thread that
-    // is still an active (if idle/cold) agent.
+async fn archives_based_on_liveness_without_edge_state() {
+    // Thread hierarchy is client-owned, so there is no spawn-edge state to
+    // consult: a non-live receiver is archived once its persisted thread
+    // exists. With no persisted row the archive is a no-op, not an error.
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000040");
     let inspection = FakeInspection::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
-    let harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
+    let mut harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
 
-    assert!(!harness.deps.should_archive(receiver).await);
+    assert!(harness.deps.should_archive(receiver).await);
+    assert!(
+        harness
+            .deps
+            .archive_closed_agent_subtree(receiver)
+            .await
+            .is_empty(),
+        "a missing persisted thread has nothing to archive"
+    );
+    assert!(drain_archived(&mut harness.rx).is_empty());
     assert_eq!(store.calls().await.archive_thread, 0);
 }
 
@@ -332,14 +345,26 @@ async fn falls_back_to_liveness_without_state_db() {
 }
 
 #[tokio::test]
-async fn archive_failure_does_not_propagate_and_still_notifies_successes() {
+async fn archive_skips_missing_thread_and_still_notifies_archived_receiver() {
+    // Archiving is best-effort and single-thread: a missing thread is skipped
+    // without error, and an existing receiver is still archived and announced.
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000030");
+    let missing = tid("00000000-0000-0000-0000-000000000031");
     let inspection = FakeInspection::new([]);
     let store = Arc::new(InMemoryThreadStore::default());
+    create_thread(&store, receiver).await;
     let mut harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
 
+    assert!(
+        harness
+            .deps
+            .archive_closed_agent_subtree(missing)
+            .await
+            .is_empty(),
+        "a missing thread must be skipped, not propagated as an error"
+    );
     let archived = harness
         .deps
         .archive_closed_agent_subtree(receiver)
