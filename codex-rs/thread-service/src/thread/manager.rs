@@ -1332,14 +1332,22 @@ impl ThreadService {
                 .update_thread_metadata(
                     ThreadMetadataPatch {
                         root_thread_mode,
+                        // Only overwrite the persisted role when one was
+                        // supplied; a metadata struct with `role = None` must
+                        // not clear an existing durable role.
                         agent_role: agent_metadata
                             .as_ref()
-                            .map(|metadata| metadata.agent_role.clone()),
+                            .and_then(|metadata| metadata.agent_role.clone())
+                            .map(Some),
                         agent_path: None,
                         cwd: Some(materialized_cwd),
                         ..Default::default()
                     },
-                    /*include_archived*/ false,
+                    // A resumed thread may be an archived rollout (resume reads
+                    // with `include_archived = true`); metadata writes must use
+                    // the same visibility or the update reports "thread not
+                    // found" and turns a recoverable resume into a fatal error.
+                    /*include_archived*/ true,
                 )
                 .await
             {
