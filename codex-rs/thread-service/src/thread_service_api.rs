@@ -12,7 +12,6 @@ use thread_service_api::PersistedThreadMetadataRuntime;
 use thread_service_api::RootThreadProviderResolutionError;
 use thread_service_api::RootThreadProviderRoute;
 use thread_service_api::ThreadAgentDeletionRuntime;
-use thread_service_api::ThreadAgentDetails;
 use thread_service_api::ThreadAgentRoleLoadResult;
 use thread_service_api::ThreadCreatedEvent;
 use thread_service_api::ThreadLifecycleRuntime;

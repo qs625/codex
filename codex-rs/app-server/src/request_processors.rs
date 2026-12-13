@@ -451,7 +451,6 @@ pub(crate) mod thread_processor;
 mod token_usage_replay;
 mod turn_processor;
 mod windows_sandbox_processor;
-mod workflow_processor;
 
 fn parse_environment_selections(
     environments: Option<Vec<TurnEnvironmentParams>>,
@@ -640,7 +639,6 @@ pub(crate) use thread_processor::turn_projection_cache_test_counts;
 pub(crate) use turn_processor::TurnRequestProcessor;
 pub(crate) use turn_processor::TurnStartObservation;
 pub(crate) use windows_sandbox_processor::WindowsSandboxRequestProcessor;
-pub(crate) use workflow_processor::WorkflowRequestProcessor;
 
 use crate::error_code::internal_error;
 use crate::error_code::invalid_request;

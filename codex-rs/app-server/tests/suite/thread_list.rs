@@ -30,7 +30,6 @@ use core_test_support::responses;
 use core_test_support::streaming_sse::StreamingSseChunk;
 use core_test_support::streaming_sse::start_streaming_sse_server;
 use pretty_assertions::assert_eq;
-use protocol::AgentPath;
 use protocol::ThreadId;
 use protocol::protocol::GitInfo as CoreGitInfo;
 use protocol::protocol::RolloutItem;
