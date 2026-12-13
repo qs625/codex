@@ -196,7 +196,9 @@ tracing-opentelemetry = { workspace = true }
 tracing-subscriber = { workspace = true }
 tracing-test = { workspace = true, features = ["no-env-filter"] }
 tokio-tungstenite = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+# Only add `test-util`; `macros`/`rt-multi-thread` come from the [dependencies]
+# tokio feature union. Keeping this list minimal avoids feature drift.
+tokio = { workspace = true, features = ["test-util"] }
 walkdir = { workspace = true }
 which = { workspace = true }
 wiremock = { workspace = true }
