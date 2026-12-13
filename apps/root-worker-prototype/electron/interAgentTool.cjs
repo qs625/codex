@@ -490,6 +490,10 @@ async function spawnAgent(args, deps) {
       }),
     );
   } catch (error) {
+    // Deliberately do NOT auto-close: the agent thread exists and is attached,
+    // so the caller can still recover by sending the task with followup_task
+    // (the thread is live). Auto-closing would destroy a usable agent on a
+    // transient input failure. The message tells the caller exactly how.
     return errorResult(
       "spawn_input_failed",
       `Agent ${allocation.agentPath} was created (thread ${threadId}) but its first message failed: ${

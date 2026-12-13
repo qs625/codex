@@ -32,6 +32,9 @@ test("readStoredRightPanelView restores a valid stored view", () => {
 });
 
 test("readStoredRightPanelView falls back for invalid stored values", () => {
+  // The workflow view was retired from the UI; a stored preference that still
+  // points at it must resolve to the default view instead of a blank panel.
+  assert.equal(readStoredRightPanelView(makeStorage("workflow")), "skills");
   assert.equal(readStoredRightPanelView(makeStorage("unknown")), "skills");
   assert.equal(readStoredRightPanelView(makeStorage("todo")), "skills");
   assert.equal(readStoredRightPanelView(makeStorage("tool-inspector")), "skills");

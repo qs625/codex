@@ -166,6 +166,22 @@ class InterAgentStore {
       return agentError("invalid_thread", "threadId is required.");
     }
     try {
+      // Race guard: a concurrent list backfill can bind this just-started
+      // thread to a *derived root* path (parent_thread_id IS NULL) before
+      // spawn_agent attaches its real child path, which makes the unique
+      // thread_id index reject the UPDATE. Spawn is authoritative here, so when
+      // the existing binding is a parentless derived root at a different path,
+      // drop that mis-registration and bind the reserved path instead.
+      const existing = this.getByThreadId(threadId);
+      if (
+        existing &&
+        existing.agentPath !== normalizedPath &&
+        existing.parentThreadId == null
+      ) {
+        this.db
+          .prepare("DELETE FROM inter_agents WHERE thread_id = ? AND parent_thread_id IS NULL AND agent_path <> ?")
+          .run(threadId, normalizedPath);
+      }
       const updated = this.db
         .prepare(
           `UPDATE inter_agents
@@ -255,8 +271,17 @@ class InterAgentStore {
   /// Nesting depth of an agent: root = 0, its child = 1, and so on. Walks the
   /// client-owned `parent_thread_id` chain, so it never needs server depth.
   depthOf(agentPath) {
-    let record = this.getByPath(agentPath);
-    let depth = 0;
+    const normalized = normalizeAgentPath(agentPath);
+    if (!normalized) {
+      return 0;
+    }
+    // Path-derived depth is a hard floor: `/self/a/b` is depth 2 regardless of
+    // whether intermediate rows still exist. A broken parent chain (a missing
+    // ancestor row) must never *lower* the depth, or the spawn depth cap could
+    // be bypassed by a gap in the client table.
+    const pathDepth = normalized.slice(1).split("/").length - 1;
+    let record = this.getByPath(normalized);
+    let walkedDepth = 0;
     const visited = new Set();
     while (record && record.parentThreadId && !visited.has(record.parentThreadId)) {
       visited.add(record.parentThreadId);
@@ -264,10 +289,11 @@ class InterAgentStore {
       if (!parent) {
         break;
       }
-      depth += 1;
+      walkedDepth += 1;
       record = parent;
     }
-    return depth;
+    // Use whichever is larger: the walked chain or the path segment count.
+    return Math.max(walkedDepth, pathDepth);
   }
 
   getByPath(agentPath) {

@@ -51,6 +51,36 @@ test("depthOf walks the client parent chain", () => {
   store.dispose();
 });
 
+test("depthOf never undercounts across a broken parent chain", () => {
+  const store = makeStore();
+  // Only the leaf row exists; the intermediate ancestors are missing. The
+  // path still encodes depth 2, so a gap in the table must not lower it (or the
+  // spawn depth cap could be bypassed).
+  store.registerIdentity({ agentPath: "/project/a/b", threadId: "b", parentThreadId: "a" });
+  assert.equal(store.depthOf("/project/a/b"), 2);
+  store.dispose();
+});
+
+test("attachThread repairs a backfill root mis-registration of the same thread", () => {
+  const store = makeStore();
+  // spawn_agent reserves the child path, but a concurrent list backfill binds
+  // the same thread to a derived root path first (parent null).
+  const allocation = store.allocatePath({ parentPath: "/self", taskName: "worker" });
+  store.registerIdentity({ agentPath: "/repo_main", threadId: "t1", parentThreadId: null });
+
+  // attachThread must recognize the parentless derived root as a
+  // mis-registration and bind the reserved child path instead.
+  const attached = store.attachThread({
+    agentPath: allocation.agentPath,
+    threadId: "t1",
+    parentThreadId: "caller",
+  });
+  assert.equal(attached.ok, true);
+  assert.equal(store.getByThreadId("t1").agentPath, "/self/worker");
+  assert.equal(store.getByPath("/repo_main"), null);
+  store.dispose();
+});
+
 test("closeByThreadId is idempotent and hides the record from list", () => {
   const store = makeStore();
   store.registerIdentity({ agentPath: "/project/worker", threadId: "t1", parentThreadId: null });

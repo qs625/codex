@@ -5461,9 +5461,14 @@ function normalizeThread(thread, runtime = null) {
     turns: (thread.turns ?? []).map(normalizeTurn),
   });
   // Attach the client-owned identity so the renderer never reads a server
-  // `agentPath`. Registration is idempotent; a thread whose identity is not
-  // recoverable (legacy sub-agent) simply stays unregistered.
-  const record = registerThreadIdentity(getInterAgentStore(), normalized);
+  // `agentPath`. A thread already registered on a prior normalize hits the
+  // lookup fast path and skips the idempotent write; an unregistered thread is
+  // registered once (a legacy sub-agent with no recoverable path stays
+  // unregistered).
+  const store = getInterAgentStore();
+  const record =
+    store.getByThreadId(normalized.id) ??
+    registerThreadIdentity(store, normalized);
   if (!record) {
     return normalized;
   }
