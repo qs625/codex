@@ -103,12 +103,12 @@ export const FileChangeRow = memo(function FileChangeRow({ item, isOpen = false,
         onToggleOpen?.(!isOpen);
         }}>
         <strong>apply_patch</strong>
+        {item.changes.length ? <span className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`} data-disclosure-state={isOpen ? "expanded" : "collapsed"} aria-hidden="true"><ChevronDownIcon /></span> : null}
         <span className="tool-v3-header-copy">{item.changes.length ? t("patchFiles", { count: item.changes.length }) : t("patchNoFiles")}</span>
         <span className="tool-v3-trailing">
           <span className="tool-v3-summary"><span className="patch-state">{label}{status !== "completed" ? ` · ${t("patchProposal")}` : ""}</span>
             {item.changes.length ? total ? <Counts value={total} /> : <span className="patch-state">{t("patchIncomplete")}</span> : null}
           </span>
-          {item.changes.length ? <span className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`} data-disclosure-state={isOpen ? "expanded" : "collapsed"} aria-hidden="true"><ChevronDownIcon /></span> : null}
         </span>
       </button>
       {item.changes.length ? <div ref={listRef} id={id} className="tool-v3-list" role="group" aria-label={t("patchFilesLabel")} hidden={!isOpen}>
