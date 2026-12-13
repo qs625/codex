@@ -2994,7 +2994,7 @@ async fn multi_agent_v2_child_notification_does_not_report_wait_command_then_fin
 }
 
 #[tokio::test]
-async fn multi_agent_v2_child_notification_does_not_report_unfinished_subagent_then_final_status() {
+async fn multi_agent_v2_child_notification_does_not_report_completion() {
     let harness = AgentControlHarness::new().await;
     let (root_thread_id, _root_thread) = harness.start_thread().await;
     let mut config = harness.config.clone();
@@ -3003,32 +3003,17 @@ async fn multi_agent_v2_child_notification_does_not_report_unfinished_subagent_t
     let worker_thread_id = harness
         .control
         .spawn_agent(
-            config.clone(),
+            config,
             text_input("hello worker"),
             Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
-    let tester_path = worker_path.join("tester").expect("tester path");
-    let tester_thread_id = harness
-        .control
-        .spawn_agent(
-            config,
-            text_input("hello tester"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
-        )
-        .await
-        .expect("tester spawn should succeed");
     let worker_thread = harness
         .manager
         .get_thread(worker_thread_id)
         .await
         .expect("worker thread should exist");
-    let tester_thread = harness
-        .manager
-        .get_thread(tester_thread_id)
-        .await
-        .expect("tester thread should exist");
     let baseline_op_count = harness.manager.captured_ops().len();
 
     let worker_turn = worker_thread.codex.session.new_default_turn().await;
@@ -3060,54 +3045,7 @@ async fn multi_agent_v2_child_notification_does_not_report_unfinished_subagent_t
             &AgentPath::root(),
         ),
         0,
-        "an unfinished child must not notify the parent"
-    );
-    worker_thread
-        .codex
-        .session
-        .maybe_notify_parent_of_final_status(worker_turn.as_ref())
-        .await;
-    assert_eq!(
-        count_captured_child_completions(
-            &harness.manager.captured_ops()[baseline_op_count..],
-            root_thread_id,
-            &worker_path,
-            &AgentPath::root(),
-        ),
-        0,
-        "repeated finalization must not notify the parent"
-    );
-
-    let tester_turn = tester_thread.codex.session.new_default_turn().await;
-    tester_thread
-        .codex
-        .session
-        .send_event_raw(Event {
-            id: tester_turn.sub_id.clone(),
-            msg: EventMsg::TurnComplete(TurnCompleteEvent {
-                turn_id: tester_turn.sub_id.clone(),
-                last_agent_message: Some("tester done".to_string()),
-                completed_at: None,
-                duration_ms: None,
-                time_to_first_token_ms: None,
-            }),
-        })
-        .await;
-    *tester_thread.codex.session.active_turn.lock().await = None;
-    worker_thread
-        .codex
-        .session
-        .maybe_notify_parent_of_final_status(worker_turn.as_ref())
-        .await;
-    assert_eq!(
-        count_captured_child_completions(
-            &harness.manager.captured_ops()[baseline_op_count..],
-            root_thread_id,
-            &worker_path,
-            &AgentPath::root(),
-        ),
-        0,
-        "the finished child must not notify the parent"
+        "a finished child must not notify the parent"
     );
 }
 
@@ -3594,10 +3532,10 @@ fn delete_agent_subtree_ignores_blocked_other_thread() {
 }
 
 #[tokio::test]
-async fn delete_agent_subtree_reports_blocked_when_archive_fails() {
+async fn delete_agent_subtree_cancels_claim_when_archive_fails() {
     run_large_resume_test(|| async {
         let harness = AgentControlHarness::new().await;
-        let (root_thread_id, root_thread) = harness.start_thread().await;
+        let (_root_thread_id, root_thread) = harness.start_thread().await;
         let worker_thread_id = harness
             .control
             .spawn_agent(

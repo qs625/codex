@@ -281,8 +281,8 @@ async fn skips_archive_when_receiver_still_live() {
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000010");
-    // Even a Closed edge must not archive a still-live receiver: a running agent
-    // is never torn down by the archive side effect.
+    // A still-live receiver is never archived: a running agent is never torn
+    // down by the archive side effect, regardless of any other state.
     let inspection = FakeInspection::new([receiver]);
     let store = Arc::new(InMemoryThreadStore::default());
     let harness = build_harness(store.clone(), inspection, Some(db as rollout::StateDbHandle));
@@ -292,10 +292,11 @@ async fn skips_archive_when_receiver_still_live() {
 }
 
 #[tokio::test]
-async fn archives_when_edge_closed_even_if_pre_close_status_was_errored() {
+async fn archives_non_live_receiver_regardless_of_pre_close_status() {
     // Regression for the pre-close status trap: an agent that errored but stayed
     // live can still be closed successfully. The authoritative signal is the
-    // Closed spawn edge + non-live receiver, not the (stale) pre-close status.
+    // non-live receiver alone (thread hierarchy is client-owned), not the
+    // (stale) pre-close status.
     let home = TempDir::new().unwrap();
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000020");
