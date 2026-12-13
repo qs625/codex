@@ -112,7 +112,7 @@ async fn dispatch_lifecycle_trace_records_direct_and_code_mode_requesters() -> a
     Ok(())
 }
 
-fn install_real_tools(session: &mut Session, turn: &TurnContext) {
+fn install_real_tools(session: &mut Session, _turn: &TurnContext) {
     let runtime = std::sync::Weak::<crate::ThreadService>::new();
     session.services.tool_service = Arc::new(tool_service::ToolService::new(
         Arc::clone(&session.services.approval_service),
