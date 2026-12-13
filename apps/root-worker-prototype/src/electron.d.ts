@@ -747,6 +747,9 @@ declare global {
       subscribeProjectTasksChanged: (
         listener: (event: { projectPath: string; version: number }) => void,
       ) => () => void;
+      subscribeModelsChanged: (
+        listener: (event: { reason: "cache-file" }) => void,
+      ) => () => void;
       sendMessage: (payload: {
         files?: Array<{ name: string; bytes: ArrayBuffer }>;
         threadId: string;

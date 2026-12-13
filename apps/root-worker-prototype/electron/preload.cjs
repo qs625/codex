@@ -168,6 +168,11 @@ contextBridge.exposeInMainWorld("codexDesktop", {
   subscribeProjectTasksChanged(listener) {
     return subscribeIpcState("codex:projectTasks:changed", listener);
   },
+  // Local model cache changed; re-run `model/list` instead of trusting any
+  // copied catalog state.
+  subscribeModelsChanged(listener) {
+    return subscribeIpcState("codex:models:changed", listener);
+  },
   startLocalDirectoryWatch(target) {
     return ipcRenderer.invoke("codex:fileTree:watch", target);
   },

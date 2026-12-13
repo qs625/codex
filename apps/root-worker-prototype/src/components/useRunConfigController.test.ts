@@ -7,6 +7,7 @@ import type { RunModelListResponse, Thread } from "../types";
 import {
   createRunConfigController,
   createRunModelCatalogLoader,
+  subscribeModelCacheRefresh,
 } from "./useRunConfigController";
 
 function deferred<T>() {
@@ -112,7 +113,11 @@ test("model catalog loader preserves success, failure, finally, and cancellation
     listModels: async () => response,
   });
   await success.load();
-  assert.deepEqual(successEvents, ["models:model-a", "loading:false"]);
+  assert.deepEqual(successEvents, [
+    "models:model-a",
+    "error:",
+    "loading:false",
+  ]);
 
   const failureEvents: string[] = [];
   const failure = createRunModelCatalogLoader({
@@ -154,6 +159,91 @@ test("model catalog loader preserves success, failure, finally, and cancellation
   resolved.resolve(response);
   late.cancel(); // Invalidate after resolution, before its await continuation.
   await lateLoad;
+});
+
+test("quiet catalog refresh updates models without flashing loading or surfacing errors", async () => {
+  const response = {
+    data: [
+      {
+        id: "model-b",
+        model: "model-b",
+        displayName: "Model B",
+        description: "",
+        hidden: false,
+        supportedReasoningEfforts: [],
+        defaultReasoningEffort: "medium",
+        isDefault: true,
+      },
+    ],
+  } satisfies RunModelListResponse;
+  const events: string[] = [];
+  const quiet = createRunModelCatalogLoader({
+    applyError: (error) => events.push(`error:${error}`),
+    applyLoading: (loading) => events.push(`loading:${loading}`),
+    applyModels: (models) =>
+      events.push(`models:${models.map((model) => model.model)}`),
+    listModels: async () => response,
+    quiet: true,
+  });
+  await quiet.load();
+  assert.deepEqual(events, ["models:model-b", "error:", "loading:false"]);
+
+  const failedEvents: string[] = [];
+  const failed = createRunModelCatalogLoader({
+    applyError: (error) => failedEvents.push(`error:${error}`),
+    applyLoading: (loading) => {
+      if (loading) {
+        failedEvents.push("loading:true");
+      }
+    },
+    applyModels: () => failedEvents.push("models"),
+    listModels: async () => {
+      throw new Error("cache write raced the re-list");
+    },
+    quiet: true,
+  });
+  await failed.load();
+  assert.deepEqual(
+    failedEvents,
+    [],
+    "a background refresh must keep the current catalog instead of replacing it with an error or a loading flash",
+  );
+});
+
+test("model cache change subscribes and re-lists quietly", () => {
+  const refreshes: Array<{ quiet?: boolean } | undefined> = [];
+  const subscription: { listener?: () => void } = {};
+  let unsubscribed = 0;
+  const unsubscribe = subscribeModelCacheRefresh({
+    refreshModels: (options) => refreshes.push(options),
+    subscribe: (next) => {
+      subscription.listener = next;
+      return () => {
+        unsubscribed += 1;
+      };
+    },
+  });
+  assert.equal(refreshes.length, 0);
+  subscription.listener?.();
+  assert.deepEqual(refreshes, [{ quiet: true }]);
+  unsubscribe?.();
+  assert.equal(unsubscribed, 1);
+});
+
+test("a quiet refresh surfaces failure when no catalog was ever loaded", async () => {
+  const events: string[] = [];
+  const loader = createRunModelCatalogLoader({
+    applyError: (error) => events.push(`error:${error}`),
+    applyLoading: (loading) => events.push(`loading:${loading}`),
+    applyModels: () => events.push("models"),
+    hasModels: () => false,
+    listModels: async () => {
+      throw new Error("startup list failed");
+    },
+    quiet: true,
+  });
+  await loader.load();
+  assert.deepEqual(events, ["error:startup list failed", "loading:false"]);
 });
 
 test("same-thread updates dedupe while different threads run concurrently", async () => {
@@ -272,7 +362,7 @@ test("App retains submit orchestration and exposes no raw controller internals",
   );
   assert.match(
     controllerSource,
-    /const refreshModels = useCallback\(\(\) => \{[\s\S]*catalogLoadRef\.current\?\.cancel\(\);[\s\S]*createRunModelCatalogLoader[\s\S]*catalogLoadRef\.current = loader;[\s\S]*void loader\.load\(\);[\s\S]*useEffect\(\(\) => \{[\s\S]*refreshModels\(\);[\s\S]*return \(\) => catalogLoadRef\.current\?\.cancel\(\);/,
+    /const refreshModels = useCallback\(\(options\?: \{ quiet\?: boolean \}\) => \{[\s\S]*catalogLoadRef\.current\?\.cancel\(\);[\s\S]*createRunModelCatalogLoader[\s\S]*catalogLoadRef\.current = loader;[\s\S]*void loader\.load\(\);[\s\S]*useEffect\(\(\) => \{[\s\S]*refreshModels\(\);[\s\S]*subscribeModelCacheRefresh\(\{[\s\S]*return \(\) => \{[\s\S]*unsubscribe\?\.\(\);[\s\S]*catalogLoadRef\.current\?\.cancel\(\);/,
   );
 
   const sendMessageSource = appSource.slice(
