@@ -909,6 +909,38 @@ mod tests {
         assert_eq!(gpt.default_reasoning_level, Some(ReasoningEffort::HIGH));
     }
 
+    /// A `{"data": [...]}` envelope that advertises an unknown effort level must
+    /// decode and preserve that level verbatim instead of dropping the model.
+    #[test]
+    fn ark_data_catalog_preserves_unknown_reasoning_effort() {
+        let body = br#"{
+            "object": "list",
+            "data": [{
+                "id": "gpt-6-3-astra",
+                "name": "gpt-6-3-astra",
+                "effort": {"default_level": "persistent", "supported_levels": ["low", "persistent"]}
+            }]
+        }"#;
+
+        let response = decode_models_response(body, /*defaults*/ None)
+            .expect("a data envelope with an unknown effort must decode");
+
+        let model = &response.models[0];
+        assert_eq!(model.slug, "gpt-6-3-astra");
+        assert_eq!(
+            model.default_reasoning_level,
+            Some(ReasoningEffort::from("persistent"))
+        );
+        assert_eq!(
+            model
+                .supported_reasoning_levels
+                .iter()
+                .map(|preset| preset.effort.as_str().to_string())
+                .collect::<Vec<_>>(),
+            vec!["low".to_string(), "persistent".to_string()]
+        );
+    }
+
     /// Ark advertises some models without any context window; the decode must
     /// leave the limit unknown rather than exposing the stub's 272K placeholder
     /// as an authoritative limit.

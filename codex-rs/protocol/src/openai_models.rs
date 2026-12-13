@@ -885,6 +885,53 @@ mod tests {
     }
 
     #[test]
+    fn nearest_effort_keeps_unknown_targets_and_falls_back_to_highest_known() {
+        let persistent = ReasoningEffort::from("persistent");
+
+        // A supported unknown target is preserved verbatim.
+        assert_eq!(
+            nearest_effort(
+                persistent.clone(),
+                &[ReasoningEffort::LOW, persistent.clone()]
+            ),
+            persistent
+        );
+        // An unsupported unknown target falls back to the highest known level.
+        assert_eq!(
+            nearest_effort(persistent, &[ReasoningEffort::LOW, ReasoningEffort::HIGH]),
+            ReasoningEffort::HIGH
+        );
+    }
+
+    #[test]
+    fn nearest_effort_prefers_known_candidates_over_unknown_ones() {
+        // Unknown candidates sort last (i32::MAX), so a known candidate wins
+        // even when the unknown one is textually closer to the target.
+        assert_eq!(
+            nearest_effort(
+                ReasoningEffort::HIGH,
+                &[ReasoningEffort::from("persistent"), ReasoningEffort::LOW]
+            ),
+            ReasoningEffort::LOW
+        );
+    }
+
+    #[test]
+    fn reasoning_effort_mapping_only_enumerates_known_levels() {
+        let map = reasoning_effort_mapping_from_presets(&[ReasoningEffortPreset {
+            effort: ReasoningEffort::from("persistent"),
+            description: "Persistent reasoning".to_string(),
+        }])
+        .expect("non-empty presets produce a mapping");
+
+        assert_eq!(map.len(), ReasoningEffort::KNOWN.len());
+        assert!(!map.contains_key(&ReasoningEffort::from("persistent")));
+        // Known targets still map to a supported level (the unknown candidate
+        // is ranked last, so the fallback keeps it only when nothing is known).
+        assert_eq!(map.get(&ReasoningEffort::MEDIUM), Some(&ReasoningEffort::from("persistent")));
+    }
+
+    #[test]
     fn get_model_instructions_uses_template_when_placeholder_present() {
         let model = test_model(Some(ModelMessages {
             instructions_template: Some("Hello {{ personality }}".to_string()),
