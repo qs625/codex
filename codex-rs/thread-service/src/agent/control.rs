@@ -2,7 +2,6 @@ use crate::agent::AgentStatus;
 use crate::runtime_shell_snapshot::ShellSnapshot;
 use crate::session::emit_subagent_session_started;
 use crate::thread::ResumeThreadWithHistoryOptions;
-use crate::thread::ThreadConfigSnapshot;
 use crate::thread::ThreadServiceState;
 use agent_roles::AgentRoleConfig;
 use agent_roles::DEFAULT_ROLE_NAME;
@@ -50,7 +49,6 @@ use thread_service_api::AgentSubtreeDeleteOutcome;
 use thread_service_api::AgentSubtreeDeleteResult;
 use thread_service_api::LiveThreadActivitySource;
 use thread_service_api::LiveThreadCommandRuntime;
-use thread_service_api::LiveThreadInspectionRuntime;
 use thread_service_api::LiveThreadStateRuntimeSource;
 use thread_service_api::ThreadLifecycleRuntime;
 use thread_store_api::ReadThreadParams;
@@ -63,7 +61,6 @@ use tracing::warn;
 /// Archiving a child is dominated by a single rollout file move, so a small
 /// degree of parallelism hides per-file latency without turning a large
 /// subtree deletion into an unbounded burst of concurrent filesystem work.
-const AGENT_DELETE_ARCHIVE_CONCURRENCY: usize = 4;
 
 /// Bounded fan-out for resolving the open children of a thread when probing
 /// whether any direct child is still active.
@@ -175,7 +172,6 @@ impl AgentControl {
         Box::pin(self.spawn_agent_internal(config, initial_operation, session_source, options))
             .await
     }
-
     async fn spawn_agent_internal(
         &self,
         config: config_service::Config,
@@ -290,7 +286,6 @@ impl AgentControl {
             status: self.get_status(new_thread.thread_id).await,
         })
     }
-
     async fn resume_single_agent_from_rollout(
         &self,
         config: config_service::Config,
@@ -474,7 +469,6 @@ impl AgentControl {
 
         Ok(resumed_thread.thread_id)
     }
-
     async fn validate_registered_native_resume(
         &self,
         thread_id: ThreadId,
@@ -487,7 +481,6 @@ impl AgentControl {
         }
         Ok(())
     }
-
     async fn cleanup_rejected_native_resume(&self, thread_id: ThreadId, registered: bool) {
         if let Ok(state) = self.upgrade() {
             // A resume owns only the live materialization, never the existing
@@ -502,7 +495,6 @@ impl AgentControl {
             }
         }
     }
-
     async fn rehydrate_loaded_native_agent_registration(
         &self,
         thread_id: ThreadId,
@@ -584,7 +576,6 @@ impl AgentControl {
         )
         .await
     }
-
     pub(crate) async fn send_inter_agent_communication(
         &self,
         agent_id: ThreadId,
@@ -609,7 +600,6 @@ impl AgentControl {
         }
         result
     }
-
     async fn handle_thread_request_result(
         &self,
         agent_id: ThreadId,
@@ -848,7 +838,6 @@ impl AgentControl {
         self.shutdown_agent_tree_with_descendants(agent_id, descendant_ids)
             .await
     }
-
     async fn shutdown_agent_tree_with_descendants(
         &self,
         agent_id: ThreadId,
@@ -864,7 +853,6 @@ impl AgentControl {
         }
         result
     }
-
     async fn shutdown_live_agent_record(&self, agent_id: ThreadId) -> ProtocolResult<String> {
         self.shutdown_live_agent(agent_id).await
     }
@@ -878,7 +866,6 @@ impl AgentControl {
         let _ = ThreadLifecycleRuntime::remove_live_thread(state.as_ref(), agent_id).await;
         result
     }
-
     async fn cleanup_rejected_spawn(&self, thread_id: ThreadId) {
         let Ok(state) = self.upgrade() else {
             return;
@@ -1068,7 +1055,6 @@ impl AgentControl {
     pub(crate) fn get_agent_metadata(&self, agent_id: ThreadId) -> Option<AgentMetadata> {
         self.state.agent_metadata_for_thread(agent_id)
     }
-
     pub(crate) async fn is_agent_unavailable(&self, agent_id: ThreadId) -> bool {
         if self.state.agent_is_unavailable(agent_id) {
             return true;
@@ -1098,16 +1084,6 @@ impl AgentControl {
         Ok(vec![agent_id])
     }
 
-    pub(crate) async fn get_agent_config_snapshot(
-        &self,
-        agent_id: ThreadId,
-    ) -> Option<ThreadConfigSnapshot> {
-        let Ok(state) = self.upgrade() else {
-            return None;
-        };
-        state.live_thread_config_snapshot(agent_id).await.ok()
-    }
-
     #[cfg(test)]
     /// Subscribe to status updates for `agent_id`, yielding the latest value and changes.
     pub(crate) async fn subscribe_status(
@@ -1117,7 +1093,6 @@ impl AgentControl {
         let state = self.upgrade()?;
         ThreadLifecycleRuntime::subscribe_live_thread_status(state.as_ref(), agent_id).await
     }
-
     pub(crate) async fn normalized_thread_lifecycle(
         &self,
         thread_id: ThreadId,
@@ -1234,7 +1209,6 @@ impl AgentControl {
             .upgrade()
             .ok_or_else(|| ProtocolErr::UnsupportedOperation("thread manager dropped".to_string()))
     }
-
     async fn inherited_shell_snapshot_for_source(
         &self,
         _state: &Arc<ThreadServiceState>,
@@ -1244,7 +1218,6 @@ impl AgentControl {
         // thread hierarchy), so it cannot inherit a parent shell snapshot.
         None
     }
-
     async fn inherited_exec_policy_for_source(
         &self,
         _state: &Arc<ThreadServiceState>,
@@ -1263,14 +1236,12 @@ impl AgentControl {
         // Thread hierarchy is client-owned; the server keeps no spawn-edge tree.
         Ok(Vec::new())
     }
-
     async fn live_thread_spawn_children(
         &self,
     ) -> ProtocolResult<HashMap<ThreadId, Vec<(ThreadId, AgentMetadata)>>> {
         // Thread hierarchy is client-owned; the server keeps no spawn-edge tree.
         Ok(HashMap::new())
     }
-
     async fn persist_thread_spawn_edge_for_source(
         &self,
         _child_thread_id: ThreadId,
@@ -1279,7 +1250,6 @@ impl AgentControl {
         // No persisted spawn-edge table exists anymore.
         Ok(())
     }
-
     async fn live_thread_spawn_descendants(
         &self,
         root_thread_id: ThreadId,

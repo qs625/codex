@@ -87,7 +87,6 @@ use protocol::protocol::Op;
 use protocol::protocol::ResumedHistory;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
-use protocol::protocol::SubAgentSource;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TurnEnvironmentSelection;
 use protocol::protocol::W3cTraceContext;

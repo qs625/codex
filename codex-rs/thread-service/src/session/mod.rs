@@ -15,12 +15,8 @@ use crate::Mailbox;
 use crate::MailboxReceiver;
 use crate::PendingInputItem;
 use crate::agent::AgentControl;
-use crate::agent::AgentMode;
 use crate::agent::AgentStatus;
-use crate::agent::SpawnAgentOptions;
 use crate::agent::agent_status_from_event;
-use crate::agent::child_completion_content_from_status;
-use crate::agent::status::child_lifecycle_status_from_agent_status;
 use crate::agent::status::is_final;
 use crate::build_skill_service_input_from_config;
 use crate::compact;
@@ -40,10 +36,7 @@ use chrono::Local;
 use chrono::Utc;
 use agent_runtime::AgentMetadata;
 use agent_runtime::BudgetLimitSteering;
-use agent_runtime::LiveAgent;
 use agent_runtime::TerminalMetricEmission;
-use agent_runtime::ThreadIdleReason;
-use agent_runtime::ThreadPostTurnState;
 use analytics_api::AnalyticsEventsClient;
 use analytics_api::AppInvocation;
 use analytics_api::InvocationType;
@@ -146,8 +139,6 @@ use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use protocol::protocol::ThreadContextUsageUpdatedEvent;
-use protocol::protocol::ThreadLifecycleStatus;
-use protocol::protocol::ThreadLifecycleWaitReason;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::TurnContextItem;
@@ -161,7 +152,6 @@ use protocol::request_permissions::RequestPermissionsEvent;
 use protocol::request_permissions::RequestPermissionsResponse;
 use protocol::request_user_input::RequestUserInputArgs;
 use protocol::request_user_input::RequestUserInputResponse;
-use rollout_trace_api::AgentResultTracePayload;
 use rollout_trace_api::ThreadStartedTraceMetadata;
 use rollout_trace_api::ThreadTraceContext;
 use serde_json::Value;
@@ -817,62 +807,8 @@ impl Session {
             .record_ended(response);
     }
 
-    pub(crate) fn agent_metadata(&self, thread_id: ThreadId) -> AgentMetadata {
-        self.services
-            .agent_control
-            .get_agent_metadata(thread_id)
-            .unwrap_or_default()
-    }
-
-    pub(crate) async fn agent_status(&self, thread_id: ThreadId) -> AgentStatus {
-        self.services.agent_control.get_status(thread_id).await
-    }
-
     pub(crate) fn subscribe_own_agent_status(&self) -> watch::Receiver<AgentStatus> {
         self.agent_status.subscribe()
-    }
-
-    pub(crate) async fn send_inter_agent_communication(
-        &self,
-        receiver_thread_id: ThreadId,
-        communication: InterAgentCommunication,
-    ) -> ProtocolResult<()> {
-        self.services
-            .agent_control
-            .send_inter_agent_communication(receiver_thread_id, communication)
-            .await
-            .map(|_| ())
-    }
-
-    pub(crate) async fn close_agent(&self, thread_id: ThreadId) -> ProtocolResult<()> {
-        self.services
-            .agent_control
-            .close_agent(thread_id)
-            .await
-            .map(|_| ())
-    }
-
-    pub(crate) async fn agent_config_snapshot(
-        &self,
-        thread_id: ThreadId,
-    ) -> Option<ThreadConfigSnapshot> {
-        self.services
-            .agent_control
-            .get_agent_config_snapshot(thread_id)
-            .await
-    }
-
-    pub(crate) async fn spawn_agent_with_metadata(
-        &self,
-        config: Config,
-        initial_operation: Op,
-        session_source: Option<SessionSource>,
-        options: SpawnAgentOptions,
-    ) -> ProtocolResult<LiveAgent> {
-        self.services
-            .agent_control
-            .spawn_agent_with_metadata(config, initial_operation, session_source, options)
-            .await
     }
 
     #[allow(clippy::await_holding_invalid_type)]
@@ -1147,33 +1083,6 @@ impl Session {
         let plugins_input = config.plugins_config_input();
         self.plugins_manager()
             .is_configured_plugin_installed(&plugins_input, tool_id)
-    }
-
-    pub(crate) async fn list_spawn_agent_models(
-        &self,
-    ) -> (String, Vec<protocol::openai_models::ModelPreset>) {
-        let model_service = &self.services.model_service;
-        let provider_id = model_service.model_catalog_provider_id().to_string();
-        let models = model_service
-            .list_models(ListModelsRequest {
-                include_hidden: true,
-                refresh: ModelCatalogRefresh::Offline,
-            })
-            .await
-            .unwrap_or_default();
-        (provider_id, models)
-    }
-
-    pub(crate) async fn spawn_agent_model_info(
-        &self,
-        model: &str,
-        _config: &Config,
-    ) -> ProtocolResult<ModelInfo> {
-        self.services
-            .model_service
-            .get_model_info(model)
-            .await
-            .map_err(|err| ProtocolErr::Fatal(format!("failed to resolve model info: {err}")))
     }
 
     #[expect(
