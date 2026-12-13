@@ -395,7 +395,7 @@ pub(crate) fn configured_fallback_models(
         // otherwise it stays unknown so it never rejects a configured window.
         model.max_context_window = None;
         if let Some(defaults) = defaults {
-            model.default_reasoning_level = Some(defaults.default_reasoning_level);
+            model.default_reasoning_level = Some(defaults.default_reasoning_level.clone());
             model.supported_reasoning_levels = defaults.supported_reasoning_levels.clone();
             model.context_window = Some(defaults.context_window);
             model.max_context_window = Some(defaults.max_context_window);

@@ -659,7 +659,7 @@ fn reasoning_effort_mapping_from_presets(
     let supported: Vec<ReasoningEffort> = presets.iter().map(|p| p.effort.clone()).collect();
     let mut map = HashMap::new();
     for effort in ReasoningEffort::KNOWN {
-        let nearest = nearest_effort(effort, &supported);
+        let nearest = nearest_effort(effort.clone(), &supported);
         map.insert(effort, nearest);
     }
     Some(map)

@@ -453,8 +453,8 @@ fn advertised_model_to_info(
         .as_ref()
         .and_then(|effort| effort.default_level.as_deref())
         .and_then(|level| level.parse::<ReasoningEffort>().ok());
-    model.default_reasoning_level =
-        response_default_level.or_else(|| defaults.map(|defaults| defaults.default_reasoning_level));
+    model.default_reasoning_level = response_default_level
+        .or_else(|| defaults.map(|defaults| defaults.default_reasoning_level.clone()));
 
     // Capability bits the response cannot express still come from defaults.
     if let Some(defaults) = defaults {
@@ -889,7 +889,7 @@ mod tests {
         assert_eq!(
             glm.supported_reasoning_levels
                 .iter()
-                .map(|preset| preset.effort)
+                .map(|preset| preset.effort.clone())
                 .collect::<Vec<_>>(),
             vec![
                 ReasoningEffort::LOW,
@@ -1091,7 +1091,7 @@ mod tests {
         assert_eq!(
             gemini.supported_reasoning_levels
                 .iter()
-                .map(|preset| preset.effort)
+                .map(|preset| preset.effort.clone())
                 .collect::<Vec<_>>(),
             vec![
                 ReasoningEffort::LOW,

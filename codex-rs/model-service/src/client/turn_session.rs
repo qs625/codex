@@ -566,7 +566,7 @@ impl ModelClientSession {
                 prompt,
                 prepared_tools_json,
                 model_info,
-                effort,
+                effort.clone(),
                 summary,
                 service_tier.clone(),
             )?;
@@ -742,7 +742,7 @@ impl ModelClientSession {
                 prompt,
                 prepared_tools_json,
                 model_info,
-                effort,
+                effort.clone(),
                 summary,
                 service_tier.clone(),
             )?;

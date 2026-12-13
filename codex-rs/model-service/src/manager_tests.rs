@@ -1438,7 +1438,7 @@ fn bundled_models_json_roundtrips() {
         gpt_6_1
             .supported_reasoning_efforts
             .iter()
-            .map(|preset| preset.effort)
+            .map(|preset| preset.effort.clone())
             .collect::<Vec<_>>(),
         vec![
             ReasoningEffort::LOW,

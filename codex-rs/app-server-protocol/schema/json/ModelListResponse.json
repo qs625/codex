@@ -62,7 +62,7 @@
           ]
         },
         "defaultReasoningEffort": {
-          "$ref": "#/definitions/ReasoningEffort"
+          "type": "string"
         },
         "description": {
           "type": "string"
@@ -210,17 +210,13 @@
       ],
       "type": "object"
     },
-    "ReasoningEffort": {
-      "description": "See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning",
-      "type": "string"
-    },
     "ReasoningEffortOption": {
       "properties": {
         "description": {
           "type": "string"
         },
         "reasoningEffort": {
-          "$ref": "#/definitions/ReasoningEffort"
+          "type": "string"
         }
       },
       "required": [

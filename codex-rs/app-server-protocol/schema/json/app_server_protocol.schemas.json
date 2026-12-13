@@ -3885,20 +3885,9 @@
           "type": "string"
         },
         "reasoning_effort": {
-          "anyOf": [
-            {
-              "anyOf": [
-                {
-                  "$ref": "#/definitions/ReasoningEffort"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         }
       },
@@ -4720,13 +4709,9 @@
           ]
         },
         "model_reasoning_effort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         },
         "model_reasoning_summary": {
@@ -12005,7 +11990,7 @@
           ]
         },
         "defaultReasoningEffort": {
-          "$ref": "#/definitions/ReasoningEffort"
+          "type": "string"
         },
         "description": {
           "type": "string"
@@ -14048,13 +14033,9 @@
           ]
         },
         "model_reasoning_effort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         },
         "model_reasoning_summary": {
@@ -14209,17 +14190,13 @@
       ],
       "type": "object"
     },
-    "ReasoningEffort": {
-      "description": "See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning",
-      "type": "string"
-    },
     "ReasoningEffortOption": {
       "properties": {
         "description": {
           "type": "string"
         },
         "reasoningEffort": {
-          "$ref": "#/definitions/ReasoningEffort"
+          "type": "string"
         }
       },
       "required": [
@@ -17549,13 +17526,9 @@
           "type": "string"
         },
         "reasoning_effort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         }
       },
@@ -18499,15 +18472,11 @@
           "type": "string"
         },
         "reasoningEffort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Latest persisted reasoning effort override for future turns, if known."
+          "description": "Latest persisted reasoning effort override for future turns, if known.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "runtimeSessionId": {
           "description": "Canonical runtime attachment/thread-tree id. Written alongside legacy `sessionId`.",
@@ -19143,13 +19112,9 @@
           "type": "string"
         },
         "reasoningEffort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         },
         "sandbox": {
@@ -20646,13 +20611,9 @@
               ]
             },
             "reasoningEffort": {
-              "anyOf": [
-                {
-                  "$ref": "#/definitions/ReasoningEffort"
-                },
-                {
-                  "type": "null"
-                }
+              "type": [
+                "string",
+                "null"
               ]
             },
             "receiverPaths": {
@@ -21908,13 +21869,9 @@
           "type": "string"
         },
         "reasoningEffort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         },
         "sandbox": {
@@ -21993,13 +21950,9 @@
           "type": "string"
         },
         "reasoningEffort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         },
         "serviceTier": {
@@ -22243,13 +22196,9 @@
           ]
         },
         "reasoningEffort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         },
         "sandbox": {
@@ -22359,13 +22308,9 @@
           "type": "string"
         },
         "reasoningEffort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         },
         "sandbox": {
@@ -23009,15 +22954,11 @@
           ]
         },
         "effort": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Override the reasoning effort for this turn and subsequent turns."
+          "description": "Override the reasoning effort for this turn and subsequent turns.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "input": {
           "items": {
