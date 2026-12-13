@@ -394,13 +394,11 @@ fn git_info_patch_from_observation(git_info: GitInfo) -> GitInfoPatch {
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
-    use protocol::AgentPath;
     use protocol::models::BaseInstructions;
     use protocol::protocol::CompactedItem;
     use protocol::protocol::SessionMeta;
     use protocol::protocol::SessionMetaLine;
     use protocol::protocol::SessionSource;
-    use protocol::protocol::SubAgentSource;
     use protocol::protocol::ThreadGoal;
     use protocol::protocol::ThreadGoalStatus;
     use protocol::protocol::ThreadGoalUpdatedEvent;

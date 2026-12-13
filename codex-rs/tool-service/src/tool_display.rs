@@ -220,7 +220,11 @@ mod tests {
                 needs_display(domains::classify_tool_name(&typed, &name), &name.name)
             })
             .count();
-        assert_eq!(wrapped, 14);
+        // `needs_display` wraps Discovery (tool_search, request_plugin_install),
+        // Goal (get/create/update_goal) and Function (request_permissions,
+        // request_user_input, view_image). The Workflow domain was removed in
+        // 6240f283d3, so the count is 8, not the earlier 14.
+        assert_eq!(wrapped, 8);
     }
 
     #[tokio::test]

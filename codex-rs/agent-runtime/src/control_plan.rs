@@ -876,10 +876,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
-    #[test]
-    #[test]
-    #[test]
     fn agent_subtree_thread_ids_keeps_root_first() {
         let root = fixed_thread_id(1);
         let first = fixed_thread_id(2);

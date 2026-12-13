@@ -35,7 +35,6 @@ pub struct ToolService {
     goal_api: Arc<dyn GoalServiceApi>,
     mcp_service_api: Arc<dyn McpServiceApi>,
     permissions_api: Arc<dyn PermissionsServiceApi>,
-    workflow_api: Arc<dyn WorkflowApi>,
     agent_runtime: Weak<dyn AgentToolRuntime>,
 }
 
@@ -46,7 +45,7 @@ impl ToolService {
         goal_api: Arc<dyn GoalServiceApi>,
         mcp_service_api: Arc<dyn McpServiceApi>,
         permissions_api: Arc<dyn PermissionsServiceApi>,
-        workflow_api: Arc<dyn WorkflowApi>,
+        _workflow_api: Arc<dyn WorkflowApi>,
         agent_runtime: Weak<dyn AgentToolRuntime>,
     ) -> Self {
         Self {
@@ -55,7 +54,6 @@ impl ToolService {
             goal_api,
             mcp_service_api,
             permissions_api,
-            workflow_api,
             agent_runtime,
         }
     }
