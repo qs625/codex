@@ -3,6 +3,7 @@ import { useI18n } from "../i18n/react";
 import type { Translator } from "../i18n";
 import "../i18n/catalogs/conversation";
 import { patchFileCounts, patchFileKind, patchFilePath, type RecordedFileChange, type PatchCounts } from "../lib/recordedFileChange";
+import { ChevronDownIcon } from "./icons";
 
 export type OpenRecordedPatch = (item: RecordedFileChange, index: number, trigger: HTMLElement) => void;
 
@@ -100,12 +101,14 @@ export const FileChangeRow = memo(function FileChangeRow({ item, isOpen = false,
         if (!item.changes.length) return;
         if (isOpen && listRef.current?.contains(document.activeElement)) headerRef.current?.focus();
         onToggleOpen?.(!isOpen);
-      }}>
-        {item.changes.length ? <span className="tool-v3-disclosure" aria-hidden="true">{isOpen ? "⌄" : "›"}</span> : null}
+        }}>
         <strong>apply_patch</strong>
         <span className="tool-v3-header-copy">{item.changes.length ? t("patchFiles", { count: item.changes.length }) : t("patchNoFiles")}</span>
-        <span className="tool-v3-summary"><span className="patch-state">{label}{status !== "completed" ? ` · ${t("patchProposal")}` : ""}</span>
-          {item.changes.length ? total ? <Counts value={total} /> : <span className="patch-state">{t("patchIncomplete")}</span> : null}
+        <span className="tool-v3-trailing">
+          <span className="tool-v3-summary"><span className="patch-state">{label}{status !== "completed" ? ` · ${t("patchProposal")}` : ""}</span>
+            {item.changes.length ? total ? <Counts value={total} /> : <span className="patch-state">{t("patchIncomplete")}</span> : null}
+          </span>
+          {item.changes.length ? <span className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`} data-disclosure-state={isOpen ? "expanded" : "collapsed"} aria-hidden="true"><ChevronDownIcon /></span> : null}
         </span>
       </button>
       {item.changes.length ? <div ref={listRef} id={id} className="tool-v3-list" role="group" aria-label={t("patchFilesLabel")} hidden={!isOpen}>

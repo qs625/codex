@@ -227,6 +227,10 @@ test("renderer retains per-file availability, proposal labels, complete totals a
     assert.match(markup, /\+3/);
     assert.match(markup, /−3/);
     assert.match(markup, /old → new/);
+    const summaryIndex = markup.indexOf('class="tool-v3-summary"');
+    const disclosureIndex = markup.indexOf('class="tool-v3-disclosure is-open"');
+    assert.ok(summaryIndex >= 0 && disclosureIndex > summaryIndex);
+    assert.match(markup.slice(disclosureIndex), /<svg viewBox="0 0 24 24" aria-hidden="true">/);
     assert.equal((markup.match(/aria-disabled="false"/g) ?? []).length, 4);
     assert.match(markup, /aria-live="polite"><\/span>/);
     const running = render({ ...item, status: "inProgress" });
@@ -243,5 +247,6 @@ test("renderer retains per-file availability, proposal labels, complete totals a
     const noFiles = render({ ...item, changes: [] });
     assert.match(noFiles, /File information unavailable/);
     assert.doesNotMatch(noFiles, /aria-expanded|role="group"/);
+    assert.doesNotMatch(noFiles, /tool-v3-disclosure/);
   } finally { localeStore.setPreference(previous); }
 });
