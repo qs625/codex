@@ -548,7 +548,7 @@ fn thread_lifecycle_responses_default_missing_optional_fields() {
 
 #[test]
 fn turn_start_params_preserve_explicit_null_service_tier() {
-    let params: TurnStartParams = serde_json::from_value(json!({
+    let params: ThreadInputParams = serde_json::from_value(json!({
         "threadId": "thread_123",
         "input": [],
         "serviceTier": null
@@ -562,9 +562,11 @@ fn turn_start_params_preserve_explicit_null_service_tier() {
         Some(&serde_json::Value::Null)
     );
 
-    let without_override = TurnStartParams {
+    let without_override = ThreadInputParams {
         thread_id: "thread_123".to_string(),
         input: vec![],
+        queue_for_next_turn: false,
+        expected_turn_id: String::new(),
         responsesapi_client_metadata: None,
         environments: None,
         cwd: None,
@@ -590,7 +592,7 @@ fn turn_start_params_preserve_explicit_null_service_tier() {
 #[test]
 fn turn_start_params_round_trip_environments() {
     let cwd = test_absolute_path();
-    let params: TurnStartParams = serde_json::from_value(json!({
+    let params: ThreadInputParams = serde_json::from_value(json!({
         "threadId": "thread_123",
         "input": [],
         "environments": [
@@ -611,7 +613,7 @@ fn turn_start_params_round_trip_environments() {
     );
     assert_eq!(
         crate::experimental_api::ExperimentalApi::experimental_reason(&params),
-        Some("turn/start.environments")
+        Some("thread/input.environments")
     );
 
     let serialized = serde_json::to_value(&params).expect("params should serialize");
@@ -628,7 +630,7 @@ fn turn_start_params_round_trip_environments() {
 
 #[test]
 fn turn_start_params_preserve_empty_environments() {
-    let params: TurnStartParams = serde_json::from_value(json!({
+    let params: ThreadInputParams = serde_json::from_value(json!({
         "threadId": "thread_123",
         "input": [],
         "environments": [],
@@ -638,7 +640,7 @@ fn turn_start_params_preserve_empty_environments() {
     assert_eq!(params.environments, Some(Vec::new()));
     assert_eq!(
         crate::experimental_api::ExperimentalApi::experimental_reason(&params),
-        Some("turn/start.environments")
+        Some("thread/input.environments")
     );
 
     let serialized = serde_json::to_value(&params).expect("params should serialize");
@@ -647,13 +649,13 @@ fn turn_start_params_preserve_empty_environments() {
 
 #[test]
 fn turn_start_params_treat_null_or_omitted_environments_as_default() {
-    let null_environments: TurnStartParams = serde_json::from_value(json!({
+    let null_environments: ThreadInputParams = serde_json::from_value(json!({
         "threadId": "thread_123",
         "input": [],
         "environments": null,
     }))
     .expect("params should deserialize");
-    let omitted_environments: TurnStartParams = serde_json::from_value(json!({
+    let omitted_environments: ThreadInputParams = serde_json::from_value(json!({
         "threadId": "thread_123",
         "input": [],
     }))
@@ -673,7 +675,7 @@ fn turn_start_params_treat_null_or_omitted_environments_as_default() {
 
 #[test]
 fn turn_start_params_reject_relative_environment_cwd() {
-    let err = serde_json::from_value::<TurnStartParams>(json!({
+    let err = serde_json::from_value::<ThreadInputParams>(json!({
         "threadId": "thread_123",
         "input": [],
         "environments": [

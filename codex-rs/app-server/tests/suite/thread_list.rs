@@ -13,8 +13,8 @@ use app_server_protocol::ThreadSortKey;
 use app_server_protocol::ThreadSourceKind;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_fake_rollout;
@@ -314,7 +314,7 @@ async fn thread_list_state_db_only_overlays_live_running_status() -> Result<()> 
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "keep running while listing".to_string(),
@@ -328,7 +328,7 @@ async fn thread_list_state_db_only_overlays_live_running_status() -> Result<()> 
         mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/started"),
@@ -416,7 +416,7 @@ async fn thread_list_stays_active_during_retryable_failure_and_completes_after_r
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let seed_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -430,7 +430,7 @@ async fn thread_list_stays_active_during_retryable_failure_and_completes_after_r
         mcp.read_stream_until_response_message(RequestId::Integer(seed_turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(seed_turn_resp)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(seed_turn_resp)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/completed"),
@@ -438,7 +438,7 @@ async fn thread_list_stays_active_during_retryable_failure_and_completes_after_r
     .await??;
 
     let recovering_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "recover after retryable failure".to_string(),
@@ -452,7 +452,7 @@ async fn thread_list_stays_active_during_retryable_failure_and_completes_after_r
         mcp.read_stream_until_response_message(RequestId::Integer(recovering_turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(recovering_turn_resp)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(recovering_turn_resp)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         server.wait_for_request_count(/*count*/ 3),

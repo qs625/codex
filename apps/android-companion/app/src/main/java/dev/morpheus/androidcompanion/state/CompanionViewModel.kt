@@ -366,7 +366,7 @@ class CompanionViewModel(
         viewModelScope.launch {
             try {
                 client.request(
-                    method = "turn/start",
+                    method = "thread/input",
                     params = buildJsonObject {
                         put("threadId", JsonPrimitive(threadId))
                         put(

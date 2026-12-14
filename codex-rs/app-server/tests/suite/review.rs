@@ -17,7 +17,7 @@ use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadStartedNotification;
 use app_server_protocol::ThreadStatusChangedNotification;
 use app_server_protocol::TurnItemsView;
-use app_server_protocol::TurnStartParams;
+use app_server_protocol::ThreadInputParams;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
@@ -469,7 +469,7 @@ async fn start_default_thread(mcp: &mut McpProcess) -> Result<String> {
 
 async fn materialize_thread_rollout(mcp: &mut McpProcess, thread_id: &str) -> Result<()> {
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.to_string(),
             input: vec![V2UserInput::Text {
                 text: "materialize rollout".to_string(),

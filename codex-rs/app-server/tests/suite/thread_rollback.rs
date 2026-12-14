@@ -12,8 +12,8 @@ use app_server_protocol::ThreadRollbackResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::TurnCompletedNotification;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
@@ -61,7 +61,7 @@ async fn thread_rollback_drops_last_turns_and_persists_to_rollout() -> Result<()
     // Two turns.
     let first_text = "First";
     let turn1_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: first_text.to_string(),
@@ -75,7 +75,7 @@ async fn thread_rollback_drops_last_turns_and_persists_to_rollout() -> Result<()
         mcp.read_stream_until_response_message(RequestId::Integer(turn1_id)),
     )
     .await??;
-    let turn1 = to_response::<TurnStartResponse>(turn1_resp)?.turn;
+    let turn1 = to_response::<ThreadInputResponse>(turn1_resp)?.turn.expect("thread/input turn");
     let completed1 = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_matching_notification("first turn completed", |notification| {
@@ -93,7 +93,7 @@ async fn thread_rollback_drops_last_turns_and_persists_to_rollout() -> Result<()
     assert_eq!(completed1.turn.status, TurnStatus::Completed);
 
     let turn2_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Second".to_string(),
@@ -107,7 +107,7 @@ async fn thread_rollback_drops_last_turns_and_persists_to_rollout() -> Result<()
         mcp.read_stream_until_response_message(RequestId::Integer(turn2_id)),
     )
     .await??;
-    let turn2 = to_response::<TurnStartResponse>(turn2_resp)?.turn;
+    let turn2 = to_response::<ThreadInputResponse>(turn2_resp)?.turn.expect("thread/input turn");
     assert_ne!(turn1.id, turn2.id);
     let completed2 = timeout(
         DEFAULT_READ_TIMEOUT,

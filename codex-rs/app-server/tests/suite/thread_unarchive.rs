@@ -15,8 +15,8 @@ use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadUnarchiveParams;
 use app_server_protocol::ThreadUnarchiveResponse;
 use app_server_protocol::ThreadUnarchivedNotification;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_mock_responses_server_repeating_assistant;
@@ -82,7 +82,7 @@ async fn thread_unarchive_moves_rollout_back_into_sessions_directory() -> Result
     let rollout_path = thread.path.clone().expect("thread path");
 
     let turn_start_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "materialize".to_string(),
@@ -96,7 +96,7 @@ async fn thread_unarchive_moves_rollout_back_into_sessions_directory() -> Result
         mcp.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_start_response)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_start_response)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/completed"),

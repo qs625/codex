@@ -14,8 +14,6 @@ use crate::facts::SubAgentThreadStartedInput;
 use crate::facts::ThreadInitializationMode;
 use crate::facts::TrackEventsContext;
 use crate::facts::TurnStatus;
-use crate::facts::TurnSteerRejectionReason;
-use crate::facts::TurnSteerResult;
 use crate::facts::TurnSubmissionType;
 use analytics_api::GuardianReviewEventParams;
 use app_server_protocol::ErrorInfo;
@@ -52,7 +50,6 @@ pub(crate) enum TrackEventRequest {
     HookRun(HookRunEventRequest),
     Compaction(Box<CompactionEventRequest>),
     TurnEvent(Box<TurnEventRequest>),
-    TurnSteer(TurnSteerEventRequest),
     CommandExecution(CommandExecutionEventRequest),
     FileChange(FileChangeEventRequest),
     McpToolCall(McpToolCallEventRequest),
@@ -519,7 +516,6 @@ pub(crate) struct TurnEventParams {
     pub(crate) is_first_turn: bool,
     pub(crate) status: Option<TurnStatus>,
     pub(crate) turn_error: Option<ErrorInfo>,
-    pub(crate) steer_count: Option<usize>,
     pub(crate) total_tool_call_count: Option<usize>,
     pub(crate) shell_command_count: Option<usize>,
     pub(crate) file_change_count: Option<usize>,
@@ -544,27 +540,6 @@ pub(crate) struct TurnEventRequest {
     pub(crate) event_params: TurnEventParams,
 }
 
-#[derive(Serialize)]
-pub(crate) struct TurnSteerEventParams {
-    pub(crate) thread_id: String,
-    pub(crate) expected_turn_id: Option<String>,
-    pub(crate) accepted_turn_id: Option<String>,
-    pub(crate) app_server_client: AnalyticsAppServerClientMetadata,
-    pub(crate) runtime: RuntimeMetadata,
-    pub(crate) thread_source: Option<ThreadSource>,
-    pub(crate) subagent_source: Option<String>,
-    pub(crate) parent_thread_id: Option<String>,
-    pub(crate) num_input_images: usize,
-    pub(crate) result: TurnSteerResult,
-    pub(crate) rejection_reason: Option<TurnSteerRejectionReason>,
-    pub(crate) created_at: u64,
-}
-
-#[derive(Serialize)]
-pub(crate) struct TurnSteerEventRequest {
-    pub(crate) event_type: &'static str,
-    pub(crate) event_params: TurnSteerEventParams,
-}
 
 #[derive(Serialize)]
 pub(crate) struct PluginMetadata {

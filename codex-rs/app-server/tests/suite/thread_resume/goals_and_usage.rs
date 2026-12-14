@@ -68,7 +68,7 @@ async fn thread_resume_keeps_paused_goal_paused() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "materialize this thread".to_string(),
@@ -194,7 +194,7 @@ async fn runtime_restart_preserves_idle_goal_without_continuing() -> Result<()> 
         let ThreadStartResponse { thread, .. } = to_response(start_resp)?;
 
         let turn_id = first_mcp
-            .send_turn_start_request(TurnStartParams {
+            .send_turn_start_request(ThreadInputParams {
                 thread_id: thread.id.clone(),
                 input: vec![UserInput::Text {
                     text: "materialize this thread".to_string(),
@@ -203,7 +203,7 @@ async fn runtime_restart_preserves_idle_goal_without_continuing() -> Result<()> 
                 ..Default::default()
             })
             .await?;
-        let _: TurnStartResponse = to_response(
+        let _: ThreadInputResponse = to_response(
             timeout(
                 DEFAULT_READ_TIMEOUT,
                 first_mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
@@ -362,7 +362,7 @@ async fn thread_goal_set_preserves_budget_limited_same_objective() -> Result<()>
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "materialize this thread".to_string(),
@@ -556,7 +556,7 @@ async fn thread_goal_clear_deletes_goal_and_notifies() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "materialize this thread".to_string(),

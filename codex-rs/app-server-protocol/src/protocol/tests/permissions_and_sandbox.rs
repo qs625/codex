@@ -418,12 +418,12 @@ fn permission_profile_selection_accepts_legacy_object_shape() {
     .expect("thread/fork params deserialize");
     assert_legacy_permission_profile_selection(fork.permissions, &additional_root);
 
-    let turn: TurnStartParams = serde_json::from_value(json!({
+    let turn: ThreadInputParams = serde_json::from_value(json!({
         "threadId": "thread-1",
         "input": [],
         "permissions": params["permissions"].clone(),
     }))
-    .expect("turn/start params deserialize");
+    .expect("thread/input params deserialize");
     assert_legacy_permission_profile_selection(turn.permissions, &additional_root);
 }
 

@@ -94,7 +94,6 @@ async function ensureSelfProjectThread(
 
 async function sendSelfCommandToThread({
   appServerClient,
-  buildTurnInput,
   loadThreadForTurn,
   normalizeThread,
   project,
@@ -138,7 +137,7 @@ async function sendSelfCommandToThread({
     skills: [],
     images: [],
   };
-  const turn = await startThreadTurn(turnPayload, buildTurnInput(turnPayload));
+  const turn = await startThreadTurn(turnPayload);
 
   return {
     materializedSelfThreadId: result.created ? result.thread.id : null,

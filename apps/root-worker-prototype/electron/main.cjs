@@ -221,13 +221,11 @@ const {
   ensureSelfProjectThread,
   sendSelfCommandToThread,
 } = require("./selfProjectThread.cjs");
-const { buildTurnInput } = require("./turnInput.cjs");
 const {
   buildThreadInputRequest,
 } = require("./sendMessageRequest.cjs");
 const {
   applyThreadRuntimeOverlay,
-  buildTurnStartParams,
   mergeRuntimeOverride,
   resolveRuntimeForResume,
 } = require("./turnStart.cjs");
@@ -1797,7 +1795,6 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
   rememberThreadIdentities(threads);
   const result = await sendSelfCommandToThread({
     appServerClient,
-    buildTurnInput,
     loadThreadForTurn: async (threadId) =>
       (await subscribeThread(threadId)).thread ?? null,
     normalizeThread,
@@ -2645,18 +2642,15 @@ registerIpcHandler("codex:lspStatus", (filePath) =>
 );
 
 ipcMain.handle("codex:sendMessage", async (_event, payload) => {
-  // "Send in order" (queued while a turn is retrying) goes through
-  // `thread/input` with `queueForNextTurn`, which parks the item on the idle
-  // next-turn queue. A plain send keeps `turn/start` so it carries the
-  // turn-scoped overrides (model/effort/serviceTier/cwd); `turn/start` already
-  // injects into the running turn when one is active.
-  if (payload.queueForNextTurn === true) {
-    const inputRequest = buildThreadInputRequest(payload);
-    return appServerClient.request(inputRequest.method, inputRequest.params);
+  // `thread/input` is the single send entry point. It carries the turn-scoped
+  // overrides (model/effort/serviceTier/cwd) on the same params, injects into
+  // the running turn or starts a new one when idle, and (with
+  // `queueForNextTurn`) parks the item on the idle next-turn queue instead.
+  const inputRequest = buildThreadInputRequest(payload);
+  if (!inputRequest) {
+    throw new Error("sendMessage requires non-empty input");
   }
-
-  const input = buildTurnInput(payload);
-  return startThreadTurn(payload, input);
+  return startThreadTurn(payload, inputRequest);
 });
 
 ipcMain.handle("codex:interruptTurn", async (_event, payload) => {
@@ -5310,11 +5304,12 @@ function persistCurrentSystemSelfThreadId(threadId) {
   return recordSystemSelfThreadIdSync(process.env, threadId);
 }
 
-async function startThreadTurn(payload, input = buildTurnInput(payload)) {
-  const response = await appServerClient.request(
-    "turn/start",
-    buildTurnStartParams(payload, input),
-  );
+async function startThreadTurn(payload, inputRequest) {
+  const request = inputRequest ?? buildThreadInputRequest(payload);
+  if (!request) {
+    throw new Error("startThreadTurn requires non-empty input");
+  }
+  const response = await appServerClient.request(request.method, request.params);
   rememberThreadRuntime(
     payload.threadId,
     mergeRuntimeOverride(threadRuntimeById.get(payload.threadId), payload),

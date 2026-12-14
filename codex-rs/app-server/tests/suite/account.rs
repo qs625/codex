@@ -503,7 +503,7 @@ async fn external_auth_refreshes_on_unauthorized() -> Result<()> {
     let thread = to_response::<app_server_protocol::ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(app_server_protocol::TurnStartParams {
+        .send_turn_start_request(app_server_protocol::ThreadInputParams {
             thread_id: thread.thread.id,
             input: vec![app_server_protocol::UserInput::Text {
                 text: "Hello".to_string(),
@@ -619,7 +619,7 @@ async fn external_auth_refresh_error_fails_turn() -> Result<()> {
     let thread = to_response::<app_server_protocol::ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(app_server_protocol::TurnStartParams {
+        .send_turn_start_request(app_server_protocol::ThreadInputParams {
             thread_id: thread.thread.id.clone(),
             input: vec![app_server_protocol::UserInput::Text {
                 text: "Hello".to_string(),
@@ -740,7 +740,7 @@ async fn external_auth_refresh_mismatched_workspace_fails_turn() -> Result<()> {
     let thread = to_response::<app_server_protocol::ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(app_server_protocol::TurnStartParams {
+        .send_turn_start_request(app_server_protocol::ThreadInputParams {
             thread_id: thread.thread.id.clone(),
             input: vec![app_server_protocol::UserInput::Text {
                 text: "Hello".to_string(),
@@ -870,7 +870,7 @@ async fn external_auth_refresh_invalid_access_token_fails_turn() -> Result<()> {
     let thread = to_response::<app_server_protocol::ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(app_server_protocol::TurnStartParams {
+        .send_turn_start_request(app_server_protocol::ThreadInputParams {
             thread_id: thread.thread.id.clone(),
             input: vec![app_server_protocol::UserInput::Text {
                 text: "Hello".to_string(),

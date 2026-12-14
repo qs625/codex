@@ -9,8 +9,8 @@ use app_server_protocol::RequestId;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::ChatGptAuthFixture;
 use app_test_support::McpProcess;
@@ -108,7 +108,7 @@ async fn attestation_generate_round_trip_adds_header_to_responses_websocket_hand
     let ThreadStartResponse { thread, .. } = to_response(thread_response)?;
 
     let turn_request_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -122,7 +122,7 @@ async fn attestation_generate_round_trip_adds_header_to_responses_websocket_hand
         mcp.read_stream_until_response_message(RequestId::Integer(turn_request_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(turn_response)?;
+    let _: ThreadInputResponse = to_response(turn_response)?;
 
     let mut attestation_requests = 0;
     timeout(DEFAULT_READ_TIMEOUT, async {

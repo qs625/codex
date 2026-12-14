@@ -11,8 +11,8 @@ use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::TurnCompletedNotification;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
@@ -147,7 +147,7 @@ async fn start_plan_mode_turn(mcp: &mut McpProcess) -> Result<app_server_protoco
         },
     };
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Plan this".to_string(),
@@ -162,7 +162,9 @@ async fn start_plan_mode_turn(mcp: &mut McpProcess) -> Result<app_server_protoco
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    Ok(to_response::<TurnStartResponse>(turn_resp)?.turn)
+    Ok(to_response::<ThreadInputResponse>(turn_resp)?
+        .turn
+        .expect("thread/input turn"))
 }
 
 async fn collect_turn_notifications(

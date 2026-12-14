@@ -9,10 +9,8 @@ use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
-use app_server_protocol::TurnSteerParams;
-use app_server_protocol::TurnSteerResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_mock_responses_server_sequence;
@@ -25,12 +23,11 @@ use tempfile::TempDir;
 use tokio::time::timeout;
 
 use super::analytics::mount_analytics_capture;
-use super::analytics::wait_for_analytics_event;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[tokio::test]
-async fn turn_steer_requires_active_turn() -> Result<()> {
+async fn thread_input_strict_steer_requires_active_turn() -> Result<()> {
     let tmp = TempDir::new()?;
     let codex_home = tmp.path().join("codex_home");
     std::fs::create_dir(&codex_home)?;
@@ -59,16 +56,19 @@ async fn turn_steer_requires_active_turn() -> Result<()> {
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
+    // Decision A: an explicit `expectedTurnId` requests strict steer semantics.
+    // With no active turn the request fails synchronously instead of starting a
+    // new turn (that is the "send now" path, which omits `expectedTurnId`).
     let steer_req = mcp
-        .send_turn_steer_request(TurnSteerParams {
+        .send_thread_input_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "steer".to_string(),
                 text_elements: Vec::new(),
             }],
-            responsesapi_client_metadata: None,
             expected_turn_id: "turn-does-not-exist".to_string(),
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let steer_err: JSONRPCError = timeout(
@@ -77,27 +77,13 @@ async fn turn_steer_requires_active_turn() -> Result<()> {
     )
     .await??;
     assert_eq!(steer_err.error.code, -32600);
-
-    let event =
-        wait_for_analytics_event(&server, DEFAULT_READ_TIMEOUT, "codex_turn_steer_event").await?;
-    assert_eq!(event["event_params"]["thread_id"], thread.id);
-    assert_eq!(event["event_params"]["result"], "rejected");
-    assert_eq!(event["event_params"]["num_input_images"], 0);
-    assert_eq!(
-        event["event_params"]["expected_turn_id"],
-        "turn-does-not-exist"
-    );
-    assert_eq!(
-        event["event_params"]["accepted_turn_id"],
-        serde_json::Value::Null
-    );
-    assert_eq!(event["event_params"]["rejection_reason"], "no_active_turn");
+    assert_eq!(steer_err.error.message, "no active turn to steer");
 
     Ok(())
 }
 
 #[tokio::test]
-async fn turn_steer_rejects_oversized_text_input() -> Result<()> {
+async fn thread_input_strict_steer_rejects_oversized_text_input() -> Result<()> {
     #[cfg(target_os = "windows")]
     let shell_command = vec![
         "powershell".to_string(),
@@ -145,7 +131,7 @@ async fn turn_steer_rejects_oversized_text_input() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run sleep".to_string(),
@@ -160,7 +146,7 @@ async fn turn_steer_rejects_oversized_text_input() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let _task_started: JSONRPCNotification = timeout(
         DEFAULT_READ_TIMEOUT,
@@ -170,15 +156,15 @@ async fn turn_steer_rejects_oversized_text_input() -> Result<()> {
 
     let oversized_input = "x".repeat(MAX_USER_INPUT_TEXT_CHARS + 1);
     let steer_req = mcp
-        .send_turn_steer_request(TurnSteerParams {
+        .send_thread_input_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: oversized_input.clone(),
                 text_elements: Vec::new(),
             }],
-            responsesapi_client_metadata: None,
             expected_turn_id: turn.id.clone(),
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let steer_err: JSONRPCError = timeout(
@@ -207,7 +193,7 @@ async fn turn_steer_rejects_oversized_text_input() -> Result<()> {
 }
 
 #[tokio::test]
-async fn turn_steer_returns_active_turn_id() -> Result<()> {
+async fn thread_input_strict_steer_returns_active_turn() -> Result<()> {
     #[cfg(target_os = "windows")]
     let shell_command = vec![
         "powershell".to_string(),
@@ -255,7 +241,7 @@ async fn turn_steer_returns_active_turn_id() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run sleep".to_string(),
@@ -270,7 +256,7 @@ async fn turn_steer_returns_active_turn_id() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let _task_started: JSONRPCNotification = timeout(
         DEFAULT_READ_TIMEOUT,
@@ -279,15 +265,15 @@ async fn turn_steer_returns_active_turn_id() -> Result<()> {
     .await??;
 
     let steer_req = mcp
-        .send_turn_steer_request(TurnSteerParams {
+        .send_thread_input_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "steer".to_string(),
                 text_elements: Vec::new(),
             }],
-            responsesapi_client_metadata: None,
             expected_turn_id: turn.id.clone(),
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let steer_resp: JSONRPCResponse = timeout(
@@ -295,23 +281,69 @@ async fn turn_steer_returns_active_turn_id() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(steer_req)),
     )
     .await??;
-    let steer: TurnSteerResponse = to_response::<TurnSteerResponse>(steer_resp)?;
-    assert_eq!(steer.turn_id, turn.id);
+    // Strict steer returns the active turn it injected into.
+    let steer = to_response::<ThreadInputResponse>(steer_resp)?
+        .turn
+        .expect("thread/input turn");
+    assert_eq!(steer.id, turn.id);
 
-    let event =
-        wait_for_analytics_event(&server, DEFAULT_READ_TIMEOUT, "codex_turn_steer_event").await?;
-    assert_eq!(event["event_params"]["thread_id"], thread.id);
-    assert_eq!(event["event_params"]["result"], "accepted");
-    assert_eq!(event["event_params"]["num_input_images"], 0);
-    assert_eq!(event["event_params"]["expected_turn_id"], turn.id);
-    assert_eq!(event["event_params"]["accepted_turn_id"], turn.id);
-    assert_eq!(
-        event["event_params"]["rejection_reason"],
-        serde_json::Value::Null
-    );
-
-    mcp.interrupt_turn_and_wait_for_aborted(thread.id, steer.turn_id, DEFAULT_READ_TIMEOUT)
+    mcp.interrupt_turn_and_wait_for_aborted(thread.id, steer.id, DEFAULT_READ_TIMEOUT)
         .await?;
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_input_without_expected_turn_id_is_send_now() -> Result<()> {
+    let tmp = TempDir::new()?;
+    let codex_home = tmp.path().join("codex_home");
+    std::fs::create_dir(&codex_home)?;
+
+    let server = create_mock_responses_server_sequence(vec![]).await;
+    write_mock_responses_config_toml_with_chatgpt_base_url(
+        &codex_home,
+        &server.uri(),
+        &server.uri(),
+    )?;
+
+    let mut mcp = McpProcess::new_without_managed_config(&codex_home).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let thread_req = mcp
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("mock-model".to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let thread_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(thread_req)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
+
+    // No `expectedTurnId`: an idle thread starts a new turn ("send now"), so the
+    // response carries the freshly started turn rather than a NoActiveTurn error.
+    let send_req = mcp
+        .send_thread_input_request(ThreadInputParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "hello".to_string(),
+                text_elements: Vec::new(),
+            }],
+            queue_for_next_turn: false,
+            ..Default::default()
+        })
+        .await?;
+    let send_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(send_req)),
+    )
+    .await??;
+    let turn = to_response::<ThreadInputResponse>(send_resp)?
+        .turn
+        .expect("send-now thread/input must return a turn");
+    assert!(!turn.id.is_empty());
 
     Ok(())
 }

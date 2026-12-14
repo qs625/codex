@@ -33,7 +33,7 @@ async fn unknown_tool_names_are_reported_back_to_the_model() -> Result<()> {
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
     let request = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "call workflow_list".to_string(),
@@ -131,7 +131,7 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
     let mut live_items = Vec::new();
     for (call_id, source, failed, expected_output) in cases {
         let request = mcp
-            .send_turn_start_request(TurnStartParams {
+            .send_turn_start_request(ThreadInputParams {
                 thread_id: thread.id.clone(),
                 input: vec![V2UserInput::Text {
                     text: format!("execute {call_id}"),
@@ -364,7 +364,7 @@ async fn turn_start_file_change_approval_v2() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "apply patch".into(),
@@ -379,7 +379,7 @@ async fn turn_start_file_change_approval_v2() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let started_file_change = timeout(DEFAULT_READ_TIMEOUT, async {
         loop {
@@ -578,7 +578,7 @@ async fn turn_start_does_not_stream_apply_patch_change_updates_without_feature_v
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "apply patch".into(),
@@ -714,7 +714,7 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "apply patch".into(),
@@ -729,7 +729,7 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let mut streamed_content = String::new();
     let mut scoped_item_id = None;
@@ -898,7 +898,7 @@ async fn turn_start_retracts_streamed_patch_preview_when_verification_fails_v2()
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "apply invalid patch".into(),
@@ -913,7 +913,7 @@ async fn turn_start_retracts_streamed_patch_preview_when_verification_fails_v2()
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let delta_notif = timeout(
         DEFAULT_READ_TIMEOUT,
@@ -1048,7 +1048,7 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
 
     // First turn: expect FileChangeRequestApproval, respond with AcceptForSession, and verify the file exists.
     let turn_1_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "apply patch 1".into(),
@@ -1063,7 +1063,7 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
         mcp.read_stream_until_response_message(RequestId::Integer(turn_1_req)),
     )
     .await??;
-    let TurnStartResponse { turn: turn_1 } = to_response::<TurnStartResponse>(turn_1_resp)?;
+    let turn_1 = to_response::<ThreadInputResponse>(turn_1_resp)?.turn.expect("thread/input turn");
 
     let started_file_change_1 = timeout(DEFAULT_READ_TIMEOUT, async {
         loop {
@@ -1131,7 +1131,7 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
 
     // Second turn: apply a patch to the same file. Approval should be skipped due to AcceptForSession.
     let turn_2_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "apply patch 2".into(),
@@ -1241,7 +1241,7 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "apply patch".into(),
@@ -1256,7 +1256,7 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let started_file_change = timeout(DEFAULT_READ_TIMEOUT, async {
         loop {
@@ -1384,7 +1384,7 @@ async fn command_execution_reused_raw_call_id_keeps_attempt_scoped_display_ident
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_1_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run first command".to_string(),
@@ -1437,7 +1437,7 @@ async fn command_execution_reused_raw_call_id_keeps_attempt_scoped_display_ident
     .await??;
 
     let turn_2_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run second command".to_string(),
@@ -1556,7 +1556,7 @@ async fn command_execution_notifications_include_process_id() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run a command".to_string(),
@@ -1571,7 +1571,7 @@ async fn command_execution_notifications_include_process_id() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let TurnStartResponse { turn: _turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let started_command = timeout(DEFAULT_READ_TIMEOUT, async {
         loop {
@@ -1683,7 +1683,7 @@ async fn turn_start_with_elevated_override_does_not_persist_project_trust() -> R
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_response)?;
 
     let turn_request = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             cwd: Some(workspace.path().to_path_buf()),
             sandbox_policy: Some(app_server_protocol::SandboxPolicy::DangerFullAccess),

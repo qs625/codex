@@ -663,20 +663,9 @@ client_request_definitions! {
         serialization: global("config"),
         response: v2::PluginUninstallResponse,
     },
-    TurnStart => "turn/start" {
-        params: v2::TurnStartParams,
-        inspect_params: true,
-        serialization: thread_id(params.thread_id),
-        response: v2::TurnStartResponse,
-    },
-    TurnSteer => "turn/steer" {
-        params: v2::TurnSteerParams,
-        inspect_params: true,
-        serialization: thread_id(params.thread_id),
-        response: v2::TurnSteerResponse,
-    },
     ThreadInput => "thread/input" {
         params: v2::ThreadInputParams,
+        inspect_params: true,
         serialization: thread_id(params.thread_id),
         response: v2::ThreadInputResponse,
     },

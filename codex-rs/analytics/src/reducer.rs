@@ -43,8 +43,6 @@ use crate::events::ToolItemTerminalStatus;
 use crate::events::TrackEventRequest;
 use crate::events::TurnEventParams;
 use crate::events::TurnEventRequest;
-use crate::events::TurnSteerEventParams;
-use crate::events::TurnSteerEventRequest;
 use crate::events::WebSearchActionKind;
 use crate::events::WebSearchEventParams;
 use crate::events::WebSearchEventRequest;
@@ -72,8 +70,6 @@ use crate::facts::SubAgentThreadStartedInput;
 use crate::facts::ThreadInitializationMode;
 use crate::facts::TurnResolvedConfigFact;
 use crate::facts::TurnStatus;
-use crate::facts::TurnSteerRejectionReason;
-use crate::facts::TurnSteerResult;
 use crate::facts::TurnTokenUsageFact;
 use crate::now_unix_seconds;
 use crate::option_i64_to_u64;
@@ -107,7 +103,6 @@ use app_server_protocol::ServerResponse;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleFinalStatus;
 use app_server_protocol::ThreadLifecycleStatus;
-use app_server_protocol::TurnSteerResponse;
 use app_server_protocol::UserInput;
 use app_server_protocol::WebSearchAction;
 use git_info::collect_git_info;
@@ -203,16 +198,6 @@ impl<'a> AnalyticsDropSite<'a> {
         }
     }
 
-    fn turn_steer(thread_id: &'a str) -> Self {
-        Self {
-            event_name: "turn steer",
-            thread_id,
-            turn_id: None,
-            review_id: None,
-            item_id: None,
-        }
-    }
-
     fn turn(thread_id: &'a str, turn_id: &'a str) -> Self {
         Self {
             event_name: "turn",
@@ -291,20 +276,12 @@ impl ThreadMetadataState {
 }
 
 enum RequestState {
-    TurnStart(PendingTurnStartState),
-    TurnSteer(PendingTurnSteerState),
+    ThreadInput(PendingThreadInputState),
 }
 
-struct PendingTurnStartState {
+struct PendingThreadInputState {
     thread_id: String,
     num_input_images: usize,
-}
-
-struct PendingTurnSteerState {
-    thread_id: String,
-    expected_turn_id: String,
-    num_input_images: usize,
-    created_at: u64,
 }
 
 #[derive(Clone)]
@@ -324,7 +301,6 @@ struct TurnState {
     token_usage: Option<TokenUsage>,
     completed: Option<CompletedTurnState>,
     latest_diff: Option<String>,
-    steer_count: usize,
     tool_counts: TurnToolCounts,
 }
 
@@ -585,23 +561,12 @@ impl AnalyticsReducer {
         request: ClientRequest,
     ) {
         match request {
-            ClientRequest::TurnStart { params, .. } => {
+            ClientRequest::ThreadInput { params, .. } => {
                 self.requests.insert(
                     (connection_id, request_id),
-                    RequestState::TurnStart(PendingTurnStartState {
+                    RequestState::ThreadInput(PendingThreadInputState {
                         thread_id: params.thread_id,
                         num_input_images: num_input_images(&params.input),
-                    }),
-                );
-            }
-            ClientRequest::TurnSteer { params, .. } => {
-                self.requests.insert(
-                    (connection_id, request_id),
-                    RequestState::TurnSteer(PendingTurnSteerState {
-                        thread_id: params.thread_id,
-                        expected_turn_id: params.expected_turn_id,
-                        num_input_images: num_input_images(&params.input),
-                        created_at: now_unix_seconds(),
                     }),
                 );
             }
@@ -626,7 +591,6 @@ impl AnalyticsReducer {
             token_usage: None,
             completed: None,
             latest_diff: None,
-            steer_count: 0,
             tool_counts: TurnToolCounts::default(),
         });
         turn_state.thread_id = Some(thread_id);
@@ -650,7 +614,6 @@ impl AnalyticsReducer {
             token_usage: None,
             completed: None,
             latest_diff: None,
-            steer_count: 0,
             tool_counts: TurnToolCounts::default(),
         });
         turn_state.thread_id = Some(input.thread_id);
@@ -796,12 +759,19 @@ impl AnalyticsReducer {
                     out,
                 );
             }
-            ClientResponse::TurnStart {
+            ClientResponse::ThreadInput {
                 request_id,
                 response,
             } => {
-                let turn_id = response.turn.id;
-                let Some(RequestState::TurnStart(pending_request)) =
+                // `thread/input` is the single send entry point; a response with
+                // a turn carries the turn metrics the old `turn/start` ack did.
+                // Inter-agent-only input has no turn and needs no turn record.
+                let Some(turn) = response.turn else {
+                    self.requests.remove(&(connection_id, request_id));
+                    return;
+                };
+                let turn_id = turn.id;
+                let Some(RequestState::ThreadInput(pending_request)) =
                     self.requests.remove(&(connection_id, request_id))
                 else {
                     return;
@@ -815,19 +785,18 @@ impl AnalyticsReducer {
                     token_usage: None,
                     completed: None,
                     latest_diff: None,
-                    steer_count: 0,
                     tool_counts: TurnToolCounts::default(),
                 });
                 turn_state.connection_id = Some(connection_id);
                 turn_state.thread_id = Some(pending_request.thread_id);
-                turn_state.num_input_images = Some(pending_request.num_input_images);
+                // Only seed the image count when this turn does not already have
+                // one. A queued `thread/input` response reports the active turn it
+                // parked behind; that turn's own image count must not be
+                // overwritten by the queued request's count.
+                if turn_state.num_input_images.is_none() {
+                    turn_state.num_input_images = Some(pending_request.num_input_images);
+                }
                 self.maybe_emit_turn_event(&turn_id, out).await;
-            }
-            ClientResponse::TurnSteer {
-                request_id,
-                response,
-            } => {
-                self.ingest_turn_steer_response(connection_id, request_id, response, out);
             }
             _ => {}
         }
@@ -1049,39 +1018,17 @@ impl AnalyticsReducer {
 
     fn ingest_request_error_response(
         &mut self,
-        connection_id: u64,
+        _connection_id: u64,
         request: RequestState,
-        error_type: Option<AnalyticsJsonRpcError>,
-        out: &mut Vec<TrackEventRequest>,
+        _error_type: Option<AnalyticsJsonRpcError>,
+        _out: &mut Vec<TrackEventRequest>,
     ) {
         match request {
-            RequestState::TurnStart(_) => {}
-            RequestState::TurnSteer(pending_request) => {
-                self.ingest_turn_steer_error_response(
-                    connection_id,
-                    pending_request,
-                    error_type,
-                    out,
-                );
-            }
+            // A failed `thread/input` produces no turn, so there is no turn
+            // metric to record. Turn-level steer events were removed with the
+            // RPC; nothing to emit here.
+            RequestState::ThreadInput(_) => {}
         }
-    }
-
-    fn ingest_turn_steer_error_response(
-        &mut self,
-        connection_id: u64,
-        pending_request: PendingTurnSteerState,
-        error_type: Option<AnalyticsJsonRpcError>,
-        out: &mut Vec<TrackEventRequest>,
-    ) {
-        self.emit_turn_steer_event(
-            connection_id,
-            pending_request,
-            /*accepted_turn_id*/ None,
-            TurnSteerResult::Rejected,
-            rejection_reason_from_error_type(error_type),
-            out,
-        );
     }
 
     async fn ingest_notification(
@@ -1174,7 +1121,6 @@ impl AnalyticsReducer {
                     token_usage: None,
                     completed: None,
                     latest_diff: None,
-                    steer_count: 0,
                     tool_counts: TurnToolCounts::default(),
                 });
                 turn_state.started_at = notification
@@ -1195,7 +1141,6 @@ impl AnalyticsReducer {
                             token_usage: None,
                             completed: None,
                             latest_diff: None,
-                            steer_count: 0,
                             tool_counts: TurnToolCounts::default(),
                         });
                 turn_state.thread_id = Some(notification.thread_id);
@@ -1214,7 +1159,6 @@ impl AnalyticsReducer {
                             token_usage: None,
                             completed: None,
                             latest_diff: None,
-                            steer_count: 0,
                             tool_counts: TurnToolCounts::default(),
                         });
                 turn_state.completed = Some(CompletedTurnState {
@@ -1347,70 +1291,6 @@ impl AnalyticsReducer {
         );
     }
 
-    fn ingest_turn_steer_response(
-        &mut self,
-        connection_id: u64,
-        request_id: RequestId,
-        response: TurnSteerResponse,
-        out: &mut Vec<TrackEventRequest>,
-    ) {
-        let Some(RequestState::TurnSteer(pending_request)) =
-            self.requests.remove(&(connection_id, request_id))
-        else {
-            return;
-        };
-        if let Some(turn_state) = self.turns.get_mut(&response.turn_id) {
-            turn_state.steer_count += 1;
-        }
-        self.emit_turn_steer_event(
-            connection_id,
-            pending_request,
-            Some(response.turn_id),
-            TurnSteerResult::Accepted,
-            /*rejection_reason*/ None,
-            out,
-        );
-    }
-
-    fn emit_turn_steer_event(
-        &mut self,
-        connection_id: u64,
-        pending_request: PendingTurnSteerState,
-        accepted_turn_id: Option<String>,
-        result: TurnSteerResult,
-        rejection_reason: Option<TurnSteerRejectionReason>,
-        out: &mut Vec<TrackEventRequest>,
-    ) {
-        let Some(connection_state) = self.connections.get(&connection_id) else {
-            return;
-        };
-        let drop_site = AnalyticsDropSite::turn_steer(&pending_request.thread_id);
-        let Some(thread_metadata) = self
-            .threads
-            .get(drop_site.thread_id)
-            .and_then(|thread| thread.metadata.as_ref())
-        else {
-            warn_missing_analytics_context(&drop_site, MissingAnalyticsContext::ThreadMetadata);
-            return;
-        };
-        out.push(TrackEventRequest::TurnSteer(TurnSteerEventRequest {
-            event_type: "codex_turn_steer_event",
-            event_params: TurnSteerEventParams {
-                thread_id: pending_request.thread_id,
-                expected_turn_id: Some(pending_request.expected_turn_id),
-                accepted_turn_id,
-                app_server_client: connection_state.app_server_client.clone(),
-                runtime: connection_state.runtime.clone(),
-                thread_source: thread_metadata.thread_source,
-                subagent_source: thread_metadata.subagent_source.clone(),
-                parent_thread_id: thread_metadata.parent_thread_id.clone(),
-                num_input_images: pending_request.num_input_images,
-                result,
-                rejection_reason,
-                created_at: pending_request.created_at,
-            },
-        }));
-    }
 
     fn emit_review_event(
         &mut self,
@@ -2562,7 +2442,6 @@ fn codex_turn_event_params(
         is_first_turn: *is_first_turn,
         status: completed.status,
         turn_error: completed.turn_error,
-        steer_count: Some(turn_state.steer_count),
         total_tool_call_count: Some(turn_state.tool_counts.total),
         shell_command_count: Some(turn_state.tool_counts.shell_command),
         file_change_count: Some(turn_state.tool_counts.file_change),
@@ -2717,7 +2596,6 @@ mod resolved_config_tests {
                     duration_ms: Some(10),
                 }),
                 latest_diff: Some("+++ b/x\n@@ -0 +1 @@\n+useful value\n".to_string()),
-                steer_count: 0,
                 tool_counts: TurnToolCounts::default(),
             };
             let metadata = ThreadMetadataState {
@@ -2830,15 +2708,6 @@ fn num_input_images(input: &[UserInput]) -> usize {
         .count()
 }
 
-fn rejection_reason_from_error_type(
-    error_type: Option<AnalyticsJsonRpcError>,
-) -> Option<TurnSteerRejectionReason> {
-    match error_type? {
-        AnalyticsJsonRpcError::TurnSteer(error) => Some(error.into()),
-        AnalyticsJsonRpcError::Input(error) => Some(error.into()),
-    }
-}
-
 pub(crate) fn skill_id_for_local_skill(
     repo_url: Option<&str>,
     repo_root: Option<&Path>,
@@ -2913,7 +2782,6 @@ mod tests {
                 token_usage: None,
                 completed: None,
                 latest_diff: None,
-                steer_count: 0,
                 tool_counts: TurnToolCounts::default(),
             },
         );

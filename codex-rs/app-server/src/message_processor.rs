@@ -1316,10 +1316,10 @@ impl MessageProcessor {
         #[cfg(not(test))]
         let test_budget: Option<&TurnAckBudget> = None;
         let turn_ack_budget = select_turn_ack_budget(test_budget, &session.turn_ack_budget);
-        let measure_turn_ack = matches!(&codex_request, ClientRequest::TurnStart { .. })
+        let measure_turn_ack = matches!(&codex_request, ClientRequest::ThreadInput { .. })
             && turn_ack_budget.is_some_and(TurnAckBudget::try_acquire);
         let measured_method = match &codex_request {
-            ClientRequest::TurnStart { .. } if measure_turn_ack => Some("turn/start"),
+            ClientRequest::ThreadInput { .. } if measure_turn_ack => Some("thread/input"),
             ClientRequest::ThreadRead { .. } => Some("thread/read"),
             ClientRequest::AgentDelete { .. } => Some("agent/delete"),
             ClientRequest::ThreadArchive { .. } => Some("thread/archive"),
@@ -1381,12 +1381,12 @@ impl MessageProcessor {
                                     target: "app_server.performance",
                                     parent: None,
                                     $level,
-                                    event = "turn_start_completed", rpc_method = "turn/start",
+                                    event = "thread_input_completed", rpc_method = "thread/input",
                                     thread_id = turn_observation.thread_id.as_deref(),
                                     turn_id = turn_observation.turn_id.as_deref(),
                                     turn_path, queue_wait_ms, handler_ms, handler_failed = failed,
                                     total_to_enqueue_attempt_ms = handler_ms + queue_wait_ms,
-                                    "turn start handler and response enqueue attempt"
+                                    "thread input handler and response enqueue attempt"
                                 );
                             };
                         }
@@ -1872,9 +1872,14 @@ impl MessageProcessor {
                     .mock_experimental_method(params)
                     .await
             }
-            ClientRequest::TurnStart { params, .. } => {
+            ClientRequest::ThreadClientRecoveryRecord { params, .. } => {
                 self.turn_processor
-                    .turn_start(
+                    .thread_client_recovery_record(&request_id, params)
+                    .await
+            }
+            ClientRequest::ThreadInput { params, .. } => {
+                self.turn_processor
+                    .thread_input(
                         request_id.clone(),
                         params,
                         app_server_client_name.clone(),
@@ -1883,17 +1888,6 @@ impl MessageProcessor {
                         turn_observation,
                     )
                     .await
-            }
-            ClientRequest::ThreadClientRecoveryRecord { params, .. } => {
-                self.turn_processor
-                    .thread_client_recovery_record(&request_id, params)
-                    .await
-            }
-            ClientRequest::TurnSteer { params, .. } => {
-                self.turn_processor.turn_steer(&request_id, params).await
-            }
-            ClientRequest::ThreadInput { params, .. } => {
-                self.turn_processor.thread_input(&request_id, params).await
             }
             ClientRequest::TurnInterrupt { params, .. } => {
                 self.turn_processor

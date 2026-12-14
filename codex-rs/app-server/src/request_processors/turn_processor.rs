@@ -181,7 +181,7 @@ impl TurnStartPhases {
                 tracing::event!(
                     target: "app_server.performance",
                     $level,
-                    event = "turn_start_phases", rpc_method = "turn/start",
+                    event = "turn_start_phases", rpc_method = "thread/input",
             thread_id, turn_path, ok,
             route_ms = ms(self.route),
             resume_lock_ms = ms(self.resume_lock),
@@ -480,30 +480,6 @@ impl TurnRequestProcessor {
         }
     }
 
-    pub(crate) async fn turn_start(
-        &self,
-        request_id: ConnectionRequestId,
-        params: TurnStartParams,
-        app_server_client_name: Option<String>,
-        app_server_client_version: Option<String>,
-        turn_path: &mut &'static str,
-        observation: &mut TurnStartObservation,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let mut phases = TurnStartPhases::start();
-        let result = self
-            .turn_start_inner(
-                request_id,
-                params,
-                app_server_client_name,
-                app_server_client_version,
-                turn_path,
-                observation,
-                &mut phases,
-            )
-            .await;
-        finish_turn_start(phases, *turn_path, result).map(|response| Some(response.into()))
-    }
-
     pub(crate) async fn thread_client_recovery_record(
         &self,
         request_id: &ConnectionRequestId,
@@ -514,32 +490,24 @@ impl TurnRequestProcessor {
             .map(|response| Some(response.into()))
     }
 
-    pub(crate) async fn turn_steer(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: TurnSteerParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.turn_steer_inner(request_id, params)
-            .await
-            .map(|response| Some(response.into()))
-    }
-
     pub(crate) async fn thread_input(
         &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadInputParams,
+        request_id: ConnectionRequestId,
+        mut params: ThreadInputParams,
+        app_server_client_name: Option<String>,
+        app_server_client_version: Option<String>,
+        turn_path: &mut &'static str,
+        observation: &mut TurnStartObservation,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let ThreadInputParams {
-            thread_id,
-            input,
-            queue_for_next_turn,
-        } = params;
-        // Inter-agent envelopes are client-owned facts. Route them through the
-        // existing `Op::InterAgentCommunication` path so they are recorded as
-        // `ResponseItem::InterAgentCommunication` and projected to the
-        // `collabAgentMessage` UI card (and the model-side envelope) exactly as
-        // the legacy server-side path did. Plain text keeps the steer queue path
-        // unchanged.
+        let thread_id = params.thread_id.clone();
+        let input = std::mem::take(&mut params.input);
+        let queue_for_next_turn = params.queue_for_next_turn;
+        let expected_turn_id = params.expected_turn_id.clone();
+        // `thread/input` is the single "send this input" entry point. Inter-agent
+        // envelopes are client-owned facts routed through `Op::InterAgentCommunication`;
+        // everything else flows through the unified turn path below (inject into
+        // the running turn or start a new one) unless `queueForNextTurn` parks it
+        // on the idle next-turn queue.
         let (inter_agent_items, text_items): (Vec<_>, Vec<_>) = input
             .into_iter()
             .partition(|item| matches!(item, app_server_protocol::UserInput::InterAgent { .. }));
@@ -548,14 +516,13 @@ impl TurnRequestProcessor {
         }
         let thread_uuid = parse_thread_id(&thread_id)?;
         // `thread/input` must reach a thread that the client still knows about
-        // even after it was idle-unloaded. `thread/read`, `turn/start`, and the
-        // MCP push channel all cold-load a persisted thread before touching it;
-        // without the same step here a delivery to an unloaded thread surfaced
-        // a spurious "thread not found" (e.g. an inter-agent follow-up to an
-        // agent thread that had gone idle).
-        self.ensure_thread_loaded_for_input(thread_uuid).await?;
+        // even after it was idle-unloaded. The turn path cold-loads inside
+        // `turn_start_inner`; the inter-agent and queued paths cold-load here so
+        // a delivery to an unloaded thread never surfaces a spurious
+        // "thread not found".
         if !inter_agent_items.is_empty() {
-            // Inter-agent envelopes skip the steer path, so enforce the same
+            self.ensure_thread_loaded_for_input(thread_uuid).await?;
+            // Inter-agent envelopes skip the turn path, so enforce the same
             // text bound here; otherwise a client could write an unbounded
             // `content` into the rollout and model context.
             let inter_agent_chars: usize = inter_agent_items
@@ -582,7 +549,7 @@ impl TurnRequestProcessor {
                     .submit_live_thread_op_with_trace(
                         thread_uuid,
                         Op::InterAgentCommunication { communication },
-                        self.request_trace_context(request_id).await,
+                        self.request_trace_context(&request_id).await,
                     )
                     .await
                     .map_err(|err| match err {
@@ -597,65 +564,203 @@ impl TurnRequestProcessor {
             }
         }
         if text_items.is_empty() {
-            return Ok(Some(ThreadInputResponse {}.into()));
+            // Inter-agent-only delivery starts no model turn.
+            return Ok(Some(ThreadInputResponse { turn: None }.into()));
         }
-        // The direct path bypasses the steer request, so apply the same
-        // user-input length bound before accepting anything.
-        Self::validate_v2_input_limit(&text_items)?;
-        // `thread/input` is the single "send this input" entry point:
-        // - default: inject into the running turn, starting a new turn when the
-        //   thread is idle (the plain `Op::UserInput` path);
-        // - `queueForNextTurn`: park on the idle next-turn queue instead, which
-        //   backs the composer's "send in order" affordance.
-        if queue_for_next_turn {
+        let turn = if queue_for_next_turn {
             // The queue path validates the input against the active turn and
             // owns the "stay unconsumed until the next turn" contract.
-            let steer_params = TurnSteerParams {
-                thread_id,
-                input: text_items,
-                responsesapi_client_metadata: None,
-                expected_turn_id: String::new(),
-                queue_for_next_turn: true,
-            };
-            self.turn_steer_inner(request_id, steer_params).await?;
-            return Ok(Some(ThreadInputResponse {}.into()));
-        }
-        let mapped_items: Vec<CoreInputItem> = text_items
-            .into_iter()
-            .map(V2UserInput::into_core)
-            .collect();
-        // A cold load restores the thread but attaches no listener, so the
-        // turn this input starts would run without its lifecycle events reaching
-        // this connection. Attach first, mirroring `turn/start`.
-        match self
-            .ensure_conversation_listener(thread_uuid, request_id.connection_id)
-            .await?
-        {
-            EnsureConversationListenerResult::Attached => {}
-            EnsureConversationListenerResult::ConnectionClosed => {
-                return Err(invalid_request(
-                    "connection closed before thread input delivery",
-                ));
-            }
-        }
-        self.live_thread_command
-            .submit_live_thread_op_with_trace(
+            self.ensure_thread_loaded_for_input(thread_uuid).await?;
+            self.queue_input_inner(
+                &request_id,
                 thread_uuid,
-                Op::UserInput {
-                    items: mapped_items,
-                    environments: None,
-                    final_output_json_schema: None,
-                    responsesapi_client_metadata: None,
-                },
-                self.request_trace_context(request_id).await,
+                text_items,
+                &expected_turn_id,
+            )
+            .await?
+        } else if !expected_turn_id.is_empty() {
+            // Decision A: an explicit `expectedTurnId` requests strict steer
+            // semantics — inject into the named active turn and synchronously
+            // surface NoActiveTurn / ExpectedTurnMismatch /
+            // ActiveTurnNotSteerable. Without it, the default path is a plain
+            // "send now" that injects or starts a turn.
+            self.ensure_thread_loaded_for_input(thread_uuid).await?;
+            self.strict_steer_inner(&request_id, thread_uuid, text_items, &expected_turn_id)
+                .await?
+        } else {
+            // Rebuild the params carrying only the text items so the unified
+            // turn path (resume lock, cold load + prewarm, override validation,
+            // listener attach, `Op::UserInput[WithTurnContext]`) runs unchanged.
+            // Cold-load first so an unknown thread still reports the
+            // established "thread not found" error shape before turn start.
+            self.ensure_thread_loaded_for_input(thread_uuid).await?;
+            let mut turn_params = params;
+            turn_params.input = text_items;
+            let mut phases = TurnStartPhases::start();
+            let result = self
+                .turn_start_inner(
+                    request_id.clone(),
+                    turn_params,
+                    app_server_client_name,
+                    app_server_client_version,
+                    turn_path,
+                    observation,
+                    &mut phases,
+                )
+                .await;
+            finish_turn_start(phases, *turn_path, result)?
+        };
+        Ok(Some(ThreadInputResponse { turn: Some(turn) }.into()))
+    }
+
+    /// Strict steer for the explicit `expectedTurnId` path: inject into the
+    /// named active turn and synchronously surface steer errors (no active turn,
+    /// expected-turn mismatch, non-steerable active turn). Returns the active
+    /// turn that received the input.
+    async fn strict_steer_inner(
+        &self,
+        request_id: &ConnectionRequestId,
+        thread_uuid: ThreadId,
+        input: Vec<app_server_protocol::UserInput>,
+        expected_turn_id: &str,
+    ) -> Result<Turn, JSONRPCErrorError> {
+        if let Err(error) = Self::validate_v2_input_limit(&input) {
+            self.track_error_response(
+                request_id,
+                &error,
+                Some(AnalyticsJsonRpcError::Input(InputError::TooLarge)),
+            );
+            return Err(error);
+        }
+        self.outgoing
+            .record_request_turn_id(request_id, expected_turn_id)
+            .await;
+        let mapped_items: Vec<CoreInputItem> =
+            input.into_iter().map(V2UserInput::into_core).collect();
+        let turn_id = self
+            .native_thread_steer
+            .steer_live_thread_input(
+                thread_uuid,
+                mapped_items,
+                Some(expected_turn_id.to_string()),
+                None,
+                /*queue_for_next_turn*/ false,
             )
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(thread_id) => thread_not_found_error(thread_id),
-                ProtocolErr::InvalidRequest(message) => invalid_request(message),
-                err => internal_error(format!("failed to deliver thread input: {err}")),
-            })?;
-        Ok(Some(ThreadInputResponse {}.into()))
+                err => internal_error(format!("failed to steer turn input: {err}")),
+            })?
+            .map_err(|err| self.map_steer_input_error(request_id, err))?;
+        Ok(Self::build_in_progress_turn(turn_id))
+    }
+
+    /// Queues text input onto the thread's idle next-turn queue, returning the
+    /// turn that now owns the queued input.
+    async fn queue_input_inner(
+        &self,
+        request_id: &ConnectionRequestId,
+        thread_uuid: ThreadId,
+        input: Vec<app_server_protocol::UserInput>,
+        expected_turn_id: &str,
+    ) -> Result<Turn, JSONRPCErrorError> {
+        if let Err(error) = Self::validate_v2_input_limit(&input) {
+            self.track_error_response(
+                request_id,
+                &error,
+                Some(AnalyticsJsonRpcError::Input(InputError::TooLarge)),
+            );
+            return Err(error);
+        }
+        if !expected_turn_id.is_empty() {
+            self.outgoing
+                .record_request_turn_id(request_id, expected_turn_id)
+                .await;
+        }
+        let mapped_items: Vec<CoreInputItem> =
+            input.into_iter().map(V2UserInput::into_core).collect();
+        let turn_id = self
+            .native_thread_steer
+            .steer_live_thread_input(
+                thread_uuid,
+                mapped_items,
+                (!expected_turn_id.is_empty()).then(|| expected_turn_id.to_string()),
+                None,
+                /*queue_for_next_turn*/ true,
+            )
+            .await
+            .map_err(|err| match err {
+                ProtocolErr::ThreadNotFound(thread_id) => thread_not_found_error(thread_id),
+                err => internal_error(format!("failed to queue turn input: {err}")),
+            })?
+            .map_err(|err| self.map_steer_input_error(request_id, err))?;
+        Ok(Self::build_in_progress_turn(turn_id))
+    }
+
+    fn map_steer_input_error(
+        &self,
+        request_id: &ConnectionRequestId,
+        err: SteerInputError,
+    ) -> JSONRPCErrorError {
+        let (message, data, error_type) = match err {
+            SteerInputError::NoActiveTurn(_) => (
+                "no active turn to steer".to_string(),
+                None,
+                Some(AnalyticsJsonRpcError::TurnSteer(
+                    TurnSteerRequestError::NoActiveTurn,
+                )),
+            ),
+            SteerInputError::ExpectedTurnMismatch { expected, actual } => (
+                format!("expected active turn id `{expected}` but found `{actual}`"),
+                None,
+                Some(AnalyticsJsonRpcError::TurnSteer(
+                    TurnSteerRequestError::ExpectedTurnMismatch,
+                )),
+            ),
+            SteerInputError::ActiveTurnNotSteerable { turn_kind } => {
+                let (message, turn_steer_error) = match turn_kind {
+                    protocol::protocol::NonSteerableTurnKind::Review => (
+                        "cannot steer a review turn".to_string(),
+                        TurnSteerRequestError::NonSteerableReview,
+                    ),
+                    protocol::protocol::NonSteerableTurnKind::Compact => (
+                        "cannot steer a compact turn".to_string(),
+                        TurnSteerRequestError::NonSteerableCompact,
+                    ),
+                };
+                let error = TurnError {
+                    message: message.clone(),
+                    codex_error_info: Some(ErrorInfo::ActiveTurnNotSteerable {
+                        turn_kind: turn_kind.into(),
+                    }),
+                    additional_details: None,
+                };
+                let data = match serde_json::to_value(error) {
+                    Ok(data) => Some(data),
+                    Err(error) => {
+                        tracing::error!(
+                            ?error,
+                            "failed to serialize active-turn-not-steerable turn error"
+                        );
+                        None
+                    }
+                };
+                (
+                    message,
+                    data,
+                    Some(AnalyticsJsonRpcError::TurnSteer(turn_steer_error)),
+                )
+            }
+            SteerInputError::EmptyInput => (
+                "input must not be empty".to_string(),
+                None,
+                Some(AnalyticsJsonRpcError::Input(InputError::Empty)),
+            ),
+        };
+        let mut error = invalid_request(message);
+        error.data = data;
+        self.track_error_response(request_id, &error, error_type);
+        error
     }
 
     pub(crate) async fn turn_interrupt(
@@ -746,13 +851,13 @@ impl TurnRequestProcessor {
     async fn turn_start_inner(
         &self,
         request_id: ConnectionRequestId,
-        params: TurnStartParams,
+        params: ThreadInputParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
         turn_path: &mut &'static str,
         observation: &mut TurnStartObservation,
         phases: &mut TurnStartPhases,
-    ) -> Result<TurnStartResponse, JSONRPCErrorError> {
+    ) -> Result<Turn, JSONRPCErrorError> {
         if let Err(error) = Self::validate_v2_input_limit(&params.input) {
             self.track_error_response(
                 &request_id,
@@ -1149,9 +1254,7 @@ impl TurnRequestProcessor {
             .record_request_turn_id(&request_id, &turn_id)
             .await;
         mark(&mut phases.lap, &mut phases.post_submit);
-        Ok(TurnStartResponse {
-            turn: Self::build_in_progress_turn(turn_id),
-        })
+        Ok(Self::build_in_progress_turn(turn_id))
     }
 
     async fn set_app_server_client_info(
@@ -1169,121 +1272,6 @@ impl TurnRequestProcessor {
         .await
     }
 
-    async fn turn_steer_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: TurnSteerParams,
-    ) -> Result<TurnSteerResponse, JSONRPCErrorError> {
-        let thread_id = parse_thread_id(&params.thread_id)
-            .inspect_err(|error| {
-                self.track_error_response(request_id, error, /*error_type*/ None);
-            })?;
-
-        // The queue path validates the precondition only when an active turn
-        // exists, so an idle queue request may omit it.
-        if params.expected_turn_id.is_empty() && !params.queue_for_next_turn {
-            return Err(invalid_request("expectedTurnId must not be empty"));
-        }
-        if !params.expected_turn_id.is_empty() {
-            self.outgoing
-                .record_request_turn_id(request_id, &params.expected_turn_id)
-                .await;
-        }
-        if let Err(error) = Self::validate_v2_input_limit(&params.input) {
-            self.track_error_response(
-                request_id,
-                &error,
-                Some(AnalyticsJsonRpcError::Input(InputError::TooLarge)),
-            );
-            return Err(error);
-        }
-
-        let mapped_items: Vec<CoreInputItem> = params
-            .input
-            .into_iter()
-            .map(V2UserInput::into_core)
-            .collect();
-
-        let turn_id = self
-            .native_thread_steer
-            .steer_live_thread_input(
-                thread_id,
-                mapped_items,
-                (!params.expected_turn_id.is_empty())
-                    .then(|| params.expected_turn_id.clone()),
-                params.responsesapi_client_metadata,
-                params.queue_for_next_turn,
-            )
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    thread_not_found_error(thread_id)
-                }
-                err => internal_error(format!("failed to steer turn: {err}")),
-            })?
-            .map_err(|err| {
-                let (message, data, error_type) = match err {
-                    SteerInputError::NoActiveTurn(_) => (
-                        "no active turn to steer".to_string(),
-                        None,
-                        Some(AnalyticsJsonRpcError::TurnSteer(
-                            TurnSteerRequestError::NoActiveTurn,
-                        )),
-                    ),
-                    SteerInputError::ExpectedTurnMismatch { expected, actual } => (
-                        format!("expected active turn id `{expected}` but found `{actual}`"),
-                        None,
-                        Some(AnalyticsJsonRpcError::TurnSteer(
-                            TurnSteerRequestError::ExpectedTurnMismatch,
-                        )),
-                    ),
-                    SteerInputError::ActiveTurnNotSteerable { turn_kind } => {
-                        let (message, turn_steer_error) = match turn_kind {
-                            protocol::protocol::NonSteerableTurnKind::Review => (
-                                "cannot steer a review turn".to_string(),
-                                TurnSteerRequestError::NonSteerableReview,
-                            ),
-                            protocol::protocol::NonSteerableTurnKind::Compact => (
-                                "cannot steer a compact turn".to_string(),
-                                TurnSteerRequestError::NonSteerableCompact,
-                            ),
-                        };
-                        let error = TurnError {
-                            message: message.clone(),
-                            codex_error_info: Some(ErrorInfo::ActiveTurnNotSteerable {
-                                turn_kind: turn_kind.into(),
-                            }),
-                            additional_details: None,
-                        };
-                        let data = match serde_json::to_value(error) {
-                            Ok(data) => Some(data),
-                            Err(error) => {
-                                tracing::error!(
-                                    ?error,
-                                    "failed to serialize active-turn-not-steerable turn error"
-                                );
-                                None
-                            }
-                        };
-                        (
-                            message,
-                            data,
-                            Some(AnalyticsJsonRpcError::TurnSteer(turn_steer_error)),
-                        )
-                    }
-                    SteerInputError::EmptyInput => (
-                        "input must not be empty".to_string(),
-                        None,
-                        Some(AnalyticsJsonRpcError::Input(InputError::Empty)),
-                    ),
-                };
-                let mut error = invalid_request(message);
-                error.data = data;
-                self.track_error_response(request_id, &error, error_type);
-                error
-            })?;
-        Ok(TurnSteerResponse { turn_id })
-    }
 
     async fn turn_interrupt_inner(
         &self,
@@ -1618,7 +1606,7 @@ mod tests {
             capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].fields["event"], "turn_start_phases");
-        assert_eq!(events[0].fields["rpc_method"], "turn/start");
+        assert_eq!(events[0].fields["rpc_method"], "thread/input");
         assert_eq!(events[0].fields["turn_path"], "loaded_projected");
         assert_eq!(events[0].fields["thread_id"], "thread-1");
         assert_eq!(events[0].fields["ok"], "true");

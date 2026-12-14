@@ -28,8 +28,8 @@ use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadStartedNotification;
 use app_server_protocol::ThreadStatusChangedNotification;
 use app_server_protocol::TurnEnvironmentParams;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::ChatGptAuthFixture;
 use app_test_support::McpProcess;
@@ -202,7 +202,7 @@ async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn
     assert_eq!(cold_read.run_config.as_ref(), Some(&committed));
 
     let turn_id = restarted
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "use the restored run config".to_string(),
@@ -934,7 +934,7 @@ async fn chat_first_accepted_user_text_sets_one_persisted_title_after_restart() 
     let expected_title =
         normalize_chat_thread_title(&prompt).expect("non-empty prompt should produce a title");
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: prompt.clone(),
@@ -948,7 +948,7 @@ async fn chat_first_accepted_user_text_sets_one_persisted_title_after_restart() 
         mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(turn_response)?;
+    let _: ThreadInputResponse = to_response(turn_response)?;
 
     let notification = timeout(
         DEFAULT_READ_TIMEOUT,
@@ -988,7 +988,7 @@ async fn chat_first_accepted_user_text_sets_one_persisted_title_after_restart() 
     );
 
     let repeated_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: prompt.clone(),
@@ -1002,7 +1002,7 @@ async fn chat_first_accepted_user_text_sets_one_persisted_title_after_restart() 
         mcp.read_stream_until_response_message(RequestId::Integer(repeated_turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(repeated_turn_response)?;
+    let _: ThreadInputResponse = to_response(repeated_turn_response)?;
     assert!(
         timeout(
             std::time::Duration::from_millis(300),
@@ -1068,7 +1068,7 @@ async fn concurrent_chat_turn_starts_keep_the_first_accepted_title() -> Result<(
     let first_prompt = "First accepted concurrent Chat message";
     let second_prompt = "Second competing concurrent Chat message";
     let first_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: first_prompt.to_string(),
@@ -1078,7 +1078,7 @@ async fn concurrent_chat_turn_starts_keep_the_first_accepted_title() -> Result<(
         })
         .await?;
     let second_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: second_prompt.to_string(),
@@ -1093,13 +1093,13 @@ async fn concurrent_chat_turn_starts_keep_the_first_accepted_title() -> Result<(
         mcp.read_stream_until_response_message(RequestId::Integer(first_turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(first_response)?;
+    let _: ThreadInputResponse = to_response(first_response)?;
     let second_response: JSONRPCResponse = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_response_message(RequestId::Integer(second_turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(second_response)?;
+    let _: ThreadInputResponse = to_response(second_response)?;
 
     let notification = timeout(
         DEFAULT_READ_TIMEOUT,
@@ -1161,7 +1161,7 @@ async fn thread_start_project_does_not_persist_client_agent_identity() -> Result
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Project messages must not become navigation titles".into(),
@@ -1175,7 +1175,7 @@ async fn thread_start_project_does_not_persist_client_agent_identity() -> Result
         mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(turn_response)?;
+    let _: ThreadInputResponse = to_response(turn_response)?;
     let read_id = mcp
         .send_thread_read_request(ThreadReadParams {
             thread_id: thread.id.clone(),
@@ -1355,7 +1355,7 @@ async fn untyped_legacy_user_roots_stay_non_chat_on_resume_and_cold_turn() -> Re
     let mut restarted = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
     let turn_id = restarted
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Legacy project messages must not become Chat titles".into(),
@@ -1369,7 +1369,7 @@ async fn untyped_legacy_user_roots_stay_non_chat_on_resume_and_cold_turn() -> Re
         restarted.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(turn_response)?;
+    let _: ThreadInputResponse = to_response(turn_response)?;
     assert!(
         timeout(
             std::time::Duration::from_millis(300),

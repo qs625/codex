@@ -1,16 +1,3 @@
-function buildTurnStartParams(payload, input) {
-  return {
-    threadId: payload.threadId,
-    input,
-    model: payload.model ?? undefined,
-    modelProvider: payload.modelProvider ?? undefined,
-    effort: payload.effort ?? undefined,
-    ...(Object.prototype.hasOwnProperty.call(payload, "serviceTier")
-      ? { serviceTier: payload.serviceTier }
-      : {}),
-  };
-}
-
 function mergeRuntimeOverride(previousRuntime, payload) {
   const runtime = {
     model: payload.model ?? previousRuntime?.model ?? null,
@@ -95,7 +82,6 @@ function resolveRuntimeOverlayField(runtime, thread, field) {
 
 module.exports = {
   applyThreadRuntimeOverlay,
-  buildTurnStartParams,
   mergeRuntimeOverride,
   resolveRuntimeForResume,
 };

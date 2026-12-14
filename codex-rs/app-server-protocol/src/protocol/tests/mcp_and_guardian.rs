@@ -403,11 +403,11 @@ fn client_request_thread_fork_granular_approval_policy_is_marked_experimental() 
 }
 
 #[test]
-fn client_request_turn_start_granular_approval_policy_is_marked_experimental() {
+fn client_request_thread_input_granular_approval_policy_is_marked_experimental() {
     let reason = crate::experimental_api::ExperimentalApi::experimental_reason(
-        &crate::ClientRequest::TurnStart {
+        &crate::ClientRequest::ThreadInput {
             request_id: crate::RequestId::Integer(4),
-            params: TurnStartParams {
+            params: ThreadInputParams {
                 thread_id: "thr_123".to_string(),
                 input: Vec::new(),
                 approval_policy: Some(AskForApproval::Granular {

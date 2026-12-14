@@ -17,8 +17,8 @@ use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadStartedNotification;
 use app_server_protocol::ThreadStatusChangedNotification;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
 use app_test_support::ChatGptAuthFixture;
@@ -962,7 +962,7 @@ async fn thread_fork_ephemeral_remains_pathless_and_omits_listing() -> Result<()
     );
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: fork_thread_id,
             input: vec![UserInput::Text {
                 text: "continue".to_string(),
@@ -976,7 +976,7 @@ async fn thread_fork_ephemeral_remains_pathless_and_omits_listing() -> Result<()
         mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/completed"),

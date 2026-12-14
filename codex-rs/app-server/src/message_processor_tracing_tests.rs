@@ -17,8 +17,8 @@ use app_server_protocol::RequestId;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::{ThreadReadParams, ThreadReadResponse};
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput;
 use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::create_fake_rollout_with_text_elements;
@@ -152,7 +152,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TurnAckCapture {
         let mut fields = EventFields::default();
         event.record(&mut fields);
         let event_name = fields.0.get("event").cloned();
-        if event_name.as_deref() == Some("turn_start_completed") {
+        if event_name.as_deref() == Some("thread_input_completed") {
             if event.is_root() {
                 TURN_ACK_EVENTS.lock().unwrap().push(fields.0);
             }
@@ -397,11 +397,11 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                     /*trace*/ None,
                 )
                 .await;
-            let seed_turn: TurnStartResponse = harness
+            let seed_turn: ThreadInputResponse = harness
                 .request(
-                    ClientRequest::TurnStart {
+                    ClientRequest::ThreadInput {
                         request_id: RequestId::Integer(53_002),
-                        params: TurnStartParams {
+                        params: ThreadInputParams {
                             thread_id: thread_id.clone(),
                             model: Some("live-model".to_string()),
                             input: vec![UserInput::Text {
@@ -422,7 +422,7 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
             // because the turn task flushes the rollout (and thus the pending
             // metadata patch) before it emits `TurnComplete`; if that ordering
             // ever flips, this race comes back.
-            wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &seed_turn.turn.id).await;
+            wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &seed_turn.turn.expect("turn").id).await;
             let mut metadata = db
                 .get_thread(thread_uuid)
                 .await?
@@ -438,11 +438,11 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                 .expect("test harness owns processor")
                 .turn_ack_test_budget = Some(crate::message_processor::TurnAckBudget::for_test(1));
             TURN_ACK_EVENTS.lock().unwrap().clear();
-            let turn_start_response: TurnStartResponse = harness
+            let turn_start_response: ThreadInputResponse = harness
                 .request(
-                    ClientRequest::TurnStart {
+                    ClientRequest::ThreadInput {
                         request_id: RequestId::Integer(53_003),
-                        params: TurnStartParams {
+                        params: ThreadInputParams {
                             thread_id: thread_id.clone(),
                             input: vec![UserInput::Text {
                                 text: "after superseded run config".to_string(),
@@ -476,8 +476,9 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                 ack["thread_id"], thread_id,
                 "the ack must carry the request thread id so it pairs with first-text markers"
             );
+            let accepted_turn_id = turn_start_response.turn.expect("turn").id;
             assert_eq!(
-                ack["turn_id"], turn_start_response.turn.id,
+                ack["turn_id"], accepted_turn_id,
                 "the ack must carry the accepted turn id"
             );
 
@@ -487,7 +488,7 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
             wait_for_turn_completed(
                 &mut harness.outgoing_rx,
                 &thread_id,
-                &turn_start_response.turn.id,
+                &accepted_turn_id,
             )
             .await;
             let repaired = db
@@ -558,11 +559,11 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
                     /*trace*/ None,
                 )
                 .await;
-            let seed_turn: TurnStartResponse = harness
+            let seed_turn: ThreadInputResponse = harness
                 .request(
-                    ClientRequest::TurnStart {
+                    ClientRequest::ThreadInput {
                         request_id: RequestId::Integer(54_002),
-                        params: TurnStartParams {
+                        params: ThreadInputParams {
                             thread_id: thread_id.clone(),
                             model: Some("live-model".to_string()),
                             input: vec![UserInput::Text {
@@ -583,7 +584,7 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
             // because the turn task flushes the rollout (and thus the pending
             // metadata patch) before it emits `TurnComplete`; if that ordering
             // ever flips, this race comes back.
-            wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &seed_turn.turn.id).await;
+            wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &seed_turn.turn.expect("turn").id).await;
             let mut metadata = db
                 .get_thread(thread_uuid)
                 .await?
@@ -704,11 +705,11 @@ fn warm_turn_model_comes_from_live_config_not_the_tail() -> Result<()> {
         let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
 
         // One real turn so the thread is live and idle before the warm turn.
-        let _: TurnStartResponse = harness
+        let _: ThreadInputResponse = harness
             .request(
-                ClientRequest::TurnStart {
+                ClientRequest::ThreadInput {
                     request_id: RequestId::Integer(55_001),
-                    params: TurnStartParams {
+                    params: ThreadInputParams {
                         thread_id: thread_id.clone(),
                         model: Some("live-model".to_string()),
                         input: vec![UserInput::Text {
@@ -809,11 +810,11 @@ fn warm_turn_model_comes_from_live_config_not_the_tail() -> Result<()> {
             .expect("test harness owns processor")
             .turn_ack_test_budget = Some(crate::message_processor::TurnAckBudget::for_test(1));
         TURN_ACK_EVENTS.lock().unwrap().clear();
-        let _: TurnStartResponse = harness
+        let _: ThreadInputResponse = harness
             .request(
-                ClientRequest::TurnStart {
+                ClientRequest::ThreadInput {
                     request_id: RequestId::Integer(55_002),
-                    params: TurnStartParams {
+                    params: ThreadInputParams {
                         thread_id: thread_id.clone(),
                         input: vec![UserInput::Text {
                             text: "warm turn".to_string(),
@@ -914,10 +915,10 @@ fn live_caller_flags_survive_read_and_turn_repairs() -> Result<()> {
                         },
                     }, None,
                 ).await;
-                let _: TurnStartResponse = harness.request(
-                    ClientRequest::TurnStart {
+                let _: ThreadInputResponse = harness.request(
+                    ClientRequest::ThreadInput {
                         request_id: RequestId::Integer(base + 2),
-                        params: TurnStartParams {
+                        params: ThreadInputParams {
                             thread_id: started.thread.id,
                             model: Some("live-flags-turn-model".to_string()),
                             input: vec![UserInput::Text {
@@ -1723,11 +1724,11 @@ fn thread_read_live_projection_inner_laps_are_reported_when_trace_is_on() -> Res
                 .start_thread(/*request_id*/ 57_000, /*trace*/ None)
                 .await;
             let thread_id = started.thread.id.clone();
-            let started_turn: TurnStartResponse = harness
+            let started_turn: ThreadInputResponse = harness
                 .request(
-                    ClientRequest::TurnStart {
+                    ClientRequest::ThreadInput {
                         request_id: RequestId::Integer(57_001),
-                        params: TurnStartParams {
+                        params: ThreadInputParams {
                             thread_id: thread_id.clone(),
                             input: vec![UserInput::Text {
                                 text: "live projection lap probe".to_string(),
@@ -1739,7 +1740,7 @@ fn thread_read_live_projection_inner_laps_are_reported_when_trace_is_on() -> Res
                     /*trace*/ None,
                 )
                 .await;
-            wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &started_turn.turn.id)
+            wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &started_turn.turn.expect("turn").id)
                 .await;
 
             let remote = RemoteTrace::new("00000000000000000000000000040007", "0000000000050007");
@@ -2098,11 +2099,11 @@ fn thread_read_populates_and_hits_the_turn_projection_cache() -> Result<()> {
             let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
 
             // One real turn so the live thread has turns to project.
-            let started_turn: TurnStartResponse = harness
+            let started_turn: ThreadInputResponse = harness
                 .request(
-                    ClientRequest::TurnStart {
+                    ClientRequest::ThreadInput {
                         request_id: RequestId::Integer(56_001),
-                        params: TurnStartParams {
+                        params: ThreadInputParams {
                             thread_id: thread_id.clone(),
                             input: vec![UserInput::Text {
                                 text: "cache probe turn".to_string(),
@@ -2117,7 +2118,7 @@ fn thread_read_populates_and_hits_the_turn_projection_cache() -> Result<()> {
             wait_for_turn_completed(
                 &mut harness.outgoing_rx,
                 &thread_id,
-                &started_turn.turn.id,
+                &started_turn.turn.expect("turn").id,
             )
             .await;
 
@@ -2394,11 +2395,11 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
                 parent_span_id: remote_parent_span_id,
                 context: remote_trace,
             } = RemoteTrace::new("00000000000000000000000000000077", "0000000000000088");
-            let turn_start_response: TurnStartResponse = harness
+            let turn_start_response: ThreadInputResponse = harness
                 .request(
-                    ClientRequest::TurnStart {
+                    ClientRequest::ThreadInput {
                         request_id: RequestId::Integer(3),
-                        params: TurnStartParams {
+                        params: ThreadInputParams {
                             environments: None,
                             thread_id: thread_id.clone(),
                             input: vec![UserInput::Text {
@@ -2420,6 +2421,7 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
                             personality: None,
                             output_schema: None,
                             collaboration_mode: None,
+                            ..Default::default()
                         },
                     },
                     Some(remote_trace),
@@ -2428,7 +2430,7 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
             let spans = wait_for_exported_spans(harness.tracing, |spans| {
                 spans.iter().any(|span| {
                     span.span_kind == SpanKind::Server
-                        && span_attr(span, "rpc.method") == Some("turn/start")
+                        && span_attr(span, "rpc.method") == Some("thread/input")
                         && span.span_context.trace_id() == remote_trace_id
                 }) && spans.iter().any(|span| {
                     span_attr(span, "codex.op") == Some("user_input")
@@ -2438,7 +2440,7 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
             .await;
 
             let server_request_span =
-                find_rpc_span_with_trace(&spans, SpanKind::Server, "turn/start", remote_trace_id);
+                find_rpc_span_with_trace(&spans, SpanKind::Server, "thread/input", remote_trace_id);
             let core_turn_span =
                 find_span_with_trace(&spans, remote_trace_id, "codex.op=user_input", |span| {
                     span_attr(span, "codex.op") == Some("user_input")
@@ -2447,9 +2449,10 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
             assert_eq!(server_request_span.parent_span_id, remote_parent_span_id);
             assert!(server_request_span.parent_span_is_remote);
             assert_eq!(server_request_span.span_context.trace_id(), remote_trace_id);
+            let turn = turn_start_response.turn.expect("turn");
             assert_eq!(
                 span_attr(server_request_span, "turn.id"),
-                Some(turn_start_response.turn.id.as_str())
+                Some(turn.id.as_str())
             );
             assert_span_descends_from(&spans, core_turn_span, server_request_span);
             let ack = TURN_ACK_EVENTS.lock().unwrap().pop().expect("parentless ACK event");
@@ -2460,7 +2463,7 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
             assert_eq!(ack["thread_id"], thread_id);
             assert_eq!(
                 ack["turn_id"],
-                turn_start_response.turn.id,
+                turn.id,
                 "the ack turn id must match the turn/start response"
             );
             harness.shutdown().await;
@@ -2716,11 +2719,11 @@ fn turn_after_read_schedules_the_startup_prewarm() -> Result<()> {
             // This turn joins the thread the read loaded. No session
             // construction happens on that path, so the prewarm can only come
             // from the turn admission hook that requests it explicitly.
-            let first_turn: TurnStartResponse = harness
+            let first_turn: ThreadInputResponse = harness
                 .request(
-                    ClientRequest::TurnStart {
+                    ClientRequest::ThreadInput {
                         request_id: RequestId::Integer(55_001),
-                        params: TurnStartParams {
+                        params: ThreadInputParams {
                             thread_id: thread_id.clone(),
                             input: vec![UserInput::Text {
                                 text: "hello".to_string(),
@@ -2735,7 +2738,7 @@ fn turn_after_read_schedules_the_startup_prewarm() -> Result<()> {
             wait_for_turn_completed(
                 &mut harness.outgoing_rx,
                 &thread_id,
-                &first_turn.turn.id,
+                &first_turn.turn.expect("turn").id,
             )
             .await;
 
@@ -2754,11 +2757,11 @@ fn turn_after_read_schedules_the_startup_prewarm() -> Result<()> {
 
             // The handle is consumed by that turn, so the scheduling flag has
             // to remember it. Otherwise every later turn rebuilds tools.
-            let second_turn: TurnStartResponse = harness
+            let second_turn: ThreadInputResponse = harness
                 .request(
-                    ClientRequest::TurnStart {
+                    ClientRequest::ThreadInput {
                         request_id: RequestId::Integer(55_002),
-                        params: TurnStartParams {
+                        params: ThreadInputParams {
                             thread_id: thread_id.clone(),
                             input: vec![UserInput::Text {
                                 text: "again".to_string(),
@@ -2773,7 +2776,7 @@ fn turn_after_read_schedules_the_startup_prewarm() -> Result<()> {
             wait_for_turn_completed(
                 &mut harness.outgoing_rx,
                 &thread_id,
-                &second_turn.turn.id,
+                &second_turn.turn.expect("turn").id,
             )
             .await;
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;

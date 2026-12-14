@@ -195,10 +195,7 @@ impl AnalyticsEventsClient {
         request_id: RequestId,
         request: &ClientRequest,
     ) {
-        if !matches!(
-            request,
-            ClientRequest::TurnStart { .. } | ClientRequest::TurnSteer { .. }
-        ) {
+        if !matches!(request, ClientRequest::ThreadInput { .. }) {
             return;
         }
         self.record_fact(AnalyticsFact::ClientRequest {
@@ -309,8 +306,7 @@ impl AnalyticsEventsClient {
             ClientResponsePayload::ThreadStart(_)
                 | ClientResponsePayload::ThreadResume(_)
                 | ClientResponsePayload::ThreadFork(_)
-                | ClientResponsePayload::TurnStart(_)
-                | ClientResponsePayload::TurnSteer(_)
+                | ClientResponsePayload::ThreadInput(_)
         ) {
             return;
         }

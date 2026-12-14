@@ -3,24 +3,15 @@ const assert = require("node:assert/strict");
 
 const {
   applyThreadRuntimeOverlay,
-  buildTurnStartParams,
   mergeRuntimeOverride,
   resolveRuntimeForResume,
 } = require("./turnStart.cjs");
+const {
+  buildThreadInputRequest,
+} = require("./sendMessageRequest.cjs");
 
-test("buildTurnStartParams sends model, effort, and service tier overrides", () => {
-  const params = buildTurnStartParams(
-    {
-      threadId: "thread-1",
-      model: "gpt-5.5",
-      modelProvider: "modelhub-gpt",
-      effort: "high",
-      serviceTier: "priority",
-    },
-    [{ type: "text", text: "hello" }],
-  );
-
-  assert.deepEqual(params, {
+test("thread/input carries model, effort, and service tier overrides", () => {
+  const request = buildThreadInputRequest({
     threadId: "thread-1",
     input: [{ type: "text", text: "hello" }],
     model: "gpt-5.5",
@@ -28,7 +19,17 @@ test("buildTurnStartParams sends model, effort, and service tier overrides", () 
     effort: "high",
     serviceTier: "priority",
   });
-  assert.equal(Object.hasOwn(params, "reasoningEffort"), false);
+
+  assert.equal(request.method, "thread/input");
+  assert.deepEqual(request.params, {
+    threadId: "thread-1",
+    input: [{ type: "text", text: "hello" }],
+    model: "gpt-5.5",
+    modelProvider: "modelhub-gpt",
+    effort: "high",
+    serviceTier: "priority",
+  });
+  assert.equal(Object.hasOwn(request.params, "reasoningEffort"), false);
 });
 
 test("mergeRuntimeOverride preserves existing values when payload omits overrides", () => {
@@ -184,17 +185,15 @@ test("resolveRuntimeForResume keeps an unavailable tier unknown", () => {
   assert.equal(Object.hasOwn(runtime, "serviceTier"), false);
 });
 
-test("buildTurnStartParams preserves an explicit default service tier", () => {
-  const params = buildTurnStartParams(
-    {
-      threadId: "thread-1",
-      serviceTier: null,
-    },
-    [{ type: "text", text: "hello" }],
-  );
+test("thread/input preserves an explicit default service tier", () => {
+  const request = buildThreadInputRequest({
+    threadId: "thread-1",
+    input: [{ type: "text", text: "hello" }],
+    serviceTier: null,
+  });
 
-  assert.equal(Object.hasOwn(params, "serviceTier"), true);
-  assert.equal(params.serviceTier, null);
+  assert.equal(Object.hasOwn(request.params, "serviceTier"), true);
+  assert.equal(request.params.serviceTier, null);
 });
 
 test("applyThreadRuntimeOverlay preserves persisted run config when runtime is empty", () => {

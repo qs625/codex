@@ -7,8 +7,8 @@ use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_final_assistant_message_sse_response;
@@ -304,7 +304,7 @@ async fn turn_start_notify_payload_includes_initialize_client_name() -> Result<(
     let ThreadStartResponse { thread, .. } = to_response(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -318,7 +318,7 @@ async fn turn_start_notify_payload_includes_initialize_client_name() -> Result<(
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(turn_resp)?;
+    let _: ThreadInputResponse = to_response(turn_resp)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,

@@ -46,7 +46,7 @@ async fn turn_start_accepts_collaboration_mode_override_v2() -> Result<()> {
     };
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -65,7 +65,7 @@ async fn turn_start_accepts_collaboration_mode_override_v2() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -140,7 +140,7 @@ stream_max_retries = 0
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -156,7 +156,7 @@ stream_max_retries = 0
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -222,7 +222,7 @@ async fn turn_start_uses_thread_feature_overrides_for_request_user_input_tool_de
     };
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -241,7 +241,7 @@ async fn turn_start_uses_thread_feature_overrides_for_request_user_input_tool_de
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -293,7 +293,7 @@ async fn turn_start_accepts_personality_override_v2() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -308,7 +308,7 @@ async fn turn_start_accepts_personality_override_v2() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -374,7 +374,7 @@ async fn turn_start_change_personality_mid_thread_v2() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -389,7 +389,7 @@ async fn turn_start_change_personality_mid_thread_v2() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -398,7 +398,7 @@ async fn turn_start_change_personality_mid_thread_v2() -> Result<()> {
     .await??;
 
     let turn_req2 = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello again".to_string(),
@@ -413,7 +413,7 @@ async fn turn_start_change_personality_mid_thread_v2() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req2)),
     )
     .await??;
-    let _turn2: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp2)?;
+    let _turn2: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp2)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -500,7 +500,7 @@ async fn turn_start_uses_migrated_pragmatic_personality_without_override_v2() ->
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -515,7 +515,7 @@ async fn turn_start_uses_migrated_pragmatic_personality_without_override_v2() ->
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -572,7 +572,7 @@ async fn turn_start_accepts_local_image_input() -> Result<()> {
     // No need to actually write the file; we just exercise the input path.
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::LocalImage { path: image_path }],
             ..Default::default()
@@ -583,7 +583,7 @@ async fn turn_start_accepts_local_image_input() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
     assert!(!turn.id.is_empty());
 
     timeout(

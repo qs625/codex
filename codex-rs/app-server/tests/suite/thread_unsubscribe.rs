@@ -20,8 +20,8 @@ use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadUnsubscribeParams;
 use app_server_protocol::ThreadUnsubscribeResponse;
 use app_server_protocol::ThreadUnsubscribeStatus;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_mock_responses_server_repeating_assistant;
@@ -150,7 +150,7 @@ async fn thread_unsubscribe_during_turn_keeps_turn_running() -> Result<()> {
     let thread_id = thread.id;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run deterministic tool".to_string(),
@@ -165,7 +165,7 @@ async fn thread_unsubscribe_during_turn_keeps_turn_running() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -259,7 +259,7 @@ async fn thread_unsubscribe_preserves_cached_status_before_idle_unload() -> Resu
     let thread_id = start_thread(&mut mcp).await?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.clone(),
             input: vec![V2UserInput::Text {
                 text: "fail this turn".to_string(),
@@ -273,7 +273,7 @@ async fn thread_unsubscribe_preserves_cached_status_before_idle_unload() -> Resu
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("error"),

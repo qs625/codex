@@ -20,8 +20,8 @@ use app_server_protocol::ServerRequest;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_final_assistant_message_sse_response;
@@ -459,7 +459,7 @@ url = "{mcp_server_url}/mcp"
     let ThreadStartResponse { thread, .. } = to_response(thread_start_resp)?;
 
     let turn_start_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Call the large MCP tool".to_string(),
@@ -473,7 +473,9 @@ url = "{mcp_server_url}/mcp"
         mcp.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
     )
     .await??;
-    let TurnStartResponse { turn, .. } = to_response(turn_start_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_start_resp)?
+        .turn
+        .expect("thread/input turn");
 
     let completed = wait_for_mcp_tool_call_completed(&mut mcp, call_id).await?;
     assert_eq!(completed.turn_id, turn.id);

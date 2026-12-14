@@ -163,7 +163,7 @@ async fn item_completed_without_turn_state_does_not_create_turn_state() {
 }
 
 #[tokio::test]
-async fn accepted_steers_increment_turn_steer_count() {
+async fn thread_input_accepted_response_builds_turn_event() {
     let mut reducer = AnalyticsReducer::default();
     let mut out = Vec::new();
 
@@ -177,6 +177,8 @@ async fn accepted_steers_increment_turn_steer_count() {
     )
     .await;
 
+    // `thread/input` is the single send entry point. An accepted response that
+    // carries a turn seeds the turn state just like the old `turn/start` ack.
     reducer
         .ingest(
             AnalyticsFact::ClientRequest {
@@ -202,53 +204,6 @@ async fn accepted_steers_increment_turn_steer_count() {
 
     reducer
         .ingest(
-            AnalyticsFact::ClientRequest {
-                connection_id: 7,
-                request_id: RequestId::Integer(5),
-                request: Box::new(sample_turn_steer_request(
-                    "thread-2", "turn-2", /*request_id*/ 5,
-                )),
-            },
-            &mut out,
-        )
-        .await;
-    reducer
-        .ingest(
-            AnalyticsFact::ErrorResponse {
-                connection_id: 7,
-                request_id: RequestId::Integer(5),
-                error: no_active_turn_steer_error(),
-                error_type: Some(no_active_turn_steer_error_type()),
-            },
-            &mut out,
-        )
-        .await;
-
-    reducer
-        .ingest(
-            AnalyticsFact::ClientRequest {
-                connection_id: 7,
-                request_id: RequestId::Integer(6),
-                request: Box::new(sample_turn_steer_request(
-                    "thread-2", "turn-2", /*request_id*/ 6,
-                )),
-            },
-            &mut out,
-        )
-        .await;
-    reducer
-        .ingest(
-            AnalyticsFact::ClientResponse {
-                connection_id: 7,
-                request_id: RequestId::Integer(6),
-                response: Box::new(sample_turn_steer_response("turn-2")),
-            },
-            &mut out,
-        )
-        .await;
-
-    reducer
-        .ingest(
             AnalyticsFact::Notification(Box::new(sample_turn_completed_notification(
                 "thread-2",
                 "turn-2",
@@ -264,7 +219,9 @@ async fn accepted_steers_increment_turn_steer_count() {
         .find(|event| matches!(event, TrackEventRequest::TurnEvent(_)))
         .expect("turn event should be emitted");
     let payload = serde_json::to_value(turn_event).expect("serialize turn event");
-    assert_eq!(payload["event_params"]["steer_count"], json!(2));
+    assert_eq!(payload["event_params"]["status"], json!("completed"));
+    // The steer-count metric was removed together with the `turn/steer` RPC.
+    assert!(payload["event_params"].get("steer_count").is_none());
 }
 
 #[tokio::test]

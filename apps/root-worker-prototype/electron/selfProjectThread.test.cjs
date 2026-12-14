@@ -311,8 +311,8 @@ test("sendSelfCommandToThread reuses an existing self root and starts a turn", a
     rememberThreadRuntime(threadId, runtime) {
       rememberedRuntime.push({ threadId, runtime });
     },
-    async startThreadTurn(payload, input) {
-      turns.push({ payload, input });
+    async startThreadTurn(payload) {
+      turns.push({ payload });
       return { id: "turn-1" };
     },
     text: "  fix packaging  ",
@@ -340,7 +340,6 @@ test("sendSelfCommandToThread reuses an existing self root and starts a turn", a
         skills: [],
         images: [],
       },
-      input: [{ type: "text", text: "fix packaging", text_elements: [] }],
     },
   ]);
 });
@@ -384,8 +383,8 @@ test("sendSelfCommandToThread materializes without putting user text in thread s
     rememberThreadRuntime(threadId, runtime) {
       rememberedRuntime.push({ threadId, runtime });
     },
-    async startThreadTurn(payload, input) {
-      turns.push({ payload, input });
+    async startThreadTurn(payload) {
+      turns.push({ payload });
       return { id: "turn-1" };
     },
     text: "fix packaging",

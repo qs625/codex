@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { buildInterAgentInput, buildTurnInput } = require("./turnInput.cjs");
-const { buildTurnStartParams } = require("./turnStart.cjs");
+const { buildThreadInputRequest } = require("./sendMessageRequest.cjs");
 
 test("buildTurnInput uses app-server image url field", () => {
   const input = buildTurnInput({
@@ -154,7 +154,7 @@ test("turn/start JSON carries the canonical camel-case annotation destination", 
     skills: [],
     images: [],
   });
-  const params = buildTurnStartParams({ threadId: "thread-1" }, input);
+  const params = buildThreadInputRequest({ threadId: "thread-1", input }).params;
   const wire = JSON.parse(JSON.stringify(params));
 
   assert.equal(wire.input[0].destinationThreadId, "thread-1");

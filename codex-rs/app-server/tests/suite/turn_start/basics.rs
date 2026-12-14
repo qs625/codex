@@ -39,7 +39,7 @@ async fn turn_start_sends_originator_header() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -111,7 +111,7 @@ async fn turn_start_emits_user_message_item_with_text_elements() -> Result<()> {
         Some("<note>".to_string()),
     )];
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -125,7 +125,7 @@ async fn turn_start_emits_user_message_item_with_text_elements() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let user_message_item_started = timeout(DEFAULT_READ_TIMEOUT, async {
         loop {
@@ -291,7 +291,7 @@ async fn turn_start_emits_thread_scoped_warning_notification_for_trimmed_skills(
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -391,7 +391,7 @@ async fn turn_start_sends_service_tier_id_to_model_request() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             service_tier: Some(Some(service_tier_id.clone())),
             input: vec![V2UserInput::Text {
@@ -462,7 +462,7 @@ async fn thread_start_omits_empty_instruction_overrides_from_model_request() -> 
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -541,7 +541,7 @@ async fn turn_start_tracks_turn_event_analytics() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Image {
                 url: "https://example.com/a.png".to_string(),
@@ -554,7 +554,7 @@ async fn turn_start_tracks_turn_event_analytics() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -627,7 +627,7 @@ async fn turn_start_accepts_text_at_limit_with_mention_item() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![
                 V2UserInput::Text {
@@ -647,7 +647,7 @@ async fn turn_start_accepts_text_at_limit_with_mention_item() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
     assert_eq!(turn.status, TurnStatus::InProgress);
 
     timeout(
@@ -690,7 +690,7 @@ async fn turn_start_rejects_combined_oversized_text_input() -> Result<()> {
     let actual_chars = first.chars().count() + second.chars().count();
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![
                 V2UserInput::Text {
@@ -764,7 +764,7 @@ async fn turn_start_rejects_invalid_permission_selection_before_starting_turn() 
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -832,7 +832,7 @@ async fn turn_start_rejects_unknown_environment_before_starting_turn() -> Result
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -905,7 +905,7 @@ async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<(
 
     // Start a turn with only input and thread_id set (no overrides).
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -919,7 +919,7 @@ async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<(
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
     assert!(!turn.id.is_empty());
 
     // Expect a turn/started notification.
@@ -957,7 +957,7 @@ async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<(
 
     // Send a second turn that exercises the overrides path: change the model.
     let turn_req2 = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Second".to_string(),
@@ -972,7 +972,7 @@ async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<(
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req2)),
     )
     .await??;
-    let TurnStartResponse { turn: turn2 } = to_response::<TurnStartResponse>(turn_resp2)?;
+    let turn2 = to_response::<ThreadInputResponse>(turn_resp2)?.turn.expect("thread/input turn");
     assert!(!turn2.id.is_empty());
     // Ensure the second turn has a different id than the first.
     assert_ne!(turn.id, turn2.id);

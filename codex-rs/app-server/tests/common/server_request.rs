@@ -9,8 +9,8 @@ use app_server_protocol::ServerRequestResolvedNotification;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::TurnCompletedNotification;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use tokio::time::timeout;
 
 use crate::McpProcess;
@@ -41,9 +41,9 @@ pub async fn start_thread(
 
 pub async fn start_turn(
     mcp: &mut McpProcess,
-    params: TurnStartParams,
+    params: ThreadInputParams,
     read_timeout: Duration,
-) -> anyhow::Result<TurnStartResponse> {
+) -> anyhow::Result<ThreadInputResponse> {
     let request_id = mcp.send_turn_start_request(params).await?;
     let response: JSONRPCResponse = timeout(
         read_timeout,
