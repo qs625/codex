@@ -368,11 +368,11 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
   );
   assert.match(
     payloadMain,
-    /if \(payloadLaunchClaim\.ok\) \{\s*void \(\s*computerUseHttpSupervisor\?\.start\(\)/,
+    /if \(payloadLaunchClaim\.ok\) \{\s*void \(\s*computerUseHttpProxy\?\.start\(\)/,
   );
   assert.doesNotMatch(
     payloadMain,
-    /computerUseHttpSupervisor\?\.start\(\)[\s\S]{0,500}\.finally\(/,
+    /computerUseHttpProxy\?\.start\(\)[\s\S]{0,500}\.finally\(/,
   );
   assert.doesNotMatch(
     payloadMain,
@@ -380,7 +380,7 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
   );
   assert.match(
     payloadMain,
-    /async function stopRootWorkerDirectChildren[\s\S]{0,900}await appServerClient\.stop\(reason\)[\s\S]{0,900}await computerUseHttpSupervisor\?\.stop\(\)/,
+    /async function stopRootWorkerDirectChildren[\s\S]{0,900}await appServerClient\.stop\(reason\)[\s\S]{0,900}await computerUseHttpProxy\?\.stop\(\)[\s\S]{0,200}computerUseHttpSupervisor\?\.stop\(\)/,
   );
   assert.match(
     payloadMain,
