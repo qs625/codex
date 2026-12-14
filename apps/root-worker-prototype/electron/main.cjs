@@ -312,12 +312,18 @@ const packagedComputerUseHelper = findPackagedComputerUseHelper({
   ignoreStableComputerUseHelperApp:
     computerUseHelperMaterialization.status === "failed",
 });
-const computerUseHttpSupervisor = packagedComputerUseHelper?.executablePath
-  ? createComputerUseHttpSupervisor({
-      executablePath: packagedComputerUseHelper.executablePath,
-      logger: console,
-    })
-  : null;
+// `MORPHEUS_COMPUTER_USE_DISABLED=1` keeps the packaged helper from ever
+// starting: the supervisor is not constructed, so no http-server child is
+// spawned or supervised, and app-server receives the disabled env below.
+const computerUseDisabled =
+  process.env.MORPHEUS_COMPUTER_USE_DISABLED === "1";
+const computerUseHttpSupervisor =
+  !computerUseDisabled && packagedComputerUseHelper?.executablePath
+    ? createComputerUseHttpSupervisor({
+        executablePath: packagedComputerUseHelper.executablePath,
+        logger: console,
+      })
+    : null;
 let directChildrenStop = null;
 function stopRootWorkerDirectChildren(reason) {
   freezeBrowserNavigationForQuit();
