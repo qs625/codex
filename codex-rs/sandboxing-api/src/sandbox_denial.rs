@@ -50,3 +50,63 @@ pub fn is_likely_sandbox_denied(
     sandbox_type == SandboxType::LinuxSeccomp
         && exec_output.exit_code == EXIT_CODE_SIGNAL_BASE + LINUX_SIGSYS_CODE
 }
+
+#[cfg(test)]
+mod tests {
+    use protocol::exec_output::ExecToolCallOutput;
+    use protocol::exec_output::StreamOutput;
+
+    use super::is_likely_sandbox_denied;
+    use crate::SandboxType;
+
+    fn output(exit_code: i32, stderr: &str) -> ExecToolCallOutput {
+        ExecToolCallOutput {
+            exit_code,
+            stderr: StreamOutput::new(stderr.to_string()),
+            aggregated_output: StreamOutput::new(stderr.to_string()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn no_sandbox_and_clean_exit_are_never_denials() {
+        assert!(!is_likely_sandbox_denied(
+            SandboxType::None,
+            &output(1, "operation not permitted")
+        ));
+        assert!(!is_likely_sandbox_denied(
+            SandboxType::LinuxSeccomp,
+            &output(0, "permission denied")
+        ));
+    }
+
+    #[test]
+    fn sandbox_keyword_matches_case_insensitively() {
+        assert!(is_likely_sandbox_denied(
+            SandboxType::LinuxSeccomp,
+            &output(1, "Read-Only File System")
+        ));
+    }
+
+    #[test]
+    fn quick_reject_exit_codes_are_not_denials_without_keywords() {
+        for code in [2, 126, 127] {
+            assert!(!is_likely_sandbox_denied(
+                SandboxType::LinuxSeccomp,
+                &output(code, "command failed")
+            ));
+        }
+    }
+
+    #[test]
+    fn seccomp_sigsys_exit_is_a_denial() {
+        assert!(is_likely_sandbox_denied(
+            SandboxType::LinuxSeccomp,
+            &output(128 + 31, "command failed")
+        ));
+        assert!(!is_likely_sandbox_denied(
+            SandboxType::MacosSeatbelt,
+            &output(128 + 31, "command failed")
+        ));
+    }
+}
