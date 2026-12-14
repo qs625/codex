@@ -1794,3 +1794,31 @@ test("the config workspace stays off the first-paint bundle", () => {
   );
   assert.doesNotMatch(source, /configWorkspaceRef\.current\?\.requestClose\(\)/);
 });
+
+test("reduced-transparency overrides land after the base surfaces they replace", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const reduceAt = css.indexOf("@media (prefers-reduced-transparency: reduce)");
+  assert.ok(reduceAt >= 0, "the reduced-transparency block must exist");
+  const block = css.slice(reduceAt);
+  const blockEnd = block.indexOf("\n}");
+  const body = block.slice(block.indexOf("{"), blockEnd);
+  // Same-specificity single-class rules only win when they come later, so the
+  // override has to sit after every base surface it replaces.
+  for (const selector of [
+    ".workspace",
+    ".workspace-tab-strip",
+    ".workspace-main",
+    ".composer-input-shell",
+    ".workspace-tab-add-menu",
+  ]) {
+    const baseAt = css.indexOf(`\n${selector} {`);
+    assert.ok(baseAt >= 0, `missing base rule for ${selector}`);
+    assert.ok(
+      baseAt < reduceAt,
+      `${selector} must be declared before the reduced-transparency override`,
+    );
+    assert.ok(body.includes(selector), `override must cover ${selector}`);
+  }
+  assert.match(body, /backdrop-filter: none;/);
+  assert.doesNotMatch(body, /backdrop-filter: blur/);
+});

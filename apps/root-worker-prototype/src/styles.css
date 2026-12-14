@@ -74,17 +74,6 @@ button {
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .workspace,
-  .workspace-tab-strip,
-  .workspace-main,
-  .composer-input-shell,
-  .workspace-tab-add-menu {
-    backdrop-filter: none;
-    background: #ffffff;
-  }
-}
-
 svg {
   width: 18px;
   height: 18px;
@@ -269,7 +258,6 @@ a,
 .app-annotate-trigger.active {
   border-color: rgba(98, 70, 234, 0.42);
   background: rgba(98, 70, 234, 0.14);
-  outline: none;
 }
 
 .app-annotate-trigger:focus-visible {
@@ -841,7 +829,7 @@ body.macos-window-chrome
 
 .self-command-input:disabled {
   background: #f5f5f4;
-  color: var(--text-secondary);
+  color: var(--text-disabled);
 }
 
 .self-command-error {
@@ -1181,7 +1169,7 @@ body.macos-window-chrome
 }
 
 .sidebar-create-mode label.disabled {
-  color: var(--text-secondary);
+  color: var(--text-disabled);
 }
 
 .sidebar-create-field {
@@ -1210,7 +1198,7 @@ body.macos-window-chrome
 }
 
 .sidebar-create-field select:disabled {
-  color: var(--text-secondary);
+  color: var(--text-disabled);
   background: rgba(16, 24, 40, 0.04);
 }
 
@@ -10109,6 +10097,19 @@ button.input-fact-content {
   .fold-chevron,
   .tool-v3-disclosure {
     transition: none;
+  }
+}
+
+/* Declared after the base surfaces so the override actually wins: reduced
+   transparency must drop blur and the translucent fills, not just declare it. */
+@media (prefers-reduced-transparency: reduce) {
+  .workspace,
+  .workspace-tab-strip,
+  .workspace-main,
+  .composer-input-shell,
+  .workspace-tab-add-menu {
+    backdrop-filter: none;
+    background: #ffffff;
   }
 }
 
