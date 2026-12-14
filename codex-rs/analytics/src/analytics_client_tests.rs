@@ -46,7 +46,6 @@ use crate::facts::CompactionTrigger;
 use crate::facts::CustomAnalyticsFact;
 use crate::facts::HookRunFact;
 use crate::facts::HookRunInput;
-use crate::facts::InputError;
 use crate::facts::InvocationType;
 use crate::facts::PluginState;
 use crate::facts::PluginStateChangedInput;
@@ -83,7 +82,6 @@ use app_server_protocol::CommandExecutionRequestApprovalResponse;
 use app_server_protocol::CommandExecutionSource;
 use app_server_protocol::CommandExecutionStatus;
 use app_server_protocol::DynamicToolCallStatus;
-use app_server_protocol::ErrorInfo;
 use app_server_protocol::GuardianApprovalReview;
 use app_server_protocol::GuardianApprovalReviewAction;
 use app_server_protocol::GuardianApprovalReviewStatus;
@@ -95,7 +93,6 @@ use app_server_protocol::ItemGuardianApprovalReviewCompletedNotification;
 use app_server_protocol::ItemStartedNotification;
 use app_server_protocol::JSONRPCErrorError;
 use app_server_protocol::McpToolCallStatus;
-use app_server_protocol::NonSteerableTurnKind;
 use app_server_protocol::PatchApplyStatus;
 use app_server_protocol::PermissionsRequestApprovalParams;
 use app_server_protocol::RequestId;
@@ -443,44 +440,6 @@ fn no_active_turn_steer_error() -> JSONRPCErrorError {
 fn no_active_turn_steer_error_type() -> AnalyticsJsonRpcError {
     AnalyticsJsonRpcError::TurnSteer(TurnSteerRequestError::NoActiveTurn)
 }
-
-fn non_steerable_review_error() -> JSONRPCErrorError {
-    JSONRPCErrorError {
-        code: -32600,
-        message: "cannot steer a review turn".to_string(),
-        data: Some(
-            serde_json::to_value(AppServerTurnError {
-                message: "cannot steer a review turn".to_string(),
-                codex_error_info: Some(ErrorInfo::ActiveTurnNotSteerable {
-                    turn_kind: NonSteerableTurnKind::Review,
-                }),
-                additional_details: None,
-            })
-            .expect("serialize turn error"),
-        ),
-    }
-}
-
-fn non_steerable_review_error_type() -> AnalyticsJsonRpcError {
-    AnalyticsJsonRpcError::TurnSteer(TurnSteerRequestError::NonSteerableReview)
-}
-
-fn input_too_large_steer_error() -> JSONRPCErrorError {
-    JSONRPCErrorError {
-        code: -32602,
-        message: "Input exceeds the maximum length of 1048576 characters.".to_string(),
-        data: Some(json!({
-            "input_error_code": "input_too_large",
-            "actual_chars": 1048577,
-            "max_chars": 1048576,
-        })),
-    }
-}
-
-fn input_too_large_error_type() -> AnalyticsJsonRpcError {
-    AnalyticsJsonRpcError::Input(InputError::TooLarge)
-}
-
 
 async fn ingest_initialize(reducer: &mut AnalyticsReducer, out: &mut Vec<TrackEventRequest>) {
     reducer

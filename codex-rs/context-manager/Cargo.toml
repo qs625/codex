@@ -17,7 +17,6 @@ agent-roles = { workspace = true }
 connectors-api = { workspace = true }
 skill-service-api = { workspace = true }
 permissions-service-api = { workspace = true }
-mcp-types = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 utils-absolute-path = { workspace = true }

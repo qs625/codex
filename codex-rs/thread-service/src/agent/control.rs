@@ -1,28 +1,44 @@
 use crate::agent::AgentStatus;
+#[cfg(test)]
 use crate::runtime_shell_snapshot::ShellSnapshot;
+#[cfg(test)]
 use crate::session::emit_subagent_session_started;
+#[cfg(test)]
 use crate::thread::ResumeThreadWithHistoryOptions;
 use crate::thread::ThreadServiceState;
+#[cfg(test)]
 use agent_roles::AgentRoleConfig;
+#[cfg(test)]
 use agent_roles::DEFAULT_ROLE_NAME;
+#[cfg(test)]
 use agent_roles::resolve_role_config;
 use agent_runtime::AgentMetadata;
+#[cfg(test)]
 use agent_runtime::AgentMode;
 use agent_runtime::AgentRegistry;
 use agent_runtime::AgentSubtreeDeletionAdmission;
+#[cfg(test)]
 use agent_runtime::LiveAgent;
+#[cfg(test)]
 use agent_runtime::SpawnAgentOptions;
+#[cfg(test)]
 use agent_runtime::SpawnReservation;
+#[cfg(test)]
 use agent_runtime::ThreadLifecycleInputs;
+#[cfg(test)]
 use agent_runtime::ThreadSpawnPlanInput;
 use agent_runtime::agent_status_from_event;
 use agent_runtime::is_final;
+#[cfg(test)]
 use agent_runtime::normalized_thread_lifecycle_from_inputs;
+#[cfg(test)]
 use agent_runtime::prepare_thread_spawn_plan;
 use agent_runtime::should_ignore_descendant_shutdown_error;
+#[cfg(test)]
 use agent_runtime::should_release_agent_after_thread_request_error;
 use agent_runtime::AgentThreadActivityInputs;
 use agent_runtime::agent_thread_is_active_from_inputs;
+#[cfg(test)]
 use agent_runtime::thread_spawn_descendants;
 use futures::StreamExt;
 use protocol::SessionId;
@@ -31,25 +47,36 @@ use protocol::error::ProtocolErr;
 use protocol::error::ProtocolResult;
 #[cfg(test)]
 use protocol::models::ResponseItem;
+#[cfg(test)]
 use protocol::protocol::InitialHistory;
+#[cfg(test)]
 use protocol::protocol::InterAgentCommunication;
+#[cfg(test)]
 use protocol::protocol::Op;
+#[cfg(test)]
 use protocol::protocol::ResumedHistory;
+#[cfg(test)]
 use protocol::protocol::SessionSource;
+#[cfg(test)]
 use protocol::protocol::SubAgentSource;
+#[cfg(test)]
 use protocol::protocol::ThreadLifecycleStatus;
+#[cfg(test)]
 use protocol::protocol::ThreadSource;
 use state_api::AgentDeletionAdmission;
 use state_api::AgentDeletionState;
+#[cfg(test)]
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Weak;
 use thread_service_api::AgentSubtreeDeleteOutcome;
 use thread_service_api::AgentSubtreeDeleteResult;
 use thread_service_api::LiveThreadActivitySource;
+#[cfg(test)]
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadStateRuntimeSource;
 use thread_service_api::ThreadLifecycleRuntime;
+#[cfg(test)]
 use thread_store_api::ReadThreadParams;
 #[cfg(test)]
 use tokio::sync::watch;
@@ -159,6 +186,7 @@ impl AgentControl {
     }
 
     /// Spawn an agent thread with some metadata.
+    #[cfg(test)]
     pub(crate) async fn spawn_agent_with_metadata(
         &self,
         config: config_service::Config,
@@ -169,6 +197,7 @@ impl AgentControl {
         Box::pin(self.spawn_agent_internal(config, initial_operation, session_source, options))
             .await
     }
+    #[cfg(test)]
     async fn spawn_agent_internal(
         &self,
         config: config_service::Config,
@@ -283,6 +312,7 @@ impl AgentControl {
             status: self.get_status(new_thread.thread_id).await,
         })
     }
+    #[cfg(test)]
     async fn resume_single_agent_from_rollout(
         &self,
         config: config_service::Config,
@@ -466,6 +496,7 @@ impl AgentControl {
 
         Ok(resumed_thread.thread_id)
     }
+    #[cfg(test)]
     async fn validate_registered_native_resume(
         &self,
         thread_id: ThreadId,
@@ -478,6 +509,7 @@ impl AgentControl {
         }
         Ok(())
     }
+    #[cfg(test)]
     async fn cleanup_rejected_native_resume(&self, thread_id: ThreadId, registered: bool) {
         if let Ok(state) = self.upgrade() {
             // A resume owns only the live materialization, never the existing
@@ -492,6 +524,7 @@ impl AgentControl {
             }
         }
     }
+    #[cfg(test)]
     async fn rehydrate_loaded_native_agent_registration(
         &self,
         thread_id: ThreadId,
@@ -508,6 +541,7 @@ impl AgentControl {
     }
 
     /// Send rich user input items to an existing agent thread.
+    #[cfg(test)]
     pub(crate) async fn send_input(
         &self,
         agent_id: ThreadId,
@@ -541,6 +575,7 @@ impl AgentControl {
         )
         .await
     }
+    #[cfg(test)]
     pub(crate) async fn send_inter_agent_communication(
         &self,
         agent_id: ThreadId,
@@ -560,6 +595,7 @@ impl AgentControl {
             .await;
         result
     }
+    #[cfg(test)]
     async fn handle_thread_request_result(
         &self,
         agent_id: ThreadId,
@@ -579,6 +615,7 @@ impl AgentControl {
 
     /// Submit a shutdown request for a live agent without marking it explicitly closed in
     /// persisted spawn-edge state.
+    #[cfg(test)]
     pub(crate) async fn shutdown_live_agent(&self, agent_id: ThreadId) -> ProtocolResult<String> {
         let state = self.upgrade()?;
         let result = ThreadLifecycleRuntime::shutdown_live_thread(state.as_ref(), agent_id).await;
@@ -591,6 +628,7 @@ impl AgentControl {
     /// agent and any live descendants reached from the in-memory tree.
     /// Close `agent_id`: shut it down (no server-side subtree cascade; the
     /// client owns thread hierarchy).
+    #[cfg(test)]
     pub(crate) async fn close_agent(&self, agent_id: ThreadId) -> ProtocolResult<String> {
         let claimed_thread_ids = vec![agent_id];
         match self.state.begin_agent_subtree_deletion(&claimed_thread_ids) {
@@ -798,6 +836,7 @@ impl AgentControl {
         self.shutdown_agent_tree_with_descendants(agent_id, descendant_ids)
             .await
     }
+    #[cfg(test)]
     async fn shutdown_agent_tree_with_descendants(
         &self,
         agent_id: ThreadId,
@@ -813,6 +852,7 @@ impl AgentControl {
         }
         result
     }
+    #[cfg(test)]
     async fn shutdown_live_agent_record(&self, agent_id: ThreadId) -> ProtocolResult<String> {
         self.shutdown_live_agent(agent_id).await
     }
@@ -826,6 +866,7 @@ impl AgentControl {
         let _ = ThreadLifecycleRuntime::remove_live_thread(state.as_ref(), agent_id).await;
         result
     }
+    #[cfg(test)]
     async fn cleanup_rejected_spawn(&self, thread_id: ThreadId) {
         let Ok(state) = self.upgrade() else {
             return;
@@ -880,6 +921,7 @@ impl AgentControl {
     }
 
     /// Fetch the last known status for `agent_id`, returning `NotFound` when unavailable.
+    #[cfg(test)]
     pub(crate) async fn get_status(&self, agent_id: ThreadId) -> AgentStatus {
         if self.is_agent_unavailable(agent_id).await {
             return AgentStatus::NotFound;
@@ -1015,6 +1057,7 @@ impl AgentControl {
     pub(crate) fn get_agent_metadata(&self, agent_id: ThreadId) -> Option<AgentMetadata> {
         self.state.agent_metadata_for_thread(agent_id)
     }
+    #[cfg(test)]
     pub(crate) async fn is_agent_unavailable(&self, agent_id: ThreadId) -> bool {
         if self.state.agent_is_unavailable(agent_id) {
             return true;
@@ -1053,6 +1096,7 @@ impl AgentControl {
         let state = self.upgrade()?;
         ThreadLifecycleRuntime::subscribe_live_thread_status(state.as_ref(), agent_id).await
     }
+    #[cfg(test)]
     pub(crate) async fn normalized_thread_lifecycle(
         &self,
         thread_id: ThreadId,
@@ -1125,6 +1169,7 @@ impl AgentControl {
             })
     }
 
+    #[cfg(test)]
     fn prepare_thread_spawn(
         &self,
         reservation: &mut SpawnReservation,
@@ -1142,6 +1187,7 @@ impl AgentControl {
         )
     }
 
+    #[cfg(test)]
     fn prepare_thread_spawn_with_roles(
         &self,
         reservation: &mut SpawnReservation,
@@ -1169,6 +1215,7 @@ impl AgentControl {
             .upgrade()
             .ok_or_else(|| ProtocolErr::UnsupportedOperation("thread manager dropped".to_string()))
     }
+    #[cfg(test)]
     async fn inherited_shell_snapshot_for_source(
         &self,
         _state: &Arc<ThreadServiceState>,
@@ -1178,6 +1225,7 @@ impl AgentControl {
         // thread hierarchy), so it cannot inherit a parent shell snapshot.
         None
     }
+    #[cfg(test)]
     async fn inherited_exec_policy_for_source(
         &self,
         _state: &Arc<ThreadServiceState>,
@@ -1196,12 +1244,14 @@ impl AgentControl {
         // Thread hierarchy is client-owned; the server keeps no spawn-edge tree.
         Ok(Vec::new())
     }
+    #[cfg(test)]
     async fn live_thread_spawn_children(
         &self,
     ) -> ProtocolResult<HashMap<ThreadId, Vec<(ThreadId, AgentMetadata)>>> {
         // Thread hierarchy is client-owned; the server keeps no spawn-edge tree.
         Ok(HashMap::new())
     }
+    #[cfg(test)]
     async fn persist_thread_spawn_edge_for_source(
         &self,
         _child_thread_id: ThreadId,
@@ -1210,6 +1260,7 @@ impl AgentControl {
         // No persisted spawn-edge table exists anymore.
         Ok(())
     }
+    #[cfg(test)]
     async fn live_thread_spawn_descendants(
         &self,
         root_thread_id: ThreadId,
