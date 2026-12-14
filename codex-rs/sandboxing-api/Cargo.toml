@@ -13,7 +13,6 @@ doctest = false
 workspace = true
 
 [dependencies]
-anyhow = { workspace = true }
 exec-server-api = { workspace = true }
 permissions-service-api = { workspace = true }
 file-system = { workspace = true }
@@ -23,10 +22,6 @@ protocol = { workspace = true }
 session-telemetry-api = { workspace = true }
 utils-absolute-path = { workspace = true }
 dunce = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
-tokio-util = { workspace = true }
-tracing = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
