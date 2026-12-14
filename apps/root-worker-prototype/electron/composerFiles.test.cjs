@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const policy = require("../shared/composerFilePolicy.json");
 const { composerFileInputs } = require("./composerFiles.cjs");
 const { buildTurnInput } = require("./turnInput.cjs");
-const { buildSteerRequest } = require("./sendMessageRequest.cjs");
+const { buildThreadInputRequest } = require("./sendMessageRequest.cjs");
 
 const bytes = (text) => new TextEncoder().encode(text).buffer;
 const file = (text, name = "notes.md") => ({ name, bytes: bytes(text) });
@@ -69,11 +69,11 @@ test("File-selected image emits once and pasted image path stays unchanged", () 
 
 test("turn start input and steer input share actual file projection and whole-batch rejection", () => {
   const payload = { threadId: "a", expectedTurnId: "turn-1", text: "", files: [file("")] };
-  assert.deepEqual(buildSteerRequest(payload).params.input, buildTurnInput(payload));
+  assert.deepEqual(buildThreadInputRequest(payload).params.input, buildTurnInput(payload));
   assert.equal(buildTurnInput(payload).length, 1);
   const bad = { ...payload, files: [file("good"), { name: "bad", bytes: null }] };
   assert.throws(() => buildTurnInput(bad), /invalid/);
-  assert.throws(() => buildSteerRequest(bad), /invalid/);
+  assert.throws(() => buildThreadInputRequest(bad), /invalid/);
   assert.deepEqual(buildTurnInput({ text: " body ", files: [] }), [
     { type: "text", text: "body", text_elements: [] },
   ]);

@@ -55,6 +55,79 @@ async fn apply_owned_display_projection_blocking(
 }
 
 impl TurnRequestProcessor {
+    /// Make sure a persisted thread is live before `thread/input` delivers to it.
+    ///
+    /// `thread/input` is a delivery entry point (client composer sends and
+    /// inter-agent follow-ups), not a read: a client can legitimately target a
+    /// thread that the idle-unload watcher has already evicted from the live
+    /// map. Every other delivery path (`turn/start`, `thread/read`, MCP push)
+    /// cold-loads the persisted thread first, so this mirrors that behavior
+    /// instead of failing with a spurious `thread not found`.
+    ///
+    /// Already-live threads return immediately; nothing here starts a turn on
+    /// its own. The prewarm policy is `Schedule` because the input will very
+    /// likely start (or continue) a turn that needs the tool surface.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the per-thread resume lock must be held across the load so concurrent thread/input deliveries load the thread exactly once"
+    )]
+    pub(super) async fn ensure_thread_loaded_for_input(
+        &self,
+        thread_id: ThreadId,
+    ) -> Result<(), JSONRPCErrorError> {
+        if self
+            .pending_thread_unloads
+            .lock()
+            .await
+            .contains(&thread_id)
+        {
+            return Err(thread_closing_error(thread_id));
+        }
+        if self
+            .live_thread_inspection
+            .is_live_thread_loaded(thread_id)
+            .await
+        {
+            return Ok(());
+        }
+        let lock = self
+            .thread_state_manager
+            .startup_resume_lock(thread_id)
+            .await;
+        let _resume = lock.lock().await;
+        // A concurrent delivery (or a racing turn/start) may have loaded the
+        // thread while we waited on the lock.
+        if self
+            .live_thread_inspection
+            .is_live_thread_loaded(thread_id)
+            .await
+        {
+            return Ok(());
+        }
+        let mut phases = TurnStartPhases::start();
+        self.ensure_persisted_native_thread_loaded(
+            thread_id,
+            /*parent_trace*/ None,
+            &mut phases,
+            thread_service::StartupPrewarmPolicy::Schedule,
+        )
+        .await
+        .map(|_| ())
+        // A cold load for delivery must keep the established "thread not found"
+        // error shape: `thread_store_resume_read_error` turns a missing rollout
+        // into "no rollout found for thread id …", which callers (and the
+        // client) treat as a different failure than an unknown thread. Map that
+        // single case back so `thread/input` to a genuinely unknown thread still
+        // reports `thread not found`.
+        .map_err(|error| {
+            if error.message.starts_with("no rollout found for thread id") {
+                thread_not_found_error(thread_id)
+            } else {
+                error
+            }
+        })
+    }
+
     pub(super) async fn ensure_persisted_native_thread_loaded(
         &self,
         thread_id: ThreadId,

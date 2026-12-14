@@ -75,6 +75,7 @@ async fn thread_input_on_idle_thread_starts_a_turn() -> Result<()> {
         .send_thread_input_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: text_input("hello"),
+            queue_for_next_turn: false,
         })
         .await?;
     let input_resp: JSONRPCResponse = timeout(
@@ -105,7 +106,7 @@ async fn thread_input_on_idle_thread_starts_a_turn() -> Result<()> {
 }
 
 #[tokio::test]
-async fn thread_input_while_turn_active_queues_without_starting_a_new_turn() -> Result<()> {
+async fn thread_input_queue_for_next_turn_parks_without_starting_a_new_turn() -> Result<()> {
     let tmp = TempDir::new()?;
     let codex_home = tmp.path().join("codex_home");
     std::fs::create_dir(&codex_home)?;
@@ -150,11 +151,12 @@ async fn thread_input_while_turn_active_queues_without_starting_a_new_turn() -> 
     )
     .await??;
 
-    // Queue input while the turn is active.
+    // Queue input for the next turn while the turn is active.
     let input_req = mcp
         .send_thread_input_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: text_input("queued"),
+            queue_for_next_turn: true,
         })
         .await?;
     let input_resp: JSONRPCResponse = timeout(
@@ -201,6 +203,95 @@ async fn thread_input_while_turn_active_queues_without_starting_a_new_turn() -> 
     Ok(())
 }
 
+/// Default `thread/input` (no `queueForNextTurn`) is a direct send: while a
+/// turn is running it injects into that turn instead of parking on the idle
+/// next-turn queue.
+#[tokio::test]
+async fn thread_input_defaults_to_injecting_into_the_active_turn() -> Result<()> {
+    let tmp = TempDir::new()?;
+    let codex_home = tmp.path().join("codex_home");
+    std::fs::create_dir(&codex_home)?;
+    let working_directory = tmp.path().join("workdir");
+    std::fs::create_dir(&working_directory)?;
+
+    let server =
+        create_mock_responses_server_sequence_unchecked(vec![create_shell_command_sse_response(
+            vec!["sleep".to_string(), "10".to_string()],
+            Some(&working_directory),
+            Some(10_000),
+            "call_sleep",
+        )?])
+        .await;
+    write_mock_responses_config_toml_with_chatgpt_base_url(
+        &codex_home,
+        &server.uri(),
+        &server.uri(),
+    )?;
+
+    let mut mcp = McpProcess::new_without_managed_config(&codex_home).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let ThreadStartResponse { thread, .. } = start_thread(&mut mcp).await?;
+
+    let turn_req = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread.id.clone(),
+            input: text_input("run sleep"),
+            cwd: Some(working_directory.clone()),
+            ..Default::default()
+        })
+        .await?;
+    let turn_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
+    )
+    .await??;
+    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let _started: JSONRPCNotification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("turn/started"),
+    )
+    .await??;
+
+    let input_req = mcp
+        .send_thread_input_request(ThreadInputParams {
+            thread_id: thread.id.clone(),
+            input: text_input("steer now"),
+            queue_for_next_turn: false,
+        })
+        .await?;
+    let input_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(input_req)),
+    )
+    .await??;
+    assert_eq!(input_resp.result, serde_json::json!({}));
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(input_resp)?;
+
+    // Injected input must not sit on the idle next-turn queue.
+    let read_req = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_req)),
+    )
+    .await??;
+    let read: ThreadReadResponse = to_response::<ThreadReadResponse>(read_resp)?;
+    let pending_count = read.thread.pending_input.map(|pending| pending.count).unwrap_or(0);
+    assert_eq!(
+        pending_count, 0,
+        "default thread/input must inject into the active turn, not the next-turn queue"
+    );
+
+    mcp.interrupt_turn_and_wait_for_aborted(thread.id, turn.id, DEFAULT_READ_TIMEOUT)
+        .await?;
+
+    Ok(())
+}
+
 #[tokio::test]
 async fn thread_input_unknown_thread_is_rejected() -> Result<()> {
     let tmp = TempDir::new()?;
@@ -224,6 +315,7 @@ async fn thread_input_unknown_thread_is_rejected() -> Result<()> {
         .send_thread_input_request(ThreadInputParams {
             thread_id: missing_thread_id.clone(),
             input: text_input("hello"),
+            queue_for_next_turn: false,
         })
         .await?;
     let input_err: JSONRPCError = timeout(
@@ -263,6 +355,7 @@ async fn thread_input_rejects_oversized_text_input() -> Result<()> {
         .send_thread_input_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: text_input(&oversized_input),
+            queue_for_next_turn: false,
         })
         .await?;
     let input_err: JSONRPCError = timeout(
@@ -314,6 +407,7 @@ async fn thread_input_rejects_oversized_inter_agent_content() -> Result<()> {
                 operation: "followup_task".to_string(),
                 content: oversized_content.clone(),
             }],
+            queue_for_next_turn: false,
         })
         .await?;
     let input_err: JSONRPCError = timeout(
@@ -353,6 +447,7 @@ async fn thread_input_rejects_empty_input() -> Result<()> {
         .send_thread_input_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: Vec::new(),
+            queue_for_next_turn: false,
         })
         .await?;
     let input_err: JSONRPCError = timeout(

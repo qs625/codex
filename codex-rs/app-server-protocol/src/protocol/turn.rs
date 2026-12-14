@@ -177,15 +177,24 @@ pub struct TurnSteerResponse {
 pub struct ThreadInputParams {
     pub thread_id: String,
     pub input: Vec<UserInput>,
+    /// When `true`, append the input to the thread's next-turn queue instead of
+    /// injecting it into the running turn. The queued input stays unconsumed
+    /// until the next turn starts, and starts one immediately when the thread is
+    /// idle. Defaults to `false`, which is the plain "send this now" semantics.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub queue_for_next_turn: bool,
 }
 
 /// Acknowledgement that the input was accepted for the thread.
 ///
-/// The response intentionally carries no turn identity: `thread/input` is a
-/// turn-agnostic submission. When the thread is idle the input starts a new
-/// turn immediately; when a turn is active the input is queued and consumed by
-/// the next turn. Callers observe progress through thread/turn notifications,
-/// not through this response.
+/// `thread/input` is the single "send this input" entry point. By default it
+/// injects the input into the running turn (the same path a steer uses) and
+/// starts a new turn when the thread is idle. With `queueForNextTurn` the input
+/// is parked on the idle next-turn queue instead, matching the composer's
+/// "send in order" affordance.
+///
+/// The response intentionally carries no turn identity: callers observe
+/// progress through thread/turn notifications, not through this response.
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]

@@ -142,6 +142,63 @@ async fn start_thread(mcp: &mut McpProcess) -> Result<String> {
     Ok(thread.id)
 }
 
+/// `thread/input` must cold-load a persisted thread that was idle-unloaded,
+/// instead of failing with a spurious "thread not found". This is the delivery
+/// path behind inter-agent follow-ups and the composer, so an unloaded agent
+/// thread has to stay reachable.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_input_to_unloaded_thread_cold_loads_and_starts_a_turn() -> Result<()> {
+    let bin = test_stdio_server_bin();
+    let provider = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    let pid_file = codex_home.path().join("mcp-child.pid");
+    write_config_with_stdio_mcp(codex_home.path(), &provider.uri(), &pid_file, &bin)?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let thread_id = start_thread(&mut mcp).await?;
+    // Detach and wait for the real idle unload so delivery has to restore the
+    // thread from disk.
+    mcp.send_thread_unsubscribe_request(app_server_protocol::ThreadUnsubscribeParams {
+        thread_id: thread_id.clone(),
+    })
+    .await?;
+    wait_for_thread_unloaded(&mut mcp, &thread_id).await?;
+
+    let input_id = mcp
+        .send_thread_input_request(app_server_protocol::ThreadInputParams {
+            thread_id: thread_id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "hello after unload".to_string(),
+                text_elements: Vec::new(),
+            }],
+            queue_for_next_turn: false,
+        })
+        .await?;
+    let input_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(input_id)),
+    )
+    .await??;
+    let _: app_server_protocol::ThreadInputResponse = to_response(input_resp)?;
+
+    // Idle input starts a turn, so the thread must be live again and the turn
+    // must run to completion.
+    let _started: app_server_protocol::JSONRPCNotification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("turn/started"),
+    )
+    .await??;
+    let _completed: app_server_protocol::JSONRPCNotification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("turn/completed"),
+    )
+    .await??;
+
+    Ok(())
+}
+
 /// Reading a thread that was closed (so it must be restored from disk) must
 /// not spawn the MCP child.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
