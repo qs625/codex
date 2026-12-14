@@ -1089,6 +1089,42 @@ async fn stale_cache_with_mismatched_client_version_falls_back_to_bundled() {
 }
 
 #[tokio::test]
+async fn offline_serves_stale_cache_without_fetching() {
+    let cached_models = vec![remote_model("offline-stale", "Offline Stale", /*priority*/ 1)];
+    let codex_home = tempdir().expect("temp dir");
+    let writer_endpoint = TestModelsEndpoint::new(vec![cached_models.clone()]);
+    let writer = openai_manager_for_tests(codex_home.path().to_path_buf(), writer_endpoint);
+    writer
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("initial refresh succeeds");
+    writer
+        .inner
+        .cache_manager
+        .manipulate_cache_for_test(|fetched_at| {
+            *fetched_at = Utc::now() - chrono::Duration::hours(1);
+        })
+        .await
+        .expect("cache manipulation succeeds");
+
+    // A new manager over the same home sees the expired cache. `Offline` must
+    // serve it without ever hitting the network.
+    let offline_endpoint = TestModelsEndpoint::new(Vec::new());
+    let offline =
+        openai_manager_for_tests(codex_home.path().to_path_buf(), offline_endpoint.clone());
+    let catalog = offline.raw_model_catalog(RefreshStrategy::Offline).await;
+
+    assert_models_contain(&catalog.models, &cached_models);
+    // Give any erroneously scheduled background refresh a chance to start.
+    tokio::task::yield_now().await;
+    assert_eq!(
+        offline_endpoint.fetch_count(),
+        0,
+        "Offline must serve stale cache without fetching"
+    );
+}
+
+#[tokio::test]
 async fn missing_cache_falls_back_to_bundled_catalog() {
     let codex_home = tempdir().expect("temp dir");
     // No prior refresh, so no cache file exists on disk.

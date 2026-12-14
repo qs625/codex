@@ -366,7 +366,11 @@ impl OpenAiModelsManager {
                 refresh_strategy,
                 RefreshStrategy::Offline | RefreshStrategy::OnlineIfUncached
             ) {
-                self.try_load_cache().await;
+                self.try_load_cache(matches!(
+                    refresh_strategy,
+                    RefreshStrategy::OnlineIfUncached
+                ))
+                .await;
             }
             return Ok(());
         }
@@ -374,12 +378,15 @@ impl OpenAiModelsManager {
         match refresh_strategy {
             RefreshStrategy::Offline => {
                 // Only try to load from cache, never fetch
-                self.try_load_cache().await;
+                self.try_load_cache(/*allow_stale_refresh*/ false).await;
                 Ok(())
             }
             RefreshStrategy::OnlineIfUncached => {
                 // Try cache first, fall back to online if unavailable
-                if self.try_load_cache().await {
+                if self
+                    .try_load_cache(/*allow_stale_refresh*/ true)
+                    .await
+                {
                     info!("models cache: using cached models for OnlineIfUncached");
                     return Ok(());
                 }
@@ -536,7 +543,11 @@ impl OpenAiModelsManager {
     }
 
     /// Attempt to satisfy the refresh from the cache when it matches the provider and TTL.
-    async fn try_load_cache(&self) -> bool {
+    ///
+    /// `allow_stale_refresh` controls what a stale (TTL-expired) hit does: when
+    /// true a background refresh is scheduled; when false (e.g. `Offline`) the
+    /// stale entry is served without any network request.
+    async fn try_load_cache(&self, allow_stale_refresh: bool) -> bool {
         if self.inner.cache_policy == ModelCachePolicy::Disabled {
             info!("models cache: disabled for provider");
             return false;
@@ -575,7 +586,7 @@ impl OpenAiModelsManager {
             stale,
             "models cache: cache entry applied"
         );
-        if stale {
+        if stale && allow_stale_refresh {
             // Serving stale data must never become a permanent substitute for a
             // real refresh: schedule one now so the next lookup can observe a
             // current catalog.
