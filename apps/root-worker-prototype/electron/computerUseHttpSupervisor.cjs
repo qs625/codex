@@ -217,6 +217,11 @@ function createComputerUseHttpSupervisor({
         running = null;
         runningAdmitted = false;
       }
+      // The helper is gone, so its reserved loopback port is released. Drop
+      // the endpoint too: the next start reserves a fresh port instead of
+      // retrying forever against a port another process may have taken.
+      endpoint = null;
+      token = null;
       return { stopped: true, pid };
     })().finally(() => {
       stopping = null;

@@ -173,6 +173,32 @@ test("failed stop retains the exact child handle and can be retried", async () =
   assert.equal(supervisor.pid, null);
 });
 
+test("a proven stop releases the loopback port so the next start reserves a new one", async () => {
+  const ports = [43128, 43129];
+  const children = [fakeChild(4110), fakeChild(4111)];
+  const supervisor = createComputerUseHttpSupervisor({
+    executablePath: "/helper",
+    reservePort: async () => ports.shift(),
+    randomToken: () => "t".repeat(32),
+    spawnProcess() {
+      const child = children.shift();
+      queueMicrotask(() => writeReady(child, `instance-${child.pid}`));
+      return child;
+    },
+    requestHealth: async ({ healthUrl }) => {
+      const pid = healthUrl.includes(":43128") ? 4110 : 4111;
+      return { pid, instanceId: `instance-${pid}` };
+    },
+  });
+
+  const first = await supervisor.start();
+  assert.equal(first[COMPUTER_USE_HTTP_URL_ENV], "http://127.0.0.1:43128/mcp");
+  await supervisor.stop();
+  const second = await supervisor.start();
+  assert.equal(second[COMPUTER_USE_HTTP_URL_ENV], "http://127.0.0.1:43129/mcp");
+  await supervisor.stop();
+});
+
 test("start during stop waits for exact old exit and late old exit cannot clear replacement", async () => {
   const events = [];
   const first = fakeChild(4106);
