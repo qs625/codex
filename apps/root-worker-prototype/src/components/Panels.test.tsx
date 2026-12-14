@@ -1144,7 +1144,7 @@ test("SidebarPanel keeps project header actions compact and visible", () => {
 
   assert.match(
     css,
-    /\.project-create-button,\s*\.app-annotation-trigger \{[\s\S]*width: 24px;[\s\S]*height: 24px;[\s\S]*background: transparent;[\s\S]*color: #78716c;/,
+    /\.project-create-button,\s*\.app-annotation-trigger \{[\s\S]*width: 24px;[\s\S]*height: 24px;[\s\S]*background: transparent;[\s\S]*color: var\(--text-secondary\);/,
   );
   assert.match(
     css,

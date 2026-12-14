@@ -46,8 +46,8 @@
 
 .cloud-agent-subtitle {
   margin: 4px 0 0;
-  color: #78716c;
-  font-size: 12.5px;
+  color: #6b6560;
+  font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -112,7 +112,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: #78716c;
+  color: #6b6560;
   cursor: pointer;
 }
 
@@ -130,7 +130,7 @@
   padding: 2px 4px;
   border: 0;
   background: transparent;
-  color: #78716c;
+  color: #6b6560;
   font: inherit;
   cursor: pointer;
 }
@@ -144,7 +144,7 @@
   border-radius: 12px;
   background: #fffbeb;
   color: #92400e;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .cloud-agent-partial {
@@ -223,7 +223,7 @@
 }
 
 .cloud-agent-filter-count {
-  color: #a8a29e;
+  color: #716a64;
 }
 
 .cloud-agent-table {
@@ -241,8 +241,8 @@
   padding: 9px 14px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.08);
   background: #fafaf9;
-  color: #78716c;
-  font-size: 11.5px;
+  color: #6b6560;
+  font-size: 12px;
   font-weight: 600;
   text-align: left;
 }
@@ -310,15 +310,15 @@
 
 .cloud-agent-row-sub,
 .cloud-agent-card-sub {
-  color: #78716c;
-  font-size: 11.5px;
+  color: #6b6560;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
 .cloud-agent-unbound {
   display: block;
-  color: #b45309;
-  font-size: 11.5px;
+  color: #92400e;
+  font-size: 12px;
 }
 
 .cloud-agent-bot-name {
@@ -328,8 +328,8 @@
 
 .cloud-agent-appid {
   display: block;
-  color: #78716c;
-  font-size: 11.5px;
+  color: #6b6560;
+  font-size: 12px;
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
 }
 
@@ -341,7 +341,7 @@
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 6px;
   color: #57534e;
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -369,17 +369,17 @@
 
 .cloud-agent-status.ok { color: #166534; }
 .cloud-agent-status.attention { color: #166534; }
-.cloud-agent-status.stopped { color: #78716c; }
+.cloud-agent-status.stopped { color: #6b6560; }
 .cloud-agent-status.failed { color: #b91c1c; }
-.cloud-agent-status.unknown { color: #78716c; }
+.cloud-agent-status.unknown { color: #6b6560; }
 
 .cloud-agent-expiry {
-  color: #b45309;
-  font-size: 11.5px;
+  color: #92400e;
+  font-size: 12px;
 }
 
 .cloud-agent-created {
-  color: #78716c;
+  color: #6b6560;
   font-size: 12px;
   white-space: nowrap;
 }
@@ -445,8 +445,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
-  color: #78716c;
-  font-size: 11.5px;
+  color: #6b6560;
+  font-size: 12px;
 }
 
 .cloud-agent-empty {
@@ -467,7 +467,7 @@
 
 .cloud-agent-empty p {
   margin: 0;
-  color: #78716c;
+  color: #6b6560;
 }
 
 .cloud-agent-failed {
@@ -487,8 +487,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 8px 6px;
-  color: #a8a29e;
-  font-size: 10.5px;
+  color: #716a64;
+  font-size: 11px;
   letter-spacing: 0.04em;
 }
 
@@ -502,7 +502,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #78716c;
+  color: #6b6560;
   cursor: pointer;
 }
 
@@ -558,14 +558,14 @@
 }
 
 .cloud-agent-sidebar-name {
-  font-size: 12.5px;
+  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .cloud-agent-sidebar-sub {
-  color: #78716c;
+  color: #6b6560;
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -575,8 +575,8 @@
 .cloud-agent-sidebar-empty {
   margin: 0;
   padding: 2px 9px 6px;
-  color: #a8a29e;
-  font-size: 11.5px;
+  color: #716a64;
+  font-size: 12px;
 }
 
 /* Wizard */
@@ -641,7 +641,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: #a8a29e;
+  color: #716a64;
   font: inherit;
   cursor: default;
 }
@@ -674,8 +674,8 @@
 }
 
 .cloud-agent-step.done .cloud-agent-step-index {
-  border-color: #16a34a;
-  color: #16a34a;
+  border-color: #166534;
+  color: #166534;
 }
 
 .cloud-agent-wizard-body {
@@ -709,8 +709,8 @@
 
 .cloud-agent-panel-sub {
   margin: 0 0 12px;
-  color: #78716c;
-  font-size: 12.5px;
+  color: #6b6560;
+  font-size: 13px;
   line-height: 1.55;
 }
 
@@ -722,16 +722,16 @@
 }
 
 .cloud-agent-field > span {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
 .cloud-agent-field em {
   margin-left: 6px;
-  color: #a8a29e;
+  color: #716a64;
   font-style: normal;
   font-weight: 400;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .cloud-agent-field input,
@@ -749,13 +749,13 @@
 
 .cloud-agent-field input:focus,
 .cloud-agent-field textarea:focus {
-  outline: 2px solid #3b6ef5;
+  outline: 2px solid #2563eb;
   outline-offset: -1px;
 }
 
 .cloud-agent-field small {
-  color: #a8a29e;
-  font-size: 11.5px;
+  color: #716a64;
+  font-size: 12px;
 }
 
 .cloud-agent-field-error {
@@ -785,7 +785,7 @@
 .cloud-agent-confirm-list dt,
 .cloud-agent-rail-card dt {
   flex: 0 0 auto;
-  color: #78716c;
+  color: #6b6560;
   font-size: 12px;
 }
 
@@ -796,7 +796,7 @@
   min-width: 0;
   text-align: right;
   overflow-wrap: anywhere;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .cloud-agent-confirm-list > div {
@@ -814,8 +814,8 @@
 
 .cloud-agent-note-card p {
   margin: 6px 0 0;
-  color: #78716c;
-  font-size: 12.5px;
+  color: #6b6560;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -825,8 +825,8 @@
 
 .cloud-agent-start-card p {
   margin: 6px 0 0;
-  color: #78716c;
-  font-size: 12.5px;
+  color: #6b6560;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -844,7 +844,7 @@
 }
 
 .cloud-agent-radio-card.selected {
-  border-color: #3b6ef5;
+  border-color: #2f5bd8;
   box-shadow: 0 0 0 1px rgba(59, 110, 245, 0.2);
 }
 
@@ -857,8 +857,8 @@
 
 .cloud-agent-radio-card p {
   margin: 6px 0 0;
-  color: #78716c;
-  font-size: 12.5px;
+  color: #6b6560;
+  font-size: 13px;
   line-height: 1.55;
 }
 
@@ -877,12 +877,12 @@
   margin: 0 0 10px;
   padding-left: 18px;
   color: #57534e;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.9;
 }
 
 .cloud-agent-new-bot li.done {
-  color: #16a34a;
+  color: #166534;
 }
 
 .cloud-agent-new-bot-actions {
@@ -941,8 +941,8 @@
 }
 
 .cloud-agent-profile-meta {
-  color: #78716c;
-  font-size: 11.5px;
+  color: #6b6560;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
@@ -954,7 +954,7 @@
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid rgba(0, 0, 0, 0.08);
-  color: #78716c;
+  color: #6b6560;
   font-size: 12px;
 }
 
@@ -988,8 +988,8 @@
 
 .cloud-agent-confirm p {
   margin: 0;
-  color: #78716c;
-  font-size: 12.5px;
+  color: #6b6560;
+  font-size: 13px;
 }
 
 .cloud-agent-confirm-actions {
@@ -1023,15 +1023,15 @@
 
 .cloud-agent-optional {
   margin-left: 6px;
-  color: #a8a29e;
-  font-size: 11.5px;
+  color: #716a64;
+  font-size: 12px;
   font-weight: 400;
 }
 
 .cloud-agent-auth-body {
   margin: 6px 0 0;
-  color: #78716c;
-  font-size: 12.5px;
+  color: #6b6560;
+  font-size: 13px;
   line-height: 1.55;
 }
 
@@ -1047,8 +1047,8 @@
   justify-content: space-between;
   gap: 10px;
   margin-top: 10px;
-  color: #78716c;
-  font-size: 12.5px;
+  color: #6b6560;
+  font-size: 13px;
 }
 
 .cloud-agent-auth-waiting {
@@ -1094,11 +1094,11 @@
 
 .cloud-agent-auth-detail p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .cloud-agent-auth-scope {
-  color: #78716c;
+  color: #6b6560;
 }
 
 .cloud-agent-auth-code {
@@ -1125,7 +1125,7 @@
 }
 
 .cloud-agent-auth-countdown {
-  color: #78716c;
+  color: #6b6560;
   font-size: 12px;
 }
 
@@ -1139,13 +1139,13 @@
   border-radius: 8px;
   background: #fffbeb;
   color: #92400e;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .cloud-agent-auth-expired > p {
   margin: 0 0 8px;
-  color: #78716c;
-  font-size: 12.5px;
+  color: #6b6560;
+  font-size: 13px;
 }
 
 .cloud-agent-auth-expired-actions {
@@ -1156,8 +1156,8 @@
 }
 
 .cloud-agent-auth-hint {
-  color: #a8a29e;
-  font-size: 11.5px;
+  color: #716a64;
+  font-size: 12px;
 }
 
 .cloud-agent-auth-footer {
@@ -1175,7 +1175,7 @@
   gap: 10px;
   margin-top: 8px;
   color: #166534;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* Detail */
@@ -1201,7 +1201,7 @@
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
-  color: #78716c;
+  color: #6b6560;
   font-size: 15px;
   cursor: pointer;
 }
@@ -1218,7 +1218,7 @@
   height: 34px;
   border-radius: 10px;
   background: #eef2ff;
-  color: #3b6ef5;
+  color: #2f5bd8;
   font-weight: 600;
 }
 
@@ -1251,7 +1251,7 @@
   padding: 0 7px;
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .cloud-agent-status-pill.ok {
@@ -1261,12 +1261,12 @@
 
 .cloud-agent-status-pill.attention {
   border-color: rgba(180, 83, 9, 0.3);
-  color: #b45309;
+  color: #92400e;
 }
 
 .cloud-agent-status-pill.stopped,
 .cloud-agent-status-pill.unknown {
-  color: #78716c;
+  color: #6b6560;
 }
 
 .cloud-agent-status-pill.failed {
@@ -1291,7 +1291,7 @@
   border-radius: 12px;
   background: #fef2f2;
   color: #7f1d1d;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .cloud-agent-alert p {
@@ -1327,8 +1327,8 @@
 
 .cloud-agent-conversation-empty {
   margin: 0;
-  color: #a8a29e;
-  font-size: 12.5px;
+  color: #716a64;
+  font-size: 13px;
 }
 
 .cloud-agent-rail {
@@ -1366,7 +1366,7 @@
 
 .cloud-agent-rail-card h3 {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -1507,7 +1507,7 @@
   }
 
   .cloud-agent-card-bot > span:first-child {
-    color: #78716c;
+    color: #6b6560;
     font-size: 12px;
   }
 
@@ -1564,7 +1564,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    color: #78716c;
+    color: #6b6560;
     font-weight: 400;
     font-size: 12px;
   }
