@@ -9847,7 +9847,6 @@ dependencies = [
 name = "sandboxing-api"
 version = "0.0.0"
 dependencies = [
- "anyhow",
  "dunce",
  "exec-server-api",
  "file-system",
@@ -9856,12 +9855,8 @@ dependencies = [
  "permissions-service-api",
  "pretty_assertions",
  "protocol",
- "serde",
  "session-telemetry-api",
  "tempfile",
- "tokio",
- "tokio-util",
- "tracing",
  "utils-absolute-path",
 ]
 
