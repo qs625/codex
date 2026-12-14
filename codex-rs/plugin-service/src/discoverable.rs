@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use plugin_service_api::PluginHookSource;
 use plugin_service_api::PluginRuntime;
 use plugin_service_api::PluginsConfigInput;
 use tool_service_api::DiscoverablePluginInfo;
@@ -23,22 +22,6 @@ pub async fn list_tool_suggest_discoverable_plugins(
         )
         .await
         .map_err(anyhow::Error::msg)
-}
-
-pub async fn load_plugin_hooks_for_config(
-    plugin_runtime: &dyn PluginRuntime,
-    plugins_input: &PluginsConfigInput,
-    plugin_hooks_enabled: bool,
-) -> (Vec<PluginHookSource>, Vec<String>) {
-    if !plugin_hooks_enabled {
-        return (Vec::new(), Vec::new());
-    }
-
-    let plugin_outcome = plugin_runtime.plugins_for_config(plugins_input).await;
-    (
-        plugin_outcome.effective_plugin_hook_sources(),
-        plugin_outcome.effective_plugin_hook_warnings(),
-    )
 }
 
 #[cfg(test)]
