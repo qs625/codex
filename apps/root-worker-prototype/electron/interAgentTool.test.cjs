@@ -74,12 +74,35 @@ test("spawn_agent assigns a child path, parent link and nickname", async () => {
   assert.equal(record.parentThreadId, "caller-1");
 });
 
-test("duplicate task names get a deterministic numeric suffix", async () => {
-  const { deps } = makeDeps();
+test("a live duplicate task name is rejected instead of silently renamed", async () => {
+  const { deps, store } = makeDeps();
   const first = await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
-  const second = await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "b" }, deps);
   assert.equal(first.structuredContent.agentPath, "/self/worker");
-  assert.equal(second.structuredContent.agentPath, "/self/worker_2");
+  const second = await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "b" }, deps);
+  assert.equal(second.isError, true);
+  assert.equal(second.structuredContent.error.code, "name_taken");
+  // The caller-supplied name is authoritative: no `_2` path is created.
+  assert.equal(store.getByPath("/self/worker_2"), null);
+  assert.equal(store.list().length, 1);
+});
+
+test("a closed agent's path is reclaimed instead of forcing a numeric suffix", async () => {
+  const { deps, store } = makeDeps();
+  const first = await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  assert.equal(first.structuredContent.agentPath, "/self/worker");
+  const closed = await executeInterAgentTool("close_agent", { target: "/self/worker" }, deps);
+  assert.equal(closed.isError, false);
+  assert.notEqual(store.getByPath("/self/worker").closedAt, null);
+
+  const respawned = await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "b" }, deps);
+  assert.equal(respawned.isError, false);
+  assert.equal(respawned.structuredContent.agentPath, "/self/worker");
+  assert.equal(respawned.structuredContent.taskName, "worker");
+  const record = store.getByPath("/self/worker");
+  assert.equal(record.closedAt, null);
+  assert.equal(record.threadId, respawned.structuredContent.threadId);
+  // The reclaimed path is the only record for this name; no `_2` residue.
+  assert.equal(store.getByPath("/self/worker_2"), null);
 });
 
 test("nicknames stay unique with the protocol ordinal suffix", async () => {

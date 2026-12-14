@@ -101,12 +101,14 @@ class InterAgentStore {
     this.db.exec(SCHEMA);
   }
 
-  /// Reserves the next free path for `taskName` under `parentPath`.
+  /// Reserves the exact path `<parentPath>/<taskName>` for the caller.
   ///
-  /// Runs inside a single transaction that both picks the suffix and inserts a
-  /// placeholder row, so two concurrent spawns can never pick the same path.
-  /// The placeholder has an empty thread id until the caller fills it in with
-  /// `attachThread`; a failed spawn releases it with `releasePath`.
+  /// The caller-supplied name is authoritative: we never silently rename it.
+  /// If a live agent already holds that path we return a `name_taken` error so
+  /// the caller can pick another name explicitly. A path held only by a closed
+  /// row is reclaimed in place (reset to a fresh placeholder) so closing an
+  /// agent frees its name. Runs inside one transaction, so two concurrent
+  /// spawns can never both claim the same path.
   allocatePath({ parentPath, taskName }) {
     const base = normalizeTaskName(taskName);
     if (!base) {
@@ -119,17 +121,33 @@ class InterAgentStore {
     if (parentPath != null && !normalizedParent) {
       return agentError("invalid_parent", "Parent agent path is not a valid agent path.");
     }
+    const agentPath = normalizedParent ? `${normalizedParent}/${base}` : `/${base}`;
     try {
       this.db.exec("BEGIN IMMEDIATE");
-      let candidate = base;
-      let suffix = 1;
-      let agentPath = normalizedParent ? `${normalizedParent}/${candidate}` : `/${candidate}`;
-      while (
-        this.db.prepare("SELECT 1 FROM inter_agents WHERE agent_path = ?").get(agentPath)
-      ) {
-        suffix += 1;
-        candidate = `${base}_${suffix}`;
-        agentPath = normalizedParent ? `${normalizedParent}/${candidate}` : `/${candidate}`;
+      const existing = this.db
+        .prepare("SELECT closed_at FROM inter_agents WHERE agent_path = ?")
+        .get(agentPath);
+      if (existing && existing.closed_at == null) {
+        this.db.exec("ROLLBACK");
+        return agentError(
+          "name_taken",
+          `Agent path ${agentPath} is already in use by a live agent; choose a different task_name.`,
+        );
+      }
+      if (existing) {
+        // Reclaim a closed row in place: reset it to a fresh placeholder so the
+        // path is reused without a suffix and without stale thread/parent links.
+        this.db
+          .prepare(
+            `UPDATE inter_agents
+               SET thread_id = '', parent_thread_id = NULL, task_name = ?,
+                   nickname = NULL, agent_role = NULL, created_at = ?,
+                   closed_at = NULL
+             WHERE agent_path = ?`,
+          )
+          .run(base, this.now(), agentPath);
+        this.db.exec("COMMIT");
+        return { ok: true, taskName: base, agentPath };
       }
       this.db
         .prepare(
@@ -137,9 +155,9 @@ class InterAgentStore {
              (agent_path, thread_id, parent_thread_id, task_name, nickname, agent_role, created_at, closed_at)
            VALUES (?, '', NULL, ?, NULL, NULL, ?, NULL)`,
         )
-        .run(agentPath, candidate, this.now());
+        .run(agentPath, base, this.now());
       this.db.exec("COMMIT");
-      return { ok: true, taskName: candidate, agentPath };
+      return { ok: true, taskName: base, agentPath };
     } catch (error) {
       this.rollback();
       return agentError(

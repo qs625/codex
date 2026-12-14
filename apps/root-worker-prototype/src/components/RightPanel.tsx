@@ -54,7 +54,6 @@ import {
   type FilePreviewEditState,
 } from "./useFilePreviewEditController";
 import { useFilePreviewDefinitionController } from "./useFilePreviewDefinitionController";
-import { countActiveCommandItemsWithProcess } from "../lib/activeCommands";
 import { isChatCompatCwd } from "../lib/chatCompat";
 import { resolveProjectTaskScope } from "../lib/projectTaskBoard";
 import { getContextUsageCategoryColor } from "../lib/contextUsage";
@@ -659,7 +658,7 @@ export function RightPanel({
                 view: "terminal",
                 label: t("terminal"),
                 icon: <TerminalIcon />,
-                badge: String(countActiveCommandItemsWithProcess(thread) || ""),
+                badge: "",
               },
             ] satisfies Array<{
               view: RightPanelView;

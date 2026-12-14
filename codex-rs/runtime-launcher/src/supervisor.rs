@@ -619,12 +619,26 @@ fn build_payload_environment(
     release_id: &str,
     target: &CapsuleTarget,
 ) -> std::collections::BTreeMap<String, String> {
-    const ALLOWLIST: [&str; 17] = [
+    build_payload_environment_with(paths, launcher_path, capsule_root, release_id, target, |key| {
+        std::env::var_os(key)
+    })
+}
+
+fn build_payload_environment_with(
+    paths: &LauncherPaths,
+    launcher_path: &Path,
+    capsule_root: &Path,
+    release_id: &str,
+    target: &CapsuleTarget,
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> std::collections::BTreeMap<String, String> {
+    const ALLOWLIST: [&str; 18] = [
         "HOME",
         "LANG",
         "LC_ALL",
         "LC_CTYPE",
         "LOGNAME",
+        "MORPHEUS_COMPUTER_USE_DISABLED",
         "MORPHEUS_HOME",
         "PATH",
         "SHELL",
@@ -640,7 +654,7 @@ fn build_payload_environment(
     ];
     let mut environment = std::collections::BTreeMap::new();
     for key in ALLOWLIST {
-        if let Some(value) = std::env::var_os(key) {
+        if let Some(value) = lookup(key) {
             environment.insert(key.to_string(), value.to_string_lossy().into_owned());
         }
     }
@@ -971,6 +985,22 @@ mod tests {
             &CapsuleTarget { os: "macos".into(), arch: "aarch64".into() });
         assert_eq!(environment["RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH"], "/isolated/state/failure-evidence.json");
         assert_eq!(environment["RUNTIME_CAPSULE_RELEASE_ID"], "sha256:owned-release");
+    }
+
+    #[test]
+    fn payload_environment_passes_through_computer_use_disable_switch() {
+        const VAR: &str = "MORPHEUS_COMPUTER_USE_DISABLED";
+        let paths = LauncherPaths::new(PathBuf::from("/isolated/state"));
+        let target = CapsuleTarget { os: "macos".into(), arch: "aarch64".into() };
+
+        let absent = build_payload_environment_with(&paths, Path::new("/isolated/launcher"),
+            Path::new("/isolated/capsule"), "sha256:owned-release", &target, |_| None);
+        assert!(!absent.contains_key(VAR), "unset switch must not be injected");
+
+        let present = build_payload_environment_with(&paths, Path::new("/isolated/launcher"),
+            Path::new("/isolated/capsule"), "sha256:owned-release", &target,
+            |key| (key == VAR).then(|| std::ffi::OsString::from("1")));
+        assert_eq!(present.get(VAR).map(String::as_str), Some("1"));
     }
 
     #[test]
