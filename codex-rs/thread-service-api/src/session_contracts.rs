@@ -58,7 +58,6 @@ use protocol::protocol::AgentStatus;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::EventMsg;
 use protocol::protocol::InterAgentCommunication;
-use protocol::protocol::InterAgentContentPart;
 use protocol::protocol::McpServerRefreshConfig;
 use protocol::protocol::Op;
 use protocol::protocol::Submission;
@@ -197,45 +196,6 @@ pub struct ThreadDiscoveryContext {
     pub project_roots: Vec<PathBuf>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ThreadSpawnAgentProvider {
-    Native,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadSpawnAgentRequest {
-    pub message: String,
-    pub task_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider: Option<ThreadSpawnAgentProvider>,
-    pub agent_type: Option<String>,
-    pub cwd: Option<AbsolutePathBuf>,
-    pub model: Option<String>,
-    pub reasoning_effort: Option<ReasoningEffort>,
-    pub service_tier: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ThreadSpawnAgentResult {
-    WithNickname {
-        task_name: String,
-        nickname: Option<String>,
-    },
-    HiddenMetadata {
-        task_name: String,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ThreadFollowupTaskInput {
-    pub message: String,
-    #[serde(default)]
-    pub content_parts: Vec<InterAgentContentPart>,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadPollEventRequest {
@@ -288,12 +248,6 @@ pub struct ThreadPollEventTimeoutMetadata {
     pub initial_timeout_ms: i64,
     pub current_timeout_ms: i64,
     pub hard_cap_timeout_ms: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadCloseAgentResult {
-    pub previous_status: AgentStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

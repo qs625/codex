@@ -101,12 +101,6 @@ pub use provider_runtime::SharedModelProvider;
 pub use provider_runtime::SharedModelProviderFactory;
 pub use provider_runtime::resolve_provider_auth;
 
-/// Legacy notice keys kept for config compatibility with older migration prompts.
-pub const HIDE_GPT5_1_MIGRATION_PROMPT_CONFIG: &str = "hide_gpt5_1_migration_prompt";
-/// Legacy notice key kept for config compatibility with older migration prompts.
-pub const HIDE_GPT_5_1_CODEX_MAX_MIGRATION_PROMPT_CONFIG: &str =
-    "hide_gpt-5.1-codex-max_migration_prompt";
-
 /// Shared handle for the global model service.
 pub type SharedModelServiceApi = Arc<dyn ModelServiceApi>;
 
