@@ -137,9 +137,16 @@ pub const OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION: &str = "0.177.4";
 
 /// Official Codex release contract implemented by ChatGPT-auth Responses requests.
 ///
-/// This is intentionally separate from catalog compatibility: changing model
-/// discovery support must not silently change inference request identity.
-pub const CHATGPT_RESPONSES_COMPATIBILITY_VERSION: &str = "0.169.0-alpha.11.1";
+/// The `version` header sent on ChatGPT-auth Responses requests is also the
+/// backend's model-availability gate: a model the catalog advertises (e.g.
+/// `gpt-6.3-astra`) is rejected with `model_not_found` /
+/// `model_not_in_accessible_catalog` unless the request advertises a release
+/// that knows it. So this must stay equal to
+/// [`OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION`]: bumping only one of the two
+/// silently makes newly listed models unusable. Keep the two constants distinct
+/// in name (catalog decoding vs. request identity) but always change them
+/// together.
+pub const CHATGPT_RESPONSES_COMPATIBILITY_VERSION: &str = OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION;
 
 fn chatgpt_responses_user_agent() -> Option<http::HeaderValue> {
     http::HeaderValue::from_str(
@@ -158,7 +165,16 @@ mod chatgpt_responses_user_agent_tests {
         let header = chatgpt_responses_user_agent()
             .expect("ChatGPT Responses compatibility version should form a valid user agent");
         let value = header.to_str().expect("user agent should be ASCII");
-        assert!(value.contains("/0.169.0-alpha.11.1 "));
+        // Derive the expected value from the constant so the assertion tracks
+        // the single source of truth instead of drifting when it is bumped.
+        let expected = format!("/{} ", CHATGPT_RESPONSES_COMPATIBILITY_VERSION);
+        assert!(value.contains(&expected), "user agent {value:?} lacks {expected:?}");
         assert!(!value.contains("/0.0.0 "));
+        // The request `version` header is the backend's model-availability gate,
+        // so it must match the catalog contract version.
+        assert_eq!(
+            CHATGPT_RESPONSES_COMPATIBILITY_VERSION,
+            OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION
+        );
     }
 }
