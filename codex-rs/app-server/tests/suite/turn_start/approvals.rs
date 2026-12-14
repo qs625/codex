@@ -61,7 +61,7 @@ async fn turn_start_exec_approval_toggle_v2() -> Result<()> {
 
     // turn/start — expect CommandExecutionRequestApproval request from server
     let first_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run python".to_string(),
@@ -125,7 +125,7 @@ async fn turn_start_exec_approval_toggle_v2() -> Result<()> {
 
     // Second turn with approval_policy=never should not elicit approval
     let second_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run python again".to_string(),
@@ -202,7 +202,7 @@ async fn turn_start_exec_approval_decline_v2() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run python".to_string(),
@@ -217,7 +217,7 @@ async fn turn_start_exec_approval_decline_v2() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let started_command_execution = timeout(DEFAULT_READ_TIMEOUT, async {
         loop {
@@ -357,7 +357,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
 
     // first turn with workspace-write sandbox and first_cwd
     let first_turn = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             environments: None,
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
@@ -384,6 +384,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
             personality: None,
             output_schema: None,
             collaboration_mode: None,
+            ..Default::default()
         })
         .await?;
     timeout(
@@ -400,7 +401,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
 
     // second turn with workspace-write and second_cwd, ensure exec begins in second_cwd
     let second_turn = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             environments: None,
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
@@ -422,6 +423,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
             personality: None,
             output_schema: None,
             collaboration_mode: None,
+            ..Default::default()
         })
         .await?;
     timeout(
@@ -543,7 +545,7 @@ stream_max_retries = 0
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let first_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "select dev profile".to_string(),
@@ -566,7 +568,7 @@ stream_max_retries = 0
     .await??;
 
     let second_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "write in new root".to_string(),

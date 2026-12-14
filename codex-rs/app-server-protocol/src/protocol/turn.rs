@@ -51,11 +51,23 @@ pub struct TurnEnvironmentParams {
 #[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, ExperimentalApi)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
-pub struct TurnStartParams {
+pub struct ThreadInputParams {
     pub thread_id: String,
     pub input: Vec<UserInput>,
+    /// When `true`, append the input to the thread's next-turn queue instead of
+    /// injecting it into the running turn. The queued input stays unconsumed
+    /// until the next turn starts, and starts one immediately when the thread is
+    /// idle. Defaults to `false`, which is the plain "send this now" semantics.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub queue_for_next_turn: bool,
+    /// Optional active turn id precondition for the queued (`queueForNextTurn`)
+    /// path. When set, the request fails with an `ExpectedTurnMismatch` error if
+    /// it does not match the currently active turn. Empty means "no
+    /// precondition" and is the default.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub expected_turn_id: String,
     /// Optional turn-scoped Responses API client metadata.
-    #[experimental("turn/start.responsesapiClientMetadata")]
+    #[experimental("thread/input.responsesapiClientMetadata")]
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub responsesapi_client_metadata: Option<HashMap<String, String>>,
     /// Optional turn-scoped environments.
@@ -63,7 +75,7 @@ pub struct TurnStartParams {
     /// Omitted uses the thread sticky environments. Empty disables
     /// environment access for this turn. Non-empty selects the first
     /// environment as the current turn environment for this turn.
-    #[experimental("turn/start.environments")]
+    #[experimental("thread/input.environments")]
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub environments: Option<Vec<TurnEnvironmentParams>>,
     /// Override the working directory for this turn and subsequent turns.
@@ -72,7 +84,7 @@ pub struct TurnStartParams {
     /// Replace the thread's runtime workspace roots for this turn and
     /// subsequent turns. Relative paths are resolved against the effective
     /// cwd for the turn.
-    #[experimental("turn/start.runtimeWorkspaceRoots")]
+    #[experimental("thread/input.runtimeWorkspaceRoots")]
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub runtime_workspace_roots: Option<Vec<PathBuf>>,
     /// Override the approval policy for this turn and subsequent turns.
@@ -88,7 +100,7 @@ pub struct TurnStartParams {
     pub sandbox_policy: Option<SandboxPolicy>,
     /// Select a named permissions profile id for this turn and subsequent
     /// turns. Cannot be combined with `sandboxPolicy`.
-    #[experimental("turn/start.permissions")]
+    #[experimental("thread/input.permissions")]
     #[cfg_attr(feature = "schema-export", schemars(with = "Option<String>"))]
     #[cfg_attr(feature = "schema-export", ts(type = "string | null"))]
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
@@ -127,79 +139,33 @@ pub struct TurnStartParams {
     ///
     /// For `collaboration_mode.settings.developer_instructions`, `null` means
     /// "use the built-in instructions for the selected mode".
-    #[experimental("turn/start.collaborationMode")]
+    #[experimental("thread/input.collaborationMode")]
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub collaboration_mode: Option<CollaborationMode>,
 }
 
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct TurnStartResponse {
-    pub turn: Turn,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, ExperimentalApi)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct TurnSteerParams {
-    pub thread_id: String,
-    pub input: Vec<UserInput>,
-    /// Optional turn-scoped Responses API client metadata.
-    #[experimental("turn/steer.responsesapiClientMetadata")]
-    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
-    pub responsesapi_client_metadata: Option<HashMap<String, String>>,
-    /// Required active turn id precondition. The request fails when it does not
-    /// match the currently active turn.
-    pub expected_turn_id: String,
-    /// When `true`, append the input to the thread's next-turn queue instead of
-    /// steering the active turn. The input stays unconsumed until the next
-    /// turn starts (and starts one immediately when the thread is idle).
-    /// Defaults to `false`, preserving the existing steer behavior.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub queue_for_next_turn: bool,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct TurnSteerResponse {
-    pub turn_id: String,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct ThreadInputParams {
-    pub thread_id: String,
-    pub input: Vec<UserInput>,
-    /// When `true`, append the input to the thread's next-turn queue instead of
-    /// injecting it into the running turn. The queued input stays unconsumed
-    /// until the next turn starts, and starts one immediately when the thread is
-    /// idle. Defaults to `false`, which is the plain "send this now" semantics.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub queue_for_next_turn: bool,
-}
-
-/// Acknowledgement that the input was accepted for the thread.
+/// The turn accepted for the input.
 ///
 /// `thread/input` is the single "send this input" entry point. By default it
-/// injects the input into the running turn (the same path a steer uses) and
+/// injects the input into the running turn (the same path a steer used) and
 /// starts a new turn when the thread is idle. With `queueForNextTurn` the input
 /// is parked on the idle next-turn queue instead, matching the composer's
-/// "send in order" affordance.
+/// "send in order" affordance; when the thread is idle the queued input starts
+/// a new turn immediately.
 ///
-/// The response intentionally carries no turn identity: callers observe
-/// progress through thread/turn notifications, not through this response.
+/// The response carries the affected turn so callers can apply it directly; the
+/// rest of the turn lifecycle still arrives through thread/turn notifications.
+/// `turn` is `null` only for input that starts no turn — i.e. inter-agent
+/// envelopes, which are delivered as `ResponseItem::InterAgentCommunication`
+/// without starting a model turn.
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
-pub struct ThreadInputResponse {}
+pub struct ThreadInputResponse {
+    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
+    pub turn: Option<Turn>,
+}
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

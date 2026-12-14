@@ -152,7 +152,7 @@ async fn thread_resume_replays_pending_command_execution_request_approval() -> R
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let seed_turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -174,7 +174,7 @@ async fn thread_resume_replays_pending_command_execution_request_approval() -> R
     primary.clear_message_buffer();
 
     let running_turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "run command".to_string(),
@@ -290,7 +290,7 @@ async fn thread_resume_replays_pending_file_change_request_approval() -> Result<
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let seed_turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -313,7 +313,7 @@ async fn thread_resume_replays_pending_file_change_request_approval() -> Result<
     primary.clear_message_buffer();
 
     let running_turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "apply patch".to_string(),
@@ -461,7 +461,7 @@ async fn thread_resume_with_overrides_defers_updated_at_until_turn_start() -> Re
     assert_eq!(after_resume_modified, before_modified);
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: resumed_thread.id,
             input: vec![UserInput::Text {
                 text: "Hello".to_string(),
@@ -640,7 +640,7 @@ async fn thread_resume_uses_path_over_invalid_thread_id() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "materialize".to_string(),
@@ -818,7 +818,7 @@ async fn thread_read_after_restart_keeps_unified_exec_command_execution_items() 
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = first_mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "run a command".to_string(),
@@ -947,7 +947,7 @@ async fn start_materialized_thread_and_restart(
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let materialize_turn_id = first_mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: seed_text.to_string(),
@@ -1036,7 +1036,7 @@ async fn thread_resume_accepts_personality_override() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let materialize_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -1079,7 +1079,7 @@ async fn thread_resume_accepts_personality_override() -> Result<()> {
     );
 
     let turn_id = secondary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: resume.thread.id,
             input: vec![UserInput::Text {
                 text: "Hello".to_string(),
@@ -1190,7 +1190,7 @@ description: Project owner role fixture.
     assert_eq!(thread.agent_role.as_deref(), Some("pm"));
 
     let materialize_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -1228,7 +1228,7 @@ description: Project owner role fixture.
     assert_eq!(resume.thread.agent_role.as_deref(), Some("pm"));
 
     let turn_id = secondary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: resume.thread.id,
             input: vec![UserInput::Text {
                 text: "after resume".to_string(),
@@ -1339,7 +1339,7 @@ description: Project PM role fixture.
     assert_eq!(thread.agent_role.as_deref(), Some("pm"));
 
     let materialize_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -1366,7 +1366,7 @@ description: Project PM role fixture.
     timeout(DEFAULT_READ_TIMEOUT, secondary.initialize()).await??;
 
     let turn_id = secondary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "after lazy resume".to_string(),
@@ -1380,7 +1380,7 @@ description: Project PM role fixture.
         secondary.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     wait_for_response_mock_request_count(&response_mock, 2).await?;
     let requests = response_mock.requests();
@@ -1471,7 +1471,7 @@ description: Wrong PM role fixture.
     assert_eq!(thread.agent_role.as_deref(), Some("pm"));
 
     let materialize_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -1537,7 +1537,7 @@ description: Wrong PM role fixture.
         secondary.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     wait_for_response_mock_request_count(&response_mock, 2).await?;
     let requests = response_mock.requests();
@@ -1623,7 +1623,7 @@ instruction_files = [
     assert_eq!(thread.agent_role, None);
 
     let materialize_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -1690,7 +1690,7 @@ instruction_files = [
         mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     wait_for_response_mock_request_count(&response_mock, 2).await?;
     let requests = response_mock.requests();
@@ -1768,7 +1768,7 @@ description: Project PM role fixture.
     assert_eq!(thread.agent_role, None);
 
     let materialize_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -1849,7 +1849,7 @@ description: Project PM role fixture.
         mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _turn: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
 
     wait_for_response_mock_request_count(&response_mock, 2).await?;
     let requests = response_mock.requests();
@@ -1913,7 +1913,7 @@ ROLE_REMOVED_PM_AGENT_MD_UNIQUE_INSTRUCTION
     assert_eq!(thread.agent_role.as_deref(), Some("pm"));
 
     let materialize_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),

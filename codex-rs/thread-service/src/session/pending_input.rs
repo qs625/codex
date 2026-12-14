@@ -170,7 +170,19 @@ impl Session {
             }
             tokio::task::yield_now().await;
         }
-        Ok(active_turn_id.unwrap_or_default())
+        // Report the turn that now owns the queued input: the pre-existing
+        // active turn when the queue was appended behind a running turn, or the
+        // turn that `maybe_start_turn_for_pending_work` just started when the
+        // session was idle. The queued item itself stays unconsumed until that
+        // turn reaches its next admission boundary, so this only exposes the
+        // owning turn's id, never a claim that the input was already consumed.
+        let owning_turn_id = self
+            .active_turn
+            .lock()
+            .await
+            .as_ref()
+            .and_then(|active_turn| active_turn.tasks.first().map(|(id, _)| id.clone()));
+        Ok(owning_turn_id.or(active_turn_id).unwrap_or_default())
     }
 
     /// Admit the idle next-turn queue into the active turn when that turn can

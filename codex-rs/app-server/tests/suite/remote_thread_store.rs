@@ -31,7 +31,7 @@ use app_server_protocol::ThreadListParams;
 use app_server_protocol::ThreadListResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
+use app_server_protocol::ThreadInputParams;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::run_current_thread_test_with_stack;
@@ -111,9 +111,9 @@ fn thread_start_with_non_local_thread_store_does_not_create_local_persistence() 
         assert_eq!(thread.path, None);
 
         client
-            .request(ClientRequest::TurnStart {
+            .request(ClientRequest::ThreadInput {
                 request_id: RequestId::Integer(2),
-                params: TurnStartParams {
+                params: ThreadInputParams {
                     thread_id: thread.id.clone(),
                     input: vec![V2UserInput::Text {
                         text: "Hello".to_string(),

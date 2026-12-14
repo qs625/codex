@@ -46,8 +46,8 @@ use app_server_protocol::ThreadUnsubscribeParams;
 use app_server_protocol::ThreadUnsubscribeResponse;
 use app_server_protocol::TurnInterruptParams;
 use app_server_protocol::TurnInterruptResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::TurnStartedNotification;
 use app_server_protocol::sandbox_mode_from_permission_profile;
 pub use cli::Cli;
@@ -806,11 +806,11 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
             items,
             output_schema,
         } => {
-            let response: TurnStartResponse = send_request_with_response(
+            let response: ThreadInputResponse = send_request_with_response(
                 &client,
-                ClientRequest::TurnStart {
+                ClientRequest::ThreadInput {
                     request_id: request_ids.next(),
-                    params: TurnStartParams {
+                    params: ThreadInputParams {
                         thread_id: primary_thread_id_for_span.clone(),
                         input: items.into_iter().map(Into::into).collect(),
                         responsesapi_client_metadata: None,
@@ -829,13 +829,18 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
                         personality: None,
                         output_schema,
                         collaboration_mode: None,
+                        queue_for_next_turn: false,
+                        expected_turn_id: String::new(),
                     },
                 },
-                "turn/start",
+                "thread/input",
             )
             .await
             .map_err(anyhow::Error::msg)?;
-            let task_id = response.turn.id;
+            let task_id = response
+                .turn
+                .map(|turn| turn.id)
+                .ok_or_else(|| anyhow::anyhow!("thread/input returned no turn"))?;
             info!("Sent prompt with event ID: {task_id}");
             task_id
         }

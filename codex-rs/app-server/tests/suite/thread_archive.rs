@@ -13,8 +13,8 @@ use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadUnarchiveParams;
 use app_server_protocol::ThreadUnarchiveResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_fake_rollout;
@@ -114,7 +114,7 @@ async fn thread_archive_requires_materialized_rollout() -> Result<()> {
     );
 
     let turn_start_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "continue".to_string(),
@@ -601,7 +601,7 @@ async fn thread_archive_clears_stale_subscriptions_before_resume() -> Result<()>
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_start_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "materialize".to_string(),
@@ -615,7 +615,7 @@ async fn thread_archive_clears_stale_subscriptions_before_resume() -> Result<()>
         primary.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_start_response)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_start_response)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         primary.read_stream_until_notification_message("turn/completed"),
@@ -681,7 +681,7 @@ async fn thread_archive_clears_stale_subscriptions_before_resume() -> Result<()>
     secondary.clear_message_buffer();
 
     let resumed_turn_id = secondary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![UserInput::Text {
                 text: "secondary turn".to_string(),
@@ -695,7 +695,7 @@ async fn thread_archive_clears_stale_subscriptions_before_resume() -> Result<()>
         secondary.read_stream_until_response_message(RequestId::Integer(resumed_turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(resumed_turn_resp)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(resumed_turn_resp)?;
 
     assert!(
         timeout(

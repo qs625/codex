@@ -18,7 +18,7 @@ use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadResumeResponse;
-use app_server_protocol::TurnStartParams;
+use app_server_protocol::ThreadInputParams;
 use app_server_protocol::UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_mock_responses_server_repeating_assistant;
@@ -144,7 +144,7 @@ async fn resume_thread(mcp: &mut McpProcess, thread_id: String) -> Result<Thread
 
 async fn start_follow_up_turn(mcp: &mut McpProcess, thread_id: String, text: &str) -> Result<()> {
     let request_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id,
             input: vec![UserInput::Text {
                 text: text.to_string(),
@@ -799,7 +799,7 @@ async fn external_agent_config_import_huge_session_first_follow_up_uses_one_mode
     let _: ThreadResumeResponse = to_response(response)?;
 
     let request_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "follow up".to_string(),

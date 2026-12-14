@@ -23,10 +23,8 @@ use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadStatusChangedNotification;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
-use app_server_protocol::TurnSteerParams;
-use app_server_protocol::TurnSteerResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_final_assistant_message_sse_response;
@@ -194,7 +192,7 @@ async fn restart_waiting_thread_across_processes(
             first.read_stream_until_response_message(RequestId::Integer(request)).await?,
         )?;
         let id = started.thread.id;
-        let request = first.send_turn_start_request(TurnStartParams {
+        let request = first.send_turn_start_request(ThreadInputParams {
             thread_id: id.clone(),
             input: vec![V2UserInput::Text {
                 text: "establish a passive wait".into(),
@@ -202,7 +200,7 @@ async fn restart_waiting_thread_across_processes(
             }],
             ..Default::default()
         }).await?;
-        let _: TurnStartResponse = to_response(
+        let _: ThreadInputResponse = to_response(
             first.read_stream_until_response_message(RequestId::Integer(request)).await?,
         )?;
         timeout(DEFAULT_READ_TIMEOUT,
@@ -218,7 +216,7 @@ async fn restart_waiting_thread_across_processes(
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         }).await.context("initial ordinary wait did not reach both DB slots")??;
-        let request = first.send_turn_start_request(TurnStartParams {
+        let request = first.send_turn_start_request(ThreadInputParams {
             thread_id: id.clone(),
             input: vec![V2UserInput::Text {
                 text: "work before restart".into(),
@@ -226,7 +224,7 @@ async fn restart_waiting_thread_across_processes(
             }],
             ..Default::default()
         }).await?;
-        let _: TurnStartResponse = to_response(
+        let _: ThreadInputResponse = to_response(
             first.read_stream_until_response_message(RequestId::Integer(request)).await?,
         )?;
         // Observe actual model dispatch before preparing, without a paid provider.
@@ -360,7 +358,7 @@ async fn restart_waiting_thread_across_processes(
             restart,
         );
     }
-    let request = second.send_turn_start_request(TurnStartParams {
+    let request = second.send_turn_start_request(ThreadInputParams {
         thread_id: thread_id.clone(),
         input: vec![V2UserInput::Text {
             text: "normal recovery input".into(),
@@ -368,7 +366,7 @@ async fn restart_waiting_thread_across_processes(
         }],
         ..Default::default()
     }).await?;
-    let _: TurnStartResponse = to_response(
+    let _: ThreadInputResponse = to_response(
         timeout(DEFAULT_READ_TIMEOUT,
             second.read_stream_until_response_message(RequestId::Integer(request)),
         ).await??,
@@ -433,7 +431,7 @@ async fn thread_status_changed_emits_runtime_updates() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response(thread_start_resp)?;
 
     let turn_start_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "collect status updates".to_string(),
@@ -448,7 +446,7 @@ async fn thread_status_changed_emits_runtime_updates() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(turn_start_resp)?;
+    let _: ThreadInputResponse = to_response(turn_start_resp)?;
 
     let mut saw_active_running = false;
     let mut saw_idle_after_turn = false;
@@ -569,7 +567,7 @@ async fn new_turn_reopens_persisted_final_status_and_returns_to_final() -> Resul
 
     for text in ["finish the first turn", "start new work"] {
         let turn_start_id = mcp
-            .send_turn_start_request(TurnStartParams {
+            .send_turn_start_request(ThreadInputParams {
                 thread_id: thread.id.clone(),
                 input: vec![V2UserInput::Text {
                     text: text.to_string(),
@@ -584,7 +582,7 @@ async fn new_turn_reopens_persisted_final_status_and_returns_to_final() -> Resul
             mcp.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
         )
         .await??;
-        let _: TurnStartResponse = to_response(turn_start_resp)?;
+        let _: ThreadInputResponse = to_response(turn_start_resp)?;
 
         if text == "finish the first turn" {
             timeout(
@@ -759,7 +757,7 @@ async fn thread_status_changed_can_be_opted_out() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response(thread_start_resp)?;
 
     let turn_start_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "run once".to_string(),
@@ -774,7 +772,7 @@ async fn thread_status_changed_can_be_opted_out() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(turn_start_resp)?;
+    let _: ThreadInputResponse = to_response(turn_start_resp)?;
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -836,7 +834,7 @@ async fn in_progress_poll_event_turn_reads_active_status() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response(thread_start_resp)?;
 
     let turn_start_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "wait for the next event".to_string(),
@@ -851,7 +849,7 @@ async fn in_progress_poll_event_turn_reads_active_status() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
     )
     .await??;
-    let turn: TurnStartResponse = to_response(turn_start_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_start_resp)?.turn.expect("thread/input turn");
 
     let deadline = tokio::time::Instant::now() + DEFAULT_READ_TIMEOUT;
     let mut saw_in_progress_poll_event = false;
@@ -902,15 +900,16 @@ async fn in_progress_poll_event_turn_reads_active_status() -> Result<()> {
     );
 
     let steer_id = mcp
-        .send_turn_steer_request(TurnSteerParams {
+        .send_turn_steer_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "wake".to_string(),
                 text_elements: Vec::new(),
             }],
             responsesapi_client_metadata: None,
-            expected_turn_id: turn.turn.id,
+            expected_turn_id: turn.id,
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let steer_resp: JSONRPCResponse = timeout(
@@ -918,7 +917,7 @@ async fn in_progress_poll_event_turn_reads_active_status() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(steer_id)),
     )
     .await??;
-    let _: TurnSteerResponse = to_response(steer_resp)?;
+    let _: ThreadInputResponse = to_response(steer_resp)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/completed"),

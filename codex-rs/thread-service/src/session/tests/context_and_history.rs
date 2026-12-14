@@ -4955,6 +4955,38 @@ fn queued_text(text: &str) -> Vec<UserInput> {
 }
 
 #[tokio::test]
+async fn queue_user_input_returns_owning_turn_and_stays_unconsumed() {
+    // Queuing behind an active turn must report that active turn as the owning
+    // turn (the id the app-server returns in the `thread/input` response) while
+    // leaving the input unconsumed until the next turn.
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
+
+    let owning_turn_id = sess
+        .queue_user_input_for_next_turn(queued_text("queued"), None)
+        .await
+        .expect("queue user input");
+    assert_eq!(
+        owning_turn_id, tc.sub_id,
+        "queueing behind an active turn must report that turn as the owner"
+    );
+    assert_eq!(
+        sess.queued_user_input_summaries().await.len(),
+        1,
+        "the queued input must stay unconsumed until the next turn"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+#[tokio::test]
 async fn queue_user_input_for_next_turn_projects_id_preview_and_time() {
     // Queue while a turn is active so the input stays pending for the next
     // turn. Queueing with no active turn instead admits a turn immediately and

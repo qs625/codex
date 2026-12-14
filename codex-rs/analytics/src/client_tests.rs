@@ -24,11 +24,9 @@ use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::ThreadLifecycleStatus as AppServerThreadLifecycleStatus;
 use app_server_protocol::Turn;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
 use app_server_protocol::TurnStatus as AppServerTurnStatus;
-use app_server_protocol::TurnSteerParams;
-use app_server_protocol::TurnSteerResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use utils_absolute_path::test_support::PathBufExt;
 use utils_absolute_path::test_support::test_path_buf;
 use protocol::models::PermissionProfile as CorePermissionProfile;
@@ -120,9 +118,9 @@ async fn api_sink_subagent_fact_reaches_queue_and_event() {
 }
 
 fn sample_turn_start_request() -> ClientRequest {
-    ClientRequest::TurnStart {
+    ClientRequest::ThreadInput {
         request_id: RequestId::Integer(1),
-        params: TurnStartParams {
+        params: ThreadInputParams {
             thread_id: "thread-1".to_string(),
             input: Vec::new(),
             ..Default::default()
@@ -131,14 +129,14 @@ fn sample_turn_start_request() -> ClientRequest {
 }
 
 fn sample_turn_steer_request() -> ClientRequest {
-    ClientRequest::TurnSteer {
+    ClientRequest::ThreadInput {
         request_id: RequestId::Integer(2),
-        params: TurnSteerParams {
+        params: ThreadInputParams {
             thread_id: "thread-1".to_string(),
             expected_turn_id: "turn-1".to_string(),
             input: Vec::new(),
-            responsesapi_client_metadata: None,
-            queue_for_next_turn: false,
+            queue_for_next_turn: true,
+            ..Default::default()
         },
     }
 }
@@ -245,8 +243,8 @@ fn sample_thread_fork_response() -> ClientResponsePayload {
 }
 
 fn sample_turn_start_response() -> ClientResponsePayload {
-    ClientResponsePayload::TurnStart(TurnStartResponse {
-        turn: Turn {
+    ClientResponsePayload::ThreadInput(ThreadInputResponse {
+        turn: Some(Turn {
             id: "turn-1".to_string(),
             items_view: app_server_protocol::TurnItemsView::Full,
             items: Vec::new(),
@@ -255,13 +253,22 @@ fn sample_turn_start_response() -> ClientResponsePayload {
             started_at: None,
             completed_at: None,
             duration_ms: None,
-        },
+        }),
     })
 }
 
 fn sample_turn_steer_response() -> ClientResponsePayload {
-    ClientResponsePayload::TurnSteer(TurnSteerResponse {
-        turn_id: "turn-2".to_string(),
+    ClientResponsePayload::ThreadInput(ThreadInputResponse {
+        turn: Some(Turn {
+            id: "turn-2".to_string(),
+            items_view: app_server_protocol::TurnItemsView::Full,
+            items: Vec::new(),
+            status: AppServerTurnStatus::InProgress,
+            error: None,
+            started_at: None,
+            completed_at: None,
+            duration_ms: None,
+        }),
     })
 }
 

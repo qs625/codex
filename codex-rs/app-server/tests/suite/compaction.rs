@@ -29,8 +29,8 @@ use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::TurnCompletedNotification;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::ChatGptAuthFixture;
 use app_test_support::McpProcess;
@@ -970,7 +970,7 @@ async fn send_turn_and_wait(mcp: &mut McpProcess, thread_id: &str, text: &str) -
 
 async fn send_turn_start(mcp: &mut McpProcess, thread_id: &str, text: &str) -> Result<String> {
     let turn_request_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.to_string(),
             input: vec![V2UserInput::Text {
                 text: text.to_string(),
@@ -984,7 +984,7 @@ async fn send_turn_start(mcp: &mut McpProcess, thread_id: &str, text: &str) -> R
         mcp.read_stream_until_response_message(RequestId::Integer(turn_request_id)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
     Ok(turn.id)
 }
 

@@ -39,8 +39,8 @@ use app_server_protocol::ThreadTurnsListResponse;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnItemsView;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
 use app_test_support::McpProcess;
@@ -2700,7 +2700,7 @@ async fn thread_read_reports_system_error_idle_flag_after_failed_turn() -> Resul
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_start_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "fail this turn".to_string(),
@@ -2714,7 +2714,7 @@ async fn thread_read_reports_system_error_idle_flag_after_failed_turn() -> Resul
         mcp.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_start_response)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_start_response)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("error"),
@@ -2777,7 +2777,7 @@ async fn thread_read_without_turns_reports_active_loaded_turn() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_start_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "keep this turn running".to_string(),
@@ -2791,7 +2791,7 @@ async fn thread_read_without_turns_reports_active_loaded_turn() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_start_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_start_response)?;
+    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_start_response)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/started"),
@@ -3224,7 +3224,7 @@ async fn send_turn_and_wait_for_thread_read(
     text: &str,
 ) -> Result<String> {
     let turn_request_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.to_string(),
             input: vec![UserInput::Text {
                 text: text.to_string(),
@@ -3238,7 +3238,7 @@ async fn send_turn_and_wait_for_thread_read(
         mcp.read_stream_until_response_message(RequestId::Integer(turn_request_id)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
     wait_for_turn_completed_for_thread_read(mcp, thread_id, &turn.id).await?;
     Ok(turn.id)
 }

@@ -70,7 +70,7 @@ async fn turn_start_updates_runtime_workspace_roots_for_loaded_thread() -> Resul
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "Hello".to_string(),

@@ -3,7 +3,7 @@ use app_server_protocol::PermissionGrantScope;
 use app_server_protocol::PermissionsRequestApprovalResponse;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::ThreadStartParams;
-use app_server_protocol::TurnStartParams;
+use app_server_protocol::ThreadInputParams;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::create_final_assistant_message_sse_response;
 use app_test_support::create_mock_responses_server_sequence;
@@ -41,7 +41,7 @@ async fn request_permissions_round_trip() -> Result<()> {
 
     let turn = start_turn(
         &mut mcp,
-        TurnStartParams {
+        ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "pick a directory".to_string(),
@@ -53,7 +53,7 @@ async fn request_permissions_round_trip() -> Result<()> {
         DEFAULT_READ_TIMEOUT,
     )
     .await?
-    .turn;
+    .turn.expect("thread/input turn");
 
     let server_req = read_server_request(&mut mcp, DEFAULT_READ_TIMEOUT).await?;
     let ServerRequest::PermissionsRequestApproval { request_id, params } = server_req else {

@@ -93,8 +93,7 @@ use app_server_protocol::ThreadUnarchiveParams;
 use app_server_protocol::ThreadUnsubscribeParams;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnInterruptParams;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnSteerParams;
+use app_server_protocol::ThreadInputParams;
 use app_server_protocol::WindowsSandboxSetupStartParams;
 use login::default_client::CODEX_INTERNAL_ORIGINATOR_OVERRIDE_ENV_VAR;
 use serde::Serialize;
@@ -750,20 +749,20 @@ impl McpProcess {
             .await
     }
 
-    /// Send a `turn/start` JSON-RPC request.
+    /// Send a `thread/input` JSON-RPC request (the unified send entry point).
     pub async fn send_turn_start_request(
         &mut self,
-        params: TurnStartParams,
+        params: ThreadInputParams,
     ) -> anyhow::Result<i64> {
-        self.send_params_request("turn/start", params).await
+        self.send_params_request("thread/input", params).await
     }
 
-    /// Send a raw `turn/start` JSON-RPC request.
+    /// Send a raw `thread/input` JSON-RPC request.
     pub async fn send_turn_start_json_request(
         &mut self,
         params: serde_json::Value,
     ) -> anyhow::Result<i64> {
-        self.send_request("turn/start", Some(params)).await
+        self.send_request("thread/input", Some(params)).await
     }
 
     pub async fn send_client_lifecycle_register_request(
@@ -922,12 +921,13 @@ impl McpProcess {
         Ok(())
     }
 
-    /// Send a `turn/steer` JSON-RPC request.
+    /// Send a queued `thread/input` JSON-RPC request (`queueForNextTurn`).
     pub async fn send_turn_steer_request(
         &mut self,
-        params: TurnSteerParams,
+        mut params: ThreadInputParams,
     ) -> anyhow::Result<i64> {
-        self.send_params_request("turn/steer", params).await
+        params.queue_for_next_turn = true;
+        self.send_params_request("thread/input", params).await
     }
 
     /// Send a `thread/input` JSON-RPC request.

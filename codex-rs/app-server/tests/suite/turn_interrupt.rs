@@ -25,8 +25,8 @@ use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnInterruptParams;
 use app_server_protocol::TurnInterruptResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::TurnStartedNotification;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput as V2UserInput;
@@ -91,7 +91,7 @@ async fn turn_interrupt_aborts_running_turn() -> Result<()> {
 
     // Start a turn that triggers a long-running command.
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run sleep".to_string(),
@@ -106,7 +106,7 @@ async fn turn_interrupt_aborts_running_turn() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
     let turn_id = turn.id.clone();
 
     // Give the command a brief moment to start.
@@ -211,7 +211,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
         )?;
         let completed_id = completed_thread.thread.id;
         let completed_turn = mcp
-            .send_turn_start_request(TurnStartParams {
+            .send_turn_start_request(ThreadInputParams {
                 thread_id: completed_id.clone(),
                 input: vec![V2UserInput::Text {
                     text: "finish before restart".to_string(),
@@ -220,7 +220,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
                 ..Default::default()
             })
             .await?;
-        let _: TurnStartResponse = to_response(
+        let _: ThreadInputResponse = to_response(
             timeout(
                 DEFAULT_READ_TIMEOUT,
                 mcp.read_stream_until_response_message(RequestId::Integer(completed_turn)),
@@ -251,7 +251,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             .await??,
         )?;
         let turn_request = mcp
-            .send_turn_start_request(TurnStartParams {
+            .send_turn_start_request(ThreadInputParams {
                 thread_id: thread.id.clone(),
                 input: vec![V2UserInput::Text {
                     text: "run sleep".to_string(),
@@ -261,7 +261,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
                 ..Default::default()
             })
             .await?;
-        let _: TurnStartResponse = to_response(
+        let _: ThreadInputResponse = to_response(
             timeout(
                 DEFAULT_READ_TIMEOUT,
                 mcp.read_stream_until_response_message(RequestId::Integer(turn_request)),
@@ -379,7 +379,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
     // The desktop sends ordinary turn/start directly to a cold interrupted
     // thread; it does not issue thread/resume first.
     let recovery_request = restarted
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.clone(),
             input: vec![V2UserInput::Text {
                 text: "continue after restart".to_string(),
@@ -388,13 +388,15 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             ..Default::default()
         })
         .await?;
-    let recovery: TurnStartResponse = to_response(
+    let recovery = to_response::<ThreadInputResponse>(
         timeout(
             DEFAULT_READ_TIMEOUT,
             restarted.read_stream_until_response_message(RequestId::Integer(recovery_request)),
         )
         .await??,
-    )?;
+    )?
+    .turn
+    .expect("thread/input turn");
     let started = timeout(
         DEFAULT_READ_TIMEOUT,
         restarted.read_stream_until_notification_message("turn/started"),
@@ -403,7 +405,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
     let started: TurnStartedNotification =
         serde_json::from_value(started.params.expect("started params"))?;
     assert_eq!(started.thread_id, thread_id);
-    assert_eq!(started.turn.id, recovery.turn.id);
+    assert_eq!(started.turn.id, recovery.id);
     timeout(DEFAULT_READ_TIMEOUT, async {
         loop {
             let stored = state_db
@@ -428,7 +430,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
     let recovered: TurnCompletedNotification =
         serde_json::from_value(notification.params.expect("completed params"))?;
     assert_eq!(recovered.thread_id, thread_id);
-    assert_eq!(recovered.turn.id, recovery.turn.id);
+    assert_eq!(recovered.turn.id, recovery.id);
     assert_eq!(recovered.turn.status, TurnStatus::Completed);
     assert!(
         timeout(
@@ -543,7 +545,7 @@ async fn turn_interrupt_rejects_completed_turn() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "say done".to_string(),
@@ -557,7 +559,7 @@ async fn turn_interrupt_rejects_completed_turn() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let completed_notif: JSONRPCNotification = timeout(
         DEFAULT_READ_TIMEOUT,
@@ -637,7 +639,7 @@ async fn turn_interrupt_resolves_pending_command_approval_request() -> Result<()
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "run python".to_string(),
@@ -653,7 +655,7 @@ async fn turn_interrupt_resolves_pending_command_approval_request() -> Result<()
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let request = timeout(
         DEFAULT_READ_TIMEOUT,

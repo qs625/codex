@@ -3,10 +3,8 @@ use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
-use app_server_protocol::TurnSteerParams;
-use app_server_protocol::TurnSteerResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::to_response;
@@ -48,14 +46,14 @@ async fn start_default_thread(mcp: &mut McpProcess) -> Result<ThreadStartRespons
     read_response::<ThreadStartResponse>(mcp, request_id).await
 }
 
-async fn start_turn(mcp: &mut McpProcess, params: TurnStartParams) -> Result<TurnStartResponse> {
+async fn start_turn(mcp: &mut McpProcess, params: ThreadInputParams) -> Result<ThreadInputResponse> {
     let request_id = mcp.send_turn_start_request(params).await?;
-    read_response::<TurnStartResponse>(mcp, request_id).await
+    read_response::<ThreadInputResponse>(mcp, request_id).await
 }
 
-async fn steer_turn(mcp: &mut McpProcess, params: TurnSteerParams) -> Result<TurnSteerResponse> {
+async fn steer_turn(mcp: &mut McpProcess, params: ThreadInputParams) -> Result<ThreadInputResponse> {
     let request_id = mcp.send_turn_steer_request(params).await?;
-    read_response::<TurnSteerResponse>(mcp, request_id).await
+    read_response::<ThreadInputResponse>(mcp, request_id).await
 }
 
 #[tokio::test]
@@ -87,9 +85,9 @@ async fn turn_start_forwards_client_metadata_to_responses_request_v2() -> Result
         ("fiber_run_id".to_string(), "fiber-start-123".to_string()),
         ("origin".to_string(), "gaas".to_string()),
     ]);
-    let TurnStartResponse { turn } = start_turn(
+    let turn = start_turn(
         &mut mcp,
-        TurnStartParams {
+        ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -99,7 +97,7 @@ async fn turn_start_forwards_client_metadata_to_responses_request_v2() -> Result
             ..Default::default()
         },
     )
-    .await?;
+    .await?.turn.expect("thread/input turn");
 
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -153,9 +151,9 @@ async fn turn_steer_updates_client_metadata_on_follow_up_responses_request_v2() 
 
     let start_metadata =
         HashMap::from([("fiber_run_id".to_string(), "fiber-start-123".to_string())]);
-    let TurnStartResponse { turn } = start_turn(
+    let turn = start_turn(
         &mut mcp,
-        TurnStartParams {
+        ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Run sleep".to_string(),
@@ -165,7 +163,7 @@ async fn turn_steer_updates_client_metadata_on_follow_up_responses_request_v2() 
             ..Default::default()
         },
     )
-    .await?;
+    .await?.turn.expect("thread/input turn");
     let turn_id = turn.id.clone();
 
     timeout(
@@ -179,9 +177,9 @@ async fn turn_steer_updates_client_metadata_on_follow_up_responses_request_v2() 
         ("fiber_run_id".to_string(), "fiber-steer-456".to_string()),
         ("origin".to_string(), "gaas".to_string()),
     ]);
-    let _turn: TurnSteerResponse = steer_turn(
+    let _turn: ThreadInputResponse = steer_turn(
         &mut mcp,
-        TurnSteerParams {
+        ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Focus on the failure".to_string(),
@@ -190,6 +188,7 @@ async fn turn_steer_updates_client_metadata_on_follow_up_responses_request_v2() 
             responsesapi_client_metadata: Some(steer_metadata.clone()),
             expected_turn_id: turn_id.clone(),
             queue_for_next_turn: false,
+            ..Default::default()
         },
     )
     .await?;
@@ -260,9 +259,9 @@ async fn turn_start_forwards_client_metadata_to_responses_websocket_request_body
         ("fiber_run_id".to_string(), "fiber-start-123".to_string()),
         ("origin".to_string(), "gaas".to_string()),
     ]);
-    let TurnStartResponse { turn } = start_turn(
+    let turn = start_turn(
         &mut mcp,
-        TurnStartParams {
+        ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -272,7 +271,7 @@ async fn turn_start_forwards_client_metadata_to_responses_websocket_request_body
             ..Default::default()
         },
     )
-    .await?;
+    .await?.turn.expect("thread/input turn");
 
     timeout(
         DEFAULT_READ_TIMEOUT,

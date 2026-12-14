@@ -14,7 +14,7 @@ use app_server_protocol::RequestId;
 use app_server_protocol::JSONRPCMessage;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
+use app_server_protocol::ThreadInputParams;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::create_final_assistant_message_sse_response;
 use app_test_support::create_shell_command_sse_response;
@@ -307,7 +307,7 @@ async fn send_turn_start_request(stream: &mut WsClient, id: i64, thread_id: &str
         stream,
         "turn/start",
         id,
-        Some(serde_json::to_value(TurnStartParams {
+        Some(serde_json::to_value(ThreadInputParams {
             thread_id: thread_id.to_string(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),

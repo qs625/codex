@@ -13,8 +13,6 @@ use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_final_assistant_message_sse_response;
@@ -76,6 +74,7 @@ async fn thread_input_on_idle_thread_starts_a_turn() -> Result<()> {
             thread_id: thread.id.clone(),
             input: text_input("hello"),
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let input_resp: JSONRPCResponse = timeout(
@@ -83,12 +82,9 @@ async fn thread_input_on_idle_thread_starts_a_turn() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(input_req)),
     )
     .await??;
-    assert_eq!(
-        input_resp.result,
-        serde_json::json!({}),
-        "thread/input response must be an empty object"
-    );
-    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(input_resp)?;
+    // `thread/input` returns the accepted turn so callers can apply it directly.
+    let turn = to_response::<ThreadInputResponse>(input_resp)?.turn.expect("thread/input turn");
+    assert!(!turn.id.is_empty(), "thread/input must return a turn id");
 
     // Idle input must admit a turn immediately and drain to completion.
     let _started: JSONRPCNotification = timeout(
@@ -132,7 +128,7 @@ async fn thread_input_queue_for_next_turn_parks_without_starting_a_new_turn() ->
     let ThreadStartResponse { thread, .. } = start_thread(&mut mcp).await?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: text_input("run sleep"),
             cwd: Some(working_directory.clone()),
@@ -144,7 +140,7 @@ async fn thread_input_queue_for_next_turn_parks_without_starting_a_new_turn() ->
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
     let _started: JSONRPCNotification = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/started"),
@@ -157,6 +153,7 @@ async fn thread_input_queue_for_next_turn_parks_without_starting_a_new_turn() ->
             thread_id: thread.id.clone(),
             input: text_input("queued"),
             queue_for_next_turn: true,
+            ..Default::default()
         })
         .await?;
     let input_resp: JSONRPCResponse = timeout(
@@ -164,12 +161,14 @@ async fn thread_input_queue_for_next_turn_parks_without_starting_a_new_turn() ->
         mcp.read_stream_until_response_message(RequestId::Integer(input_req)),
     )
     .await??;
+    // Queued input still reports the owning turn (the active turn it parked
+    // behind), so callers can apply it without guessing.
+    let queued_turn =
+        to_response::<ThreadInputResponse>(input_resp)?.turn.expect("thread/input turn");
     assert_eq!(
-        input_resp.result,
-        serde_json::json!({}),
-        "thread/input response must be an empty object"
+        queued_turn.id, turn.id,
+        "queued thread/input must report the active turn it parked behind"
     );
-    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(input_resp)?;
 
     // The queued input must surface as pending next-turn input and must not
     // have started a competing turn: the original turn is still the active one.
@@ -233,7 +232,7 @@ async fn thread_input_defaults_to_injecting_into_the_active_turn() -> Result<()>
     let ThreadStartResponse { thread, .. } = start_thread(&mut mcp).await?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: text_input("run sleep"),
             cwd: Some(working_directory.clone()),
@@ -245,7 +244,7 @@ async fn thread_input_defaults_to_injecting_into_the_active_turn() -> Result<()>
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
+    let turn = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
     let _started: JSONRPCNotification = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("turn/started"),
@@ -257,6 +256,7 @@ async fn thread_input_defaults_to_injecting_into_the_active_turn() -> Result<()>
             thread_id: thread.id.clone(),
             input: text_input("steer now"),
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let input_resp: JSONRPCResponse = timeout(
@@ -264,8 +264,12 @@ async fn thread_input_defaults_to_injecting_into_the_active_turn() -> Result<()>
         mcp.read_stream_until_response_message(RequestId::Integer(input_req)),
     )
     .await??;
-    assert_eq!(input_resp.result, serde_json::json!({}));
-    let _: ThreadInputResponse = to_response::<ThreadInputResponse>(input_resp)?;
+    // The default path injects into the active turn (not the next-turn queue);
+    // the submission returns a turn id like the old turn/start ack did. The
+    // injection-vs-queue distinction is asserted below via pending_count == 0.
+    let injected_turn =
+        to_response::<ThreadInputResponse>(input_resp)?.turn.expect("thread/input turn");
+    assert!(!injected_turn.id.is_empty());
 
     // Injected input must not sit on the idle next-turn queue.
     let read_req = mcp
@@ -316,6 +320,7 @@ async fn thread_input_unknown_thread_is_rejected() -> Result<()> {
             thread_id: missing_thread_id.clone(),
             input: text_input("hello"),
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let input_err: JSONRPCError = timeout(
@@ -356,6 +361,7 @@ async fn thread_input_rejects_oversized_text_input() -> Result<()> {
             thread_id: thread.id.clone(),
             input: text_input(&oversized_input),
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let input_err: JSONRPCError = timeout(
@@ -408,6 +414,7 @@ async fn thread_input_rejects_oversized_inter_agent_content() -> Result<()> {
                 content: oversized_content.clone(),
             }],
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let input_err: JSONRPCError = timeout(
@@ -448,6 +455,7 @@ async fn thread_input_rejects_empty_input() -> Result<()> {
             thread_id: thread.id.clone(),
             input: Vec::new(),
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let input_err: JSONRPCError = timeout(

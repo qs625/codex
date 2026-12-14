@@ -117,11 +117,10 @@ use app_server_protocol::Turn;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnDiffUpdatedNotification;
 use app_server_protocol::TurnError as AppServerTurnError;
-use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnStartedNotification;
 use app_server_protocol::TurnStatus as AppServerTurnStatus;
-use app_server_protocol::TurnSteerParams;
-use app_server_protocol::TurnSteerResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput;
 use login::default_client::DEFAULT_ORIGINATOR;
 use login::default_client::originator;
@@ -279,9 +278,9 @@ fn sample_thread_resume_response_with_source(
 }
 
 fn sample_turn_start_request(thread_id: &str, request_id: i64) -> ClientRequest {
-    ClientRequest::TurnStart {
+    ClientRequest::ThreadInput {
         request_id: RequestId::Integer(request_id),
-        params: TurnStartParams {
+        params: ThreadInputParams {
             thread_id: thread_id.to_string(),
             input: vec![
                 UserInput::Text {
@@ -298,8 +297,8 @@ fn sample_turn_start_request(thread_id: &str, request_id: i64) -> ClientRequest 
 }
 
 fn sample_turn_start_response(turn_id: &str) -> ClientResponsePayload {
-    ClientResponsePayload::TurnStart(app_server_protocol::TurnStartResponse {
-        turn: Turn {
+    ClientResponsePayload::ThreadInput(ThreadInputResponse {
+        turn: Some(Turn {
             id: turn_id.to_string(),
             items_view: app_server_protocol::TurnItemsView::Full,
             items: vec![],
@@ -308,7 +307,7 @@ fn sample_turn_start_response(turn_id: &str) -> ClientResponsePayload {
             started_at: None,
             completed_at: None,
             duration_ms: None,
-        },
+        }),
     })
 }
 
@@ -398,9 +397,9 @@ fn sample_turn_steer_request(
     expected_turn_id: &str,
     request_id: i64,
 ) -> ClientRequest {
-    ClientRequest::TurnSteer {
+    ClientRequest::ThreadInput {
         request_id: RequestId::Integer(request_id),
-        params: TurnSteerParams {
+        params: ThreadInputParams {
             thread_id: thread_id.to_string(),
             expected_turn_id: expected_turn_id.to_string(),
             input: vec![
@@ -412,15 +411,24 @@ fn sample_turn_steer_request(
                     path: "/tmp/a.png".into(),
                 },
             ],
-            responsesapi_client_metadata: None,
-            queue_for_next_turn: false,
+            queue_for_next_turn: true,
+            ..Default::default()
         },
     }
 }
 
 fn sample_turn_steer_response(turn_id: &str) -> ClientResponsePayload {
-    ClientResponsePayload::TurnSteer(TurnSteerResponse {
-        turn_id: turn_id.to_string(),
+    ClientResponsePayload::ThreadInput(ThreadInputResponse {
+        turn: Some(Turn {
+            id: turn_id.to_string(),
+            items_view: app_server_protocol::TurnItemsView::Full,
+            items: vec![],
+            status: AppServerTurnStatus::InProgress,
+            error: None,
+            started_at: None,
+            completed_at: None,
+            duration_ms: None,
+        }),
     })
 }
 
@@ -473,78 +481,6 @@ fn input_too_large_error_type() -> AnalyticsJsonRpcError {
     AnalyticsJsonRpcError::Input(InputError::TooLarge)
 }
 
-async fn ingest_rejected_turn_steer(
-    reducer: &mut AnalyticsReducer,
-    out: &mut Vec<TrackEventRequest>,
-    error: JSONRPCErrorError,
-    error_type: Option<AnalyticsJsonRpcError>,
-) -> serde_json::Value {
-    use pretty_assertions::assert_eq;
-
-    ingest_turn_prerequisites(
-        reducer, out, /*include_initialize*/ true, /*include_resolved_config*/ false,
-        /*include_started*/ false, /*include_token_usage*/ false,
-    )
-    .await;
-    reducer
-        .ingest(
-            AnalyticsFact::Initialize {
-                connection_id: 8,
-                params: InitializeParams {
-                    client_info: ClientInfo {
-                        name: "codex-web".to_string(),
-                        title: None,
-                        version: "1.0.0".to_string(),
-                    },
-                    capabilities: None,
-                },
-                product_client_id: "codex-web".to_string(),
-                runtime: sample_runtime_metadata(),
-                rpc_transport: AppServerRpcTransport::Stdio,
-            },
-            out,
-        )
-        .await;
-    reducer
-        .ingest(
-            AnalyticsFact::ClientResponse {
-                connection_id: 8,
-                request_id: RequestId::Integer(6),
-                response: Box::new(sample_thread_resume_response(
-                    "thread-2", /*ephemeral*/ false, "gpt-5",
-                )),
-            },
-            out,
-        )
-        .await;
-    out.clear();
-    reducer
-        .ingest(
-            AnalyticsFact::ClientRequest {
-                connection_id: 7,
-                request_id: RequestId::Integer(4),
-                request: Box::new(sample_turn_steer_request(
-                    "thread-2", "turn-2", /*request_id*/ 4,
-                )),
-            },
-            out,
-        )
-        .await;
-    reducer
-        .ingest(
-            AnalyticsFact::ErrorResponse {
-                connection_id: 7,
-                request_id: RequestId::Integer(4),
-                error,
-                error_type,
-            },
-            out,
-        )
-        .await;
-
-    assert_eq!(out.len(), 1);
-    serde_json::to_value(&out[0]).expect("serialize turn steer event")
-}
 
 async fn ingest_initialize(reducer: &mut AnalyticsReducer, out: &mut Vec<TrackEventRequest>) {
     reducer

@@ -17,7 +17,7 @@ use app_server_protocol::MergeStrategy;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
+use app_server_protocol::ThreadInputParams;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_final_assistant_message_sse_response;
@@ -569,7 +569,7 @@ command = "python3 {hook_script_path}"
     let ThreadStartResponse { thread, .. } = read_response(&mut mcp, thread_start_id).await?;
 
     let first_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "first turn".to_string(),
@@ -609,7 +609,7 @@ command = "python3 {hook_script_path}"
     assert_eq!(trusted_hook.trust_status, HookTrustStatus::Trusted);
 
     let second_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "second turn".to_string(),
@@ -657,7 +657,7 @@ command = "python3 {hook_script_path}"
     assert_eq!(modified_hook.trust_status, HookTrustStatus::Modified);
 
     let third_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "third turn".to_string(),
@@ -770,7 +770,7 @@ command = "python3 {hook_script_path}"
     let ThreadStartResponse { thread, .. } = read_response(&mut mcp, thread_start_id).await?;
 
     let first_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "first turn".to_string(),
@@ -810,7 +810,7 @@ command = "python3 {hook_script_path}"
     .await?;
 
     let second_turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id,
             input: vec![V2UserInput::Text {
                 text: "second turn".to_string(),

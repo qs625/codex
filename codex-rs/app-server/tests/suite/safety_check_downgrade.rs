@@ -13,8 +13,8 @@ use app_server_protocol::RequestId;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput;
 use app_test_support::McpProcess;
 use app_test_support::to_response;
@@ -65,7 +65,7 @@ async fn openai_model_header_mismatch_emits_model_rerouted_notification_v2() -> 
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "trigger safeguard".to_string(),
@@ -79,14 +79,14 @@ async fn openai_model_header_mismatch_emits_model_rerouted_notification_v2() -> 
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let turn_start: TurnStartResponse = to_response(turn_resp)?;
+    let turn_start = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let rerouted = collect_turn_notifications_and_validate_no_warning_item(&mut mcp).await?;
     assert_eq!(
         rerouted,
         ModelReroutedNotification {
             thread_id: thread.id,
-            turn_id: turn_start.turn.id,
+            turn_id: turn_start.id,
             from_model: REQUESTED_MODEL.to_string(),
             to_model: SERVER_MODEL.to_string(),
             reason: ModelRerouteReason::HighRiskCyberActivity,
@@ -131,7 +131,7 @@ async fn cyber_policy_response_emits_typed_error_notification_v2() -> Result<()>
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "trigger cyber policy error".to_string(),
@@ -145,7 +145,7 @@ async fn cyber_policy_response_emits_typed_error_notification_v2() -> Result<()>
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let turn_start: TurnStartResponse = to_response(turn_resp)?;
+    let turn_start = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let error = collect_cyber_policy_error_and_validate_no_reroute(&mut mcp).await?;
     assert_eq!(
@@ -158,7 +158,7 @@ async fn cyber_policy_response_emits_typed_error_notification_v2() -> Result<()>
             },
             will_retry: false,
             thread_id: thread.id,
-            turn_id: turn_start.turn.id,
+            turn_id: turn_start.id,
         }
     );
 
@@ -207,7 +207,7 @@ async fn response_model_field_mismatch_emits_model_rerouted_notification_v2_when
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "trigger response model check".to_string(),
@@ -221,14 +221,14 @@ async fn response_model_field_mismatch_emits_model_rerouted_notification_v2_when
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let turn_start: TurnStartResponse = to_response(turn_resp)?;
+    let turn_start = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let rerouted = collect_turn_notifications_and_validate_no_warning_item(&mut mcp).await?;
     assert_eq!(
         rerouted,
         ModelReroutedNotification {
             thread_id: thread.id,
-            turn_id: turn_start.turn.id,
+            turn_id: turn_start.id,
             from_model: REQUESTED_MODEL.to_string(),
             to_model: SERVER_MODEL.to_string(),
             reason: ModelRerouteReason::HighRiskCyberActivity,
@@ -275,7 +275,7 @@ async fn model_verification_emits_typed_notification_and_warning_v2() -> Result<
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
 
     let turn_req = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "trigger model verification".to_string(),
@@ -289,7 +289,7 @@ async fn model_verification_emits_typed_notification_and_warning_v2() -> Result<
         mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
     )
     .await??;
-    let turn_start: TurnStartResponse = to_response(turn_resp)?;
+    let turn_start = to_response::<ThreadInputResponse>(turn_resp)?.turn.expect("thread/input turn");
 
     let verification =
         collect_model_verification_notifications_and_validate_no_warning_item(&mut mcp).await?;
@@ -297,7 +297,7 @@ async fn model_verification_emits_typed_notification_and_warning_v2() -> Result<
         verification,
         ModelVerificationNotification {
             thread_id: thread.id,
-            turn_id: turn_start.turn.id,
+            turn_id: turn_start.id,
             verifications: vec![ModelVerification::TrustedAccessForCyber],
         }
     );

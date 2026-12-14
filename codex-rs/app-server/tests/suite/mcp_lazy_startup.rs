@@ -21,8 +21,8 @@ use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_mock_responses_server_repeating_assistant;
@@ -174,6 +174,7 @@ async fn thread_input_to_unloaded_thread_cold_loads_and_starts_a_turn() -> Resul
                 text_elements: Vec::new(),
             }],
             queue_for_next_turn: false,
+            ..Default::default()
         })
         .await?;
     let input_resp: JSONRPCResponse = timeout(
@@ -299,7 +300,7 @@ async fn turn_start_after_read_exposes_mcp_tools_to_the_model() -> Result<()> {
 
     // A real turn must start the child, i.e. the tool catalog is non-empty.
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.clone(),
             input: vec![V2UserInput::Text {
                 text: format!("use {MCP_TOOL_NAME}"),
@@ -313,7 +314,7 @@ async fn turn_start_after_read_exposes_mcp_tools_to_the_model() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response(turn_resp)?;
+    let _: ThreadInputResponse = to_response(turn_resp)?;
 
     // Wait for the provider request the turn makes, then assert the MCP tool is
     // part of the catalog the model was given.

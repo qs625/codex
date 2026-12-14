@@ -3,8 +3,8 @@ use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
-use app_server_protocol::TurnStartResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::to_response;
@@ -47,7 +47,7 @@ async fn start_default_thread(mcp: &mut McpProcess) -> Result<ThreadStartRespons
     read_response(mcp, request_id).await
 }
 
-async fn start_turn(mcp: &mut McpProcess, params: TurnStartParams) -> Result<TurnStartResponse> {
+async fn start_turn(mcp: &mut McpProcess, params: ThreadInputParams) -> Result<ThreadInputResponse> {
     let request_id = mcp.send_turn_start_request(params).await?;
     read_response(mcp, request_id).await
 }
@@ -80,9 +80,9 @@ async fn turn_start_accepts_output_schema_v2() -> Result<()> {
         "additionalProperties": false
     });
 
-    let _turn: TurnStartResponse = start_turn(
+    let _turn: ThreadInputResponse = start_turn(
         &mut mcp,
-        TurnStartParams {
+        ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -147,9 +147,9 @@ async fn turn_start_output_schema_is_per_turn_v2() -> Result<()> {
         "additionalProperties": false
     });
 
-    let _turn: TurnStartResponse = start_turn(
+    let _turn: ThreadInputResponse = start_turn(
         &mut mcp,
-        TurnStartParams {
+        ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello".to_string(),
@@ -185,9 +185,9 @@ async fn turn_start_output_schema_is_per_turn_v2() -> Result<()> {
     ]);
     let response_mock2 = responses::mount_sse_once(&server, body2).await;
 
-    let _turn: TurnStartResponse = start_turn(
+    let _turn: ThreadInputResponse = start_turn(
         &mut mcp,
-        TurnStartParams {
+        ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::Text {
                 text: "Hello again".to_string(),

@@ -31,7 +31,7 @@ use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::TurnStartParams;
+use app_server_protocol::ThreadInputParams;
 use app_server_protocol::UserInput;
 use serde::Serialize;
 
@@ -195,9 +195,9 @@ impl AppServerClient {
 
     pub fn send_turn(&self, thread_id: &str, text: String) -> Result<RequestId> {
         let request_id = self.next_request_id();
-        let request = ClientRequest::TurnStart {
+        let request = ClientRequest::ThreadInput {
             request_id: request_id.clone(),
-            params: TurnStartParams {
+            params: ThreadInputParams {
                 thread_id: thread_id.to_string(),
                 input: vec![UserInput::Text {
                     text,

@@ -562,7 +562,7 @@ async fn thread_resume_without_overrides_does_not_change_updated_at_or_mtime() -
     assert_eq!(after_modified, rollout.before_modified);
 
     let turn_id = mcp
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id,
             input: vec![UserInput::Text {
                 text: "Hello".to_string(),
@@ -611,7 +611,7 @@ async fn thread_resume_keeps_in_flight_turn_streaming() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let seed_turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -636,7 +636,7 @@ async fn thread_resume_keeps_in_flight_turn_streaming() -> Result<()> {
     timeout(DEFAULT_READ_TIMEOUT, secondary.initialize()).await??;
 
     let turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "respond with docs".to_string(),
@@ -721,7 +721,7 @@ async fn thread_resume_rejects_history_when_thread_is_running() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let seed_turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -744,7 +744,7 @@ async fn thread_resume_rejects_history_when_thread_is_running() -> Result<()> {
 
     let thread_id = thread.id.clone();
     let running_turn_request_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.clone(),
             input: vec![UserInput::Text {
                 text: "keep running".to_string(),
@@ -758,8 +758,9 @@ async fn thread_resume_rejects_history_when_thread_is_running() -> Result<()> {
         primary.read_stream_until_response_message(RequestId::Integer(running_turn_request_id)),
     )
     .await??;
-    let TurnStartResponse { turn: running_turn } =
-        to_response::<TurnStartResponse>(running_turn_resp)?;
+    let running_turn = to_response::<ThreadInputResponse>(running_turn_resp)?
+        .turn
+        .expect("thread/input turn");
     assert_eq!(running_turn.items_view, TurnItemsView::NotLoaded);
     timeout(
         DEFAULT_READ_TIMEOUT,
@@ -837,7 +838,7 @@ async fn thread_resume_uses_path_over_thread_id_when_thread_is_running() -> Resu
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let seed_turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -860,7 +861,7 @@ async fn thread_resume_uses_path_over_thread_id_when_thread_is_running() -> Resu
 
     let thread_id = thread.id.clone();
     let running_turn_request_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread_id.clone(),
             input: vec![UserInput::Text {
                 text: "keep running".to_string(),
@@ -874,8 +875,9 @@ async fn thread_resume_uses_path_over_thread_id_when_thread_is_running() -> Resu
         primary.read_stream_until_response_message(RequestId::Integer(running_turn_request_id)),
     )
     .await??;
-    let TurnStartResponse { turn: running_turn } =
-        to_response::<TurnStartResponse>(running_turn_resp)?;
+    let running_turn = to_response::<ThreadInputResponse>(running_turn_resp)?
+        .turn
+        .expect("thread/input turn");
     timeout(
         DEFAULT_READ_TIMEOUT,
         primary.read_stream_until_notification_message("turn/started"),
@@ -990,7 +992,7 @@ async fn thread_resume_rejoins_running_thread_even_with_override_mismatch() -> R
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let seed_turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
@@ -1012,7 +1014,7 @@ async fn thread_resume_rejoins_running_thread_even_with_override_mismatch() -> R
     primary.clear_message_buffer();
 
     let running_turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "keep running".to_string(),
@@ -1103,7 +1105,7 @@ async fn thread_resume_can_skip_turns_when_thread_is_running() -> Result<()> {
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
 
     let turn_id = primary
-        .send_turn_start_request(TurnStartParams {
+        .send_turn_start_request(ThreadInputParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
                 text: "seed history".to_string(),
