@@ -3,9 +3,7 @@ use config_service::AppsRequirementsToml;
 use config_types::AppToolApproval;
 use config_types::AppsConfigToml;
 use connectors_api::AppInfo;
-use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::ToolAnnotations;
-use mcp_types::ToolInfo;
 use serde::Deserialize;
 
 #[cfg(test)]
@@ -48,21 +46,6 @@ pub fn app_tool_policy(
         annotations,
         managed_approval,
     )
-}
-
-pub fn codex_app_tool_is_enabled(config: &Config, tool_info: &ToolInfo) -> bool {
-    if tool_info.server_name != CODEX_APPS_MCP_SERVER_NAME {
-        return true;
-    }
-
-    app_tool_policy(
-        config,
-        tool_info.connector_id.as_deref(),
-        &tool_info.tool.name,
-        tool_info.tool.title.as_deref(),
-        tool_info.tool.annotations.as_ref(),
-    )
-    .enabled
 }
 
 pub fn with_app_enabled_state(mut connectors: Vec<AppInfo>, config: &Config) -> Vec<AppInfo> {

@@ -15,11 +15,9 @@ use config_types::ToolSuggestDiscoverableType;
 use connectors_api::AppInfo;
 use exec_server_api::ExecEnvironmentProvider;
 use mcp_service_api::McpAuthRuntime;
-use mcp_service_api::McpConnectionRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
 use mcp_types::AppsAuthContext;
 use mcp_types::ToolInfo;
-use mcp_types::ToolPluginProvenance;
 use plugin_service_api::PluginRuntime;
 use tool_service_api::DiscoverableTool;
 use transport_client_identity::originator;
@@ -90,13 +88,6 @@ pub async fn list_tool_suggest_discoverable_tools_with_auth(
         .collect())
 }
 
-pub async fn list_accessible_and_enabled_connectors_from_manager(
-    _mcp_connection_manager: &dyn McpConnectionRuntime,
-    _config: &Config,
-) -> Vec<AppInfo> {
-    Vec::new()
-}
-
 pub async fn list_cached_accessible_connectors_from_mcp_tools(
     _config: &Config,
     _auth_snapshot: Option<&RequestAuthSnapshot>,
@@ -128,18 +119,6 @@ pub async fn list_accessible_connectors_from_mcp_tools_with_environment_provider
 
 pub fn accessible_connectors_from_mcp_tools(_mcp_tools: &[ToolInfo]) -> Vec<AppInfo> {
     Vec::new()
-}
-
-pub fn with_app_plugin_sources(
-    mut connectors: Vec<AppInfo>,
-    tool_plugin_provenance: &ToolPluginProvenance,
-) -> Vec<AppInfo> {
-    for connector in &mut connectors {
-        connector.plugin_display_names = tool_plugin_provenance
-            .plugin_display_names_for_connector_id(connector.id.as_str())
-            .to_vec();
-    }
-    connectors
 }
 
 async fn tool_suggest_connector_ids(
