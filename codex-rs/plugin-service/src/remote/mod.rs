@@ -1,6 +1,6 @@
 use crate::PluginsConfigInput;
 use crate::PluginsManager;
-use crate::configured_plugins_from_stack;
+use crate::manager::configured_plugins_from_stack;
 use crate::loader::configured_curated_plugin_ids_from_codex_home;
 use crate::loader::curated_plugin_cache_version;
 use crate::loader::refresh_curated_plugin_cache;

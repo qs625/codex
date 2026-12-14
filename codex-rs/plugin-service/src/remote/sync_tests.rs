@@ -16,11 +16,11 @@ use wiremock::matchers::method;
 use wiremock::matchers::path;
 use wiremock::matchers::query_param;
 
-use crate::PluginRemoteSyncError;
+use crate::remote::PluginRemoteSyncError;
 use crate::RemotePluginAuth;
 use crate::featured_plugin_ids_for_config_with_model_service;
 use crate::remote::RemotePluginSyncResult;
-use crate::sync_plugins_from_remote;
+use crate::remote::sync_plugins_from_remote;
 use crate::test_support::build_test_model_service;
 use crate::test_support::TEST_CURATED_PLUGIN_CACHE_VERSION;
 use crate::test_support::load_plugins_config;
