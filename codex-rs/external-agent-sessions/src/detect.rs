@@ -1,7 +1,7 @@
 use crate::ExternalAgentSessionMigration;
 use crate::ledger::load_import_ledger;
 use crate::now_unix_seconds;
-use crate::summarize_session;
+use crate::records::summarize_session;
 use std::fs;
 use std::io;
 use std::path::Path;

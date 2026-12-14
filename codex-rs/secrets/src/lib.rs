@@ -16,8 +16,9 @@ use sha2::Sha256;
 mod local;
 mod sanitizer;
 
-pub use local::LocalSecretsBackend;
 pub use sanitizer::redact_secrets;
+
+use local::LocalSecretsBackend;
 
 const KEYRING_SERVICE: &str = "codex";
 

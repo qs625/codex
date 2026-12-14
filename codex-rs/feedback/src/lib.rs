@@ -25,9 +25,9 @@ pub(crate) mod feedback_diagnostics;
 pub use feedback_api::FeedbackRequestTags;
 pub use feedback_api::emit_feedback_request_tags;
 pub use feedback_api::emit_feedback_request_tags_with_auth_env;
-pub use feedback_diagnostics::FEEDBACK_DIAGNOSTICS_ATTACHMENT_FILENAME;
-pub use feedback_diagnostics::FeedbackDiagnostic;
-pub use feedback_diagnostics::FeedbackDiagnostics;
+
+use feedback_diagnostics::FEEDBACK_DIAGNOSTICS_ATTACHMENT_FILENAME;
+use feedback_diagnostics::FeedbackDiagnostics;
 
 /// Filename used for the redacted `codex doctor --json` feedback attachment.
 pub const DOCTOR_REPORT_ATTACHMENT_FILENAME: &str = "codex-doctor-report.json";
@@ -557,7 +557,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::FeedbackDiagnostic;
+    use crate::feedback_diagnostics::FeedbackDiagnostic;
     use pretty_assertions::assert_eq;
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
