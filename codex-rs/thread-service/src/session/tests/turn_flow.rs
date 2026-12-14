@@ -5478,7 +5478,10 @@ async fn hidden_http_fallback_failure_retries_http_until_success() {
     assert!(visible_failures.stream_errors.is_empty());
 }
 
+// Shares the retry-backoff override serial key with the retry-recovery test so
+// that test's global override can never shrink this test's 30s backoff window.
 #[tokio::test]
+#[serial(retry_backoff_override)]
 async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let request_count = Arc::new(AtomicUsize::new(0));
