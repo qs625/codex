@@ -860,7 +860,7 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
           trafficLightPosition: { x: 14, y: 14 },
         }
       : {}),
-    backgroundColor: "#f7f5f1",
+    backgroundColor: "#0c1117",
     },
     webPreferences: {
       contextIsolation: true,
