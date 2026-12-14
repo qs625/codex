@@ -67,10 +67,9 @@ pub async fn supported_models(
 /// Add the active and per-option configured models.
 ///
 /// Returns a typed error when a configured `context_window` exceeds the limit
-/// that actually applies to that model — the TOML `max_context_window` when
-/// present, otherwise the catalog's limit already on the entry. This is the
-/// only place both numbers are visible: config-load validation sees the TOML
-/// alone, while the catalog limit is merged in here.
+/// that actually applies to that model — the catalog's limit already on the
+/// entry. The per-model `max_context_window` TOML override was removed, so this
+/// is the only place the catalog limit and the configured window meet.
 pub fn add_configured_model(models: &mut Vec<Model>, config: &Config) -> Result<(), String> {
     if let Some(model) = config.model.as_deref() {
         add_active_configured_model(models, config, model);

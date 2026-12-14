@@ -683,9 +683,15 @@ fn workspace_edits(
                 let Some(table) = previous.as_table_mut() else {
                     return Err(unavailable("Advanced model entries must be edited in their source file."));
                 };
-                if !table.keys().all(|key| matches!(key.as_str(), "model" | "provider" | "context_window")) {
+                if !table.keys().all(|key| {
+                    matches!(key.as_str(), "model" | "provider" | "context_window")
+                        || is_legacy_model_option_capacity_key(key)
+                }) {
                     return Err(unavailable("Advanced model entries must be edited in their source file."));
                 }
+                // Drop legacy capacity keys on save: they no longer have a
+                // config override and the row is being rewritten anyway.
+                table.retain(|key, _| !is_legacy_model_option_capacity_key(key));
                 if change.remove {
                     removals.push(index);
                 } else {
@@ -735,6 +741,16 @@ fn workspace_edits(
             };
             let table = models[index].as_table_mut()
                 .ok_or_else(|| unavailable("Advanced model entries must be edited in their source file."))?;
+            // A basic row that still carries legacy capacity keys stays editable
+            // as a catalog row; saving it drops those keys so the override
+            // converges. Rows with other advanced keys are left untouched apart
+            // from the edited `context_window`.
+            if table.keys().all(|key| {
+                matches!(key.as_str(), "model" | "provider" | "context_window")
+                    || is_legacy_model_option_capacity_key(key)
+            }) {
+                table.retain(|key, _| !is_legacy_model_option_capacity_key(key));
+            }
             // `None` = leave as-is, `Some(None)` = clear, `Some(Some(v))` = set.
             match change.context_window {
                 None => {}
@@ -1214,6 +1230,52 @@ mod retry_and_catalog_tests {
             assert!(manager.workspace_write(request, Arc::new(Runtime)).await.is_err());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
         }
+    }
+
+    #[tokio::test]
+    async fn legacy_capacity_keys_stay_editable_and_are_stripped_on_save() {
+        // A pre-existing row still carries the four legacy capacity keys.
+        let (_temp, manager, path) = fixture(
+            "model_provider='openai'\n[[model_options]]\nmodel='gpt-5.4'\nprovider='openai'\ncontext_window=500000\nmax_context_window=1000000\nauto_compact_token_limit=200000\nauto_compact_byte_limit=4000000\nmax_request_bytes=8000000\n",
+        );
+        let mut request = write_params(&path);
+        request.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit::context_window(
+            "openai".into(), "gpt-5.4".into(), Some(600_000),
+        ));
+        manager.workspace_write(request, Arc::new(Runtime)).await.unwrap();
+
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let options = saved["model_options"].as_array().unwrap();
+        assert_eq!(options.len(), 1, "the edited row is kept, not duplicated");
+        let row = &options[0];
+        // The new override lands and every legacy capacity key is gone.
+        assert_eq!(row["context_window"].as_integer(), Some(600_000));
+        for legacy in crate::config_manager_service::LEGACY_MODEL_OPTION_CAPACITY_KEYS {
+            assert!(row.get(*legacy).is_none(), "{legacy} must be stripped on save");
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_capacity_row_is_rewritten_through_the_indexed_model_edit() {
+        let (_temp, manager, path) = fixture(
+            "model_provider='openai'\n[[model_options]]\nmodel='gpt-5.4'\nprovider='openai'\nmax_context_window=1000000\n",
+        );
+        let mut request = write_params(&path);
+        // An indexed basic-model edit must accept a row that still carries a
+        // legacy key, and drop it while merging.
+        request.models.push(app_server_protocol::ConfigWorkspaceModelEdit {
+            index: Some(0),
+            model: "gpt-5.4".into(),
+            provider: "openai".into(),
+            remove: false,
+        });
+        manager.workspace_write(request, Arc::new(Runtime)).await.unwrap();
+
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let row = &saved["model_options"].as_array().unwrap()[0];
+        assert_eq!(row["provider"].as_str(), Some("openai"));
+        assert_eq!(row["model"].as_str(), Some("gpt-5.4"));
+        assert!(row.get("max_context_window").is_none(), "legacy key must be stripped");
     }
 
     #[test]

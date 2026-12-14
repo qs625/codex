@@ -43,7 +43,8 @@ pub fn with_config_overrides(mut model: ModelInfo, config: &ModelsManagerConfig)
         if let Some(context_window) = model_override.context_window {
             // Verbatim: the global `model_context_window` clamp above is a
             // separate legacy override; a per-model option value is validated
-            // against its own max when the config loads, never clamped here.
+            // against the catalog limit later (app-server `add_configured_model`),
+            // never clamped here.
             model.context_window = Some(context_window);
         }
     }

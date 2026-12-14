@@ -124,7 +124,8 @@ fn project_model_options(
             let model = option.get("model")?.as_str()?.to_owned();
             let provider = option.get("provider")?.as_str()?.to_owned();
             let simple = option.as_table().is_some_and(|table| table.keys()
-                .all(|key| matches!(key.as_str(), "model" | "provider" | "context_window")));
+                .all(|key| matches!(key.as_str(), "model" | "provider" | "context_window")
+                    || crate::config_manager_service::is_legacy_model_option_capacity_key(key)));
             let reason = if !user_scope {
                 Some("Model entries in this source are read-only here.".into())
             } else if simple {

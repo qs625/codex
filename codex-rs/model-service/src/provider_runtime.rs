@@ -391,7 +391,7 @@ pub(crate) fn configured_fallback_models(
         model.visibility = ModelVisibility::List;
         // The stub's limit is a placeholder for an unknown model, and this
         // fallback may be served before `/models` lands. Only a real source
-        // (sparse defaults or an explicit TOML max) may supply the limit;
+        // (sparse defaults) may supply the limit;
         // otherwise it stays unknown so it never rejects a configured window.
         model.max_context_window = None;
         if let Some(defaults) = defaults {

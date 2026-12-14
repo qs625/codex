@@ -177,6 +177,36 @@ mod tests {
     }
 
     #[test]
+    fn compact_budget_observation_derives_threshold_from_ratio_and_window() {
+        let mut usage = context_usage_from_rollout(&[]);
+
+        // ceil(500_000 * 0.9) = 450_000.
+        set_compact_budget_observation(&mut usage, 123_456, Some(500_000), 0.9);
+        assert_eq!(usage.budget_context_window, Some(500_000));
+        assert_eq!(usage.budget_tokens, Some(123_456));
+        assert_eq!(usage.budget_used_percent, Some(24));
+        assert_eq!(usage.compact_trigger_tokens, Some(450_000));
+
+        // Ratio changes alone move the threshold (ceil, not trunc).
+        set_compact_budget_observation(&mut usage, 123_456, Some(500_000), 0.75);
+        assert_eq!(usage.compact_trigger_tokens, Some(375_000));
+
+        // A window that is not a multiple of 100 exercises the ceil rounding:
+        // 1001 * 0.9 = 900.9 -> 901.
+        set_compact_budget_observation(&mut usage, 0, Some(1_001), 0.9);
+        assert_eq!(usage.compact_trigger_tokens, Some(901));
+
+        // A missing or non-positive window clears the threshold entirely.
+        for window in [None, Some(0), Some(-5)] {
+            set_compact_budget_observation(&mut usage, 10, window, 0.9);
+            assert_eq!(usage.compact_trigger_tokens, None, "window {window:?}");
+            assert_eq!(usage.budget_context_window, None);
+            assert_eq!(usage.budget_tokens, None);
+            assert_eq!(usage.budget_used_percent, None);
+        }
+    }
+
+    #[test]
     fn only_new_usage_observations_restore_and_compaction_invalidates_them() {
         let mut usage = context_usage_from_rollout(&[]);
         usage.categories.tools_metadata = 12000; // Legacy field is not a definition fact.

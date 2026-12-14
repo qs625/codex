@@ -999,6 +999,51 @@ provider = "custom"
     }
 
     #[tokio::test]
+    async fn workspace_model_option_with_only_legacy_capacity_keys_stays_editable() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceReadParams, ConfigWorkspaceScope};
+        let temp = tempfile::tempdir()?;
+        std::fs::write(config_path(&temp), r#"
+model_provider = "openai"
+[[model_options]]
+model = "gpt-5.4"
+provider = "openai"
+max_context_window = 1000000
+auto_compact_token_limit = 200000
+auto_compact_byte_limit = 4000000
+max_request_bytes = 8000000
+"#)?;
+        let (processor, _) = test_processor(&temp)?;
+        let response = processor.workspace_read(ConfigWorkspaceReadParams {
+            thread_id: None, scope: ConfigWorkspaceScope::User,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+
+        // A row carrying only the removed legacy capacity keys is still a basic
+        // (writable) row, so the UI can edit it and strip the keys on save.
+        let row = response.model_options.iter()
+            .find(|row| row.model == "gpt-5.4" && row.provider == "openai")
+            .expect("gpt-5.4 row");
+        assert!(row.readonly_reason.is_none(), "legacy capacity keys must not demote the row to advanced");
+
+        // A row with a genuinely unknown/advanced key is still read-only.
+        std::fs::write(config_path(&temp), r#"
+model_provider = "openai"
+[[model_options]]
+model = "gpt-5.4"
+provider = "openai"
+http_headers = { Authorization = "x" }
+"#)?;
+        let (processor, _) = test_processor(&temp)?;
+        let response = processor.workspace_read(ConfigWorkspaceReadParams {
+            thread_id: None, scope: ConfigWorkspaceScope::User,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+        let row = response.model_options.iter()
+            .find(|row| row.model == "gpt-5.4" && row.provider == "openai")
+            .expect("gpt-5.4 row");
+        assert!(row.readonly_reason.is_some(), "unknown advanced keys must stay read-only");
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn workspace_provider_projection_never_serializes_advanced_or_url_secrets() -> anyhow::Result<()> {
         let temp = tempfile::tempdir()?;
         std::fs::write(config_path(&temp), r#"

@@ -857,6 +857,42 @@ test("Rust-serialized compact observation drives percent, count and window toget
   assert.equal(buildComposerContextUsage(thread).usedTokens, 241249);
 });
 
+test("compact trigger tokens pass through when positive and are filtered otherwise", () => {
+  const thread = makeThread([]);
+  thread.tokenUsage = {
+    total: { totalTokens: 9000000, inputTokens: 0, cachedInputTokens: 0,
+      outputTokens: 0, reasoningOutputTokens: 0 },
+    last: { totalTokens: 241249, inputTokens: 240867, cachedInputTokens: 0,
+      outputTokens: 382, reasoningOutputTokens: 0 },
+    modelContextWindow: 500000,
+  };
+  thread.contextUsage = {
+    ...JSON.parse(readFileSync(
+      new URL("../testFixtures/compactBudgetUsage.json", import.meta.url), "utf8",
+    )),
+    compactTriggerTokens: 450000,
+  };
+
+  // A valid positive integer is surfaced by both projections.
+  assert.equal(buildComposerContextUsage(thread, 872000).compactTriggerTokens, 450000);
+  assert.equal(buildContextUsageAnalysis(thread, 0, 872000).compactTriggerTokens, 450000);
+
+  // Anything that is not a positive safe integer is treated as absent.
+  for (const invalid of [0, -1, null, undefined, NaN, Infinity, 1.5]) {
+    thread.contextUsage!.compactTriggerTokens = invalid as number | null | undefined;
+    assert.equal(
+      buildComposerContextUsage(thread, 872000).compactTriggerTokens,
+      null,
+      `composer must drop invalid compact trigger ${String(invalid)}`,
+    );
+    assert.equal(
+      buildContextUsageAnalysis(thread, 0, 872000).compactTriggerTokens,
+      null,
+      `analysis must drop invalid compact trigger ${String(invalid)}`,
+    );
+  }
+});
+
 test("uses last token usage instead of cumulative token usage for budget percent", () => {
   const thread = makeThread([]);
 

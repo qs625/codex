@@ -31,6 +31,10 @@ pub(crate) struct ContextUsageCacheKey {
     thread_skills: Vec<ThreadSkill>,
     server_reasoning_included: Option<bool>,
     retain_reasoning: bool,
+    /// `model_auto_compact_ratio` as raw bits. The projection derives
+    /// `compact_trigger_tokens` from this ratio, and a config refresh can change
+    /// it without touching the history revision, so it must be part of the key.
+    compact_ratio_bits: u64,
 }
 
 /// Last computed context usage, valid only while `key` still matches.
@@ -330,6 +334,11 @@ impl SessionState {
             thread_skills: self.thread_skills.clone(),
             server_reasoning_included: self.server_reasoning_included,
             retain_reasoning,
+            compact_ratio_bits: self
+                .session_configuration
+                .original_config_do_not_use
+                .model_auto_compact_ratio
+                .to_bits(),
         }
     }
 

@@ -10379,6 +10379,66 @@ async fn reasoning_replay_change_invalidates_the_usage_cache() {
     );
 }
 
+/// `compact_trigger_tokens` is derived from `model_auto_compact_ratio`, which a
+/// config refresh can change without touching the history revision. The cache
+/// key must include the ratio so the threshold is not served stale.
+#[tokio::test]
+async fn compact_ratio_change_invalidates_the_usage_cache() {
+    let (session, turn_context) = make_session_and_context().await;
+    session
+        .record_into_history(&[user_message("compact ratio cache message")], &turn_context)
+        .await;
+    {
+        let mut state = session.state.lock().await;
+        state.history.set_token_info(Some(TokenUsageInfo {
+            total_token_usage: TokenUsage {
+                total_tokens: 100_000,
+                ..Default::default()
+            },
+            last_token_usage: TokenUsage {
+                total_tokens: 100_000,
+                ..Default::default()
+            },
+            model_context_window: Some(500_000),
+        }));
+    }
+
+    let first = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
+    assert_eq!(context_usage_cache_hits(&session).await, 0);
+    assert_eq!(first.budget_context_window, Some(500_000));
+    // Default ratio is 0.9 -> ceil(500_000 * 0.9) = 450_000.
+    assert_eq!(first.compact_trigger_tokens, Some(450_000));
+
+    // Change only the ratio; the history revision is untouched.
+    {
+        let mut state = session.state.lock().await;
+        let mut config = (*state.session_configuration.original_config_do_not_use).clone();
+        config.model_auto_compact_ratio = 0.5;
+        state.session_configuration.original_config_do_not_use = std::sync::Arc::new(config);
+        state.bump_settings_revision();
+    }
+    let after = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
+    assert_eq!(
+        context_usage_cache_hits(&session).await,
+        0,
+        "a ratio change must invalidate the cache entry"
+    );
+    assert_eq!(
+        after.compact_trigger_tokens,
+        Some(250_000),
+        "the threshold must follow the new ratio: ceil(500_000 * 0.5)"
+    );
+    assert_eq!(after.budget_context_window, Some(500_000));
+}
+
 /// Build a prepared `ItemCompleted` fact for `initialization` in `turn_id`.
 fn prepared_fact_item(
     thread_id: protocol::ThreadId,
