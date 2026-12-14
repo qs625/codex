@@ -507,6 +507,7 @@ async fn run_compact_task_inner_impl(
                         last_agent_message: None,
                         finish_turn: false,
                         canonical_assistant_message: None,
+                        recovered_from_retry: false,
                     })
                 }
                 Err(err) => Err(err),

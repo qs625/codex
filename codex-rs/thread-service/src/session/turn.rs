@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use approval_service_api::is_guardian_reviewer_source;
@@ -918,6 +919,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     last_agent_message: sampling_request_last_agent_message,
                     finish_turn,
                     canonical_assistant_message: _,
+                    recovered_from_retry,
                 } = sampling_request_output;
                 if finish_turn {
                     sess.mark_current_turn_terminal_handoff().await;
@@ -925,6 +927,16 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     break;
                 }
                 can_drain_pending_input = true;
+                // If this sampling attempt recovered from a retry wait, input
+                // queued with `queueForNextTurn` during that wait must not stay
+                // parked until the turn ends. Admit it now so the
+                // `has_pending_input` check below schedules the follow-up
+                // sampling request in this same turn. Ordinary (no-retry)
+                // `thread/input` keeps its next-turn semantics because this
+                // only fires after an actual retry wait.
+                if recovered_from_retry {
+                    sess.admit_idle_pending_input_for_active_turn().await;
+                }
                 let has_pending_input = sess.has_pending_input().await;
                 let needs_follow_up = model_needs_follow_up || has_pending_input;
                 let compact_usage = sess.compact_token_usage_estimate(&turn_context).await;
@@ -1693,17 +1705,24 @@ async fn run_sampling_request_inner(
     // response headers, or the first event) are observed here and surfaced as
     // `scope=request` retry facts so the card appears during connect/first-byte
     // waits instead of only after the stream has begun.
+    // Transport-level retries happen inside the client before `stream_responses`
+    // returns, so this flag lets the successful result see them too.
+    let request_retry_observed = Arc::new(AtomicBool::new(false));
     let request_retry_observer: model_service_api::SharedRequestRetryObserver =
         Arc::new(TurnRequestRetryObserver {
             sess: Arc::clone(&sess),
             turn_context: Arc::clone(&turn_context),
             attempt_ordinal: Arc::clone(&attempt_ordinal),
             limit: retry_limit,
+            retry_observed: Arc::clone(&request_retry_observed),
         });
     let mut last_retry_status: Option<http::StatusCode> = None;
     let mut checkpoint_canonical_assistant_message = None;
     let mut checkpoint_recovery_context = Vec::new();
     let mut initial_input = Some(input);
+    // Set once any attempt of this sampling request had to wait for a retry, so
+    // the successful result can admit input queued during that wait.
+    let mut recovered_from_retry = false;
     loop {
         let mut prompt_input = if let Some(input) = initial_input.take() {
             input
@@ -1775,6 +1794,8 @@ async fn run_sampling_request_inner(
                     output.canonical_assistant_message =
                         checkpoint_canonical_assistant_message.clone();
                 }
+                output.recovered_from_retry = recovered_from_retry
+                    || request_retry_observed.load(Ordering::SeqCst);
                 return Ok(output);
             }
             Err(SamplingAttemptError::Error(ProtocolErr::ContextWindowExceeded)) => {
@@ -1806,6 +1827,7 @@ async fn run_sampling_request_inner(
                 // remains reachable).
                 let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
                 retries = retries.saturating_add(1);
+                recovered_from_retry = true;
                 if canonical_assistant_message.is_some() {
                     checkpoint_canonical_assistant_message = canonical_assistant_message;
                 }
@@ -1857,6 +1879,7 @@ async fn run_sampling_request_inner(
                 }
                 let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
                 retries = retries.saturating_add(1);
+                recovered_from_retry = true;
                 if switch_retry_transport_if_ready(client_session, turn_context.as_ref(), retries) {
                     retries = 0;
                     continue;
@@ -1896,6 +1919,7 @@ async fn run_sampling_request_inner(
         }
         let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
         retries = retries.saturating_add(1);
+        recovered_from_retry = true;
         if switch_retry_transport_if_ready(client_session, turn_context.as_ref(), retries) {
             retries = 0;
             continue;
@@ -1945,13 +1969,30 @@ fn retry_delay(error: &ProtocolErr, retries: u64) -> std::time::Duration {
         // to the local backoff cap; honoring it avoids retrying a rate-limited
         // provider earlier than it asked.
         ProtocolErr::Stream(_, Some(requested_delay)) => *requested_delay,
-        _ => crate::util::capped_backoff(
-            utils_backoff::DEFAULT_RETRY_BASE_DELAY,
-            retries.min(8),
-            utils_backoff::DEFAULT_RETRY_MAX_DELAY,
-        ),
+        _ => {
+            #[cfg(test)]
+            {
+                let override_ms =
+                    TEST_RETRY_BACKOFF_OVERRIDE_MS.load(Ordering::SeqCst);
+                if override_ms > 0 {
+                    return std::time::Duration::from_millis(override_ms);
+                }
+            }
+            crate::util::capped_backoff(
+                utils_backoff::DEFAULT_RETRY_BASE_DELAY,
+                retries.min(8),
+                utils_backoff::DEFAULT_RETRY_MAX_DELAY,
+            )
+        }
     }
 }
+
+/// Test-only override for the local retry backoff. `0` keeps the production
+/// schedule. Tests that exercise a real retry sleep set this so they never wait
+/// on the multi-second default.
+#[cfg(test)]
+pub(crate) static TEST_RETRY_BACKOFF_OVERRIDE_MS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
 /// Build and emit the typed retry projection right before the wait begins.
 ///
@@ -2038,6 +2079,7 @@ struct TurnRequestRetryObserver {
     turn_context: Arc<TurnContext>,
     attempt_ordinal: Arc<std::sync::atomic::AtomicU64>,
     limit: Option<u64>,
+    retry_observed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl model_service_api::RequestRetryObserver for TurnRequestRetryObserver {
@@ -2051,6 +2093,7 @@ impl model_service_api::RequestRetryObserver for TurnRequestRetryObserver {
             .attempt_ordinal
             .fetch_add(1, Ordering::SeqCst)
             .saturating_add(1);
+        self.retry_observed.store(true, Ordering::SeqCst);
         let (source, retry_after) = transport_retry_source(error);
         let sess = Arc::clone(&self.sess);
         let turn_context = Arc::clone(&self.turn_context);
@@ -2754,6 +2797,10 @@ pub(crate) struct SamplingRequestResult {
     pub(crate) last_agent_message: Option<String>,
     pub(crate) finish_turn: bool,
     pub(crate) canonical_assistant_message: Option<String>,
+    /// True when this sampling attempt had to wait through at least one retry
+    /// before producing this result. Callers use it to admit input queued
+    /// during the retry wait into the same turn.
+    pub(crate) recovered_from_retry: bool,
 }
 
 pub(crate) struct SamplingRequest<'a> {
@@ -3700,6 +3747,7 @@ async fn try_run_sampling_request_observed(
                                     last_agent_message,
                                     finish_turn: true,
                                     canonical_assistant_message,
+                                    recovered_from_retry: false,
                                 });
                             }
                             result => completed_tool_results.push(result),
@@ -3730,6 +3778,7 @@ async fn try_run_sampling_request_observed(
                         last_agent_message,
                         finish_turn: false,
                         canonical_assistant_message,
+                        recovered_from_retry: false,
                     });
                 }
             }
@@ -3944,6 +3993,7 @@ async fn try_run_sampling_request_observed(
                     last_agent_message,
                     finish_turn: false,
                     canonical_assistant_message,
+                    recovered_from_retry: false,
                 });
             }
             ResponseEvent::OutputTextDelta { delta, .. } => {
