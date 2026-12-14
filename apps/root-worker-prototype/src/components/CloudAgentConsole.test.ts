@@ -29,6 +29,21 @@ test("auth-expired alert is a dot + text line, not a filled amber block", () => 
   assert.match(dot, /width:\s*7px;/);
   assert.match(dot, /height:\s*7px;/);
   assert.match(dot, /background:\s*var\(--mx-wait\);/);
+
+  // The alert is a direct child of `.cloud-agent-auth-expired`, whose `> p`
+  // rule is (0,1,1) and comes later — it would win over the alert's own
+  // (0,1,0) `color`. It must therefore exclude the alert, otherwise the amber
+  // text silently renders grey (this exact bug shipped once).
+  assert.match(
+    css,
+    /\.cloud-agent-auth-expired > p:not\(\.cloud-agent-auth-alert\) \{/,
+    "the muted description rule must not clobber the alert text colour",
+  );
+  assert.doesNotMatch(
+    css,
+    /\.cloud-agent-auth-expired > p \{/,
+    "a bare `> p` rule would override the alert colour again",
+  );
 });
 
 test("load-failed empty state uses a neutral surface with red text only", () => {

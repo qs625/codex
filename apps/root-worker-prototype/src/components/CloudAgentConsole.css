@@ -1160,7 +1160,9 @@
   background: var(--mx-wait);
 }
 
-.cloud-agent-auth-expired > p {
+/* Exclude the alert line itself: the plain description paragraphs are muted,
+   but the alert keeps its own amber text (see .cloud-agent-auth-alert). */
+.cloud-agent-auth-expired > p:not(.cloud-agent-auth-alert) {
   margin: 0 0 8px;
   color: #78716c;
   font-size: 12.5px;
