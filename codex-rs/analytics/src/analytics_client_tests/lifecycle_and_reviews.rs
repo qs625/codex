@@ -256,9 +256,12 @@ async fn compaction_event_ingests_custom_fact() {
         payload[0]["event_params"]["subagent_source"],
         "thread_spawn"
     );
+    // The server no longer records parent thread ids in the session source
+    // (client owns thread hierarchy), so a ThreadSpawn source with no explicit
+    // parent_thread_id serializes as null.
     assert_eq!(
         payload[0]["event_params"]["parent_thread_id"],
-        "22222222-2222-2222-2222-222222222222"
+        serde_json::json!(null)
     );
     assert_eq!(payload[0]["event_params"]["trigger"], "manual");
     assert_eq!(payload[0]["event_params"]["reason"], "user_requested");
@@ -890,7 +893,7 @@ fn subagent_thread_started_thread_spawn_serializes_parent_thread_id() {
     let event = TrackEventRequest::ThreadInitialized(subagent_thread_started_event_request(
         SubAgentThreadStartedInput {
             thread_id: "thread-spawn".to_string(),
-            parent_thread_id: None,
+            parent_thread_id: Some("11111111-1111-1111-1111-111111111111".to_string()),
             product_client_id: "codex-tui".to_string(),
             client_name: "codex-tui".to_string(),
             client_version: "1.0.0".to_string(),
