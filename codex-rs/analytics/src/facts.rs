@@ -81,16 +81,6 @@ pub enum TurnSteerRejectionReason {
     InputTooLarge,
 }
 
-#[derive(Clone)]
-pub struct TurnSteerEvent {
-    pub expected_turn_id: Option<String>,
-    pub accepted_turn_id: Option<String>,
-    pub num_input_images: usize,
-    pub result: TurnSteerResult,
-    pub rejection_reason: Option<TurnSteerRejectionReason>,
-    pub created_at: u64,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum AnalyticsJsonRpcError {
     TurnSteer(TurnSteerRequestError),

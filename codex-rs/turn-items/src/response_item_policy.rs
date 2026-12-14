@@ -9,7 +9,7 @@ use protocol::models::MessagePhase;
 use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 
-use crate::last_assistant_message_from_item;
+use crate::assistant_stream::last_assistant_message_from_item;
 
 pub fn response_item_may_include_external_context(item: &ResponseItem) -> bool {
     matches!(

@@ -12,10 +12,11 @@ use extension_api::ExtensionRegistryBuilder;
 use file_watcher::FileWatcher;
 use protocol::ThreadId;
 
-pub use extension::FsSubscriptionExtension;
 pub use extension::active_subscriptions_from_thread_store;
 pub use runtime::FileSubscriptionThreadRuntime;
 pub use runtime::SubscriptionRuntimeFuture;
+
+use extension::FsSubscriptionExtension;
 
 pub trait SubscriptionActivityObserver: Send + Sync {
     fn active_subscription_count_changed(&self, thread_id: ThreadId, active_count: usize);

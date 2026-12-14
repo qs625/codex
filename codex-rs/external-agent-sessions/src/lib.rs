@@ -12,11 +12,10 @@ use std::path::Path;
 use std::path::PathBuf;
 
 pub use detect::detect_recent_sessions;
-pub use export::load_session_for_import;
-pub use ledger::has_current_session_been_imported;
 pub use ledger::record_imported_session;
-pub use records::SessionSummary;
-pub use records::summarize_session;
+
+use export::load_session_for_import;
+use ledger::has_current_session_been_imported;
 
 const SESSION_TITLE_MAX_LEN: usize = 120;
 
