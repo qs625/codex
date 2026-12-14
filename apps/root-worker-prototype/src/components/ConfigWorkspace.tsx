@@ -571,11 +571,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         <label htmlFor="provider-apiKey">{configT("providerFieldApiKey")}</label>
         <input id="provider-apiKey" type="password" autoComplete="new-password"
           disabled={!capability("apiKey")} value={typeof editorChange?.patch?.apiKey === "string" ? editorChange.patch.apiKey : ""}
-          placeholder={configT("providerKeyUnchanged")}
           onChange={event => updateProviderKey(event.target.value)} />
         <button type="button" disabled={!capability("apiKey")} onClick={() => updateProviderKey(null)}>{configT("clearProviderKey")}</button>
-        <small>{editorChange?.patch?.apiKey === null ? configT("providerKeyWillClear")
-          : editorOriginal?.envKey ? configT("providerKeyReplaceEnv") : configT("providerKeyWriteOnly")}</small>
       </div>}
       {!builtinOpenAi && (() => {
         const retryValues: Partial<Record<ProviderRetryField, number | null>> = {};
@@ -584,36 +581,33 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           retryValues[field] = typeof value === "number" ? value : null;
         }
         const fieldErrors = retryFieldErrors(retryValues);
-        const fields: Array<{ field: ProviderRetryField; label: string; hint?: string; full?: boolean }> = [
+        const fields: Array<{ field: ProviderRetryField; label: string; full?: boolean }> = [
           { field: "requestRetryBaseDelayMs", label: configT("retryBackoffStart") },
           { field: "requestRetryMaxDelayMs", label: configT("retryBackoffMax") },
-          { field: "requestMaxRetries", label: configT("retryRequestRetries"), hint: configT("retryCountHint") },
-          { field: "streamMaxRetries", label: configT("retryStreamRetries"), hint: configT("retryCountHint") },
-          { field: "streamIdleTimeoutMs", label: configT("retryStreamIdleTimeout"), hint: configT("retryIdleHint"), full: true },
+          { field: "requestMaxRetries", label: configT("retryRequestRetries") },
+          { field: "streamMaxRetries", label: configT("retryStreamRetries") },
+          { field: "streamIdleTimeoutMs", label: configT("retryStreamIdleTimeout"), full: true },
         ];
         return <div className="config-provider-retries">
           <div className="config-workspace-heading">
             <h3>{configT("retryHeading")}</h3>
             <span className="config-provider-pill">config.toml</span>
           </div>
-          <p className="config-provider-retry-intro">{configT("retryIntro")}</p>
           <div className="config-provider-retry-grid">
-            {fields.map(({ field, label, hint, full }) => {
+            {fields.map(({ field, label, full }) => {
               const error = fieldErrors[field];
               const value = editorValue[field];
               const inputId = `provider-retry-${field}`;
               const errorId = `${inputId}-error`;
-              const hintId = `${inputId}-hint`;
               const input = <input id={inputId} type="number" inputMode="numeric" min={0}
                 disabled={!capability(field)}
                 value={typeof value === "number" ? retryInputValue(value) : ""}
                 placeholder={`${PROVIDER_RETRY_DEFAULTS[field]} (default)`}
                 aria-invalid={Boolean(error)}
-                aria-describedby={[error ? errorId : null, hint ? hintId : null].filter(Boolean).join(" ") || undefined}
+                aria-describedby={error ? errorId : undefined}
                 onChange={(event) => updateRetry(field, event.target.value)} />;
               const feedback = <>
                 {error && <small className="config-field-error" id={errorId} role="alert">{error}</small>}
-                {hint && <small className="config-provider-retry-hint" id={hintId}>{hint}</small>}
               </>;
               return <div className={`config-provider-retry-field${full ? " config-provider-retry-field-full" : ""}`} key={field}>
                 <label htmlFor={inputId}>{label}</label>
@@ -629,9 +623,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   }
   function renderProviderModels() {
     if (!snapshot || !editorValue) return null;
-    const activeProvider = Object.hasOwn(draft.fields, "model_provider")
-      ? draft.fields.model_provider : snapshot.values.model_provider;
-    const isActive = activeProvider === editorValue.id;
     const rows = [
       ...snapshot.modelOptions.map((row, position) => ({ key: snapshotModelKey(position), original: row,
         value: draft.models[snapshotModelKey(position)] ?? modelRowDraft(row) })),
@@ -646,7 +637,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             setDraft({ ...draft, models: { ...draft.models, [key]: { index: null, model: "", provider: editorValue.id, remove: false, contextWindow: "" } } });
           }}><PlusIcon /></button>
       </div>
-      <p className="config-provider-models-intro">{configT(isActive ? "modelsIntroActive" : "modelsIntroInactive")}</p>
       {rows.map(({ key, original, value }) => {
         const catalogAware = Boolean(original && isCatalogRow(original));
         const hasOverride = catalogAware && (value.contextWindow ?? "").trim() !== "";
@@ -654,17 +644,10 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         const contextError = parsed === "invalid" ? configT("contextWindowMustBeAPositiveWholeNumber")
           : catalogAware && typeof parsed === "number" ? contextLimitError(original?.catalogMaxContextWindow, parsed) : null;
         const contextErrorId = `config-model-context-${key}-error`;
-        const contextHintId = `config-model-context-${key}-hint`;
         const removable = original ? original.index !== null : true;
         const badge = catalogAware ? (hasOverride ? configT("modelBadgeOverride") : configT("modelBadgeCatalog")) : null;
         const modelNameId = `config-model-name-${key}`;
         const contextId = `config-model-context-${key}`;
-        const hint = catalogAware
-          ? configT("modelCatalogHint", {
-            catalog: String(original?.catalogContextWindow ?? configT("unavailable")),
-            max: String(original?.catalogMaxContextWindow ?? original?.catalogContextWindow ?? configT("unavailable")),
-          })
-          : configT("modelNoCatalogLimit");
         return <fieldset className={`config-provider-model-row${value.remove ? " config-provider-model-row-removed" : ""}`} key={key} data-provider={value.provider}
           disabled={!editable || scope !== "user" || Boolean(original?.readonlyReason)}>
           <div className="config-provider-model-cell">
@@ -683,12 +666,11 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             <label className="config-provider-model-label" htmlFor={contextId}>{configT("modelColumnContext")}</label>
             <input id={contextId} type="number" inputMode="numeric" min={1} aria-label={configT("modelColumnContext")}
               aria-invalid={Boolean(contextError)}
-              aria-describedby={[contextError ? contextErrorId : null, contextHintId].join(" ")}
+              aria-describedby={contextError ? contextErrorId : undefined}
               placeholder={configT(catalogAware ? "modelContextPlaceholderCatalog" : "modelContextPlaceholderManual")}
               value={value.contextWindow ?? ""}
               onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, contextWindow: event.target.value } } })} />
             {contextError && <small className="config-field-error" id={contextErrorId} role="alert">{contextError}</small>}
-            <small className="config-provider-model-hint" id={contextHintId}>{hint}</small>
           </div>
           <div className="config-provider-model-actions">
             {removable && <button type="button" className="config-open-file" title={configT(value.remove ? "undoRemoval" : "remove")} aria-label={configT(value.remove ? "undoRemoval" : "remove")}
@@ -719,26 +701,22 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     const string = typeof value === "string" ? value : "__inherit__";
     const unsupported = string !== "__inherit__" && options && !options.includes(string);
     const reference = references.find((item) => item.target === `config-field-${field.key}`);
-    const descriptionId = `config-field-description-${field.key}`;
     return <div className="config-workspace-field" key={field.key}>
       <label htmlFor={`config-field-${field.key}`}>{field.label}</label>
       <div className="config-field-control">
         {options ? <select id={`config-field-${field.key}`} value={string}
           disabled={scope === "thread" && field.key === "model_provider"} aria-invalid={Boolean(unsupported || reference)}
-          aria-describedby={`${descriptionId}${reference ? ` ${reference.id}` : ""}`}
+          aria-describedby={reference?.id}
           onChange={(event) => changeField(field.key, event.target.value === "__inherit__" ? null : event.target.value)}>
           <option value="__inherit__">{configT(scope === "user" ? "notSetInUser" : "useInheritedValue")}</option>
           {unsupported && <option value={string}>{string} {configT("missingUnsupported")}</option>}
           {options.map((option) => <option key={option} value={option}>{field.key === "model_provider" ? `${choices.get(option)} · ${option}` : modelCatalog?.choices.get(option) ?? option}</option>)}
         </select> : <input id={`config-field-${field.key}`} value={typeof value === "string" ? value : ""}
-          aria-describedby={descriptionId} placeholder={configT("inheritedValue", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })}
+          aria-describedby={reference?.id} placeholder={configT("inheritedValue", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })}
           onChange={(event) => changeField(field.key, event.target.value)} />}
         {reference && <small id={reference.id} className="config-field-error">{reference.message}</small>}
       </div>
-      <div id={descriptionId} className="config-field-source">
-        <small>{removing ? configT(scope === "user" ? "userRemovalDefault" : "removalInherited", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })
-          : configT("savedValueSource", { value: String(snapshot.values[field.key] ?? configT(scope === "user" ? "notSetInUser" : "inherited")), source: sourceLabel(snapshot.origins[field.key]) })}</small>
-        {scope === "user" && (field.key === "model_provider" || field.key === "model") && <small>{configT("userUnsetHelp")}</small>}
+      <div className="config-field-source">
         {modelCatalog && <small role="status">{props.modelsLoading ? configT("configModelsLoading")
           : props.modelsError ? configT("configModelsError", { error: props.modelsError })
           : modelCatalog.catalogCount === 0 ? configT("configModelsEmpty") : modelCatalog.provider === null ? configT("configModelsAllProviders") : null}</small>}

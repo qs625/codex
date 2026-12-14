@@ -782,7 +782,6 @@ export function AndroidConnectionSection({
         <header className="settings-provider-header">
           <div className="settings-provider-title">
             <strong>{configT("mobileConnectQr")}</strong>
-            <span>{configT("pairTheAndroidCompanionWithThisDesktopAppserverRuntime")}</span>
           </div>
         </header>
         {connectionInfo?.enabled ? (
@@ -837,8 +836,6 @@ export function AndroidConnectionSection({
           <div className="settings-auth-error">
             {configT("connectionCopyFailed")}</div>
         ) : null}
-        <div className="settings-provider-note">
-          {configT("thisQrUsesTheWebsocketListenerOnTheSameAppserverProcessAsTheDesktopClientReplaceTheEndpointWithYourTunnelUrlWhenExposingThatListenerOutsideTheLocalNetwork")}</div>
       </section>
     </div>
   );
@@ -881,7 +878,6 @@ function OpenAiProviderCard({
       <header className="settings-provider-header">
         <div className="settings-provider-title">
           <strong>OpenAI</strong>
-          <span>{configT("builtinProviderAuthentication")}</span>
         </div>
       </header>
 
@@ -913,8 +909,7 @@ function ModelOptionCard({
       <header className="settings-provider-header">
         <div className="settings-provider-title">
           <strong>{entry.model || configT("newConfiguredModel")}</strong>
-          <span>
-            {entry.provider || configT("providerId")} {configT("appearsInTheThreadModelPicker")}</span>
+          {entry.provider && <span>{entry.provider}</span>}
         </div>
         <button
           type="button"
@@ -957,7 +952,7 @@ function ProviderRegistryCard({
       <header className="settings-provider-header">
         <div className="settings-provider-title">
           <strong>{entry.draftId || configT("newProvider2")}</strong>
-          <span>{entry.readonlyReason ?? configT("userProviderRegistryEntry")}</span>
+          {entry.readonlyReason && <span>{entry.readonlyReason}</span>}
         </div>
         <button
           type="button"
@@ -1148,7 +1143,6 @@ function ReadonlyConfigRow({ row }: { row: ConfigInventoryRow }) {
         <span>{row.keyPath}</span>
         <small>
           {row.valueType} · {row.originLabel}
-          {row.isEditable ? configT("editableAbove") : ""}
         </small>
       </div>
       <div className="settings-inventory-value">
