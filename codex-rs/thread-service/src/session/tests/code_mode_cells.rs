@@ -377,14 +377,49 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner()
         "the automatic continuation must publish its own pending cache scope");
     assert!(continuation_cache.last().is_some_and(|checkpoint| checkpoint.settled),
         "the same continuation must durably close its cache scope before Done");
-    let requests = server.received_requests().await.unwrap();
-    let responses = requests.iter().filter(|request| request.url.path() == "/v1/responses")
-        .map(|request| serde_json::from_slice::<serde_json::Value>(&request.body).unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(responses.len(), 3);
+    // The third `/v1/responses` request is issued asynchronously as the cell
+    // result is folded back into a fresh model turn. Waiting for the
+    // continuation `TurnComplete` does not guarantee wiremock has already
+    // recorded that request, and `MockServer`'s expectation is verified when it
+    // drops at the end of this function. Bounded-poll the recorded requests so
+    // the drop-time verification always sees all three, and so a real miss
+    // fails with a clear count instead of a wiremock-internal panic.
+    let responses = wait_for_responses_requests(&server, 3, Duration::from_secs(15)).await;
     assert!(responses[2]["input"].to_string().contains("after-normal-done"));
     assert!(responses.iter().all(|request| !request["tools"].to_string().contains(r#""name":"wait""#)));
     Ok(())
+}
+
+/// Polls the mock server until it has recorded at least `expected` POSTs to
+/// `/v1/responses`, returning their parsed bodies. Bounded by `timeout`; on
+/// timeout panics with the observed count so the race is diagnosable.
+async fn wait_for_responses_requests(
+    server: &wiremock::MockServer,
+    expected: usize,
+    timeout: Duration,
+) -> Vec<serde_json::Value> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let responses = server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|request| request.url.path() == "/v1/responses")
+            .map(|request| serde_json::from_slice::<serde_json::Value>(&request.body).unwrap())
+            .collect::<Vec<_>>();
+        if responses.len() >= expected {
+            return responses;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            panic!(
+                "timed out after {timeout:?} waiting for {expected} /v1/responses requests; \
+                 observed {}",
+                responses.len()
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 async fn cell_execution_fixture() -> (
