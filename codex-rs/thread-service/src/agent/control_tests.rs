@@ -3058,7 +3058,19 @@ async fn multi_agent_v2_management_agent_does_not_notify_parent_on_completion() 
     let baseline_op_count = harness.manager.captured_ops().len();
 
     emit_turn_complete(&worker_thread, "done").await;
-    sleep(Duration::from_millis(100)).await;
+    // The post-turn state transitions to `ThreadCompletion` asynchronously once
+    // the turn-complete event is processed. Bounded-poll instead of a fixed
+    // sleep so a slow runner cannot observe the intermediate `ThreadActive`.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let state = loop {
+        let state = worker_thread.codex.session.thread_post_turn_state().await;
+        if state == ThreadPostTurnState::ThreadCompletion
+            || tokio::time::Instant::now() >= deadline
+        {
+            break state;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
     let captured_ops = harness.manager.captured_ops();
 
     assert!(!captured_child_completion(
@@ -3068,8 +3080,9 @@ async fn multi_agent_v2_management_agent_does_not_notify_parent_on_completion() 
         &AgentPath::root(),
     ));
     assert_eq!(
-        worker_thread.codex.session.thread_post_turn_state().await,
-        ThreadPostTurnState::ThreadCompletion
+        state,
+        ThreadPostTurnState::ThreadCompletion,
+        "expected worker to reach ThreadCompletion after the turn, got {state:?}"
     );
 }
 
