@@ -1073,8 +1073,9 @@ function buildConversationItemEntries(
       if (larkReplyCardEntry) {
         return [larkReplyCardEntry];
       }
-      // Client-owned inter-agent tools (spawn/followup/list/read/close) render
-      // as outgoing inter-agent cards, not generic MCP tool rows.
+      // Client-owned inter-agent tools that send work to another agent
+      // (spawn/followup) render as outgoing inter-agent cards, not generic MCP
+      // tool rows; query tools (list/read/close) fall back to generic rows.
       const interAgentEntry = buildInterAgentEntryFromMcpToolCall(
         item,
         author,
