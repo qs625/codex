@@ -153,35 +153,46 @@ function createComputerUseHttpProxy({
       inFlight = Math.max(0, inFlight - 1);
       scheduleIdleRelease();
     };
-    const upstream = requestUpstream(
-      target,
-      {
-        method: "POST",
-        headers,
-        timeout: requestTimeoutMs,
-      },
-      (upstreamResponse) => {
-        if (response.destroyed) {
-          upstreamResponse.resume();
-          settle();
-          return;
-        }
-        const responseHeaders = {};
-        for (const [name, value] of Object.entries(upstreamResponse.headers)) {
-          if (name === "connection" || name === "transfer-encoding") {
-            continue;
+    let upstream;
+    try {
+      upstream = requestUpstream(
+        target,
+        {
+          method: "POST",
+          headers,
+          timeout: requestTimeoutMs,
+        },
+        (upstreamResponse) => {
+          if (response.destroyed) {
+            upstreamResponse.resume();
+            settle();
+            return;
           }
-          if (value !== undefined) {
-            responseHeaders[name] = value;
+          const responseHeaders = {};
+          for (const [name, value] of Object.entries(upstreamResponse.headers)) {
+            if (name === "connection" || name === "transfer-encoding") {
+              continue;
+            }
+            if (value !== undefined) {
+              responseHeaders[name] = value;
+            }
           }
-        }
-        response.writeHead(upstreamResponse.statusCode ?? 502, responseHeaders);
-        upstreamResponse.pipe(response);
-        upstreamResponse.once("end", settle);
-        upstreamResponse.once("error", settle);
-        response.once("close", settle);
-      },
-    );
+          response.writeHead(upstreamResponse.statusCode ?? 502, responseHeaders);
+          upstreamResponse.pipe(response);
+          upstreamResponse.once("end", settle);
+          upstreamResponse.once("error", settle);
+          response.once("close", settle);
+        },
+      );
+    } catch (error) {
+      logger.error?.(
+        "[prototype] Computer Use helper request could not be issued",
+        error instanceof Error ? error.message : String(error),
+      );
+      respondJson(response, 502, { error: "computer_use_helper_unavailable" });
+      settle();
+      return;
+    }
     upstream.once("timeout", () => {
       upstream.destroy(new Error("Computer Use helper request timed out"));
     });
@@ -299,6 +310,11 @@ function createComputerUseHttpProxy({
       if (!Number.isInteger(port) || port < 1) {
         created.close();
         throw new Error("Computer Use HTTP proxy received an invalid port");
+      }
+      if (stopped) {
+        // `stop()` raced the listen: do not resurrect a closed proxy.
+        await new Promise((resolve) => created.close(() => resolve()));
+        throw new Error("Computer Use HTTP proxy was stopped while starting");
       }
       server = created;
       token = nextToken;

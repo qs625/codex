@@ -423,6 +423,9 @@ mod tests {
             }
             other => panic!("expected streamable HTTP transport, got {other:?}"),
         }
+        // The host starts the helper lazily on the first forwarded MCP
+        // request, so the startup budget must cover a cold helper launch.
+        assert_eq!(server.startup_timeout_sec, Some(Duration::from_secs(30)));
     }
 
     #[test]

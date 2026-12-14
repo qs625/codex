@@ -359,6 +359,9 @@ async function stopRootWorkerDirectChildrenOnce(reason) {
     error.code = "app-server-exit-unproven";
     throw error;
   }
+  // Close the proxy listener first: once it is gone no late MCP request can
+  // re-start the helper between the two stops.
+  await computerUseHttpProxy?.stop();
   const computerUseStop =
     (await computerUseHttpSupervisor?.stop()) ??
     { stopped: true, pid: null };
@@ -370,7 +373,6 @@ async function stopRootWorkerDirectChildrenOnce(reason) {
     error.code = "computer-use-helper-exit-unproven";
     throw error;
   }
-  await computerUseHttpProxy?.stop();
   await browserMcpServer.stop();
   return { appServer: appServerStop, computerUse: computerUseStop };
 }

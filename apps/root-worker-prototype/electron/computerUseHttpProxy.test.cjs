@@ -315,3 +315,23 @@ test("main startup keeps the disabled marker when no proxy exists", async () => 
   assert.equal(env[COMPUTER_USE_HTTP_URL_ENV], undefined);
   assert.equal(env[COMPUTER_USE_HTTP_TOKEN_ENV], undefined);
 });
+
+test("an upstream error answers 502 and still releases the idle clock", async () => {
+  const supervisor = fakeSupervisor();
+  // Point the supervisor at a closed port so the upstream connection fails.
+  supervisor.start = async () => ({
+    [COMPUTER_USE_HTTP_URL_ENV]: "http://127.0.0.1:1/mcp",
+    [COMPUTER_USE_HTTP_TOKEN_ENV]: "h".repeat(32),
+  });
+  const proxy = createComputerUseHttpProxy({
+    supervisor,
+    idleTimeoutMs: 20,
+    randomToken: () => PROXY_TOKEN,
+  });
+  const endpoint = await proxy.start();
+  const response = await postMcp(endpoint.url);
+  assert.equal(response.status, 502);
+  await wait(60);
+  assert.equal(supervisor.state.stops, 1, "idle release still runs after a 502");
+  await proxy.stop();
+});
