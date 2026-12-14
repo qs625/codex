@@ -23,6 +23,12 @@ Earlier records are archived verbatim and do not override the active queue:
   thread/input 直接发送+冷加载。previous 保留 `ad3f4da6`。安装态实测：签名校验
   exit 0、pid 82399 健康、list_agents 投影正常、对 idle 卸载 owner 线程 followup
   冷加载成功并回复。
+- 2026-12-14 本批收口（T24/T25/T26/T27/T28/T29 全部 done 并合并入 main；
+  T30 analytics 3 条 lib 测试修复 `7f532e1e34` 已 review PASS 并合并为 `bef7b0b805`，
+  canonical main 复跑 `cargo test -p analytics --lib` 76/0；仅测试改动无需重出 Capsule）。
+  磁盘维护：清理 `~/.morpheus/capsule-downloads`（956M）与 dev-3 target（17G），可用 26G→43G。
+- 待决策：`turn/steer` RPC 已无自有客户端调用（普通发送 turn/start、排队 thread/input），
+  但删 RPC 是破坏性变更；已在面板登记 `d3d3ab1d` 决策项，等用户确认 A/B/C。
 - Capsule `sha256:97a5b19818ed…`，sourceCommit `1b18f91da3`，安装生效（Launcher select-candidate + runtime restart），
   含云端 Agent 管理页前端（20 文件 +6298/-2）。此前为 `2ae66e52a6d8…` / `accb7750a0`。
 - 2026-12-07 活跃队列快照已归档：[2026-12-07-active-queue.md](pm-progress-archive/2026-12-07-active-queue.md)。
