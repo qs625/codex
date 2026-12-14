@@ -56,7 +56,6 @@ pub struct AgentMetadata {
     pub agent_nickname: Option<String>,
     pub agent_role: Option<String>,
     pub agent_mode: AgentMode,
-    pub last_task_message: Option<String>,
     pub counted: bool,
 }
 
@@ -252,16 +251,6 @@ impl AgentRegistry {
         };
         if removed_count > 0 {
             self.total_count.fetch_sub(removed_count, Ordering::AcqRel);
-        }
-    }
-
-    pub fn update_last_task_message(&self, thread_id: ThreadId, last_task_message: String) {
-        let mut active_agents = self
-            .active_agents
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(metadata) = active_agents.agents.get_mut(&thread_id) {
-            metadata.last_task_message = Some(last_task_message);
         }
     }
 

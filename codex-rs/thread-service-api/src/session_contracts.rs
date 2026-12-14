@@ -62,7 +62,6 @@ use protocol::protocol::InterAgentContentPart;
 use protocol::protocol::McpServerRefreshConfig;
 use protocol::protocol::Op;
 use protocol::protocol::Submission;
-use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::TokenUsage;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::W3cTraceContext;
@@ -295,37 +294,6 @@ pub struct ThreadPollEventTimeoutMetadata {
 #[serde(rename_all = "camelCase")]
 pub struct ThreadCloseAgentResult {
     pub previous_status: AgentStatus,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadListedAgent {
-    pub agent_name: String,
-    pub agent_nickname: Option<String>,
-    pub agent_role: Option<String>,
-    pub lifecycle_status: ThreadLifecycleStatus,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadListAgentsResult {
-    pub agents: Vec<ThreadListedAgent>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadAgentDetails {
-    pub agent_name: String,
-    pub agent_nickname: Option<String>,
-    pub agent_role: Option<String>,
-    pub lifecycle_status: ThreadLifecycleStatus,
-    pub last_task_message: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadReadAgentResult {
-    pub agent: ThreadAgentDetails,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

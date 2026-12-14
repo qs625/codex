@@ -4,14 +4,12 @@ use crate::SpawnReservation;
 use protocol::ThreadId;
 use protocol::error::ProtocolErr;
 use protocol::protocol::AgentStatus;
-use protocol::protocol::Op;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use protocol::protocol::ThreadLifecycleFinalStatus;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadLifecycleWaitReason;
 use protocol::protocol::TurnEnvironmentSelection;
-use protocol::user_input::UserInput;
 use std::collections::HashMap;
 
 const AGENT_NAMES: &str = include_str!("agent_names.txt");
@@ -109,7 +107,6 @@ pub fn prepare_thread_spawn_plan(
         agent_nickname,
         agent_role,
         agent_mode,
-        last_task_message: None,
         counted: true,
     };
     Ok((session_source, agent_metadata))
@@ -261,41 +258,6 @@ pub fn thread_spawn_descendants(
     }
 
     descendants
-}
-
-pub fn render_input_preview(initial_operation: &Op) -> String {
-    match initial_operation {
-        Op::UserInput { items, .. } => items
-            .iter()
-            .map(|item| match item {
-                UserInput::Text { text, .. } => text.clone(),
-                UserInput::Image { .. } => "[image]".to_string(),
-                UserInput::LocalImage { path, .. } => {
-                    format!("[local_image:{}]", path.display())
-                }
-                UserInput::Skill { name, path } => format!("[skill:${name}]({})", path.display()),
-                UserInput::Mention { name, path } => format!("[mention:${name}]({path})"),
-                UserInput::ConversationAnnotation {
-                    id,
-                    destination_thread_id,
-                    source,
-                    comment,
-                    selections,
-                } => protocol::user_input::ConversationAnnotationInput {
-                    id: id.clone(),
-                    destination_thread_id: destination_thread_id.clone(),
-                    source: source.clone(),
-                    comment: comment.clone(),
-                    selections: selections.clone(),
-                }
-                .prompt_text(),
-                _ => "[input]".to_string(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        Op::InterAgentCommunication { communication } => communication.content.clone(),
-        _ => String::new(),
-    }
 }
 
 #[cfg(test)]
@@ -637,38 +599,6 @@ mod tests {
                 expected,
             );
         }
-    }
-
-    #[test]
-    fn render_input_preview_joins_text_items() {
-        let op = Op::UserInput {
-            items: vec![
-                UserInput::Text {
-                    text: "first".to_string(),
-                    text_elements: Vec::new(),
-                },
-                UserInput::Image {
-                    image_url: "https://example.com/image.png".to_string(),
-                    attachment_id: None,
-                },
-                UserInput::Text {
-                    text: "second".to_string(),
-                    text_elements: Vec::new(),
-                },
-            ],
-            environments: None,
-            final_output_json_schema: None,
-            responsesapi_client_metadata: None,
-        };
-
-        assert_eq!(render_input_preview(&op), "first\n[image]\nsecond");
-    }
-
-    #[test]
-    fn render_input_preview_ignores_non_message_ops() {
-        let op = Op::Interrupt;
-
-        assert_eq!(render_input_preview(&op), "");
     }
 
     fn fixed_thread_id(value: u128) -> ThreadId {
