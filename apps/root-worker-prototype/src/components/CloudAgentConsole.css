@@ -471,8 +471,13 @@
 }
 
 .cloud-agent-failed {
-  border-color: rgba(185, 28, 28, 0.3);
-  background: #fef2f2;
+  /* Whole-page load error: neutral surface, red only in the state text. */
+  border-color: var(--mx-line);
+  background: var(--mx-surface);
+}
+
+.cloud-agent-failed h2 {
+  color: var(--mx-fail);
 }
 
 /* Sidebar group */
@@ -1134,12 +1139,25 @@
 }
 
 .cloud-agent-auth-alert {
+  /* Inline status line: 7px dot + text, never a filled amber block (§3/§7). */
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   margin: 0 0 6px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #fffbeb;
-  color: #92400e;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--mx-wait);
   font-size: 12.5px;
+}
+
+.cloud-agent-auth-alert::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--mx-wait);
 }
 
 .cloud-agent-auth-expired > p {
