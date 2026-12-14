@@ -5465,6 +5465,7 @@ button.input-fact-content {
 .composer-context-counts { font-variant-numeric: tabular-nums; }
 .composer-context-track {
   display: block;
+  position: relative;
   flex: 1 1 76px;
   min-width: 20px;
   height: 5px;
@@ -5475,6 +5476,24 @@ button.input-fact-content {
 .composer-context-track.is-unknown { background: #e7e5e4; }
 .composer-context-fill { display: flex; height: 100%; }
 .composer-context-fill i { min-width: 0; height: 100%; }
+.composer-context-compact-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text-tertiary, #78716c);
+  pointer-events: none;
+}
+.composer-context-compact-marker::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -1px;
+  width: 4px;
+  height: 2px;
+  background: var(--text-tertiary, #78716c);
+}
 .composer-context-fill.is-unclassified {
   background: repeating-linear-gradient(135deg, #a8a29e 0 3px, #d6d3d1 3px 6px);
 }

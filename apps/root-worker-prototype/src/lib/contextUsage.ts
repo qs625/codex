@@ -385,13 +385,25 @@ export function buildComposerContextUsage(
       fraction: raw.rawCategoryUnits[category.id] / total,
       color: CATEGORY_COLORS[category.id],
     })) : [];
+  const compactTrigger = contextUsage ? compactTriggerTokens(contextUsage) : null;
+  // Where the auto-compact threshold sits on the progress bar, as a 0..100
+  // percentage of the context window. Only meaningful when both the trigger and
+  // a positive window are known.
+  const compactMarkerPercent =
+    compactTrigger != null &&
+    typeof window === "number" &&
+    Number.isFinite(window) &&
+    window > 0
+      ? Math.min(100, Math.max(0, (compactTrigger / window) * 100))
+      : null;
   return {
     toolsMetadataKnown: contextUsage?.toolsMetadataSource === "registeredTools",
     percent,
     fillPercent: percent == null ? 0 : Math.min(100, percent),
     usedTokens: known && typeof last === "number" ? last : null,
     windowTokens: known ? window : null,
-    compactTriggerTokens: contextUsage ? compactTriggerTokens(contextUsage) : null,
+    compactTriggerTokens: compactTrigger,
+    compactMarkerPercent,
     categories,
   };
 }

@@ -200,6 +200,12 @@ export function ComposerUsageFooter({
   }, [open]);
 
   const contextLabel = context.percent == null ? "—" : `${Math.round(context.percent * 10) / 10}%`;
+  const compactAtLabel = context.compactTriggerTokens != null
+    ? t("compactAt", { tokens: tokens(context.compactTriggerTokens) })
+    : null;
+  const contextTitle = spaceMessage || (compactAtLabel
+    ? `${t("contextEstimate")} · ${compactAtLabel}`
+    : t("contextEstimate"));
   return (
     <div className="composer-usage-footer" ref={footerRef}
       data-compact={footerWidth > 0 && footerWidth < 620}
@@ -217,7 +223,7 @@ export function ComposerUsageFooter({
       <div className="composer-usage-readings">
       <button ref={contextRef} type="button" className="composer-context-trigger"
         aria-expanded={open === "context"} aria-haspopup="dialog"
-        title={spaceMessage || t("contextEstimate")} onClick={() => toggle("context")}>
+        title={contextTitle} onClick={() => toggle("context")}>
         <span><span className="composer-context-name">{t("context")}</span><span className="composer-context-short-name">{t("contextShort")}</span> <strong>{contextLabel}</strong></span>
         <span className={`composer-context-track ${context.percent == null ? "is-unknown" : ""}`} aria-hidden="true">
           {context.percent != null ? (
@@ -228,6 +234,10 @@ export function ComposerUsageFooter({
                   title={t("categoryEstimate", { label: category.label, percent: ((context.percent ?? 0) * category.fraction).toFixed(1) })} />
               ))}
             </span>
+          ) : null}
+          {context.compactMarkerPercent != null ? (
+            <span className="composer-context-compact-marker"
+              style={{ left: `${context.compactMarkerPercent}%` }} aria-hidden="true" />
           ) : null}
         </span>
         <span className="composer-context-counts">
@@ -324,11 +334,6 @@ export function ComposerUsageFooter({
               </>
             ) : (
               <>
-                {context.compactTriggerTokens != null ? (
-                  <p className="composer-context-compact-threshold">
-                    {t("compactAt", { tokens: tokens(context.compactTriggerTokens) })}
-                  </p>
-                ) : null}
                 {context.categories.length > 0 ? <ul className="composer-context-legend">
                   {context.categories.map((category) => (
                     <li key={category.id}>
