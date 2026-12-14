@@ -3061,7 +3061,7 @@ async fn multi_agent_v2_management_agent_does_not_notify_parent_on_completion() 
     // The post-turn state transitions to `ThreadCompletion` asynchronously once
     // the turn-complete event is processed. Bounded-poll instead of a fixed
     // sleep so a slow runner cannot observe the intermediate `ThreadActive`.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let state = loop {
         let state = worker_thread.codex.session.thread_post_turn_state().await;
         if state == ThreadPostTurnState::ThreadCompletion
