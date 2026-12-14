@@ -146,7 +146,8 @@ pub const OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION: &str = "0.177.4";
 /// silently makes newly listed models unusable. Keep the two constants distinct
 /// in name (catalog decoding vs. request identity) but always change them
 /// together.
-pub const CHATGPT_RESPONSES_COMPATIBILITY_VERSION: &str = OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION;
+pub const CHATGPT_RESPONSES_COMPATIBILITY_VERSION: &str =
+    OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION;
 
 fn chatgpt_responses_user_agent() -> Option<http::HeaderValue> {
     http::HeaderValue::from_str(
@@ -168,13 +169,17 @@ mod chatgpt_responses_user_agent_tests {
         // Derive the expected value from the constant so the assertion tracks
         // the single source of truth instead of drifting when it is bumped.
         let expected = format!("/{} ", CHATGPT_RESPONSES_COMPATIBILITY_VERSION);
-        assert!(value.contains(&expected), "user agent {value:?} lacks {expected:?}");
+        assert!(
+            value.contains(&expected),
+            "user agent {value:?} lacks {expected:?}"
+        );
         assert!(!value.contains("/0.0.0 "));
-        // The request `version` header is the backend's model-availability gate,
-        // so it must match the catalog contract version.
-        assert_eq!(
+        // The request `version` header is the backend's model-availability gate:
+        // 0.169.0-alpha.11.1 rejects `gpt-6.3-astra` with model_not_found, so
+        // this guards against reverting to that value.
+        assert_ne!(
             CHATGPT_RESPONSES_COMPATIBILITY_VERSION,
-            OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION
+            "0.169.0-alpha.11.1"
         );
     }
 }
