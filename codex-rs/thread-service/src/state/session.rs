@@ -327,18 +327,22 @@ impl SessionState {
 
     /// The cache key for the current state, plus whether it matches the entry
     /// we already hold.
-    pub(crate) fn context_usage_cache_key(&self, retain_reasoning: bool) -> ContextUsageCacheKey {
+    ///
+    /// `compact_ratio` is passed in because it lives on the session config that
+    /// this module cannot read directly; it feeds `compact_trigger_tokens`, so a
+    /// ratio-only config change must still invalidate the entry.
+    pub(crate) fn context_usage_cache_key(
+        &self,
+        retain_reasoning: bool,
+        compact_ratio: f64,
+    ) -> ContextUsageCacheKey {
         ContextUsageCacheKey {
             usage_revision: self.history.usage_revision(),
             compact_window_start: self.compact_window_start,
             thread_skills: self.thread_skills.clone(),
             server_reasoning_included: self.server_reasoning_included,
             retain_reasoning,
-            compact_ratio_bits: self
-                .session_configuration
-                .original_config_do_not_use
-                .model_auto_compact_ratio
-                .to_bits(),
+            compact_ratio_bits: compact_ratio.to_bits(),
         }
     }
 
