@@ -1088,6 +1088,18 @@ fn is_auto_compact_hook_target(
         && turn_context.sub_id == target_turn_id
 }
 
+/// Force the ratio-derived auto-compact trigger to fire on any non-empty
+/// history by shrinking the configured ratio so `ceil(window * ratio) == 1`.
+///
+/// There is no absolute per-model token limit any more, so tests that need an
+/// always-reached threshold tune the single `model_auto_compact_ratio` knob
+/// instead of setting a token count.
+fn force_auto_compact_trigger(turn_context: &mut TurnContext) {
+    let mut config = (*turn_context.config).clone();
+    config.model_auto_compact_ratio = 1e-9;
+    turn_context.config = Arc::new(config);
+}
+
 async fn with_test_persistence(
     session: Arc<Session>,
     turn_context: Arc<TurnContext>,
@@ -1191,7 +1203,7 @@ fn assert_not_old_context_window_fatal(message: &str) {
 #[serial(auto_compact_test_hook)]
 async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
     let (session, mut turn_context) = Box::pin(make_session_and_context()).await;
-    turn_context.model_info.auto_compact_token_limit = Some(1);
+    force_auto_compact_trigger(&mut turn_context);
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
     let (session, turn_context) = Box::pin(with_test_persistence(session, turn_context)).await;
@@ -1346,7 +1358,6 @@ async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
 async fn pre_turn_compact_triggers_on_byte_limit_without_token_limit() {
     let (session, mut turn_context) = Box::pin(make_session_and_context()).await;
     // Keep the token trigger far out of reach so only bytes can fire.
-    turn_context.model_info.auto_compact_token_limit = Some(10_000_000);
     turn_context.model_info.auto_compact_byte_limit = Some(1_000);
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
@@ -1416,7 +1427,6 @@ async fn pre_turn_compact_triggers_on_wire_bytes_when_images_inflate_body() {
 
     let (session, mut turn_context) = Box::pin(make_session_and_context()).await;
     // Keep the token trigger far out of reach so only bytes can fire.
-    turn_context.model_info.auto_compact_token_limit = Some(10_000_000);
     // 1MB limit. The screenshot below serializes to >1MB on the wire, but its
     // model-visible (token-discounted) cost is a few KB. A gate that uses the
     // discounted number would never fire; the wire-byte gate must.
@@ -1509,7 +1519,6 @@ fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
 
 async fn local_malformed_call_completed_usage_keeps_projected_token_baseline_inner() {
     let (session, mut turn_context) = make_session_and_context().await;
-    turn_context.model_info.auto_compact_token_limit = Some(10_000_000);
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
     let malformed = ResponseItem::ToolSearchCall {
@@ -1590,7 +1599,7 @@ async fn local_malformed_call_completed_usage_keeps_projected_token_baseline_inn
 #[serial(auto_compact_test_hook)]
 async fn invalid_model_input_quarantine_cap_is_shared_across_compact_and_sampling() {
     let (session, mut turn_context) = make_session_and_context().await;
-    turn_context.model_info.auto_compact_token_limit = Some(1);
+    force_auto_compact_trigger(&mut turn_context);
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
     let targets = ["compact-poison", "sampling-poison-1", "sampling-poison-2"].map(|call_id| {
@@ -3520,7 +3529,7 @@ async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
     let mut turn_context = Arc::try_unwrap(turn_context)
         .ok()
         .expect("fixture has one strong turn context owner");
-    turn_context.model_info.auto_compact_token_limit = Some(1);
+    force_auto_compact_trigger(&mut turn_context);
     let turn_context = Arc::new(turn_context);
     let mut raw_session = Arc::try_unwrap(session)
         .ok()
@@ -3661,7 +3670,7 @@ async fn pre_sampling_compact_turn_aborted_does_not_record_prompt_or_mark_termin
     let mut turn_context = Arc::try_unwrap(turn_context)
         .ok()
         .expect("fixture has one strong turn context owner");
-    turn_context.model_info.auto_compact_token_limit = Some(1);
+    force_auto_compact_trigger(&mut turn_context);
     let turn_context = Arc::new(turn_context);
     let mut raw_session = Arc::try_unwrap(session)
         .ok()
@@ -9483,7 +9492,6 @@ async fn recompute_token_usage_updates_model_context_window() {
     }
 
     turn_context.model_info.context_window = Some(128_000);
-    turn_context.model_info.effective_context_window_percent = 100;
 
     session.recompute_token_usage(&turn_context).await;
 
@@ -9495,7 +9503,7 @@ async fn recompute_token_usage_updates_model_context_window() {
 #[serial(auto_compact_test_hook)]
 async fn pre_sampling_compact_reads_previous_successful_reasoning_pair() {
     let (session, mut turn_context) = Box::pin(make_session_and_context()).await;
-    turn_context.model_info.auto_compact_token_limit = Some(1);
+    force_auto_compact_trigger(&mut turn_context);
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
     let (session, turn_context) = Box::pin(with_test_persistence(session, turn_context)).await;
@@ -10369,6 +10377,66 @@ async fn reasoning_replay_change_invalidates_the_usage_cache() {
         Some(true),
         "the replay flag makes reasoning bytes known; a stale cache would keep reporting false"
     );
+}
+
+/// `compact_trigger_tokens` is derived from `model_auto_compact_ratio`, which a
+/// config refresh can change without touching the history revision. The cache
+/// key must include the ratio so the threshold is not served stale.
+#[tokio::test]
+async fn compact_ratio_change_invalidates_the_usage_cache() {
+    let (session, turn_context) = make_session_and_context().await;
+    session
+        .record_into_history(&[user_message("compact ratio cache message")], &turn_context)
+        .await;
+    {
+        let mut state = session.state.lock().await;
+        state.history.set_token_info(Some(TokenUsageInfo {
+            total_token_usage: TokenUsage {
+                total_tokens: 100_000,
+                ..Default::default()
+            },
+            last_token_usage: TokenUsage {
+                total_tokens: 100_000,
+                ..Default::default()
+            },
+            model_context_window: Some(500_000),
+        }));
+    }
+
+    let first = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
+    assert_eq!(context_usage_cache_hits(&session).await, 0);
+    assert_eq!(first.budget_context_window, Some(500_000));
+    // Default ratio is 0.9 -> ceil(500_000 * 0.9) = 450_000.
+    assert_eq!(first.compact_trigger_tokens, Some(450_000));
+
+    // Change only the ratio; the history revision is untouched.
+    {
+        let mut state = session.state.lock().await;
+        let mut config = (*state.session_configuration.original_config_do_not_use).clone();
+        config.model_auto_compact_ratio = 0.5;
+        state.session_configuration.original_config_do_not_use = std::sync::Arc::new(config);
+        state.bump_settings_revision();
+    }
+    let after = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
+    assert_eq!(
+        context_usage_cache_hits(&session).await,
+        0,
+        "a ratio change must invalidate the cache entry"
+    );
+    assert_eq!(
+        after.compact_trigger_tokens,
+        Some(250_000),
+        "the threshold must follow the new ratio: ceil(500_000 * 0.5)"
+    );
+    assert_eq!(after.budget_context_window, Some(500_000));
 }
 
 /// Build a prepared `ItemCompleted` fact for `initialization` in `turn_id`.

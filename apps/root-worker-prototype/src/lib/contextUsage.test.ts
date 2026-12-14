@@ -828,7 +828,7 @@ test("Rust-serialized compact observation drives percent, count and window toget
       outputTokens: 0, reasoningOutputTokens: 0 },
     last: { totalTokens: 241249, inputTokens: 240867, cachedInputTokens: 0,
       outputTokens: 382, reasoningOutputTokens: 0 },
-    modelContextWindow: 475000,
+    modelContextWindow: 500000,
   };
   thread.contextUsage = JSON.parse(readFileSync(
     new URL("../testFixtures/compactBudgetUsage.json", import.meta.url), "utf8",
@@ -836,8 +836,8 @@ test("Rust-serialized compact observation drives percent, count and window toget
   const analysis = buildContextUsageAnalysis(thread, 0, 872000);
   const composer = buildComposerContextUsage(thread, 872000);
   assert.equal(analysis.usedTokens, 242375);
-  assert.equal(analysis.contextWindowTokens, 475000);
-  assert.equal(analysis.budgetUsedPercent, 51);
+  assert.equal(analysis.contextWindowTokens, 500000);
+  assert.equal(analysis.budgetUsedPercent, 48);
   assert.equal(composer.usedTokens, analysis.usedTokens);
   assert.equal(composer.windowTokens, analysis.contextWindowTokens);
   assert.equal(composer.percent, analysis.budgetUsedPercent);
@@ -846,15 +846,51 @@ test("Rust-serialized compact observation drives percent, count and window toget
     thread.contextUsage!.budgetContextWindow = invalid;
     const fallback = buildComposerContextUsage(thread, 872000);
     assert.equal(fallback.usedTokens, 241249);
-    assert.equal(fallback.windowTokens, 475000);
+    assert.equal(fallback.windowTokens, 500000);
   }
-  thread.contextUsage!.budgetContextWindow = 475000;
+  thread.contextUsage!.budgetContextWindow = 500000;
   thread.contextUsage!.budgetTokens = 0;
   thread.contextUsage!.budgetUsedPercent = 0;
   assert.equal(buildComposerContextUsage(thread).usedTokens, 0);
   assert.equal(buildComposerContextUsage(thread).percent, 0);
   thread.contextUsage!.budgetTokens = null;
   assert.equal(buildComposerContextUsage(thread).usedTokens, 241249);
+});
+
+test("compact trigger tokens pass through when positive and are filtered otherwise", () => {
+  const thread = makeThread([]);
+  thread.tokenUsage = {
+    total: { totalTokens: 9000000, inputTokens: 0, cachedInputTokens: 0,
+      outputTokens: 0, reasoningOutputTokens: 0 },
+    last: { totalTokens: 241249, inputTokens: 240867, cachedInputTokens: 0,
+      outputTokens: 382, reasoningOutputTokens: 0 },
+    modelContextWindow: 500000,
+  };
+  thread.contextUsage = {
+    ...JSON.parse(readFileSync(
+      new URL("../testFixtures/compactBudgetUsage.json", import.meta.url), "utf8",
+    )),
+    compactTriggerTokens: 450000,
+  };
+
+  // A valid positive integer is surfaced by both projections.
+  assert.equal(buildComposerContextUsage(thread, 872000).compactTriggerTokens, 450000);
+  assert.equal(buildContextUsageAnalysis(thread, 0, 872000).compactTriggerTokens, 450000);
+
+  // Anything that is not a positive safe integer is treated as absent.
+  for (const invalid of [0, -1, null, undefined, NaN, Infinity, 1.5]) {
+    thread.contextUsage!.compactTriggerTokens = invalid as number | null | undefined;
+    assert.equal(
+      buildComposerContextUsage(thread, 872000).compactTriggerTokens,
+      null,
+      `composer must drop invalid compact trigger ${String(invalid)}`,
+    );
+    assert.equal(
+      buildContextUsageAnalysis(thread, 0, 872000).compactTriggerTokens,
+      null,
+      `analysis must drop invalid compact trigger ${String(invalid)}`,
+    );
+  }
 });
 
 test("uses last token usage instead of cumulative token usage for budget percent", () => {

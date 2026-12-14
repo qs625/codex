@@ -1007,10 +1007,6 @@ mod tests {
                 model: "configured-model".to_string(),
                 provider: Some(provider_id.to_string()),
                 context_window: None,
-                max_context_window: None,
-                auto_compact_token_limit: None,
-                auto_compact_byte_limit: None,
-                max_request_bytes: None,
             }];
             let fallback =
                 crate::test_support::configured_fallback_models_for_tests(provider_id, &overrides);

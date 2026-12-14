@@ -12,6 +12,14 @@ pub fn write_mock_responses_config_toml(
     model_provider_id: &str,
     compact_prompt: &str,
 ) -> std::io::Result<()> {
+    // There is no absolute per-model token limit any more: compaction is driven
+    // by `model_auto_compact_ratio` against the model's real context window.
+    // Callers still express intent as a token budget, so translate it into the
+    // equivalent ratio against the mock model's 272K fallback window. A budget
+    // at or above the window clamps to 1.0 (effectively unreached in tests).
+    const MOCK_MODEL_CONTEXT_WINDOW: f64 = 272_000.0;
+    let auto_compact_ratio =
+        (auto_compact_limit.max(1) as f64 / MOCK_MODEL_CONTEXT_WINDOW).clamp(f64::MIN_POSITIVE, 1.0);
     // Phase 1: build the features block for config.toml.
     let mut features = BTreeMap::new();
     for (feature, enabled) in feature_flags {
@@ -66,7 +74,7 @@ model = "mock-model"
 approval_policy = "never"
 sandbox_mode = "read-only"
 compact_prompt = "{compact_prompt}"
-model_auto_compact_token_limit = {auto_compact_limit}
+model_auto_compact_ratio = {auto_compact_ratio}
 
 model_provider = "{model_provider_id}"
 {openai_base_url_line}

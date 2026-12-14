@@ -348,6 +348,7 @@ mod tests {
             usage: ThreadContextUsage {
                 budget_tokens: None,
                 budget_context_window: None,
+                compact_trigger_tokens: None,
                 reasoning_bytes_known: None,
                 tools_metadata_source: None,
                 total_bytes: 256,

@@ -68,7 +68,12 @@ pub(super) async fn usage_snapshot_for_rollout(
     )
     .await;
     let current_budget = live_snapshot.context_usage.as_ref().map(|usage| {
-        (usage.budget_tokens, usage.budget_context_window, usage.budget_used_percent)
+        (
+            usage.budget_tokens,
+            usage.budget_context_window,
+            usage.budget_used_percent,
+            usage.compact_trigger_tokens,
+        )
     });
     let mut context_usage = persisted_context_usage.unwrap_or_else(|| {
         let live_usage = live_snapshot
@@ -82,10 +87,12 @@ pub(super) async fn usage_snapshot_for_rollout(
     });
     // Composition is durable; the compact budget depends on the current session's
     // coverage and provider projection and must never be restored from rollout.
-    let (tokens, window, percent) = current_budget.unwrap_or((None, None, None));
+    let (tokens, window, percent, compact_trigger) =
+        current_budget.unwrap_or((None, None, None, None));
     context_usage.budget_tokens = tokens;
     context_usage.budget_context_window = window;
     context_usage.budget_used_percent = percent;
+    context_usage.compact_trigger_tokens = compact_trigger;
     ReplayThreadUsageSnapshot {
         cache_usage: live_snapshot.cache_usage.unwrap_or_else(|| {
             thread_service::cache_usage_from_rollout(&thread_id.to_string(), rollout_items)
@@ -202,6 +209,7 @@ fn empty_thread_context_usage() -> ThreadContextUsage {
     ThreadContextUsage {
         budget_tokens: None,
         budget_context_window: None,
+        compact_trigger_tokens: None,
         reasoning_bytes_known: None,
         tools_metadata_source: None,
         total_bytes: 0,
@@ -352,6 +360,7 @@ pub(super) fn legacy_thread_context_usage_from_rollout_items(
     Some(ThreadContextUsage {
         budget_tokens: None,
         budget_context_window: None,
+        compact_trigger_tokens: None,
         reasoning_bytes_known: None,
         tools_metadata_source: None,
         total_bytes,
@@ -476,15 +485,17 @@ mod tests {
         for item in &mut items {
             if let RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(event)) = item {
                 event.usage.budget_tokens = Some(450_000);
-                event.usage.budget_context_window = Some(475_000);
+                event.usage.budget_context_window = Some(500_000);
                 event.usage.budget_used_percent = Some(94);
+                event.usage.compact_trigger_tokens = Some(1_000);
             }
         }
         for live_available in [false, true] {
             let mut live_usage = super::empty_thread_context_usage();
             live_usage.budget_tokens = Some(242_375);
-            live_usage.budget_context_window = Some(475_000);
-            live_usage.budget_used_percent = Some(51);
+            live_usage.budget_context_window = Some(500_000);
+            live_usage.budget_used_percent = Some(48);
+            live_usage.compact_trigger_tokens = Some(450_000);
             let runtime = FakeLiveThreadUsageRuntime {
                 fail_reads: !live_available,
                 snapshot: Some(LiveThreadUsageSnapshot {
@@ -498,8 +509,9 @@ mod tests {
             ).await;
             assert_eq!(snapshot.context_usage.total_bytes, 123);
             assert_eq!(snapshot.context_usage.budget_tokens, live_available.then_some(242_375));
-            assert_eq!(snapshot.context_usage.budget_context_window, live_available.then_some(475_000));
-            assert_eq!(snapshot.context_usage.budget_used_percent, live_available.then_some(51));
+            assert_eq!(snapshot.context_usage.budget_context_window, live_available.then_some(500_000));
+            assert_eq!(snapshot.context_usage.budget_used_percent, live_available.then_some(48));
+            assert_eq!(snapshot.context_usage.compact_trigger_tokens, live_available.then_some(450_000));
         }
     }
 
@@ -740,6 +752,7 @@ mod tests {
                     usage: ThreadContextUsage {
                         budget_tokens: None,
                         budget_context_window: None,
+                        compact_trigger_tokens: None,
                         reasoning_bytes_known: None,
                         tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                         total_bytes: 123,
@@ -772,6 +785,7 @@ mod tests {
                 usage: ThreadContextUsage {
                     budget_tokens: None,
                     budget_context_window: None,
+                    compact_trigger_tokens: None,
                     reasoning_bytes_known: None,
                     tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes,

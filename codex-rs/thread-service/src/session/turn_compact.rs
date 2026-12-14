@@ -345,11 +345,9 @@ pub(super) fn trace_auto_compact_trigger(
         raw_context_window = model.context_window,
         max_context_window = model.max_context_window,
         resolved_context_window = model.resolved_context_window(),
-        effective_context_window_percent = model.effective_context_window_percent,
         effective_context_window = turn_context.model_context_window(),
         previous_effective_context_window = previous_effective_window,
         auto_compact_ratio = turn_context.config.model_auto_compact_ratio,
-        explicit_auto_compact_token_limit = model.auto_compact_token_limit(),
         threshold = trigger.map(AutoCompactTrigger::token_count),
         threshold_reached = trigger.map(|trigger| trigger.is_reached_by(usage.total_tokens)),
         auto_compact_byte_limit = model.auto_compact_byte_limit(),
@@ -474,7 +472,7 @@ mod compact_trigger_trace_tests {
             &sess, &tc, &mut *client, None, None, &CancellationToken::new(), &quarantines,
         ).await.unwrap();
         assert!(bytes.lock().unwrap().is_empty());
-        let trigger = AutoCompactPolicy::resolve(Some(0.9)).unwrap().trigger(None, Some(500_000));
+        let trigger = AutoCompactPolicy::resolve(Some(0.9)).unwrap().trigger(Some(500_000));
         run_pre_sampling_compact(
             &sess, &tc, &mut *client, trigger, None, &CancellationToken::new(), &quarantines,
         ).await.unwrap();
@@ -486,7 +484,7 @@ mod compact_trigger_trace_tests {
         // because a byte-limited `TurnContext` cannot be cloned here.
         let byte_limit = 1_000_000i64;
         let token_trigger_unreached =
-            AutoCompactPolicy::resolve(Some(0.9)).unwrap().trigger(None, Some(5_000_000));
+            AutoCompactPolicy::resolve(Some(0.9)).unwrap().trigger(Some(5_000_000));
         assert!(
             token_trigger_unreached
                 .is_some_and(|trigger| !trigger.is_reached_by(usage.total_tokens)),

@@ -939,8 +939,6 @@ function ModelOptionCard({
         <TextInput label={configT("akQueryParam")} value={entry.ak} onChange={(ak) => onChange(entry.id, { ak })} />
         <TextInput label={configT("envKey")} value={entry.envKey} onChange={(envKey) => onChange(entry.id, { envKey })} />
         <TextInput label={configT("contextWindow")} value={entry.contextWindow} inputMode="numeric" onChange={(contextWindow) => onChange(entry.id, { contextWindow })} />
-        <TextInput label={configT("maxContext")} value={entry.maxContextWindow} inputMode="numeric" onChange={(maxContextWindow) => onChange(entry.id, { maxContextWindow })} />
-        <TextInput label={configT("autoCompact")} value={entry.autoCompactTokenLimit} inputMode="numeric" onChange={(autoCompactTokenLimit) => onChange(entry.id, { autoCompactTokenLimit })} />
         <TextInput label={configT("maxTokens")} value={entry.maxTokens} inputMode="numeric" onChange={(maxTokens) => onChange(entry.id, { maxTokens })} />
       </div>
     </section>

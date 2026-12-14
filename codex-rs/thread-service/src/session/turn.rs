@@ -311,10 +311,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     let auto_compact_trigger =
         AutoCompactPolicy::resolve(Some(turn_context.config.model_auto_compact_ratio))
             .expect("auto compact ratio is validated during config load")
-            .trigger(
-                model_info.auto_compact_token_limit(),
-                model_info.resolved_context_window(),
-            );
+            .trigger(model_info.resolved_context_window());
     let model_context_window = turn_context.model_context_window();
     let mut reusable_initial_user_input_projection =
         reusable_initial_user_input_projection(&input, model_context_window);
@@ -1590,10 +1587,7 @@ async fn trace_context_window_recovery(
     let usage = sess.compact_token_usage_estimate(turn_context).await;
     let trigger = AutoCompactPolicy::resolve(Some(turn_context.config.model_auto_compact_ratio))
         .expect("auto compact ratio is validated during config load")
-        .trigger(
-            turn_context.model_info.auto_compact_token_limit(),
-            turn_context.model_info.resolved_context_window(),
-        );
+        .trigger(turn_context.model_info.resolved_context_window());
     trace_auto_compact_trigger(
         sess, turn_context, CompactTriggerBoundary::ContextWindowError,
         &usage, trigger, None, None, Some(trim_suffix_items),

@@ -247,7 +247,7 @@ test("catalog rows write overrides via catalogModels while manual rows keep plai
   original.values.model_provider = "one";
   original.modelOptions = [
     { index: null, model: "gpt-5.4", provider: "one", source: "catalog",
-      catalogContextWindow: 272000, catalogMaxContextWindow: 1000000, effectiveMaxContextWindow: 1000000,
+      catalogContextWindow: 272000, catalogMaxContextWindow: 1000000,
       contextWindow: null, readonlyReason: null },
     { index: 0, model: "manual", provider: "one", source: "configured", readonlyReason: null },
   ];

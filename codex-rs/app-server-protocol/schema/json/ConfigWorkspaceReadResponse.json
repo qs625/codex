@@ -289,14 +289,6 @@
             "null"
           ]
         },
-        "effectiveMaxContextWindow": {
-          "description": "Effective upper bound: the row's `max_context_window` overrides the catalog value when present (it is not a `min`), else the catalog max.",
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
         "index": {
           "description": "Index into the layer's `model_options` array, or `None` for a catalog row that has no entry yet (addressed by `(provider, model)` instead).",
           "format": "uint",

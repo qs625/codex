@@ -177,7 +177,6 @@ pub struct Config {
     pub model: Option<String>,
     pub review_model: Option<String>,
     pub model_context_window: Option<i64>,
-    pub model_auto_compact_token_limit: Option<i64>,
     pub model_auto_compact_ratio: Option<f64>,
     pub model_provider: Option<String>,
     #[experimental(nested)]
@@ -450,11 +449,6 @@ pub struct ConfigWorkspaceModelOption {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
     pub catalog_max_context_window: Option<i64>,
-    /// Effective upper bound: the row's `max_context_window` overrides the
-    /// catalog value when present (it is not a `min`), else the catalog max.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
-    pub effective_max_context_window: Option<i64>,
     /// The row's configured `context_window` override, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
@@ -609,16 +603,10 @@ pub struct ConfigWorkspaceModelEdit {
 pub struct ConfigWorkspaceCatalogModelEdit {
     pub provider: String,
     pub model: String,
-    /// `None` clears the override; `Some(tokens)` sets it. Omitted keeps the
-    /// current value, so a caller can change only `max_context_window`.
+    /// `None` clears the override; `Some(tokens)` sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
     pub context_window: Option<Option<i64>>,
-    /// Row-level maximum that overrides the catalog value (not a `min`).
-    /// Omitted keeps the current value; `Some(None)` clears it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "schema-export", ts(type = "number | null | undefined"))]
-    pub max_context_window: Option<Option<i64>>,
 }
 
 impl ConfigWorkspaceCatalogModelEdit {
@@ -628,7 +616,6 @@ impl ConfigWorkspaceCatalogModelEdit {
             provider,
             model,
             context_window: Some(context_window),
-            max_context_window: None,
         }
     }
 }
@@ -639,7 +626,6 @@ impl std::fmt::Debug for ConfigWorkspaceCatalogModelEdit {
             .field("provider", &self.provider)
             .field("model", &self.model)
             .field("context_window", &self.context_window)
-            .field("max_context_window", &self.max_context_window)
             .finish()
     }
 }

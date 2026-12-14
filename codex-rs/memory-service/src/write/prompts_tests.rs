@@ -8,9 +8,7 @@ fn build_stage_one_input_message_truncates_rollout_using_model_context_window() 
     let mut model_info = model_info_from_slug("gpt-5.3-codex");
     model_info.context_window = Some(123_000);
     let expected_rollout_token_limit = usize::try_from(
-        ((123_000_i64 * model_info.effective_context_window_percent) / 100)
-            * crate::stage_one::CONTEXT_WINDOW_PERCENT
-            / 100,
+        (123_000_i64 * crate::stage_one::CONTEXT_WINDOW_PERCENT) / 100,
     )
     .unwrap();
     let expected_truncated = truncate_text(

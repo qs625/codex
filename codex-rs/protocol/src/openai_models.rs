@@ -262,8 +262,6 @@ pub struct ModelPreset {
     pub context_window: Option<i64>,
     /// Maximum context window supported by the model, in tokens.
     pub max_context_window: Option<i64>,
-    /// Token usage threshold triggering auto-compaction for this model.
-    pub auto_compact_token_limit: Option<i64>,
     /// Model-visible byte threshold triggering auto-compaction for this model.
     ///
     /// Token and byte budgets are not proportional (the bytes-per-token ratio
@@ -356,10 +354,6 @@ impl TruncationPolicyConfig {
     }
 }
 
-const fn default_effective_context_window_percent() -> i64 {
-    95
-}
-
 /// Model metadata returned by the Codex backend `/models` endpoint.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, TS, JsonSchema)]
 pub struct ModelInfo {
@@ -399,10 +393,6 @@ pub struct ModelInfo {
     /// Maximum context window allowed for config overrides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_context_window: Option<i64>,
-    /// Absolute token threshold for automatic compaction. When omitted, core
-    /// derives the threshold from `context_window` and the configured ratio.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auto_compact_token_limit: Option<i64>,
     /// Model-visible byte threshold for automatic compaction. When omitted, no
     /// byte-based trigger is applied, so endpoints without a byte limit keep
     /// their existing token-only behavior.
@@ -415,10 +405,6 @@ pub struct ModelInfo {
     /// behaviour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_request_bytes: Option<i64>,
-    /// Percentage of the context window considered usable for inputs, after
-    /// reserving headroom for system prompts, tool overhead, and model output.
-    #[serde(default = "default_effective_context_window_percent")]
-    pub effective_context_window_percent: i64,
     pub experimental_supported_tools: Vec<String>,
     /// Input modalities accepted by the backend for this model.
     #[serde(default = "default_input_modalities")]
@@ -435,10 +421,6 @@ pub struct ModelInfo {
 impl ModelInfo {
     pub fn resolved_context_window(&self) -> Option<i64> {
         self.context_window.or(self.max_context_window)
-    }
-
-    pub fn auto_compact_token_limit(&self) -> Option<i64> {
-        self.auto_compact_token_limit
     }
 
     pub fn auto_compact_byte_limit(&self) -> Option<i64> {
@@ -594,7 +576,6 @@ impl From<ModelInfo> for ModelPreset {
             input_modalities: info.input_modalities,
             context_window: info.context_window,
             max_context_window: info.max_context_window,
-            auto_compact_token_limit: info.auto_compact_token_limit,
             auto_compact_byte_limit: info.auto_compact_byte_limit,
         }
     }
@@ -725,10 +706,8 @@ mod tests {
             supports_image_detail_original: false,
             context_window: None,
             max_context_window: None,
-            auto_compact_token_limit: None,
             auto_compact_byte_limit: None,
             max_request_bytes: None,
-            effective_context_window_percent: 95,
             experimental_supported_tools: vec![],
             input_modalities: default_input_modalities(),
             used_fallback_model_metadata: false,
@@ -1131,8 +1110,6 @@ mod tests {
             "supports_parallel_tool_calls": false,
             "supports_image_detail_original": false,
             "context_window": null,
-            "auto_compact_token_limit": null,
-            "effective_context_window_percent": 95,
             "experimental_supported_tools": [],
             "input_modalities": ["text", "image"]
         }))
@@ -1188,7 +1165,6 @@ mod tests {
         };
 
         assert_eq!(model.resolved_context_window(), Some(400_000));
-        assert_eq!(model.auto_compact_token_limit(), None);
     }
 
     #[test]

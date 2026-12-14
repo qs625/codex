@@ -9,6 +9,7 @@ pub(crate) fn set_compact_budget_observation(
     usage: &mut ThreadContextUsage,
     tokens: i64,
     context_window: Option<i64>,
+    compact_ratio: f64,
 ) {
     let window = context_window.filter(|window| *window > 0);
     usage.budget_tokens = window.map(|_| tokens.max(0));
@@ -16,6 +17,12 @@ pub(crate) fn set_compact_budget_observation(
     usage.budget_used_percent = window.map(|window|
         ((i128::from(tokens.max(0)) * 100) / i128::from(window)).clamp(0, 100) as i64
     );
+    usage.compact_trigger_tokens = window.and_then(|window| {
+        config_types::AutoCompactPolicy::resolve(Some(compact_ratio))
+            .ok()
+            .and_then(|policy| policy.trigger(Some(window)))
+            .map(config_types::AutoCompactTrigger::token_count)
+    });
 }
 
 pub(crate) fn prepared_tool_metadata_bytes(tools: &[serde_json::Value]) -> Option<i64> {
@@ -167,6 +174,36 @@ mod tests {
         assert_eq!(prepared_tool_metadata_bytes(&overridden), Some(serde_json::to_vec(&overridden).unwrap().len() as i64));
         assert_ne!(prepared_tool_metadata_bytes(&first), prepared_tool_metadata_bytes(&overridden));
         assert_eq!(prepared_tool_metadata_bytes(&[]), Some(0));
+    }
+
+    #[test]
+    fn compact_budget_observation_derives_threshold_from_ratio_and_window() {
+        let mut usage = context_usage_from_rollout(&[]);
+
+        // ceil(500_000 * 0.9) = 450_000.
+        set_compact_budget_observation(&mut usage, 123_456, Some(500_000), 0.9);
+        assert_eq!(usage.budget_context_window, Some(500_000));
+        assert_eq!(usage.budget_tokens, Some(123_456));
+        assert_eq!(usage.budget_used_percent, Some(24));
+        assert_eq!(usage.compact_trigger_tokens, Some(450_000));
+
+        // Ratio changes alone move the threshold (ceil, not trunc).
+        set_compact_budget_observation(&mut usage, 123_456, Some(500_000), 0.75);
+        assert_eq!(usage.compact_trigger_tokens, Some(375_000));
+
+        // A window that is not a multiple of 100 exercises the ceil rounding:
+        // 1001 * 0.9 = 900.9 -> 901.
+        set_compact_budget_observation(&mut usage, 0, Some(1_001), 0.9);
+        assert_eq!(usage.compact_trigger_tokens, Some(901));
+
+        // A missing or non-positive window clears the threshold entirely.
+        for window in [None, Some(0), Some(-5)] {
+            set_compact_budget_observation(&mut usage, 10, window, 0.9);
+            assert_eq!(usage.compact_trigger_tokens, None, "window {window:?}");
+            assert_eq!(usage.budget_context_window, None);
+            assert_eq!(usage.budget_tokens, None);
+            assert_eq!(usage.budget_used_percent, None);
+        }
     }
 
     #[test]

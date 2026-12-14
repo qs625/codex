@@ -284,7 +284,6 @@ pub struct ListModelsRequest {
 #[derive(Debug, Clone, Default)]
 pub struct ModelsManagerConfig {
     pub model_context_window: Option<i64>,
-    pub model_auto_compact_token_limit: Option<i64>,
     pub tool_output_token_limit: Option<usize>,
     pub base_instructions: Option<String>,
     pub personality_enabled: bool,
@@ -307,11 +306,6 @@ pub struct ModelMetadataOverride {
     /// scoped to a configured provider.
     pub provider: Option<String>,
     pub context_window: Option<i64>,
-    pub max_context_window: Option<i64>,
-    pub auto_compact_token_limit: Option<i64>,
-    pub auto_compact_byte_limit: Option<i64>,
-    /// Optional serialized request-body byte limit for this model.
-    pub max_request_bytes: Option<i64>,
 }
 
 /// Reject a user-configured context window that exceeds the model's limit.

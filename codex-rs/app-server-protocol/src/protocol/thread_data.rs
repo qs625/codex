@@ -309,6 +309,10 @@ pub struct ThreadContextUsage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
     pub budget_context_window: Option<i64>,
+    /// Token count at which auto-compaction fires: `ceil(context_window * ratio)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+    pub compact_trigger_tokens: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(optional))]
     pub reasoning_bytes_known: Option<bool>,
@@ -330,6 +334,7 @@ impl From<CoreThreadContextUsage> for ThreadContextUsage {
         Self {
             budget_tokens: value.budget_tokens,
             budget_context_window: value.budget_context_window,
+            compact_trigger_tokens: value.compact_trigger_tokens,
             reasoning_bytes_known: value.reasoning_bytes_known,
             tools_metadata_source: value.tools_metadata_source.map(|_| "registeredTools".to_string()),
             total_bytes: value.total_bytes,
@@ -857,8 +862,8 @@ mod context_usage_knownness_tests {
         let dto = ThreadContextUsage::from(core.clone());
         let wire = serde_json::to_value(dto).unwrap();
         assert_eq!(wire["budgetTokens"], 242375);
-        assert_eq!(wire["budgetContextWindow"], 475000);
-        assert_eq!(wire["budgetUsedPercent"], 51);
+        assert_eq!(wire["budgetContextWindow"], 500000);
+        assert_eq!(wire["budgetUsedPercent"], 48);
         let restored: CoreThreadContextUsage = serde_json::from_value(wire).unwrap();
         assert_eq!(restored, core);
         core.budget_tokens = None;

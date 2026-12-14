@@ -10,10 +10,8 @@ use super::TestModelsEndpoint;
 use super::openai_manager_for_tests;
 use super::remote_model;
 
-fn catalog_model_with_compaction_limit(limit: i64) -> protocol::openai_models::ModelInfo {
-    let mut model = remote_model("custom-model", "Custom Model", /*priority*/ 0);
-    model.auto_compact_token_limit = Some(limit);
-    model
+fn catalog_model() -> protocol::openai_models::ModelInfo {
+    remote_model("custom-model", "Custom Model", /*priority*/ 0)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -54,25 +52,20 @@ async fn offline_model_info_with_tool_output_override() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn model_metadata_override_updates_context_and_compaction_limits() {
+async fn model_metadata_override_updates_context_window() {
     let codex_home = TempDir::new().expect("create temp dir");
     let config = ModelsManagerConfig {
         model_context_window: Some(64_000),
-        model_auto_compact_token_limit: Some(80_000),
         model_metadata_overrides: vec![ModelMetadataOverride {
             model: "custom-model".to_string(),
             provider: None,
             context_window: Some(128_000),
-            max_context_window: Some(256_000),
-            auto_compact_token_limit: Some(90_000),
-            auto_compact_byte_limit: Some(6_000_000),
-            max_request_bytes: None,
         }],
         ..Default::default()
     };
     let manager = openai_manager_for_tests(
         codex_home.path().to_path_buf(),
-        TestModelsEndpoint::new(vec![vec![catalog_model_with_compaction_limit(70_000)]]),
+        TestModelsEndpoint::new(vec![vec![catalog_model()]]),
     );
     manager
         .refresh_available_models(RefreshStrategy::Online)
@@ -81,29 +74,8 @@ async fn model_metadata_override_updates_context_and_compaction_limits() {
 
     let model_info = manager.get_model_info("custom-model", &config).await;
 
+    // The catalog's `max_context_window` is unchanged; only the configured
+    // `context_window` override is applied.
     assert_eq!(model_info.context_window, Some(128_000));
-    assert_eq!(model_info.max_context_window, Some(256_000));
-    assert_eq!(model_info.auto_compact_token_limit(), Some(90_000));
-    assert_eq!(model_info.auto_compact_byte_limit(), Some(6_000_000));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn global_compaction_limit_applies_without_per_model_override() {
-    let codex_home = TempDir::new().expect("create temp dir");
-    let config = ModelsManagerConfig {
-        model_auto_compact_token_limit: Some(80_000),
-        ..Default::default()
-    };
-    let manager = openai_manager_for_tests(
-        codex_home.path().to_path_buf(),
-        TestModelsEndpoint::new(vec![vec![catalog_model_with_compaction_limit(70_000)]]),
-    );
-    manager
-        .refresh_available_models(RefreshStrategy::Online)
-        .await
-        .expect("catalog refresh succeeds");
-
-    let model_info = manager.get_model_info("custom-model", &config).await;
-
-    assert_eq!(model_info.auto_compact_token_limit(), Some(80_000));
+    assert_eq!(model_info.max_context_window, catalog_model().max_context_window);
 }

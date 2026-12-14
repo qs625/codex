@@ -161,9 +161,6 @@ impl Config {
                 "`experimental_thread_store_endpoint` is no longer supported; remove it from config.toml",
             ));
         }
-        cfg.validate_removed_auto_compact_fields()
-            .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
-
         validate_model_providers(&cfg.model_providers)
             .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         let auto_compact_policy =
@@ -171,15 +168,6 @@ impl Config {
                 .map_err(|message| {
                     std::io::Error::new(std::io::ErrorKind::InvalidInput, message)
                 })?;
-        if cfg
-            .model_auto_compact_token_limit
-            .is_some_and(|limit| limit <= 0)
-        {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "model_auto_compact_token_limit must be positive",
-            ));
-        }
         // Ensure that every field of ConfigRequirements is applied to the final
         // Config.
         let ConfigRequirements {
@@ -1172,7 +1160,6 @@ impl Config {
             service_tier,
             review_model,
             model_context_window: cfg.model_context_window,
-            model_auto_compact_token_limit: cfg.model_auto_compact_token_limit,
             model_auto_compact_ratio: auto_compact_policy.ratio(),
             model_provider_id,
             model_provider,

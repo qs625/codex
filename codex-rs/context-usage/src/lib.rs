@@ -489,6 +489,7 @@ fn build_thread_context_usage_inner(
     ThreadContextUsage {
         budget_tokens: None,
         budget_context_window: None,
+        compact_trigger_tokens: None,
         reasoning_bytes_known: Some(reasoning_bytes_known),
         tools_metadata_source: history.registered_tool_metadata_bytes().map(|_| {
             protocol::protocol::ToolsMetadataSource::RegisteredTools

@@ -1354,16 +1354,6 @@
           "description": "Optional ModelHub-style query parameter key appended as `ak`.",
           "type": "string"
         },
-        "auto_compact_byte_limit": {
-          "description": "Model-visible byte threshold triggering auto-compaction for this model.",
-          "format": "int64",
-          "type": "integer"
-        },
-        "auto_compact_token_limit": {
-          "description": "Token usage threshold triggering auto-compaction for this model.",
-          "format": "int64",
-          "type": "integer"
-        },
         "base_url": {
           "description": "Optional provider base URL. When present, Codex can synthesize the provider entry.",
           "type": "string"
@@ -1403,16 +1393,6 @@
           },
           "description": "Optional literal HTTP headers sent to the provider.",
           "type": "object"
-        },
-        "max_context_window": {
-          "description": "Maximum context window supported by the model, in tokens.",
-          "format": "int64",
-          "type": "integer"
-        },
-        "max_request_bytes": {
-          "description": "Optional exact serialized request-body byte limit for this model.\n\nThis is a hard, whole-body limit: when set, the model service refuses to send a request whose fully serialized JSON body is larger than this, surfacing it as a recoverable size error so the turn can compact instead of hitting the provider's hard limit. It is independent of `auto_compact_byte_limit` (a soft, history-only estimate); neither derives the other. Applies to the Responses HTTP, Responses WebSocket, and Chat Completions transports. Unset keeps the existing behaviour.",
-          "format": "int64",
-          "type": "integer"
         },
         "max_tokens": {
           "description": "Chat Completions `max_tokens` value for this model option.",
@@ -4625,11 +4605,6 @@
       "description": "Fraction of the context window used when deriving a missing auto-compaction limit.",
       "format": "double",
       "type": "number"
-    },
-    "model_auto_compact_token_limit": {
-      "description": "Token usage threshold triggering auto-compaction of conversation history.",
-      "format": "int64",
-      "type": "integer"
     },
     "model_catalog_json": {
       "allOf": [

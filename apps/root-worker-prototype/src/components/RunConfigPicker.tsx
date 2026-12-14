@@ -392,8 +392,6 @@ export function RunConfigPicker({
       reasoningEffort: draftReasoningEffort,
       serviceTier: draftServiceTier,
       contextWindow: selectedModel.contextWindow ?? null,
-      maxContextWindow: selectedModel.maxContextWindow ?? null,
-      autoCompactTokenLimit: selectedModel.autoCompactTokenLimit ?? null,
     });
     closePopover();
   }

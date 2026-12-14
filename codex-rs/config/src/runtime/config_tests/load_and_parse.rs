@@ -97,7 +97,6 @@ async fn load_config_reads_auto_compact_ratio() -> std::io::Result<()> {
     let codex_home = tempdir()?;
     let cfg: ConfigToml = toml::from_str(
         r#"
-model_auto_compact_token_limit = 100000
 model_auto_compact_ratio = 0.62
 "#,
     )
@@ -110,128 +109,7 @@ model_auto_compact_ratio = 0.62
     )
     .await?;
 
-    assert_eq!(config.model_auto_compact_token_limit, Some(100_000));
     assert_eq!(config.model_auto_compact_ratio, 0.62);
-    Ok(())
-}
-
-#[tokio::test]
-async fn load_config_rejects_non_positive_auto_compact_token_limit() -> std::io::Result<()> {
-    for limit in [0, -1] {
-        let codex_home = tempdir()?;
-        let cfg = ConfigToml {
-            model_auto_compact_token_limit: Some(limit),
-            ..Default::default()
-        };
-
-        let err = Config::load_from_base_config_with_overrides(
-            cfg,
-            ConfigOverrides::default(),
-            codex_home.abs(),
-        )
-        .await
-        .expect_err("non-positive auto compact token limit should fail config load");
-
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
-        assert!(
-            err.to_string()
-                .contains("model_auto_compact_token_limit must be positive"),
-            "unexpected error: {err}"
-        );
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn load_config_rejects_non_positive_per_model_auto_compact_token_limit() -> std::io::Result<()>
-{
-    for limit in [0, -1] {
-        let codex_home = tempdir()?;
-        let cfg: ConfigToml = toml::from_str(&format!(
-            r#"
-[[model_options]]
-model = "custom-model"
-provider = "custom-provider"
-auto_compact_token_limit = {limit}
-"#
-        ))
-        .expect("TOML deserialization should succeed");
-
-        let err = Config::load_from_base_config_with_overrides(
-            cfg,
-            ConfigOverrides::default(),
-            codex_home.abs(),
-        )
-        .await
-        .expect_err("non-positive per-model auto compact token limit should fail config load");
-
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
-        assert!(
-            err.to_string()
-                .contains("auto_compact_token_limit must be positive"),
-            "unexpected error: {err}"
-        );
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn load_config_rejects_non_positive_per_model_auto_compact_byte_limit() -> std::io::Result<()>
-{
-    for limit in [0, -1] {
-        let codex_home = tempdir()?;
-        let cfg: ConfigToml = toml::from_str(&format!(
-            r#"
-[[model_options]]
-model = "custom-model"
-provider = "custom-provider"
-auto_compact_byte_limit = {limit}
-"#
-        ))
-        .expect("TOML deserialization should succeed");
-
-        let err = Config::load_from_base_config_with_overrides(
-            cfg,
-            ConfigOverrides::default(),
-            codex_home.abs(),
-        )
-        .await
-        .expect_err("non-positive per-model auto compact byte limit should fail config load");
-
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
-        assert!(
-            err.to_string()
-                .contains("auto_compact_byte_limit must be positive"),
-            "unexpected error: {err}"
-        );
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn load_config_propagates_per_model_auto_compact_byte_limit() -> std::io::Result<()> {
-    let codex_home = tempdir()?;
-    let cfg: ConfigToml = toml::from_str(
-        r#"
-[[model_options]]
-model = "custom-model"
-provider = "custom-provider"
-auto_compact_byte_limit = 6000000
-"#,
-    )
-    .expect("TOML deserialization should succeed");
-
-    let config = Config::load_from_base_config_with_overrides(
-        cfg,
-        ConfigOverrides::default(),
-        codex_home.abs(),
-    )
-    .await?;
-
-    let overrides = config.to_models_manager_config().model_metadata_overrides;
-    assert_eq!(overrides.len(), 1);
-    assert_eq!(overrides[0].model, "custom-model");
-    assert_eq!(overrides[0].auto_compact_byte_limit, Some(6_000_000));
     Ok(())
 }
 
@@ -297,29 +175,6 @@ async fn load_config_defaults_auto_compact_ratio() -> std::io::Result<()> {
         config.model_auto_compact_ratio,
         config_types::DEFAULT_AUTO_COMPACT_RATIO
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn config_load_rejects_legacy_auto_compact_ratio_fields() -> std::io::Result<()> {
-    for legacy_field in [
-        "model_auto_compact_soft_ratio",
-        "model_auto_compact_hard_ratio",
-    ] {
-        let cfg = toml::from_str::<ConfigToml>(&format!("{legacy_field} = 0.8"))
-            .expect("legacy field should deserialize for a typed load error");
-        let err = Config::load_from_base_config_with_overrides(
-            cfg,
-            ConfigOverrides::default(),
-            tempdir()?.abs(),
-        )
-        .await
-        .expect_err("legacy auto compact ratio field should be rejected");
-        assert!(
-            err.to_string().contains("is no longer supported"),
-            "unexpected error for {legacy_field}: {err}"
-        );
-    }
     Ok(())
 }
 
@@ -1382,85 +1237,5 @@ async fn permissions_profiles_network_disabled_by_default_does_not_start_proxy()
     .await?;
 
     assert!(config.permissions.network.is_none());
-    Ok(())
-}
-
-/// A per-model `context_window` above `max_context_window` must be rejected
-/// with both numbers in the message, not silently shrunk to the maximum.
-#[tokio::test]
-async fn load_config_rejects_context_window_above_max_context_window() -> std::io::Result<()> {
-    let codex_home = tempdir()?;
-    let cfg: ConfigToml = toml::from_str(
-        r#"
-[[model_options]]
-model = "custom-model"
-provider = "custom-provider"
-context_window = 2000000
-max_context_window = 1048576
-"#,
-    )
-    .expect("TOML deserialization should succeed");
-
-    let err = Config::load_from_base_config_with_overrides(
-        cfg,
-        ConfigOverrides::default(),
-        codex_home.abs(),
-    )
-    .await
-    .expect_err("an over-limit context window should fail config load");
-
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
-    let message = err.to_string();
-    assert!(
-        message.contains("context_window 2000000 exceeds max_context_window 1048576"),
-        "unexpected error: {message}"
-    );
-    Ok(())
-}
-
-/// Exactly at the limit, below it, or with only one of the two fields set must
-/// all keep working: the new check only fires when both are present and the
-/// configured window is strictly larger.
-#[tokio::test]
-async fn load_config_accepts_context_window_within_max_context_window() -> std::io::Result<()> {
-    for (context_window, max_context_window) in [
-        (Some(1_048_576_i64), Some(1_048_576_i64)),
-        (Some(500_000), Some(1_048_576)),
-        (None, Some(1_048_576)),
-        (Some(500_000), None),
-        (None, None),
-    ] {
-        let codex_home = tempdir()?;
-        let mut option = toml::map::Map::new();
-        option.insert("model".to_string(), toml::Value::String("custom-model".into()));
-        option.insert(
-            "provider".to_string(),
-            toml::Value::String("custom-provider".into()),
-        );
-        if let Some(value) = context_window {
-            option.insert("context_window".to_string(), toml::Value::Integer(value));
-        }
-        if let Some(value) = max_context_window {
-            option.insert(
-                "max_context_window".to_string(),
-                toml::Value::Integer(value),
-            );
-        }
-        let cfg: ConfigToml = toml::from_str(&format!(
-            "[[model_options]]\n{}",
-            toml::to_string(&option).expect("inline table serialization")
-        ))
-        .expect("TOML deserialization should succeed");
-
-        Config::load_from_base_config_with_overrides(
-            cfg,
-            ConfigOverrides::default(),
-            codex_home.abs(),
-        )
-        .await
-        .unwrap_or_else(|error| {
-            panic!("context_window={context_window:?} max={max_context_window:?} should load: {error}")
-        });
-    }
     Ok(())
 }

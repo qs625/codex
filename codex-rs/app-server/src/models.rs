@@ -67,10 +67,9 @@ pub async fn supported_models(
 /// Add the active and per-option configured models.
 ///
 /// Returns a typed error when a configured `context_window` exceeds the limit
-/// that actually applies to that model — the TOML `max_context_window` when
-/// present, otherwise the catalog's limit already on the entry. This is the
-/// only place both numbers are visible: config-load validation sees the TOML
-/// alone, while the catalog limit is merged in here.
+/// that actually applies to that model — the catalog's limit already on the
+/// entry. The per-model `max_context_window` TOML override was removed, so this
+/// is the only place the catalog limit and the configured window meet.
 pub fn add_configured_model(models: &mut Vec<Model>, config: &Config) -> Result<(), String> {
     if let Some(model) = config.model.as_deref() {
         add_active_configured_model(models, config, model);
@@ -114,9 +113,7 @@ fn add_active_configured_model(models: &mut Vec<Model>, config: &Config, model: 
         let option = ConfiguredModelOptionView {
             provider_id: &model_option.provider,
             model: &model_option.model,
-            max_context_window: model_option.max_context_window,
             context_window: model_option.context_window,
-            auto_compact_token_limit: model_option.auto_compact_token_limit,
         };
         let description = configured_model_description(provider_name.as_deref());
         if let Some(existing) = models.iter_mut().find(|entry| {
@@ -163,9 +160,7 @@ fn add_configured_model_options(models: &mut Vec<Model>, config: &Config) -> Res
         let option = ConfiguredModelOptionView {
             provider_id: &model_option.provider,
             model: &model_option.model,
-            max_context_window: model_option.max_context_window,
             context_window: model_option.context_window,
-            auto_compact_token_limit: model_option.auto_compact_token_limit,
         };
         let description = configured_model_option_description(provider_name.as_deref());
         if let Some(existing) = models.iter_mut().find(|entry| {
@@ -191,16 +186,10 @@ fn apply_configured_model_option_overrides(
 ) {
     model.id = configured_model_id(model_option.provider_id, model_option.model);
     model.description = description;
-    if let Some(max_context_window) = model_option.max_context_window {
-        model.max_context_window = Some(max_context_window);
-    }
     if let Some(context_window) = model_option.context_window {
         // Verbatim: an over-limit value is rejected by config validation, never
         // silently reduced to `max_context_window`.
         model.context_window = Some(context_window);
-    }
-    if let Some(auto_compact_token_limit) = model_option.auto_compact_token_limit {
-        model.auto_compact_token_limit = Some(auto_compact_token_limit);
     }
 }
 
@@ -213,15 +202,12 @@ fn configured_model_from_option(
     model_info.visibility = protocol::openai_models::ModelVisibility::List;
     // The model is absent from the provider catalog, so the slug's fallback
     // metadata carries a placeholder limit (272K), not this model's real limit.
-    // Only a TOML `max_context_window` is authoritative here; an unknown limit
-    // must stay unknown so it never rejects a legitimate `context_window`.
-    model_info.max_context_window = model_option.max_context_window;
+    // An unknown limit must stay unknown so it never rejects a legitimate
+    // `context_window`.
+    model_info.max_context_window = None;
     if let Some(context_window) = model_option.context_window {
         // Verbatim; see `apply_configured_model_option_overrides`.
         model_info.context_window = Some(context_window);
-    }
-    if let Some(auto_compact_token_limit) = model_option.auto_compact_token_limit {
-        model_info.auto_compact_token_limit = Some(auto_compact_token_limit);
     }
     if let Some(reasoning_effort) = model_reasoning_effort {
         model_info.default_reasoning_level = Some(reasoning_effort);
@@ -232,9 +218,7 @@ fn configured_model_from_option(
 struct ConfiguredModelOptionView<'a> {
     provider_id: &'a str,
     model: &'a str,
-    max_context_window: Option<i64>,
     context_window: Option<i64>,
-    auto_compact_token_limit: Option<i64>,
 }
 
 fn configured_model_from_preset(
@@ -275,7 +259,6 @@ fn configured_model(
         input_modalities: protocol::openai_models::default_input_modalities(),
         context_window: None,
         max_context_window: None,
-        auto_compact_token_limit: None,
         supports_personality: false,
         additional_speed_tiers: Vec::new(),
         service_tiers: Vec::new(),
@@ -359,7 +342,6 @@ fn model_from_preset(preset: ModelPreset, model_provider_id: &str) -> Model {
         input_modalities: preset.input_modalities,
         context_window: preset.context_window,
         max_context_window: preset.max_context_window,
-        auto_compact_token_limit: preset.auto_compact_token_limit,
         supports_personality: preset.supports_personality,
         additional_speed_tiers: preset.additional_speed_tiers,
         service_tiers: preset
@@ -410,13 +392,12 @@ mod tests {
                 provider_id: "deepseek",
                 model: "deepseek-flash",
                 context_window: Some(2_000_000),
-                max_context_window: Some(1_048_576),
-                auto_compact_token_limit: None,
             },
             "configured".to_string(),
         );
 
         assert_eq!(model.context_window, Some(2_000_000));
+        // The catalog max is untouched; only `context_window` is overridden.
         assert_eq!(model.max_context_window, Some(1_048_576));
     }
 
@@ -428,7 +409,7 @@ mod tests {
         let model = configured_model_with_max("deepseek", "deepseek-flash", 1_048_576);
         let error = validate_configured_context_windows(
             std::slice::from_ref(&model),
-            &[model_option("deepseek", "deepseek-flash", Some(2_000_000), None)],
+            &[model_option("deepseek", "deepseek-flash", Some(2_000_000))],
         )
         .expect_err("an over-limit context window must be rejected");
 
@@ -438,45 +419,10 @@ mod tests {
         );
     }
 
-    /// A TOML `max_context_window` overrides the catalog limit, so it is the
-    /// number the check must compare against.
-    #[test]
-    fn configured_option_above_explicit_max_is_rejected() {
-        let mut model = configured_model_with_max("deepseek", "deepseek-flash", 1_048_576);
-        apply_configured_model_option_overrides(
-            &mut model,
-            ConfiguredModelOptionView {
-                provider_id: "deepseek",
-                model: "deepseek-flash",
-                context_window: Some(600_000),
-                max_context_window: Some(500_000),
-                auto_compact_token_limit: None,
-            },
-            "configured".to_string(),
-        );
-
-        let error = validate_configured_context_windows(
-            std::slice::from_ref(&model),
-            &[model_option("deepseek", "deepseek-flash", Some(600_000), Some(500_000))],
-        )
-        .expect_err("a context window above the explicit max must be rejected");
-
-        assert!(
-            error.contains("context_window 600000 exceeds max_context_window 500000"),
-            "unexpected error: {error}"
-        );
-    }
-
     /// Within the limit (or with no configured window) stays accepted.
     #[test]
     fn configured_option_within_limit_is_accepted() {
-        for (context_window, max_context_window) in [
-            (Some(1_048_576_i64), None),
-            (Some(500_000), None),
-            (None, None),
-            (None, Some(1_048_576)),
-            (Some(400_000), Some(500_000)),
-        ] {
+        for context_window in [Some(1_048_576_i64), Some(500_000), None] {
             let mut model = configured_model_with_max("deepseek", "deepseek-flash", 1_048_576);
             apply_configured_model_option_overrides(
                 &mut model,
@@ -484,25 +430,16 @@ mod tests {
                     provider_id: "deepseek",
                     model: "deepseek-flash",
                     context_window,
-                    max_context_window,
-                    auto_compact_token_limit: None,
                 },
                 "configured".to_string(),
             );
 
             validate_configured_context_windows(
                 std::slice::from_ref(&model),
-                &[model_option(
-                    "deepseek",
-                    "deepseek-flash",
-                    context_window,
-                    max_context_window,
-                )],
+                &[model_option("deepseek", "deepseek-flash", context_window)],
             )
             .unwrap_or_else(|error| {
-                panic!(
-                    "context_window={context_window:?} max={max_context_window:?} should pass: {error}"
-                )
+                panic!("context_window={context_window:?} should pass: {error}")
             });
         }
     }
@@ -518,35 +455,13 @@ mod tests {
         provider: &str,
         model: &str,
         context_window: Option<i64>,
-        max_context_window: Option<i64>,
     ) -> model_service_api::ModelOptionToml {
         model_service_api::ModelOptionToml {
             model: model.to_string(),
             provider: provider.to_string(),
             context_window,
-            max_context_window,
             ..Default::default()
         }
-    }
-
-    /// The same passthrough for a model that is not already in the catalog.
-    #[test]
-    fn configured_model_from_option_keeps_context_window_verbatim() {
-        let model = configured_model_from_option(
-            ConfiguredModelOptionView {
-                provider_id: "deepseek",
-                model: "brand-new",
-                context_window: Some(2_000_000),
-                max_context_window: Some(1_048_576),
-                auto_compact_token_limit: Some(100_000),
-            },
-            None,
-            "configured".to_string(),
-        );
-
-        assert_eq!(model.context_window, Some(2_000_000));
-        assert_eq!(model.max_context_window, Some(1_048_576));
-        assert_eq!(model.auto_compact_token_limit, Some(100_000));
     }
 
     /// A model the provider catalog does not know has no authoritative limit:
@@ -554,14 +469,12 @@ mod tests {
     /// legitimate `context_window` on a catalog-less provider (`ark`,
     /// `modelhub`) would be rejected and the model list would fail to load.
     #[test]
-    fn configured_model_from_option_has_no_limit_for_unknown_model() {
+    fn configured_model_from_option_keeps_context_window_and_unknown_limit() {
         let model = configured_model_from_option(
             ConfiguredModelOptionView {
                 provider_id: "ark",
                 model: "ark-unknown",
                 context_window: Some(500_000),
-                max_context_window: None,
-                auto_compact_token_limit: None,
             },
             None,
             "configured".to_string(),
@@ -575,44 +488,9 @@ mod tests {
 
         validate_configured_context_windows(
             std::slice::from_ref(&model),
-            &[model_option("ark", "ark-unknown", Some(500_000), None)],
+            &[model_option("ark", "ark-unknown", Some(500_000))],
         )
         .expect("an unknown limit must not reject a configured window");
-    }
-
-    /// A TOML `max_context_window` is authoritative even for an unknown model,
-    /// so it is still enforced.
-    #[test]
-    fn configured_model_from_option_enforces_explicit_max_for_unknown_model() {
-        let model = configured_model_from_option(
-            ConfiguredModelOptionView {
-                provider_id: "ark",
-                model: "ark-unknown",
-                context_window: Some(600_000),
-                max_context_window: Some(500_000),
-                auto_compact_token_limit: None,
-            },
-            None,
-            "configured".to_string(),
-        );
-
-        assert_eq!(model.max_context_window, Some(500_000));
-
-        let error = validate_configured_context_windows(
-            std::slice::from_ref(&model),
-            &[model_option(
-                "ark",
-                "ark-unknown",
-                Some(600_000),
-                Some(500_000),
-            )],
-        )
-        .expect_err("an explicit max must still be enforced");
-
-        assert!(
-            error.contains("context_window 600000 exceeds max_context_window 500000"),
-            "unexpected error: {error}"
-        );
     }
 
     #[test]
@@ -645,7 +523,6 @@ mod tests {
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: Some(1_048_576),
             max_context_window: Some(1_048_576),
-            auto_compact_token_limit: None,
             supports_personality: false,
             additional_speed_tiers: Vec::new(),
             service_tiers: Vec::new(),
@@ -659,8 +536,6 @@ mod tests {
                 provider_id: "deepseek",
                 model: "deepseek-flash",
                 context_window: Some(1_048_576),
-                max_context_window: Some(1_048_576),
-                auto_compact_token_limit: None,
             },
             "配置文件中的模型 · DeepSeek".to_string(),
         );

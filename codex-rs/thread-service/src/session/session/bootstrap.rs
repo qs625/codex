@@ -375,7 +375,6 @@ impl Session {
                     .model_reasoning_summary
                     .unwrap_or(ReasoningSummaryConfig::Auto),
                 config.model_context_window,
-                config.model_auto_compact_token_limit,
                 config.permissions.approval_policy.value(),
                 config
                     .permissions

@@ -391,7 +391,7 @@ pub(crate) fn configured_fallback_models(
         model.visibility = ModelVisibility::List;
         // The stub's limit is a placeholder for an unknown model, and this
         // fallback may be served before `/models` lands. Only a real source
-        // (sparse defaults or an explicit TOML max) may supply the limit;
+        // (sparse defaults) may supply the limit;
         // otherwise it stays unknown so it never rejects a configured window.
         model.max_context_window = None;
         if let Some(defaults) = defaults {
@@ -405,22 +405,10 @@ pub(crate) fn configured_fallback_models(
                 model.truncation_policy = truncation_policy;
             }
         }
-        if let Some(max_context_window) = model_override.max_context_window {
-            model.max_context_window = Some(max_context_window);
-        }
         if let Some(context_window) = model_override.context_window {
             // Verbatim: config validation rejects an over-limit value instead of
             // quietly shrinking it to the model's max.
             model.context_window = Some(context_window);
-        }
-        if let Some(auto_compact_token_limit) = model_override.auto_compact_token_limit {
-            model.auto_compact_token_limit = Some(auto_compact_token_limit);
-        }
-        if let Some(auto_compact_byte_limit) = model_override.auto_compact_byte_limit {
-            model.auto_compact_byte_limit = Some(auto_compact_byte_limit);
-        }
-        if let Some(max_request_bytes) = model_override.max_request_bytes {
-            model.max_request_bytes = Some(max_request_bytes);
         }
         models.push(model);
     }
@@ -1177,10 +1165,6 @@ mod tests {
             model: "deepseek-flash".to_string(),
             provider: Some(DEEPSEEK_PROVIDER_ID.to_string()),
             context_window: Some(2_000_000),
-            max_context_window: Some(1_048_576),
-            auto_compact_token_limit: None,
-            auto_compact_byte_limit: None,
-            max_request_bytes: None,
         }];
 
         let models = configured_fallback_models(DEEPSEEK_PROVIDER_ID, Some(&defaults), &overrides);
@@ -1197,19 +1181,11 @@ mod tests {
                 model: "DeepSeek-V4.1-Flash".to_string(),
                 provider: Some(TRAEX_PROVIDER_ID.to_string()),
                 context_window: Some(500_000),
-                max_context_window: Some(500_000),
-                auto_compact_token_limit: Some(475_000),
-                auto_compact_byte_limit: None,
-                max_request_bytes: None,
             },
             model_service_api::ModelMetadataOverride {
                 model: "Other-Provider-Model".to_string(),
                 provider: Some("deepseek".to_string()),
                 context_window: None,
-                max_context_window: None,
-                auto_compact_token_limit: None,
-                auto_compact_byte_limit: None,
-                max_request_bytes: None,
             },
         ];
 
@@ -1220,8 +1196,8 @@ mod tests {
         let model = &models[0];
         assert_eq!(model.slug, "DeepSeek-V4.1-Flash");
         assert_eq!(model.context_window, Some(500_000));
-        assert_eq!(model.max_context_window, Some(500_000));
-        assert_eq!(model.auto_compact_token_limit, Some(475_000));
+        // The max window comes from the provider's sparse defaults, not config.
+        assert_eq!(model.max_context_window, Some(defaults.max_context_window));
         assert_eq!(
             model.default_reasoning_level,
             Some(defaults.default_reasoning_level)
@@ -1241,10 +1217,6 @@ mod tests {
             model: "deepseek-flash".to_string(),
             provider: Some(DEEPSEEK_PROVIDER_ID.to_string()),
             context_window: None,
-            max_context_window: None,
-            auto_compact_token_limit: None,
-            auto_compact_byte_limit: None,
-            max_request_bytes: None,
         }];
 
         let models = configured_fallback_models(DEEPSEEK_PROVIDER_ID, Some(&defaults), &overrides);
@@ -1266,10 +1238,6 @@ mod tests {
             model: "ark-unknown".to_string(),
             provider: Some("ark".to_string()),
             context_window: Some(500_000),
-            max_context_window: None,
-            auto_compact_token_limit: None,
-            auto_compact_byte_limit: None,
-            max_request_bytes: None,
         }];
 
         let models = configured_fallback_models("ark", /*defaults*/ None, &overrides);
@@ -1291,10 +1259,6 @@ mod tests {
                 model: "configured-model".to_string(),
                 provider: Some(provider_id.to_string()),
                 context_window: None,
-                max_context_window: None,
-                auto_compact_token_limit: None,
-                auto_compact_byte_limit: None,
-                max_request_bytes: None,
             }];
 
             let models = configured_fallback_models(provider_id, Some(&defaults), &overrides);
@@ -1345,10 +1309,6 @@ mod tests {
             model: "DeepSeek-V4.1-Flash".to_string(),
             provider: Some(TRAEX_PROVIDER_ID.to_string()),
             context_window: Some(500_000),
-            max_context_window: Some(500_000),
-            auto_compact_token_limit: None,
-            auto_compact_byte_limit: None,
-            max_request_bytes: None,
         }];
         let codex_home = tempfile::tempdir().expect("temp dir");
         let manager = provider.models_manager(
@@ -1397,10 +1357,6 @@ mod tests {
             model: "custom-model".to_string(),
             provider: Some("custom-command-auth".to_string()),
             context_window: Some(128_000),
-            max_context_window: Some(256_000),
-            auto_compact_token_limit: None,
-            auto_compact_byte_limit: None,
-            max_request_bytes: None,
         }];
         let manager = provider.models_manager(
             "custom-command-auth",
@@ -1514,10 +1470,6 @@ mod tests {
             model: "ambient-model".to_string(),
             provider: Some("custom-ambient-auth".to_string()),
             context_window: Some(128_000),
-            max_context_window: Some(128_000),
-            auto_compact_token_limit: None,
-            auto_compact_byte_limit: None,
-            max_request_bytes: None,
         }];
         let manager = provider.models_manager(
             "custom-ambient-auth",

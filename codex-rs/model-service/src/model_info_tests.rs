@@ -79,10 +79,6 @@ fn per_model_context_window_override_is_applied_verbatim() {
             model: "unknown-model".to_string(),
             provider: None,
             context_window: Some(500_000),
-            max_context_window: Some(400_000),
-            auto_compact_token_limit: None,
-            auto_compact_byte_limit: None,
-            max_request_bytes: None,
         }],
         ..Default::default()
     };

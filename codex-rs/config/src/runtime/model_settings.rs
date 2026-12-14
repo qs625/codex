@@ -56,51 +56,6 @@ pub(super) fn validate_model_options(model_options: &[ModelOptionToml]) -> Resul
                 model_option.provider, model_option.model
             ));
         }
-        if model_option
-            .max_context_window
-            .is_some_and(|value| value <= 0)
-        {
-            return Err(format!(
-                "model_options.{}/{}: max_context_window must be positive",
-                model_option.provider, model_option.model
-            ));
-        }
-        if let (Some(context_window), Some(max_context_window)) =
-            (model_option.context_window, model_option.max_context_window)
-            && context_window > max_context_window
-        {
-            return Err(format!(
-                "model_options.{}/{}: context_window {context_window} exceeds max_context_window {max_context_window}",
-                model_option.provider, model_option.model
-            ));
-        }
-        if model_option
-            .auto_compact_token_limit
-            .is_some_and(|value| value <= 0)
-        {
-            return Err(format!(
-                "model_options.{}/{}: auto_compact_token_limit must be positive",
-                model_option.provider, model_option.model
-            ));
-        }
-        if model_option
-            .auto_compact_byte_limit
-            .is_some_and(|value| value <= 0)
-        {
-            return Err(format!(
-                "model_options.{}/{}: auto_compact_byte_limit must be positive",
-                model_option.provider, model_option.model
-            ));
-        }
-        if model_option
-            .max_request_bytes
-            .is_some_and(|value| value <= 0)
-        {
-            return Err(format!(
-                "model_options.{}/{}: max_request_bytes must be positive",
-                model_option.provider, model_option.model
-            ));
-        }
     }
     Ok(())
 }

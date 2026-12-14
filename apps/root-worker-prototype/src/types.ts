@@ -500,6 +500,7 @@ type ThreadContextUsageToolBreakdown = {
 export type ThreadContextUsage = {
   budgetTokens?: number | null;
   budgetContextWindow?: number | null;
+  compactTriggerTokens?: number | null;
   reasoningBytesKnown?: boolean;
   toolsMetadataSource?: "registeredTools";
   totalBytes: number;
@@ -772,8 +773,6 @@ export type RunModel = {
   supportedReasoningEfforts: RunReasoningEffortOption[];
   defaultReasoningEffort: string;
   contextWindow?: number | null;
-  maxContextWindow?: number | null;
-  autoCompactTokenLimit?: number | null;
   serviceTiers?: RunModelServiceTier[];
   isDefault: boolean;
 };
@@ -1426,7 +1425,6 @@ export type ConfigWorkspaceModelOption = {
   source?: ConfigWorkspaceModelSource | null;
   catalogContextWindow?: number | null;
   catalogMaxContextWindow?: number | null;
-  effectiveMaxContextWindow?: number | null;
   contextWindow?: number | null;
   readonlyReason: string | null;
 };
@@ -1434,7 +1432,6 @@ export type ConfigWorkspaceCatalogModelEdit = {
   provider: string;
   model: string;
   contextWindow?: number | null;
-  maxContextWindow?: number | null;
 };
 export type ConfigWorkspaceReadParams = {
   threadId: string | null;

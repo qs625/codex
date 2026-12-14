@@ -360,7 +360,7 @@ export function validateWorkspaceDraft(
     const parsed = parseContextInput(row.contextWindow ?? (original ? contextInputValue(original.contextWindow) : ""));
     if (parsed === "invalid") errors.push(configT("contextWindowMustBeAPositiveWholeNumber"));
     else if (parsed !== null && original && isCatalogRow(original)) {
-      const limit = contextLimitError(original.effectiveMaxContextWindow, parsed);
+      const limit = contextLimitError(original.catalogMaxContextWindow, parsed);
       if (limit) errors.push(limit);
     }
     // Catalog rows are derived, not user entries, so they don't participate in

@@ -38,6 +38,24 @@ use toml_edit::Item as TomlItem;
 #[path = "config_manager_workspace.rs"]
 mod workspace;
 
+/// Legacy per-model capacity keys that no longer have a config override.
+///
+/// They are not written any more, but an older `model_options` row may still
+/// carry them. Such a row stays editable as a basic row (only these keys plus
+/// `model`/`provider`/`context_window`) and saving it drops the legacy keys
+/// instead of demoting it to "advanced".
+pub(crate) const LEGACY_MODEL_OPTION_CAPACITY_KEYS: &[&str] = &[
+    "max_context_window",
+    "auto_compact_token_limit",
+    "auto_compact_byte_limit",
+    "max_request_bytes",
+];
+
+/// True when `key` is one of the removable legacy per-model capacity keys.
+pub(crate) fn is_legacy_model_option_capacity_key(key: &str) -> bool {
+    LEGACY_MODEL_OPTION_CAPACITY_KEYS.contains(&key)
+}
+
 #[derive(Debug, Error)]
 pub(crate) enum ConfigManagerError {
     #[error("{message}")]
@@ -680,11 +698,10 @@ fn toml_value_to_value(value: &TomlValue) -> anyhow::Result<toml_edit::Value> {
 }
 
 fn validate_config(value: &TomlValue) -> Result<(), String> {
-    let config: ConfigToml = value
+    let _config: ConfigToml = value
         .clone()
         .try_into()
         .map_err(|err: toml::de::Error| err.to_string())?;
-    config.validate_removed_auto_compact_fields()?;
     Ok(())
 }
 
