@@ -52,11 +52,50 @@ impl ModelsCacheManager {
 
     /// Attempt to load a fresh cache entry. Returns `None` if the cache doesn't exist or is stale.
     pub(crate) async fn load_fresh(&self, expected_version: Option<&str>) -> Option<ModelsCache> {
+        let cache = self.load_validated(expected_version).await?;
+        if !cache.is_fresh(self.cache_ttl) {
+            info!(
+                cache_path = %self.cache_path.display(),
+                cache_ttl_secs = self.cache_ttl.as_secs(),
+                fetched_at = %cache.fetched_at,
+                "models cache: cache is stale"
+            );
+            return None;
+        }
+        info!(
+            cache_path = %self.cache_path.display(),
+            cache_ttl_secs = self.cache_ttl.as_secs(),
+            "models cache: cache hit"
+        );
+        Some(cache)
+    }
+
+    /// Attempt to load a cache entry regardless of its TTL.
+    ///
+    /// Applies the same provider/schema/client-version validation as
+    /// [`Self::load_fresh`], but ignores staleness. Used as a stale-while-
+    /// revalidate fallback so an expired catalog keeps serving while a
+    /// background refresh runs.
+    pub(crate) async fn load_stale(&self, expected_version: Option<&str>) -> Option<ModelsCache> {
+        let cache = self.load_validated(expected_version).await?;
+        info!(
+            cache_path = %self.cache_path.display(),
+            fetched_at = %cache.fetched_at,
+            "models cache: serving stale entry"
+        );
+        Some(cache)
+    }
+
+    /// Load and validate a cache entry, ignoring its TTL.
+    ///
+    /// Shared by `load_fresh` and `load_stale` so both paths apply the same
+    /// provider, schema, and client-version checks.
+    async fn load_validated(&self, expected_version: Option<&str>) -> Option<ModelsCache> {
         info!(
                 cache_path = %self.cache_path.display(),
                 expected_version = ?expected_version,
                 provider = ?self.provider,
-            "models cache: attempting load_fresh"
+            "models cache: attempting load"
         );
         let cache = match self.load().await {
             Ok(cache) => cache?,
@@ -99,20 +138,6 @@ impl ModelsCacheManager {
             );
             return None;
         }
-        if !cache.is_fresh(self.cache_ttl) {
-            info!(
-                cache_path = %self.cache_path.display(),
-                cache_ttl_secs = self.cache_ttl.as_secs(),
-                fetched_at = %cache.fetched_at,
-                "models cache: cache is stale"
-            );
-            return None;
-        }
-        info!(
-            cache_path = %self.cache_path.display(),
-            cache_ttl_secs = self.cache_ttl.as_secs(),
-            "models cache: cache hit"
-        );
         Some(cache)
     }
 

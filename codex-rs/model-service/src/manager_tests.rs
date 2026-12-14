@@ -996,6 +996,207 @@ async fn refresh_available_models_refetches_when_cache_stale() {
 }
 
 #[tokio::test]
+async fn stale_cache_is_served_and_still_refreshed_when_remote_fails() {
+    let cached_models = vec![remote_model("cached-astra", "Cached Astra", /*priority*/ 1)];
+    let codex_home = tempdir().expect("temp dir");
+    let writer_endpoint = TestModelsEndpoint::new(vec![cached_models.clone()]);
+    let writer = openai_manager_for_tests(codex_home.path().to_path_buf(), writer_endpoint);
+    writer
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("initial refresh succeeds");
+
+    // Expire the cache so only the stale fallback can serve it.
+    writer
+        .inner
+        .cache_manager
+        .manipulate_cache_for_test(|fetched_at| {
+            *fetched_at = Utc::now() - chrono::Duration::hours(1);
+        })
+        .await
+        .expect("cache manipulation succeeds");
+
+    // The remote catalog endpoint is down for every refresh.
+    let failing_endpoint = TestModelsEndpoint::failing(Vec::new());
+    let manager =
+        openai_manager_for_tests(codex_home.path().to_path_buf(), failing_endpoint.clone());
+
+    manager
+        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .await
+        .expect("stale fallback refresh succeeds");
+
+    // The cached catalog is served immediately, including a model that only
+    // exists in the cache (never in the bundled fallback).
+    assert_models_contain(&manager.get_remote_models().await, &cached_models);
+
+    // Serving stale data must still schedule a background refresh.
+    wait_until(|| failing_endpoint.fetch_count() >= 1).await;
+    manager.wait_for_background_refresh().await;
+    assert!(
+        failing_endpoint.fetch_count() >= 1,
+        "a stale cache hit must still trigger a background refresh"
+    );
+    // The failed refresh must not drop the served stale catalog.
+    assert_models_contain(&manager.get_remote_models().await, &cached_models);
+}
+
+#[tokio::test]
+async fn stale_cache_with_mismatched_client_version_falls_back_to_bundled() {
+    let cached_models = vec![remote_model("stale-version", "Stale Version", /*priority*/ 1)];
+    let codex_home = tempdir().expect("temp dir");
+    let writer_endpoint = TestModelsEndpoint::new(vec![cached_models]);
+    let writer = openai_manager_for_tests(codex_home.path().to_path_buf(), writer_endpoint);
+    writer
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("initial refresh succeeds");
+    writer
+        .inner
+        .cache_manager
+        .mutate_cache_for_test(|cache| {
+            cache.client_version = Some("0.0.1".to_string());
+        })
+        .await
+        .expect("cache mutation succeeds");
+    writer
+        .inner
+        .cache_manager
+        .manipulate_cache_for_test(|fetched_at| {
+            *fetched_at = Utc::now() - chrono::Duration::hours(1);
+        })
+        .await
+        .expect("cache manipulation succeeds");
+
+    // Non-empty fallback keeps the miss on the background-refresh path.
+    let manager = openai_manager_for_tests(
+        codex_home.path().to_path_buf(),
+        TestModelsEndpoint::new(Vec::new()),
+    );
+    manager
+        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .await
+        .expect("refresh succeeds");
+
+    assert!(
+        !manager
+            .get_remote_models()
+            .await
+            .iter()
+            .any(|model| model.slug == "stale-version"),
+        "a version-mismatched cache must not be served as stale"
+    );
+}
+
+#[tokio::test]
+async fn offline_serves_stale_cache_without_fetching() {
+    let cached_models = vec![remote_model("offline-stale", "Offline Stale", /*priority*/ 1)];
+    let codex_home = tempdir().expect("temp dir");
+    let writer_endpoint = TestModelsEndpoint::new(vec![cached_models.clone()]);
+    let writer = openai_manager_for_tests(codex_home.path().to_path_buf(), writer_endpoint);
+    writer
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("initial refresh succeeds");
+    writer
+        .inner
+        .cache_manager
+        .manipulate_cache_for_test(|fetched_at| {
+            *fetched_at = Utc::now() - chrono::Duration::hours(1);
+        })
+        .await
+        .expect("cache manipulation succeeds");
+
+    // A new manager over the same home sees the expired cache. `Offline` must
+    // serve it without ever hitting the network.
+    let offline_endpoint = TestModelsEndpoint::new(Vec::new());
+    let offline =
+        openai_manager_for_tests(codex_home.path().to_path_buf(), offline_endpoint.clone());
+    let catalog = offline.raw_model_catalog(RefreshStrategy::Offline).await;
+
+    assert_models_contain(&catalog.models, &cached_models);
+    // Give any erroneously scheduled background refresh a chance to start.
+    tokio::task::yield_now().await;
+    assert_eq!(
+        offline_endpoint.fetch_count(),
+        0,
+        "Offline must serve stale cache without fetching"
+    );
+}
+
+#[tokio::test]
+async fn missing_cache_falls_back_to_bundled_catalog() {
+    let codex_home = tempdir().expect("temp dir");
+    // No prior refresh, so no cache file exists on disk.
+    let manager = openai_manager_for_tests(
+        codex_home.path().to_path_buf(),
+        TestModelsEndpoint::new(Vec::new()),
+    );
+    let expected = load_remote_models_from_file().expect("bundled models should parse");
+
+    let catalog = manager.raw_model_catalog(RefreshStrategy::Offline).await;
+
+    assert_eq!(
+        catalog.models, expected,
+        "a missing cache must fall back to the bundled catalog"
+    );
+}
+
+#[tokio::test]
+async fn stale_cache_with_mismatched_schema_falls_back_to_bundled() {
+    let cached_models = vec![remote_model("stale-schema", "Stale Schema", /*priority*/ 1)];
+    let codex_home = tempdir().expect("temp dir");
+    let endpoint = TestModelsEndpoint::new(vec![cached_models]);
+    let manager = provider_manager_for_tests(
+        codex_home.path(),
+        endpoint,
+        Vec::new(),
+        "traex",
+    );
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("initial refresh succeeds");
+    manager
+        .inner
+        .cache_manager
+        .mutate_cache_for_test(|cache| {
+            cache.schema_version = Some(0);
+        })
+        .await
+        .expect("cache mutation succeeds");
+    manager
+        .inner
+        .cache_manager
+        .manipulate_cache_for_test(|fetched_at| {
+            *fetched_at = Utc::now() - chrono::Duration::hours(1);
+        })
+        .await
+        .expect("cache manipulation succeeds");
+
+    // A fresh manager over the same home must reject the stale, mismatched entry.
+    let reopened = provider_manager_for_tests(
+        codex_home.path(),
+        TestModelsEndpoint::new(Vec::new()),
+        Vec::new(),
+        "traex",
+    );
+    reopened
+        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .await
+        .expect("refresh succeeds");
+
+    assert!(
+        !reopened
+            .get_remote_models()
+            .await
+            .iter()
+            .any(|model| model.slug == "stale-schema"),
+        "a schema-mismatched cache must not be served as stale"
+    );
+}
+
+#[tokio::test]
 async fn refresh_available_models_refetches_when_0_159_catalog_is_cached() {
     let initial_models = vec![remote_model("old", "Old", /*priority*/ 1)];
     let codex_home = tempdir().expect("temp dir");
