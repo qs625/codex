@@ -67,7 +67,7 @@ const objectSchema = (properties, required) => ({
 const SPAWN_AGENT_TOOL = {
   name: SPAWN_AGENT_TOOL_NAME,
   description:
-    "Spawn a sub-agent to work on a task. The client assigns the agent path: with a current task path of `/root/task1` and task_name `task_3`, the new agent's canonical path is `/root/task1/task_3`, and it can be addressed as `task_3` or by the full path. Duplicate names get a numeric suffix instead of overwriting. Spawned agents inherit your model unless `model` is set; completion is delivered automatically, so do not poll just to wait.",
+    "Spawn a sub-agent to work on a task. The client assigns the agent path: with a current task path of `/root/task1` and task_name `task_3`, the new agent's canonical path is `/root/task1/task_3`, and it can be addressed as `task_3` or by the full path. The task_name is authoritative: if a live agent already uses it, the spawn fails with `name_taken` rather than renaming. Spawned agents inherit your model unless `model` is set; completion is delivered automatically, so do not poll just to wait.",
   inputSchema: objectSchema(
     {
       task_name: {
