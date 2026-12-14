@@ -550,12 +550,19 @@ impl OpenAiModelsManager {
             provider = ?self.inner.cache_provider,
             "models cache: evaluating cache eligibility"
         );
-        let cache = match self.inner.cache_manager.load_fresh(client_version).await {
-            Some(cache) => cache,
-            None => {
-                info!("models cache: no usable cache entry");
-                return false;
-            }
+        // Stale-while-revalidate: prefer a fresh entry, but fall back to an
+        // expired one so an outage in the catalog endpoint does not drop a
+        // previously fetched catalog back to the bundled defaults. A stale hit
+        // still schedules a background refresh below.
+        let (cache, stale) = match self.inner.cache_manager.load_fresh(client_version).await {
+            Some(cache) => (cache, false),
+            None => match self.inner.cache_manager.load_stale(client_version).await {
+                Some(cache) => (cache, true),
+                None => {
+                    info!("models cache: no usable cache entry");
+                    return false;
+                }
+            },
         };
         let models_count = cache.models.len();
         let etag = cache.etag;
@@ -565,8 +572,18 @@ impl OpenAiModelsManager {
         info!(
             models_count,
             etag = ?etag,
+            stale,
             "models cache: cache entry applied"
         );
+        if stale {
+            // Serving stale data must never become a permanent substitute for a
+            // real refresh: schedule one now so the next lookup can observe a
+            // current catalog.
+            if !self.schedule_background_refresh() {
+                info!("models cache: no async runtime, fetching remote models inline");
+                let _ = self.fetch_and_update_models().await;
+            }
+        }
         true
     }
 }
