@@ -8678,12 +8678,52 @@ test("mcp followup_task renders an outgoing followup card with sender and target
   assert.equal(entry.interAgent?.body, "status?");
 });
 
-test("mcp close_agent renders an inter-agent completion card", () => {
-  const entry = buildConversationEntries(
-    mcpInterAgentThread("close_agent", { target: "/self/owner_dev/reviewer" }),
-  )[0]!;
-  assert.equal(entry.interAgent?.kind, "completion");
-  assert.deepEqual(entry.interAgent?.targetPaths, ["/self/owner_dev/reviewer"]);
+test("mcp query tools (list_agents/read_agent/close_agent) fold, not inter-agent cards", () => {
+  const command = (id: string) => ({
+    type: "commandExecution" as const,
+    id,
+    command: "pwd",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs: 10,
+  });
+  for (const tool of ["list_agents", "read_agent", "close_agent"] as const) {
+    // Keep the query tool adjacent to an activity row so we can assert it folds
+    // into the same run instead of surfacing as a visible "To …" card.
+    const entries = buildConversationEntries(
+      makeThread([
+        command(`${tool}-c1`),
+        {
+          type: "mcpToolCall" as const,
+          id: `mcp-${tool}`,
+          server: "morpheus_browser",
+          tool,
+          status: "completed",
+          arguments: {
+            target: "/self/owner_dev/reviewer",
+            path_prefix: "/self/owner_dev",
+          },
+          result: null,
+          error: null,
+          durationMs: 4,
+        },
+      ]),
+    );
+    const entry = entries.find((candidate) => candidate.id === `mcp-${tool}`)!;
+    assert.equal(entry.interAgent, undefined, `${tool}: no interAgent card`);
+    assert.equal(entry.kind, "tool", tool);
+
+    const folded = foldConversationActivity(buildConversationCells(entries), {
+      threadStreaming: false,
+    });
+    assert.deepEqual(
+      folded.map((cell) => [cell.kind, cell.entries.map((e) => e.id)]),
+      [["activityFold", [`${tool}-c1`, `mcp-${tool}`]]],
+      `${tool}: query tool should fold with neighbors`,
+    );
+  }
 });
 
 test("a non morpheus_browser server cannot impersonate inter-agent tools", () => {

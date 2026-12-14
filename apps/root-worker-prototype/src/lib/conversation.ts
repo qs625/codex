@@ -1073,8 +1073,9 @@ function buildConversationItemEntries(
       if (larkReplyCardEntry) {
         return [larkReplyCardEntry];
       }
-      // Client-owned inter-agent tools (spawn/followup/list/read/close) render
-      // as outgoing inter-agent cards, not generic MCP tool rows.
+      // Client-owned inter-agent tools that send work to another agent
+      // (spawn/followup) render as outgoing inter-agent cards, not generic MCP
+      // tool rows; query tools (list/read/close) fall back to generic rows.
       const interAgentEntry = buildInterAgentEntryFromMcpToolCall(
         item,
         author,
@@ -1578,14 +1579,14 @@ function buildArtifactEntryFromMcpToolCall(
 // Client-owned inter-agent tools run through the in-process morpheus_browser
 // MCP server, so app-server records them as ordinary `McpToolCall` items. The
 // model and UI would otherwise see only a generic tool row with no @target and
-// no sender. These five tools get an outgoing inter-agent card; a third-party
-// server exposing the same names must not be impersonated.
+// no sender. Only the tools that actually send work to another agent
+// (`spawn_agent`, `followup_task`) get an outgoing inter-agent card; the query
+// tools (`list_agents`, `read_agent`, `close_agent`) fall back to ordinary tool
+// rows so the activity fold hides them. A third-party server exposing the same
+// names must not be impersonated.
 const INTER_AGENT_MCP_TOOLS = new Set([
   "spawn_agent",
   "followup_task",
-  "list_agents",
-  "read_agent",
-  "close_agent",
 ]);
 
 function buildInterAgentEntryFromMcpToolCall(
@@ -1608,34 +1609,19 @@ function buildInterAgentEntryFromMcpToolCall(
   const rawResult = objectOrNull(item.result);
   const result = objectOrNull(rawResult?.structuredContent) ?? rawResult;
 
-  // Target path per tool. spawn_agent has no target path until it allocates
-  // one, so fall back to the returned agentPath, then the bare task_name.
+  // spawn_agent has no target path until it allocates one, so fall back to the
+  // returned agentPath, then the bare task_name. followup_task carries the
+  // target explicitly.
   const taskName = stringOrNull(args.task_name);
-  const spawnTarget =
-    stringOrNull(result?.agentPath) ?? (taskName ? `/${taskName}` : null);
-  const followupTarget = stringOrNull(args.target);
-  const closeTarget = stringOrNull(args.target);
-  const listPrefix = stringOrNull(args.path_prefix);
-
   const targetPath =
     item.tool === "spawn_agent"
-      ? spawnTarget
-      : item.tool === "followup_task"
-        ? followupTarget
-        : item.tool === "close_agent"
-          ? closeTarget
-          : listPrefix;
+      ? stringOrNull(result?.agentPath) ?? (taskName ? `/${taskName}` : null)
+      : stringOrNull(args.target);
   const targetPaths = targetPath ? [targetPath] : [];
   const primaryPath = targetPath ?? senderPath ?? "unknown";
 
   const kind: NonNullable<ConversationEntry["interAgent"]>["kind"] =
-    item.tool === "spawn_agent"
-      ? "spawn"
-      : item.tool === "followup_task"
-        ? "followup"
-        : item.tool === "close_agent"
-          ? "completion"
-          : "status";
+    item.tool === "spawn_agent" ? "spawn" : "followup";
 
   const body =
     item.tool === "spawn_agent"
@@ -1646,15 +1632,9 @@ function buildInterAgentEntryFromMcpToolCall(
 
   const title = formatAgentMention(primaryPath);
   // Link the @mention to the target thread when the tool returned it
-  // (spawn_agent/followup_task include `threadId`); list/read/close do not, so
-  // their card simply has no jump target.
+  // (spawn_agent/followup_task include `threadId`).
   const agentThreadId = stringOrNull(result?.threadId);
-  const text =
-    item.tool === "spawn_agent"
-      ? `${senderPath ?? "agent"} -> ${targetPath ?? "agent"}`
-      : item.tool === "followup_task"
-        ? `${senderPath ?? "agent"} -> ${targetPath ?? "agent"}`
-        : title;
+  const text = `${senderPath ?? "agent"} -> ${targetPath ?? "agent"}`;
 
   return {
     id: item.id,
