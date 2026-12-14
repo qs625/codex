@@ -250,6 +250,7 @@ impl ThreadAuthRuntimes {
     }
 }
 
+#[cfg(test)]
 pub(crate) struct ResumeThreadWithHistoryOptions {
     pub(crate) config: Config,
     pub(crate) initial_history: InitialHistory,
@@ -2024,6 +2025,7 @@ impl ThreadServiceState {
         Ok(vec![thread_id])
     }
 
+    #[cfg(test)]
     pub(crate) async fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) {
         self.thread_store.read_for_known_live_lifecycle(thread_id).await;
     }
@@ -2380,6 +2382,7 @@ impl ThreadServiceState {
     }
 
     /// Spawn a new thread with no history using a provided config.
+    #[cfg(test)]
     pub(crate) async fn spawn_new_thread(
         &self,
         config: Config,
@@ -2400,6 +2403,7 @@ impl ThreadServiceState {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[cfg(test)]
     pub(crate) async fn spawn_new_thread_with_source(
         &self,
         config: Config,
@@ -2437,6 +2441,7 @@ impl ThreadServiceState {
         .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn resume_thread_with_history_with_source(
         &self,
         options: ResumeThreadWithHistoryOptions,
@@ -2676,12 +2681,14 @@ impl ThreadServiceState {
         )))
     }
 
+    #[cfg(test)]
     pub(crate) fn notify_thread_started(&self, thread_id: ThreadId) {
         let _ = self
             .thread_created_tx
             .send(ThreadCreatedEvent::Started(thread_id));
     }
 
+    #[cfg(test)]
     pub(crate) fn notify_thread_resumed(&self, thread_id: ThreadId) {
         let _ = self
             .thread_created_tx

@@ -1518,7 +1518,7 @@ fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
 }
 
 async fn local_malformed_call_completed_usage_keeps_projected_token_baseline_inner() {
-    let (session, mut turn_context) = make_session_and_context().await;
+    let (session, turn_context) = make_session_and_context().await;
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
     let malformed = ResponseItem::ToolSearchCall {

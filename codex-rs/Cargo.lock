@@ -2469,7 +2469,6 @@ dependencies = [
  "base64 0.22.1",
  "connectors-api",
  "image",
- "mcp-types",
  "permissions-service-api",
  "plugin-service-api",
  "pretty_assertions",

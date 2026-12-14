@@ -6,7 +6,6 @@ use protocol::items::AgentMessageItem;
 use protocol::items::TurnItem;
 use protocol::memory_citation::MemoryCitation;
 use protocol::models::MessagePhase;
-use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 
 use crate::assistant_stream::last_assistant_message_from_item;
@@ -35,45 +34,6 @@ pub fn completed_item_defers_mailbox_delivery_to_next_turn(
         }
         ResponseItem::ImageGenerationCall { .. } => true,
         _ => false,
-    }
-}
-
-pub fn response_input_to_response_item(input: &ResponseInputItem) -> Option<ResponseItem> {
-    match input {
-        ResponseInputItem::FunctionCallOutput { call_id, output } => {
-            Some(ResponseItem::FunctionCallOutput {
-                call_id: call_id.clone(),
-                output: output.clone(),
-            })
-        }
-        ResponseInputItem::CustomToolCallOutput {
-            call_id,
-            name,
-            output,
-        } => Some(ResponseItem::CustomToolCallOutput {
-            call_id: call_id.clone(),
-            name: name.clone(),
-            output: output.clone(),
-        }),
-        ResponseInputItem::McpToolCallOutput { call_id, output } => {
-            let output = output.as_function_call_output_payload();
-            Some(ResponseItem::FunctionCallOutput {
-                call_id: call_id.clone(),
-                output,
-            })
-        }
-        ResponseInputItem::ToolSearchOutput {
-            call_id,
-            status,
-            execution,
-            tools,
-        } => Some(ResponseItem::ToolSearchOutput {
-            call_id: Some(call_id.clone()),
-            status: status.clone(),
-            execution: execution.clone(),
-            tools: tools.clone(),
-        }),
-        _ => None,
     }
 }
 
@@ -302,22 +262,6 @@ mod tests {
         assert!(completed_item_defers_mailbox_delivery_to_next_turn(
             &item, /*plan_mode*/ false,
         ));
-    }
-
-    #[test]
-    fn response_input_to_response_item_maps_function_call_output() {
-        let input = ResponseInputItem::FunctionCallOutput {
-            call_id: "call-1".to_string(),
-            output: FunctionCallOutputPayload::from_text("ok".to_string()),
-        };
-
-        assert_eq!(
-            response_input_to_response_item(&input),
-            Some(ResponseItem::FunctionCallOutput {
-                call_id: "call-1".to_string(),
-                output: FunctionCallOutputPayload::from_text("ok".to_string()),
-            })
-        );
     }
 
     #[test]
