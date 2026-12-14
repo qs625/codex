@@ -2,14 +2,12 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
-  buildSteerRequest,
   buildThreadInputRequest,
 } = require("./sendMessageRequest.cjs");
 
-test("active-turn app annotation stays typed through the IPC request boundary", () => {
-  const request = buildSteerRequest({
+test("app annotation stays typed through the thread/input request boundary", () => {
+  const request = buildThreadInputRequest({
     threadId: "thread-1",
-    expectedTurnId: "turn-1",
     text: "",
     annotations: [
       {
@@ -43,10 +41,9 @@ test("active-turn app annotation stays typed through the IPC request boundary", 
   });
 
   assert.deepEqual(request, {
-    method: "turn/steer",
+    method: "thread/input",
     params: {
       threadId: "thread-1",
-      expectedTurnId: "turn-1",
       input: [
         {
           type: "conversationAnnotation",
@@ -80,24 +77,31 @@ test("active-turn app annotation stays typed through the IPC request boundary", 
 });
 
 test("queueForNextTurn is forwarded and omitted when unset", () => {
-  const queued = buildSteerRequest({
+  const queued = buildThreadInputRequest({
     threadId: "thread-1",
-    expectedTurnId: "turn-1",
     queueForNextTurn: true,
     text: "queued while retrying",
     skills: [],
     images: [],
   });
+  assert.equal(queued.method, "thread/input");
   assert.equal(queued.params.queueForNextTurn, true);
 
-  const plain = buildSteerRequest({
+  const plain = buildThreadInputRequest({
     threadId: "thread-1",
-    expectedTurnId: "turn-1",
     text: "steer",
     skills: [],
     images: [],
   });
+  assert.equal(plain.method, "thread/input");
   assert.equal(Object.hasOwn(plain.params, "queueForNextTurn"), false);
+});
+
+test("empty input without a queue request yields no request", () => {
+  assert.equal(
+    buildThreadInputRequest({ threadId: "thread-1", text: "  ", skills: [], images: [] }),
+    null,
+  );
 });
 
 test("inter-agent input uses turn-agnostic thread/input", () => {

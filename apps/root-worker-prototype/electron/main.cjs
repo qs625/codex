@@ -223,7 +223,6 @@ const {
 } = require("./selfProjectThread.cjs");
 const { buildTurnInput } = require("./turnInput.cjs");
 const {
-  buildSteerRequest,
   buildThreadInputRequest,
 } = require("./sendMessageRequest.cjs");
 const {
@@ -2640,9 +2639,14 @@ registerIpcHandler("codex:lspStatus", (filePath) =>
 );
 
 ipcMain.handle("codex:sendMessage", async (_event, payload) => {
-  const steerRequest = buildSteerRequest(payload);
-  if (steerRequest) {
-    return appServerClient.request(steerRequest.method, steerRequest.params);
+  // "Send in order" (queued while a turn is retrying) goes through
+  // `thread/input` with `queueForNextTurn`, which parks the item on the idle
+  // next-turn queue. A plain send keeps `turn/start` so it carries the
+  // turn-scoped overrides (model/effort/serviceTier/cwd); `turn/start` already
+  // injects into the running turn when one is active.
+  if (payload.queueForNextTurn === true) {
+    const inputRequest = buildThreadInputRequest(payload);
+    return appServerClient.request(inputRequest.method, inputRequest.params);
   }
 
   const input = buildTurnInput(payload);

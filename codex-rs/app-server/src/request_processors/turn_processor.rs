@@ -529,7 +529,11 @@ impl TurnRequestProcessor {
         request_id: &ConnectionRequestId,
         params: ThreadInputParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let ThreadInputParams { thread_id, input } = params;
+        let ThreadInputParams {
+            thread_id,
+            input,
+            queue_for_next_turn,
+        } = params;
         // Inter-agent envelopes are client-owned facts. Route them through the
         // existing `Op::InterAgentCommunication` path so they are recorded as
         // `ResponseItem::InterAgentCommunication` and projected to the
@@ -542,6 +546,14 @@ impl TurnRequestProcessor {
         if inter_agent_items.is_empty() && text_items.is_empty() {
             return Err(invalid_request("input must not be empty"));
         }
+        let thread_uuid = parse_thread_id(&thread_id)?;
+        // `thread/input` must reach a thread that the client still knows about
+        // even after it was idle-unloaded. `thread/read`, `turn/start`, and the
+        // MCP push channel all cold-load a persisted thread before touching it;
+        // without the same step here a delivery to an unloaded thread surfaced
+        // a spurious "thread not found" (e.g. an inter-agent follow-up to an
+        // agent thread that had gone idle).
+        self.ensure_thread_loaded_for_input(thread_uuid).await?;
         if !inter_agent_items.is_empty() {
             // Inter-agent envelopes skip the steer path, so enforce the same
             // text bound here; otherwise a client could write an unbounded
@@ -553,7 +565,6 @@ impl TurnRequestProcessor {
             if inter_agent_chars > MAX_USER_INPUT_TEXT_CHARS {
                 return Err(Self::input_too_large_error(inter_agent_chars));
             }
-            let thread_uuid = parse_thread_id(&thread_id)?;
             for item in inter_agent_items {
                 let app_server_protocol::UserInput::InterAgent {
                     author,
@@ -588,18 +599,62 @@ impl TurnRequestProcessor {
         if text_items.is_empty() {
             return Ok(Some(ThreadInputResponse {}.into()));
         }
-        // `thread/input` is turn-agnostic: it always queues the input for the
-        // next turn, which starts one immediately when the thread is idle and
-        // is a no-op while a turn is active. Reuse the steer queue path so the
-        // input validation and error mapping stay identical to `turn/steer`.
-        let steer_params = TurnSteerParams {
-            thread_id,
-            input: text_items,
-            responsesapi_client_metadata: None,
-            expected_turn_id: String::new(),
-            queue_for_next_turn: true,
-        };
-        self.turn_steer_inner(request_id, steer_params).await?;
+        // The direct path bypasses the steer request, so apply the same
+        // user-input length bound before accepting anything.
+        Self::validate_v2_input_limit(&text_items)?;
+        // `thread/input` is the single "send this input" entry point:
+        // - default: inject into the running turn, starting a new turn when the
+        //   thread is idle (the plain `Op::UserInput` path);
+        // - `queueForNextTurn`: park on the idle next-turn queue instead, which
+        //   backs the composer's "send in order" affordance.
+        if queue_for_next_turn {
+            // The queue path validates the input against the active turn and
+            // owns the "stay unconsumed until the next turn" contract.
+            let steer_params = TurnSteerParams {
+                thread_id,
+                input: text_items,
+                responsesapi_client_metadata: None,
+                expected_turn_id: String::new(),
+                queue_for_next_turn: true,
+            };
+            self.turn_steer_inner(request_id, steer_params).await?;
+            return Ok(Some(ThreadInputResponse {}.into()));
+        }
+        let mapped_items: Vec<CoreInputItem> = text_items
+            .into_iter()
+            .map(V2UserInput::into_core)
+            .collect();
+        // A cold load restores the thread but attaches no listener, so the
+        // turn this input starts would run without its lifecycle events reaching
+        // this connection. Attach first, mirroring `turn/start`.
+        match self
+            .ensure_conversation_listener(thread_uuid, request_id.connection_id)
+            .await?
+        {
+            EnsureConversationListenerResult::Attached => {}
+            EnsureConversationListenerResult::ConnectionClosed => {
+                return Err(invalid_request(
+                    "connection closed before thread input delivery",
+                ));
+            }
+        }
+        self.live_thread_command
+            .submit_live_thread_op_with_trace(
+                thread_uuid,
+                Op::UserInput {
+                    items: mapped_items,
+                    environments: None,
+                    final_output_json_schema: None,
+                    responsesapi_client_metadata: None,
+                },
+                self.request_trace_context(request_id).await,
+            )
+            .await
+            .map_err(|err| match err {
+                ProtocolErr::ThreadNotFound(thread_id) => thread_not_found_error(thread_id),
+                ProtocolErr::InvalidRequest(message) => invalid_request(message),
+                err => internal_error(format!("failed to deliver thread input: {err}")),
+            })?;
         Ok(Some(ThreadInputResponse {}.into()))
     }
 
