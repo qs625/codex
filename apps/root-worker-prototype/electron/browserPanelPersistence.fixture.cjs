@@ -184,6 +184,10 @@ app.whenReady().then(async () => {
       if (context.failNextStop) { context.failNextStop = false; return { stopped: false, reason: "isolated fixture stop failure" }; }
       return { stopped: true };
     } },
+    computerUseHttpProxy: {
+      stop: async () => ({ stopped: true }),
+      start: async () => ({ url: "http://127.0.0.1:4444/mcp" }),
+    },
     browserMcpServer: { stop: async () => {} },
     browserPanelsByWindowId: panels, windows,
     rendererThreadContextByWindowId: selectedThreads, localHtmlDocumentRegistry: registry,

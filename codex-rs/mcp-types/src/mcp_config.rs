@@ -193,7 +193,10 @@ fn host_computer_use_http_server_from_values(
         supports_parallel_tool_calls: false,
         tool_exposure: Default::default(),
         disabled_reason: None,
-        startup_timeout_sec: Some(Duration::from_secs(5)),
+        // The host lazily starts the helper on the first forwarded MCP
+        // request, so this budget has to cover a cold helper launch in
+        // addition to the MCP handshake.
+        startup_timeout_sec: Some(Duration::from_secs(30)),
         tool_timeout_sec: Some(Duration::from_secs(30)),
         default_tools_approval_mode: None,
         enabled_tools: None,
@@ -420,6 +423,9 @@ mod tests {
             }
             other => panic!("expected streamable HTTP transport, got {other:?}"),
         }
+        // The host starts the helper lazily on the first forwarded MCP
+        // request, so the startup budget must cover a cold helper launch.
+        assert_eq!(server.startup_timeout_sec, Some(Duration::from_secs(30)));
     }
 
     #[test]

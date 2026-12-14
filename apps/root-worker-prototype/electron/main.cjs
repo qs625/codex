@@ -74,6 +74,11 @@ const {
   createComputerUseHttpSupervisor,
 } = require("./computerUseHttpSupervisor.cjs");
 const {
+  createComputerUseHttpProxy,
+  idleTimeoutMsFromEnvironment,
+  isComputerUseDisabled,
+} = require("./computerUseHttpProxy.cjs");
+const {
   browserNavigationDecision,
   browserNavigationEventDecision,
   browserNavigationEventTarget,
@@ -310,18 +315,26 @@ const packagedComputerUseHelper = findPackagedComputerUseHelper({
   ignoreStableComputerUseHelperApp:
     computerUseHelperMaterialization.status === "failed",
 });
-// `MORPHEUS_COMPUTER_USE_DISABLED=1` keeps the packaged helper from ever
-// starting: the supervisor is not constructed, so no http-server child is
-// spawned or supervised, and app-server receives the disabled env below.
-const computerUseDisabled =
-  process.env.MORPHEUS_COMPUTER_USE_DISABLED === "1";
+// `MORPHEUS_COMPUTER_USE_DISABLED=1` disables the feature end to end: no
+// helper supervision, no proxy, and app-server drops the MCP server.
 const computerUseHttpSupervisor =
-  !computerUseDisabled && packagedComputerUseHelper?.executablePath
-    ? createComputerUseHttpSupervisor({
-        executablePath: packagedComputerUseHelper.executablePath,
-        logger: console,
-      })
-    : null;
+  !isComputerUseDisabled() && packagedComputerUseHelper?.executablePath
+  ? createComputerUseHttpSupervisor({
+      executablePath: packagedComputerUseHelper.executablePath,
+      logger: console,
+    })
+  : null;
+// The app-server is configured once at spawn with a URL and token, but the
+// helper is started on demand and released when idle. This proxy is the stable
+// endpoint it points at; it owns only supervision state (start on first
+// request, stop after the idle window).
+const computerUseHttpProxy = computerUseHttpSupervisor
+  ? createComputerUseHttpProxy({
+      supervisor: computerUseHttpSupervisor,
+      idleTimeoutMs: idleTimeoutMsFromEnvironment(process.env),
+      logger: console,
+    })
+  : null;
 let directChildrenStop = null;
 function stopRootWorkerDirectChildren(reason) {
   freezeBrowserNavigationForQuit();
@@ -344,6 +357,9 @@ async function stopRootWorkerDirectChildrenOnce(reason) {
     error.code = "app-server-exit-unproven";
     throw error;
   }
+  // Close the proxy listener first: once it is gone no late MCP request can
+  // re-start the helper between the two stops.
+  await computerUseHttpProxy?.stop();
   const computerUseStop =
     (await computerUseHttpSupervisor?.stop()) ??
     { stopped: true, pid: null };
@@ -550,14 +566,20 @@ async function navigateBrowserMcpTab({ panel, tab }, url, signal) {
 }
 if (payloadLaunchClaim.ok) {
   void (
-    computerUseHttpSupervisor?.start() ??
+    computerUseHttpProxy?.start() ??
     Promise.resolve({ MORPHEUS_COMPUTER_USE_DISABLED: "1" })
   )
-    .then(async (computerUseEnvironment) => {
+    .then(async (computerUseEndpoint) => {
       const browserMcpUrl = await browserMcpServer.start();
       Object.assign(
         appServerClient.privateEnvironment,
-        computerUseEnvironment,
+        computerUseEndpoint?.url
+          ? {
+              MORPHEUS_COMPUTER_USE_HTTP_URL: computerUseEndpoint.url,
+              MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN:
+                computerUseEndpoint.token,
+            }
+          : computerUseEndpoint,
         { MORPHEUS_BROWSER_MCP_URL: browserMcpUrl },
       );
       return appServerClient.start();
@@ -1134,6 +1156,20 @@ function freezeBrowserNavigationForQuit() {
 function resumeBrowserNavigationAfterQuitFailure() {
   if (fatalPayloadExitRequested) return;
   directChildrenStop = null;
+  // A failed quit may already have closed the Computer Use proxy listener.
+  // The app-server keeps the endpoint it was spawned with, so reopen it on the
+  // same port/token; the helper itself stays lazy and starts on demand.
+  if (
+    typeof computerUseHttpProxy !== "undefined" &&
+    typeof computerUseHttpProxy?.start === "function"
+  ) {
+    void computerUseHttpProxy.start().catch((error) => {
+      console.error(
+        "[prototype] Computer Use proxy resume failed",
+        error instanceof Error ? error.message : String(error),
+      );
+    });
+  }
   computerUseQuitReady = false;
   quittingAfterAppServerStop = false;
   browserNavigationPersistence.resumeAfterQuitFailure(

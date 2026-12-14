@@ -368,6 +368,10 @@ test("actual normal quit keeps exit zero after child cleanup, cancellation and r
         return { ok: !failStop, reason: "fixture stop failure" };
       } },
       computerUseHttpSupervisor: { stop: async () => { helperStops++; return { stopped: true }; } },
+      computerUseHttpProxy: {
+        stop: async () => ({ stopped: true }),
+        start: async () => ({ url: "http://127.0.0.1:4444/mcp" }),
+      },
       browserMcpServer: { stop: async () => {} },
       console: { error() {} },
     });
@@ -510,6 +514,7 @@ test("merged main coalesces real child stops, rearms normal recovery, and preser
       },
     },
     computerUseHttpSupervisor: { stop: async () => ({ stopped: !helperFails }) },
+    computerUseHttpProxy: { stop: async () => ({ stopped: true }) },
     browserMcpServer: { stop: async () => {} },
   });
   await newChild();

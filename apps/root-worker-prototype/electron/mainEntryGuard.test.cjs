@@ -122,6 +122,7 @@ test("real main shutdown seam coalesces concurrent attempts and retries a failed
       return new Promise(resolve => { release = () => resolve({ ok: true }); });
     } },
     computerUseHttpSupervisor: { async stop() { helperStops++; return { stopped: true }; } },
+    computerUseHttpProxy: { async stop() { helperStops++; return { stopped: true }; } },
     browserMcpServer: { async stop() { browserStops++; } },
   });
   vm.runInContext(source.slice(start, end), context);
@@ -132,7 +133,7 @@ test("real main shutdown seam coalesces concurrent attempts and retries a failed
   assert.equal(normal, fatal); assert.equal(attempts, 2);
   release(); await fatal;
   await context.stopRootWorkerDirectChildren("already stopped update exit");
-  assert.equal(attempts, 2); assert.equal(helperStops, 1); assert.equal(browserStops, 1);
+  assert.equal(attempts, 2); assert.equal(helperStops, 2); assert.equal(browserStops, 1);
   assert.equal(freezes, 4);
 });
 
