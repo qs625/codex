@@ -152,7 +152,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TurnAckCapture {
         let mut fields = EventFields::default();
         event.record(&mut fields);
         let event_name = fields.0.get("event").cloned();
-        if event_name.as_deref() == Some("turn_start_completed") {
+        if event_name.as_deref() == Some("thread_input_completed") {
             if event.is_root() {
                 TURN_ACK_EVENTS.lock().unwrap().push(fields.0);
             }
@@ -2430,7 +2430,7 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
             let spans = wait_for_exported_spans(harness.tracing, |spans| {
                 spans.iter().any(|span| {
                     span.span_kind == SpanKind::Server
-                        && span_attr(span, "rpc.method") == Some("turn/start")
+                        && span_attr(span, "rpc.method") == Some("thread/input")
                         && span.span_context.trace_id() == remote_trace_id
                 }) && spans.iter().any(|span| {
                     span_attr(span, "codex.op") == Some("user_input")
@@ -2440,7 +2440,7 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
             .await;
 
             let server_request_span =
-                find_rpc_span_with_trace(&spans, SpanKind::Server, "turn/start", remote_trace_id);
+                find_rpc_span_with_trace(&spans, SpanKind::Server, "thread/input", remote_trace_id);
             let core_turn_span =
                 find_span_with_trace(&spans, remote_trace_id, "codex.op=user_input", |span| {
                     span_attr(span, "codex.op") == Some("user_input")

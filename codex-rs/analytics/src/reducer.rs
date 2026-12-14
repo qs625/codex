@@ -789,7 +789,13 @@ impl AnalyticsReducer {
                 });
                 turn_state.connection_id = Some(connection_id);
                 turn_state.thread_id = Some(pending_request.thread_id);
-                turn_state.num_input_images = Some(pending_request.num_input_images);
+                // Only seed the image count when this turn does not already have
+                // one. A queued `thread/input` response reports the active turn it
+                // parked behind; that turn's own image count must not be
+                // overwritten by the queued request's count.
+                if turn_state.num_input_images.is_none() {
+                    turn_state.num_input_images = Some(pending_request.num_input_images);
+                }
                 self.maybe_emit_turn_event(&turn_id, out).await;
             }
             _ => {}

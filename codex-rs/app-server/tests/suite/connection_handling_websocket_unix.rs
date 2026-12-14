@@ -305,7 +305,7 @@ async fn send_thread_start_request(stream: &mut WsClient, id: i64) -> Result<()>
 async fn send_turn_start_request(stream: &mut WsClient, id: i64, thread_id: &str) -> Result<()> {
     send_request(
         stream,
-        "turn/start",
+        "thread/input",
         id,
         Some(serde_json::to_value(ThreadInputParams {
             thread_id: thread_id.to_string(),

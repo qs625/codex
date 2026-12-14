@@ -181,7 +181,7 @@ impl TurnStartPhases {
                 tracing::event!(
                     target: "app_server.performance",
                     $level,
-                    event = "turn_start_phases", rpc_method = "turn/start",
+                    event = "turn_start_phases", rpc_method = "thread/input",
             thread_id, turn_path, ok,
             route_ms = ms(self.route),
             resume_lock_ms = ms(self.resume_lock),
@@ -1606,7 +1606,7 @@ mod tests {
             capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].fields["event"], "turn_start_phases");
-        assert_eq!(events[0].fields["rpc_method"], "turn/start");
+        assert_eq!(events[0].fields["rpc_method"], "thread/input");
         assert_eq!(events[0].fields["turn_path"], "loaded_projected");
         assert_eq!(events[0].fields["thread_id"], "thread-1");
         assert_eq!(events[0].fields["ok"], "true");

@@ -1325,7 +1325,7 @@ mod tests {
         outgoing
             .register_request_context(RequestContext::new(
                 open_connection_request,
-                tracing::info_span!("app_server.request", rpc.method = "turn/start"),
+                tracing::info_span!("app_server.request", rpc.method = "thread/input"),
                 /*parent_trace*/ None,
             ))
             .await;
