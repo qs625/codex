@@ -77,10 +77,7 @@ pub struct Config {
     /// Size of the context window for the model, in tokens.
     pub model_context_window: Option<i64>,
 
-    /// Token usage threshold triggering auto-compaction of conversation history.
-    pub model_auto_compact_token_limit: Option<i64>,
-
-    /// Fraction of the context window used when deriving a missing auto-compaction limit.
+    /// Fraction of the context window at which automatic compaction runs.
     pub model_auto_compact_ratio: f64,
 
     /// Key into the model_providers map that specifies which provider to use.

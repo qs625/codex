@@ -1014,6 +1014,7 @@ async fn thread_read_effective_usage_without_prior_resume_or_notification_oracle
                 usage: ThreadContextUsage {
                     budget_tokens: None,
                     budget_context_window: None,
+                    compact_trigger_tokens: None,
                     reasoning_bytes_known: None,
                     tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes: 123456,
@@ -1107,6 +1108,7 @@ async fn thread_read_effective_usage_without_prior_resume_or_notification_oracle
         app_server_protocol::ThreadContextUsage {
             budget_tokens: None,
             budget_context_window: None,
+            compact_trigger_tokens: None,
             reasoning_bytes_known: Some(false),
             tools_metadata_source: Some("registeredTools".into()),
             total_bytes: expected_user_bytes + 13,
@@ -1159,6 +1161,7 @@ async fn thread_read_recomputes_context_usage_preserving_registered_definitions_
                 usage: ThreadContextUsage {
                     budget_tokens: None,
                     budget_context_window: None,
+                    compact_trigger_tokens: None,
                     reasoning_bytes_known: None,
                     tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes: 123456,
@@ -2328,7 +2331,7 @@ async fn thread_read_after_auto_compaction_preserves_init_context_without_dup_li
         codex_home.path(),
         &server.uri(),
         &BTreeMap::default(),
-        /*auto_compact_token_limit*/ 1_000,
+        /*auto_compact_limit*/ 1_000,
         /*requires_openai_auth*/ None,
         "mock_provider",
         "Summarize the conversation.",

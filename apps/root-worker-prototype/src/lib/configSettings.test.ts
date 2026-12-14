@@ -75,8 +75,6 @@ function createAzureModelOptionEntry(
     ak: "",
     envKey: "",
     contextWindow: "",
-    maxContextWindow: "",
-    autoCompactTokenLimit: "",
     maxTokens: "",
     isNew: true,
     isDeleted: false,

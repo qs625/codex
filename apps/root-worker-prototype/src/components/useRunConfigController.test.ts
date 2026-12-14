@@ -27,8 +27,6 @@ function selection(model: string): RunConfigSelection {
     reasoningEffort: "high",
     serviceTier: "priority",
     contextWindow: 200_000,
-    maxContextWindow: 250_000,
-    autoCompactTokenLimit: 180_000,
   };
 }
 

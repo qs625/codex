@@ -69,8 +69,6 @@ export type ModelOptionEntry = {
   ak: string;
   envKey: string;
   contextWindow: string;
-  maxContextWindow: string;
-  autoCompactTokenLimit: string;
   maxTokens: string;
   isNew: boolean;
   isDeleted: boolean;
@@ -538,8 +536,6 @@ function validateEditableConfigCatalog(
     modelPairs.add(pair);
     for (const [label, value] of [
       [configT("contextWindowLimit"), entry.contextWindow],
-      [configT("maxContextWindowLimit"), entry.maxContextWindow],
-      [configT("autoCompactTokenLimit"), entry.autoCompactTokenLimit],
       [configT("maxTokensLimit"), entry.maxTokens],
     ] as const) {
       if (
@@ -986,8 +982,6 @@ function modelOptionEntryFromRaw(
     ak: stringValue(raw.ak),
     envKey: stringValue(raw.env_key),
     contextWindow: stringValue(raw.context_window),
-    maxContextWindow: stringValue(raw.max_context_window),
-    autoCompactTokenLimit: stringValue(raw.auto_compact_token_limit),
     maxTokens: stringValue(raw.max_tokens),
     isNew,
     isDeleted: false,
@@ -1101,8 +1095,6 @@ function modelOptionValueFromEntry(entry: ModelOptionEntry): JsonConfigValue {
     ak: entry.ak.trim() || undefined,
     env_key: entry.envKey.trim() || undefined,
     context_window: numberOrUndefined(entry.contextWindow),
-    max_context_window: numberOrUndefined(entry.maxContextWindow),
-    auto_compact_token_limit: numberOrUndefined(entry.autoCompactTokenLimit),
     max_tokens: numberOrUndefined(entry.maxTokens),
   });
 }

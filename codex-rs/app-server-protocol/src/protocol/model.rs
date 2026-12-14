@@ -217,7 +217,6 @@ pub struct Model {
     pub input_modalities: Vec<InputModality>,
     pub context_window: Option<i64>,
     pub max_context_window: Option<i64>,
-    pub auto_compact_token_limit: Option<i64>,
     #[serde(default)]
     pub supports_personality: bool,
     /// Deprecated: use `serviceTiers` instead.

@@ -9,6 +9,7 @@ pub(crate) fn set_compact_budget_observation(
     usage: &mut ThreadContextUsage,
     tokens: i64,
     context_window: Option<i64>,
+    compact_ratio: f64,
 ) {
     let window = context_window.filter(|window| *window > 0);
     usage.budget_tokens = window.map(|_| tokens.max(0));
@@ -16,6 +17,12 @@ pub(crate) fn set_compact_budget_observation(
     usage.budget_used_percent = window.map(|window|
         ((i128::from(tokens.max(0)) * 100) / i128::from(window)).clamp(0, 100) as i64
     );
+    usage.compact_trigger_tokens = window.and_then(|window| {
+        config_types::AutoCompactPolicy::resolve(Some(compact_ratio))
+            .ok()
+            .and_then(|policy| policy.trigger(Some(window)))
+            .map(config_types::AutoCompactTrigger::token_count)
+    });
 }
 
 pub(crate) fn prepared_tool_metadata_bytes(tools: &[serde_json::Value]) -> Option<i64> {

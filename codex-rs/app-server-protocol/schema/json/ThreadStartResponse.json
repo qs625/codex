@@ -2899,6 +2899,14 @@
         "categories": {
           "$ref": "#/definitions/ThreadContextUsageCategoryBreakdown"
         },
+        "compactTriggerTokens": {
+          "description": "Token count at which auto-compaction fires: `ceil(context_window * ratio)`.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "loadedSkills": {
           "$ref": "#/definitions/ThreadContextUsageLoadedSkills"
         },

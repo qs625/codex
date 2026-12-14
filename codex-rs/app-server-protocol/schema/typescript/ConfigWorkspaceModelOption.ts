@@ -23,11 +23,6 @@ catalogContextWindow?: number | null,
  */
 catalogMaxContextWindow?: number | null,
 /**
- * Effective upper bound: the row's `max_context_window` overrides the
- * catalog value when present (it is not a `min`), else the catalog max.
- */
-effectiveMaxContextWindow?: number | null,
-/**
  * The row's configured `context_window` override, if any.
  */
 contextWindow?: number | null, readonlyReason: string | null, };

@@ -231,7 +231,6 @@ impl Config {
     pub fn to_models_manager_config(&self) -> ModelsManagerConfig {
         ModelsManagerConfig {
             model_context_window: self.model_context_window,
-            model_auto_compact_token_limit: self.model_auto_compact_token_limit,
             tool_output_token_limit: self.tool_output_token_limit,
             base_instructions: self.base_instructions.clone(),
             personality_enabled: self.features.enabled(Feature::Personality),
@@ -247,10 +246,6 @@ impl Config {
                     model: model_option.model.clone(),
                     provider: Some(model_option.provider.clone()),
                     context_window: model_option.context_window,
-                    max_context_window: model_option.max_context_window,
-                    auto_compact_token_limit: model_option.auto_compact_token_limit,
-                    auto_compact_byte_limit: model_option.auto_compact_byte_limit,
-                    max_request_bytes: model_option.max_request_bytes,
                 })
                 .collect(),
         }

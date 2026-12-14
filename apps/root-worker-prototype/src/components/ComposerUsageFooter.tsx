@@ -324,6 +324,11 @@ export function ComposerUsageFooter({
               </>
             ) : (
               <>
+                {context.compactTriggerTokens != null ? (
+                  <p className="composer-context-compact-threshold">
+                    {t("compactAt", { tokens: tokens(context.compactTriggerTokens) })}
+                  </p>
+                ) : null}
                 {context.categories.length > 0 ? <ul className="composer-context-legend">
                   {context.categories.map((category) => (
                     <li key={category.id}>

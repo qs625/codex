@@ -4474,7 +4474,10 @@ impl Session {
                 Some(state.history.item_wire_byte_costs()),
             );
             crate::context_usage::set_compact_budget_observation(
-                &mut usage, estimate.total_tokens, turn_context.model_context_window(),
+                &mut usage,
+                estimate.total_tokens,
+                turn_context.model_context_window(),
+                turn_context.config.model_auto_compact_ratio,
             );
             usage
         };

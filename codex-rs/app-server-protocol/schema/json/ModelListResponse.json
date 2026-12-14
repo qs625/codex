@@ -37,13 +37,6 @@
           },
           "type": "array"
         },
-        "autoCompactTokenLimit": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
         "availabilityNux": {
           "anyOf": [
             {

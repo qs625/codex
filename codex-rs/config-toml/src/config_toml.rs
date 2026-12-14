@@ -101,21 +101,8 @@ pub struct ConfigToml {
     /// Size of the context window for the model, in tokens.
     pub model_context_window: Option<i64>,
 
-    /// Token usage threshold triggering auto-compaction of conversation history.
-    pub model_auto_compact_token_limit: Option<i64>,
-
     /// Fraction of the context window used when deriving a missing auto-compaction limit.
     pub model_auto_compact_ratio: Option<f64>,
-
-    /// Removed: use `model_auto_compact_ratio`.
-    #[serde(skip_serializing)]
-    #[schemars(skip)]
-    pub model_auto_compact_soft_ratio: Option<f64>,
-
-    /// Removed: use `model_auto_compact_ratio`.
-    #[serde(skip_serializing)]
-    #[schemars(skip)]
-    pub model_auto_compact_hard_ratio: Option<f64>,
 
     /// Default approval policy for executing commands.
     pub approval_policy: Option<AskForApproval>,
@@ -433,24 +420,6 @@ pub struct ConfigToml {
     pub experimental_use_unified_exec_tool: Option<bool>,
     /// Preferred OSS provider for local models, e.g. "lmstudio" or "ollama".
     pub oss_provider: Option<String>,
-}
-
-impl ConfigToml {
-    pub fn validate_removed_auto_compact_fields(&self) -> Result<(), String> {
-        if self.model_auto_compact_soft_ratio.is_some() {
-            return Err(
-                "`model_auto_compact_soft_ratio` is no longer supported; use `model_auto_compact_ratio`"
-                    .to_string(),
-            );
-        }
-        if self.model_auto_compact_hard_ratio.is_some() {
-            return Err(
-                "`model_auto_compact_hard_ratio` is no longer supported; use `model_auto_compact_ratio`"
-                    .to_string(),
-            );
-        }
-        Ok(())
-    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, JsonSchema)]

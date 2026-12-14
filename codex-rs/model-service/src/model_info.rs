@@ -35,31 +35,16 @@ pub fn with_config_overrides(mut model: ModelInfo, config: &ModelsManagerConfig)
                 }),
         );
     }
-    if let Some(auto_compact_token_limit) = config.model_auto_compact_token_limit {
-        model.auto_compact_token_limit = Some(auto_compact_token_limit);
-    }
     if let Some(model_override) = model_service_api::configured_model_override(
         &config.model_metadata_overrides,
         config.model_provider_id.as_deref(),
         &model.slug,
     ) {
-        if let Some(max_context_window) = model_override.max_context_window {
-            model.max_context_window = Some(max_context_window);
-        }
         if let Some(context_window) = model_override.context_window {
             // Verbatim: the global `model_context_window` clamp above is a
             // separate legacy override; a per-model option value is validated
             // against its own max when the config loads, never clamped here.
             model.context_window = Some(context_window);
-        }
-        if let Some(auto_compact_token_limit) = model_override.auto_compact_token_limit {
-            model.auto_compact_token_limit = Some(auto_compact_token_limit);
-        }
-        if let Some(auto_compact_byte_limit) = model_override.auto_compact_byte_limit {
-            model.auto_compact_byte_limit = Some(auto_compact_byte_limit);
-        }
-        if let Some(max_request_bytes) = model_override.max_request_bytes {
-            model.max_request_bytes = Some(max_request_bytes);
         }
     }
     if let Some(token_limit) = config.tool_output_token_limit {
@@ -124,10 +109,8 @@ pub(crate) fn model_info_stub(slug: &str) -> ModelInfo {
         supports_image_detail_original: false,
         context_window: Some(272_000),
         max_context_window: Some(272_000),
-        auto_compact_token_limit: None,
         auto_compact_byte_limit: None,
         max_request_bytes: None,
-        effective_context_window_percent: 95,
         experimental_supported_tools: Vec::new(),
         input_modalities: default_input_modalities(),
         used_fallback_model_metadata: true, // this is the fallback model metadata

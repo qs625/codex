@@ -1480,6 +1480,7 @@ impl Session {
             crate::context_usage::set_compact_budget_observation(
                 &mut usage, estimate.total_tokens,
                 token_usage.as_ref().and_then(|info| info.model_context_window),
+                state.session_configuration.original_config_do_not_use.model_auto_compact_ratio,
             );
             state.context_usage_cache = Some(crate::state::ContextUsageCacheEntry {
                 key,
@@ -2437,7 +2438,6 @@ impl Session {
             config.model_options = current_config.model_options.clone();
             config.model_providers = current_config.model_providers.clone();
             config.model_context_window = current_config.model_context_window;
-            config.model_auto_compact_token_limit = current_config.model_auto_compact_token_limit;
             config.model_auto_compact_ratio = current_config.model_auto_compact_ratio;
             config.model_reasoning_effort = current_config.model_reasoning_effort.clone();
             config.model_reasoning_summary = current_config.model_reasoning_summary.clone();

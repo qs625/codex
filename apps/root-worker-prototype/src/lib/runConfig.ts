@@ -18,8 +18,6 @@ export type RunConfigSelection = {
   reasoningEffort: string;
   serviceTier: string | null;
   contextWindow: number | null;
-  maxContextWindow: number | null;
-  autoCompactTokenLimit: number | null;
 };
 
 type RunConfigDisplaySummary = {
@@ -140,8 +138,6 @@ export function resolveSelectionForModel(
     reasoningEffort: resolveReasoningEffortForModel(model, currentEffort),
     serviceTier: resolveServiceTierForModel(model, currentTier),
     contextWindow: model.contextWindow ?? null,
-    maxContextWindow: model.maxContextWindow ?? null,
-    autoCompactTokenLimit: model.autoCompactTokenLimit ?? null,
   };
 }
 

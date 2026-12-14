@@ -38,19 +38,12 @@ impl AutoCompactPolicy {
         self.ratio
     }
 
-    pub fn trigger(
-        self,
-        auto_compact_token_limit: Option<i64>,
-        context_window: Option<i64>,
-    ) -> Option<AutoCompactTrigger> {
-        let token_count = match auto_compact_token_limit {
-            Some(limit) if limit > 0 => limit,
-            Some(_) => return None,
-            None => {
-                let context_window = context_window.filter(|limit| *limit > 0)?;
-                ((context_window as f64) * self.ratio).ceil() as i64
-            }
-        };
+    /// Derive the compaction trigger purely from the ratio and the model's real
+    /// context window. There is no absolute per-model token threshold: the
+    /// ratio is the single knob.
+    pub fn trigger(self, context_window: Option<i64>) -> Option<AutoCompactTrigger> {
+        let context_window = context_window.filter(|limit| *limit > 0)?;
+        let token_count = ((context_window as f64) * self.ratio).ceil() as i64;
         Some(AutoCompactTrigger { token_count })
     }
 }
@@ -89,20 +82,10 @@ mod tests {
     }
 
     #[test]
-    fn auto_compact_trigger_uses_explicit_limit_as_absolute_threshold() {
-        let policy = AutoCompactPolicy::resolve(Some(0.50)).unwrap();
-        let trigger = policy.trigger(Some(200_000), Some(272_000)).unwrap();
-
-        assert_eq!(trigger.token_count(), 200_000);
-        assert!(!trigger.is_reached_by(199_999));
-        assert!(trigger.is_reached_by(200_000));
-    }
-
-    #[test]
     fn auto_compact_trigger_derives_default_ratio_from_context_window() {
         let trigger = AutoCompactPolicy::resolve(None)
             .unwrap()
-            .trigger(None, Some(272_000))
+            .trigger(Some(272_000))
             .unwrap();
 
         assert_eq!(trigger.token_count(), 244_800);
@@ -111,11 +94,11 @@ mod tests {
     }
 
     #[test]
-    fn auto_compact_trigger_uses_ratio_only_for_context_fallback() {
+    fn auto_compact_trigger_uses_configured_ratio() {
         assert_eq!(
             AutoCompactPolicy::resolve(Some(0.50))
                 .unwrap()
-                .trigger(None, Some(1_001))
+                .trigger(Some(1_001))
                 .unwrap()
                 .token_count(),
             501
@@ -123,7 +106,7 @@ mod tests {
         assert_eq!(
             AutoCompactPolicy::resolve(Some(1.0))
                 .unwrap()
-                .trigger(None, Some(1_000))
+                .trigger(Some(1_000))
                 .unwrap()
                 .token_count(),
             1_000
@@ -131,13 +114,11 @@ mod tests {
     }
 
     #[test]
-    fn auto_compact_trigger_requires_a_positive_limit_or_context_window() {
+    fn auto_compact_trigger_requires_a_positive_context_window() {
         let policy = AutoCompactPolicy::default();
 
-        assert_eq!(policy.trigger(None, None), None);
-        assert_eq!(policy.trigger(Some(0), Some(1_000)), None);
-        assert_eq!(policy.trigger(Some(-1), Some(1_000)), None);
-        assert_eq!(policy.trigger(None, Some(0)), None);
-        assert_eq!(policy.trigger(None, Some(-1)), None);
+        assert_eq!(policy.trigger(None), None);
+        assert_eq!(policy.trigger(Some(0)), None);
+        assert_eq!(policy.trigger(Some(-1)), None);
     }
 }

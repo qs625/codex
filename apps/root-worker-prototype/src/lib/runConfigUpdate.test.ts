@@ -44,8 +44,6 @@ const nextSelection: RunConfigSelection = {
   reasoningEffort: "high",
   serviceTier: "priority",
   contextWindow: null,
-  maxContextWindow: null,
-  autoCompactTokenLimit: null,
 };
 
 async function rejectUpdate({

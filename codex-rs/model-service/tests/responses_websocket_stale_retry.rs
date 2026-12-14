@@ -696,7 +696,6 @@ fn test_model_info() -> ModelInfo {
         "supports_image_detail_original": false,
         "context_window": 272000,
         "max_context_window": 272000,
-        "auto_compact_token_limit": null,
         "experimental_supported_tools": []
     }))
     .expect("model info")

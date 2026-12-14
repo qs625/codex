@@ -632,13 +632,11 @@ impl TurnContext {
             .unwrap_or_else(|| "default".to_string())
     }
 
+    /// The model's real context window: the display denominator and the
+    /// auto-compact base. It is never scaled down by a percentage; compaction
+    /// is driven solely by the configured `model_auto_compact_ratio`.
     pub(crate) fn model_context_window(&self) -> Option<i64> {
-        let effective_context_window_percent = self.model_info.effective_context_window_percent;
-        self.model_info
-            .resolved_context_window()
-            .map(|context_window| {
-                context_window.saturating_mul(effective_context_window_percent) / 100
-            })
+        self.model_info.resolved_context_window()
     }
 
     pub(crate) async fn with_model(
@@ -1813,10 +1811,6 @@ mod reasoning_effort_tests {
                 model: "configured-model".to_string(),
                 provider: Some(provider_id.to_string()),
                 context_window: None,
-                max_context_window: None,
-                auto_compact_token_limit: None,
-                auto_compact_byte_limit: None,
-                max_request_bytes: None,
             }];
             let fallback = configured_fallback_models_for_tests(provider_id, &overrides);
             let model_info = fallback.first().expect("configured fallback model");

@@ -720,6 +720,7 @@ mod persisted_usage_projection_tests {
                 usage: ThreadContextUsage {
                     budget_tokens: None,
                     budget_context_window: None,
+                    compact_trigger_tokens: None,
                     reasoning_bytes_known: None,
                     tools_metadata_source: (total_bytes > 0).then_some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes,

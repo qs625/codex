@@ -812,6 +812,11 @@ function ThreadAnalysisPanel({
                 : t("waitingUsage")}
             </span>
           </div>
+          {contextUsage.hasBudgetData && contextUsage.compactTriggerTokens != null ? (
+            <p className="context-compact-threshold">
+              {t("compactAt", { tokens: formatTokenCount(contextUsage.compactTriggerTokens) })}
+            </p>
+          ) : null}
           <div className="context-category-row">
             {contextUsage.categories.map((category) => (
               <div key={category.id} className="context-category-pill"

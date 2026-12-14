@@ -19,7 +19,6 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         model: Some("gpt-5.4".to_string()),
         review_model: None,
         model_context_window: None,
-        model_auto_compact_token_limit: None,
         model_auto_compact_ratio: config_types::DEFAULT_AUTO_COMPACT_RATIO,
         service_tier: None,
         model_provider_id: "openai".to_string(),

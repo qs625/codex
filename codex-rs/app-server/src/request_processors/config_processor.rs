@@ -919,15 +919,12 @@ mod tests {
     async fn workspace_model_options_include_active_provider_catalog_rows_and_effective_limit() -> anyhow::Result<()> {
         use app_server_protocol::{ConfigWorkspaceModelSource, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
         let temp = tempfile::tempdir()?;
-        // `gpt-5.4` has catalog max 1000000; the row's own max (2000000) must
-        // override it verbatim rather than being clamped to a `min`.
         std::fs::write(config_path(&temp), r#"
 model_provider = "openai"
 [[model_options]]
 model = "gpt-5.4"
 provider = "openai"
 context_window = 900000
-max_context_window = 2000000
 [[model_options]]
 model = "hand-made"
 provider = "openai"
@@ -943,8 +940,6 @@ provider = "openai"
         assert_eq!(catalog_row.source, Some(ConfigWorkspaceModelSource::Override));
         assert_eq!(catalog_row.catalog_max_context_window, Some(1_000_000));
         assert_eq!(catalog_row.catalog_context_window, Some(272_000));
-        // Row max overrides the catalog max (2000000 > 1000000), never a min.
-        assert_eq!(catalog_row.effective_max_context_window, Some(2_000_000));
         assert_eq!(catalog_row.context_window, Some(900_000));
 
         // A catalog model with no override is still listed, sourced as Catalog.
@@ -952,7 +947,7 @@ provider = "openai"
             .find(|row| row.model == "gpt-5.5").expect("unconfigured catalog row");
         assert_eq!(plain_catalog.source, Some(ConfigWorkspaceModelSource::Catalog));
         assert_eq!(plain_catalog.context_window, None);
-        assert_eq!(plain_catalog.effective_max_context_window, Some(272_000));
+        assert_eq!(plain_catalog.catalog_max_context_window, Some(272_000));
 
         // The hand-made option keeps its configured source and has no catalog.
         let hand_made = response.model_options.iter()
@@ -1000,7 +995,6 @@ provider = "custom"
         assert_eq!(row.provider, "custom");
         assert_eq!(row.source, Some(ConfigWorkspaceModelSource::Override));
         assert!(row.catalog_context_window.is_some());
-        assert!(row.effective_max_context_window.is_some());
         Ok(())
     }
 

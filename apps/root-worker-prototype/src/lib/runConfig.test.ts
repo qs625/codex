@@ -236,8 +236,6 @@ test("resolveSelectionForModel keeps supported current effort", () => {
       reasoningEffort: "low",
       serviceTier: null,
       contextWindow: null,
-      maxContextWindow: null,
-      autoCompactTokenLimit: null,
     },
   );
 });
@@ -249,8 +247,6 @@ test("resolveSelectionForModel falls back to model default effort", () => {
     reasoningEffort: "medium",
     serviceTier: null,
     contextWindow: null,
-    maxContextWindow: null,
-    autoCompactTokenLimit: null,
   });
 });
 
@@ -272,8 +268,6 @@ test("resolveSelectionForModel falls back to first supported effort when default
       reasoningEffort: "low",
       serviceTier: null,
       contextWindow: null,
-      maxContextWindow: null,
-      autoCompactTokenLimit: null,
     },
   );
 });
@@ -283,8 +277,6 @@ test("resolveSelectionForModel carries model context metadata", () => {
     resolveSelectionForModel(
       makeModel({
         contextWindow: 128000,
-        maxContextWindow: 256000,
-        autoCompactTokenLimit: 90000,
       }),
       "medium",
     ),
@@ -294,8 +286,6 @@ test("resolveSelectionForModel carries model context metadata", () => {
       reasoningEffort: "medium",
       serviceTier: null,
       contextWindow: 128000,
-      maxContextWindow: 256000,
-      autoCompactTokenLimit: 90000,
     },
   );
 });
@@ -325,8 +315,6 @@ test("resolveRunConfigDisplaySummary resolves inherited provider default from ca
         reasoningEffort: "high",
         serviceTier: null,
         contextWindow: null,
-        maxContextWindow: null,
-        autoCompactTokenLimit: null,
       },
     },
   );

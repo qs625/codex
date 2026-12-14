@@ -410,6 +410,12 @@ pub struct ThreadContextUsage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub budget_context_window: Option<i64>,
+    /// Token count at which auto-compaction fires: `ceil(context_window * ratio)`.
+    /// Same live snapshot as `budget_context_window`; absent when the window or
+    /// ratio is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub compact_trigger_tokens: Option<i64>,
     /// Whether reasoning composition was estimated with a current prepared
     /// provider projection and observable payload. Absent legacy data is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -7,7 +7,7 @@ use std::sync::Arc;
 const FIELDS: &[&str] = &[
     "model", "model_provider", "model_reasoning_effort", "model_verbosity",
     "approval_policy", "sandbox_mode", "web_search", "personality",
-    "model_auto_compact_ratio", "model_auto_compact_token_limit",
+    "model_auto_compact_ratio",
 ];
 const PROVIDER_FIELDS: &[&str] = &["name", "base_url", "wire_api", "env_key"];
 
@@ -683,15 +683,14 @@ fn workspace_edits(
                 let Some(table) = previous.as_table_mut() else {
                     return Err(unavailable("Advanced model entries must be edited in their source file."));
                 };
-                if !table.keys().all(|key| matches!(key.as_str(), "model" | "provider" | "context_window" | "max_context_window")) {
+                if !table.keys().all(|key| matches!(key.as_str(), "model" | "provider" | "context_window")) {
                     return Err(unavailable("Advanced model entries must be edited in their source file."));
                 }
                 if change.remove {
                     removals.push(index);
                 } else {
-                    // Merge instead of replacing: a row's `context_window` and
-                    // `max_context_window` overrides must survive a
-                    // model/provider edit.
+                    // Merge instead of replacing: a row's `context_window`
+                    // override must survive a model/provider edit.
                     table.insert("model".into(), TomlValue::String(change.model.clone()));
                     table.insert("provider".into(), TomlValue::String(change.provider.clone()));
                 }
@@ -707,16 +706,17 @@ fn workspace_edits(
             if !catalog_seen.insert((change.provider.clone(), change.model.clone())) {
                 return Err(invalid("A catalog model override was edited more than once."));
             }
-            for (label, value) in [
-                ("Context window", change.context_window.flatten()),
-                ("Max context window", change.max_context_window.flatten()),
-            ] {
-                if value.is_some_and(|value| value <= 0) {
-                    return Err(invalid(format!("{label} must be a positive number of tokens.")));
-                }
+            if change
+                .context_window
+                .flatten()
+                .is_some_and(|value| value <= 0)
+            {
+                return Err(invalid(
+                    "Context window must be a positive number of tokens.",
+                ));
             }
-            // An edit with neither field present is a no-op; nothing to write.
-            if change.context_window.is_none() && change.max_context_window.is_none() {
+            // An edit with no field present is a no-op; nothing to write.
+            if change.context_window.is_none() {
                 continue;
             }
             let existing = models.iter().position(|option| {
@@ -736,15 +736,10 @@ fn workspace_edits(
             let table = models[index].as_table_mut()
                 .ok_or_else(|| unavailable("Advanced model entries must be edited in their source file."))?;
             // `None` = leave as-is, `Some(None)` = clear, `Some(Some(v))` = set.
-            for (key, value) in [
-                ("context_window", change.context_window),
-                ("max_context_window", change.max_context_window),
-            ] {
-                match value {
-                    None => {}
-                    Some(Some(value)) => { table.insert(key.into(), TomlValue::Integer(value)); }
-                    Some(None) => { table.remove(key); }
-                }
+            match change.context_window {
+                None => {}
+                Some(Some(value)) => { table.insert("context_window".into(), TomlValue::Integer(value)); }
+                Some(None) => { table.remove("context_window"); }
             }
             // Drop the entry entirely once it carries no override, so an
             // un-edited catalog row writes nothing.

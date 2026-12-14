@@ -72,21 +72,17 @@ impl ModelServiceApi for ModelService {
             );
             let configured_context_window =
                 model_override.and_then(|model_override| model_override.context_window);
-            // Only an authoritative limit may reject a configured window: a
-            // TOML `max_context_window`, or a catalog limit for a model the
-            // provider actually advertises. A model the catalog does not know
-            // carries fallback metadata whose limit is a placeholder (272K),
-            // and judging against it would reject a legitimate window on
-            // catalog-less providers, so an unknown limit stays unknown.
-            let authoritative_max = model_override
-                .and_then(|model_override| model_override.max_context_window)
-                .or({
-                    if model_info.used_fallback_model_metadata {
-                        None
-                    } else {
-                        model_info.max_context_window
-                    }
-                });
+            // Only an authoritative limit may reject a configured window: the
+            // catalog limit for a model the provider actually advertises. A
+            // model the catalog does not know carries fallback metadata whose
+            // limit is a placeholder (272K), and judging against it would reject
+            // a legitimate window on catalog-less providers, so an unknown limit
+            // stays unknown.
+            let authoritative_max = if model_info.used_fallback_model_metadata {
+                None
+            } else {
+                model_info.max_context_window
+            };
             model_service_api::validate_configured_context_window(
                 model,
                 configured_context_window,

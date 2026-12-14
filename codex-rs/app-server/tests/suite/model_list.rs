@@ -64,7 +64,6 @@ fn model_from_preset(preset: &ModelPreset, model_provider_id: &str) -> Model {
         input_modalities: preset.input_modalities.clone(),
         context_window: preset.context_window,
         max_context_window: preset.max_context_window,
-        auto_compact_token_limit: preset.auto_compact_token_limit,
         // `write_models_cache()` round-trips through a simplified ModelInfo fixture that does not
         // preserve personality placeholders in base instructions, so app-server list results from
         // cache report `supports_personality = false`.
@@ -335,7 +334,6 @@ env_key = "CORP_API_KEY"
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: None,
             max_context_window: None,
-            auto_compact_token_limit: None,
             supports_personality: false,
             additional_speed_tiers: Vec::new(),
             service_tiers: Vec::new(),
@@ -392,8 +390,6 @@ base_url = "https://example.invalid/api/modelhub/online/v2/crawl"
 wire_api = "azure_chat_completions"
 max_tokens = 500
 context_window = 128000
-max_context_window = 256000
-auto_compact_token_limit = 90000
 
 [model_options.query_params]
 ak = "test-key"
@@ -426,8 +422,8 @@ ak = "test-key"
             default_reasoning_effort: ReasoningEffort::NONE,
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: Some(128_000),
-            max_context_window: Some(256_000),
-            auto_compact_token_limit: Some(90_000),
+            // Configured models carry no catalog limit; only the window is set.
+            max_context_window: None,
             supports_personality: false,
             additional_speed_tiers: Vec::new(),
             service_tiers: Vec::new(),
@@ -529,7 +525,6 @@ env_key = "CORP_API_KEY"
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: None,
             max_context_window: None,
-            auto_compact_token_limit: None,
             supports_personality: false,
             additional_speed_tiers: Vec::new(),
             service_tiers: Vec::new(),
@@ -735,7 +730,6 @@ openai_base_url = "{server_uri}/v1"
             input_modalities: protocol::openai_models::default_input_modalities(),
             context_window: None,
             max_context_window: None,
-            auto_compact_token_limit: None,
             supports_personality: false,
             additional_speed_tiers: Vec::new(),
             service_tiers: Vec::new(),
@@ -792,13 +786,11 @@ experimental_bearer_token = "test-token"
 [[model_options]]
 model = "deepseek-flash"
 provider = "deepseek"
-max_context_window = 1048576
 
 [[model_options]]
 model = "deepseek-v4-pro"
 provider = "deepseek"
 context_window = 640000
-max_context_window = 1048576
 "#,
             server.uri()
         ),

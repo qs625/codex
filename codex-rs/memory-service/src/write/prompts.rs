@@ -97,8 +97,8 @@ fn render_memory_extensions_block(template: &Template, memory_extensions_root: &
 
 /// Builds the stage-1 user message containing rollout metadata and content.
 ///
-/// Large rollout payloads are truncated to 70% of the active model's effective
-/// input window token budget while keeping both head and tail context.
+/// Large rollout payloads are truncated to 70% of the active model's context
+/// window while keeping both head and tail context.
 pub fn build_stage_one_input_message(
     model_info: &ModelInfo,
     rollout_path: &Path,
@@ -108,7 +108,6 @@ pub fn build_stage_one_input_message(
     let rollout_token_limit = model_info
         .resolved_context_window()
         .and_then(|limit| (limit > 0).then_some(limit))
-        .map(|limit| limit.saturating_mul(model_info.effective_context_window_percent) / 100)
         .map(|limit| (limit.saturating_mul(crate::stage_one::CONTEXT_WINDOW_PERCENT) / 100).max(1))
         .and_then(|limit| usize::try_from(limit).ok())
         .unwrap_or(crate::stage_one::DEFAULT_ROLLOUT_TOKEN_LIMIT);

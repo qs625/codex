@@ -652,7 +652,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         const hasOverride = catalogAware && (value.contextWindow ?? "").trim() !== "";
         const parsed = parseContextInput(value.contextWindow ?? "");
         const contextError = parsed === "invalid" ? configT("contextWindowMustBeAPositiveWholeNumber")
-          : catalogAware && typeof parsed === "number" ? contextLimitError(original?.effectiveMaxContextWindow, parsed) : null;
+          : catalogAware && typeof parsed === "number" ? contextLimitError(original?.catalogMaxContextWindow, parsed) : null;
         const contextErrorId = `config-model-context-${key}-error`;
         const contextHintId = `config-model-context-${key}-hint`;
         const removable = original ? original.index !== null : true;
@@ -662,7 +662,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         const hint = catalogAware
           ? configT("modelCatalogHint", {
             catalog: String(original?.catalogContextWindow ?? configT("unavailable")),
-            max: String(original?.effectiveMaxContextWindow ?? original?.catalogContextWindow ?? configT("unavailable")),
+            max: String(original?.catalogMaxContextWindow ?? original?.catalogContextWindow ?? configT("unavailable")),
           })
           : configT("modelNoCatalogLimit");
         return <fieldset className={`config-provider-model-row${value.remove ? " config-provider-model-row-removed" : ""}`} key={key} data-provider={value.provider}

@@ -54,6 +54,7 @@ export type ContextUsageAnalysis = {
   budgetUsedPercent: number;
   usedTokens: number | null;
   contextWindowTokens: number | null;
+  compactTriggerTokens: number | null;
   loadedSkills: number;
   totalSkills: number;
   totalConcreteLoads: number;
@@ -252,6 +253,7 @@ function buildEmptyContextUsageAnalysis(
     budgetUsedPercent: 0,
     usedTokens: null,
     contextWindowTokens: null,
+    compactTriggerTokens: null,
     loadedSkills: 0,
     totalSkills: totalSkillMetadataCount,
     totalConcreteLoads: 0,
@@ -314,6 +316,7 @@ function buildEstimatedContextUsageAnalysis(
       snapshot.tokenUsage,
       modelContextWindowOverride,
     ),
+    compactTriggerTokens: null,
     loadedSkills: loadedConcreteSkills.length,
     totalSkills: normalizedTotalSkills,
     totalConcreteLoads,
@@ -388,6 +391,7 @@ export function buildComposerContextUsage(
     fillPercent: percent == null ? 0 : Math.min(100, percent),
     usedTokens: known && typeof last === "number" ? last : null,
     windowTokens: known ? window : null,
+    compactTriggerTokens: contextUsage ? compactTriggerTokens(contextUsage) : null,
     categories,
   };
 }
@@ -456,6 +460,7 @@ function buildBackendContextUsageAnalysis(
       snapshot.tokenUsage,
       modelContextWindowOverride,
     ),
+    compactTriggerTokens: compactTriggerTokens(contextUsage),
     loadedSkills: loadedSkillCount,
     totalSkills: normalizedTotalSkills,
     totalConcreteLoads,
@@ -775,6 +780,13 @@ function backendBudget(contextUsage: ThreadContextUsage | null | undefined) {
     return null;
   }
   return { tokens, window, percent };
+}
+
+function compactTriggerTokens(contextUsage: ThreadContextUsage) {
+  const trigger = contextUsage.compactTriggerTokens;
+  return typeof trigger === "number" && Number.isSafeInteger(trigger) && trigger > 0
+    ? trigger
+    : null;
 }
 
 function contextWindowTokensFromTokenUsage(

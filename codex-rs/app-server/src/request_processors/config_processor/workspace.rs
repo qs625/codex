@@ -13,7 +13,7 @@ use thread_service::config::Config;
 const FORM_FIELDS: &[&str] = &[
     "model", "model_provider", "model_reasoning_effort", "model_verbosity",
     "approval_policy", "sandbox_mode", "web_search", "personality",
-    "model_auto_compact_ratio", "model_auto_compact_token_limit",
+    "model_auto_compact_ratio",
 ];
 
 fn safe_workspace_error(error: JSONRPCErrorError) -> JSONRPCErrorError {
@@ -110,7 +110,6 @@ fn project_model_options(
         model: String,
         provider: String,
         context_window: Option<i64>,
-        max_context_window: Option<i64>,
         readonly_reason: Option<String>,
     }
 
@@ -125,7 +124,7 @@ fn project_model_options(
             let model = option.get("model")?.as_str()?.to_owned();
             let provider = option.get("provider")?.as_str()?.to_owned();
             let simple = option.as_table().is_some_and(|table| table.keys()
-                .all(|key| matches!(key.as_str(), "model" | "provider" | "context_window" | "max_context_window")));
+                .all(|key| matches!(key.as_str(), "model" | "provider" | "context_window")));
             let reason = if !user_scope {
                 Some("Model entries in this source are read-only here.".into())
             } else if simple {
@@ -138,7 +137,6 @@ fn project_model_options(
                 model,
                 provider,
                 context_window: option.get("context_window").and_then(toml::Value::as_integer),
-                max_context_window: option.get("max_context_window").and_then(toml::Value::as_integer),
                 readonly_reason: reason,
             })
         })
@@ -165,11 +163,6 @@ fn project_model_options(
             let configured_override = configured
                 .iter()
                 .find(|row| &row.provider == provider && row.model == model.slug);
-            // The row's own `max_context_window` overrides the catalog value;
-            // it is never a `min`, so an over-limit value is reported verbatim.
-            let effective_max = configured_override
-                .and_then(|row| row.max_context_window)
-                .or(model.max_context_window);
             seen.insert(key);
             rows.push(ConfigWorkspaceModelOption {
                 index: configured_override.map(|row| row.index),
@@ -182,7 +175,6 @@ fn project_model_options(
                 }),
                 catalog_context_window: model.context_window,
                 catalog_max_context_window: model.max_context_window,
-                effective_max_context_window: effective_max,
                 context_window: configured_override.and_then(|row| row.context_window),
                 readonly_reason: configured_override
                     .map(|row| row.readonly_reason.clone())
@@ -201,7 +193,6 @@ fn project_model_options(
             source: Some(ConfigWorkspaceModelSource::Configured),
             catalog_context_window: None,
             catalog_max_context_window: None,
-            effective_max_context_window: None,
             context_window: row.context_window,
             readonly_reason: row.readonly_reason,
         });
@@ -717,7 +708,6 @@ model_provider = "traex"
             assert_eq!(row.provider, "traex");
             assert!(row.index.is_none());
             assert!(row.catalog_context_window.is_some());
-            assert!(row.effective_max_context_window.is_some());
         }
         // The GPT model the user relies on is present from the catalog.
         assert!(
@@ -786,28 +776,5 @@ provider = "traex"
                 .any(|row| row.model == "gpt-6.1-sol"
                     && row.source == Some(ConfigWorkspaceModelSource::Catalog))
         );
-    }
-
-    /// The row's `max_context_window` overrides the catalog value (not a `min`),
-    /// even when it exceeds the catalog max.
-    #[test]
-    fn configured_max_context_window_overrides_catalog_value() {
-        let layer = user_layer(
-            r#"
-model_provider = "traex"
-
-[[model_options]]
-model = "gpt-6.1-sol"
-provider = "traex"
-max_context_window = 99999999
-"#,
-        );
-        let rows = project_model_options(Some(&layer), Some("traex"), None, true);
-        let row = rows
-            .iter()
-            .find(|row| row.model == "gpt-6.1-sol")
-            .expect("row");
-        assert_eq!(row.source, Some(ConfigWorkspaceModelSource::Override));
-        assert_eq!(row.effective_max_context_window, Some(99999999));
     }
 }

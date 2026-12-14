@@ -828,7 +828,7 @@ test("Rust-serialized compact observation drives percent, count and window toget
       outputTokens: 0, reasoningOutputTokens: 0 },
     last: { totalTokens: 241249, inputTokens: 240867, cachedInputTokens: 0,
       outputTokens: 382, reasoningOutputTokens: 0 },
-    modelContextWindow: 475000,
+    modelContextWindow: 500000,
   };
   thread.contextUsage = JSON.parse(readFileSync(
     new URL("../testFixtures/compactBudgetUsage.json", import.meta.url), "utf8",
@@ -836,8 +836,8 @@ test("Rust-serialized compact observation drives percent, count and window toget
   const analysis = buildContextUsageAnalysis(thread, 0, 872000);
   const composer = buildComposerContextUsage(thread, 872000);
   assert.equal(analysis.usedTokens, 242375);
-  assert.equal(analysis.contextWindowTokens, 475000);
-  assert.equal(analysis.budgetUsedPercent, 51);
+  assert.equal(analysis.contextWindowTokens, 500000);
+  assert.equal(analysis.budgetUsedPercent, 48);
   assert.equal(composer.usedTokens, analysis.usedTokens);
   assert.equal(composer.windowTokens, analysis.contextWindowTokens);
   assert.equal(composer.percent, analysis.budgetUsedPercent);
@@ -846,9 +846,9 @@ test("Rust-serialized compact observation drives percent, count and window toget
     thread.contextUsage!.budgetContextWindow = invalid;
     const fallback = buildComposerContextUsage(thread, 872000);
     assert.equal(fallback.usedTokens, 241249);
-    assert.equal(fallback.windowTokens, 475000);
+    assert.equal(fallback.windowTokens, 500000);
   }
-  thread.contextUsage!.budgetContextWindow = 475000;
+  thread.contextUsage!.budgetContextWindow = 500000;
   thread.contextUsage!.budgetTokens = 0;
   thread.contextUsage!.budgetUsedPercent = 0;
   assert.equal(buildComposerContextUsage(thread).usedTokens, 0);
