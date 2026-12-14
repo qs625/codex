@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>整体视觉方向 · 设计 review</title>
+<style>
+:root{--bg:#fafaf9;--panel:#fff;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.14);--text:#1d1d1f;--muted:#6b6560;--accent:#2563eb;--ok:#1e9e5a;--warn:#c2760a;--bad:#c0392b}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.layout{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:20px 12px 32px;border-right:1px solid var(--line);background:rgba(250,250,249,.94);backdrop-filter:blur(8px);min-width:0}
+nav.toc .brand{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 12px;padding:0 8px;line-height:1.5}
+nav.toc ol{list-style:none;margin:0;padding:0}
+nav.toc a{display:block;padding:5px 8px;border-radius:7px;color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}
+nav.toc a:hover{background:rgba(0,0,0,.05)}
+nav.toc a .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:6px}
+nav.toc .sep{height:1px;background:var(--line);margin:10px 6px}
+nav.toc summary{display:none}
+nav.toc .toc-details{min-width:0}
+main{padding:28px 34px 90px;max-width:1120px;min-width:0}
+section{scroll-margin-top:16px;padding-bottom:26px;margin-bottom:26px;border-bottom:1px solid var(--line)}
+section:last-of-type{border-bottom:0}
+h1{font-size:20px;line-height:1.35;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:14.5px;margin:0 0 4px;font-weight:600}
+h2 .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px;font-weight:500}
+h3{font-size:11.5px;margin:16px 0 5px;font-weight:650;color:var(--muted);letter-spacing:.05em;text-transform:uppercase}
+p{margin:6px 0}
+p.sub{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+.lead{font-size:13px;color:#3f3c38;margin:8px 0 14px}
+figure{margin:12px 0 0}
+button.shot{display:block;width:100%;padding:0;margin:0;border:1px solid var(--line2);border-radius:10px;background:#fff;cursor:zoom-in;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+button.shot:hover{border-color:rgba(0,0,0,.24)}
+button.shot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.shot img{display:block;width:100%;height:auto}
+figcaption{font-size:11.5px;color:var(--muted);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap}
+figcaption .src{color:var(--muted)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.pair.tight{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
+.label{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 4px;font-weight:650}
+.note{border-left:2px solid var(--line2);padding:2px 0 2px 11px;color:#4a4743;font-size:12.5px;margin:12px 0}
+.note.warn{border-left-color:var(--bad)}
+.refgap{border:1px dashed rgba(178,59,59,.4);border-radius:10px;padding:12px 14px;background:#fdf7f7;color:#7c3a3a;font-size:12px;line-height:1.55}
+ul.tight{margin:6px 0;padding-left:18px}
+ul.tight li{margin:3px 0}
+code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:11.5px;background:rgba(0,0,0,.05);padding:1px 4px;border-radius:4px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:12px;margin:8px 0}
+th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:650;font-size:11px;letter-spacing:.03em}
+td code{white-space:normal;overflow-wrap:anywhere}
+.tablewrap{overflow-x:auto}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:10px 0}
+.sw{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+.sw .chip{height:34px}
+.sw .m{padding:5px 7px;font-size:10.5px;color:var(--muted);line-height:1.45}
+.sw .m b{display:block;color:var(--text);font-size:11.5px;font-weight:600}
+.scale{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;margin:8px 0}
+.scale div{display:flex;align-items:baseline;gap:5px}
+.scale span{font-size:10px;color:var(--muted)}
+dialog.review-lightbox{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100vw;height:100vh;overflow:hidden}
+dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
+.review-lightbox__dialog{position:relative;width:96vw;height:94vh;max-width:96vw;max-height:94vh;margin:3vh auto;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.review-lightbox__image{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:10px;background:#fff}
+.review-lightbox__caption{color:rgba(255,255,255,.84);font-size:12px;margin-top:10px;text-align:center;max-width:90vw}
+.review-lightbox__close{position:absolute;top:-6px;right:-6px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(20,20,22,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer}
+.review-lightbox__close:focus-visible{outline:2px solid #fff;outline-offset:2px}
+body.lb-open{overflow:hidden}
+@media (min-width:861px){
+  nav.toc .toc-details:not([open]) summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 8px 8px;cursor:pointer;list-style:none;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:650}
+  nav.toc .toc-details:not([open]) summary::-webkit-details-marker{display:none}
+  nav.toc .toc-details:not([open]) .toc-chev{font-size:12px}
+}
+@media (max-width:860px){
+  html{scroll-padding-top:56px}
+  .layout{grid-template-columns:minmax(0,1fr)}
+  nav.toc{position:sticky;top:0;z-index:20;height:auto;max-height:none;overflow:visible;border-right:0;border-bottom:1px solid var(--line);padding:0;background:rgba(250,250,249,.97)}
+  nav.toc summary{display:flex;align-items:center;justify-content:space-between;gap:10px;height:44px;padding:0 16px;cursor:pointer;list-style:none;font-size:12.5px;font-weight:600;color:var(--text);-webkit-user-select:none;user-select:none}
+  nav.toc summary::-webkit-details-marker{display:none}
+  nav.toc summary:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+  nav.toc .toc-chev{font-size:14px;color:var(--muted);transition:transform .15s ease;line-height:1}
+  nav.toc .toc-details[open] .toc-chev{transform:rotate(180deg)}
+  nav.toc .toc-details:not([open]) .brand{display:none}
+  nav.toc .toc-details:not([open]) > ol{display:none}
+  nav.toc .toc-details[open] .brand{display:block;margin:2px 16px 6px;padding:0}
+  nav.toc .toc-details[open] > ol{display:block;max-height:40vh;overflow-y:auto;overscroll-behavior:contain;padding:0 12px 10px}
+  main{padding:18px 16px 64px}
+  .pair,.grid3{grid-template-columns:minmax(0,1fr)}
+  .review-lightbox__dialog{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}
+  .review-lightbox__image{border-radius:0}
+  .review-lightbox__close{top:8px;right:8px;width:44px;height:44px}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="设计步骤目录">
+  <details class="toc-details">
+    <summary class="toc-summary"><span class="toc-summary-label">目录 · 9 步</span><span class="toc-chev" aria-hidden="true">⌄</span></summary>
+    <p class="brand">Morpheus · 视觉方向 v1</p>
+    <ol><li><a href="#baseline"><span class="n">1</span>现状 baseline</a></li><li><a href="#refs"><span class="n">2</span>参考 App 证据</a></li><li><a href="#language"><span class="n">3</span>视觉语言</a></li><li><a href="#main"><span class="n">4</span>主界面 现状 vs 设计</a></li><li><a href="#config"><span class="n">5</span>配置页 现状 vs 设计</a></li><li><a href="#right"><span class="n">6</span>右栏与 Thread 分析</a></li><li><a href="#controls"><span class="n">7</span>控件统一 contract</a></li><li><a href="#brief"><span class="n">8</span>实现 brief</a></li><li><a href="#accept"><span class="n">9</span>验收矩阵</a></li></ol>
+  </details>
+</nav>
+<main>
+
+<h1>整体视觉方向 · 现状 vs 设计</h1>
+<p class="sub">Morpheus 客户端 · 2026-12-14 · 只改视觉与密度，不改功能结构、导航形态与交互语义</p>
+<p class="lead">用户原话「整体 ui 感觉也不好看」。这版不是局部打磨：把侧栏、对话、右栏、配置页放进同一套层级、留白与控件语言里。所有设计图都以真实界面为底（真实 baseline 截图 + 同几何 fixture），不改变任何功能。</p>
+<div class="note">证据等级：baseline 与参考图是真实运行截图；三张设计态均为同几何 fixture 渲染（非运行证据），字段、文案与控件位置按 baseline 复刻，只改视觉与密度。</div>
+
+<section id="baseline">
+<h2><span class="n">1</span>现状 baseline</h2>
+<p class="sub">安装态客户端真实运行，1728×1085。三张分别对应主界面、配置页（已含 <code>d1019f0dfc</code> 删除解释文案）、右栏内置浏览器。</p>
+<div class="grid3">
+<figure id="rv-baseline-main">
+  <button type="button" class="shot " data-morpheus-review-image="assets/baseline-01-main-chat.png" data-caption="现状 · 主界面 + 对话 + 右栏" data-source="安装态客户端真实截图 · 1728×1085">
+    <img src="assets/baseline-01-main-chat.png" alt="Morpheus 现状主界面：左侧项目树、中间对话、右侧内置浏览器">
+  </button>
+  <figcaption><span>现状 · 主界面 + 对话 + 右栏</span><span class="src">安装态客户端真实截图 · 1728×1085</span></figcaption>
+</figure>
+<figure id="rv-baseline-config">
+  <button type="button" class="shot " data-morpheus-review-image="assets/baseline-03-config.png" data-caption="现状 · 配置页（已删解释文案）" data-source="安装态客户端真实截图 · 1728×1085">
+    <img src="assets/baseline-03-config.png" alt="Morpheus 现状配置页：左侧 Application / Providers / Instructions / Compact / Skills 导航，Language 与 Display 字段，Android Companion 卡片，右侧内置浏览器">
+  </button>
+  <figcaption><span>现状 · 配置页（已删解释文案）</span><span class="src">安装态客户端真实截图 · 1728×1085</span></figcaption>
+</figure>
+<figure id="rv-baseline-browser">
+  <button type="button" class="shot " data-morpheus-review-image="assets/baseline-04-browser-panel.png" data-caption="现状 · 内置浏览器" data-source="安装态客户端真实截图 · 1728×1085">
+    <img src="assets/baseline-04-browser-panel.png" alt="Morpheus 现状内置浏览器面板">
+  </button>
+  <figcaption><span>现状 · 内置浏览器</span><span class="src">安装态客户端真实截图 · 1728×1085</span></figcaption>
+</figure>
+</div>
+<h3>观察到的问题</h3>
+<ul class="tight">
+<li>层级靠字号和颜色堆叠，缺少稳定节奏：侧栏标题、树节点、对话正文、右栏标题字号差只有 0.5–1px，扫读时没有主次。</li>
+<li>侧栏树每行约 50px 高、计数徽标 + 状态词 + 角色词同时出现，一列里三种强调；选中态用整块高亮，和悬停态区分弱。</li>
+<li>对话区气泡同时有 16px 圆角、边框、阴影、半透明底，与工具卡片的 9–12px 圆角混在一起，卡片感过重。</li>
+<li>输入区叠了三层描边/阴影（shell、input-shell、input），聚焦时出现三层蓝色环。</li>
+<li>配置页字段 label 与控件之间没有统一行高；字段值来源、说明小字与状态条混在一起，视觉层级不稳。</li>
+<li>右栏 Browser 的 tab、地址栏、图标按钮各自不同高度和圆角。</li>
+</ul>
+</section>
+
+<section id="refs">
+<h2><span class="n">2</span>参考 App 证据</h2>
+<p class="sub">三张真实运行截图（Codex 桌面端、Vercel、GitHub），只借鉴可迁移的排版与控件规则，不复制品牌或布局。</p>
+<div class="grid3">
+<figure id="rv-ref-chatgpt">
+  <button type="button" class="shot " data-morpheus-review-image="assets/ref-chatgpt-desktop-conversation.png" data-caption="参考 · Codex 桌面端" data-source="真实运行截图（本机 Codex 桌面端）">
+    <img src="assets/ref-chatgpt-desktop-conversation.png" alt="Codex 桌面端对话界面：左侧会话与项目列表、中间窄栏正文、底部单一输入框">
+  </button>
+  <figcaption><span>参考 · Codex 桌面端</span><span class="src">真实运行截图（本机 Codex 桌面端）</span></figcaption>
+</figure>
+<figure id="rv-ref-vercel">
+  <button type="button" class="shot " data-morpheus-review-image="assets/ref-vercel-new-project.png" data-caption="参考 · Vercel 新建项目" data-source="真实网页截图 vercel.com/new · 1600×1000">
+    <img src="assets/ref-vercel-new-project.png" alt="Vercel 新建项目页：单列居中、强标题、弱说明、黑白主按钮">
+  </button>
+  <figcaption><span>参考 · Vercel 新建项目</span><span class="src">真实网页截图 vercel.com/new · 1600×1000</span></figcaption>
+</figure>
+<figure id="rv-ref-github">
+  <button type="button" class="shot " data-morpheus-review-image="assets/ref-github-issues.png" data-caption="参考 · GitHub Issues" data-source="真实网页截图 github.com · 1440×900">
+    <img src="assets/ref-github-issues.png" alt="GitHub Issues 列表：左侧窄导航、行内状态点、紧凑元信息">
+  </button>
+  <figcaption><span>参考 · GitHub Issues</span><span class="src">真实网页截图 github.com · 1440×900</span></figcaption>
+</figure>
+</div>
+<h3>采用 / 拒绝</h3>
+<div class="tablewrap"><table>
+<tr><th style="width:120px">参考</th><th>采用</th><th>拒绝</th></tr>
+<tr><td>Codex 桌面端</td><td>正文单列定宽居中、消息之间只用留白分隔；输入框只有一层描边，聚焦才出现强调环。</td><td>深色主题、单一会话列表（Morpheus 必须保留项目/agent 树与右栏）。</td></tr>
+<tr><td>Vercel</td><td>页面级「强标题 + 弱一行说明 + 右上操作」的三段式；主操作黑底白字、次操作白底描边。</td><td>大留白营销页节奏、渐变插画；Morpheus 是高频工作台，密度要更高。</td></tr>
+<tr><td>GitHub Issues</td><td>行内 7px 状态点 + 单行元信息；表头小写字距；行高 40px 左右、hover 仅轻微加深。</td><td>标签墙（Morpheus 不需要多标签堆叠）、筛选器下拉的复杂结构。</td></tr>
+</table></div>
+</section>
+
+<section id="language">
+<h2><span class="n">3</span>视觉语言</h2>
+<h3>字号阶梯</h3>
+<div class="scale">
+<div><b style="font-size:20px;font-weight:650;letter-spacing:-.01em">页面标题</b><span>20 / 650</span></div>
+<div><b style="font-size:14.5px;font-weight:600">分区标题</b><span>14.5 / 600</span></div>
+<div><b style="font-size:13.5px">正文</b><span>13.5 / 400</span></div>
+<div><b style="font-size:13px;font-weight:600">行主名</b><span>13 / 600</span></div>
+<div><b style="font-size:12.5px">控件与列表</b><span>12.5 / 400</span></div>
+<div><b style="font-size:11px;letter-spacing:.06em;text-transform:uppercase">分区标签</b><span>11 / 650 caps</span></div>
+<div><b style="font-size:11px;color:#8c8881">元信息</b><span>11 / 400 muted</span></div>
+</div>
+<p>规则：同一屏最多 4 级（标题 / 分区 / 正文 / 元信息）。元信息统一 11px、色 <code>--ink3</code>，不再用 10.5/11/11.5 混排。</p>
+
+<h3>色彩与中性色</h3>
+<div class="swatches">
+<div class="sw"><div class="chip" style="background:#fafaf9"></div><div class="m"><b>Canvas</b>#fafaf9</div></div>
+<div class="sw"><div class="chip" style="background:#ffffff;border-bottom:1px solid #e9e7e2"></div><div class="m"><b>Surface</b>#ffffff</div></div>
+<div class="sw"><div class="chip" style="background:#f7f6f3"></div><div class="m"><b>Sidebar</b>#f7f6f3</div></div>
+<div class="sw"><div class="chip" style="background:#f6f5f2"></div><div class="m"><b>Subtle</b>#f6f5f2</div></div>
+<div class="sw"><div class="chip" style="background:#e9e7e2"></div><div class="m"><b>Line</b>#e9e7e2</div></div>
+<div class="sw"><div class="chip" style="background:#dcd9d2"></div><div class="m"><b>Line strong</b>#dcd9d2</div></div>
+<div class="sw"><div class="chip" style="background:#191918"></div><div class="m"><b>Ink</b>#191918</div></div>
+<div class="sw"><div class="chip" style="background:#5d5a55"></div><div class="m"><b>Ink 2</b>#5d5a55</div></div>
+<div class="sw"><div class="chip" style="background:#8c8881"></div><div class="m"><b>Ink 3</b>#8c8881</div></div>
+<div class="sw"><div class="chip" style="background:#1e9e5a"></div><div class="m"><b>Running</b>#1e9e5a</div></div>
+<div class="sw"><div class="chip" style="background:#c27a0a"></div><div class="m"><b>Waiting</b>#c27a0a</div></div>
+<div class="sw"><div class="chip" style="background:#c0392b"></div><div class="m"><b>Failed</b>#c0392b</div></div>
+<div class="sw"><div class="chip" style="background:#a6a29a"></div><div class="m"><b>Done</b>#a6a29a</div></div>
+<div class="sw"><div class="chip" style="background:#2563eb"></div><div class="m"><b>Focus</b>#2563eb</div></div>
+</div>
+<p>只保留一个强调色（focus ring）。状态色只用于 7px 圆点和状态词，不做大块底色；原来的渐变背景与米色径向光全部去掉，改为中性平面。</p>
+
+<h3>留白与圆角</h3>
+<div class="tablewrap"><table>
+<tr><th>层级</th><th>数值</th><th>用途</th></tr>
+<tr><td>行高</td><td>树 30px / 表格 40px / 表单 28px</td><td>三种密度各有唯一取值</td></tr>
+<tr><td>间距</td><td>4 / 8 / 12 / 16 / 24 / 28</td><td>不再出现 5/7/9/13 这类零散值</td></tr>
+<tr><td>圆角</td><td>控件 7px · 卡片 9–12px · 胶囊 999px</td><td>三级</td></tr>
+<tr><td>描边</td><td>1px <code>--line</code>（分隔）· 1px <code>--line2</code>（控件）</td><td>阴影只用于浮层</td></tr>
+</table></div>
+</section>
+
+<section id="main">
+<h2><span class="n">4</span>主界面 现状 vs 设计</h2>
+<p class="sub">动作：打开 /self 对话（左栏树 + 中栏对话 + 右栏 Browser）。下面是动作后的同一状态。</p>
+<div class="pair">
+<figure id="rv-main-before">
+  <button type="button" class="shot " data-morpheus-review-image="assets/baseline-01-main-chat.png" data-caption="现状" data-source="安装态真实截图">
+    <img src="assets/baseline-01-main-chat.png" alt="现状主界面">
+  </button>
+  <figcaption><span>现状</span><span class="src">安装态真实截图</span></figcaption>
+</figure>
+<figure id="rv-main-after">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-01-main-chat.png" data-caption="设计后" data-source="同几何 fixture 渲染（非运行证据）">
+    <img src="assets/design-01-main-chat.png" alt="设计后主界面：侧栏 296px、树行 30px、单层描边输入框、右栏 690px">
+  </button>
+  <figcaption><span>设计后</span><span class="src">同几何 fixture 渲染（非运行证据）</span></figcaption>
+</figure>
+</div>
+<h3>改了什么</h3>
+<ul class="tight">
+<li>侧栏 337→296px，树行 50→30px，角色词降到 11px muted，计数徽标压成 17px 高的浅底小签；选中态改为白底 + 1px 内描边，左侧 2px 竖条标识；「对话」分组与「暂无对话」空态按 baseline 原样保留。</li>
+<li>对话正文 13.5px / 行高 1.62，气泡去掉阴影与半透明，仅保留 1px 描边或浅底。</li>
+<li>输入区三层描边收敛为一层 1px，聚焦才出现 3px 柔光环；footer 指标降为 11px muted 单行。</li>
+<li>右栏宽度保持 baseline 的 690px（主面板 652 + 竖排图标栏 38），只统一 tab 24px 高、地址栏单行省略与图标按钮尺寸。</li>
+<li>目标条改为单行：状态签 + 目标名 + 摘要 + 用量 + 暂停/取消，不再让摘要挤成两行。</li>
+</ul>
+</section>
+
+<section id="config">
+<h2><span class="n">5</span>配置页 现状 vs 设计</h2>
+<p class="sub">动作：切到 Config → 应用。字段、顺序、校验与交互不变；设计图与 baseline 同为中文界面（应用 / 语言 / 显示 / 字体 / 字号 / 行高 / Android 配套应用），便于逐字对照。</p>
+<div class="pair">
+<figure id="rv-config-before">
+  <button type="button" class="shot " data-morpheus-review-image="assets/baseline-03-config.png" data-caption="现状（已删解释文案）" data-source="安装态真实截图 · 1728×1085">
+    <img src="assets/baseline-03-config.png" alt="现状配置页：无解释性说明文字，只有字段与分区标题（Application、Language、Display、Android Companion）">
+  </button>
+  <figcaption><span>现状</span><span class="src">安装态真实截图</span></figcaption>
+</figure>
+<figure id="rv-config-after">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-02-config.png" data-caption="设计后" data-source="同几何 fixture 渲染（非运行证据）">
+    <img src="assets/design-02-config.png" alt="设计后配置页：应用 / Provider / 指令 / Compact / Skill 导航，语言 / 显示 / 字体 / 字号 / 行高字段，Android 配套应用卡片只保留移动端连接二维码、WebSocket 地址、Bearer token">
+  </button>
+  <figcaption><span>设计后</span><span class="src">同几何 fixture 渲染（非运行证据）</span></figcaption>
+</figure>
+</div>
+<h3>改了什么</h3>
+<ul class="tight">
+<li>左侧导航固定 184px，导航项 28px 高（应用 / Provider / 指令 / Compact / Skill），顺序与 baseline 一致，当前项白底 + 1px 内描边，不再用整块浅蓝。</li>
+<li>字段行统一：label 12.5px muted 在左、控件 28px 高、1px <code>--line2</code>、7px 圆角；字号 / 行高这类短数值输入固定 88px 宽。删除解释文案后，字段之间只靠行距与分区标题分组，不再有说明小字。</li>
+<li>Android 配套应用卡片：标题行只放「移动端连接二维码」+ 单一「显示二维码」按钮，字段只剩 WebSocket 地址与 Bearer token；不新增说明句。</li>
+<li>分区之间用 22–24px 间距 + 13px/650 分区标题（显示 / Android 配套应用），标题与首个字段之间 8px。</li>
+</ul>
+<div class="note warn">配置页 baseline 已在 <code>d1019f0dfc</code>（删除解释文案）之后用安装态客户端重取：左侧不再有「作用域」切换，标题下不再有说明句，Android 配套应用卡片只剩标题行 + WebSocket 地址 + Bearer token。设计态是同几何 fixture 渲染（非运行证据），结构与 baseline 逐项对齐、只改视觉与密度：控件统一 28px、7px 圆角，分区标题统一 13px/650，字段之间靠行距分组。</div>
+<div class="note">设计图与 baseline 结构一致：同样保留「Mobile listener unavailable…」状态条（当时环境 <code>ROOT_WORKER_MOBILE_LISTEN=off</code>），只是按常态填好了 WebSocket 地址与 token；设计图不删除任何运行态反馈。</div>
+</section>
+
+<section id="right">
+<h2><span class="n">6</span>右栏与 Thread 分析</h2>
+<p class="sub">动作：点右栏竖排图标「Thread 分析」。右栏保持 baseline 的 690px 宽，沿用现有分区（Goal / Tasks / Context / Monitors / Skills），只重排间距与层级。</p>
+<figure id="rv-right-analysis">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-03-analysis.png" data-caption="设计后 · Thread 分析" data-source="同几何 fixture 渲染（非运行证据）· 数值为示意占位">
+    <img src="assets/design-03-analysis.png" alt="设计后 Thread 分析右栏：Goal / Tasks / Context / Monitors / Skills 分区，分区标题 12px 加粗，Context 用两列类别占比">
+  </button>
+  <figcaption><span>设计后 · Thread 分析</span><span class="src">同几何 fixture 渲染（非运行证据）</span></figcaption>
+</figure>
+<ul class="tight">
+<li>分区之间用 1px 分隔线 + 14px 间距，分区标题 12px/600，次级标签 11px muted；不再用卡片堆叠。</li>
+<li>Context 沿用现有分区结构（用量 / 百分比 / 类别占比），类别改为两列 6px 圆点 + 11px 标签 + 右对齐百分比；示例数值见下条，均由运行时提供。</li>
+<li>Goal 的操作按钮放在分区标题右侧；Tasks / Monitors / Skills 的计数与空态文案沿用现有内容。</li>
+<li>右栏竖排图标统一 28×28、7px 圆角，当前项白底内描边。</li>
+<li>图中 Lifetime、9M tokens / 21h 49m、311.7K/500K、62% 与类别占比均为示意占位（fixture 合成，非运行证据），不新增真实指标口径；实现沿用现有 Thread Analysis 字段，数值由运行时提供。</li>
+</ul>
+</section>
+
+<section id="controls">
+<h2><span class="n">7</span>控件统一 contract</h2>
+<div class="tablewrap"><table>
+<tr><th style="width:110px">控件</th><th>规则</th><th>状态</th></tr>
+<tr><td>主按钮</td><td>28px 高、7px 圆角、黑底白字 <code>#191918</code>、12.5px</td><td>hover 提亮 4%；disabled 40% 不透明</td></tr>
+<tr><td>次按钮</td><td>白底、1px <code>--line2</code>、同高同圆角</td><td>hover 底色 <code>--sub</code></td></tr>
+<tr><td>图标按钮</td><td>26×26、7px 圆角、<code>--ink2</code>；仅图标，必须有 aria-label + title</td><td>hover 浅底；禁用降到 40%</td></tr>
+<tr><td>输入框</td><td>28px 高、1px <code>--line2</code>、7px 圆角、12.5px；只一层描边</td><td>focus：边框转 <code>#c9c6be</code> + 3px 柔光环；error：边框 <code>#c0392b</code></td></tr>
+<tr><td>下拉</td><td>与输入框同高同圆角，右侧 11px chevron</td><td>展开时 chevron 翻转，面板阴影仅浮层</td></tr>
+<tr><td>标签 chip</td><td>18px 高、5px 圆角、<code>--sub</code> 底、11px</td><td>不承担状态色；状态色只给圆点</td></tr>
+<tr><td>状态点</td><td>7px 圆点：running 绿 / waiting 琥珀 / failed 红 / done 灰；waiting 只用于项目树「等待事件」等已有状态</td><td>旁边必须跟文字状态，不能只靠颜色；控制台实例列表不出现 waiting</td></tr>
+<tr><td>焦点环</td><td>2px <code>#2563eb</code>、offset 2px，只在键盘 :focus-visible 出现</td><td>非交互标题永不画环</td></tr>
+</table></div>
+</section>
+
+<section id="brief">
+<h2><span class="n">8</span>实现 brief</h2>
+<h3>范围</h3>
+<p>只改样式与少量 className，不改组件树、状态、协议与文案语义。建议落点：<code>apps/root-worker-prototype/src/styles.css</code>（主样式）、<code>components/ConfigWorkspace.css</code>（配置页）、<code>components/CloudAgentConsole.css</code>（云端 Agent 列表，与 Tranche B 共用）。</p>
+<h3>CSS 变量</h3>
+<pre style="background:#f6f5f2;border:1px solid #e9e7e2;border-radius:8px;padding:10px 12px;font-size:11.5px;overflow:auto"><code>:root{
+  --mx-ink:#191918; --mx-ink2:#5d5a55; --mx-ink3:#8c8881; --mx-ink4:#b3afa7;
+  --mx-line:#e9e7e2; --mx-line2:#dcd9d2; --mx-sub:#f6f5f2;
+  --mx-focus:#2563eb; --mx-run:#1e9e5a; --mx-wait:#c27a0a; --mx-fail:#c0392b;
+  --mx-r-ctl:7px; --mx-r-card:10px; --mx-row-tree:30px; --mx-row-table:40px;
+}</code></pre>
+<h3>约束（禁止路径）</h3>
+<ul class="tight">
+<li>不得改布局栅格数量、右栏位置、tab 结构、导航形态。</li>
+<li>不得删除任何现有字段、状态或操作；不得把说明性文案改成新文案。</li>
+<li>本版不改组件树、不新增分区；配置页只调间距/层级，Thread 分析沿用 Goal / Tasks / Context / Monitors / Skills。</li>
+<li>不得用纯颜色表达状态；状态点必须配文字。</li>
+<li>不得给非交互元素加 tabindex 或焦点环。</li>
+<li>不得引入 CDN 字体；继续用系统字体栈。</li>
+</ul>
+<h3>落地顺序</h3>
+<ol class="tight">
+<li>先落 CSS 变量与基础面（canvas / surface / sidebar / line），视觉回归对比 baseline。</li>
+<li>再落树与列表行密度（30px / 40px）。</li>
+<li>再落控件（按钮 / 输入 / 下拉 / chip / 状态点）。</li>
+<li>最后落配置页与右栏。</li>
+</ol>
+</section>
+
+<section id="accept">
+<h2><span class="n">9</span>验收矩阵</h2>
+<div class="tablewrap"><table>
+<tr><th>#</th><th>检查项</th><th>判据</th></tr>
+<tr><td>1</td><td>字号阶梯</td><td>同一屏不超过 4 级；元信息统一 11px</td></tr>
+<tr><td>2</td><td>侧栏密度</td><td>树行 30±1px；角色词 11px；计数签 17px 高</td></tr>
+<tr><td>3</td><td>选中态</td><td>白底 + 1px 内描边 + 2px 竖条，与 hover 可区分</td></tr>
+<tr><td>4</td><td>输入区描边</td><td>常态仅 1 层 1px；聚焦仅 1 层柔光环</td></tr>
+<tr><td>5</td><td>控件高度</td><td>输入/下拉/按钮均为 28px（小号 26px）</td></tr>
+<tr><td>6</td><td>圆角</td><td>控件 7px、卡片 9–12px，无其它取值</td></tr>
+<tr><td>7</td><td>状态色</td><td>只有 7px 圆点与状态词带色，无大块状态底色</td></tr>
+<tr><td>8</td><td>键盘焦点</td><td>Tab 遍历时控件显示 2px 蓝环；标题不出现环</td></tr>
+<tr><td>9</td><td>对比度</td><td>正文/次要文字 ≥ 4.5:1；元信息 ≥ 4.5:1</td></tr>
+<tr><td>10</td><td>窄屏</td><td>≤1100px 右栏可收；≤860px 单列，无横向滚动</td></tr>
+<tr><td>11</td><td>结构不变</td><td>功能入口、字段、顺序、文案与 baseline 一致</td></tr>
+<tr><td>12</td><td>回归</td><td>现有前端测试 + tsc 通过；安装态逐屏比对 baseline</td></tr>
+</table></div>
+</section>
+
+</main>
+</div>
+
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览">
+  <div class="review-lightbox__dialog">
+    <button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button>
+    <img class="review-lightbox__image" alt="设计稿图片预览">
+    <p class="review-lightbox__caption"></p>
+  </div>
+</dialog>
+
+<script>
+(function(){
+  var dlg=document.getElementById('review-lightbox');
+  var img=dlg.querySelector('.review-lightbox__image');
+  var cap=dlg.querySelector('.review-lightbox__caption');
+  var closeBtn=dlg.querySelector('.review-lightbox__close');
+  var lastTrigger=null;
+  function open(btn){
+    var src=btn.getAttribute('data-morpheus-review-image');
+    var inner=btn.querySelector('img');
+    if(inner && inner.getAttribute('src')!==src){return;}
+    lastTrigger=btn;
+    img.src=src;
+    img.alt=(inner&&inner.getAttribute('alt'))||btn.getAttribute('data-caption')||'设计稿图片';
+    cap.textContent=btn.getAttribute('data-caption')||img.alt;
+    document.body.classList.add('lb-open');
+    if(typeof dlg.showModal==='function'){dlg.showModal();}else{dlg.setAttribute('open','');}
+    closeBtn.focus();
+  }
+  function close(){
+    if(dlg.open){dlg.close();}else{dlg.removeAttribute('open');}
+    document.body.classList.remove('lb-open');
+    if(lastTrigger){lastTrigger.focus();lastTrigger=null;}
+  }
+  document.querySelectorAll('button.shot').forEach(function(btn){
+    btn.addEventListener('click',function(){open(btn);});
+    btn.addEventListener('keydown',function(e){
+      if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();open(btn);}
+    });
+  });
+  var tocDetails=document.querySelector('nav.toc .toc-details');
+  var tocMQ=window.matchMedia('(max-width:860px)');
+  function syncToc(){ if(!tocDetails) return; if(tocMQ.matches){ tocDetails.removeAttribute('open'); } else { tocDetails.setAttribute('open',''); } }
+  syncToc();
+  if(tocMQ.addEventListener){ tocMQ.addEventListener('change',syncToc); } else if(tocMQ.addListener){ tocMQ.addListener(syncToc); }
+  if(tocDetails){
+    tocDetails.addEventListener('click',function(e){
+      var a=e.target.closest('a[href^="#"]');
+      if(a && tocMQ.matches){tocDetails.removeAttribute('open');}
+    });
+  }
+  closeBtn.addEventListener('click',close);
+  dlg.addEventListener('click',function(e){if(e.target===dlg){close();}});
+  dlg.addEventListener('cancel',function(e){e.preventDefault();close();});
+})();
+</script>
+</body>
+</html>

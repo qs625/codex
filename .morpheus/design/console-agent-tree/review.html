@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>控制台 agent 层级树 · 设计 review</title>
+<style>
+:root{--bg:#fafaf9;--panel:#fff;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.14);--text:#1d1d1f;--muted:#6b6560;--accent:#2563eb;--ok:#1e9e5a;--warn:#c2760a;--bad:#c0392b}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.layout{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:20px 12px 32px;border-right:1px solid var(--line);background:rgba(250,250,249,.94);backdrop-filter:blur(8px);min-width:0}
+nav.toc .brand{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 12px;padding:0 8px;line-height:1.5}
+nav.toc ol{list-style:none;margin:0;padding:0}
+nav.toc a{display:block;padding:5px 8px;border-radius:7px;color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}
+nav.toc a:hover{background:rgba(0,0,0,.05)}
+nav.toc a .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:6px}
+nav.toc .sep{height:1px;background:var(--line);margin:10px 6px}
+nav.toc summary{display:none}
+nav.toc .toc-details{min-width:0}
+main{padding:28px 34px 90px;max-width:1120px;min-width:0}
+section{scroll-margin-top:16px;padding-bottom:26px;margin-bottom:26px;border-bottom:1px solid var(--line)}
+section:last-of-type{border-bottom:0}
+h1{font-size:20px;line-height:1.35;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:14.5px;margin:0 0 4px;font-weight:600}
+h2 .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px;font-weight:500}
+h3{font-size:11.5px;margin:16px 0 5px;font-weight:650;color:var(--muted);letter-spacing:.05em;text-transform:uppercase}
+p{margin:6px 0}
+p.sub{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+.lead{font-size:13px;color:#3f3c38;margin:8px 0 14px}
+figure{margin:12px 0 0}
+button.shot{display:block;width:100%;padding:0;margin:0;border:1px solid var(--line2);border-radius:10px;background:#fff;cursor:zoom-in;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+button.shot:hover{border-color:rgba(0,0,0,.24)}
+button.shot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.shot img{display:block;width:100%;height:auto}
+figcaption{font-size:11.5px;color:var(--muted);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap}
+figcaption .src{color:var(--muted)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.pair.tight{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
+.label{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 4px;font-weight:650}
+.note{border-left:2px solid var(--line2);padding:2px 0 2px 11px;color:#4a4743;font-size:12.5px;margin:12px 0}
+.note.warn{border-left-color:var(--bad)}
+.refgap{border:1px dashed rgba(178,59,59,.4);border-radius:10px;padding:12px 14px;background:#fdf7f7;color:#7c3a3a;font-size:12px;line-height:1.55}
+ul.tight{margin:6px 0;padding-left:18px}
+ul.tight li{margin:3px 0}
+code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:11.5px;background:rgba(0,0,0,.05);padding:1px 4px;border-radius:4px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:12px;margin:8px 0}
+th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:650;font-size:11px;letter-spacing:.03em}
+td code{white-space:normal;overflow-wrap:anywhere}
+.tablewrap{overflow-x:auto}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:10px 0}
+.sw{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+.sw .chip{height:34px}
+.sw .m{padding:5px 7px;font-size:10.5px;color:var(--muted);line-height:1.45}
+.sw .m b{display:block;color:var(--text);font-size:11.5px;font-weight:600}
+.scale{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;margin:8px 0}
+.scale div{display:flex;align-items:baseline;gap:5px}
+.scale span{font-size:10px;color:var(--muted)}
+dialog.review-lightbox{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100vw;height:100vh;overflow:hidden}
+dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
+.review-lightbox__dialog{position:relative;width:96vw;height:94vh;max-width:96vw;max-height:94vh;margin:3vh auto;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.review-lightbox__image{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:10px;background:#fff}
+.review-lightbox__caption{color:rgba(255,255,255,.84);font-size:12px;margin-top:10px;text-align:center;max-width:90vw}
+.review-lightbox__close{position:absolute;top:-6px;right:-6px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(20,20,22,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer}
+.review-lightbox__close:focus-visible{outline:2px solid #fff;outline-offset:2px}
+body.lb-open{overflow:hidden}
+@media (min-width:861px){
+  nav.toc .toc-details:not([open]) summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 8px 8px;cursor:pointer;list-style:none;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:650}
+  nav.toc .toc-details:not([open]) summary::-webkit-details-marker{display:none}
+  nav.toc .toc-details:not([open]) .toc-chev{font-size:12px}
+}
+@media (max-width:860px){
+  html{scroll-padding-top:56px}
+  .layout{grid-template-columns:minmax(0,1fr)}
+  nav.toc{position:sticky;top:0;z-index:20;height:auto;max-height:none;overflow:visible;border-right:0;border-bottom:1px solid var(--line);padding:0;background:rgba(250,250,249,.97)}
+  nav.toc summary{display:flex;align-items:center;justify-content:space-between;gap:10px;height:44px;padding:0 16px;cursor:pointer;list-style:none;font-size:12.5px;font-weight:600;color:var(--text);-webkit-user-select:none;user-select:none}
+  nav.toc summary::-webkit-details-marker{display:none}
+  nav.toc summary:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+  nav.toc .toc-chev{font-size:14px;color:var(--muted);transition:transform .15s ease;line-height:1}
+  nav.toc .toc-details[open] .toc-chev{transform:rotate(180deg)}
+  nav.toc .toc-details:not([open]) .brand{display:none}
+  nav.toc .toc-details:not([open]) > ol{display:none}
+  nav.toc .toc-details[open] .brand{display:block;margin:2px 16px 6px;padding:0}
+  nav.toc .toc-details[open] > ol{display:block;max-height:40vh;overflow-y:auto;overscroll-behavior:contain;padding:0 12px 10px}
+  main{padding:18px 16px 64px}
+  .pair,.grid3{grid-template-columns:minmax(0,1fr)}
+  .review-lightbox__dialog{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}
+  .review-lightbox__image{border-radius:0}
+  .review-lightbox__close{top:8px;right:8px;width:44px;height:44px}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="设计步骤目录">
+  <details class="toc-details">
+    <summary class="toc-summary"><span class="toc-summary-label">目录 · 12 步</span><span class="toc-chev" aria-hidden="true">⌄</span></summary>
+    <p class="brand">Morpheus Control · agent 树</p>
+    <ol><li><a href="#baseline"><span class="n">1</span>现状 baseline</a></li><li><a href="#refs"><span class="n">2</span>参考 App 证据</a></li><li><a href="#default"><span class="n">3</span>默认：展开一层</a></li><li><a href="#expanded"><span class="n">4</span>展开：深三层</a></li><li><a href="#collapsed"><span class="n">5</span>折叠到 /self</a></li><li><a href="#placeholder"><span class="n">6</span>空父节点占位</a></li><li><a href="#search"><span class="n">7</span>搜索</a></li><li><a href="#states"><span class="n">8</span>空 / 加载 / 错误</a></li><li><a href="#stop"><span class="n">9</span>停止确认</a></li><li><a href="#contract"><span class="n">10</span>交互 contract</a></li><li><a href="#brief"><span class="n">11</span>实现 brief</a></li><li><a href="#accept"><span class="n">12</span>验收矩阵</a></li></ol>
+  </details>
+</nav>
+<main>
+
+<h1>控制台主页 · agent 层级树</h1>
+<p class="sub">Morpheus Control 浏览器控制台 · 2026-12-14 · 把平铺列表改成 canonical task path 的父子树</p>
+<p class="lead">顶层是虚拟根 <code>/</code>，往下 <code>/self</code>，再往下是各 agent 自己 spawn 的 child。层级严格来自 task path，不按 owner 或 thread 分组。默认展开一层；每行给出名称、状态点、owner、创建时间、最近活动和右侧三个操作。新建向导、详情页、搜索全部保留。</p>
+<div class="note">证据等级：baseline 用控制台真实页面 HTML + 本地 mock API 渲染（非生产实例数据）；参考图是真实网页截图；设计态是与 baseline 同页面、同 CSS 的 fixture 合成图（非运行证据）。</div>
+<div class="note warn">已知限制：窄屏目录靠内联 JS 在 ≤860px 收起 details；若脚本未执行，窄屏会回退成展开目录（不影响图片与正文）。</div>
+
+<section id="baseline">
+<h2><span class="n">1</span>现状 baseline</h2>
+<p class="sub">当前控制台是平铺表格：所有 agent 同级排列，看不出谁 spawn 了谁。</p>
+<div class="pair">
+<figure id="rv-b-list">
+  <button type="button" class="shot " data-morpheus-review-image="assets/baseline-console-flat-list.png" data-caption="现状 · 平铺列表" data-source="控制台真实页面 + 本地 mock API · 1440×900">
+    <img src="assets/baseline-console-flat-list.png" alt="现状控制台平铺列表：所有 agent 同级排列">
+  </button>
+  <figcaption><span>现状 · 平铺列表</span><span class="src">控制台真实页面 + 本地 mock API · 1440×900</span></figcaption>
+</figure>
+<figure id="rv-b-detail">
+  <button type="button" class="shot " data-morpheus-review-image="assets/baseline-console-detail.png" data-caption="现状 · 详情页（保留）" data-source="控制台真实页面 + 本地 mock API · 1440×900">
+    <img src="assets/baseline-console-detail.png" alt="现状控制台详情页：返回列表、对话输入、实例信息">
+  </button>
+  <figcaption><span>现状 · 详情页（保留）</span><span class="src">控制台真实页面 + 本地 mock API · 1440×900</span></figcaption>
+</figure>
+</div>
+<h3>问题</h3>
+<ul class="tight">
+<li><code>/self/owner_dev_3/reviewer</code> 和 <code>/self</code> 同一列并排，父子关系只能靠读完整路径。</li>
+<li>没有层级折叠，agent 数量一多就是长列表；也看不出哪个 agent 有子 agent。</li>
+<li>表格只有「⋯」一个操作，打开对话 / 发消息 / 停止都要先进详情页。</li>
+</ul>
+</section>
+
+<section id="refs">
+<h2><span class="n">2</span>参考 App 证据</h2>
+<div class="grid3">
+<figure id="rv-b-ref1">
+  <button type="button" class="shot " data-morpheus-review-image="assets/ref-github-tree.png" data-caption="参考 · GitHub 文件树" data-source="真实网页截图 github.com · 1440×900">
+    <img src="assets/ref-github-tree.png" alt="GitHub 文件树：左侧目录树带展开箭头、缩进与选中高亮">
+  </button>
+  <figcaption><span>参考 · GitHub 文件树</span><span class="src">真实网页截图 github.com · 1440×900</span></figcaption>
+</figure>
+<figure id="rv-b-ref2">
+  <button type="button" class="shot " data-morpheus-review-image="assets/ref-github-tree-expanded.png" data-caption="参考 · GitHub 展开态" data-source="真实网页截图 github.com · 1440×900">
+    <img src="assets/ref-github-tree-expanded.png" alt="GitHub 文件树展开态：多级缩进、行高一致、当前项高亮">
+  </button>
+  <figcaption><span>参考 · GitHub 展开态</span><span class="src">真实网页截图 github.com · 1440×900</span></figcaption>
+</figure>
+</div>
+<h3>采用 / 拒绝</h3>
+<div class="tablewrap"><table>
+<tr><th style="width:130px">参考</th><th>采用</th><th>拒绝</th></tr>
+<tr><td>GitHub 文件树</td><td>每级 16px 缩进 + 1px 竖向引导线；展开箭头只在有子节点时出现；当前项整行浅底 + 左侧强调条。</td><td>文件图标体系、面包屑主导航（Morpheus 用路径列展示层级）。</td></tr>
+<tr><td>GitHub 表格行</td><td>40px 行高、hover 轻微加深、行内操作在 hover/focus 时才出现。</td><td>行内多标签堆叠、右侧多列统计。</td></tr>
+</table></div>
+</section>
+
+<section id="default">
+<h2><span class="n">3</span>默认：展开一层</h2>
+<p class="sub">动作：进入控制台主页。根 <code>/</code> 与 <code>/self</code> 展开，直接子 agent 可见，孙节点折叠（箭头朝右）。</p>
+<figure id="rv-b-default">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-01-tree-default.png" data-caption="动作后 · 默认展开一层" data-source="fixture 合成状态图（非运行证据）· 1440×900">
+    <img src="assets/design-01-tree-default.png" alt="设计后默认态：虚拟根 / 一行，/self 展开，直接子 agent 可见，孙节点折叠">
+  </button>
+  <figcaption><span>动作后 · 默认展开一层</span><span class="src">fixture 合成状态图（非运行证据）· 1440×900</span></figcaption>
+</figure>
+<div class="pair" style="margin-top:10px">
+<figure id="rv-b-default-ref">
+  <button type="button" class="shot " data-morpheus-review-image="assets/ref-github-tree.png" data-caption="本步参考 · GitHub 文件树" data-source="真实网页截图 github.com · 1440×900">
+    <img src="assets/ref-github-tree.png" alt="GitHub 文件树默认态：箭头、缩进与选中高亮">
+  </button>
+  <figcaption><span>本步参考 · GitHub 文件树</span><span class="src">真实网页截图 github.com · 1440×900</span></figcaption>
+</figure>
+<figure id="rv-b-default-base">
+  <button type="button" class="shot " data-morpheus-review-image="assets/baseline-console-flat-list.png" data-caption="本步对照 · 现状" data-source="控制台真实页面 + 本地 mock API">
+    <img src="assets/baseline-console-flat-list.png" alt="对照：现状平铺列表，父子关系只能靠读完整路径">
+  </button>
+  <figcaption><span>本步对照 · 现状</span><span class="src">控制台真实页面 + 本地 mock API</span></figcaption>
+</figure>
+</div>
+<ul class="tight">
+<li><code>/</code> 行：空心圆点（与占位行同形，表示非真实 agent）、无状态词、无 owner、无时间，最近活动列写「派发起点，不可操作」，三个操作全部 disabled。</li>
+<li><code>/self</code> 行：路径前缀 <code>/</code> 灰、末段 <code>self</code> 加粗，状态点 + 状态词同时出现。</li>
+<li>有子节点的行显示箭头；孙节点行箭头朝右，表示可展开。</li>
+<li>操作列默认 55% 透明度，hover / 键盘聚焦时完全显示，避免整屏图标噪声。</li>
+</ul>
+</section>
+
+<section id="expanded">
+<h2><span class="n">4</span>展开：深三层</h2>
+<p class="sub">动作：点 <code>/self/owner_dev_3</code> 与 <code>/self/owner_dev_2_5</code> 的箭头。展开到第三层，缩进与竖向引导线逐级递进。</p>
+<figure id="rv-b-expanded">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-02-tree-expanded.png" data-caption="动作后 · 全部展开" data-source="fixture 合成状态图（非运行证据）· 1440×900">
+    <img src="assets/design-02-tree-expanded.png" alt="设计后展开态：owner_dev_3 下的 reviewer、reviewer_2 与 owner_dev_2_5 下的 ui_polish 可见，三级缩进">
+  </button>
+  <figcaption><span>动作后 · 全部展开</span><span class="src">fixture 合成状态图（非运行证据）· 1440×900</span></figcaption>
+</figure>
+<div style="margin-top:10px">
+<figure id="rv-b-expanded-ref">
+  <button type="button" class="shot " data-morpheus-review-image="assets/ref-github-tree-expanded.png" data-caption="本步参考 · GitHub 展开态" data-source="真实网页截图 github.com · 1440×900">
+    <img src="assets/ref-github-tree-expanded.png" alt="GitHub 文件树展开态：多级缩进与竖向引导线">
+  </button>
+  <figcaption><span>本步参考 · GitHub 展开态</span><span class="src">真实网页截图 github.com · 1440×900</span></figcaption>
+</figure>
+</div>
+<ul class="tight">
+<li>缩进每级 16px，引导线在父级列位置，视觉上把子项串到父项。</li>
+<li>路径前缀逐级变灰，末段始终加粗——扫读时先看末段名字，再回看前缀确认归属。</li>
+<li>展开状态按 path 记录在客户端会话内，刷新后回到默认一层。</li>
+</ul>
+</section>
+
+<section id="collapsed">
+<h2><span class="n">5</span>折叠到 /self</h2>
+<p class="sub">动作：点 <code>/self</code> 的箭头。只剩根与 <code>/self</code> 两行，适合 agent 很多时先看顶层。</p>
+<figure id="rv-b-collapsed">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-03-tree-collapsed.png" data-caption="动作后 · 折叠" data-source="fixture 合成状态图（非运行证据）· 1440×900">
+    <img src="assets/design-03-tree-collapsed.png" alt="设计后折叠态：只剩 / 与 /self 两行，/self 箭头朝右">
+  </button>
+  <figcaption><span>动作后 · 折叠</span><span class="src">fixture 合成状态图（非运行证据）· 1440×900</span></figcaption>
+</figure>
+<p>折叠不改变任何数据：计数与状态仍按整棵子树汇总显示在父行。</p>
+</section>
+
+<section id="placeholder">
+<h2><span class="n">6</span>空父节点占位</h2>
+<p class="sub">动作：某个 agent 在 path 上存在、但 thread 还没创建（例如刚派发未启动）。保留一行占位，不让子树断链。</p>
+<figure id="rv-b-placeholder">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-04-tree-placeholder.png" data-caption="动作后 · 占位行" data-source="fixture 合成状态图（非运行证据）· 1440×900">
+    <img src="assets/design-04-tree-placeholder.png" alt="设计后占位态：owner_dev_6 行显示空心状态点、「未创建 thread」与禁用操作">
+  </button>
+  <figcaption><span>动作后 · 占位行</span><span class="src">fixture 合成状态图（非运行证据）· 1440×900</span></figcaption>
+</figure>
+<ul class="tight">
+<li>占位行：空心圆点（不是灰实心，避免和「已停止」混淆）、无状态词、owner 与创建时间照常显示。</li>
+<li>最近活动列写「占位：保留层级位置」，操作全部禁用。</li>
+<li>占位行不计入任何计数（全部 / 运行中 / 已停止），只占层级位置；因此加一行占位后「全部」仍是 9。</li>
+</ul>
+</section>
+
+<section id="search">
+<h2><span class="n">7</span>搜索</h2>
+<p class="sub">动作：在搜索框输入 <code>owner_dev_3</code>。命中行与它的祖先链一起保留，祖先链自动展开，未命中的兄弟行隐藏。</p>
+<figure id="rv-b-search">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-05-tree-search.png" data-caption="动作后 · 搜索命中" data-source="fixture 合成状态图（非运行证据）· 1440×900">
+    <img src="assets/design-05-tree-search.png" alt="设计后搜索态：输入 owner_dev_3，命中行与祖先链保留并自动展开">
+  </button>
+  <figcaption><span>动作后 · 搜索命中</span><span class="src">fixture 合成状态图（非运行证据）· 1440×900</span></figcaption>
+</figure>
+<figure id="rv-b-search-empty">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-10-search-empty.png" data-caption="动作后 · 搜索无结果" data-source="fixture 合成状态图（非运行证据）· 1440×900">
+    <img src="assets/design-10-search-empty.png" alt="设计后搜索无结果：显示「没有匹配的 Agent」与清除筛选按钮">
+  </button>
+  <figcaption><span>动作后 · 搜索无结果</span><span class="src">fixture 合成状态图（非运行证据）· 1440×900</span></figcaption>
+</figure>
+<p>搜索匹配名称、完整 path、owner 与 thread id。无结果时保留表头与筛选栏，只替换表体。</p>
+</section>
+
+<section id="states">
+<h2><span class="n">8</span>空 / 加载 / 错误</h2>
+<div class="grid3">
+<figure id="rv-b-empty">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-06-empty.png" data-caption="空态" data-source="fixture 合成状态图（非运行证据）">
+    <img src="assets/design-06-empty.png" alt="设计后空态：还没有云端 Agent，一个新建按钮">
+  </button>
+  <figcaption><span>空态</span><span class="src">fixture 合成状态图（非运行证据）</span></figcaption>
+</figure>
+<figure id="rv-b-loading">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-07-loading.png" data-caption="加载态" data-source="fixture 合成状态图（非运行证据）">
+    <img src="assets/design-07-loading.png" alt="设计后加载态：5 行骨架，缩进位置与真实行一致">
+  </button>
+  <figcaption><span>加载态</span><span class="src">fixture 合成状态图（非运行证据）</span></figcaption>
+</figure>
+<figure id="rv-b-error">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-08-error.png" data-caption="错误态" data-source="fixture 合成状态图（非运行证据）">
+    <img src="assets/design-08-error.png" alt="设计后错误态：红色提示条 + 无法加载 + 重试 / 查看诊断">
+  </button>
+  <figcaption><span>错误态</span><span class="src">fixture 合成状态图（非运行证据）</span></figcaption>
+</figure>
+</div>
+<ul class="tight">
+<li>空态：一句标题 + 一句说明 + 主按钮，不用插图。</li>
+<li>加载态：骨架条按真实缩进位置排布，避免加载完成后行位置跳动。</li>
+<li>错误态：顶部红条说明「刷新失败，下面是上次成功数据」，表体给错误原因与「重试 / 查看诊断」；如果连上次数据都没有，则只显示错误块。</li>
+</ul>
+<h3>窄屏布局</h3>
+<p>≤1180px 隐藏创建时间；≤900px 再隐藏最近活动列，三个行内操作图标保留在行尾，缩进与引导线不变。</p>
+<figure id="rv-b-narrow">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-11-narrow.png" data-caption="窄屏布局：只保留 Agent / 状态 / OWNER，行内操作保留" data-source="fixture 合成状态图（非运行证据）· 900px 画布">
+    <img src="assets/design-11-narrow.png" alt="设计后窄屏布局：树表只保留 AGENT、状态、OWNER 三列，行尾保留打开、发消息、停止三个图标，缩进与引导线保持">
+  </button>
+  <figcaption><span>窄屏布局</span><span class="src">fixture 合成状态图（非运行证据）· 900px 画布</span></figcaption>
+</figure>
+</section>
+
+<section id="stop">
+<h2><span class="n">9</span>停止确认</h2>
+<p class="sub">动作：点某行的停止图标。破坏性操作必须二次确认，确认后行内状态变「停止中」，失败则回滚并给出原因。</p>
+<figure id="rv-b-stop">
+  <button type="button" class="shot " data-morpheus-review-image="assets/design-09-tree-stop-confirm.png" data-caption="动作后 · 停止确认" data-source="fixture 合成状态图（非运行证据）· 1440×900">
+    <img src="assets/design-09-tree-stop-confirm.png" alt="设计后停止确认框：标题带完整 path、说明影响、取消与红色停止按钮">
+  </button>
+  <figcaption><span>动作后 · 停止确认</span><span class="src">fixture 合成状态图（非运行证据）· 1440×900</span></figcaption>
+</figure>
+<div class="note">证据缺口：停止确认框没有找到合适的真实参考 App 截图（GitHub / Vercel 的破坏性确认结构不同且未截取），因此本步只依据现有产品的按钮与状态规则设计，未用文字冒充参考。</div>
+<ul class="tight">
+<li>标题必须包含完整 path，避免在长列表里停错 agent。</li>
+<li>说明只讲影响：sandbox 退出、任务中断、层级与历史保留。</li>
+<li>确认后按钮进入 loading 并禁用；失败时关闭弹层、行内状态回滚、行尾给出红色原因。</li>
+</ul>
+</section>
+
+<section id="contract">
+<h2><span class="n">10</span>交互 contract</h2>
+<div class="tablewrap"><table>
+<tr><th style="width:120px">行为</th><th>规则</th></tr>
+<tr><td>层级来源</td><td>后端返回的 canonical task path；前端只按 path 前缀切分建树，不按 owner / thread 分组。</td></tr>
+<tr><td>虚拟根</td><td><code>/</code> 由前端生成，不是真实 agent；不可选中、不可操作、无状态。</td></tr>
+<tr><td>默认展开</td><td>只展开根与第一层（<code>/</code>、<code>/self</code>）；更深层折叠。</td></tr>
+<tr><td>展开/折叠</td><td>点击箭头或按 Enter/Space 切换；状态按 path 记录，切换筛选不清空。</td></tr>
+<tr><td>行操作</td><td>打开对话（跳转客户端对应 thread）、发消息（行内展开输入框，Enter 发送 / Esc 取消）、停止（二次确认）。</td></tr>
+<tr><td>键盘</td><td>树用 roving tabindex：上下移动焦点，左右折叠/展开，Home/End 到首尾；操作按钮 Tab 可达。</td></tr>
+<tr><td>状态语义</td><td>运行中（绿）/ 已停止（灰）/ 失败（红）；点 + 文字同时出现，不只靠颜色。后端 <code>/api/instances</code> 只有 running / stopped / failed 三态，不新增「等待」或「已完成」。</td></tr>
+<tr><td>搜索</td><td>命中行保留祖先链并自动展开；清空搜索恢复用户之前的展开状态。</td></tr>
+<tr><td>刷新</td><td>手动刷新保留展开状态与滚动位置；新增节点默认折叠（除非它是命中搜索的祖先链）。</td></tr>
+<tr><td>失败恢复</td><td>停止失败：弹层关闭、行内状态回滚、行尾红字原因；加载失败：保留上次数据 + 顶部红条 + 重试。</td></tr>
+<tr><td>响应式</td><td>≤1180px 隐藏「创建时间」列；≤900px 再隐藏「最近活动」列，行内三个操作图标保留在行尾，操作列固定在右。</td></tr>
+</table></div>
+</section>
+
+<section id="brief">
+<h2><span class="n">11</span>实现 brief</h2>
+<h3>范围</h3>
+<p>前端：只改控制台列表页 <code>~/.morpheus/morpheus-control/web/index.html</code> 的 <code>renderResults()</code> 与相关 CSS；详情页、新建向导不变。</p>
+<p>后端：<code>/api/instances</code> 必须新增 <code>path</code>、<code>last_activity</code>，并为 path 上缺失的中间节点补 <code>placeholder: true</code>；这是明确的契约变更（<code>web_instance_item_json</code> 与 <code>InstanceListItem</code> 同步加列），不是「契约不变」。</p>
+<h3>数据</h3>
+<ul class="tight">
+<li>列表接口需要每行返回 <code>path</code>（canonical task path）与 <code>last_activity</code>；已有 <code>thread_id / status / owner / created_at / name / bot_name</code> 继续使用。</li>
+<li>path 缺失的行按「未知父级」挂在根下，并在行内标注，不丢弃。</li>
+<li>占位行来自 path 上存在但无实例的中间节点，由后端补 <code>placeholder: true</code>；前端不自行推测。</li>
+</ul>
+<h3>渲染</h3>
+<pre style="background:#f6f5f2;border:1px solid #e9e7e2;border-radius:8px;padding:10px 12px;font-size:11.5px;overflow:auto"><code>buildTree(rows):  // 按 path 前缀切分，父不存在则补占位
+  nodes = Map&lt;path, node&gt;
+  for row in rows: nodes.set(row.path, {...row, children: []})
+  roots = []
+  for node in nodes.values():
+    parent = nearestExistingAncestor(node.path, nodes)  // 不存在则补 placeholder
+    parent ? parent.children.push(node) : roots.push(node)
+  sort children by (status!=='running', name)</code></pre>
+<h3>约束（禁止路径）</h3>
+<ul class="tight">
+<li>不得在前端按 owner 或 thread 重新分组；层级只有 path 一个来源。</li>
+<li>不得把虚拟根 <code>/</code> 当成真实 agent 渲染状态或操作。</li>
+<li>不得用颜色单独表达状态；不得去掉状态词。</li>
+<li>不得为了树牺牲详情页与新建向导；两者入口和内容不变。</li>
+<li>不得在轮询刷新时重建整棵树导致展开状态丢失。</li>
+</ul>
+</section>
+
+<section id="accept">
+<h2><span class="n">12</span>验收矩阵</h2>
+<div class="tablewrap"><table>
+<tr><th>#</th><th>检查项</th><th>判据</th></tr>
+<tr><td>1</td><td>默认层级</td><td>进入页面只展开 <code>/</code> 与 <code>/self</code>，孙节点不可见</td></tr>
+<tr><td>2</td><td>虚拟根</td><td><code>/</code> 行为空心圆点、无状态词、三个操作 disabled</td></tr>
+<tr><td>3</td><td>缩进</td><td>每级 16px，三级路径缩进 48px，引导线连续</td></tr>
+<tr><td>4</td><td>展开/折叠</td><td>点击与 Enter/Space 均可切换；刷新后回到默认</td></tr>
+<tr><td>5</td><td>行内容</td><td>名称、状态点+词、owner、创建时间、最近活动、三个操作齐全</td></tr>
+<tr><td>6</td><td>占位行</td><td>空心点 + 「未创建 thread」+ 操作禁用，且不改变全部/运行中/已停止计数</td></tr>
+<tr><td>7</td><td>搜索</td><td>命中保留祖先链并展开；清空恢复原展开状态</td></tr>
+<tr><td>8</td><td>空/加载/错误</td><td>三种状态各自独立渲染，不残留上一态内容</td></tr>
+<tr><td>9</td><td>停止</td><td>二次确认含完整 path；失败回滚并显示原因</td></tr>
+<tr><td>10</td><td>键盘</td><td>roving tabindex，上下移动、左右折叠、Home/End</td></tr>
+<tr><td>11</td><td>窄屏</td><td>≤1180px 隐藏创建时间；≤900px 隐藏最近活动列、行内操作图标保留；无横向滚动</td></tr>
+<tr><td>12</td><td>回归</td><td>详情页、新建向导、<code>/api/*</code> 行为与现状一致</td></tr>
+</table></div>
+</section>
+
+</main>
+</div>
+
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览">
+  <div class="review-lightbox__dialog">
+    <button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button>
+    <img class="review-lightbox__image" alt="设计稿图片预览">
+    <p class="review-lightbox__caption"></p>
+  </div>
+</dialog>
+
+<script>
+(function(){
+  var dlg=document.getElementById('review-lightbox');
+  var img=dlg.querySelector('.review-lightbox__image');
+  var cap=dlg.querySelector('.review-lightbox__caption');
+  var closeBtn=dlg.querySelector('.review-lightbox__close');
+  var lastTrigger=null;
+  function open(btn){
+    var src=btn.getAttribute('data-morpheus-review-image');
+    var inner=btn.querySelector('img');
+    if(inner && inner.getAttribute('src')!==src){return;}
+    lastTrigger=btn;
+    img.src=src;
+    img.alt=(inner&&inner.getAttribute('alt'))||btn.getAttribute('data-caption')||'设计稿图片';
+    cap.textContent=btn.getAttribute('data-caption')||img.alt;
+    document.body.classList.add('lb-open');
+    if(typeof dlg.showModal==='function'){dlg.showModal();}else{dlg.setAttribute('open','');}
+    closeBtn.focus();
+  }
+  function close(){
+    if(dlg.open){dlg.close();}else{dlg.removeAttribute('open');}
+    document.body.classList.remove('lb-open');
+    if(lastTrigger){lastTrigger.focus();lastTrigger=null;}
+  }
+  document.querySelectorAll('button.shot').forEach(function(btn){
+    btn.addEventListener('click',function(){open(btn);});
+    btn.addEventListener('keydown',function(e){
+      if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();open(btn);}
+    });
+  });
+  var tocDetails=document.querySelector('nav.toc .toc-details');
+  var tocMQ=window.matchMedia('(max-width:860px)');
+  function syncToc(){ if(!tocDetails) return; if(tocMQ.matches){ tocDetails.removeAttribute('open'); } else { tocDetails.setAttribute('open',''); } }
+  syncToc();
+  if(tocMQ.addEventListener){ tocMQ.addEventListener('change',syncToc); } else if(tocMQ.addListener){ tocMQ.addListener(syncToc); }
+  if(tocDetails){
+    tocDetails.addEventListener('click',function(e){
+      var a=e.target.closest('a[href^="#"]');
+      if(a && tocMQ.matches){tocDetails.removeAttribute('open');}
+    });
+  }
+  closeBtn.addEventListener('click',close);
+  dlg.addEventListener('click',function(e){if(e.target===dlg){close();}});
+  dlg.addEventListener('cancel',function(e){e.preventDefault();close();});
+})();
+</script>
+</body>
+</html>
