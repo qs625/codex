@@ -19,7 +19,6 @@ use agent_runtime::agent_status_from_event;
 use agent_runtime::is_final;
 use agent_runtime::normalized_thread_lifecycle_from_inputs;
 use agent_runtime::prepare_thread_spawn_plan;
-use agent_runtime::render_input_preview;
 use agent_runtime::should_ignore_descendant_shutdown_error;
 use agent_runtime::should_release_agent_after_thread_request_error;
 use agent_runtime::AgentThreadActivityInputs;
@@ -514,7 +513,6 @@ impl AgentControl {
         agent_id: ThreadId,
         initial_operation: Op,
     ) -> ProtocolResult<String> {
-        let last_task_message = render_input_preview(&initial_operation);
         let state = self.upgrade()?;
         let result = self
             .handle_thread_request_result(
@@ -525,10 +523,6 @@ impl AgentControl {
                     .await,
             )
             .await;
-        if result.is_ok() {
-            self.state
-                .update_last_task_message(agent_id, last_task_message);
-        }
         result
     }
 
@@ -555,7 +549,6 @@ impl AgentControl {
         if self.is_agent_unavailable(agent_id).await {
             return Err(ProtocolErr::ThreadNotFound(agent_id));
         }
-        let last_task_message = communication.content.clone();
         let state = self.upgrade()?;
         let op = Op::InterAgentCommunication { communication };
         let result = self
@@ -565,10 +558,6 @@ impl AgentControl {
                 state.submit_live_thread_op(agent_id, op).await,
             )
             .await;
-        if result.is_ok() {
-            self.state
-                .update_last_task_message(agent_id, last_task_message);
-        }
         result
     }
     async fn handle_thread_request_result(
