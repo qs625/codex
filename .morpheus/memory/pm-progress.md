@@ -17,6 +17,12 @@ Earlier records are archived verbatim and do not override the active queue:
 
 ### 当前安装态
 
+- Capsule `sha256:11cef604f28d…`，sourceCommit `d1374fb61a`，安装生效（Launcher
+  select-candidate + runtime restart），含 T24 重试待发送、T25 list_agents 投影、
+  T26 模型 stale cache、T27 两条 flaky 测试、T28 8 crate reexport 清理、T29
+  thread/input 直接发送+冷加载。previous 保留 `ad3f4da6`。安装态实测：签名校验
+  exit 0、pid 82399 健康、list_agents 投影正常、对 idle 卸载 owner 线程 followup
+  冷加载成功并回复。
 - Capsule `sha256:97a5b19818ed…`，sourceCommit `1b18f91da3`，安装生效（Launcher select-candidate + runtime restart），
   含云端 Agent 管理页前端（20 文件 +6298/-2）。此前为 `2ae66e52a6d8…` / `accb7750a0`。
 - 2026-12-07 活跃队列快照已归档：[2026-12-07-active-queue.md](pm-progress-archive/2026-12-07-active-queue.md)。
@@ -164,3 +170,38 @@ Earlier records are archived verbatim and do not override the active queue:
 - **用户 11:37 决策「算了 封禁就不要做了」→ 停止推进权限申请与 DB PSM 配置**。服务保持 MemoryStore
   （`/healthz = ok store=memory`）。两个 service update 工单对集群零改动，无需回滚。
 - 代码侧与 DDL 侧均已就绪，只缺集群 env 两个变量；将来拿到 `tce.cluster.update` 后可一次性补齐。
+
+## Active queue — 2026-12-13（代码清理第二阶段）
+
+- main HEAD `29935189e6`；安装态 Capsule `d8b3b0fd` / sourceCommit `f3b46ec199`（不含 T14，纯删死代码无行为变化，攒批出包）。
+- 已 done 并合并：T4/T6/T7/T8/T9/T10/T11/T12/T14（T12 ReasoningEffort 透传修复模型列表解码，安装态确认 13 个模型含 gpt-6.3-astra + persistent 档位）。
+- 在途：T15（面板 `32744214`）清理 workflow 未用 import + unused deps，并追加 6240f283d3 半截废弃遗留：
+  `app-server/request_processors/workflow_processor.rs`（776 行）、`tool-service/planning/tool_specs/workflow.rs`、`tool-service/domains/workflow.rs`（孤儿文件）、
+  `ToolService.workflow_api` 死字段，以及一批机械 unused import / 重复 `#[test]`。owner `owner_dev_4`（Gauss，`source_workspace-dev`，分支 `chore/workflow-unused-deps`）。
+- 约束：workflow crate 本体（runner_bridge/workflow_runs/service）保留；仅测试使用的 dead_code 保留（thread/manager.rs、turn_context.rs、pending_input.rs、agent/control.rs、agent/mod.rs 的 child_completion_*）。
+- 清理批次攒够后在 main 出 capsule → 解双层 tar → select-candidate → request_runtime_restart，安装态回归确认。
+- 2026-12-14 00:54 出包 seq17（run 1271209169922，632s）→ release `sha256:07235ee3` / sourceCommit `bba57ec1e3`，
+  已 select-candidate + request_runtime_restart，directChild 生效，previous 保留 d8b3b0fd。安装态实测正常（模型选择器、流式输出、缓存命中）。
+- 清理累计：T14 -309、T15 -1171、T16 -5885，共约 -7.3k 行；protocol Workflow* 类型/schema 与 method_not_found 行为保留。
+- T17（面板 `211d94bc`）：修 thread-service 4 个 C 类真实缺陷（live resume persisted metadata、close/resume 竞态、冷 resume winner、ephemeral root role）。
+- T18（面板 `3309c8d8`）：清 30 个 B 类过期测试（spawn edge / child-status 通知 / MULTIAGENT_CONTEXT 快照）+ 评估 lib 套件入 CI，待 T17 合并后开工。
+- 失败用例分类（main 29935189e6）：thread-service lib 31 失败 = 27 B + 4 C；app-server 3 全 B；context-manager 1 为 macOS /tmp 符号链接（A）。
+- T17 合并 `f6ea4e6954`（4 文件 +127/-80）：修 live-resume 元数据、冷 resume 持久化 cwd、ephemeral root role、archived rollout resume 可见性；close/resume 竞态按 client-owned hierarchy 改为「父关闭不级联子线程」，同线程 close 仍拒绝 resume。thread-service lib 31→27。
+- T18 合并 `51853961c0`（4 文件 +535/-1311）：30 个 B 类全部改为否定/真实语义断言，guardian 两个 .snap 由真实渲染更新。main 上 thread-service lib 1058 passed/0 failed，app-server lib 823/0。
+- 在途：`03676966`（owner_ci，`ci/thread-service-lib-tests`）把 `RUST_MIN_STACK=8388608 cargo test -p thread-service --lib` 纳入 rust-check job，含失败注入验证门禁有效。
+- `03676966` 完成并合并 `e112ee76e4`：改为独立并行 job `rust-thread-service-tests`（+94 行，独立 target 缓存前缀 `rust-target-ts-`，RUST_MIN_STACK=16MiB）。失败注入已验证门禁会红；三 job 全绿，墙钟 529s（含 192s 冷 codegen）。
+- T19 合并 `e1749ebbe0`（26 文件 +76/-295）：删 CloseAgentArchiveDeps.state_db、turn_context 7 个真死方法、thread_spawn_edge_persist_attempts、agent_roles shim、StubAgentToolRuntime、过期 timing 基线；child_completion_* 等仅测试用改 `#[cfg(test)]` 保留。unused 变量/import/mut 60→0，never-used 17→3。
+- T20 合并 `f86cde4137`（4 文件 +27/-20）：20 个真实 backoff 重试测试改 `#[tokio::test(start_paused=true)]`，dev-dep 只加 tokio test-util。lib 套件 192s→35.4s，1058/0/7，断言零改动。
+- 2026-12-14 05:0x 出包 seq18（run 1271174782978，680s）→ release `sha256:ad3f4da6` / sourceCommit `f86cde4137`，
+  已 select-candidate + restart，directChild 生效，previous `07235ee3`。安装态：UI 正常、无 RENDERER 错误。
+  累计待交付项已清空；任务 `02993316`（安装态落后）已 done。
+- T21 合并 `a171d2ce65`（9 文件 +9/-1411）：删 agent-runtime 34 个零消费 pub use（tool_session_api.rs 254 行整删、goal_mutation.rs 282 行整删、control_plan 列表/子树计划族 576 行、goal_lifecycle 事件宿主 162 行），lib.rs pub use 82→43，清 3 个未用依赖。main 复跑 agent-runtime 72/0、thread-service 1058/0。
+- 磁盘维护：清理 2 个废弃 `~/.morpheus/incoming-capsule`（各 ~945M）与两个空闲 dev checkout 的 `codex-rs/target`，可用空间 44Gi→97Gi。
+- T22 合并 `db4e5be06d`（7 文件 -118）：mcp-service / git-info / sandboxing-api 的外部零引用 re-export + 孤儿 `shell_escalation_policy.rs`；memory-service 经严格核验无真正零引用项。
+- 在途：T23（面板 `cb4436e5`，owner_dev_3_5，`chore/crate-reexport-prune-2`）清 mcp-types / permissions-service / plugin-service 的零引用 re-export（注意 JSON key 常量需查字符串消费者）。
+- T23 合并 `a68be4024a`（7 文件 +3/-421）：mcp-types 删 28 个 re-export + 整删 auth_elicitation.rs（344 行），permissions-service 删 14、plugin-service 删 14 并删孤儿定义；pub use 96→68 / 49→35 / 69→55。CI 三 job 全绿。
+- 在途：T24（面板 `2bd94489`，owner_dev_2_4）修「重试结束后待发送队列不消费」；T25（面板 `a60aa9a8`，owner_dev_3_5）修 list_agents/read_agent/close_agent 经 mcpToolCall 路径仍生成 interAgent 卡片的问题（只让 spawn_agent/followup_task 生成）。
+- 教训（用户 2026-12-14 纠正）：不要反复 spawn 带后缀的临时 owner。固定映射：dev→owner_dev、dev-2→owner_dev_2_4、dev-3→owner_dev_3_5、CI→owner_ci；已关闭 7 个历史临时 owner 及其 reviewer。
+- T23 合并 `a68be4024a`（mcp-types/permissions-service/plugin-service 零引用 re-export，-404 行）。
+- 在途：T24 待发送队列不消费（dev-2）、T25 list_agents/read_agent/close_agent 误投影为 interAgent（dev-3，已提交 1c733d6238）、T26 模型缓存过期无 stale fallback 导致 gpt-6.3-astra 消失（dev-2）。
+- T26 根因：models_cache.json 有 13 条含 gpt-6.3-astra 但 fetched_at 过期，TTL 300s 过期即 miss，回退内置 models.json 10 条；后台刷新 ChatGPT /models 每次 2s 超时。修法 stale-while-revalidate。

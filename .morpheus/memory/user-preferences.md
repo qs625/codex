@@ -14,6 +14,7 @@
 - UI design 的设计产物验证不需要浏览器：使用静态结构/资源检查与固定 reviewer 独立视觉和 contract 审查；不例行要求 CDP、CU 或 installed host 测试。真实 baseline/参考取证、用户明确要求的交互演示，以及产品实现后安装验收分开处理。
 
 ## Stable Preferences
+- owner 复用纪律（2026-12-14 用户明确纠正「为啥不复用 owner 而是创建了这么多」）：每个固定 checkout 只维护**一个**长期复用的 owner thread，不得用 `spawn_agent` 反复传同一 task_name 生成带后缀的新 owner。当前固定映射：`source_workspace-dev`→`owner_dev`、`source_workspace-dev-2`→`owner_dev_2_4`、`source_workspace-dev-3`→`owner_dev_3_5`、CI→`owner_ci`；reviewer 由各自 owner 自建并长期复用（`<owner>/reviewer`）。只有当固定线程确实失效（followup 报 thread not found）时才重建一次并替换映射，重建后立刻关闭被替换的旧线程，不保留并行 owner。临时 explorer/调研也优先复用同一 owner，不另开新 thread。
 - 审批/求助联系人优先级：**马诗麒（mashiqi，ou_1b168ce549dfca588d3e5ac8a3cc35b7）是非必要的最后选项**——他已经帮忙批过一次 RDS 工单，明确要求「非必要尽量找其他 owner，把我的名字存入 default info」。后续需要审批人时先找 gushixin、liuqiang.06 或其他对应 owner，只有确实找不到人时才回头找他（2026-12-11 明确要求）。
 - 提审批类工单后**不要主动私聊/建群联系审批人催办**，先安静等审批流转；只有确实卡死、且用户明确同意时才去联系（2026-12-11 用户明确要求「除非必要不要私聊审批人，先等审批」）。此条优先于此前「建群找审批人」的临时做法。
 - reviewer 一律由对应的 designer / owner 自己创建和维护（`spawn_agent` 用相对 task_name，如 `reviewer`，canonical path 即为 `<parent>/reviewer`）；PM 不代建、不直接操作 child 的 reviewer，只接收 designer/owner 转达的 PASS/FAIL 结论（2026-12-07 用户明确要求）。
