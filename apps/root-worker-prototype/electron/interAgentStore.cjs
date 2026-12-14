@@ -124,12 +124,35 @@ class InterAgentStore {
       let candidate = base;
       let suffix = 1;
       let agentPath = normalizedParent ? `${normalizedParent}/${candidate}` : `/${candidate}`;
-      while (
-        this.db.prepare("SELECT 1 FROM inter_agents WHERE agent_path = ?").get(agentPath)
-      ) {
+      // Only a live agent reserves a name. A closed row keeps its `agent_path`
+      // as historical record, but it must not force a new spawn onto a `_2`
+      // suffix. When the candidate path exists only as a closed row, we reclaim
+      // that exact path instead of skipping past it.
+      const pathState = (path) =>
+        this.db
+          .prepare("SELECT closed_at FROM inter_agents WHERE agent_path = ?")
+          .get(path);
+      let existing = pathState(agentPath);
+      while (existing && existing.closed_at == null) {
         suffix += 1;
         candidate = `${base}_${suffix}`;
         agentPath = normalizedParent ? `${normalizedParent}/${candidate}` : `/${candidate}`;
+        existing = pathState(agentPath);
+      }
+      if (existing) {
+        // Reclaim a closed row in place: reset it to a fresh placeholder so the
+        // path is reused without a suffix and without stale thread/parent links.
+        this.db
+          .prepare(
+            `UPDATE inter_agents
+               SET thread_id = '', parent_thread_id = NULL, task_name = ?,
+                   nickname = NULL, agent_role = NULL, created_at = ?,
+                   closed_at = NULL
+             WHERE agent_path = ?`,
+          )
+          .run(candidate, this.now(), agentPath);
+        this.db.exec("COMMIT");
+        return { ok: true, taskName: candidate, agentPath };
       }
       this.db
         .prepare(
