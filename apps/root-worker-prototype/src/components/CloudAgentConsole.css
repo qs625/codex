@@ -6,9 +6,9 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  background: #fff;
-  color: #1d1d1f;
-  font-size: 13px;
+  background: var(--mx-surface);
+  color: var(--mx-ink);
+  font-size: 13.5px;
   container: cloudAgent / inline-size;
 }
 
@@ -39,14 +39,14 @@
 .cloud-agent-page-head h1,
 .cloud-agent-wizard-head h1 {
   margin: 0;
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 
 .cloud-agent-subtitle {
   margin: 4px 0 0;
-  color: #78716c;
+  color: var(--mx-ink3);
   font-size: 12.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -65,12 +65,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 5px 12px;
-  border-radius: 9px;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  background: #fff;
+  min-height: var(--mx-ctl-h);
+  padding: 0 11px;
+  border-radius: var(--mx-r-ctl);
+  border: 1px solid var(--mx-line2);
+  background: var(--mx-surface);
   color: inherit;
+  font-size: 12.5px;
   font: inherit;
   cursor: pointer;
   white-space: nowrap;
@@ -140,17 +141,18 @@
   align-items: center;
   gap: 10px;
   padding: 9px 12px;
-  border: 1px solid rgba(180, 83, 9, 0.24);
-  border-radius: 12px;
-  background: #fffbeb;
-  color: #92400e;
+  /* Neutral surface; the amber cue stays in the badge dot and text. */
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-card);
+  background: var(--mx-surface);
+  color: var(--mx-ink2);
   font-size: 12.5px;
 }
 
 .cloud-agent-partial {
-  border-color: rgba(185, 28, 28, 0.28);
-  background: #fef2f2;
-  color: #991b1b;
+  border-color: var(--mx-line);
+  background: var(--mx-surface);
+  color: var(--mx-ink2);
 }
 
 .cloud-agent-partial .cloud-agent-summary-badge {
@@ -338,23 +340,21 @@
   align-items: center;
   height: 20px;
   padding: 0 7px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 6px;
-  color: #57534e;
-  font-size: 11.5px;
+  border: 1px solid var(--mx-line);
+  border-radius: 5px;
+  background: var(--mx-sub);
+  color: var(--mx-ink2);
+  font-size: 11px;
   white-space: nowrap;
 }
 
-.cloud-agent-identity.bot { background: #fafaf9; }
+.cloud-agent-identity.bot { background: var(--mx-sub); }
+/* Identity state is text colour only, never a filled status block (§7). */
 .cloud-agent-identity.authorized {
-  border-color: rgba(59, 110, 245, 0.3);
-  background: #eef3ff;
-  color: #1d4ed8;
+  color: var(--mx-ink2);
 }
 .cloud-agent-identity.expired {
-  border-color: rgba(185, 28, 28, 0.3);
-  background: #fef2f2;
-  color: #b91c1c;
+  color: var(--mx-fail);
 }
 
 .cloud-agent-status-cell {
@@ -1287,10 +1287,10 @@
   gap: 6px;
   margin: 12px 18px 0;
   padding: 12px 14px;
-  border: 1px solid rgba(185, 28, 28, 0.3);
-  border-radius: 12px;
-  background: #fef2f2;
-  color: #7f1d1d;
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-card);
+  background: var(--mx-surface);
+  color: var(--mx-ink);
   font-size: 12.5px;
 }
 
@@ -1302,11 +1302,11 @@
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
-  color: #991b1b;
+  color: var(--mx-ink3);
 }
 
 .cloud-agent-alert-note {
-  color: #7f1d1d;
+  color: var(--mx-ink3);
 }
 
 .cloud-agent-detail-body {
