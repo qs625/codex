@@ -419,6 +419,10 @@
       },
       "type": "array"
     },
+    "queueForNextTurn": {
+      "description": "When `true`, append the input to the thread's next-turn queue instead of injecting it into the running turn. The queued input stays unconsumed until the next turn starts, and starts one immediately when the thread is idle. Defaults to `false`, which is the plain \"send this now\" semantics.",
+      "type": "boolean"
+    },
     "threadId": {
       "type": "string"
     }

@@ -5,10 +5,13 @@
 /**
  * Acknowledgement that the input was accepted for the thread.
  *
- * The response intentionally carries no turn identity: `thread/input` is a
- * turn-agnostic submission. When the thread is idle the input starts a new
- * turn immediately; when a turn is active the input is queued and consumed by
- * the next turn. Callers observe progress through thread/turn notifications,
- * not through this response.
+ * `thread/input` is the single "send this input" entry point. By default it
+ * injects the input into the running turn (the same path a steer uses) and
+ * starts a new turn when the thread is idle. With `queueForNextTurn` the input
+ * is parked on the idle next-turn queue instead, matching the composer's
+ * "send in order" affordance.
+ *
+ * The response intentionally carries no turn identity: callers observe
+ * progress through thread/turn notifications, not through this response.
  */
 export type ThreadInputResponse = Record<string, never>;
