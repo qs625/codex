@@ -893,6 +893,46 @@ test("compact trigger tokens pass through when positive and are filtered otherwi
   }
 });
 
+test("compactMarkerPercent maps trigger over window and clamps to 0..100", () => {
+  const thread = makeThread([]);
+  thread.tokenUsage = {
+    total: { totalTokens: 0, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 },
+    last: { totalTokens: 0, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 },
+    modelContextWindow: 500000,
+  };
+  thread.contextUsage = {
+    ...JSON.parse(readFileSync(
+      new URL("../testFixtures/compactBudgetUsage.json", import.meta.url), "utf8",
+    )),
+    compactTriggerTokens: 450000,
+  };
+
+  // 450000 / 500000 = 90%
+  assert.equal(buildComposerContextUsage(thread).compactMarkerPercent, 90);
+  // A trigger above the window clamps to 100, never overflows the bar.
+  thread.contextUsage!.compactTriggerTokens = 600000;
+  assert.equal(buildComposerContextUsage(thread).compactMarkerPercent, 100);
+  // No threshold means no marker.
+  thread.contextUsage!.compactTriggerTokens = null;
+  assert.equal(buildComposerContextUsage(thread).compactMarkerPercent, null);
+  // A non-positive/NaN window yields no marker (no divide-by-zero). Drop the
+  // backend budget first, since its valid budgetContextWindow would otherwise
+  // win over the token-usage window.
+  thread.contextUsage!.compactTriggerTokens = 450000;
+  const budgetless = thread.contextUsage as unknown as Record<string, unknown>;
+  budgetless.budgetTokens = undefined;
+  budgetless.budgetContextWindow = undefined;
+  budgetless.budgetUsedPercent = undefined;
+  for (const badWindow of [0, -1, NaN, Infinity]) {
+    thread.tokenUsage!.modelContextWindow = badWindow;
+    assert.equal(
+      buildComposerContextUsage(thread, badWindow).compactMarkerPercent,
+      null,
+      `window ${String(badWindow)} must yield no marker`,
+    );
+  }
+});
+
 test("uses last token usage instead of cumulative token usage for budget percent", () => {
   const thread = makeThread([]);
 
