@@ -3415,6 +3415,15 @@ function App() {
               });
             });
           }
+          if (
+            method === "item/completed" &&
+            notification.item.type === "userMessage"
+          ) {
+            // The backend admitted a queued next-turn message into the running
+            // turn (e.g. after a retry recovered). Re-read once so the queued
+            // strip matches the backend's live projection; there is no polling.
+            void refreshQueuedInputSnapshot(notification.threadId);
+          }
           convergeSelectedThreadAfterCompaction({
             threadId: notification.threadId,
             method,

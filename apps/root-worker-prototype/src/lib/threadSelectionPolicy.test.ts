@@ -104,6 +104,12 @@ test("live notifications hydrate only through compact convergence", () => {
   // ends; it must not rehydrate the whole conversation.
   assert.match(turnNotificationSource, /refreshQueuedInputSnapshot\(/);
   assert.match(itemNotificationSource, /updateThreadItem/);
+  // A queued next-turn message admitted into the running turn (retry
+  // recovery) must refresh the queued strip from the backend projection.
+  assert.match(
+    itemNotificationSource,
+    /method === "item\/completed"[\s\S]*userMessage[\s\S]*refreshQueuedInputSnapshot/,
+  );
   assert.match(
     itemNotificationSource,
     /convergeSelectedThreadAfterCompaction/,

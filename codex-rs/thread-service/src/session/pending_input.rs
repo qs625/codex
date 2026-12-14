@@ -173,6 +173,41 @@ impl Session {
         Ok(active_turn_id.unwrap_or_default())
     }
 
+    /// Admit the idle next-turn queue into the active turn when that turn can
+    /// still accept asynchronous input.
+    ///
+    /// This is the retry-boundary drain: input queued with `queueForNextTurn`
+    /// while the turn was waiting to retry must not stay parked until the turn
+    /// ends. Once the turn is about to build its next sampling request it can
+    /// consume the queue the same way a steer would.
+    ///
+    /// Returns `false` when the queue was left untouched, either because there
+    /// is no active turn, the turn has already deferred async input to the next
+    /// turn (answer boundary), or the idle queue is empty.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "turn acceptance and pending-input admission must remain scheduler-atomic"
+    )]
+    pub(crate) async fn admit_idle_pending_input_for_active_turn(&self) -> bool {
+        let _scheduler = self.scheduler.lock().await;
+        let active = self.active_turn.lock().await;
+        let Some(active_turn) = active.as_ref() else {
+            return false;
+        };
+        let mut turn_state = active_turn.turn_state.lock().await;
+        if !turn_state.accepts_async_input_for_current_turn() {
+            return false;
+        }
+        let mut idle_pending_input = self.idle_pending_input.lock().await;
+        if idle_pending_input.is_empty() {
+            return false;
+        }
+        for item in idle_pending_input.drain(..) {
+            turn_state.push_pending_input(item);
+        }
+        true
+    }
+
     /// Ordered user messages still waiting for the next turn.
     ///
     /// Reads only the idle next-turn queue: input steered into the active turn
