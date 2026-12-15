@@ -113,6 +113,11 @@ async fn restart_waiting_thread_across_processes(
         ThreadLifecycleWaitReason::Child => {
             unreachable!("no backend tool drives a Child wait")
         }
+        // A retry wait is a live-only sub-state of a running turn; it is never
+        // persisted and never a restart-recovery target, so no caller requests it.
+        ThreadLifecycleWaitReason::Retrying => {
+            unreachable!("a retry wait is never a persisted restart target")
+        }
     };
     let waiting = ThreadLifecycleStatus::Waiting { reason };
     let subscription_wait = matches!(waiting, ThreadLifecycleStatus::Waiting {

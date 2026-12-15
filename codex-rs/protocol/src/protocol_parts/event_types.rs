@@ -602,6 +602,12 @@ pub enum ThreadLifecycleWaitReason {
     Child,
     Command,
     EventSubscription,
+    /// The turn is alive but currently waiting on an automatic retry of a
+    /// retryable upstream/model error (e.g. a transient 5xx). This is a live,
+    /// non-durable sub-state of a running turn: it is broadcast so the user can
+    /// tell "retrying" apart from "generating", and it is never persisted, so a
+    /// restart mid-retry cannot leave a thread stuck reporting "retrying".
+    Retrying,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]

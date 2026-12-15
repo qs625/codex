@@ -198,11 +198,49 @@ impl ThreadWatchManager {
         self.update_runtime_for_thread(thread_id, |runtime| {
             runtime.is_loaded = true;
             runtime.running = true;
+            runtime.retrying = false;
             runtime.post_turn_wait_child = false;
             runtime.post_turn_wait_command = false;
             runtime.post_turn_wait_event_subscription = false;
             runtime.has_system_error = None;
             runtime.final_status = None;
+        })
+        .await;
+    }
+
+    /// Mark the running turn as parked on an automatic retry of a retryable
+    /// upstream error. This is a live-only sub-state: it never persists, so it
+    /// cannot strand a thread in "retrying" across a restart. It is a no-op
+    /// unless a turn is actually running, so a late retry fact after the turn
+    /// settled cannot resurrect a waiting projection.
+    pub(crate) async fn note_retrying(&self, thread_id: &str) {
+        self.update_runtime_for_thread(thread_id, |runtime| {
+            if runtime.running {
+                runtime.retrying = true;
+            }
+        })
+        .await;
+    }
+
+    /// Clear the retrying sub-state once the turn makes real progress again
+    /// (model output resumes, a tool runs, or the turn reaches a terminal
+    /// state). Safe to call on every event, including high-frequency deltas: it
+    /// takes a cheap read-only fast path and only mutates/publishes when a
+    /// thread is actually mid-retry, so steady-state streaming pays no lock or
+    /// broadcast cost.
+    pub(crate) async fn clear_retrying(&self, thread_id: &str) {
+        {
+            let state = self.state.lock().await;
+            let retrying = state
+                .runtime_by_thread_id
+                .get(thread_id)
+                .is_some_and(|runtime| runtime.retrying);
+            if !retrying {
+                return;
+            }
+        }
+        self.update_runtime_for_thread(thread_id, |runtime| {
+            runtime.retrying = false;
         })
         .await;
     }
@@ -218,6 +256,7 @@ impl ThreadWatchManager {
     ) {
         self.update_runtime_for_thread(thread_id, move |runtime| {
             runtime.running = false;
+            runtime.retrying = false;
             runtime.pending_permission_requests = 0;
             runtime.pending_user_input_requests = 0;
             runtime.post_turn_wait_child = wait_child;
@@ -243,6 +282,9 @@ impl ThreadWatchManager {
     ) {
         self.update_runtime_for_thread(thread_id, move |runtime| {
             runtime.running = active;
+            if !active {
+                runtime.retrying = false;
+            }
             runtime.post_turn_wait_child = wait_child;
             runtime.post_turn_wait_command = wait_command;
             runtime.post_turn_wait_event_subscription = wait_event_subscription;
@@ -257,6 +299,7 @@ impl ThreadWatchManager {
     ) {
         self.update_runtime_for_thread(thread_id, move |runtime| {
             runtime.running = false;
+            runtime.retrying = false;
             runtime.pending_permission_requests = 0;
             runtime.pending_user_input_requests = 0;
             runtime.pending_event_subscription_count = 0;
@@ -287,6 +330,7 @@ impl ThreadWatchManager {
                         })
                     ));
             runtime.running = false;
+            runtime.retrying = false;
             runtime.pending_permission_requests = 0;
             runtime.pending_user_input_requests = 0;
             runtime.pending_event_subscription_count = 0;
@@ -304,6 +348,7 @@ impl ThreadWatchManager {
     pub(crate) async fn note_system_error(&self, thread_id: &str, message: Option<String>) {
         self.update_runtime_for_thread(thread_id, |runtime| {
             runtime.running = false;
+            runtime.retrying = false;
             runtime.pending_permission_requests = 0;
             runtime.pending_user_input_requests = 0;
             runtime.pending_event_subscription_count = 0;
@@ -429,24 +474,30 @@ impl ThreadWatchManager {
         let Some(notification) = notification else {
             return;
         };
-        let Some(lifecycle_status) =
-            persistable_thread_lifecycle_status(&notification.lifecycle_status).cloned()
-        else {
-            return;
-        };
         let thread_id = notification.thread_id.clone();
 
-        if let Some(outgoing) = &self.outgoing {
+        // The transient `Waiting{Retrying}` status is live-only (not persisted)
+        // but must still reach connected clients so the console can show the
+        // retry. Persistable statuses keep their previous broadcast+persist path.
+        let broadcastable = broadcastable_thread_lifecycle_status(&notification.lifecycle_status);
+        let persistable = persistable_thread_lifecycle_status(&notification.lifecycle_status)
+            .cloned();
+        if !broadcastable && persistable.is_none() {
+            return;
+        }
+        if let Some(outgoing) = &self.outgoing
+            && broadcastable
+        {
             outgoing
                 .send_server_notification(ServerNotification::ThreadStatusChanged(
-                    ThreadStatusChangedNotification {
-                        lifecycle_status: lifecycle_status.clone(),
-                        ..notification
-                    },
+                    notification.clone(),
                 ))
                 .await;
         }
 
+        let Some(lifecycle_status) = persistable else {
+            return;
+        };
         if let Some(persist_status) = &self.persist_status {
             match ThreadId::from_string(&thread_id) {
                 Ok(thread_id) => persist_status(thread_id, lifecycle_status).await,
@@ -506,7 +557,19 @@ pub(crate) fn resolve_thread_status(
     // Running-turn events can arrive before the watch runtime state is observed by
     // the listener loop. In that window we prefer to reflect a real active turn as
     // `Active` instead of `Idle`/`NotLoaded`.
+    //
+    // `Waiting{Retrying}` is the one exception: it is itself a live projection of
+    // an in-progress turn, so an in-progress turn must not flatten it back to
+    // `Active{Running}` — that would erase the retry distinction this status
+    // exists to surface.
+    let retrying = matches!(
+        status,
+        ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::Retrying,
+        }
+    );
     if has_in_progress_turn
+        && !retrying
         && matches!(
             status,
             ThreadLifecycleStatus::Waiting { .. }
@@ -527,8 +590,31 @@ pub(crate) fn persistable_thread_lifecycle_status(
 ) -> Option<&ThreadLifecycleStatus> {
     match lifecycle_status {
         ThreadLifecycleStatus::NotLoaded | ThreadLifecycleStatus::Initializing => None,
+        // A retry wait is a live, transient sub-state of a running turn. It must
+        // never be persisted: a process that restarts mid-retry would otherwise
+        // load a durable `Waiting{Retrying}` with no running turn behind it and
+        // strand the thread reporting "retrying" forever.
+        ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::Retrying,
+        } => None,
         status => Some(status),
     }
+}
+
+/// Whether a lifecycle status should be pushed to connected clients.
+///
+/// Identical to [`persistable_thread_lifecycle_status`] except the transient
+/// `Waiting{Retrying}` sub-state, which is live-only: it is broadcast so the
+/// console can show the retry, but never persisted (see above).
+pub(crate) fn broadcastable_thread_lifecycle_status(
+    lifecycle_status: &ThreadLifecycleStatus,
+) -> bool {
+    matches!(
+        lifecycle_status,
+        ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::Retrying,
+        }
+    ) || persistable_thread_lifecycle_status(lifecycle_status).is_some()
 }
 
 #[derive(Default)]
@@ -669,6 +755,10 @@ impl ThreadWatchState {
 struct RuntimeFacts {
     is_loaded: bool,
     running: bool,
+    /// The running turn is alive but currently parked on an automatic retry of
+    /// a retryable upstream error. Only meaningful while `running` is true; it
+    /// is cleared on the next real progress event or any terminal transition.
+    retrying: bool,
     pending_permission_requests: u32,
     pending_user_input_requests: u32,
     pending_event_subscription_count: u32,
@@ -711,6 +801,13 @@ impl RuntimeFacts {
                     ThreadLifecycleWaitReason::EventSubscription => {
                         self.post_turn_wait_event_subscription = true
                     }
+                    // A retry wait is a live sub-state of a running turn; if a
+                    // snapshot ever carries it, treat the turn as still running
+                    // and waiting on a retry.
+                    ThreadLifecycleWaitReason::Retrying => {
+                        self.running = true;
+                        self.retrying = true;
+                    }
                 }
             }
             ThreadLifecycleStatus::Final { .. } => {
@@ -728,6 +825,21 @@ impl RuntimeFacts {
 fn loaded_thread_status(runtime: &RuntimeFacts) -> ThreadLifecycleStatus {
     if !runtime.is_loaded {
         return ThreadLifecycleStatus::NotLoaded;
+    }
+
+    // A running turn that is parked on an automatic retry is surfaced as
+    // `Waiting{Retrying}` rather than the indistinguishable `Active{Running}`.
+    // This takes precedence over the generic active/running projection so the
+    // console can tell "retrying" apart from "generating". Pending approval or
+    // user-input still wins below, since those are concrete blockers.
+    if runtime.running
+        && runtime.retrying
+        && runtime.pending_permission_requests == 0
+        && runtime.pending_user_input_requests == 0
+    {
+        return ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::Retrying,
+        };
     }
 
     let mut active_flags = Vec::new();
@@ -827,6 +939,110 @@ mod tests {
                 .await,
             ThreadLifecycleStatus::Active {
                 active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+        );
+    }
+
+    #[tokio::test]
+    async fn retrying_turn_projects_waiting_retrying_until_progress_clears_it() {
+        let manager = ThreadWatchManager::new();
+        manager
+            .upsert_thread(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+        );
+
+        // A scheduled retry turns the same running turn into an observable
+        // `Waiting{Retrying}` instead of the indistinguishable `Active{Running}`.
+        manager.note_retrying(INTERACTIVE_THREAD_ID).await;
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::Retrying,
+            },
+        );
+
+        // The next real progress event clears it back to a running turn.
+        manager.clear_retrying(INTERACTIVE_THREAD_ID).await;
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+        );
+    }
+
+    #[tokio::test]
+    async fn retrying_is_a_noop_when_no_turn_is_running() {
+        let manager = ThreadWatchManager::new();
+        manager
+            .upsert_thread(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_turn_completed(
+                INTERACTIVE_THREAD_ID,
+                Some("done".to_string()),
+                None,
+                false,
+                false,
+                false,
+            )
+            .await;
+
+        // A late retry fact after the turn settled must not resurrect a waiting
+        // projection.
+        manager.note_retrying(INTERACTIVE_THREAD_ID).await;
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
+        );
+    }
+
+    #[tokio::test]
+    async fn terminal_transition_clears_retrying() {
+        let manager = ThreadWatchManager::new();
+        manager
+            .upsert_thread(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        manager.note_retrying(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_turn_interrupted(
+                INTERACTIVE_THREAD_ID,
+                ThreadLifecycleFinalStatus::Cancelled,
+            )
+            .await;
+
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Cancelled,
             },
         );
     }
@@ -1170,6 +1386,41 @@ mod tests {
             ),
             ThreadLifecycleStatus::system_error(None)
         );
+    }
+
+    #[test]
+    fn resolve_preserves_waiting_retrying_for_in_progress_turn() {
+        let retrying = ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::Retrying,
+        };
+        // A live retry is itself an in-progress-turn projection; it must not be
+        // flattened back to `Active{Running}` (that would hide the retry).
+        assert_eq!(
+            resolve_thread_status(retrying.clone(), /*has_in_progress_turn*/ true),
+            retrying
+        );
+    }
+
+    #[test]
+    fn retrying_is_broadcastable_but_not_persistable() {
+        let retrying = ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::Retrying,
+        };
+        assert!(broadcastable_thread_lifecycle_status(&retrying));
+        assert_eq!(persistable_thread_lifecycle_status(&retrying), None);
+
+        let waiting_event = ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::EventSubscription,
+        };
+        assert!(broadcastable_thread_lifecycle_status(&waiting_event));
+        assert_eq!(
+            persistable_thread_lifecycle_status(&waiting_event),
+            Some(&waiting_event)
+        );
+
+        assert!(!broadcastable_thread_lifecycle_status(
+            &ThreadLifecycleStatus::NotLoaded
+        ));
     }
 
     #[tokio::test]

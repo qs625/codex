@@ -152,6 +152,18 @@ pub(crate) async fn apply_bespoke_event_handling(
             .note_turn_started(&conversation_id.to_string())
             .await;
     }
+    // Clear the transient "retrying" sub-state as soon as the turn makes real
+    // progress again (a turn item begins/ends, model text/reasoning arrives —
+    // including streaming deltas, since the first visible output of a retried
+    // attempt is a delta — or a tool/command/usage event). This is cheap: the
+    // clear takes a read-only fast path and only mutates/publishes once, when
+    // the thread is actually mid-retry, so per-delta calls add no steady-state
+    // lock or broadcast cost.
+    if clears_retry_wait_on_progress(&msg) {
+        thread_watch_manager
+            .clear_retrying(&conversation_id.to_string())
+            .await;
+    }
     if matches!(
         &msg,
         EventMsg::UserMessage(_) | EventMsg::TurnStarted(_) | EventMsg::TurnComplete(_)
@@ -594,6 +606,14 @@ pub(crate) async fn apply_bespoke_event_handling(
                     .await;
             }
             EventMsg::RetryAttempt(ev) => {
+                // A scheduled retry means the running turn is alive but parked
+                // on a retryable upstream error. Surface that as the live
+                // `Waiting{Retrying}` sub-state so the console can tell it apart
+                // from normal generation. It is broadcast live and cleared on
+                // the next real progress event (see the clear calls below).
+                thread_watch_manager
+                    .note_retrying(&conversation_id.to_string())
+                    .await;
                 // Forward the typed retry projection verbatim. This is an
                 // ephemeral status fact: it is not persisted to the rollout and
                 // does not touch the global error banner.
@@ -1060,6 +1080,44 @@ fn post_turn_runtime_status_flags(runtime_status: ThreadRuntimeStatus) -> (bool,
             runtime_status,
             ThreadRuntimeStatus::IdleWaitEventSubscription
         ),
+    )
+}
+
+/// Events that prove the turn is doing real work again after a retry wait.
+///
+/// When one of these arrives the transient `Waiting{Retrying}` sub-state is
+/// cleared so the thread returns to `Active{Running}`. Terminal transitions
+/// (`TurnComplete`/`TurnAborted`/`Error`) clear it through their own lifecycle
+/// writers, so they are not listed here.
+///
+/// Streaming deltas are included because the first visible output of a retried
+/// attempt is a content delta, not a fresh item: excluding them would leave the
+/// thread reporting "retrying" for the whole streamed answer. This is cheap
+/// because `clear_retrying` takes a read-only fast path and only mutates/publishes
+/// once, when the thread is actually mid-retry.
+fn clears_retry_wait_on_progress(msg: &EventMsg) -> bool {
+    matches!(
+        msg,
+        EventMsg::AgentMessage(_)
+            | EventMsg::AgentReasoning(_)
+            | EventMsg::AgentReasoningRawContent(_)
+            | EventMsg::AgentMessageContentDelta(_)
+            | EventMsg::ReasoningContentDelta(_)
+            | EventMsg::ReasoningRawContentDelta(_)
+            | EventMsg::PlanDelta(_)
+            | EventMsg::ItemStarted(_)
+            | EventMsg::ItemCompleted(_)
+            | EventMsg::TokenCount(_)
+            | EventMsg::ExecCommandBegin(_)
+            | EventMsg::ExecCommandEnd(_)
+            | EventMsg::McpToolCallBegin(_)
+            | EventMsg::McpToolCallEnd(_)
+            | EventMsg::WebSearchBegin(_)
+            | EventMsg::WebSearchEnd(_)
+            | EventMsg::PatchApplyBegin(_)
+            | EventMsg::PatchApplyEnd(_)
+            | EventMsg::CommandWaitStarted(_)
+            | EventMsg::CommandWaitCompleted(_)
     )
 }
 

@@ -61,6 +61,8 @@ export function relatedThreadLifecycleLabel(
           return t("waitingCommand");
         case "eventSubscription":
           return t("waitingEvent");
+        case "retrying":
+          return t("waitingRetrying");
       }
     case "systemError":
       return t("systemError");

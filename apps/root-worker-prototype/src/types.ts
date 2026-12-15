@@ -580,7 +580,8 @@ export type ThreadLifecycleActiveFlag =
 type ThreadLifecycleWaitReason =
   | "child"
   | "command"
-  | "eventSubscription";
+  | "eventSubscription"
+  | "retrying";
 
 type ThreadLifecycleFinalStatus =
   | { type: "completed"; lastAgentMessage?: string | null }
