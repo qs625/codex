@@ -9,6 +9,7 @@ node_modules
 
 # build
 dist/
+dist-console/
 dist-app/
 dist-package-resources/
 bazel-*
