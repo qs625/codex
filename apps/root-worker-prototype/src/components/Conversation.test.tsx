@@ -1542,6 +1542,40 @@ test("tool rows expose semantic attributes for display diagnostics", () => {
   assert.match(markup, /data-conversation-entry-ids="tool-1"/);
 });
 
+test("inter-agent cards render source chips to distinguish client and cloud agents", () => {
+  const cloud = renderToStaticMarkup(
+    <ToolRow
+      entries={[
+        {
+          id: "cloud-spawn",
+          kind: "tool",
+          author: "root",
+          role: "system",
+          text: "root -> cloud-thread-1",
+          timestamp: "09:42",
+          attachments: [],
+          toolName: "spawn_instance",
+          toolStatus: "completed",
+          toolCategory: "multiAgent",
+          interAgent: {
+            kind: "spawn",
+            direction: "outgoing",
+            targetPaths: ["cloud-thread-1"],
+            primaryPath: "cloud-thread-1",
+            title: "@cloud-thread-1",
+            body: "do the thing",
+            status: "completed",
+            chips: ["Cloud agent"],
+          },
+        },
+      ]}
+      isOpen={false}
+    />,
+  );
+  assert.match(cloud, /class="inter-agent-chips"/);
+  assert.match(cloud, /class="inter-agent-chip">Cloud agent</);
+});
+
 test("incoming inter-agent messages externalize typed sender without changing body", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
