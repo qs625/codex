@@ -1089,6 +1089,50 @@ pub struct ThreadReadParams {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ThreadStatusParams {
+    pub thread_id: String,
+}
+
+/// Lightweight turn-status probe for a single thread.
+///
+/// This is a cheap alternative to `thread/read` for callers that only need to
+/// know whether the thread's turn has finished (for example, a control plane
+/// deciding when to release a sandbox). It reads the runtime status the
+/// app-server already maintains and never reconstructs turn history.
+///
+/// Semantics:
+/// - A live thread with an active turn, or one still waiting on background
+///   work (command, child, event subscription), reports `inProgress` so callers
+///   do not release resources while work is still in flight.
+/// - A thread that is not loaded reports its persisted outcome. A persisted
+///   `active`/`waiting` fact for a thread that is no longer loaded is stale
+///   (the runtime that owned it is gone) and reports `interrupted`.
+/// - A thread that has never run a turn reports `completed` with a `null`
+///   `turnId`.
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ThreadStatusResponse {
+    pub status: super::TurnStatus,
+    /// Id of the currently in-progress turn. `null` when the thread is idle
+    /// (the last turn may be a synthetic initialization turn that never ran
+    /// model work) or cold — reconstructing the real last turn id would require
+    /// the history read this probe exists to avoid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
+    pub turn_id: Option<String>,
+    /// Unix timestamp (in seconds) of the last persisted thread update, when
+    /// known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
+    pub updated_at: Option<i64>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ThreadReadResponse {
     pub thread: Thread,
     /// Current model-visible Init Context identity for this thread. This is

@@ -6247,6 +6247,17 @@
       ],
       "type": "string"
     },
+    "ThreadStatusParams": {
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ],
+      "type": "object"
+    },
     "ThreadUnarchiveParams": {
       "properties": {
         "threadId": {
@@ -7133,6 +7144,31 @@
         "params"
       ],
       "title": "Thread/readRequest",
+      "type": "object"
+    },
+    {
+      "description": "Lightweight turn-status probe for a single thread.\n\nCheaper than `thread/read`: it reports the runtime turn status the app-server already tracks instead of reconstructing thread history, so a control plane can decide whether a sandbox is idle over a short-lived connection.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "thread/status"
+          ],
+          "title": "Thread/statusRequestMethod",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadStatusParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "title": "Thread/statusRequest",
       "type": "object"
     },
     {

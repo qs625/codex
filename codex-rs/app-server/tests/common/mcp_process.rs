@@ -87,6 +87,7 @@ use app_server_protocol::ThreadRollbackParams;
 use app_server_protocol::ThreadSetNameParams;
 use app_server_protocol::ThreadShellCommandParams;
 use app_server_protocol::ThreadStartParams;
+use app_server_protocol::ThreadStatusParams;
 use app_server_protocol::ThreadTurnsItemsListParams;
 use app_server_protocol::ThreadTurnsListParams;
 use app_server_protocol::ThreadUnarchiveParams;
@@ -535,6 +536,14 @@ impl McpProcess {
         params: ThreadReadParams,
     ) -> anyhow::Result<i64> {
         self.send_params_request("thread/read", params).await
+    }
+
+    /// Send a `thread/status` JSON-RPC request.
+    pub async fn send_thread_status_request(
+        &mut self,
+        params: ThreadStatusParams,
+    ) -> anyhow::Result<i64> {
+        self.send_params_request("thread/status", params).await
     }
 
     /// Send a `thread/turns/list` JSON-RPC request.

@@ -1768,6 +1768,9 @@ impl MessageProcessor {
                     )
                     .await
             }
+            ClientRequest::ThreadStatus { params, .. } => {
+                self.thread_processor.thread_status(params).await
+            }
             ClientRequest::ThreadRunConfigSet { params, .. } => {
                 self.thread_processor.thread_run_config_set(params).await
             }
