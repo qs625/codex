@@ -507,6 +507,20 @@ client_request_definitions! {
         serialization: thread_id(params.thread_id),
         response: v2::ThreadReadResponse,
     },
+    /// Lightweight turn-status probe for a single thread.
+    ///
+    /// Cheaper than `thread/read`: it reports the runtime turn status the
+    /// app-server already tracks instead of reconstructing thread history, so a
+    /// control plane can decide whether a sandbox is idle over a short-lived
+    /// connection.
+    ThreadStatus => "thread/status" {
+        params: v2::ThreadStatusParams,
+        // Read-only snapshot of runtime state; never mutates the thread. Run it
+        // concurrently so a status probe is not queued behind a heavy
+        // `thread/read` or a long `turn/start` on the same thread.
+        serialization: None,
+        response: v2::ThreadStatusResponse,
+    },
     ThreadRunConfigSet => "thread/runConfig/set" {
         params: v2::ThreadRunConfigSetParams,
         serialization: thread_id(params.thread_id),

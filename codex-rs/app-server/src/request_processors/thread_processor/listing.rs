@@ -67,9 +67,9 @@ struct ThreadListQuery {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct LiveThreadLifecycleOverlay {
-    status: ThreadLifecycleStatus,
-    has_live_in_progress_turn: bool,
+pub(super) struct LiveThreadLifecycleOverlay {
+    pub(super) status: ThreadLifecycleStatus,
+    pub(super) has_live_in_progress_turn: bool,
     has_live_metadata_evidence: bool,
 }
 
@@ -2382,7 +2382,7 @@ fn live_git_info_for_thread(
         .flatten()
 }
 
-fn live_thread_lifecycle_overlay_from_facts(
+pub(super) fn live_thread_lifecycle_overlay_from_facts(
     stored_status: ThreadLifecycleStatus,
     watch_status: ThreadLifecycleStatus,
     live_agent_status: Option<&AgentStatus>,

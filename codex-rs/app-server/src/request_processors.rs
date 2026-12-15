@@ -210,6 +210,8 @@ use app_server_protocol::ThreadProviderModelSelection;
 use app_server_protocol::ThreadProviderModelSelectionMode;
 use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadReadResponse;
+use app_server_protocol::ThreadStatusParams;
+use app_server_protocol::ThreadStatusResponse;
 use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadRollbackParams;

@@ -28,6 +28,7 @@ mod runtime;
 mod start;
 mod support;
 mod thread_read_activity_projection;
+mod thread_status_probe;
 mod thread_turns_projection;
 
 pub(super) use close_agent_archive::CloseAgentArchiveDeps;
