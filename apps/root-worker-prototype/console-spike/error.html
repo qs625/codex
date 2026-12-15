@@ -1,0 +1,39 @@
+<!doctype html>
+<!--
+  Error-state fixture: the host's loadThread returns a failed envelope (as the
+  control plane does for a missing instance). The bundle must render a visible
+  error with a Retry button, never a blank view.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Console conversation bundle error fixture</title>
+    <link rel="stylesheet" href="../dist-console/console.css" />
+    <style>
+      html, body { margin: 0; height: 100%; }
+      #conversation { height: 100vh; }
+      #conversation .conversation-scroll { height: 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="conversation"></div>
+    <script type="module">
+      import { mountConversation } from "../dist-console/console.js";
+
+      window.__loadCount = 0;
+      mountConversation(document.getElementById("conversation"), {
+        threadId: "thread-missing",
+        api: {
+          loadThread: async () => {
+            window.__loadCount += 1;
+            return {
+              ok: false,
+              error: { code: "thread_not_found", message: "Instance not found." },
+            };
+          },
+        },
+      });
+    </script>
+  </body>
+</html>

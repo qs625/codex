@@ -15,8 +15,11 @@ import "./styles.css";
 
 import { ConversationVirtualList } from "./components/ConversationVirtualList";
 import { LocaleProvider } from "./i18n/react";
-import { projectCloudAgentConversation } from "./lib/cloudAgentConversation";
-import type { ConversationCell } from "./types";
+import {
+  loadStateFromThreadResult,
+  type ConsoleConversationLoadState,
+  type ConsoleThreadLoadResult,
+} from "./lib/consoleConversationLoad";
 
 /**
  * Electron capabilities the conversation view reaches for. In the desktop
@@ -24,8 +27,16 @@ import type { ConversationCell } from "./types";
  * supplies adapters (or the defaults below).
  */
 export type ConsoleConversationApi = {
-  /** Load one thread snapshot. Shape: `{ thread } | thread`, as `readThread` returns. */
-  loadThread: (threadId: string) => Promise<unknown>;
+  /**
+   * Load one raw thread snapshot for the console.
+   *
+   * The host calls the control plane's
+   * `GET /api/instances/:thread_id/turns?raw=1` and returns its envelope:
+   * `{ ok: true, data: <app-server thread/read thread> }` on success, or
+   * `{ ok: false, error: { code, message } }` on failure. The bundle never
+   * knows the control-plane URL; every network access goes through this adapter.
+   */
+  loadThread: (threadId: string) => Promise<ConsoleThreadLoadResult>;
   /** Open an external URL. Defaults to `window.open`. */
   openLink?: (url: string) => void | Promise<unknown>;
   /** Read a local image referenced by the conversation. Defaults to rejecting. */
@@ -96,11 +107,7 @@ function installDesktopShim(api: ConsoleConversationApi) {
   };
 }
 
-type LoadState =
-  | { status: "loading" }
-  | { status: "ready"; cells: ConversationCell[] }
-  | { status: "empty" }
-  | { status: "error"; message: string };
+type LoadState = { status: "loading" } | ConsoleConversationLoadState;
 
 function ConversationView({
   threadId,
@@ -111,6 +118,7 @@ function ConversationView({
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,20 +127,18 @@ function ConversationView({
       .loadThread(threadId)
       .then((payload) => {
         if (cancelled) return;
-        const cells = projectCloudAgentConversation(payload);
-        setState(cells.length > 0 ? { status: "ready", cells } : { status: "empty" });
+        setState(loadStateFromThreadResult(payload));
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        setState({
-          status: "error",
-          message: error instanceof Error ? error.message : String(error),
-        });
+        // A thrown adapter (network error, host bug) still becomes a visible
+        // error state rather than an unhandled rejection / blank view.
+        setState(loadStateFromThreadResult({ ok: false, error: { message: String(error) } }));
       });
     return () => {
       cancelled = true;
     };
-  }, [api, threadId]);
+  }, [api, threadId, reloadToken]);
 
   const noop = useCallback(() => {}, []);
 
@@ -151,9 +157,16 @@ function ConversationView({
             searchMatchCellIds={EMPTY_MATCHES}
           />
         ) : state.status === "error" ? (
-          <p className="cloud-agent-conversation-empty" role="alert">
-            {state.message}
-          </p>
+          <div className="cloud-agent-conversation-empty" role="alert">
+            <p>{state.message}</p>
+            <button
+              type="button"
+              className="cloud-agent-secondary"
+              onClick={() => setReloadToken((token) => token + 1)}
+            >
+              Retry
+            </button>
+          </div>
         ) : (
           <p className="cloud-agent-conversation-empty" aria-busy="true">
             {state.status === "empty" ? "No messages yet." : "Loading conversation…"}

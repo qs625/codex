@@ -93,8 +93,15 @@
       const unmount = mountConversation(document.getElementById("conversation"), {
         threadId: fixtureThread.id,
         api: {
+          // Mirrors the control plane's
+          // `GET /api/instances/:thread_id/turns?raw=1` envelope.
           loadThread: async (threadId) =>
-            threadId === fixtureThread.id ? { thread: fixtureThread } : null,
+            threadId === fixtureThread.id
+              ? { ok: true, data: fixtureThread }
+              : {
+                  ok: false,
+                  error: { code: "thread_not_found", message: "Instance not found." },
+                },
         },
       });
 

@@ -1,5 +1,6 @@
 // Spike check: load the built console bundle in a plain browser page and assert
-// the real client conversation view renders a fixture thread.
+// (a) the real client conversation view renders a fixture thread and (b) a
+// failed loadThread envelope renders a visible error with a working Retry.
 //
 // Prerequisites:
 //   pnpm --dir apps/root-worker-prototype run build:console
@@ -7,7 +8,7 @@
 //   node console-spike/check.mjs            # from apps/root-worker-prototype
 //   CHROME_EXECUTABLE_PATH=/path/to/chrome node console-spike/check.mjs
 //
-// Exits non-zero if the bundle does not mount or the fixture text is missing.
+// Exits non-zero if either page does not render what it should.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -98,14 +99,39 @@ try {
     stylesheet,
     pageErrors,
   };
-  console.log(JSON.stringify(result, null, 2));
+
+  // Error-state page: the failed envelope must show the message + a Retry that
+  // re-invokes loadThread, and must not throw.
+  const errorPage = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  const errorPageErrors = [];
+  errorPage.on("pageerror", (error) => errorPageErrors.push(String(error)));
+  await errorPage.goto(`http://127.0.0.1:${port}/console-spike/error.html`);
+  await errorPage.waitForSelector("#conversation [role='alert']", { timeout: 15_000 });
+  const errorText = await errorPage.locator("#conversation [role='alert']").innerText();
+  const loadCountBeforeRetry = await errorPage.evaluate(() => window.__loadCount);
+  await errorPage.getByRole("button", { name: "Retry" }).click();
+  await errorPage.waitForTimeout(300);
+  const loadCountAfterRetry = await errorPage.evaluate(() => window.__loadCount);
+  const errorResult = {
+    showsMessage: errorText.includes("Instance not found."),
+    hasRetry: (await errorPage.getByRole("button", { name: "Retry" }).count()) === 1,
+    retryReloaded: loadCountAfterRetry > loadCountBeforeRetry,
+    pageErrors: errorPageErrors,
+  };
+  await errorPage.close();
+
+  console.log(JSON.stringify({ ...result, errorState: errorResult }, null, 2));
 
   const ok =
     result.rows >= 1 &&
     result.hasUserText &&
     result.agentReplyVisibleAfterExpand &&
     result.stylesheet.some((href) => href.endsWith("/dist-console/console.css")) &&
-    result.pageErrors.length === 0;
+    result.pageErrors.length === 0 &&
+    errorResult.showsMessage &&
+    errorResult.hasRetry &&
+    errorResult.retryReloaded &&
+    errorResult.pageErrors.length === 0;
   if (!ok) process.exitCode = 1;
 } finally {
   await browser.close();
