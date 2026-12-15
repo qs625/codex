@@ -3289,7 +3289,8 @@ function lifecycleStatusLabel(status: ThreadLifecycleStatus) {
     case "waiting":
       return getTranslator("conversation")("waitingReason", {
         reason: getTranslator("conversation")(status.reason === "child" ? "reasonChild"
-          : status.reason === "command" ? "reasonCommand" : "reasonEvent"),
+          : status.reason === "command" ? "reasonCommand"
+            : status.reason === "retrying" ? "reasonRetrying" : "reasonEvent"),
       });
     case "systemError":
       return getTranslator("conversation")("systemError");
@@ -3422,7 +3423,8 @@ function formatLifecycleStatus(status: ThreadLifecycleStatus) {
     case "waiting":
       return getTranslator("conversation")("lifecycleWaiting", { reason:
         getTranslator("conversation")(status.reason === "child" ? "reasonChild"
-          : status.reason === "command" ? "reasonCommand" : "reasonEvent"),
+          : status.reason === "command" ? "reasonCommand"
+            : status.reason === "retrying" ? "reasonRetrying" : "reasonEvent"),
       });
     case "final":
       return getTranslator("conversation")(({

@@ -1098,6 +1098,9 @@ export function getPresenceLabel(lifecycleStatus: ThreadLifecycleStatus) {
       if (lifecycleStatus.reason === "eventSubscription") {
         return threadText()("waitingSubscription");
       }
+      if (lifecycleStatus.reason === "retrying") {
+        return threadText()("waitingRetrying");
+      }
       return threadText()("done");
     case "final":
       return threadText()(lifecycleStatus.result.type === "errored" ? "failed" : "done");
@@ -4030,6 +4033,9 @@ export function threadStatusClass(lifecycleStatus: ThreadLifecycleStatus) {
       if (lifecycleStatus.reason === "eventSubscription") {
         return "waiting-subscription";
       }
+      if (lifecycleStatus.reason === "retrying") {
+        return "doing";
+      }
       return "todo";
     case "systemError":
       return "blocked";
@@ -4111,6 +4117,9 @@ function selfTreeThreadLifecycleStatusClass(
     }
     if (thread.lifecycleStatus.reason === "eventSubscription") {
       return "waiting-subscription";
+    }
+    if (thread.lifecycleStatus.reason === "retrying") {
+      return "doing";
     }
     return "todo";
   }

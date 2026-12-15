@@ -342,11 +342,9 @@ impl ThreadRequestProcessor {
         );
         self.persist_thread_status(thread_id, &lifecycle_status)
             .await;
-        let Some(lifecycle_status) =
-            crate::thread_status::persistable_thread_lifecycle_status(&lifecycle_status).cloned()
-        else {
+        if !crate::thread_status::broadcastable_thread_lifecycle_status(&lifecycle_status) {
             return;
-        };
+        }
         if connection_ids.is_empty() {
             return;
         }

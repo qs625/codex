@@ -223,6 +223,17 @@ mod tests {
             turn_status_from_lifecycle_status(&waiting, false),
             TurnStatus::InProgress
         );
+        // A live retry wait is still an in-progress turn. The control plane's
+        // sandbox TTL renewal keys off `thread/status` reporting `inProgress`, so
+        // this must stay `InProgress` — otherwise a long retry would look like a
+        // finished turn and the sandbox could be reclaimed mid-retry.
+        let retrying = ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::Retrying,
+        };
+        assert_eq!(
+            turn_status_from_lifecycle_status(&retrying, false),
+            TurnStatus::InProgress
+        );
     }
 
     #[test]

@@ -341,7 +341,16 @@ pub(super) fn normalize_thread_turns_status(
     has_live_in_progress_turn: bool,
 ) {
     let status = resolve_thread_status(loaded_status, has_live_in_progress_turn);
-    if matches!(status, ThreadLifecycleStatus::Active { .. }) {
+    // `Waiting{Retrying}` is a live projection of an in-progress turn, so it must
+    // not cause the in-flight turn to be downgraded to `Interrupted` on a read.
+    if matches!(status, ThreadLifecycleStatus::Active { .. })
+        || matches!(
+            status,
+            ThreadLifecycleStatus::Waiting {
+                reason: app_server_protocol::ThreadLifecycleWaitReason::Retrying,
+            }
+        )
+    {
         return;
     }
     for turn in turns {

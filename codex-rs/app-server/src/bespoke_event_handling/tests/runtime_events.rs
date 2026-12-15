@@ -528,6 +528,62 @@ use super::*;
         Ok(())
     }
 
+    #[test]
+    fn retry_wait_is_cleared_only_by_real_progress_events() {
+        // Real, low-frequency progress clears the transient retrying sub-state.
+        assert!(clears_retry_wait_on_progress(&EventMsg::AgentMessage(
+            protocol::protocol::AgentMessageEvent {
+                message: "hi".to_string(),
+                phase: None,
+                memory_citation: None,
+            }
+        )));
+        assert!(clears_retry_wait_on_progress(&EventMsg::ItemStarted(
+            protocol::protocol::ItemStartedEvent {
+                thread_id: ThreadId::new(),
+                turn_id: "t".to_string(),
+                item: protocol::items::TurnItem::AgentMessage(
+                    protocol::items::AgentMessageItem {
+                        id: "m".to_string(),
+                        content: Vec::new(),
+                        phase: None,
+                        memory_citation: None,
+                    }
+                ),
+                started_at_ms: 0,
+            }
+        )));
+
+        // Streaming deltas DO clear it: the first visible output of a retried
+        // attempt is a content delta, so excluding them would leave the thread
+        // reporting "retrying" for the whole streamed answer.
+        assert!(clears_retry_wait_on_progress(
+            &EventMsg::AgentMessageContentDelta(
+                protocol::protocol::AgentMessageContentDeltaEvent {
+                    thread_id: "t".to_string(),
+                    turn_id: "t".to_string(),
+                    item_id: "m".to_string(),
+                    delta: "x".to_string(),
+                }
+            )
+        ));
+        // The retry fact itself must NOT clear it (it is the event that arms it).
+        assert!(!clears_retry_wait_on_progress(&EventMsg::RetryAttempt(
+            protocol::protocol::RetryAttemptEvent {
+                turn_id: "t".to_string(),
+                scope: protocol::protocol::RetryAttemptScope::Stream,
+                attempt: 1,
+                delay_ms: 1000,
+                next_attempt_at_ms: 1000,
+                source: protocol::protocol::RetryAttemptSource::Backoff,
+                base_delay_ms: 1000,
+                max_delay_ms: 60000,
+                retry_after_ms: None,
+                limit: None,
+            }
+        )));
+    }
+
     #[tokio::test]
     async fn builtin_poll_event_failure_emits_completed_failed_thread_item() -> Result<()> {
         let codex_home = TempDir::new()?;
