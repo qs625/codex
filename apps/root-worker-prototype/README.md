@@ -195,3 +195,25 @@ For manual prototype iteration without Vite hot reload, use:
 pnpm --filter @my-codex/root-worker-prototype build
 pnpm --filter @my-codex/root-worker-prototype start
 ```
+
+## Console conversation bundle
+
+The web console reuses the client conversation view instead of re-implementing
+it. `vite.config.console.ts` builds a standalone ES module + stylesheet from
+`src/consoleEntry.tsx`, which mounts the same `ConversationVirtualList` and
+`projectCloudAgentConversation` the desktop renderer uses and imports the shared
+`styles.css` source (no forked styles).
+
+```bash
+pnpm --dir apps/root-worker-prototype run build:console
+```
+
+Output: `apps/root-worker-prototype/dist-console/console.js` and
+`apps/root-worker-prototype/dist-console/console.css`.
+
+`mountConversation(container, { threadId, api })` exports the mount API; `api`
+supplies `loadThread` plus optional `openLink` / `readLocalImage` /
+`readMarkdownImage` adapters that replace the Electron preload bridge in a plain
+browser. `console-spike/index.html` loads the bundle from a fixture thread, and
+`node console-spike/check.mjs` (after building) asserts the real view renders it
+headlessly.
