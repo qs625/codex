@@ -75,6 +75,24 @@ type ShimWindow = Window & {
 const EMPTY_MATCHES: Set<string> = new Set();
 
 /**
+ * Best-effort message from a thrown adapter. Prefers `Error.message` and a
+ * plain `{ message }` object over `String(value)`, which would print
+ * "[object Object]" for non-Error rejections.
+ */
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof (error as { message?: unknown }).message === "string"
+  ) {
+    return (error as { message: string }).message;
+  }
+  return String(error);
+}
+
+/**
  * Installs the minimum `window.codexDesktop` surface the conversation view
  * touches, routed to the injected adapters. Anything already present (e.g. the
  * real preload bridge) is preserved, so this is safe to call in Electron too.
@@ -133,7 +151,12 @@ function ConversationView({
         if (cancelled) return;
         // A thrown adapter (network error, host bug) still becomes a visible
         // error state rather than an unhandled rejection / blank view.
-        setState(loadStateFromThreadResult({ ok: false, error: { message: String(error) } }));
+        setState(
+          loadStateFromThreadResult({
+            ok: false,
+            error: { message: errorMessage(error) },
+          }),
+        );
       });
     return () => {
       cancelled = true;
@@ -157,18 +180,17 @@ function ConversationView({
             searchMatchCellIds={EMPTY_MATCHES}
           />
         ) : state.status === "error" ? (
-          <div className="cloud-agent-conversation-empty" role="alert">
+          <div className="console-conversation-status" role="alert">
             <p>{state.message}</p>
             <button
               type="button"
-              className="cloud-agent-secondary"
               onClick={() => setReloadToken((token) => token + 1)}
             >
               Retry
             </button>
           </div>
         ) : (
-          <p className="cloud-agent-conversation-empty" aria-busy="true">
+          <p className="console-conversation-status" aria-busy="true">
             {state.status === "empty" ? "No messages yet." : "Loading conversation…"}
           </p>
         )}
