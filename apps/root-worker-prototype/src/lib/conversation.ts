@@ -1576,66 +1576,275 @@ function buildArtifactEntryFromMcpToolCall(
     : null;
 }
 
-// Client-owned inter-agent tools run through the in-process morpheus_browser
-// MCP server, so app-server records them as ordinary `McpToolCall` items. The
-// model and UI would otherwise see only a generic tool row with no @target and
-// no sender. Only the tools that actually send work to another agent
-// (`spawn_agent`, `followup_task`) get an outgoing inter-agent card; the query
-// tools (`list_agents`, `read_agent`, `close_agent`) fall back to ordinary tool
-// rows so the activity fold hides them. A third-party server exposing the same
-// names must not be impersonated.
-const INTER_AGENT_MCP_TOOLS = new Set([
-  "spawn_agent",
-  "followup_task",
-]);
+// The TCE control-plane MCP server. Its communication tools (spawn a sandbox
+// agent, send it input, stop it, talk to Feishu) should surface as the same
+// first-class communication cards as the client-owned agent tools, instead of
+// degrading to generic tool rows.
+const MORPHEUS_CONTROL_SERVER_NAME = "morpheus_control";
+
+// One card builder per (server, tool). Returning `null` means "not a card":
+// the caller falls back to the generic tool row (query/management tools, or a
+// communication tool whose required facts are missing). Keeping the mapping
+// declarative lets a future server add a row here without growing an if/else
+// chain.
+type InterAgentCardContext = {
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>;
+  args: Record<string, unknown>;
+  // Typed payload of a persisted CallToolResult (under `structuredContent`),
+  // or the raw result when no envelope is present.
+  result: Record<string, unknown> | null;
+  senderPath: string | null;
+  // `"sending"` while the tool is still in progress, else the raw tool status.
+  status: string;
+};
+type InterAgentCardBuilder = (
+  ctx: InterAgentCardContext,
+) => NonNullable<ConversationEntry["interAgent"]> | null;
+
+function cloudSourceChips(): string[] {
+  return [getTranslator("conversation")("sourceCloud")];
+}
+
+function larkSourceChips(): string[] {
+  return [
+    getTranslator("conversation")("sourceCloud"),
+    getTranslator("conversation")("larkChannel"),
+  ];
+}
+
+// Client-owned agent tools. A third-party server exposing the same names must
+// not be impersonated, so the mapping is keyed by the exact server name.
+function buildClientSpawnAgentCard({
+  args,
+  result,
+  senderPath,
+  status,
+}: InterAgentCardContext): NonNullable<ConversationEntry["interAgent"]> {
+  // spawn_agent has no target path until it allocates one, so fall back to the
+  // returned agentPath, then the bare task_name.
+  const taskName = stringOrNull(args.task_name);
+  const targetPath =
+    stringOrNull(result?.agentPath) ?? (taskName ? `/${taskName}` : null);
+  const targetPaths = targetPath ? [targetPath] : [];
+  const primaryPath = targetPath ?? senderPath ?? "unknown";
+  return {
+    kind: "spawn",
+    direction: "outgoing",
+    senderPath,
+    agentThreadId: stringOrNull(result?.threadId),
+    targetPaths,
+    primaryPath,
+    title: formatAgentMention(primaryPath),
+    body: stringOrNull(args.message),
+    status,
+    chips: [],
+  };
+}
+
+function buildClientFollowupCard({
+  args,
+  result,
+  senderPath,
+  status,
+}: InterAgentCardContext): NonNullable<ConversationEntry["interAgent"]> {
+  const targetPath = stringOrNull(args.target);
+  const targetPaths = targetPath ? [targetPath] : [];
+  const primaryPath = targetPath ?? senderPath ?? "unknown";
+  return {
+    kind: "followup",
+    direction: "outgoing",
+    senderPath,
+    agentThreadId: stringOrNull(result?.threadId),
+    targetPaths,
+    primaryPath,
+    title: formatAgentMention(primaryPath),
+    body: interAgentContentText(args.content),
+    status,
+    chips: [],
+  };
+}
+
+// Cloud sandbox agent: target is the returned threadId. When the spawn carries
+// a human `name`, show that instead of the bare thread id, but still navigate by
+// the thread id.
+function buildCloudSpawnInstanceCard({
+  args,
+  result,
+  senderPath,
+  status,
+}: InterAgentCardContext): NonNullable<ConversationEntry["interAgent"]> | null {
+  const threadId = stringOrNull(result?.threadId);
+  if (!threadId) {
+    // Without the returned thread id there is no real target; do not fabricate
+    // one — fall back to the generic tool row.
+    return null;
+  }
+  const name = stringOrNull(args.name);
+  const primaryPath = name ?? threadId;
+  return {
+    kind: "spawn",
+    direction: "outgoing",
+    senderPath,
+    agentThreadId: threadId,
+    targetPaths: [primaryPath],
+    primaryPath,
+    title: formatAgentMention(primaryPath),
+    body:
+      stringOrNull(args.initialInstruction) ??
+      stringOrNull(args.instruction) ??
+      stringOrNull(args.message),
+    status,
+    chips: cloudSourceChips(),
+  };
+}
+
+function buildCloudSendInputCard({
+  args,
+  senderPath,
+  status,
+}: InterAgentCardContext): NonNullable<ConversationEntry["interAgent"]> | null {
+  const threadId = stringOrNull(args.threadId) ?? stringOrNull(args.thread_id);
+  if (!threadId) {
+    return null;
+  }
+  return {
+    kind: "followup",
+    direction: "outgoing",
+    senderPath,
+    agentThreadId: threadId,
+    targetPaths: [threadId],
+    primaryPath: threadId,
+    title: formatAgentMention(threadId),
+    body: interAgentInputText(args.input),
+    status,
+    chips: cloudSourceChips(),
+  };
+}
+
+function buildCloudStopInstanceCard({
+  item,
+  args,
+  senderPath,
+}: InterAgentCardContext): NonNullable<ConversationEntry["interAgent"]> | null {
+  // Only a successful stop is a status card; a failure keeps the existing
+  // failure styling on the generic tool row.
+  if (item.status !== "completed" || item.error != null) {
+    return null;
+  }
+  const threadId = stringOrNull(args.threadId) ?? stringOrNull(args.thread_id);
+  if (!threadId) {
+    return null;
+  }
+  return {
+    kind: "status",
+    direction: "event",
+    senderPath,
+    agentThreadId: threadId,
+    targetPaths: [threadId],
+    primaryPath: threadId,
+    title: formatAgentMention(threadId),
+    body: null,
+    status: getTranslator("conversation")("instanceStopped", { target: threadId }),
+    chips: cloudSourceChips(),
+  };
+}
+
+function buildCloudLarkSendCard({
+  args,
+  senderPath,
+  status,
+}: InterAgentCardContext): NonNullable<ConversationEntry["interAgent"]> | null {
+  const target = stringOrNull(args.chatId) ?? stringOrNull(args.userId);
+  if (!target) {
+    return null;
+  }
+  return {
+    kind: "followup",
+    direction: "outgoing",
+    senderPath,
+    agentThreadId: null,
+    targetPaths: [target],
+    primaryPath: target,
+    title: formatAgentMention(target),
+    body: stringOrNull(args.text),
+    status,
+    chips: larkSourceChips(),
+  };
+}
+
+function buildCloudLarkReplyCard({
+  args,
+  senderPath,
+  status,
+}: InterAgentCardContext): NonNullable<ConversationEntry["interAgent"]> | null {
+  const messageId = stringOrNull(args.messageId);
+  if (!messageId) {
+    return null;
+  }
+  return {
+    kind: "followup",
+    direction: "outgoing",
+    senderPath,
+    agentThreadId: null,
+    targetPaths: [messageId],
+    primaryPath: messageId,
+    title: formatAgentMention(messageId),
+    body: stringOrNull(args.text),
+    status,
+    chips: larkSourceChips(),
+  };
+}
+
+// server -> tool -> card builder. Tools absent here (list_instances,
+// lark_whoami, lark_bind_profile, lark_list_profiles, and the client query
+// tools) intentionally fall back to the generic tool row so the activity fold
+// hides them.
+const INTER_AGENT_CARD_BUILDERS: Record<
+  string,
+  Record<string, InterAgentCardBuilder>
+> = {
+  [MORPHEUS_BROWSER_SERVER_NAME]: {
+    spawn_agent: buildClientSpawnAgentCard,
+    followup_task: buildClientFollowupCard,
+  },
+  [MORPHEUS_CONTROL_SERVER_NAME]: {
+    spawn_instance: buildCloudSpawnInstanceCard,
+    send_input: buildCloudSendInputCard,
+    stop_instance: buildCloudStopInstanceCard,
+    lark_send_message: buildCloudLarkSendCard,
+    lark_reply_message: buildCloudLarkReplyCard,
+  },
+};
 
 function buildInterAgentEntryFromMcpToolCall(
   item: Extract<ThreadItem, { type: "mcpToolCall" }>,
   author: string,
   timestamp: string,
 ): ConversationEntry | null {
-  if (item.server !== MORPHEUS_BROWSER_SERVER_NAME) {
-    return null;
-  }
-  if (!INTER_AGENT_MCP_TOOLS.has(item.tool)) {
+  const builder = INTER_AGENT_CARD_BUILDERS[item.server]?.[item.tool];
+  if (!builder) {
     return null;
   }
   const args = objectOrNull(item.arguments) ?? {};
   const status = isToolStatusInProgress(item.status) ? "sending" : item.status;
   const senderPath = stringOrNull(author) ?? null;
   // A persisted MCP tool result is the full CallToolResult, so the typed
-  // payload lives under `structuredContent` (the client MCP server puts the
-  // tool's structured payload there). Read both shapes defensively.
+  // payload lives under `structuredContent` (the MCP server puts the tool's
+  // structured payload there). Read both shapes defensively.
   const rawResult = objectOrNull(item.result);
   const result = objectOrNull(rawResult?.structuredContent) ?? rawResult;
+  const presentation = builder({
+    item,
+    args,
+    result,
+    senderPath,
+    status,
+  });
+  if (!presentation) {
+    return null;
+  }
 
-  // spawn_agent has no target path until it allocates one, so fall back to the
-  // returned agentPath, then the bare task_name. followup_task carries the
-  // target explicitly.
-  const taskName = stringOrNull(args.task_name);
-  const targetPath =
-    item.tool === "spawn_agent"
-      ? stringOrNull(result?.agentPath) ?? (taskName ? `/${taskName}` : null)
-      : stringOrNull(args.target);
-  const targetPaths = targetPath ? [targetPath] : [];
-  const primaryPath = targetPath ?? senderPath ?? "unknown";
-
-  const kind: NonNullable<ConversationEntry["interAgent"]>["kind"] =
-    item.tool === "spawn_agent" ? "spawn" : "followup";
-
-  const body =
-    item.tool === "spawn_agent"
-      ? stringOrNull(args.message)
-      : item.tool === "followup_task"
-        ? interAgentContentText(args.content)
-        : null;
-
-  const title = formatAgentMention(primaryPath);
-  // Link the @mention to the target thread when the tool returned it
-  // (spawn_agent/followup_task include `threadId`).
-  const agentThreadId = stringOrNull(result?.threadId);
-  const text = `${senderPath ?? "agent"} -> ${targetPath ?? "agent"}`;
-
+  const text = `${senderPath ?? "agent"} -> ${presentation.targetPaths[0] ?? "agent"}`;
   return {
     id: item.id,
     kind: "tool" as const,
@@ -1648,18 +1857,7 @@ function buildInterAgentEntryFromMcpToolCall(
     toolStatus: item.status,
     toolDurationMs: item.durationMs,
     toolCategory: "multiAgent",
-    interAgent: {
-      kind,
-      direction: "outgoing",
-      senderPath,
-      agentThreadId,
-      targetPaths,
-      primaryPath,
-      title,
-      body,
-      status,
-      chips: [],
-    },
+    interAgent: presentation,
   };
 }
 
@@ -1676,6 +1874,27 @@ function interAgentContentText(content: unknown): string | null {
         : null,
     )
     .filter((value): value is string => Boolean(value))
+    .join("\n\n")
+    .trim();
+  return text || null;
+}
+
+// `send_input.input` is a `thread/input` payload: a single user-input object, an
+// array of them, or a bare string. Normalize to the visible text only; never
+// invent content when nothing textual is present.
+function interAgentInputText(input: unknown): string | null {
+  const parts = Array.isArray(input) ? input : input == null ? [] : [input];
+  const text = parts
+    .map((part) => {
+      if (typeof part === "string") {
+        return part;
+      }
+      if (part && typeof part === "object") {
+        return stringOrNull((part as { text?: unknown }).text);
+      }
+      return null;
+    })
+    .filter((value): value is string => Boolean(value && value.trim()))
     .join("\n\n")
     .trim();
   return text || null;

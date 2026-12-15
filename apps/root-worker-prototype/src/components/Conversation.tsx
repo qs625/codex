@@ -1283,6 +1283,15 @@ function InterAgentMessageRow({
                 {presentation.title}
               </button>
             ) : null}
+            {presentation.chips && presentation.chips.length > 0 ? (
+              <div className="inter-agent-chips">
+                {presentation.chips.map((chip) => (
+                  <span key={chip} className="inter-agent-chip">
+                    {chip}
+                  </span>
+                ))}
+              </div>
+            ) : null}
             {lifecycle && presentation.status ? (
               <div className="inter-agent-lifecycle-status" role="status">
                 <span aria-hidden="true">●</span>

@@ -8737,3 +8737,161 @@ test("a non morpheus_browser server cannot impersonate inter-agent tools", () =>
   assert.equal(entry.interAgent, undefined);
   assert.equal(entry.toolCategory, "external");
 });
+
+function mcpControlThread(
+  tool: string,
+  args: Record<string, unknown>,
+  overrides: { result?: unknown; status?: string; error?: unknown } = {},
+): Thread {
+  return {
+    ...makeThread([
+      {
+        type: "mcpToolCall" as const,
+        id: `mcp-${tool}`,
+        server: "morpheus_control",
+        tool,
+        status: overrides.status ?? "completed",
+        arguments: args,
+        result: overrides.result ?? null,
+        error: overrides.error ?? null,
+        durationMs: 4,
+      },
+    ]),
+    agentPath: "/self/owner_dev",
+  };
+}
+
+test("cloud spawn_instance renders an outgoing spawn card targeting the returned threadId", () => {
+  const entry = buildConversationEntries(
+    mcpControlThread(
+      "spawn_instance",
+      { cwd: "/workspace/app" },
+      { result: { structuredContent: { threadId: "cloud-thread-1", sessionId: "s1", endpoint: "wss://x" } } },
+    ),
+  )[0]!;
+  assert.equal(entry.toolCategory, "multiAgent");
+  assert.equal(entry.interAgent?.kind, "spawn");
+  assert.equal(entry.interAgent?.direction, "outgoing");
+  assert.equal(entry.interAgent?.agentThreadId, "cloud-thread-1");
+  assert.deepEqual(entry.interAgent?.targetPaths, ["cloud-thread-1"]);
+  assert.ok(entry.interAgent?.chips?.includes("Cloud agent"));
+});
+
+test("cloud spawn_instance prefers the human name for display but keeps the thread id for navigation", () => {
+  const entry = buildConversationEntries(
+    mcpControlThread(
+      "spawn_instance",
+      { name: "feishu-reception" },
+      { result: { structuredContent: { threadId: "cloud-thread-2" } } },
+    ),
+  )[0]!;
+  assert.equal(entry.interAgent?.title, "@feishu-reception");
+  assert.equal(entry.interAgent?.agentThreadId, "cloud-thread-2");
+});
+
+test("cloud spawn_instance without a returned threadId falls back to a generic tool row", () => {
+  const entry = buildConversationEntries(
+    mcpControlThread("spawn_instance", { cwd: "/workspace/app" }, { result: { structuredContent: { sessionId: "s1" } } }),
+  )[0]!;
+  assert.equal(entry.interAgent, undefined);
+  assert.equal(entry.kind, "tool");
+});
+
+test("cloud send_input renders an outgoing followup card with normalized input text", () => {
+  const entry = buildConversationEntries(
+    mcpControlThread("send_input", {
+      threadId: "cloud-thread-1",
+      input: [{ type: "text", text: "please continue" }],
+    }),
+  )[0]!;
+  assert.equal(entry.interAgent?.kind, "followup");
+  assert.equal(entry.interAgent?.direction, "outgoing");
+  assert.equal(entry.interAgent?.agentThreadId, "cloud-thread-1");
+  assert.deepEqual(entry.interAgent?.targetPaths, ["cloud-thread-1"]);
+  assert.equal(entry.interAgent?.body, "please continue");
+});
+
+test("cloud send_input normalizes a single-object input", () => {
+  const entry = buildConversationEntries(
+    mcpControlThread("send_input", {
+      threadId: "cloud-thread-1",
+      input: { type: "text", text: "single object" },
+    }),
+  )[0]!;
+  assert.equal(entry.interAgent?.body, "single object");
+});
+
+test("cloud stop_instance renders a status card when the stop succeeded", () => {
+  const entry = buildConversationEntries(
+    mcpControlThread("stop_instance", { threadId: "cloud-thread-1" }),
+  )[0]!;
+  assert.equal(entry.interAgent?.kind, "status");
+  assert.equal(entry.interAgent?.direction, "event");
+  assert.equal(entry.interAgent?.status, "Stopped cloud-thread-1");
+});
+
+test("cloud stop_instance failure keeps the generic tool row", () => {
+  const entry = buildConversationEntries(
+    mcpControlThread("stop_instance", { threadId: "cloud-thread-1" }, {
+      status: "failed",
+      error: { message: "boom" },
+    }),
+  )[0]!;
+  assert.equal(entry.interAgent, undefined);
+  assert.equal(entry.kind, "tool");
+});
+
+test("cloud lark_send_message renders a Feishu message card", () => {
+  const entry = buildConversationEntries(
+    mcpControlThread("lark_send_message", {
+      chatId: "oc_chat",
+      text: "hello from the agent",
+    }),
+  )[0]!;
+  assert.equal(entry.interAgent?.direction, "outgoing");
+  assert.deepEqual(entry.interAgent?.targetPaths, ["oc_chat"]);
+  assert.equal(entry.interAgent?.body, "hello from the agent");
+  assert.ok(entry.interAgent?.chips?.includes("Feishu"));
+});
+
+test("cloud lark_reply_message renders a Feishu message card targeting the messageId", () => {
+  const entry = buildConversationEntries(
+    mcpControlThread("lark_reply_message", {
+      messageId: "om_msg",
+      text: "reply text",
+    }),
+  )[0]!;
+  assert.equal(entry.interAgent?.direction, "outgoing");
+  assert.deepEqual(entry.interAgent?.targetPaths, ["om_msg"]);
+  assert.equal(entry.interAgent?.body, "reply text");
+});
+
+test("cloud query/management tools stay generic tool rows", () => {
+  for (const tool of ["list_instances", "lark_whoami", "lark_bind_profile", "lark_list_profiles"] as const) {
+    const entry = buildConversationEntries(
+      mcpControlThread(tool, { threadId: "cloud-thread-1", appId: "a", appSecret: "s" }),
+    )[0]!;
+    assert.equal(entry.interAgent, undefined, `${tool}: no interAgent card`);
+    assert.equal(entry.kind, "tool", tool);
+  }
+});
+
+test("client and cloud spawn cards are visibly distinguishable", () => {
+  const clientEntry = buildConversationEntries(
+    mcpInterAgentThread("spawn_agent", { task_name: "reviewer", message: "review" }),
+  )[0]!;
+  const cloudEntry = buildConversationEntries(
+    mcpControlThread(
+      "spawn_instance",
+      {},
+      { result: { structuredContent: { threadId: "cloud-thread-1" } } },
+    ),
+  )[0]!;
+  // Both are outgoing spawn cards, but only the cloud card carries the source
+  // chip, so a reader can tell a client agent from a cloud agent.
+  assert.equal(clientEntry.interAgent?.kind, "spawn");
+  assert.equal(cloudEntry.interAgent?.kind, "spawn");
+  assert.deepEqual(clientEntry.interAgent?.chips, []);
+  assert.ok(cloudEntry.interAgent?.chips?.includes("Cloud agent"));
+  assert.notDeepEqual(clientEntry.interAgent?.chips, cloudEntry.interAgent?.chips);
+});
