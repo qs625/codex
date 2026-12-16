@@ -2626,3 +2626,40 @@ async fn metadata_warnings_name_the_source_openai_yaml() {
         "truncation warning must report the actual and kept lengths, got: {prompt_line}"
     );
 }
+
+/// The `agent-role` embedded system skill must actually parse through the real
+/// skill loader, not just exist on disk. Install the embedded samples into a
+/// temp home and load them; every system skill must come back with no parse
+/// errors, and `agent-role` must be present with the description its
+/// frontmatter declares.
+#[tokio::test]
+async fn embedded_system_skills_including_agent_role_parse() {
+    let home = TempDir::new().unwrap();
+    let codex_home = home.path().abs();
+    skills::install_system_skills(&codex_home).expect("install embedded system skills");
+    let system_root = skills::system_cache_root_dir(&codex_home);
+
+    let outcome = load_skills_from_roots([SkillRoot {
+        path: system_root,
+        scope: SkillScope::System,
+        file_system: Arc::clone(&LOCAL_FS),
+        plugin_id: None,
+    }])
+    .await;
+
+    assert!(
+        outcome.errors.is_empty(),
+        "a system skill failed to parse: {:?}",
+        outcome.errors
+    );
+    let agent_role = outcome
+        .skills
+        .iter()
+        .find(|skill| skill.name == "agent-role")
+        .expect("the agent-role system skill must load");
+    assert!(
+        agent_role.description.contains("agent-role file"),
+        "unexpected description: {}",
+        agent_role.description
+    );
+}
