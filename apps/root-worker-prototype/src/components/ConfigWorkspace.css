@@ -5,34 +5,32 @@
   min-width: 0;
   min-height: 0;
   height: 100%;
-  color: var(--mx-ink);
-  background: var(--mx-surface);
-  font-size: 13.5px;
+  color: #202020;
+  background: #fff;
+  font-size: 13px;
 }
 .config-workspace {
   display: grid;
-  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-columns: 160px minmax(0, 1fr);
   grid-template-rows: 38px minmax(0, 1fr);
   width: 100%;
   min-width: 0;
   min-height: 0;
 }
 .config-workspace button, .config-workspace input, .config-workspace select { font: inherit; }
-.config-workspace button { min-height: var(--mx-ctl-h); color: var(--mx-ink2); border: 1px solid var(--mx-line2); border-radius: var(--mx-r-ctl); background: var(--mx-surface); padding: 0 10px; font-size: 12.5px; cursor: pointer; }
+.config-workspace button { color: inherit; border: 1px solid #d9dce2; border-radius: 4px; background: #f8f8f8; padding: 4px 9px; cursor: pointer; }
 .config-workspace button:disabled { opacity: .45; cursor: default; }
-.config-workspace :focus-visible { outline: 2px solid var(--mx-focus); outline-offset: 2px; }
+.config-workspace :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 .config-workspace .config-link,
 .config-workspace-provider button,
-.config-workspace-heading button { border: 0; padding: 2px 3px; background: transparent; color: var(--mx-focus); border-radius: 0; min-height: 0; }
+.config-workspace-heading button { border: 0; padding: 2px 3px; background: transparent; color: #155eef; border-radius: 0; }
 .config-workspace-scopes { grid-column: 1 / -1; display: flex; gap: 16px; align-items: stretch; padding: 0 14px; border-bottom: 1px solid #e7e9ed; overflow-x: auto; white-space: nowrap; }
 .config-workspace-scopes button { flex: 0 0 auto; background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 3px; }
 .config-workspace-scopes button[aria-selected="true"] { color: #155eef; border-bottom-color: #155eef; }
-.config-workspace-nav { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 8px; border-right: 1px solid var(--mx-line); }
+.config-workspace-nav { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 8px; border-right: 1px solid #e7e9ed; }
 .config-workspace-nav [role="tablist"] { display: flex; flex-direction: column; gap: 3px; }
-.config-workspace-nav [role="tab"] { min-height: 28px; background: transparent; border: 1px solid transparent; border-radius: var(--mx-r-ctl); text-align: left; padding: 0 10px; color: var(--mx-ink2); font-size: 13px; }
-.config-workspace-nav [role="tab"]:not([aria-selected="true"]):hover { background: var(--mx-sub); }
-.config-workspace-nav [role="tab"][aria-selected="true"],
-.config-workspace-nav [role="tab"][aria-selected="true"]:hover { color: var(--mx-ink); border-color: var(--mx-line2); background: var(--mx-surface); font-weight: 600; }
+.config-workspace-nav [role="tab"] { background: transparent; border: 0; border-left: 2px solid transparent; border-radius: 0; text-align: left; padding: 6px 10px; }
+.config-workspace-nav [aria-selected="true"] { color: #155eef; border-left-color: #155eef; background: #f2f6fd; }
 .config-workspace-nav .config-workspace-account { margin-top: auto; border: 0; background: transparent; text-align: left; font-size: 12px; padding: 8px; }
 .config-workspace-body { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .config-workspace-header { flex-shrink: 0; padding: 9px 16px 6px; line-height: 1.45; font-size: 12px; }
@@ -40,30 +38,27 @@
 .config-context-thread > span { overflow-wrap: anywhere; }
 .config-workspace-header small { font-size: 10px; }
 .config-workspace-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 6px 16px 20px; }
-.config-workspace h2 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.35; margin: 0 0 4px; }
-.config-workspace h3, .config-workspace legend { font-size: 13px; font-weight: 650; color: var(--mx-ink); }
+.config-workspace h2 { font-size: 18px; line-height: 1.4; margin: 0 0 4px; }
+.config-workspace h3, .config-workspace legend { font-size: 14px; font-weight: 600; }
 .config-workspace p { margin: 5px 0 12px; }
-.config-workspace-muted, .config-workspace small { color: var(--mx-ink3); }
+.config-workspace-muted, .config-workspace small { color: #666; }
 .config-workspace small { font-size: 11px; line-height: 1.5; }
-.config-workspace-path { overflow-wrap: anywhere; font-size: 11px; color: var(--mx-ink3); }
-.config-workspace-target { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 14px; font-size: 11px; color: var(--mx-ink3); overflow-wrap: anywhere; }
+.config-workspace-path { overflow-wrap: anywhere; font-size: 11px; color: #666; }
+.config-workspace-target { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 14px; font-size: 11px; color: #666; overflow-wrap: anywhere; }
 .config-workspace-target > span { min-width: 0; }
 .config-workspace-target button { flex: 0 0 auto; align-self: start; font-size: 11px; }
 .config-workspace-fields, .config-workspace-provider-editor { min-width: 0; margin: 0 0 14px; padding: 0; border: 0; }
 .config-application-field { display: grid; grid-template-columns: 128px minmax(0, 248px); gap: 12px; align-items: center; margin: 12px 0; }
-/* Short numeric values (字号 / 行高) stay narrow like the approved render. */
-.config-application-field input[type="number"] { max-width: 88px; }
 .config-connections { min-width: 0; }
 .config-connections .settings-provider-card { min-width: 0; }
 .config-connections .settings-auth-actions { flex-wrap: wrap; }
 .config-workspace legend { margin: 0 0 10px; padding: 0; }
-.config-workspace-field { display: grid; grid-template-columns: 128px minmax(140px, 248px) minmax(0, 1fr); align-items: center; gap: 10px 12px; margin: 0 0 10px; }
-.config-workspace-field > label { font-size: 12.5px; font-weight: 400; color: var(--mx-ink3); }
+.config-workspace-field { display: grid; grid-template-columns: 128px minmax(140px, 248px) minmax(0, 1fr); align-items: start; gap: 10px 12px; margin: 0 0 10px; }
+.config-workspace-field > label { padding-top: 5px; font-size: 12px; font-weight: 500; }
 .config-field-control { min-width: 0; }
 .config-field-source { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; }
 .config-field-source button { font-size: 10px; }
-.config-workspace input, .config-workspace select { width: 100%; min-width: 0; min-height: var(--mx-ctl-h); box-sizing: border-box; border: 1px solid var(--mx-line2); border-radius: var(--mx-r-ctl); background: var(--mx-surface); color: inherit; padding: 0 8px; font-size: 12.5px; }
-.config-workspace input:focus-visible, .config-workspace select:focus-visible { outline: none; border-color: #c9c6be; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1); }
+.config-workspace input, .config-workspace select { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid #d3d9e3; border-radius: 4px; background: #fff; color: inherit; padding: 5px 7px; }
 .config-workspace [aria-invalid="true"] { border-color: #d92d20; }
 .config-workspace .config-field-error { display: block; color: #b42318; font-size: 11px; padding-top: 3px; }
 .config-workspace-provider-editor { padding: 12px 0; border-bottom: 1px solid #e7e9ed; }
