@@ -60,12 +60,13 @@ UI 或用户可见工作流先定义交互 contract：入口、运行反馈、�
 
 ## 同步、验证与合并
 
-- 各 worktree 独立开发：owner 自主完成已批准范围的实现、固定 review、测试/普通构建（含 Cargo）及提交；PM 处理完成通知后验收并 Git 集成。不设例行 Node/Cargo 槽或逐阶段门禁；仅真实阻塞、实质扩域、共享 contract 冲突需协调。完整 Capsule 构建只在 canonical 由 PM 执行，安装/重启也只归 PM。
+- 各 worktree 独立开发：owner 自主完成已批准范围的实现、固定 review 及提交；**编译与测试一律走 Bits CI，PM 与 owner 都不在本地跑 `cargo check` / `cargo build` / `cargo test` / `cargo clippy`**（2026-12-16 用户明确要求「所有 owner 用 CI 不要用本地编译测试」）。PM 只核对 CI run 的 commit sha 与结论，不重复跑一遍；本地重跑既浪费又会验到错的 commit（已发生过一次：验了 9ef822e 而真 HEAD 是 6258501）。PM 处理完成通知后验收并 Git 集成。仅真实阻塞、实质扩域、共享 contract 冲突需协调。完整 Capsule 构建只在 canonical 由 PM 执行，安装/重启也只归 PM。
+- 唯一允许本地执行编译/测试的场景：需要真实 macOS、Swift 工具链或安装态行为的验证（CI 的 Linux 池覆盖不到），且必须在回报中写明原因。其余一律「未跑 CI = 未验证」。
 - 空闲且 clean 的 dev checkout 派发前 fast-forward 到 canonical；主线合并后尽快同步其他空闲 dev。
 - 正在执行已登记任务的 checkout 不强制中途同步；记录 `pending_sync_from_main` 和原因，任务提交、验收或终止后立即同步。
 - 发现未归档改动必须立即确认来源、归属和价值并收口：应保留的提交后进入验收合并，应拆分的明确处置，只有证据确认无价值且不丢用户工作才安全丢弃。未收口前该 checkout 不得接新任务。
 - owner 在自己的 dev checkout 提交；PM 必须用 Git merge 回收，不能手工复制或 apply 文件代替 merge。
-- 独立 review 以文件内容为准。owner PASS 后无内容变化时，PM 核对已审哈希与 committed diff 即可；源码、测试或临时接线有差异则必须由固定 reviewer 审查增量。
+- 独立 review 以文件内容为准。owner PASS 后无内容变化时，PM 核对已审哈希与 committed diff 即可；源码、测试或临时接线有差异则必须由固定 reviewer 审查增量。验收证据必须是**该 commit 的 CI run**（写明 run id 与 sha），不是本地测试输出。
 - 不使用 destructive reset 覆盖未合并工作。
 - owner 默认跑 focused tests 和 debug build；涉及 app-server/runtime/protocol/root-worker 后端路径时在 owner checkout 跑非 release app-server build。
 - 完整 Runtime Capsule（含 release 构建）仅在 canonical main，由 PM 产出、安装、restart 和安装态验收；普通 Cargo 构建归各 owner，不得用 dev checkout 的 debug 产物替代完整 Capsule。

@@ -29,6 +29,7 @@
 - 已批准的 UI 设计文档含图片链接时，开发 owner 直接按文档实现，不另安排 designer 交接、图片协调或例行放行；仅文档无法回答的具体歧义再协调。代码审查与必要安装验收仍由既有流程负责。
 - 直接复用既有 UI 交互的简单修复，不要一律另走设计稿/审批；用户明确要求连续 patch 像 tool 一样合成 group 时直接实现，不新增设计，逐条 patch 和原 diff 交互完整保留（2026-11-18）。
 - 只有**大的 UI 改动**才走 ui_design / 权威 review.html / reviewer PASS 门禁；复用既有组件与交互、只调整合并边界、文案、计数或单个组件的局部行为，属小改动，直接由开发 owner 实现 + 独立 code review + 安装态验收，不要拉 designer 出稿（2026-12-07 用户两次明确纠正：把 apply_patch 与 tool 合并成一组、以及把组内 apply_patch 从嵌套折叠 header 改成同级单行，都不需要 UI 设计）。PM 不要在派发小 UI 修复后再向 designer 追加设计变更要求。
+- **「不用 review」不等于「不用确认」**（2026-12-16 用户明确纠正「不是谁又把客户端 UI 改了我也没让改啊」）：即使设计稿已有 reviewer PASS、或用户说过「先自己实现打通流程 / 不用 review」，**大 UI 改动（整体视觉、配色/字体/密度体系、信息层级重排）在进入产品代码和安装版本前仍必须得到用户对该具体设计的明确确认**。豁免只针对「设计评审环节」，不针对「用户授权」。落地前若要绕开确认门禁，必须先拿到用户一句明确同意，不能把任务记录里的宽泛表述解释成授权。
 - 本地代理（`~/traex-responses`）只做协议转换，**不得**自带并发上限、自造 429、或对总时长设上限。遇到 429 先确认是上游返回还是本地编造；本地 `Semaphore` 闸门、`max_concurrency` 配置、`busy_error()` 已全部删除，不要再加回来（2026-12-07 用户明确要求「本地代理不要做这些乱七八糟的东西」）。
 - Runtime restart 必须可靠完成；发生失败把具体报错作为正常后续输入送到发起的 self 线程，不能只弹错误后留下不可用会话。prepare 只完成退出前必须的状态稳定与持久化，不等待整套 teardown，也不把它搬到 stop 阶段；普通连接、内存等资源交进程退出后系统回收。本次修复不得以升级 Launcher 或新增 closed-writer 机制为前提（2026-11-18）。
 - Tools Metadata 只统计当前实际提供给模型的已注册工具名称、描述、schema 等定义；instruction、角色、环境和异步上下文应计入各自语义类别，保留真实占用。未观测到定义集合与已知空集合必须区分，不将逻辑字节或估算 token 说成实际传输/精确 token。
@@ -50,6 +51,8 @@
 - 普通进程退出和重启退出调用同一个实际退出实现。退出打断的 turn 使用普通 `Interrupted` 生命周期状态。启动恢复沿用已有的持久退出来源，区分用户主动停止。准备阶段限于退出前必要的状态稳定和落盘（2026-11-19）。
 - 全程使用中文进行工作和记录。
 - 普通开发在对应 `dev` checkout 的分支上提交，推分支跑 Bits CI；**CI 两个 job 全绿后 PM 才合并进 main**。owner 不得直接改 canonical main，CI 没绿不算交付完成（2026-12-04）。
+- **编译和测试一律走 CI，任何人（PM 与所有 owner）都不在本地跑 `cargo check` / `cargo build` / `cargo test` / `cargo clippy`**（2026-12-16 用户明确要求「所有 owner 用 CI 不要用本地编译测试」，并追问「为啥一直不用 CI」）。PM 验收只核对 CI run 的 **run id + commit sha + 结论**，不重跑一遍；本地重跑既浪费又会验到错的 commit（已发生：验了 `9ef822e` 而真 HEAD 是 `6258501`）。唯一例外是需要真实 macOS / Swift / 安装态验证且必须在回报中写明原因；否则「未跑 CI = 未验证」。
+- **读 CI 结果的唯一正确命令**：`bytedcli codebase pipeline status --repo <repo> --branch <branch> --pipeline ci.yaml`，输出含 Run ID / Run Status / **Commit sha** / 每个 step 状态。不要用 `bytedcli bits pipeline <id>`——那个查的是 pipeline 定义而不是 run，永远返回空（这是之前误以为「拿不到 CI 结果」而转本地跑的真实原因）。
 - CI 的 Rust job 已是 8 core / 32G（cgroup 800000 100000），无需再申请 ResourceCombo；`rust-target` 单一固定 key 缓存命中约 4GiB、restore 约 114s（2026-12-04）。
 - CI 的自动门禁在功能分支与 main 都要有：`main` 是 merge-only（只允许 `merge_commit`），Bits 把「MR 合并到目标分支」投递为 **`submit`** 事件而不是 `push`，所以 `ci.yaml` / `mcp-servers.yaml` 的 `trigger.change.types` 必须含 `submit`（当前为 `create/push/update/submit`，block 列表写法；inline flow 列表会把 submit 静默丢掉）。不要再尝试用 `branches: ['!main']` 关闭 main，也不要假设 main 直推会触发 `push`。
 - 实测（2026-12-07 03:1x）main 上的 submit 触发**不可靠**：`ci.yaml` 在 main 上总共只有 1 个 submit run（`1267851132162` @ `30793287b0`，正是改 trigger 的那次 merge），之后 `d1c2ba4987` / `5c51845fea` / `9e19a6f699` 三次 main merge 都没有产生 run（`runs list --branch main --file ci.yaml` 最新仍停在 `30793287b0`）。已排除分支过滤（`branches: ['!main']` 早已移除）与缺 submit 两种解释。结论：不要为了「让 main 触发」再改 trigger；分支 CI 是唯一可靠自动门禁，main 侧以 PM 本地完整 Capsule 构建 + 安装态验收为准，main run 只当作可遇不可求的补充。

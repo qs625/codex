@@ -54,7 +54,9 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 ### CI 的定位边界（不要把它做成全量门禁）
 
 - CI 的目标是**挡住会破坏 main 的错误**，不是复刻所有本地验证。当前只做三件事：`cargo check --workspace --all-targets`、前端 `tsc --noEmit`、前端单元测试 + renderer build。
-- **不追求覆盖全量**：不跑全量 `cargo test`、不跑 clippy/fmt、不跑 release 构建、不跑 Capsule、不跑需要 macOS 的测试。这些由 owner 在本地按需自测，或在合并后由 PM 处理。
+- **不追求覆盖全量**：不跑全量 `cargo test`、不跑 clippy/fmt、不跑 release 构建、不跑 Capsule、不跑需要 macOS 的测试。缺少的覆盖靠**扩展 CI** 或**明确标注为未验证的残余风险**来补，不要用"本地跑一遍"代替（2026-12-16 用户明确要求：编译和测试一律走 CI，禁止本地 `cargo check/build/test/clippy`）。
+- **硬规矩：编译与测试只走 CI，不在本地跑**。不要用本地 `cargo check` / `cargo test` / `cargo build` / `cargo clippy` 作为验证证据或"先确认一下"的手段。唯一例外是需要真实 macOS 或安装态的场景，且必须在回报里写明为什么 CI 覆盖不到。本地绿不等于交付绿，还容易验到错的 commit。
+- **回报验证必须写明 CI run id + commit sha + 结论**，并确认该 run 跑的就是你要交付的那个 commit。没跑 CI 就说"未验证"，不要用本地结果充数。
 - **不为 CI 增重**：新增 CI 步骤必须能明确回答"不加它，什么错误会漏到 main"。答不出来就不加。CI 时间目标保持在 5 分钟内；超过要先说明收益再讨论。
 - 测试失败时优先判断是**测试过期**还是**真 bug**。测试过期就更新测试（写清依据的 commit），不要为了绿而弱化断言；真 bug 才改产品代码并回报 PM。
 

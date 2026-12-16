@@ -259,3 +259,39 @@ init context 的 `sections` **不是独立数据**，它是实际发送内容的
 - **架构决策**：一个 thread 一个沙箱；层级关系与 `thread_id → instance` 路由由中心服务维护；实例内不注册 spawn/followup/list/read/close 五个 inter-agent 工具（保留 `poll_event`）；v1 RPC 只有 `initialize` / `thread/start` / `thread/input` / `thread/read`。
 - **通道划分**：agent→中心走 MCP；中心→agent 走 `thread/input`（复用 queue 分支，空闲立即起 turn）；app-server notification 是连接作用域 best-effort，不能当控制面协议。
 - **byted_sqlx**：`Endpoint::new_tce_endpoint` 自动拼 `_read`/`_write`，PSM 必须传基名（如 `toutiao.mysql.sia`）。
+- **沙箱调用控制面 MCP 的调用者身份只能用 `_meta.threadId`，不能用 HTTP header**（2026-12-16 owner_dev 纠正 PM 的错误 brief）：一个沙箱内所有 thread 共用一个长生命周期的 HTTP MCP client，header 是连接级的、无法区分 thread；而 thread id 在 `thread/start` 之后才产生，进程启动时根本不存在。app-server 每次 MCP 工具调用都会在 `_meta.threadId` 注入调用线程（`mcp-types` 的 `MCP_TOOL_THREAD_ID_META_KEY`），控制面 handler 从 `context.meta` 读它。凡「按调用线程区分身份/权限」的需求都走这条通道。
+- **控制面 MCP 必须同时挂在 base path 下**：TLB 只转发 `/morpheus/*`，根 `/mcp` 到不了。若只 nest 在根，`/morpheus/mcp` 会被控制台 web_router 的 session 保护兜住，返回 SSO 401 而不是 MCP 401，沙箱永远调不到。`src/http.rs` 现已在 base_path 非空时额外 `nest_service("<base><mcp_path>")`，与根挂载共用同一 `require_bearer`。
+- **沙箱模型 context window 需显式下发**：dev 机器 traex 网关 `/v1/models` 对 DeepSeek-V4.1-Flash 报 200000，本地客户端显示 500K 是因为 `~/.morpheus/config.toml` 的 `model_options` 显式写了 500000。沙箱侧要用 `MORPHEUS_SANDBOX_MODEL_CONTEXT_WINDOW` 写进 config.toml 顶层 `model_context_window`，不能依赖 provider 目录。
+
+
+### 14.0 沙箱模型 provider = dev 机器上的 traex-responses（用户指定，勿再质疑）
+
+- 沙箱 app-server 的模型网关固定为 `http://10.37.63.25:8766/v1`，provider `traex`，wire_api `responses`，默认模型 `GPT-6.1-Sol`，**不配 token**（该代理无鉴权或已内置）。
+- `10.37.63.25` 是 **dev 机器**，其上运行着 `traex-responses`（协议转换代理，源码 `~/traex-responses`，本机也有一份监听 127.0.0.1:8766）。这是**用户 2026-12-08 明确要求**的部署方案：proxy 放 dev 机器、TAE/TCE 沙箱通过内网访问，镜像里只放 app-server（任务 3298e3bb）。
+- 因此「沙箱连不上 10.37.63.25」不是配置错误，而是 dev 机器上进程挂了/端口没监听/网络策略变了；排查方向是去 dev 机器看进程与监听，而不是改 base_url 或质疑地址来源。PM 2026-12-16 曾误判为「来历不明的第三方网关」，被用户当场纠正。
+- 已知历史抖动：沙箱内访问 `/v1/responses` 曾出现 30–50% 瞬时 502（TCP 通、重试即 200），属该代理/上游抖动，非网络不通。
+
+### 14.1 TLB 域名接入与对话回显的实测硬约束（2026-12-15）
+
+- **域名 `sia-workflow.byted.org` 解析落 pddt（China-East/Kaiser）**：`*` 与 `hj_pddt` 两条 CNAME 都指向 `inner-rd.control-panel-ag-v3.pddt.byted.org`；TLB 集群 = `control_panel_ag_v3`（pddt）。
+- **TLB 服务发现按「自身机房」拉后端**：在 `control_panel_ag_v3` 上建 TLB 服务时，表单的 pddt、tjdt 两行「后端集群」都显示「暂无数据」，因为后端 PSM 必须在该 TLB 集群可达的机房（pddt）有实例。跨 region（tjdt 在 China-North）拉不到。
+- **对照 `sia.cp.http_api`（能建 TLB）**：有两个同名 `default` 集群——China-North/Kaiser/tjdt + China-East/Kaiser/pddt，ByteSD 里 tjdt 3 个、pddt 6 个 endpoint。这印证「域名通 = 后端必须在 pddt 有实例」。
+- **`morpheus_control` 现状**：只有 TJDT(China-North/Kaiser) 的 `default` 集群 + `east`(China-East/Federation/hj) 集群；**pddt 无实例**。给 pddt 建 `default` 集群被配额拒：`China-East | Kaiser/default | PDDT: CPU need 2.0 cores while only 0.0 available`（pddt CPU 配额=0）。配额申请走 `https://cloud.bytedance.net/quota/ticket-manage/apply?cluster=China-East%2FKaiser%2Fdefault&...&dcs.PDDT.cpu=2`。
+- **TLB 服务创建必须带 PSM**：表单 `* PSM` 为空时「后端集群」下拉为空、机房比例永远报「请填写完整机房比例」——PSM 是服务发现的前提，不是填表顺序问题。
+- **ByteSD 注册格式**：`bytedcli sd lookup --psm <psm> --vdc <vdc>`；endpoint 为 `{host: node_ipv6, port: mesh_access_port, tags:{cluster,env,kind:pod,mesh:1,...}}`（与 http_api 一致）。
+- **对话回显卡点=沙箱模板镜像过旧**：模板 `deend56b`（run_cmd=`/opt/tiger/run.sh`，source=`faas/bytedance.sandbox.terminal_faas:...:1.0.0.5`）镜像里的 `/opt/morpheus/run.sh` 是 107 行旧版，**不消费 `MORPHEUS_CONFIG_TOML_B64` / `MORPHEUS_MODEL_TOKEN`**，故沙箱 app-server 用默认 provider → turn `task_complete` 但 `last_agent_message=null`、`reportedRequests=0/proven_unproven_transport`。控制面代码（`sandbox_config_toml` + `process_start_envs` + `launch_via_bash` 写新脚本到 `/opt/morpheus/run.sh`）逻辑正确，但模板镜像启动链覆盖/绕过新脚本。修复=重建模板镜像把新 `deploy/sandbox-image/run.sh` 烤进去，或改模板 run_cmd。
+- **已端到端验证（本机控制面 + 真实 TAE 沙箱 deend56b/cn-east）**：`spawn_instance` 成功（拿到 endpoint + threadId、session Ready）、`send_input` 成功投递、`stop_instance` 成功（released=true, status=stopped）；唯「对话回显」卡模板镜像。
+- **沙箱 JWT 短期性**：模板 `auth_enabled + check_session_auth`，必须带 ByteCloud JWT（`X-Jwt-Token`）；`bytedcli auth get-bytecloud-jwt-token` 可现取但仅约 2h 有效。静态注入 TCE env 只能撑 2h，长期需控制面 JWT 刷新机制或服务账号鉴权。
+- **TCE env 改动用 `bytedcli tce cluster update --update-info-file <json>`**（`update_info.runtime.env_list` 替换整个数组，必须带全量 env）；`MORPHEUS_CONTROL_LISTEN` 默认 `[::]:8080`（双栈，sidecar 按 pod IP 探测）；坏镜像 1.0.0.16 进程 exit 1（与 LISTEN 无关），回滚到 1.0.0.15 恢复。
+
+### 15 沙箱 plugin 关闭、agent 身份注入与 per-agent provider（2026-12-16）
+
+- **plugin 是 feature flag，不是独立配置字段**：`codex-rs/features/src/lib.rs` 里 `Feature::Plugins`（key `plugins`）、`PluginHooks`（key `plugin_hooks`）默认 true，`RemotePlugin`（key `remote_plugin`）默认 false。`config/src/runtime/builder.rs` 把 `features.enabled(Feature::Plugins)` 直接喂给 `PluginsConfigInput.plugins_enabled`，plugin-service 内部所有发现/加载路径第一行都是 `if !config.plugins_enabled { return default }`。所以运行期关掉就等价于不加载，无需编译期裁剪（后者要跨 app-server 60+ 处、thread-service 21 处做 cfg 分支，代价不成比例）。
+- **沙箱关 plugin 的落点是 run.sh 合并 `[features]`**，不是改 config.toml 渲染：`sandbox_config_toml()` 在无 model provider 时返回 `None`（不写文件），若在那里塞 `[features]` 会破坏「无 provider 不写文件」的既有契约。正确做法是 run.sh 在写完 config.toml 之后用「临时文件 + 原子换入 + 校验」合并 `[features]`（plugins=false、plugin_hooks=false），文件不存在就创建一个只含该段的；已有 `[features]` 整表替换（TOML 不允许两个同名表），其它表逐字节保留。
+- **agent role 目录**：`$MORPHEUS_HOME/agents` 与 `<cwd>/.morpheus/agents`，每 turn 由 `refresh_agent_roles_for_turn_config` 重新扫描（`thread-service/src/session/turn_context.rs`），写完下一轮即生效。frontmatter 只接受 `name` / `description` / `model` / `effort` / `model_reasoning_effort` / `tools` / `skills`；解析失败的文件被静默跳过并产生 startup warning。
+- **内嵌系统 skill 的安装机制**：`codex-rs/skills/src/lib.rs` 用 `include_dir!` 把 `src/assets/samples` 编进二进制，`SkillManager::new` 调 `install_system_skills` 写到 `$MORPHEUS_HOME/skills/.system`，并用指纹 marker 判断是否需要重写。新增系统 skill 只需放进 `src/assets/samples/`。当前 7 个：imagegen / init / openai-docs / plugin-creator / skill-creator / skill-installer / agent-role。
+- **agent 身份注入走 thread input，不走 env 也不走协议字段**：`spawn_instance_for` 落库后用 `store::instance_paths`（与画布同一投影）算 path，把「你在 /a/b、你的 threadId 是 X、spawn 子 agent 时 parentThreadId 设 X、请把这个身份写进 `$MORPHEUS_HOME/agents/<name>.md`」作为第一条 input 发出；有 initialInstruction 时 prompt 在前、instruction 在后同一条。best-effort：算不出 path 或发送失败只 warn，绝不让 spawn 失败或回滚。
+- **per-agent provider 的三态语义**：`Option<ModelOverride>` 外层表达「有没有用户 provider」，内层 `context_window: Option<i64>` 表达「provider 报没报」。`None` → 走部署 env；`Some{context_window: None}` → 沙箱**不写** `model_context_window`，绝不回落 env（这正是用户否掉「写死 500K」的原因）；`Some{context_window: Some(n)}` → 写 n。空覆盖时 `sandbox_config_toml` 输出必须逐字节不变，因此覆盖是在 launch 时 clone 一份 config 临时改，不污染渲染函数。
+- **模型 context window 不再由部署 env 写死**：生产集群已删除 `MORPHEUS_SANDBOX_MODEL_CONTEXT_WINDOW`（工单 437045038），窗口改由 provider `/models` 返回或用户手填。
+- **飞书事件 scope**：bot 只有 `im:message.group_at_msg:readonly` 时，群里**必须 @ 它**才会推送事件；普通群消息永不投递。要收全部群消息需加 `im:message.group_msg`，或走私聊（`im:message.p2p_msg:readonly`）。
+- **读 CI 结果的正确命令**：`bytedcli codebase pipeline status --repo <repo> --branch <branch> --pipeline ci.yaml`。`bytedcli bits pipeline <id>` 查的是 pipeline 定义而非 run，永远返回 count 0。
