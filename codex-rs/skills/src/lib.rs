@@ -170,5 +170,12 @@ mod tests {
                 .binary_search_by(|probe| probe.as_str().cmp("skill-creator/scripts/init_skill.py"))
                 .is_ok()
         );
+        // The sandbox ships `agent-role` so an agent can learn how to write its
+        // own role file; it must be embedded like the other system skills.
+        assert!(
+            paths
+                .binary_search_by(|probe| probe.as_str().cmp("agent-role/SKILL.md"))
+                .is_ok()
+        );
     }
 }

@@ -1962,4 +1962,55 @@ Review carefully.
         assert_eq!(parsed.role_name, "reviewer");
         assert_eq!(parsed.description.as_deref(), Some("Reviews code."));
     }
+    /// The `agent-role` system skill documents the exact Markdown shape an agent
+    /// should write. Pin that shape against the real parser, so if the parser's
+    /// accepted frontmatter ever changes, the skill's example stops compiling
+    /// into a passing role and this test fails — instead of agents silently
+    /// writing role files that are skipped.
+    #[test]
+    fn agent_role_skill_example_parses() {
+        // The example block from skills/src/assets/samples/agent-role/SKILL.md,
+        // verbatim, including the body an agent would write.
+        let example = "---\n\
+name: reviewer\n\
+description: Reviews code changes for bugs, regressions, and test gaps.\n\
+---\n\
+\n\
+You review code. Read the diff, report blocking issues first, then non-blocking\n\
+ones. Never run tests yourself; the owner does that.\n";
+        let parsed = parse_agent_role_file_contents(
+            example,
+            Path::new("/home/agent/.morpheus/agents/reviewer.md"),
+            Path::new("/home/agent/.morpheus/agents"),
+            None,
+        )
+        .expect("the skill's documented example must parse as a real role");
+        assert_eq!(parsed.role_name, "reviewer");
+        assert_eq!(
+            parsed.description.as_deref(),
+            Some("Reviews code changes for bugs, regressions, and test gaps.")
+        );
+
+        // Every frontmatter key the skill lists must be accepted by the parser.
+        // A block here that the parser rejected would mean the skill teaches a
+        // field that does not exist.
+        let with_all_fields = "---\n\
+name: worker\n\
+description: Does work.\n\
+model: inherit\n\
+effort: high\n\
+tools: [shell, edit]\n\
+skills: all\n\
+---\n\
+Body text.\n";
+        let parsed = parse_agent_role_file_contents(
+            with_all_fields,
+            Path::new("/home/agent/.morpheus/agents/worker.md"),
+            Path::new("/home/agent/.morpheus/agents"),
+            None,
+        )
+        .expect("every documented field must be accepted together");
+        assert_eq!(parsed.role_name, "worker");
+    }
+
 }
