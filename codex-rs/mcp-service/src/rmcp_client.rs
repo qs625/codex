@@ -70,6 +70,28 @@ pub(crate) const MCP_CHILD_TOOLS_LIST_DURATION_METRIC: &str =
 pub(crate) const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Interactive budget for waiting on a cold MCP child during tool assembly.
+///
+/// Turn assembly needs each server's catalog to build the model's tool
+/// directory, but it must not block the first model request on a child that is
+/// still handshaking. A server with a persisted snapshot answers immediately
+/// (see [`AsyncManagedClient::startup_snapshot_while_initializing`]); a server
+/// without one — e.g. the sandbox's `sandbox_browser` (`playwright-mcp`)
+/// launching Chromium, which can take tens of seconds — would otherwise stall
+/// the turn for up to its full `startup_timeout_sec`. We wait this long so a
+/// normally fast server still contributes its tools to the first turn, then
+/// proceed with whatever is known and let the child keep starting in the
+/// background. A later turn, or a real `call_tool`, still awaits the same
+/// shared startup future, so no capability is lost.
+///
+/// A local MCP stdio handshake is normally sub-second, so 2s comfortably covers
+/// a server that is merely a little slow while keeping the worst-case first-turn
+/// overhead small. The reported sandbox stall self-completed only after ~100s
+/// (two `startup_timeout_sec=60` handshakes re-driven inline before degrading);
+/// any server still not ready after this budget is deferred rather than allowed
+/// to gate the turn.
+pub(crate) const FIRST_TURN_TOOL_STARTUP_GRACE: Duration = Duration::from_secs(2);
+
 const UNTRUSTED_CONNECTOR_META_KEYS: &[&str] = &[
     "connector_id",
     "connector_name",
@@ -258,12 +280,17 @@ impl AsyncManagedClient {
             outcome
         };
         let client = fut.boxed().shared();
-        if startup_snapshot.is_some() {
-            let startup_task = client.clone();
-            tokio::spawn(async move {
-                let _ = startup_task.await;
-            });
-        }
+        // Always drive the shared startup future in the background, regardless
+        // of whether a snapshot was seeded. Some callers fork a child without
+        // spawning their own driver (`start_client_if_needed`) and then only
+        // wait on it under [`FIRST_TURN_TOOL_STARTUP_GRACE`]; without a driver
+        // here, abandoning that wait would leave the handshake unpolled until
+        // the next turn. Polling a `Shared` future from multiple clones is
+        // safe, so this is additive even when another path also awaits it.
+        let startup_task = client.clone();
+        tokio::spawn(async move {
+            let _ = startup_task.await;
+        });
 
         Self {
             client,
@@ -370,9 +397,18 @@ impl AsyncManagedClient {
         let tools = if let Some(startup_tools) = self.startup_snapshot_while_initializing() {
             Some(startup_tools)
         } else {
-            match self.client().await {
-                Ok(client) => Some(client.listed_tools()),
-                Err(_) => self.startup_snapshot.clone(),
+            // A cold child with no persisted snapshot must not block turn
+            // assembly for its full startup timeout: wait only a short grace,
+            // then fall back to whatever is known and let the child keep
+            // starting in the background. The shared startup future is still
+            // driven unconditionally (see `AsyncManagedClient::new`), so the
+            // next turn — or a real `call_tool` via `ensure_client` — reaps the
+            // now-ready catalog instead of losing the server's tools.
+            match tokio::time::timeout(FIRST_TURN_TOOL_STARTUP_GRACE, self.client()).await {
+                Ok(Ok(client)) => Some(client.listed_tools()),
+                // Startup failed or the grace elapsed while the child is still
+                // initializing; serve the (possibly empty) snapshot.
+                Ok(Err(_)) | Err(_) => self.startup_snapshot.clone(),
             }
         };
         tools.map(|tools| annotate_listed_tools_shared(tools, &self.tool_plugin_provenance))

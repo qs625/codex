@@ -80,6 +80,7 @@ use rmcp::model::ResourceTemplate as RmcpResourceTemplate;
 use rmcp::model::UrlElicitationCapability;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
+use tracing::debug;
 use tracing::instrument;
 use tracing::warn;
 
@@ -379,6 +380,18 @@ impl ServerEntry {
             .try_lock()
             .ok()
             .and_then(|state| state.client.clone())
+    }
+
+    /// Whether this server's child exists and is still handshaking.
+    ///
+    /// Non-blocking peek used only to classify a `None` catalog in turn
+    /// assembly: a child that is merely still starting (deferred after the
+    /// tool-assembly grace) is not a failure and must not be logged as one. A
+    /// momentary lock conflict reports `false`, which just keeps the stricter
+    /// failure wording.
+    fn is_starting(&self) -> bool {
+        self.live_client()
+            .is_some_and(|client| !client.startup_completed() && client.startup_error().is_none())
     }
 
     /// `initialize` instructions from an already-settled child, if any.
@@ -1430,19 +1443,37 @@ impl McpConnectionManager {
         // snapshot here instead of adding a second polling task. Gated by the
         // opt-in marker, so a normal install only pays one atomic load.
         self.emit_idle_snapshot();
+        // Gather every server's catalog concurrently. A cold server without a
+        // persisted snapshot waits only a short grace (see
+        // `listed_tools_shared`) before falling back to its snapshot, so
+        // awaiting sequentially would stack that grace once per slow server.
+        // Concurrent gathering bounds the whole directory to a single grace no
+        // matter how many servers are still starting, which is what keeps the
+        // first model request prompt. Results are collected in iteration order
+        // to keep this equivalent to the previous sequential walk.
+        let entries: Vec<(&String, &ServerEntry)> = self.servers.iter().collect();
+        let catalogs =
+            futures::future::join_all(entries.iter().map(|(_, entry)| entry.catalog())).await;
         let mut tools = Vec::new();
-        for (server_name, entry) in &self.servers {
-            let catalog = entry.catalog().await;
+        for ((server_name, entry), catalog) in entries.into_iter().zip(catalogs) {
             let Some(server_tools) = catalog else {
-                // `ensure_started` above has already driven a launch attempt, so
-                // a `None` here means the child could not be started (or was
-                // released before ever reaching a ready state). This is the
-                // model's tool directory: skipping silently would look like
-                // "this server has no tools" instead of a failed start.
-                warn!(
-                    server = server_name.as_str(),
-                    "MCP server exposed no tool catalog; its tools are missing from this turn"
-                );
+                // A `None` here is either a child that is still handshaking
+                // (deferred after the tool-assembly grace, not a failure) or one
+                // that genuinely failed to start / was released. This is the
+                // model's tool directory, so a real failure must be loud; a
+                // deferred slow server is expected on a cold first turn and is
+                // only logged at debug to avoid a misleading WARN every turn.
+                if entry.is_starting() {
+                    debug!(
+                        server = server_name.as_str(),
+                        "MCP server is still starting; its tools are deferred from this turn"
+                    );
+                } else {
+                    warn!(
+                        server = server_name.as_str(),
+                        "MCP server exposed no tool catalog; its tools are missing from this turn"
+                    );
+                }
                 continue;
             };
             tools.extend(

@@ -689,8 +689,13 @@ async fn list_all_tools_uses_startup_snapshot_while_client_is_pending() {
     assert_eq!(tool.callable_name, "calendar_create_event");
 }
 
-#[tokio::test]
-async fn list_all_tools_blocks_while_client_is_pending_without_startup_snapshot() {
+#[tokio::test(start_paused = true)]
+async fn list_all_tools_defers_a_cold_child_without_startup_snapshot() {
+    // Regression for the sandbox first-turn stall: a child that has no
+    // persisted snapshot and is still handshaking (e.g. `sandbox_browser`
+    // launching Chromium) must not block turn assembly for its full startup
+    // timeout. It is awaited only for the bounded grace, then deferred with an
+    // empty catalog while the child keeps starting in the background.
     let pending_client = futures::future::pending::<Result<ManagedClient, StartupOutcomeError>>()
         .boxed()
         .shared();
@@ -711,9 +716,62 @@ async fn list_all_tools_blocks_while_client_is_pending_without_startup_snapshot(
         },
     );
 
-    let timeout_result =
-        tokio::time::timeout(Duration::from_millis(10), manager.list_all_tools()).await;
-    assert!(timeout_result.is_err());
+    // The child never resolves, so the listing returns only after the bounded
+    // grace elapses, and it returns an empty directory rather than blocking.
+    let started = tokio::time::Instant::now();
+    let tools = manager.list_all_tools().await;
+    assert!(tools.is_empty(), "deferred child contributes no tools yet");
+    assert!(
+        started.elapsed() >= crate::rmcp_client::FIRST_TURN_TOOL_STARTUP_GRACE,
+        "listing must wait the full grace before deferring the cold child"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn list_all_tools_gathers_servers_concurrently_within_one_grace() {
+    // Both servers are cold: no snapshot and a handshake that never finishes.
+    // Gathering must be concurrent, so the whole directory is bounded by a
+    // *single* grace rather than one grace per server. A sequential walk would
+    // pay the grace twice (~2x); concurrent gathering pays it once.
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    for server in ["cold_a", "cold_b"] {
+        let pending = futures::future::pending::<Result<ManagedClient, StartupOutcomeError>>()
+            .boxed()
+            .shared();
+        manager.insert_test_client(
+            server.to_string(),
+            AsyncManagedClient {
+                client: pending,
+                startup_snapshot: None,
+                startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+                cancel_token: CancellationToken::new(),
+                child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            },
+        );
+    }
+
+    let started = tokio::time::Instant::now();
+    let tools = manager.list_all_tools().await;
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= crate::rmcp_client::FIRST_TURN_TOOL_STARTUP_GRACE,
+        "listing must wait the grace for the cold servers"
+    );
+    // Concurrent gathering: two cold servers still cost a single grace, not
+    // two. A sequential walk would take ~2x the grace and fail this bound.
+    assert!(
+        elapsed < crate::rmcp_client::FIRST_TURN_TOOL_STARTUP_GRACE * 2,
+        "catalog gathering must be concurrent, not one grace per server; took {elapsed:?}"
+    );
+    assert!(
+        tools.is_empty(),
+        "both cold servers are deferred, contributing no tools yet"
+    );
 }
 
 #[tokio::test]
