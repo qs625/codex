@@ -6,9 +6,9 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--mx-surface);
-  color: var(--mx-ink);
-  font-size: 13.5px;
+  background: #fff;
+  color: #1d1d1f;
+  font-size: 13px;
   container: cloudAgent / inline-size;
 }
 
@@ -39,14 +39,14 @@
 .cloud-agent-page-head h1,
 .cloud-agent-wizard-head h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 
 .cloud-agent-subtitle {
   margin: 4px 0 0;
-  color: var(--mx-ink3);
+  color: #78716c;
   font-size: 12.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -65,13 +65,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: var(--mx-ctl-h);
-  padding: 0 11px;
-  border-radius: var(--mx-r-ctl);
-  border: 1px solid var(--mx-line2);
-  background: var(--mx-surface);
+  min-height: 30px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  background: #fff;
   color: inherit;
-  font-size: 12.5px;
   font: inherit;
   cursor: pointer;
   white-space: nowrap;
@@ -141,18 +140,17 @@
   align-items: center;
   gap: 10px;
   padding: 9px 12px;
-  /* Neutral surface; the amber cue stays in the badge dot and text. */
-  border: 1px solid var(--mx-line);
-  border-radius: var(--mx-r-card);
-  background: var(--mx-surface);
-  color: var(--mx-ink2);
+  border: 1px solid rgba(180, 83, 9, 0.24);
+  border-radius: 12px;
+  background: #fffbeb;
+  color: #92400e;
   font-size: 12.5px;
 }
 
 .cloud-agent-partial {
-  border-color: var(--mx-line);
-  background: var(--mx-surface);
-  color: var(--mx-ink2);
+  border-color: rgba(185, 28, 28, 0.28);
+  background: #fef2f2;
+  color: #991b1b;
 }
 
 .cloud-agent-partial .cloud-agent-summary-badge {
@@ -340,21 +338,23 @@
   align-items: center;
   height: 20px;
   padding: 0 7px;
-  border: 1px solid var(--mx-line);
-  border-radius: 5px;
-  background: var(--mx-sub);
-  color: var(--mx-ink2);
-  font-size: 11px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  color: #57534e;
+  font-size: 11.5px;
   white-space: nowrap;
 }
 
-.cloud-agent-identity.bot { background: var(--mx-sub); }
-/* Identity state is text colour only, never a filled status block (§7). */
+.cloud-agent-identity.bot { background: #fafaf9; }
 .cloud-agent-identity.authorized {
-  color: var(--mx-ink2);
+  border-color: rgba(59, 110, 245, 0.3);
+  background: #eef3ff;
+  color: #1d4ed8;
 }
 .cloud-agent-identity.expired {
-  color: var(--mx-fail);
+  border-color: rgba(185, 28, 28, 0.3);
+  background: #fef2f2;
+  color: #b91c1c;
 }
 
 .cloud-agent-status-cell {
@@ -471,13 +471,8 @@
 }
 
 .cloud-agent-failed {
-  /* Whole-page load error: neutral surface, red only in the state text. */
-  border-color: var(--mx-line);
-  background: var(--mx-surface);
-}
-
-.cloud-agent-failed h2 {
-  color: var(--mx-fail);
+  border-color: rgba(185, 28, 28, 0.3);
+  background: #fef2f2;
 }
 
 /* Sidebar group */
@@ -1139,30 +1134,15 @@
 }
 
 .cloud-agent-auth-alert {
-  /* Inline status line: 7px dot + text, never a filled amber block (§3/§7). */
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
   margin: 0 0 6px;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--mx-wait);
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
   font-size: 12.5px;
 }
 
-.cloud-agent-auth-alert::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  background: var(--mx-wait);
-}
-
-/* Exclude the alert line itself: the plain description paragraphs are muted,
-   but the alert keeps its own amber text (see .cloud-agent-auth-alert). */
-.cloud-agent-auth-expired > p:not(.cloud-agent-auth-alert) {
+.cloud-agent-auth-expired > p {
   margin: 0 0 8px;
   color: #78716c;
   font-size: 12.5px;
@@ -1307,10 +1287,10 @@
   gap: 6px;
   margin: 12px 18px 0;
   padding: 12px 14px;
-  border: 1px solid var(--mx-line);
-  border-radius: var(--mx-r-card);
-  background: var(--mx-surface);
-  color: var(--mx-ink);
+  border: 1px solid rgba(185, 28, 28, 0.3);
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #7f1d1d;
   font-size: 12.5px;
 }
 
@@ -1322,11 +1302,11 @@
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
-  color: var(--mx-ink3);
+  color: #991b1b;
 }
 
 .cloud-agent-alert-note {
-  color: var(--mx-ink3);
+  color: #7f1d1d;
 }
 
 .cloud-agent-detail-body {
