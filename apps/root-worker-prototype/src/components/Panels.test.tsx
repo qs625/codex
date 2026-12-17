@@ -612,6 +612,70 @@ test("ConversationPanel keeps a normal turn stop-only and hides the queue strip"
   assert.doesNotMatch(markup, /class="queue-pending"/);
 });
 
+test("ConversationPanel drops queued input once the retry phase ends or the queue is consumed", () => {
+  const base = {
+    selectedThread: {
+      ...makeThread("thread-1", "/work/alpha", "Alpha chat"),
+      lifecycleStatus: { type: "active" as const, activeFlags: [] },
+      turns: [
+        {
+          id: "turn-1",
+          items: [],
+          itemsView: "full" as const,
+          status: "running" as const,
+          error: null,
+          startedAt: 1,
+          completedAt: null,
+          durationMs: null,
+        },
+      ],
+    },
+    conversationCells: [
+      {
+        id: "last-cell",
+        kind: "message" as const,
+        entries: [
+          {
+            id: "last-entry",
+            kind: "message" as const,
+            author: "Agent",
+            role: "agent" as const,
+            text: "LAST_TRANSCRIPT_CELL",
+            timestamp: "17:15",
+            attachments: [],
+          },
+        ],
+      },
+    ],
+  };
+  const pendingInput = {
+    count: 1,
+    items: [{ id: "q-1", preview: "stale queued row", queuedAtMs: 100 }],
+  };
+
+  // Retry phase ended (settled/exhausted): the snapshot may still lag behind,
+  // but the queued block must not linger in the flow.
+  for (const phase of ["settled", "exhausted", "interrupted"] as const) {
+    const markup = renderConversationPanel({
+      ...base,
+      retryRow: { phase, attempt: 2, endedAtMs: 200 },
+      pendingInput,
+    });
+    assert.doesNotMatch(markup, /class="queue-pending"/, phase);
+    assert.doesNotMatch(markup, /stale queued row/, phase);
+    assert.match(markup, /class="retry-inline"/, phase);
+  }
+
+  // Queue consumed: waiting retry still shows its row, but no queue block.
+  const consumed = renderConversationPanel({
+    ...base,
+    retryRow: { phase: "waiting", attempt: 2, nextAttemptAtMs: Date.now() + 60_000 },
+    pendingInput: null,
+  });
+  assert.doesNotMatch(consumed, /class="queue-pending"/);
+  assert.match(consumed, /class="retry-inline"/);
+});
+
 test("ConversationPanel renders accessible Add and selected files in English and Chinese", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   try {
