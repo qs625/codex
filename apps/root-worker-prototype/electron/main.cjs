@@ -70,6 +70,14 @@ const {
   findPackagedComputerUseHelper,
   materializeCurrentComputerUseHelperApp,
 } = require("./appServerClient.cjs");
+const { createCloudAuth, requestConnectTicket } = require("./cloudAuth.cjs");
+const { RemoteAppServerClient } = require("./remoteAppServerClient.cjs");
+const { createRemoteThreadRegistry } = require("./remoteThreadRegistry.cjs");
+const { createThreadTransportRouter } = require("./threadTransport.cjs");
+const {
+  buildRemoteNotificationEnvelope,
+  buildRemoteServerRequestEnvelope,
+} = require("./remoteRouting.cjs");
 const {
   createComputerUseHttpSupervisor,
 } = require("./computerUseHttpSupervisor.cjs");
@@ -371,6 +379,11 @@ async function stopRootWorkerDirectChildrenOnce(reason) {
     error.code = "computer-use-helper-exit-unproven";
     throw error;
   }
+  // Remote app-server sockets are not child processes; close them before the
+  // process exits so sandbox connections are released promptly.
+  if (typeof remoteThreadRegistry !== "undefined") {
+    await remoteThreadRegistry.closeAll(reason);
+  }
   await browserMcpServer.stop();
   return { appServer: appServerStop, computerUse: computerUseStop };
 }
@@ -395,6 +408,73 @@ async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
 }
 const appServerClient = new AppServerClient({
   autoStart: false,
+});
+// Cloud threads live on sandbox app-servers reached over one authenticated
+// WebSocket each. The control service mints a short-lived ticket per connect;
+// this process owns the session cookie and the per-thread connections. The
+// local stdio client above stays the transport for every other thread.
+const cloudAuth = createCloudAuth({
+  openExternal: (url) => shell.openExternal(url),
+});
+const remoteThreadRegistry = createRemoteThreadRegistry({
+  connectTicket: async (threadId) => {
+    const session = cloudAuth.session();
+    if (!session.ok) {
+      return {
+        ok: false,
+        code: "login_required",
+        message: "Sign in to the cloud service first.",
+      };
+    }
+    const ticket = await requestConnectTicket({
+      threadId,
+      session: session.session,
+    });
+    if (!ticket.ok) {
+      return ticket;
+    }
+    // Only the connectable facts leave this closure; `wsUrl` already carries
+    // the user's ByteCloud JWT, so it never reaches the renderer or logs.
+    return {
+      ok: true,
+      threadId: ticket.threadId,
+      wsUrl: ticket.wsUrl,
+      ticket: ticket.ticket,
+      expiresAt: ticket.expiresAt,
+      identity: ticket.identity,
+    };
+  },
+  createClient: (options) => new RemoteAppServerClient(options),
+  onNotification: (threadId, notification) => {
+    routeRemoteNotification(threadId, notification);
+  },
+  onRequest: (threadId, request) => {
+    routeRemoteServerRequest(threadId, request);
+  },
+  onStatus: (threadId, status) => {
+    broadcast("codex:notification", {
+      method: "cloud/threadConnection/changed",
+      params: {
+        threadId,
+        connected: Boolean(status?.connected),
+        reason: typeof status?.reason === "string" ? status.reason : null,
+      },
+    });
+  },
+  onExit: (threadId, facts) => {
+    broadcast("codex:notification", {
+      method: "cloud/threadConnection/changed",
+      params: {
+        threadId,
+        connected: false,
+        reason: typeof facts?.reason === "string" ? facts.reason : null,
+      },
+    });
+  },
+});
+const threadTransport = createThreadTransportRouter({
+  localClient: appServerClient,
+  registry: remoteThreadRegistry,
 });
 configureGitPanelTransport((method, params) =>
   appServerClient.request(method, params),
@@ -1360,6 +1440,53 @@ appServerClient.on("request", (request) => {
   broadcast("codex:request", normalizeRequest(request));
 });
 
+// Remote app-server events are per thread. Every notification and server
+// request forwarded to renderers carries the thread id it belongs to, so a
+// cloud event can never be mistaken for a local thread or another cloud
+// thread. Local notifications above keep their existing shape untouched.
+function routeRemoteNotification(threadId, notification) {
+  if (!notification || typeof notification !== "object") {
+    return;
+  }
+  const scoped = remoteThreadRegistry.scopeResolvedNotification(threadId, notification);
+  const normalized = normalizeNotification(scoped);
+  broadcast(
+    "codex:notification",
+    buildRemoteNotificationEnvelope(threadId, normalized),
+  );
+}
+
+function routeRemoteServerRequest(threadId, request) {
+  const client = remoteThreadRegistry.clientFor(threadId);
+  if (!isApprovalServerRequest(request)) {
+    if (client) {
+      void client
+        .rejectServerRequest(
+          request.id,
+          `Unsupported server request from app-server: ${request.method}`,
+        )
+        .catch(() => {});
+    }
+    return;
+  }
+  if (windows.size === 0) {
+    if (client) {
+      void client
+        .rejectServerRequest(
+          request.id,
+          `No renderer available for app-server request: ${request.method}`,
+        )
+        .catch(() => {});
+    }
+    return;
+  }
+  const scoped = remoteThreadRegistry.scopeServerRequest(threadId, request);
+  broadcast(
+    "codex:request",
+    buildRemoteServerRequestEnvelope(threadId, normalizeRequest(scoped)),
+  );
+}
+
 function getProjectTaskStore() {
   if (!projectTaskStore) {
     projectTaskStore = new ProjectTaskStore({
@@ -1736,6 +1863,31 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   );
 }
 
+// Cloud transport: sign in once, then connect one remote app-server per cloud
+// thread. The renderer only ever sees typed facts (username, connection
+// state); the console session cookie, connect ticket and `?jwt_token=` URL stay
+// in this process.
+{
+  const handle = (channel, invoke) =>
+    ipcMain.handle(channel, async (_event, ...args) => invoke(...args));
+  handle("codex:cloudLogin", () => cloudAuth.login());
+  handle("codex:cloudLogout", () => cloudAuth.logout());
+  handle("codex:cloudStatus", async () => {
+    const session = cloudAuth.session();
+    return {
+      loggedIn: Boolean(session.ok),
+      username: session.ok ? session.username : null,
+      ...remoteThreadRegistry.status(),
+    };
+  });
+  handle("codex:connectCloudThread", (threadId) =>
+    remoteThreadRegistry.connect(threadId),
+  );
+  handle("codex:disconnectCloudThread", (threadId) =>
+    remoteThreadRegistry.disconnect(threadId),
+  );
+}
+
 [
   ["codex:startAccountLogin", "account/login/start", (payload) => payload],
   ["codex:cancelAccountLogin", "account/login/cancel", (payload) => payload],
@@ -1858,7 +2010,7 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
 });
 
 ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
-  await appServerClient.request("thread/archive", { threadId });
+  await threadTransport.request(threadId, "thread/archive", { threadId });
   threadRuntimeById.delete(threadId);
   purgeSchedulesForThread(threadId);
   // Retire the client-owned identity too, or the archived agent keeps being
@@ -1870,13 +2022,16 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
 });
 
 ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
-  const response = await appServerClient.request("agent/delete", { threadId });
+  const response = await threadTransport.request(threadId, "agent/delete", { threadId });
   const deletedThreadIds = Array.isArray(response?.deletedThreadIds)
     ? response.deletedThreadIds
     : [];
   for (const deletedThreadId of deletedThreadIds) {
     threadRuntimeById.delete(deletedThreadId);
     purgeSchedulesForThread(deletedThreadId);
+    if (threadTransport.isRemoteThread(deletedThreadId)) {
+      void remoteThreadRegistry.disconnect(deletedThreadId);
+    }
   }
   // Always retire the requested thread too: `AlreadyDeleted` returns an empty
   // list, but its client identity (and its subtree) must still be closed (the
@@ -1909,13 +2064,18 @@ ipcMain.handle("codex:unsubscribeThread", async (_event, threadId) => {
 });
 
 ipcMain.handle("codex:compactThread", async (_event, threadId) => {
+  if (threadTransport.isRemoteThread(threadId)) {
+    return threadTransport.request(threadId, "thread/compact/start", {
+      threadId,
+    });
+  }
   return appServerClient.request("thread/compact/start", {
     threadId,
   });
 });
 
 ipcMain.handle("codex:getThreadGoal", async (_event, threadId) => {
-  const response = await appServerClient.request("thread/goal/get", {
+  const response = await threadTransport.request(threadId, "thread/goal/get", {
     threadId,
   });
   return {
@@ -1924,7 +2084,7 @@ ipcMain.handle("codex:getThreadGoal", async (_event, threadId) => {
 });
 
 ipcMain.handle("codex:setThreadGoal", async (_event, payload) => {
-  const response = await appServerClient.request("thread/goal/set", {
+  const response = await threadTransport.request(payload.threadId, "thread/goal/set", {
     threadId: payload.threadId,
     objective: payload.objective,
     status: payload.status,
@@ -1935,7 +2095,7 @@ ipcMain.handle("codex:setThreadGoal", async (_event, payload) => {
 });
 
 ipcMain.handle("codex:clearThreadGoal", async (_event, threadId) => {
-  return appServerClient.request("thread/goal/clear", {
+  return threadTransport.request(threadId, "thread/goal/clear", {
     threadId,
   });
 });
@@ -2675,14 +2835,14 @@ ipcMain.handle("codex:sendMessage", async (_event, payload) => {
 });
 
 ipcMain.handle("codex:interruptTurn", async (_event, payload) => {
-  return appServerClient.request("turn/interrupt", {
+  return threadTransport.request(payload.threadId, "turn/interrupt", {
     threadId: payload.threadId,
     turnId: payload.turnId,
   });
 });
 
 ipcMain.handle("codex:respondServerRequest", async (_event, payload) => {
-  await appServerClient.respondToServerRequest(
+  await threadTransport.respondToServerRequest(
     payload.requestId,
     payload.result,
   );
@@ -2690,7 +2850,7 @@ ipcMain.handle("codex:respondServerRequest", async (_event, payload) => {
 });
 
 ipcMain.handle("codex:rejectServerRequest", async (_event, payload) => {
-  await appServerClient.rejectServerRequest(
+  await threadTransport.rejectServerRequest(
     payload.requestId,
     payload.message,
     payload.code,
@@ -5221,7 +5381,7 @@ async function listSkills(cwd) {
 }
 
 async function readThread(threadId, includeTurns, runtime = null) {
-  const response = await appServerClient.request("thread/read", {
+  const response = await threadTransport.request(threadId, "thread/read", {
     threadId,
     includeTurns,
   });
@@ -5246,7 +5406,7 @@ async function readThread(threadId, includeTurns, runtime = null) {
 }
 
 async function subscribeThread(threadId) {
-  const response = await appServerClient.request("thread/read", {
+  const response = await threadTransport.request(threadId, "thread/read", {
     threadId,
     includeTurns: false,
   });
@@ -5296,7 +5456,7 @@ function applyPersistedRunConfig(thread, runConfig) {
 }
 
 async function unsubscribeThread(threadId) {
-  const response = await appServerClient.request("thread/unsubscribe", {
+  const response = await threadTransport.request(threadId, "thread/unsubscribe", {
     threadId,
   });
   const status =
@@ -5330,7 +5490,11 @@ async function startThreadTurn(payload, inputRequest) {
   if (!request) {
     throw new Error("startThreadTurn requires non-empty input");
   }
-  const response = await appServerClient.request(request.method, request.params);
+  const response = await threadTransport.request(
+    request.params?.threadId ?? payload.threadId,
+    request.method,
+    request.params,
+  );
   rememberThreadRuntime(
     payload.threadId,
     mergeRuntimeOverride(threadRuntimeById.get(payload.threadId), payload),
@@ -5354,7 +5518,7 @@ async function setThreadRunConfig(payload) {
   if (!model || !modelProvider) {
     throw new Error("thread run config requires model and model provider");
   }
-  const response = await appServerClient.request("thread/runConfig/set", {
+  const response = await threadTransport.request(payload.threadId, "thread/runConfig/set", {
     threadId: payload.threadId,
     runConfig: {
       model,

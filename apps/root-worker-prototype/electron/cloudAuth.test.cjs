@@ -1,0 +1,239 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+const {
+  SESSION_COOKIE_NAME,
+  cloudLoginPath,
+  controlWebBase,
+  createCloudAuth,
+  redactUrls,
+  requestConnectTicket,
+} = require("./cloudAuth.cjs");
+
+function tempHome(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "morpheus-cloud-auth-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function configFor(home) {
+  fs.writeFileSync(
+    path.join(home, "cloud-control.json"),
+    JSON.stringify({ url: "https://control.example/morpheus", apiKey: "api-key" }),
+  );
+  return { MORPHEUS_HOME: home };
+}
+
+/// Runs the real login flow against a fake control endpoint: the fake browser
+/// `openExternal` reads `port`/`nonce` from the start URL and calls the
+/// loopback callback exactly as the control service would.
+function fakeBrowser({ state, session = "session-cookie", username = "alice", mutate } = {}) {
+  const opened = [];
+  async function openExternal(url) {
+    opened.push(url);
+    const parsed = new URL(url);
+    const port = parsed.searchParams.get("port");
+    const nonce = parsed.searchParams.get("nonce");
+    const callback = new URL(`http://127.0.0.1:${port}/callback`);
+    callback.searchParams.set("state", mutate === "state" ? "wrong-state" : nonce);
+    callback.searchParams.set("session", session);
+    callback.searchParams.set("username", username);
+    const response = await fetch(callback);
+    await response.text();
+  }
+  return { openExternal, opened };
+}
+
+test("cloud login stores the session at 0600 and logout removes it", async (t) => {
+  const home = tempHome(t);
+  const env = configFor(home);
+  const browser = fakeBrowser();
+  const auth = createCloudAuth({ env, openExternal: browser.openExternal });
+
+  assert.equal(auth.session().code, "not_logged_in");
+
+  const result = await auth.login();
+  assert.deepEqual(result, { ok: true, username: "alice" });
+  assert.equal(browser.opened.length, 1);
+  const start = new URL(browser.opened[0]);
+  assert.equal(start.origin + start.pathname, "https://control.example/morpheus/api/auth/client/start");
+  assert.ok(Number(start.searchParams.get("port")) >= 1024);
+  assert.ok(start.searchParams.get("nonce").length >= 16);
+
+  const file = cloudLoginPath(env);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(stored.session, "session-cookie");
+  assert.equal(stored.username, "alice");
+  assert.equal(stored.url, "https://control.example/morpheus");
+  assert.ok(stored.savedAt);
+
+  const session = auth.session();
+  assert.equal(session.ok, true);
+  assert.equal(session.session, "session-cookie");
+  assert.equal(session.username, "alice");
+
+  assert.deepEqual(await auth.logout(), { ok: true });
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(auth.session().code, "not_logged_in");
+});
+
+test("cloud login rejects a callback whose state does not match the nonce", async (t) => {
+  const home = tempHome(t);
+  const env = configFor(home);
+  const browser = fakeBrowser({ mutate: "state" });
+  const auth = createCloudAuth({ env, openExternal: browser.openExternal });
+
+  const result = await auth.login();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "state_mismatch");
+  assert.equal(fs.existsSync(cloudLoginPath(env)), false);
+});
+
+test("cloud login times out, closes its listener, and writes nothing", async (t) => {
+  const home = tempHome(t);
+  const env = configFor(home);
+  let openedUrl = null;
+  const auth = createCloudAuth({
+    env,
+    timeoutMs: 50,
+    openExternal: async (url) => {
+      openedUrl = url;
+    },
+  });
+  const started = Date.now();
+  const result = await auth.login();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "timeout");
+  assert.ok(Date.now() - started < 2_000);
+  assert.equal(fs.existsSync(cloudLoginPath(env)), false);
+  // The one-shot listener is gone: the callback port no longer accepts.
+  const port = new URL(openedUrl).searchParams.get("port");
+  await assert.rejects(fetch(`http://127.0.0.1:${port}/callback?state=x&session=y&username=z`));
+});
+
+test("cloud login reports missing configuration without opening a browser", async (t) => {
+  const home = tempHome(t);
+  let opened = 0;
+  const auth = createCloudAuth({
+    env: { MORPHEUS_HOME: home },
+    openExternal: async () => {
+      opened += 1;
+    },
+  });
+  const result = await auth.login();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "not_configured");
+  assert.equal(opened, 0);
+});
+
+test("control web base strips the MCP suffix from the configured control URL", () => {
+  assert.equal(controlWebBase("https://host/morpheus"), "https://host/morpheus");
+  assert.equal(controlWebBase("https://host/morpheus/mcp"), "https://host/morpheus");
+  assert.equal(controlWebBase("https://host/morpheus/"), "https://host/morpheus");
+  assert.equal(controlWebBase(""), "");
+});
+
+test("secrets in URL query strings are redacted from messages", () => {
+  assert.equal(
+    redactUrls("connect wss://sandbox/?jwt_token=secret-value&x=1 failed"),
+    "connect wss://sandbox/?jwt_token=<redacted>&x=1 failed",
+  );
+  assert.equal(redactUrls("ticket=abc&session=def"), "ticket=<redacted>&session=<redacted>");
+});
+
+test("connect ticket posts the session cookie and returns the connection facts", async () => {
+  const calls = [];
+  const result = await requestConnectTicket({
+    env: {},
+    threadId: "thread/with space",
+    session: "session-cookie",
+    config: { ok: true, url: "https://control.example/morpheus/mcp", apiKey: "k" },
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          threadId: "thread/with space",
+          wsUrl: "wss://sandbox/?jwt_token=jwt",
+          ticket: "ticket-value",
+          expiresAt: "2026-12-18T00:05:00Z",
+          identity: "user",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(
+    calls[0].url,
+    "https://control.example/morpheus/api/instances/thread%2Fwith%20space/connect",
+  );
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(
+    calls[0].init.headers.Cookie,
+    `${SESSION_COOKIE_NAME}=session-cookie`,
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.wsUrl, "wss://sandbox/?jwt_token=jwt");
+  assert.equal(result.ticket, "ticket-value");
+  assert.equal(result.identity, "user");
+});
+
+test("connect ticket maps 401 to a login_required typed error without leaking secrets", async () => {
+  const result = await requestConnectTicket({
+    env: {},
+    threadId: "thread-1",
+    session: "session-cookie",
+    config: { ok: true, url: "https://control.example/morpheus", apiKey: "k" },
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ ok: false, code: "unauthorized", message: "no" }), {
+        status: 401,
+      }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "login_required");
+  assert.doesNotMatch(result.message, /session-cookie/);
+});
+
+test("connect ticket requires a session before calling the control service", async () => {
+  let calls = 0;
+  const result = await requestConnectTicket({
+    env: {},
+    threadId: "thread-1",
+    session: "",
+    config: { ok: true, url: "https://control.example/morpheus", apiKey: "k" },
+    fetchImpl: async () => {
+      calls += 1;
+      return new Response("{}");
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "login_required");
+  assert.equal(calls, 0);
+});
+
+test("connect ticket keeps the control service typed failure code and redacts URLs", async () => {
+  const result = await requestConnectTicket({
+    env: {},
+    threadId: "thread-1",
+    session: "session-cookie",
+    config: { ok: true, url: "https://control.example/morpheus", apiKey: "k" },
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          ok: false,
+          code: "instance_not_running",
+          message: "sandbox wss://x/?jwt_token=secret is stopped",
+        }),
+        { status: 409 },
+      ),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "instance_not_running");
+  assert.equal(result.status, 409);
+  assert.doesNotMatch(result.message, /secret/);
+});
