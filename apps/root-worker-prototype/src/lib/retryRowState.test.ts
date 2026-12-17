@@ -8,6 +8,7 @@ import type {
 } from "../types";
 import {
   applyRetryAttempt,
+  isRetryWaitCountdownActive,
   placeRetryRowAfterAnchor,
   retryTailCellId,
   type RetryRowAnchor,
@@ -200,4 +201,57 @@ test("placement falls back to the anchor cell id, then to the tail", () => {
   // No anchor at all (e.g. retry started on an unselected thread): end.
   assert.equal(placeRetryRowAfterAnchor(cells, null).extraRowIndex, 1);
   assert.equal(placeRetryRowAfterAnchor([], null).extraRowIndex, null);
+});
+
+test("isRetryWaitCountdownActive is true only while a backoff countdown is live", () => {
+  const now = 1_000_000;
+  assert.equal(
+    isRetryWaitCountdownActive(
+      { phase: "waiting", attempt: 2, nextAttemptAtMs: now + 5_000 },
+      now,
+    ),
+    true,
+  );
+  assert.equal(
+    isRetryWaitCountdownActive(
+      { phase: "cancelFailed", attempt: 2, nextAttemptAtMs: now + 5_000 },
+      now,
+    ),
+    true,
+  );
+  // Countdown elapsed (attempt in flight / turn recovered): not a retry wait.
+  assert.equal(
+    isRetryWaitCountdownActive(
+      { phase: "waiting", attempt: 2, nextAttemptAtMs: now },
+      now,
+    ),
+    false,
+  );
+  assert.equal(
+    isRetryWaitCountdownActive(
+      { phase: "waiting", attempt: 2, nextAttemptAtMs: now - 1 },
+      now,
+    ),
+    false,
+  );
+  assert.equal(
+    isRetryWaitCountdownActive(
+      { phase: "waiting", attempt: 2, nextAttemptAtMs: null },
+      now,
+    ),
+    false,
+  );
+  // Terminal / stopping phases are never a wait.
+  for (const phase of ["settled", "exhausted", "interrupted", "stopping"] as const) {
+    assert.equal(
+      isRetryWaitCountdownActive(
+        { phase, attempt: 2, nextAttemptAtMs: now + 5_000 },
+        now,
+      ),
+      false,
+      phase,
+    );
+  }
+  assert.equal(isRetryWaitCountdownActive(null, now), false);
+  assert.equal(isRetryWaitCountdownActive(undefined, now), false);
 });

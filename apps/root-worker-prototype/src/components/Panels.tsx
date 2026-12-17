@@ -44,7 +44,10 @@ import {
   type RunConfigSelection,
 } from "../lib/runConfig";
 import type { ConversationScrollMemory } from "../lib/conversationScroll";
-import { placeRetryRowAfterAnchor } from "../lib/retryRowState";
+import {
+  isRetryWaitCountdownActive,
+  placeRetryRowAfterAnchor,
+} from "../lib/retryRowState";
 import { toErrorMessage } from "../lib/shared";
 import {
   MarkdownImageBasePathProvider,
@@ -1442,6 +1445,33 @@ function ChatSection({
   );
 }
 
+/// Current time for the retry-wait countdown check. Ticks once a second only
+/// while a retry countdown is actually running, so the conversation panel does
+/// not re-render on a timer during ordinary turns or after the retry elapsed.
+function useRetryWaitNow(retryRow: RetryRowState | null | undefined): number {
+  const [now, setNow] = useState(() => Date.now());
+  const waitingPhase =
+    retryRow?.phase === "waiting" || retryRow?.phase === "cancelFailed";
+  const nextAttemptAtMs = retryRow?.nextAttemptAtMs ?? null;
+  const countdownActive =
+    waitingPhase && nextAttemptAtMs != null && nextAttemptAtMs > now;
+  useEffect(() => {
+    if (!countdownActive) {
+      return;
+    }
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [countdownActive, nextAttemptAtMs]);
+  // Re-anchor when a new wait starts so a row created after an idle period is
+  // judged against the real clock instead of a stale render time.
+  useEffect(() => {
+    if (waitingPhase) {
+      setNow(Date.now());
+    }
+  }, [waitingPhase, nextAttemptAtMs]);
+  return now;
+}
+
 function ConversationPanelImpl({
   onOpenRecordedPatch,
   modelContextWindowOverride,
@@ -1579,8 +1609,13 @@ function ConversationPanelImpl({
     annotations: draftAnnotations = [],
   } = composerDraft;
   const activeTurnId = getInterruptibleTurn(selectedThread)?.id ?? null;
-  const isRetryWaiting =
-    retryRow?.phase === "waiting" || retryRow?.phase === "cancelFailed";
+  // Only a live backoff countdown counts as a retry wait. The retry row stays
+  // in `waiting` for the rest of the turn (until turn/completed), so keying the
+  // queue affordance off the phase alone would treat the whole post-retry turn
+  // as "still retrying" and route every normal message into the next-turn
+  // queue. Re-render once a second only while a countdown is actually running.
+  const retryWaitNow = useRetryWaitNow(retryRow);
+  const isRetryWaiting = isRetryWaitCountdownActive(retryRow, retryWaitNow);
   const canQueueMessage = activeTurnId != null && isRetryWaiting;
   const isThinking = isThreadThinking(selectedThread, {
     isLoadingThread,
@@ -2402,11 +2437,11 @@ function ConversationPanelImpl({
               if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                 event.preventDefault();
                 if (!isApplyingRunConfig) {
-                  if (canQueueMessage) {
-                    onQueueMessage();
-                  } else {
-                    onSendMessage();
-                  }
+                  // The shortcut always sends now (steer into the active turn or
+                  // start a new one). Explicit "send while retrying" stays on the
+                  // dedicated queue-send button so normal input never lands in
+                  // the pending queue by surprise.
+                  onSendMessage();
                 }
               }
             }}
