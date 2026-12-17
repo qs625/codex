@@ -179,6 +179,20 @@ async fn api_key_backend_keeps_supported_hosted_tools() {
 #[tokio::test]
 async fn update_role_persists_durable_role_and_applies_on_next_turn() {
     let (mut session, _turn_context) = make_session_and_context().await;
+    // The local thread store only persists metadata updates when it is backed by
+    // the state DB (production always wires one), so attach one here: the test
+    // must prove the role facts actually reach the durable thread row.
+    let config = session.get_config().await;
+    let state_db = state::StateRuntime::init(
+        config.sqlite_home.clone(),
+        config.model_provider_id.clone(),
+    )
+    .await
+    .expect("state db should initialize");
+    session.services.thread_store = Arc::new(thread_store::LocalThreadStore::new(
+        thread_store::LocalThreadStoreConfig::from_config(config.as_ref()),
+        Some(state_db.clone()),
+    ));
     attach_thread_persistence(&mut session).await;
 
     let result = session
@@ -191,7 +205,21 @@ async fn update_role_persists_durable_role_and_applies_on_next_turn() {
     assert_eq!(result.description, "Owns the feature end to end.");
     assert_eq!(result.effective, "next_turn");
 
-    // The durable facts are persisted on the thread row.
+    // The durable facts are persisted on the thread row (SQLite), independent of
+    // any live-session cache.
+    let persisted = state_db
+        .get_thread(session.conversation_id)
+        .await
+        .expect("read persisted thread metadata")
+        .expect("thread metadata row should exist");
+    assert_eq!(
+        persisted.agent_role_description.as_deref(),
+        Some("Owns the feature end to end.")
+    );
+    assert_eq!(
+        persisted.agent_role_instructions.as_deref(),
+        Some("You are the feature owner. Deliver the change and verify it.")
+    );
     let stored = session
         .live_thread_for_persistence("test read")
         .expect("live thread")
@@ -233,8 +261,9 @@ async fn update_role_persists_durable_role_and_applies_on_next_turn() {
     );
     let base_instructions = session.base_instructions_for_turn(&next_turn).await;
     assert!(
-        base_instructions.contains("You are the feature owner. Deliver the change and verify it."),
-        "expected durable role instructions in base instructions, got {base_instructions:?}"
+        base_instructions.contains("# Agent Role: Owns the feature end to end.")
+            && base_instructions.contains("You are the feature owner. Deliver the change and verify it."),
+        "expected durable role description and instructions in base instructions, got {base_instructions:?}"
     );
 }
 
