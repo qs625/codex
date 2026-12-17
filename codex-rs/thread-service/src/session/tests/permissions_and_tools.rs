@@ -177,205 +177,43 @@ async fn api_key_backend_keeps_supported_hosted_tools() {
 }
 
 #[tokio::test]
-async fn agent_role_load_config_uses_current_session_overlays_as_base() {
-    let codex_home = tempfile::tempdir().expect("create temp dir");
-    let (session, _turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        AuthMethod::from_api_key("test-api-key"),
-        Vec::new(),
-        codex_home.path(),
-        None,
-        |config| {
-            config.model_reasoning_effort = Some(protocol::openai_models::ReasoningEffort::MEDIUM);
-            config.service_tier = Some("flex".to_string());
-            let agents_dir = config.codex_home.join("agents");
-            std::fs::create_dir_all(&agents_dir).expect("create agents dir");
-            let role_file = agents_dir.join("custom.agent.md");
-            std::fs::write(
-                &role_file,
-                r#"---
-name: custom
-description: Custom role
----
-Custom developer instructions.
-"#,
-            )
-            .expect("write custom role");
-            let approval_role_file = agents_dir.join("approval.toml");
-            std::fs::write(
-                &approval_role_file,
-                r#"developer_instructions = "Approval developer instructions."
-approval_policy = "never"
-allow_login_shell = false
-"#,
-            )
-            .expect("write approval role");
-            config.agent_roles.insert(
-                "custom".to_string(),
-                agent_roles::AgentRoleConfig {
-                    description: Some("Custom role".to_string()),
-                    config_file: Some(role_file.to_path_buf()),
-                    ..Default::default()
-                },
-            );
-            config.agent_roles.insert(
-                "approval".to_string(),
-                agent_roles::AgentRoleConfig {
-                    description: Some("Approval role".to_string()),
-                    config_file: Some(approval_role_file.to_path_buf()),
-                    ..Default::default()
-                },
-            );
-        },
-    )
-    .await;
+async fn update_role_persists_durable_role_and_applies_on_next_turn() {
+    let (session, _turn_context, _rx) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
 
-    let selected_root =
-        AbsolutePathBuf::try_from(codex_home.path().join("selected-workspace-root"))
-            .expect("absolute selected workspace root");
-    session
-        .update_settings(SessionSettingsUpdate {
-            collaboration_mode: Some(session.collaboration_mode().await.with_updates(
-                None,
-                Some(None),
-                None,
-            )),
-            workspace_roots: Some(vec![selected_root.clone()]),
-            approval_policy: Some(AskForApproval::UnlessTrusted),
-            approvals_reviewer: Some(config_service::types::ApprovalsReviewer::AutoReview),
-            permission_profile: Some(protocol::models::PermissionProfile::Disabled),
-            service_tier: Some(None),
-            personality: Some(protocol::config_types::Personality::Friendly),
-            ..Default::default()
-        })
+    let result = session
+        .update_role_for_next_turn(
+            "Owns the feature end to end.".to_string(),
+            "You are the feature owner. Deliver the change and verify it.".to_string(),
+        )
         .await
-        .expect("update session overlays");
-    assert!(
-        session
-            .get_config()
-            .await
-            .agent_roles
-            .contains_key("custom"),
-        "custom role should remain available on session config"
-    );
+        .expect("update role should persist");
+    assert_eq!(result.description, "Owns the feature end to end.");
+    assert_eq!(result.effective, "next_turn");
 
-    let next_config = session
-        .build_agent_role_load_config_for_next_turn("custom")
+    // The durable facts are persisted on the thread row.
+    let stored = session
+        .live_thread_for_persistence("test read")
+        .expect("live thread")
+        .read_thread(
+            /*include_archived*/ false, /*include_history*/ false,
+        )
         .await
-        .expect("build role load config");
-
-    assert_eq!(next_config.model_reasoning_effort, None);
-    assert_eq!(next_config.service_tier, None);
+        .expect("read stored thread");
     assert_eq!(
-        next_config.personality,
-        Some(protocol::config_types::Personality::Friendly)
+        stored.agent_role_description.as_deref(),
+        Some("Owns the feature end to end.")
     );
     assert_eq!(
-        next_config.permissions.approval_policy.value(),
-        AskForApproval::UnlessTrusted
-    );
-    assert_eq!(
-        next_config.approvals_reviewer,
-        config_service::types::ApprovalsReviewer::AutoReview
-    );
-    assert_eq!(
-        next_config.permissions.effective_permission_profile(),
-        protocol::models::PermissionProfile::Disabled
-    );
-    assert_eq!(next_config.workspace_roots, vec![selected_root.clone()]);
-    assert_eq!(
-        next_config.developer_instructions.as_deref(),
-        Some("Custom developer instructions.")
+        stored.agent_role_instructions.as_deref(),
+        Some("You are the feature owner. Deliver the change and verify it.")
     );
 
-    let approval_role_config = session
-        .build_agent_role_load_config_for_next_turn("approval")
-        .await
-        .expect("build approval role load config");
-    assert_eq!(
-        approval_role_config.permissions.approval_policy.value(),
-        AskForApproval::Never
-    );
-    assert!(!approval_role_config.permissions.allow_login_shell);
-    assert_eq!(
-        approval_role_config
-            .permissions
-            .effective_permission_profile(),
-        protocol::models::PermissionProfile::Disabled
-    );
-    assert_eq!(approval_role_config.workspace_roots, vec![selected_root]);
-}
-
-#[tokio::test]
-async fn fresh_turn_context_reloads_agent_role_file_metadata() {
-    let codex_home = tempfile::tempdir().expect("create temp dir");
-    let agents_dir = codex_home.path().join("agents");
-    std::fs::create_dir_all(&agents_dir).expect("create agents dir");
-    let role_file = agents_dir.join("reload.agent.md");
-    std::fs::write(
-        &role_file,
-        r#"---
-name: reload
-description: Reload role v1
----
-Reload developer instructions v1.
-"#,
-    )
-    .expect("write initial role file");
-    let (session, _turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        AuthMethod::from_api_key("test-api-key"),
-        Vec::new(),
-        codex_home.path(),
-        None,
-        |_| {},
-    )
-    .await;
-    let agent_metadata = agent_runtime::AgentMetadata {
-        agent_id: Some(session.conversation_id),
-        agent_path: Some(protocol::AgentPath::try_from("/root").expect("valid agent path")),
-        agent_role: Some("reload".to_string()),
-        ..Default::default()
-    };
-    {
-        let mut state = session.state.lock().await;
-        state.session_configuration.root_agent_metadata = Some(agent_metadata.clone());
-        state.session_configuration.developer_instructions =
-            Some("Reload developer instructions v1.".to_string());
-    }
-    session
-        .services
-        .agent_control
-        .register_root_scope_agent_metadata(agent_metadata)
-        .expect("register root agent metadata");
+    // The next turn uses the durable instructions and ignores role files.
     let session_configuration = {
         let state = session.state.lock().await;
         state.session_configuration.clone()
     };
-
-    std::fs::write(
-        &role_file,
-        r#"---
-name: reload
-description: Reload role v2
----
-Reload developer instructions v2.
-"#,
-    )
-    .expect("update role file");
-
-    let refreshed_config = Session::build_fresh_per_turn_config(
-        &session_configuration,
-        session_configuration.cwd.clone(),
-        /*timings*/ None,
-    )
-    .await;
-    assert_eq!(
-        refreshed_config
-            .agent_roles
-            .get("reload")
-            .and_then(|role| role.description.as_deref()),
-        Some("Reload role v2")
-    );
-
     let turn_environments = session
         .resolve_turn_environments(&session_configuration.environments)
         .expect("resolve turn environments");
@@ -389,33 +227,68 @@ Reload developer instructions v2.
             TurnContextPurpose::Interactive,
         )
         .await;
-    let initial_context = session.build_initial_context(&next_turn).await;
-    let developer_texts = developer_input_texts(&initial_context);
-    // Agent role text is folded into the top-level `instructions` field, not
-    // the model-visible developer input items. The refreshed turn must carry the
-    // new role body there and drop the stale one.
-    assert!(
-        next_turn
-            .developer_instructions
-            .as_deref()
-            .is_some_and(|text| text.contains("Reload developer instructions v2.")),
-        "expected refreshed agent role in top-level instructions, got {:?}",
-        next_turn.developer_instructions
+    assert_eq!(
+        next_turn.developer_instructions.as_deref(),
+        Some("You are the feature owner. Deliver the change and verify it.")
     );
+    let base_instructions = session.base_instructions_for_turn(&next_turn).await;
     assert!(
-        !next_turn
-            .developer_instructions
-            .as_deref()
-            .is_some_and(|text| text.contains("Reload developer instructions v1.")),
-        "did not expect stale agent role in top-level instructions, got {:?}",
-        next_turn.developer_instructions
+        base_instructions.contains("You are the feature owner. Deliver the change and verify it."),
+        "expected durable role instructions in base instructions, got {base_instructions:?}"
     );
-    assert!(
-        !developer_texts
-            .iter()
-            .any(|text| text.contains("Reload developer instructions v")),
-        "agent role must stay out of the model-visible developer input items, got {developer_texts:?}"
+}
+
+#[tokio::test]
+async fn update_role_applies_to_live_session_and_keeps_previous_instructions_out() {
+    let (session, _turn_context, _rx) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+
+    session
+        .update_role_for_next_turn(
+            "Role v1".to_string(),
+            "Durable role instructions v1.".to_string(),
+        )
+        .await
+        .expect("first update_role");
+    session
+        .update_role_for_next_turn(
+            "Role v2".to_string(),
+            "Durable role instructions v2.".to_string(),
+        )
+        .await
+        .expect("second update_role");
+
+    let session_configuration = {
+        let state = session.state.lock().await;
+        state.session_configuration.clone()
+    };
+    assert_eq!(
+        session_configuration.agent_role_description.as_deref(),
+        Some("Role v2")
     );
+    assert_eq!(
+        session_configuration.agent_role_instructions.as_deref(),
+        Some("Durable role instructions v2.")
+    );
+    let turn_environments = session
+        .resolve_turn_environments(&session_configuration.environments)
+        .expect("resolve turn environments");
+    let next_turn = session
+        .new_turn_from_configuration(
+            "next-turn".to_string(),
+            session_configuration,
+            None,
+            turn_environments,
+            /*timings*/ None,
+            TurnContextPurpose::Interactive,
+        )
+        .await;
+    let developer_instructions = next_turn
+        .developer_instructions
+        .as_deref()
+        .expect("durable role instructions");
+    assert!(developer_instructions.contains("Durable role instructions v2."));
+    assert!(!developer_instructions.contains("Durable role instructions v1."));
 }
 
 /// The resume/fork reconstruction turn passes `TurnContextPurpose::Reconstruction`
@@ -563,7 +436,7 @@ fn reconstruction_turn_context_purpose_is_set_only_for_restored_history() {
 }
 
 #[tokio::test]
-async fn fresh_turn_context_drops_stale_agent_role_body_when_role_file_is_missing() {
+async fn fresh_turn_context_keeps_durable_agent_role_when_role_file_is_missing() {
     let codex_home = tempfile::tempdir().expect("create temp dir");
     let agents_dir = codex_home.path().join("agents");
     std::fs::create_dir_all(&agents_dir).expect("create agents dir");
@@ -590,11 +463,16 @@ Reload developer instructions v1.
         agent_id: Some(session.conversation_id),
         agent_path: Some(protocol::AgentPath::try_from("/root").expect("valid agent path")),
         agent_role: Some("reload".to_string()),
+        agent_role_description: Some("Reload role v1".to_string()),
+        agent_role_instructions: Some("Reload developer instructions v1.".to_string()),
         ..Default::default()
     };
     {
         let mut state = session.state.lock().await;
         state.session_configuration.root_agent_metadata = Some(agent_metadata.clone());
+        state.session_configuration.agent_role_description = Some("Reload role v1".to_string());
+        state.session_configuration.agent_role_instructions =
+            Some("Reload developer instructions v1.".to_string());
         state.session_configuration.developer_instructions =
             Some("Reload developer instructions v1.".to_string());
     }
@@ -634,19 +512,16 @@ Reload developer instructions v1.
             TurnContextPurpose::Interactive,
         )
         .await;
-    let initial_context = session.build_initial_context(&next_turn).await;
-    let developer_texts = developer_input_texts(&initial_context);
-    assert!(
-        !developer_texts
-            .iter()
-            .any(|text| text.contains("Reload role v1")),
-        "did not expect stale agent role description in init context, got {developer_texts:?}"
+    // The durable role snapshot, not the missing role file, is the source of
+    // truth for the next turn's developer instructions.
+    assert_eq!(
+        next_turn.developer_instructions.as_deref(),
+        Some("Reload developer instructions v1.")
     );
+    let base_instructions = session.base_instructions_for_turn(&next_turn).await;
     assert!(
-        !developer_texts
-            .iter()
-            .any(|text| text.contains("Reload developer instructions v1.")),
-        "did not expect stale current role instructions in init context, got {developer_texts:?}"
+        base_instructions.contains("Reload developer instructions v1."),
+        "expected durable role instructions in base instructions, got {base_instructions:?}"
     );
 }
 
@@ -1311,6 +1186,8 @@ async fn shutdown_complete_does_not_append_to_thread_store_after_shutdown() {
                     ThreadMemoryMode::Disabled
                 },
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 root_agent_path: None,
                 root_thread_mode: None,
             },
@@ -1449,6 +1326,8 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
                 model_provider: turn_context.config.model_provider_id.clone(),
                 memory_mode: ThreadMemoryMode::Disabled,
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 root_agent_path: None,
                 root_thread_mode: None,
             },
@@ -2014,6 +1893,8 @@ where
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
+        agent_role_description: None,
+        agent_role_instructions: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,

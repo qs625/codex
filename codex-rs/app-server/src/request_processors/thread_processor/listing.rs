@@ -2091,12 +2091,20 @@ async fn restart_recovery_agent_role_known(
     // Group `(thread_id, role)` by cwd, preserving first-seen cwd order. Only
     // threads that store a role contribute, so a cwd with no roled thread is
     // never loaded.
+    let mut known = HashMap::new();
     let mut roles_by_cwd: Vec<(PathBuf, Vec<(String, String)>)> = Vec::new();
     let mut cwd_index: HashMap<PathBuf, usize> = HashMap::new();
     for thread in threads {
         let Some(role) = thread.agent_role.as_deref() else {
             continue;
         };
+        // A thread that carries a durable role snapshot no longer depends on
+        // the role name resolving: resume applies the snapshot instead of
+        // re-reading the role file, so it can always be recovered.
+        if thread.role_description.is_some() {
+            known.insert(thread.id.clone(), true);
+            continue;
+        }
         let cwd = thread.cwd.to_path_buf();
         let index = match cwd_index.get(&cwd).copied() {
             Some(index) => index,
@@ -2135,7 +2143,6 @@ async fn restart_recovery_agent_role_known(
     )
     .await;
 
-    let mut known = HashMap::new();
     for (roled_threads, role_names) in loaded_by_cwd {
         let Some(role_names) = role_names.as_ref() else {
             continue;
@@ -2693,6 +2700,7 @@ mod tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
+            role_description: None,
             git_info: None,
             name: None,
             skills: Vec::new(),
@@ -4153,6 +4161,8 @@ mod tests {
             system_thread: None,
             agent_nickname: None,
             agent_role: None,
+            agent_role_description: None,
+            agent_role_instructions: None,
             git_info: None,
             approval_mode: AskForApproval::OnRequest,
             sandbox_policy: SandboxPolicy::new_read_only_policy(),
@@ -4229,6 +4239,8 @@ mod tests {
                 personality: None,
                 session_source: protocol::protocol::SessionSource::Cli,
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 thread_source: None,
             },
         }
@@ -4343,6 +4355,8 @@ mod tests {
                 personality: None,
                 session_source: protocol::protocol::SessionSource::Cli,
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 thread_source: None,
             },
         };
@@ -5469,6 +5483,7 @@ mod live_restart_history_cache_tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
+            role_description: None,
             git_info: None,
             name: None,
             skills: Vec::new(),

@@ -412,6 +412,8 @@ async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Resul
         Arc::new(config.clone()),
         config.cwd.clone(),
         None,
+        None,
+        None,
         thread_service_api::LiveThreadHooksPolicy::Rebuild,
     ));
     assert!(futures::poll!(&mut applying).is_pending());

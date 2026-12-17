@@ -945,17 +945,6 @@ impl Session {
         Ok(())
     }
 
-    async fn agent_role_developer_instructions_from_config(
-        config: &Config,
-        role_name: &str,
-    ) -> Option<String> {
-        agent_runtime::load_agent_role_layer(config, role_name)
-            .await
-            .ok()??
-            .developer_instructions()
-            .map(ToOwned::to_owned)
-    }
-
     pub(crate) fn build_effective_session_config(
         session_configuration: &SessionConfiguration,
     ) -> Config {
@@ -1502,11 +1491,13 @@ impl Session {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_started) {
             timings.turn_build_config = Some(started.elapsed());
         }
-        let current_agent_role = session_configuration
-            .root_agent_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.agent_role.clone())
-            .or_else(|| session_configuration.session_source.get_agent_role());
+        // The thread's durable agent role is the single source of truth for its
+        // developer instructions. Role files are never re-read here: the durable
+        // snapshot is applied as-is so edits to files cannot change a thread's
+        // role, and compact/resume keep the same text.
+        if let Some(instructions) = session_configuration.agent_role_instructions.clone() {
+            session_configuration.developer_instructions = Some(instructions);
+        }
         let model_info_started = timings.as_ref().map(|_| std::time::Instant::now());
         let model_info = self
             .services
@@ -1549,18 +1540,6 @@ impl Session {
             .await;
             if let (Some(timings), Some(started)) = (timings.as_deref_mut(), merge_started) {
                 timings.turn_merge_agent_roles = Some(started.elapsed());
-            }
-            if let Some(current_agent_role) = current_agent_role.as_deref() {
-                let role_started = timings.as_ref().map(|_| std::time::Instant::now());
-                session_configuration.developer_instructions =
-                    Self::agent_role_developer_instructions_from_config(
-                        &per_turn_config,
-                        current_agent_role,
-                    )
-                    .await;
-                if let (Some(timings), Some(started)) = (timings.as_deref_mut(), role_started) {
-                    timings.turn_role_instructions = Some(started.elapsed());
-                }
             }
             available_models
         } else {

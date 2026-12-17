@@ -285,6 +285,8 @@ pub(super) fn stored_thread_from_rollout_item(
         system_thread: item.system_thread,
         agent_nickname: item.agent_nickname,
         agent_role: item.agent_role,
+        agent_role_description: None,
+        agent_role_instructions: None,
         agent_path: item.agent_path,
         git_info,
         approval_mode: AskForApproval::OnRequest,

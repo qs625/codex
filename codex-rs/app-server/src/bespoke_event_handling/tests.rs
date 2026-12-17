@@ -116,6 +116,8 @@
                 personality: None,
                 session_source: SessionSource::Cli,
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 thread_source: None,
             },
         };

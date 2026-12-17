@@ -273,6 +273,8 @@ async fn write_metadata_update(
         builder.thread_source = patch.thread_source.flatten();
         builder.agent_nickname = patch.agent_nickname.clone().flatten();
         builder.agent_role = patch.agent_role.clone().flatten();
+        builder.agent_role_description = patch.agent_role_description.clone().flatten();
+        builder.agent_role_instructions = patch.agent_role_instructions.clone().flatten();
         builder.cwd = patch.cwd.clone().map(normalize_cwd).unwrap_or_default();
         builder.cli_version = patch.cli_version.clone();
         let mut metadata = builder.build(store.config.default_model_provider_id.as_str());
@@ -342,6 +344,12 @@ async fn write_metadata_update(
     }
     if let Some(agent_role) = patch.agent_role {
         metadata.agent_role = agent_role;
+    }
+    if let Some(agent_role_description) = patch.agent_role_description {
+        metadata.agent_role_description = agent_role_description;
+    }
+    if let Some(agent_role_instructions) = patch.agent_role_instructions {
+        metadata.agent_role_instructions = agent_role_instructions;
     }
     if let Some(cwd) = patch.cwd {
         metadata.cwd = normalize_cwd(cwd);
@@ -506,6 +514,8 @@ fn has_observed_metadata_facts(patch: &ThreadMetadataPatch) -> bool {
         || patch.system_thread.is_some()
         || patch.agent_nickname.is_some()
         || patch.agent_role.is_some()
+        || patch.agent_role_description.is_some()
+        || patch.agent_role_instructions.is_some()
         || patch.agent_path.is_some()
         || patch.cwd.is_some()
         || patch.cli_version.is_some()
@@ -3359,6 +3369,8 @@ mod tests {
             model_provider: "test-provider".to_string(),
             memory_mode: ThreadMemoryMode::Enabled,
             root_agent_role: None,
+            root_agent_role_description: None,
+            root_agent_role_instructions: None,
             root_agent_path: None,
             root_thread_mode: None,
         }

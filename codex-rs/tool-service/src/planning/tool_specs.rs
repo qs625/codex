@@ -22,7 +22,7 @@ pub use goal::create_update_goal_tool;
 pub use mcp_resource::create_list_mcp_resource_templates_tool;
 pub use mcp_resource::create_list_mcp_resources_tool;
 pub use mcp_resource::create_read_mcp_resource_tool;
-pub use multi_agents::create_agent_role_load_tool;
+pub use multi_agents::create_update_role_tool;
 pub use multi_agents::create_poll_event_tool;
 pub use request_plugin_install::create_request_plugin_install_tool;
 pub use request_user_input::REQUEST_USER_INPUT_TOOL_NAME;

@@ -16,51 +16,58 @@ pub fn create_poll_event_tool() -> ToolSpec {
     })
 }
 
-pub fn create_agent_role_load_tool() -> ToolSpec {
-    let properties = BTreeMap::from([(
-        "agent_type".to_string(),
-        JsonSchema::string(Some(
-            "Agent role/type to load into the current Morpheus native thread. Must be one of the configured or built-in agent types visible to this session.".to_string(),
-        )),
-    )]);
+pub fn create_update_role_tool() -> ToolSpec {
+    let properties = BTreeMap::from([
+        (
+            "description".to_string(),
+            JsonSchema::string(Some(
+                "One-line description of this agent's role, shown in agent lists so other agents can tell what this agent is for.".to_string(),
+            )),
+        ),
+        (
+            "instructions".to_string(),
+            JsonSchema::string(Some(
+                "Developer instructions that define this agent's role. The text is stored durably on the thread and replaces the current role instructions.".to_string(),
+            )),
+        ),
+    ]);
 
     ToolSpec::Function(ResponsesApiTool {
-        name: "agent_role_load".to_string(),
-        description: "Load an agent role into the current Morpheus native thread. The requested role is resolved from the session's configured and built-in agent types, then applied to the live runtime and persisted thread metadata for subsequent turns, thread reads, lists, resumes, and compaction.".to_string(),
+        name: "update_role".to_string(),
+        description: "Update this Morpheus thread's own agent role. Provide a one-line description and the developer instructions that define what this agent is for and how it should behave. The role is stored durably on the thread and applied to the live session, taking effect on the next turn; compaction and resume keep it.".to_string(),
         strict: false,
         defer_loading: None,
         parameters: JsonSchema::object(
             properties,
-            Some(vec!["agent_type".to_string()]),
+            Some(vec![
+                "description".to_string(),
+                "instructions".to_string(),
+            ]),
             Some(false.into()),
         ),
-        output_schema: Some(agent_role_load_output_schema()),
+        output_schema: Some(update_role_output_schema()),
     })
 }
 
-fn agent_role_load_output_schema() -> Value {
+fn update_role_output_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "agentRole": {
+            "description": {
                 "type": "string",
-                "description": "The loaded agent role."
+                "description": "The stored one-line role description."
+            },
+            "instructions": {
+                "type": "string",
+                "description": "The stored role developer instructions."
             },
             "effective": {
                 "type": "string",
                 "enum": ["next_turn"],
-                "description": "When the loaded role becomes part of model-visible turn context."
-            },
-            "model": {
-                "type": "string",
-                "description": "The effective session model after applying the role."
-            },
-            "reasoningEffort": {
-                "type": ["string", "null"],
-                "description": "The effective reasoning effort after applying the role."
+                "description": "When the updated role becomes part of model-visible turn context."
             }
         },
-        "required": ["agentRole", "effective", "model", "reasoningEffort"],
+        "required": ["description", "instructions", "effective"],
         "additionalProperties": false
     })
 }

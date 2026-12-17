@@ -92,8 +92,19 @@ impl SessionConfiguration {
                 .root_agent_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role.clone()),
+            root_agent_role_description: self.agent_role_description.clone(),
+            root_agent_role_instructions: self.agent_role_instructions.clone(),
             thread_source: self.thread_source,
         }
+    }
+
+    /// The durable agent role facts for this session. `instructions` is only
+    /// returned when non-empty; `description` is the one-line role summary.
+    pub(crate) fn durable_agent_role(&self) -> (Option<String>, Option<String>) {
+        (
+            self.agent_role_description.clone(),
+            self.agent_role_instructions.clone(),
+        )
     }
 
     pub(crate) fn apply(&self, updates: &SessionSettingsUpdate) -> ConstraintResult<Self> {

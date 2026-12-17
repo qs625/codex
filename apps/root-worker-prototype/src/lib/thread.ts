@@ -537,7 +537,7 @@ function getTreeNodeLabel(thread: Thread) {
 }
 
 function getTreeNodeSubtitle(thread: Thread) {
-  return thread.agentRole ?? getAgentRoleLabel(thread);
+  return thread.roleDescription?.trim() || thread.agentRole || getAgentRoleLabel(thread);
 }
 
 export function getThreadPath(thread: Thread): string {
@@ -1018,6 +1018,10 @@ export function threadSidebarSelectionReveal({
 }
 
 export function getAgentRoleLabel(thread: Thread) {
+  const description = thread.roleDescription?.trim();
+  if (description) {
+    return description;
+  }
   const role = thread.agentRole?.trim();
   if (role) {
     return role;

@@ -68,6 +68,8 @@ mod tests {
                 model_provider: "test-provider".to_string(),
                 memory_mode: ThreadMemoryMode::Enabled,
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 root_agent_path: None,
                 root_thread_mode: Some(RootThreadMode::Chat),
             },
@@ -706,6 +708,10 @@ fn stored_thread_from_state(
         system_thread: metadata.and_then(|metadata| metadata.system_thread),
         agent_nickname: metadata.and_then(|metadata| metadata.agent_nickname.clone().flatten()),
         agent_role: metadata.and_then(|metadata| metadata.agent_role.clone().flatten()),
+        agent_role_description: metadata
+            .and_then(|metadata| metadata.agent_role_description.clone().flatten()),
+        agent_role_instructions: metadata
+            .and_then(|metadata| metadata.agent_role_instructions.clone().flatten()),
         agent_path: metadata.and_then(|metadata| metadata.agent_path.clone().flatten()),
         git_info: metadata.and_then(git_info_from_patch),
         approval_mode: metadata

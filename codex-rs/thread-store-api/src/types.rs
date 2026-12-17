@@ -87,6 +87,10 @@ pub struct ThreadPersistenceMetadata {
     pub memory_mode: MemoryMode,
     /// Optional root-scope agent role associated with the thread.
     pub root_agent_role: Option<String>,
+    /// One-line description of the root-scope agent role snapshot.
+    pub root_agent_role_description: Option<String>,
+    /// Developer instructions of the root-scope agent role snapshot.
+    pub root_agent_role_instructions: Option<String>,
     /// Optional root-scope canonical agent path associated with the thread.
     pub root_agent_path: Option<String>,
     /// Product-level identity mode for root threads.
@@ -412,6 +416,10 @@ pub struct StoredThread {
     pub agent_nickname: Option<String>,
     /// Optional role for thread-spawn sub-agents.
     pub agent_role: Option<String>,
+    /// One-line description of the thread's durable agent role.
+    pub agent_role_description: Option<String>,
+    /// Developer instructions of the thread's durable agent role.
+    pub agent_role_instructions: Option<String>,
     /// Optional canonical path for thread-spawn sub-agents.
     pub agent_path: Option<String>,
     /// Optional Git metadata captured for the thread.
@@ -612,6 +620,20 @@ pub struct ThreadMetadataPatch {
         with = "optional_option"
     )]
     pub agent_role: ClearableField<String>,
+    /// One-line description of the durable agent role.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "optional_option"
+    )]
+    pub agent_role_description: ClearableField<String>,
+    /// Developer instructions of the durable agent role.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "optional_option"
+    )]
+    pub agent_role_instructions: ClearableField<String>,
     /// Optional canonical agent path.
     #[serde(
         default,
@@ -700,6 +722,12 @@ impl ThreadMetadataPatch {
         if next.agent_role.is_some() {
             self.agent_role = next.agent_role;
         }
+        if next.agent_role_description.is_some() {
+            self.agent_role_description = next.agent_role_description;
+        }
+        if next.agent_role_instructions.is_some() {
+            self.agent_role_instructions = next.agent_role_instructions;
+        }
         if next.agent_path.is_some() {
             self.agent_path = next.agent_path;
         }
@@ -757,6 +785,8 @@ impl ThreadMetadataPatch {
             && self.system_thread.is_none()
             && self.agent_nickname.is_none()
             && self.agent_role.is_none()
+            && self.agent_role_description.is_none()
+            && self.agent_role_instructions.is_none()
             && self.agent_path.is_none()
             && self.cwd.is_none()
             && self.cli_version.is_none()
@@ -805,6 +835,8 @@ mod tests {
             thread_source: Some(None),
             agent_nickname: Some(None),
             agent_role: Some(None),
+            agent_role_description: Some(None),
+            agent_role_instructions: Some(None),
             agent_path: Some(None),
             ..Default::default()
         };
@@ -814,6 +846,8 @@ mod tests {
         assert_eq!(value["thread_source"], json!(null));
         assert_eq!(value["agent_nickname"], json!(null));
         assert_eq!(value["agent_role"], json!(null));
+        assert_eq!(value["agent_role_description"], json!(null));
+        assert_eq!(value["agent_role_instructions"], json!(null));
         assert_eq!(value["agent_path"], json!(null));
 
         let decoded: ThreadMetadataPatch =
@@ -822,6 +856,8 @@ mod tests {
         assert_eq!(decoded.thread_source, Some(None));
         assert_eq!(decoded.agent_nickname, Some(None));
         assert_eq!(decoded.agent_role, Some(None));
+        assert_eq!(decoded.agent_role_description, Some(None));
+        assert_eq!(decoded.agent_role_instructions, Some(None));
         assert_eq!(decoded.agent_path, Some(None));
     }
 

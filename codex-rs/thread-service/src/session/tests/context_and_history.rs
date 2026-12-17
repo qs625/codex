@@ -934,34 +934,23 @@ async fn record_context_updates_and_set_reference_context_item_missing_baseline_
 #[tokio::test]
 async fn record_context_updates_emits_injected_context_with_agent_file_instructions() {
     let agent_file_instructions = "Agent type file body: always inspect the active task.";
-    let role_dir = tempfile::tempdir().expect("agent role tempdir");
-    let role_path = role_dir.path().join("project-pm.agent.md");
-    std::fs::write(
-        &role_path,
-        format!(
-            "---\nname: project-pm\ndescription: Project PM role.\n---\n{agent_file_instructions}\n"
-        ),
-    )
-    .expect("write agent role file");
     let (session, mut turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
         AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
-        |config| {
-            config.agent_roles.insert(
-                "project-pm".to_string(),
-                crate::config::AgentRoleConfig {
-                    description: Some("Project PM role.".to_string()),
-                    source_path: Some(role_path.clone()),
-                    ..Default::default()
-                },
-            );
-        },
+        |_config| {},
     )
     .await;
     let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("project_pm".to_string()), agent_role: Some("project-pm".to_string()) });
     {
         let mut state = session.state.lock().await;
         state.session_configuration.session_source = session_source.clone();
+        // Durable role facts live on the thread, never on a role file.
+        state.session_configuration.agent_role_description =
+            Some("Project PM role.".to_string());
+        state.session_configuration.agent_role_instructions =
+            Some(agent_file_instructions.to_string());
+        state.session_configuration.developer_instructions =
+            Some(agent_file_instructions.to_string());
     }
     Arc::get_mut(&mut turn_context)
         .expect("turn context should not be shared")
@@ -994,9 +983,9 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
             .sections
             .iter()
             .any(|section| section.label == "Agent Role"
-                && section.text.contains("# Agent Role: project-pm")
+                && section.text.contains("# Agent Role: Project PM role.")
                 && section.text.contains(agent_file_instructions)),
-        "expected injected context to expose agent file instructions as a visible Agent Role section, got {injected_context:?}"
+        "expected injected context to expose the durable agent role as a visible Agent Role section, got {injected_context:?}"
     );
 
     let reference_context_item = session
@@ -1008,41 +997,28 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
         .expect("expected persisted developer instructions");
     assert!(
         reference_developer_instructions.contains(agent_file_instructions),
-        "expected reference context to persist agent file instructions, got {reference_developer_instructions:?}"
+        "expected reference context to persist agent role instructions, got {reference_developer_instructions:?}"
     );
 }
 
 #[tokio::test]
 async fn process_compacted_history_keeps_agent_file_instructions_display_only() {
     let agent_file_instructions = "Compact agent type body: keep role instructions visible.";
-    let role_dir = tempfile::tempdir().expect("agent role tempdir");
-    let role_path = role_dir.path().join("compact-role.agent.md");
-    std::fs::write(
-        &role_path,
-        format!(
-            "---\nname: compact-role\ndescription: Compact role.\n---\n{agent_file_instructions}\n"
-        ),
-    )
-    .expect("write agent role file");
     let (session, mut turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
-        |config| {
-            config.agent_roles.insert(
-                "compact-role".to_string(),
-                crate::config::AgentRoleConfig {
-                    description: Some("Compact role.".to_string()),
-                    source_path: Some(role_path.clone()),
-                    ..Default::default()
-                },
-            );
-        },
+        |_config| {},
     )
     .await;
     let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("compact_role".to_string()), agent_role: Some("compact-role".to_string()) });
     {
         let mut state = session.state.lock().await;
         state.session_configuration.session_source = session_source.clone();
+        state.session_configuration.agent_role_description = Some("Compact role.".to_string());
+        state.session_configuration.agent_role_instructions =
+            Some(agent_file_instructions.to_string());
+        state.session_configuration.developer_instructions =
+            Some(agent_file_instructions.to_string());
     }
     Arc::get_mut(&mut turn_context)
         .expect("turn context should not be shared")
@@ -1089,7 +1065,7 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
         "compacted history must not expose agent role body to the model, got {refreshed_text:?}"
     );
     assert!(
-        !refreshed_text.contains("# Agent Role: compact-role"),
+        !refreshed_text.contains("# Agent Role: Compact role."),
         "compacted history must not expose an agent role heading to the model, got {refreshed_text:?}"
     );
     // The role still has to stay visible to the user: the durable display item
@@ -1101,7 +1077,7 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
     assert!(
         fresh.initialization_display_item.sections.iter().any(|section| {
             section.label == "Agent Role"
-                && section.text.contains("# Agent Role: compact-role")
+                && section.text.contains("# Agent Role: Compact role.")
                 && section.text.contains(agent_file_instructions)
         }),
         "expected the compact display item to keep the agent role section, got {:?}",
@@ -1110,31 +1086,63 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
 }
 
 #[tokio::test]
+async fn update_role_survives_compact_and_resume_metadata() {
+    let (session, turn_context, _rx) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let description = "Owns the durable role after compaction.";
+    let instructions = "Durable role body that must survive compaction and resume.";
+    session
+        .update_role_for_next_turn(description.to_string(), instructions.to_string())
+        .await
+        .expect("update role");
+
+    let snapshot = session
+        .build_fresh_compact_initial_context(turn_context.as_ref())
+        .await
+        .expect("fresh compact initial context");
+    assert!(
+        snapshot.initialization_display_item.sections.iter().any(|section| {
+            section.label == "Agent Role"
+                && section.text.contains(description)
+                && section.text.contains(instructions)
+        }),
+        "compact display item must keep the durable role, got {:?}",
+        snapshot.initialization_display_item
+    );
+    let base_instructions = session.base_instructions_for_turn(turn_context.as_ref()).await;
+    assert!(
+        base_instructions.contains(instructions),
+        "compact base instructions must keep the durable role, got {base_instructions:?}"
+    );
+
+    // A cold resume applies the same durable facts from thread metadata.
+    session
+        .apply_persisted_resume_metadata(
+            (*turn_context.config).clone(),
+            turn_context.config.cwd.clone(),
+            None,
+            Some(description.to_string()),
+            Some(instructions.to_string()),
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
+        )
+        .await
+        .expect("resume metadata applies");
+    let (stored_description, stored_instructions) = {
+        let state = session.state.lock().await;
+        state.session_configuration.durable_agent_role()
+    };
+    assert_eq!(stored_description.as_deref(), Some(description));
+    assert_eq!(stored_instructions.as_deref(), Some(instructions));
+}
+
+#[tokio::test]
 async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
     let agent_file_instructions =
         "Loaded root role body: keep current agent role visible after compact.";
-    let role_dir = tempfile::tempdir().expect("agent role tempdir");
-    let role_path = role_dir.path().join("loaded-root-role.agent.md");
-    std::fs::write(
-        &role_path,
-        format!(
-            "---\nname: loaded-root-role\ndescription: Loaded root role.\n---\n{agent_file_instructions}\n"
-        ),
-    )
-    .expect("write loaded root agent role file");
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
-        |config| {
-            config.agent_roles.insert(
-                "loaded-root-role".to_string(),
-                crate::config::AgentRoleConfig {
-                    description: Some("Loaded root role.".to_string()),
-                    source_path: Some(role_path.clone()),
-                    ..Default::default()
-                },
-            );
-        },
+        |_config| {},
     )
     .await;
     {
@@ -1144,8 +1152,15 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
                 agent_id: Some(session.conversation_id),
                 agent_path: Some("/root".parse().expect("agent path")),
                 agent_role: Some("loaded-root-role".to_string()),
+                agent_role_description: Some("Loaded root role.".to_string()),
+                agent_role_instructions: Some(agent_file_instructions.to_string()),
                 ..Default::default()
             });
+        state.session_configuration.agent_role_description = Some("Loaded root role.".to_string());
+        state.session_configuration.agent_role_instructions =
+            Some(agent_file_instructions.to_string());
+        state.session_configuration.developer_instructions =
+            Some(agent_file_instructions.to_string());
     }
 
     let snapshot = session
@@ -1174,9 +1189,9 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
             .sections
             .iter()
             .any(|section| section.label == "Agent Role"
-                && section.text.contains("# Agent Role: loaded-root-role")
+                && section.text.contains("# Agent Role: Loaded root role.")
                 && section.text.contains(agent_file_instructions)),
-        "expected compact initial context to use loaded root agent role metadata, got {injected_context:?}"
+        "expected compact initial context to use the durable root agent role, got {injected_context:?}"
     );
     let persisted_snapshot = snapshot
         .reference_context_item
@@ -1212,7 +1227,7 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
             .developer_instructions
             .as_deref()
             .is_some_and(|text| text.contains(agent_file_instructions)),
-        "expected reference context to retain loaded root role instructions, got {:?}",
+        "expected reference context to retain durable root role instructions, got {:?}",
         snapshot.reference_context_item.developer_instructions
     );
 }
@@ -2570,8 +2585,15 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
                 agent_id: Some(session.conversation_id),
                 agent_path: Some("/root".parse().unwrap()),
                 agent_role: Some("file-role".into()),
+                agent_role_description: Some("Role one.".into()),
+                agent_role_instructions: Some("role v1".into()),
                 ..Default::default()
             });
+        // The durable role snapshot is authoritative; the role file on disk is
+        // never consulted after the snapshot is taken.
+        state.session_configuration.agent_role_description = Some("Role one.".into());
+        state.session_configuration.agent_role_instructions = Some("role v1".into());
+        state.session_configuration.developer_instructions = Some("role v1".into());
     }
     let rollout_path = attach_thread_persistence(&mut session).await;
     session
@@ -2590,7 +2612,7 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
     );
     let initial_base = session.base_instructions_for_turn(&context).await;
     assert!(
-        initial_base.contains("# Agent Role: file-role") && initial_base.contains("role v1"),
+        initial_base.contains("# Agent Role: Role one.") && initial_base.contains("role v1"),
         "expected top-level instructions to carry the agent role, got {initial_base:?}"
     );
     session
@@ -2627,16 +2649,15 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
         .await;
     let history = session.clone_history().await;
     let added = response_input_text(&history.raw_items()[before..]);
-    // The role body lives in top-level instructions and is re-resolved from
-    // disk; it must not be reinjected into the model-visible input history. The
-    // durable reference baseline picks up the refreshed role body instead.
+    // The durable role lives in top-level instructions and is not re-resolved
+    // from disk: editing the role file must not change the thread's role.
     assert!(!added.contains("role v2"));
     assert!(!added.contains("file-test-skill"));
     assert!(!added.contains("project v3"));
     let base_instructions = session.base_instructions_for_turn(&context).await;
     assert!(
-        base_instructions.contains("role v2") && !base_instructions.contains("role v1"),
-        "expected top-level instructions to carry the refreshed agent role, got {base_instructions:?}"
+        base_instructions.contains("role v1") && !base_instructions.contains("role v2"),
+        "expected top-level instructions to keep the durable agent role, got {base_instructions:?}"
     );
     outcome.skills[0].description = "skill v2".into();
     context.turn_skills = TurnSkillsContext::new(Arc::new(outcome));
@@ -2843,28 +2864,8 @@ async fn ordinary_context_update_emits_instruction_file_diff_without_full_init_c
 
 #[tokio::test]
 async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context() {
-    let role_dir = tempfile::tempdir().expect("agent role tempdir");
-    let role_path = role_dir.path().join("ordinary-role.agent.md");
-    std::fs::write(
-        &role_path,
-        "---\nname: ordinary-role\ndescription: Ordinary role.\n---\nrole instructions v1\n",
-    )
-    .expect("write initial role file");
-    let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        AuthMethod::from_api_key("test-api-key"),
-        Vec::new(),
-        |config| {
-            config.agent_roles.insert(
-                "ordinary-role".to_string(),
-                crate::config::AgentRoleConfig {
-                    description: Some("Ordinary role.".to_string()),
-                    source_path: Some(role_path.clone()),
-                    ..Default::default()
-                },
-            );
-        },
-    )
-    .await;
+    let (mut session, turn_context, _rx) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
     {
         let mut state = session.state.lock().await;
         state.session_configuration.root_agent_metadata =
@@ -2872,8 +2873,15 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
                 agent_id: Some(session.conversation_id),
                 agent_path: Some("/root".parse().expect("agent path")),
                 agent_role: Some("ordinary-role".to_string()),
+                agent_role_description: Some("Ordinary role.".to_string()),
+                agent_role_instructions: Some("role instructions v1".to_string()),
                 ..Default::default()
             });
+        state.session_configuration.agent_role_description = Some("Ordinary role.".to_string());
+        state.session_configuration.agent_role_instructions =
+            Some("role instructions v1".to_string());
+        state.session_configuration.developer_instructions =
+            Some("role instructions v1".to_string());
     }
     let previous_context_item = session
         .reference_context_item_for_turn(turn_context.as_ref())
@@ -2882,11 +2890,13 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
         let mut state = session.state.lock().await;
         state.set_reference_context_item(Some(previous_context_item));
     }
-    std::fs::write(
-        &role_path,
-        "---\nname: ordinary-role\ndescription: Ordinary role.\n---\nrole instructions v2\n",
-    )
-    .expect("write updated role file");
+    session
+        .update_role_for_next_turn(
+            "Ordinary role.".to_string(),
+            "role instructions v2".to_string(),
+        )
+        .await
+        .expect("update role");
 
     session
         .record_context_updates_and_set_reference_context_item(turn_context.as_ref())
@@ -2900,7 +2910,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
     );
     // Agent role text lives in the top-level `instructions` field, not in the
     // model-visible input history. The ordinary update must not reinject it as
-    // an input item; it re-resolves the current role from disk instead.
+    // an input item; the next turn reads the durable role instead.
     let text = response_input_text(history.raw_items());
     assert!(
         !text.contains("# Agent Role: ordinary-role") && !text.contains("role instructions v"),
@@ -2908,7 +2918,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
     );
     let base_instructions = session.base_instructions_for_turn(turn_context.as_ref()).await;
     assert!(
-        base_instructions.contains("# Agent Role: ordinary-role")
+        base_instructions.contains("# Agent Role: Ordinary role.")
             && base_instructions.contains("role instructions v2"),
         "expected refreshed agent role in top-level instructions, got {base_instructions:?}"
     );
@@ -2955,6 +2965,8 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
             (*turn_context.config).clone(),
             turn_context.config.cwd.clone(),
             Some("resume-role".to_string()),
+            Some("Resume role.".to_string()),
+            Some("resume role instructions".to_string()),
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -2981,7 +2993,7 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
     );
     let base_instructions = session.base_instructions_for_turn(turn_context.as_ref()).await;
     assert!(
-        base_instructions.contains("# Agent Role: resume-role")
+        base_instructions.contains("# Agent Role: Resume role.")
             && base_instructions.contains("resume role instructions"),
         "expected resumed agent role in top-level instructions, got {base_instructions:?}"
     );

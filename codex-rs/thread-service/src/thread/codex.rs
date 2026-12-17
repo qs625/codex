@@ -419,6 +419,8 @@ impl SessionThread {
         resume_config: Config,
         cwd: AbsolutePathBuf,
         root_agent_role: Option<String>,
+        root_agent_role_description: Option<String>,
+        root_agent_role_instructions: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
         self.codex
@@ -427,6 +429,8 @@ impl SessionThread {
                 resume_config,
                 cwd,
                 root_agent_role,
+                root_agent_role_description,
+                root_agent_role_instructions,
                 hooks_policy,
             )
             .await
@@ -856,6 +860,8 @@ impl thread_service_api::LiveThreadHandle for SessionThread {
         resume_config: thread_service_api::LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
         root_agent_role: Option<String>,
+        root_agent_role_description: Option<String>,
+        root_agent_role_instructions: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> impl std::future::Future<Output = ConstraintResult<()>> + Send + '_ {
         let resume_config = resume_config
@@ -874,6 +880,8 @@ impl thread_service_api::LiveThreadHandle for SessionThread {
                 resume_config,
                 cwd,
                 root_agent_role,
+                root_agent_role_description,
+                root_agent_role_instructions,
                 hooks_policy,
             )
             .await

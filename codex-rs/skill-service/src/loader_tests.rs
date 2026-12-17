@@ -2658,7 +2658,7 @@ async fn embedded_system_skills_including_agent_role_parse() {
         .find(|skill| skill.name == "agent-role")
         .expect("the agent-role system skill must load");
     assert!(
-        agent_role.description.contains("agent-role file"),
+        agent_role.description.contains("update_role"),
         "unexpected description: {}",
         agent_role.description
     );

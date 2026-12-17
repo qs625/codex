@@ -487,6 +487,7 @@ mod tests {
             metadata: ThreadPersistenceMetadata {
                 cwd: Some(home.path().into()), model_provider: "test-provider".into(),
                 memory_mode: ThreadMemoryMode::Enabled, root_agent_role: None,
+                root_agent_role_description: None, root_agent_role_instructions: None,
                 root_agent_path: None, root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,
@@ -530,6 +531,8 @@ mod tests {
                     model_provider: "test-provider".to_string(),
                     memory_mode: ThreadMemoryMode::Enabled,
                     root_agent_role: None,
+                    root_agent_role_description: None,
+                    root_agent_role_instructions: None,
                     root_agent_path: None,
                     root_thread_mode: Some(RootThreadMode::Chat),
                 },

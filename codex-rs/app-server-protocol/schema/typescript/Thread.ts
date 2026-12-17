@@ -97,6 +97,10 @@ agentNickname: string | null,
  */
 agentRole: string | null,
 /**
+ * One-line description of the thread's durable agent role, when present.
+ */
+roleDescription: string | null,
+/**
  * Optional Git metadata captured when the thread was created.
  */
 gitInfo: GitInfo | null,

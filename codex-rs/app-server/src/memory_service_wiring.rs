@@ -607,6 +607,8 @@ mod tests {
             personality: None,
             session_source: SessionSource::Cli,
             root_agent_role: None,
+            root_agent_role_description: None,
+            root_agent_role_instructions: None,
             thread_source: Some(ThreadSource::User),
         };
         let model_service = Arc::new(model_service::ModelService::from_runtime_deps(

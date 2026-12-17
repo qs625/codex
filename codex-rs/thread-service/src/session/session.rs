@@ -185,6 +185,12 @@ pub(crate) struct SessionConfiguration {
     /// Developer instructions that supplement the base instructions.
     pub(super) developer_instructions: Option<String>,
 
+    /// One-line description of this thread's durable agent role, when set.
+    pub(super) agent_role_description: Option<String>,
+
+    /// Developer instructions of this thread's durable agent role, when set.
+    pub(super) agent_role_instructions: Option<String>,
+
     /// Model instructions that are appended to the base instructions.
     pub(super) user_instructions: UserInstructionsAssembly,
 

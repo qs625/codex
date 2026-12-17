@@ -849,6 +849,8 @@ async fn set_rate_limits_retains_previous_credits() {
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
+        agent_role_description: None,
+        agent_role_instructions: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -961,6 +963,8 @@ async fn set_rate_limits_updates_plan_type_when_present() {
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
+        agent_role_description: None,
+        agent_role_instructions: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -1276,6 +1280,8 @@ pub(crate) async fn attach_thread_persistence(session: &mut Session) -> PathBuf 
                     ThreadMemoryMode::Disabled
                 },
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 root_agent_path: None,
                 root_thread_mode: None,
             },
@@ -1487,6 +1493,8 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
+        agent_role_description: None,
+        agent_role_instructions: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -2136,6 +2144,8 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
+        agent_role_description: None,
+        agent_role_instructions: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -2457,6 +2467,8 @@ async fn unlocked_turn_build_does_not_block_resume_metadata() {
             (*config).clone(),
             config.cwd.clone(),
             None,
+            None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         ),
     )
@@ -2577,6 +2589,8 @@ async fn turn_rebuilds_when_resume_metadata_changes_model_mid_build() {
         .apply_persisted_resume_metadata(
             resume_config.clone(),
             resume_config.cwd.clone(),
+            None,
+            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -3076,6 +3090,8 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
+        agent_role_description: None,
+        agent_role_instructions: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -3463,6 +3479,8 @@ async fn make_session_with_shared_plugin_runtime(
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
+        agent_role_description: None,
+        agent_role_instructions: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -3665,6 +3683,8 @@ async fn make_session_with_history_source_agent_control_and_timings(
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
+        agent_role_description: None,
+        agent_role_instructions: None,
         user_instructions: UserInstructionsAssembly::restored(
             config.user_instructions.clone(),
             None,
@@ -4116,6 +4136,8 @@ async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding
             config.clone(),
             config.cwd.clone(),
             None,
+            None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Skip,
         )
         .await
@@ -4389,6 +4411,8 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
             config.clone(),
             config.cwd.clone(),
             None,
+            None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4404,6 +4428,8 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
+            None,
+            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4422,6 +4448,8 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
+            None,
+            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4531,6 +4559,8 @@ async fn resume_metadata_rebuild_hooks_policy_republishes_hook_runtime() {
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
+            None,
+            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4699,6 +4729,8 @@ async fn first_warm_turn_does_not_clear_a_shared_plugin_cache() -> anyhow::Resul
             config.clone(),
             config.cwd.clone(),
             None,
+            None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4735,6 +4767,8 @@ async fn a_changed_plugin_config_version_still_clears_the_cache() -> anyhow::Res
             config.clone(),
             config.cwd.clone(),
             None,
+            None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4761,6 +4795,8 @@ async fn a_changed_plugin_config_version_still_clears_the_cache() -> anyhow::Res
         .apply_persisted_resume_metadata(
             changed.clone(),
             changed.cwd.clone(),
+            None,
+            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4851,6 +4887,8 @@ async fn two_sessions_share_one_plugin_cache_across_first_turns() -> anyhow::Res
             config.clone(),
             config.cwd.clone(),
             None,
+            None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4866,6 +4904,8 @@ async fn two_sessions_share_one_plugin_cache_across_first_turns() -> anyhow::Res
             config.clone(),
             config.cwd.clone(),
             None,
+            None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4877,6 +4917,8 @@ async fn two_sessions_share_one_plugin_cache_across_first_turns() -> anyhow::Res
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
+            None,
+            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -4917,6 +4959,8 @@ async fn an_explicit_clear_is_not_repeated_by_the_next_admission() -> anyhow::Re
             config.clone(),
             config.cwd.clone(),
             None,
+            None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4931,6 +4975,8 @@ async fn an_explicit_clear_is_not_repeated_by_the_next_admission() -> anyhow::Re
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
+            None,
+            None,
             None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )

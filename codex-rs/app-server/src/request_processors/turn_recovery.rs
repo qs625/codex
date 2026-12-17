@@ -324,9 +324,25 @@ impl TurnRequestProcessor {
             &stored_thread,
             persisted_metadata.as_ref(),
         )?;
-        let resume_agent_role =
-            native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref());
         let stored_agent_role = stored_thread.agent_role.clone();
+        let stored_role_description = stored_thread.agent_role_description.clone();
+        let stored_role_instructions = stored_thread.agent_role_instructions.clone();
+        let durable_role_instructions = stored_role_instructions.clone().or_else(|| {
+            persisted_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.agent_role_instructions.clone())
+        });
+        let durable_role_present = durable_role_instructions.is_some()
+            || stored_role_description.is_some()
+            || persisted_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.agent_role_description.clone())
+                .is_some();
+        let resume_agent_role = if durable_role_present {
+            None
+        } else {
+            native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref())
+        };
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         let mut persisted_model_provider_override = false;
@@ -416,6 +432,10 @@ impl TurnRequestProcessor {
             load_config_buckets.as_mut(),
         )
         .await?;
+        let mut config = config;
+        if let Some(instructions) = durable_role_instructions {
+            config.developer_instructions = Some(instructions);
+        }
         phases.resume.load_config_buckets = load_config_buckets;
         mark(&mut phases.resume.lap, &mut phases.resume.load_config);
         if self
@@ -434,6 +454,14 @@ impl TurnRequestProcessor {
                         .as_ref()
                         .and_then(|metadata| metadata.agent_role.clone())
                         .or_else(|| stored_thread.agent_role.clone()),
+                    persisted_metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.agent_role_description.clone())
+                        .or_else(|| stored_role_description.clone()),
+                    persisted_metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.agent_role_instructions.clone())
+                        .or_else(|| stored_role_instructions.clone()),
                     // Turn admission consumes the hook runtime, so it must
                     // rebuild hooks and refresh plugin/skill caches here.
                     thread_service_api::LiveThreadHooksPolicy::Rebuild,
@@ -549,6 +577,7 @@ impl TurnRequestProcessor {
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
             stored_agent_role,
+            stored_role_description,
         );
         mark(&mut cold_lap, &mut phases.resume.cold_stored_agent_metadata);
         self.thread_watch_manager

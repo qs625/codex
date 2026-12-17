@@ -423,6 +423,8 @@ pub struct Thread {
     pub agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to an AgentControl-spawned sub-agent.
     pub agent_role: Option<String>,
+    /// One-line description of the thread's durable agent role, when present.
+    pub role_description: Option<String>,
     /// Optional Git metadata captured when the thread was created.
     pub git_info: Option<GitInfo>,
     /// Optional user-facing thread title.
@@ -506,6 +508,8 @@ struct ThreadExport {
     agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to an AgentControl-spawned sub-agent.
     agent_role: Option<String>,
+    /// One-line description of the thread's durable agent role, when present.
+    role_description: Option<String>,
     /// Optional Git metadata captured when the thread was created.
     git_info: Option<GitInfo>,
     /// Optional user-facing thread title.
@@ -627,6 +631,7 @@ struct ThreadWire {
     thread_source: Option<ThreadSource>,
     agent_nickname: Option<String>,
     agent_role: Option<String>,
+    role_description: Option<String>,
     git_info: Option<GitInfo>,
     name: Option<String>,
     #[serde(default)]
@@ -679,6 +684,7 @@ impl<'de> Deserialize<'de> for Thread {
             thread_source: wire.thread_source,
             agent_nickname: wire.agent_nickname,
             agent_role: wire.agent_role,
+            role_description: wire.role_description,
             git_info: wire.git_info,
             name: wire.name,
             skills: wire.skills,
@@ -719,7 +725,7 @@ impl Serialize for Thread {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Thread", 40)?;
+        let mut state = serializer.serialize_struct("Thread", 41)?;
         state.serialize_field("id", &self.id)?;
         state.serialize_field("threadId", &self.id)?;
         state.serialize_field("sessionId", &self.session_id)?;
@@ -740,6 +746,7 @@ impl Serialize for Thread {
         state.serialize_field("threadSource", &self.thread_source)?;
         state.serialize_field("agentNickname", &self.agent_nickname)?;
         state.serialize_field("agentRole", &self.agent_role)?;
+        state.serialize_field("roleDescription", &self.role_description)?;
         state.serialize_field("gitInfo", &self.git_info)?;
         state.serialize_field("name", &self.name)?;
         state.serialize_field("skills", &self.skills)?;
@@ -893,6 +900,7 @@ mod context_usage_knownness_tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
+            role_description: None,
             git_info: None,
             name: None,
             skills: Vec::new(),

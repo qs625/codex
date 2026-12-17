@@ -185,6 +185,7 @@ fn minimal_thread_json() -> serde_json::Value {
         "threadSource": null,
         "agentNickname": null,
         "agentRole": null,
+        "roleDescription": null,
         "gitInfo": null,
         "name": null,
         "skills": [],

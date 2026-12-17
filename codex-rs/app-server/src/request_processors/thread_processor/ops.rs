@@ -42,6 +42,12 @@ pub(super) async fn send_thread_snapshot_injected_context_item_notifications(
 #[derive(Debug, Clone)]
 pub(super) struct ThreadStartAgent {
     pub(super) agent_role: Option<String>,
+    /// Durable role description snapshot taken at thread/start (named roles
+    /// carry the role file frontmatter description; the default role carries
+    /// the built-in description).
+    pub(super) role_description: Option<String>,
+    /// Durable role developer instructions snapshot taken at thread/start.
+    pub(super) role_instructions: Option<String>,
 }
 
 pub(super) fn parse_thread_start_agent(
@@ -53,6 +59,8 @@ pub(super) fn parse_thread_start_agent(
 
     Ok(agent_role.map(|agent_role| ThreadStartAgent {
         agent_role: Some(agent_role),
+        role_description: None,
+        role_instructions: None,
     }))
 }
 
@@ -529,6 +537,7 @@ impl ThreadRequestProcessor {
                 .await
                 .map_err(|err| config_load_error(&err))?;
         }
+        let mut thread_start_agent = thread_start_agent;
         if let Some(agent_role) = thread_start_agent
             .as_ref()
             .and_then(|agent| agent.agent_role.as_deref())
@@ -536,6 +545,12 @@ impl ThreadRequestProcessor {
             agent_runtime::apply_role_to_config(&mut config, Some(agent_role))
                 .await
                 .map_err(invalid_request)?;
+            let (role_description, role_instructions) =
+                super::snapshot_named_role_for_thread_start(&config, agent_role).await?;
+            if let Some(agent) = thread_start_agent.as_mut() {
+                agent.role_description = role_description;
+                agent.role_instructions = role_instructions;
+            }
         }
         let instruction_sources = Self::instruction_sources_from_config(&config).await;
         let environments = environments
@@ -573,6 +588,8 @@ impl ThreadRequestProcessor {
                         .clone()
                         .map(|agent| AgentMetadata {
                             agent_role: agent.agent_role,
+                            agent_role_description: agent.role_description,
+                            agent_role_instructions: agent.role_instructions,
                             ..Default::default()
                         })
                         .filter(|metadata| metadata.agent_role.is_some()),
@@ -631,6 +648,9 @@ impl ThreadRequestProcessor {
         if let Some(agent) = thread_start_agent.as_ref() {
             if agent.agent_role.is_some() {
                 thread.agent_role = agent.agent_role.clone();
+            }
+            if agent.role_description.is_some() {
+                thread.role_description = agent.role_description.clone();
             }
         }
         if let Some(system_thread) = system_thread
