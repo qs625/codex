@@ -85,20 +85,19 @@ pub(super) async fn thread_context(
     Ok(context)
 }
 
-/// Project the selected layer's `model_options` plus the bundled catalog rows
-/// into the read response.
+/// Project each provider's live model catalog plus the selected layer's
+/// `model_options` into the read response.
 ///
-/// The bundled catalog is the OpenAI catalog, but OpenAI-compatible providers
-/// (e.g. a `responses` proxy) still want to see those models and their context
-/// limits for reference. So the catalog is projected under the active provider
-/// id regardless of which provider is active. Only the active provider's
-/// catalog rows are writable (they carry the layer's `readonly_reason`); this
-/// function is only ever called for the active provider (`cfg.model_provider`),
-/// so a non-active provider's catalog rows are never produced here. A catalog
-/// row that already has a `model_options` entry for the same `(provider, model)`
-/// is merged into that configured row instead of being listed twice.
+/// The catalog is the same source the composer uses (`model/list`): every
+/// configured/built-in provider is listed through
+/// `ThreadService::list_models_for_provider` with hidden models filtered out.
+/// A catalog row that already has a `model_options` entry for the same
+/// `(provider, model)` is merged into that configured row instead of being
+/// listed twice. The active provider's catalog is emitted first, then the
+/// remaining providers in id order, and configured-only entries last.
 fn project_model_options(
     selected_layer: Option<&ConfigLayerEntry>,
+    provider_catalog: &BTreeMap<String, Vec<app_server_protocol::Model>>,
     active_provider: Option<&str>,
     readonly_reason: Option<String>,
     user_scope: bool,
@@ -143,31 +142,33 @@ fn project_model_options(
         })
         .collect();
 
-    // The bundled catalog is the OpenAI catalog. An OpenAI-compatible provider
-    // still benefits from seeing those models and their context limits, so the
-    // catalog is projected under the active provider id regardless of provider.
-    // An unset `model_provider` resolves to the OpenAI provider at runtime, so
-    // treat it the same here.
-    let provider = active_provider.unwrap_or(model_service_api::OPENAI_PROVIDER_ID);
-    let catalog = model_service::bundled_models_response()
-        .ok()
-        .map(|catalog| (provider.to_owned(), catalog));
-
     let mut rows = Vec::new();
     let mut seen = std::collections::HashSet::new();
     // Emit catalog rows first so an unconfigured catalog model is visible even
     // though it has no `model_options` entry yet. A configured entry for the
-    // same `(provider, model)` is folded into this row.
-    if let Some((provider, catalog)) = &catalog {
-        for model in &catalog.models {
-            let key = (provider.clone(), model.slug.clone());
+    // same `(provider, model)` is folded into this row. The active provider's
+    // rows come first, then the rest in provider-id order.
+    let mut provider_ids: Vec<&String> = provider_catalog.keys().collect();
+    provider_ids.sort_by(|left, right| {
+        let left_active = Some(left.as_str()) == active_provider;
+        let right_active = Some(right.as_str()) == active_provider;
+        right_active.cmp(&left_active).then_with(|| left.cmp(right))
+    });
+    for provider in provider_ids {
+        let Some(models) = provider_catalog.get(provider) else {
+            continue;
+        };
+        for model in models {
+            let key = (provider.clone(), model.model.clone());
+            if !seen.insert(key) {
+                continue;
+            }
             let configured_override = configured
                 .iter()
-                .find(|row| &row.provider == provider && row.model == model.slug);
-            seen.insert(key);
+                .find(|row| &row.provider == provider && row.model == model.model);
             rows.push(ConfigWorkspaceModelOption {
                 index: configured_override.map(|row| row.index),
-                model: model.slug.clone(),
+                model: model.model.clone(),
                 provider: provider.clone(),
                 source: Some(if configured_override.is_some() {
                     ConfigWorkspaceModelSource::Override
@@ -471,9 +472,27 @@ impl ConfigRequestProcessor {
                 } else { provider_rows.push(row); }
             }
         }
+        // Same config load the composer's `model/list` uses, so the catalog
+        // reflects the live provider registry and configured `model_catalog`.
+        let catalog_config = self.load_latest_config(verified_cwd.as_ref().map(|cwd| cwd.as_path().to_path_buf()))
+            .await
+            .ok();
+        // The resolved `model_provider_id` (profile override or the default
+        // `openai`) is the provider the runtime actually uses, so its catalog
+        // rows are emitted first even when the selected layer omits
+        // `model_provider`.
+        let (provider_catalog, active_provider) = match catalog_config {
+            Some(config) => {
+                let active = config.model_provider_id.clone();
+                let catalog = self.reload_runtime.workspace_provider_catalog(&config).await;
+                (catalog, Some(active))
+            }
+            None => (BTreeMap::new(), cfg.model_provider.clone()),
+        };
         let model_options = project_model_options(
             selected_layer,
-            cfg.model_provider.as_deref(),
+            &provider_catalog,
+            active_provider.as_deref(),
             target.as_ref().and_then(|target| target.readonly_reason.clone()),
             params.scope == ConfigWorkspaceScope::User,
         );
@@ -668,7 +687,41 @@ impl ConfigRequestProcessor {
 #[cfg(test)]
 mod model_options_tests {
     use super::*;
-    use app_server_protocol::ConfigWorkspaceModelSource;
+    use app_server_protocol::{ConfigWorkspaceModelSource, Model};
+
+    fn catalog_model(provider: &str, model: &str, context: i64, max: i64) -> Model {
+        Model {
+            id: format!("provider:{provider}:{model}"),
+            model: model.into(),
+            model_provider: Some(provider.into()),
+            upgrade: None,
+            upgrade_info: None,
+            availability_nux: None,
+            display_name: model.into(),
+            description: String::new(),
+            hidden: false,
+            supported_reasoning_efforts: Vec::new(),
+            default_reasoning_effort: "medium".into(),
+            input_modalities: Vec::new(),
+            context_window: Some(context),
+            max_context_window: Some(max),
+            supports_personality: false,
+            additional_speed_tiers: Vec::new(),
+            service_tiers: Vec::new(),
+            is_default: false,
+        }
+    }
+
+    fn catalog(entries: &[(&str, &str, i64, i64)]) -> BTreeMap<String, Vec<Model>> {
+        let mut catalog: BTreeMap<String, Vec<Model>> = BTreeMap::new();
+        for (provider, model, context, max) in entries {
+            catalog
+                .entry((*provider).into())
+                .or_default()
+                .push(catalog_model(provider, model, *context, *max));
+        }
+        catalog
+    }
 
     fn user_layer(config: &str) -> ConfigLayerEntry {
         let file = AbsolutePathBuf::from_absolute_path("/tmp/config.toml").expect("absolute path");
@@ -678,43 +731,40 @@ mod model_options_tests {
         )
     }
 
-    /// A non-OpenAI active provider (e.g. an OpenAI-compatible `traex` proxy)
-    /// must still see the bundled catalog rows, attributed to that provider, so
-    /// the config UI can show catalog models and their context limits.
+    /// Every provider's own live catalog is projected, not just the active
+    /// provider, so switching providers in the config UI shows that provider's
+    /// real models. The active provider's rows come first.
     #[test]
-    fn non_openai_active_provider_projects_bundled_catalog_under_that_provider() {
+    fn projects_each_provider_live_catalog_with_active_provider_first() {
         let layer = user_layer(
             r#"
 model_provider = "traex"
 "#,
         );
+        let provider_catalog = catalog(&[
+            ("openai", "gpt-5.4", 272_000, 1_000_000),
+            ("traex", "DeepSeek-V4.1-Flash-1214", 500_000, 500_000),
+            ("ark", "ep-20261105152702-dhzxm", 128_000, 128_000),
+        ]);
         let rows = project_model_options(
             Some(&layer),
+            &provider_catalog,
             Some("traex"),
             None,
             /*user_scope*/ true,
         );
-
-        let catalog_rows: Vec<_> = rows
-            .iter()
-            .filter(|row| row.source == Some(ConfigWorkspaceModelSource::Catalog))
-            .collect();
-        assert!(
-            !catalog_rows.is_empty(),
-            "non-openai active provider must still project catalog rows"
-        );
-        // Every catalog row is attributed to the active provider, not `openai`,
-        // and carries the catalog context limits.
-        for row in &catalog_rows {
-            assert_eq!(row.provider, "traex");
-            assert!(row.index.is_none());
-            assert!(row.catalog_context_window.is_some());
-        }
-        // The GPT model the user relies on is present from the catalog.
-        assert!(
-            catalog_rows.iter().any(|row| row.model == "gpt-6.1-sol"),
-            "expected catalog to include gpt-6.1-sol"
-        );
+        let providers: Vec<&str> = rows.iter().map(|row| row.provider.as_str()).collect();
+        assert_eq!(providers, vec!["traex", "ark", "openai"]);
+        let traex = &rows[0];
+        assert_eq!(traex.model, "DeepSeek-V4.1-Flash-1214");
+        assert_eq!(traex.source, Some(ConfigWorkspaceModelSource::Catalog));
+        assert_eq!(traex.catalog_context_window, Some(500_000));
+        assert_eq!(traex.catalog_max_context_window, Some(500_000));
+        assert!(traex.index.is_none());
+        assert_eq!(rows[1].provider, "ark");
+        assert_eq!(rows[1].model, "ep-20261105152702-dhzxm");
+        assert_eq!(rows[2].provider, "openai");
+        assert_eq!(rows[2].model, "gpt-5.4");
     }
 
     /// A configured `model_options` entry that matches a catalog slug
@@ -732,7 +782,8 @@ provider = "traex"
 context_window = 123456
 "#,
         );
-        let rows = project_model_options(Some(&layer), Some("traex"), None, true);
+        let provider_catalog = catalog(&[("traex", "gpt-6.1-sol", 475_000, 500_000)]);
+        let rows = project_model_options(Some(&layer), &provider_catalog, Some("traex"), None, true);
 
         let matching: Vec<_> = rows
             .iter()
@@ -762,7 +813,8 @@ model = "GPT-6.1-Sol"
 provider = "traex"
 "#,
         );
-        let rows = project_model_options(Some(&layer), Some("traex"), None, true);
+        let provider_catalog = catalog(&[("traex", "gpt-6.1-sol", 475_000, 500_000)]);
+        let rows = project_model_options(Some(&layer), &provider_catalog, Some("traex"), None, true);
 
         let configured: Vec<_> = rows
             .iter()

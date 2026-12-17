@@ -72,6 +72,16 @@ pub(crate) trait ConfigReloadRuntime: Send + Sync {
         thread_id: String,
     ) -> BoxFuture<'_, Result<app_server_protocol::ConfigWorkspaceContext, JSONRPCErrorError>>;
 
+    /// Live per-provider model catalog, keyed by provider id. Mirrors
+    /// `model/list` (`supported_models`): visible presets only, read from the
+    /// provider-scoped cache without blocking on an uncached network fetch.
+    fn workspace_provider_catalog<'a>(
+        &'a self,
+        _config: &'a thread_service::config::Config,
+    ) -> BoxFuture<'a, BTreeMap<String, Vec<app_server_protocol::Model>>> {
+        Box::pin(async { BTreeMap::new() })
+    }
+
     fn refresh_live_threads_runtime_config(
         &self,
         next_config: thread_service::config::Config,
@@ -89,6 +99,32 @@ impl ConfigReloadRuntime for ThreadService {
         thread_id: String,
     ) -> BoxFuture<'_, Result<app_server_protocol::ConfigWorkspaceContext, JSONRPCErrorError>> {
         Box::pin(workspace::thread_context(self, thread_id))
+    }
+
+    fn workspace_provider_catalog<'a>(
+        &'a self,
+        config: &'a thread_service::config::Config,
+    ) -> BoxFuture<'a, BTreeMap<String, Vec<app_server_protocol::Model>>> {
+        Box::pin(async move {
+            let mut catalog: BTreeMap<String, Vec<app_server_protocol::Model>> = BTreeMap::new();
+            // `Offline` serves the existing provider-scoped cache (fresh or
+            // stale) and never starts a network refresh on the config read
+            // path; cache changes reach the UI through `model/list` + the
+            // silent snapshot re-read.
+            for model in crate::models::supported_models_with_refresh(
+                self,
+                config,
+                /*include_hidden*/ false,
+                model_service_api::ModelCatalogRefresh::Offline,
+            )
+            .await
+            {
+                if let Some(provider) = model.model_provider.clone() {
+                    catalog.entry(provider).or_default().push(model);
+                }
+            }
+            catalog
+        })
     }
 
     fn refresh_live_threads_runtime_config(
@@ -668,6 +704,7 @@ mod tests {
         runtime_config_refreshes: AtomicUsize,
         mcp_refreshes: AtomicUsize,
         workspace_context: std::sync::Mutex<Option<app_server_protocol::ConfigWorkspaceContext>>,
+        provider_catalog: std::sync::Mutex<BTreeMap<String, Vec<app_server_protocol::Model>>>,
     }
 
     impl FakeConfigReloadRuntime {
@@ -676,7 +713,12 @@ mod tests {
                 runtime_config_refreshes: AtomicUsize::new(0),
                 mcp_refreshes: AtomicUsize::new(0),
                 workspace_context: std::sync::Mutex::new(None),
+                provider_catalog: std::sync::Mutex::new(BTreeMap::new()),
             }
+        }
+
+        fn set_provider_catalog(&self, catalog: BTreeMap<String, Vec<app_server_protocol::Model>>) {
+            *self.provider_catalog.lock().unwrap() = catalog;
         }
 
         fn runtime_config_refreshes(&self) -> usize {
@@ -705,6 +747,14 @@ mod tests {
                     unavailable_reason: Some("No loaded test thread.".into()),
                 })
             })
+        }
+
+        fn workspace_provider_catalog<'a>(
+            &'a self,
+            _config: &'a thread_service::config::Config,
+        ) -> BoxFuture<'a, BTreeMap<String, Vec<app_server_protocol::Model>>> {
+            let catalog = self.provider_catalog.lock().unwrap().clone();
+            Box::pin(async move { catalog })
         }
 
         fn refresh_live_threads_runtime_config(
@@ -929,7 +979,13 @@ context_window = 900000
 model = "hand-made"
 provider = "openai"
 "#)?;
-        let (processor, _) = test_processor(&temp)?;
+        let (processor, runtime) = test_processor(&temp)?;
+        runtime.set_provider_catalog(BTreeMap::from([
+            ("openai".to_string(), vec![
+                catalog_test_model("openai", "gpt-5.4", 272_000, 1_000_000),
+                catalog_test_model("openai", "gpt-5.5", 272_000, 272_000),
+            ]),
+        ]));
         let response = processor.workspace_read(ConfigWorkspaceReadParams {
             thread_id: None, scope: ConfigWorkspaceScope::User,
         }).await.map_err(|error| anyhow::anyhow!(error.message))?;
@@ -971,13 +1027,44 @@ wire_api = "responses"
 model = "gpt-5.4"
 provider = "custom"
 "#)?;
-        let (processor, _) = test_processor(&temp)?;
+        let (processor, runtime) = test_processor(&temp)?;
+        // Every provider's live catalog is projected, matching `model/list`:
+        // the active provider's rows come first, then the rest.
+        runtime.set_provider_catalog(BTreeMap::from([
+            ("custom".to_string(), vec![
+                catalog_test_model("custom", "gpt-5.4", 272_000, 1_000_000),
+                catalog_test_model("custom", "custom-live-model", 128_000, 128_000),
+            ]),
+            ("traex".to_string(), vec![catalog_test_model("traex", "DeepSeek-V4.1-Flash-1214", 500_000, 500_000)]),
+            ("ark".to_string(), vec![catalog_test_model("ark", "ep-20261105152702-dhzxm", 128_000, 128_000)]),
+        ]));
         let response = processor.workspace_read(ConfigWorkspaceReadParams {
             thread_id: None, scope: ConfigWorkspaceScope::User,
         }).await.map_err(|error| anyhow::anyhow!(error.message))?;
-        // A non-OpenAI active provider still sees the bundled catalog rows,
-        // attributed to it. The configured `gpt-5.4` entry (same slug) is folded
-        // into that catalog row as an Override rather than listed twice.
+        // The active provider's catalog rows come first and include models that
+        // are not part of the bundled OpenAI catalog.
+        let first = &response.model_options[0];
+        assert_eq!(first.provider, "custom");
+        assert_eq!(first.model, "gpt-5.4");
+        assert_eq!(first.source, Some(ConfigWorkspaceModelSource::Override));
+        assert!(
+            response.model_options.iter().any(|row| {
+                row.source == Some(ConfigWorkspaceModelSource::Catalog)
+                    && row.provider == "custom"
+                    && row.model == "custom-live-model"
+            }),
+            "catalog rows must be projected for the non-openai active provider"
+        );
+        // Other providers' live catalogs are projected too, so switching
+        // providers in the config UI shows that provider's real models.
+        assert!(response.model_options.iter().any(|row| {
+            row.provider == "traex" && row.model == "DeepSeek-V4.1-Flash-1214"
+        }));
+        assert!(response.model_options.iter().any(|row| {
+            row.provider == "ark" && row.model == "ep-20261105152702-dhzxm"
+        }));
+        // The configured `gpt-5.4` entry (same slug) is folded into that catalog
+        // row as an Override rather than listed twice.
         assert!(
             response.model_options.iter().any(|row| {
                 row.source == Some(ConfigWorkspaceModelSource::Catalog)
@@ -996,6 +1083,29 @@ provider = "custom"
         assert_eq!(row.source, Some(ConfigWorkspaceModelSource::Override));
         assert!(row.catalog_context_window.is_some());
         Ok(())
+    }
+
+    fn catalog_test_model(provider: &str, model: &str, context: i64, max: i64) -> app_server_protocol::Model {
+        app_server_protocol::Model {
+            id: format!("provider:{provider}:{model}"),
+            model: model.into(),
+            model_provider: Some(provider.into()),
+            upgrade: None,
+            upgrade_info: None,
+            availability_nux: None,
+            display_name: model.into(),
+            description: String::new(),
+            hidden: false,
+            supported_reasoning_efforts: Vec::new(),
+            default_reasoning_effort: "medium".into(),
+            input_modalities: Vec::new(),
+            context_window: Some(context),
+            max_context_window: Some(max),
+            supports_personality: false,
+            additional_speed_tiers: Vec::new(),
+            service_tiers: Vec::new(),
+            is_default: false,
+        }
     }
 
     #[tokio::test]
@@ -1237,9 +1347,9 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
         assert!(!response.inherited_values.contains_key("model_providers"));
         assert_eq!(response.target.unwrap().version, expected.version);
         assert_eq!(response.origins.get("model").unwrap().version, expected.version);
-        // `14ac027f83`/`370db8ed41` emit the bundled catalog rows first and
-        // append configured-only rows afterwards, so `entryB` is no longer at
-        // index 0; look it up by identity instead of position.
+        // Provider catalog rows are emitted first and configured-only rows are
+        // appended afterwards, so look configured entries up by identity
+        // instead of position.
         let entry_b = response
             .model_options
             .iter()

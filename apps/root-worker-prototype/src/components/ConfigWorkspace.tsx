@@ -8,7 +8,7 @@ import type {
 } from "../types";
 import {
   buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, fieldDraftValue,
-  isCatalogRow, isOwnedProvider, modelRowDraft, newModelKey, providerFields, snapshotModelKey,
+  isCatalogRow, isOwnedProvider, mergeCatalogRefresh, modelCatalogSignature, modelRowDraft, newModelKey, providerFields, snapshotModelKey,
   sourceFile, sourceLabel, validateWorkspaceDraft,
   workspaceReferenceErrors, type ConfigDraft,
   workspaceModelChoices,
@@ -57,6 +57,7 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : () => configT("configurationCouldNotBeReadRetryTheRead");
 }
 const sections: Section[] = ["config", "providers", "instructions", "compact", "skills", "application"];
+const PROVIDER_MODEL_VISIBLE_ROWS = 20;
 const sectionLabels = () => ({ config: "Config", providers: configT("providers"), instructions: configT("instructions"), compact: "Compact", skills: configT("skills"), application: configT("application") });
 const initialSection = () => {
   const value = preference("section", "config");
@@ -141,6 +142,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const requestRef = useRef<ConfigWorkspaceReadParams>({ threadId: props.selectedThreadId, scope });
   const lastReadRef = useRef(requestRef.current);
   const sequence = useRef(0);
+  const catalogRefreshSequence = useRef(0);
   const operation = useRef(false);
   const nextRow = useRef(0);
   const afterLoad = useRef<Navigation | null>(null);
@@ -159,6 +161,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   function setDraft(value: ConfigDraft) { draftRef.current = value; setDraftState(value); }
   function setPending(value: Navigation | null) { pendingRef.current = value; setPendingState(value); }
   function applySnapshot(value: ConfigWorkspaceReadResponse, request: ConfigWorkspaceReadParams) {
+    // Any full snapshot read supersedes a silent catalog re-read in flight.
+    catalogRefreshSequence.current += 1;
     setEditor((selected) => {
       const change = selected ? draftRef.current.providers[selected] : null;
       const id = change?.value?.id;
@@ -323,6 +327,32 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     previousSelected.current = props.selectedThreadId;
     actions.current.navigate({ kind: "context", scope: scopeRef.current });
   }, [props.selectedThreadId]);
+  const previousModels = useRef(modelCatalogSignature(props.models));
+  useEffect(() => {
+    const signature = modelCatalogSignature(props.models);
+    if (previousModels.current === signature) return;
+    // A failed or empty `model/list` is not a catalog change: keep the rows we
+    // already show and do not churn workspace reads; the next non-empty list
+    // is compared against the last good catalog.
+    if (signature === "[]") return;
+    // `model/list` refreshed (cache watcher or save). Re-read the workspace
+    // snapshot quietly and fold the fresh provider catalogs into place: never
+    // touch the draft, never show loading, and keep the old rows on failure.
+    if (phase !== "ready" || operation.current || pendingRef.current) return;
+    previousModels.current = signature;
+    const request = requestRef.current;
+    const token = ++catalogRefreshSequence.current;
+    const base = snapshotRef.current;
+    void window.codexDesktop.readWorkspaceConfig(request).then((response) => {
+      if (token !== catalogRefreshSequence.current || snapshotRef.current !== base) return;
+      const current = snapshotRef.current;
+      if (!current) return;
+      const merged = mergeCatalogRefresh(current, response.modelOptions);
+      if (merged === current) return;
+      snapshotRef.current = merged;
+      setSnapshot(merged);
+    }).catch(() => {});
+  }, [props.models, phase, pending]);
   useEffect(() => {
     props.onBusyChange(phase === "saving" || phase === "loading" || phase === "savedNeedsRead");
   }, [phase, props.onBusyChange]);
@@ -628,6 +658,64 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         value: draft.models[snapshotModelKey(position)] ?? modelRowDraft(row) })),
       ...Object.entries(draft.models).filter(([key]) => key.startsWith("new-model:")).map(([key, value]) => ({ key, original: null, value })),
     ].filter(({ value }) => value.provider === editorValue.id || value.provider === editorOriginal?.id);
+    const visibleRows = rows.slice(0, PROVIDER_MODEL_VISIBLE_ROWS);
+    const hiddenRows = rows.slice(PROVIDER_MODEL_VISIBLE_ROWS);
+    // A row the user just added must stay visible (and focusable) even when the
+    // provider already has more than `PROVIDER_MODEL_VISIBLE_ROWS` catalog rows;
+    // only the existing snapshot rows fold behind the details summary.
+    const foldedRows = hiddenRows.filter(({ key }) => !key.startsWith("new-model:"));
+    const extraDraftRows = hiddenRows.filter(({ key }) => key.startsWith("new-model:"));
+    const renderRow = ({ key, original, value }: (typeof rows)[number]) => {
+      const catalogAware = Boolean(original && isCatalogRow(original));
+      const hasOverride = catalogAware && (value.contextWindow ?? "").trim() !== "";
+      const parsed = parseContextInput(value.contextWindow ?? "");
+      const contextError = parsed === "invalid" ? configT("contextWindowMustBeAPositiveWholeNumber")
+        : catalogAware && typeof parsed === "number" ? contextLimitError(original?.catalogMaxContextWindow, parsed) : null;
+      const contextErrorId = `config-model-context-${key}-error`;
+      const removable = original ? original.index !== null : true;
+      const badge = catalogAware ? (hasOverride ? configT("modelBadgeOverride") : configT("modelBadgeCatalog")) : null;
+      const modelNameId = `config-model-name-${key}`;
+      const contextId = `config-model-context-${key}`;
+      return <fieldset className={`config-provider-model-row${value.remove ? " config-provider-model-row-removed" : ""}`} key={key} data-provider={value.provider}
+        disabled={!editable || scope !== "user" || Boolean(original?.readonlyReason)}>
+        <div className="config-provider-model-cell">
+          {catalogAware
+            ? <span className="config-provider-model-label">{configT("modelColumnModel")}</span>
+            : <label className="config-provider-model-label" htmlFor={modelNameId}>{configT("modelColumnModel")}</label>}
+          {catalogAware
+            ? <div className="config-provider-model-readonly">
+              <span className="config-provider-model-name">{value.model}</span>
+              {badge && <span className={`config-provider-badge ${hasOverride ? "config-provider-badge-override" : "config-provider-badge-catalog"}`}>{badge}</span>}
+            </div>
+            : <input id={modelNameId} aria-label={configT("modelEntryName")} value={value.model}
+              onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, model: event.target.value } } })} />}
+        </div>
+        <div className="config-provider-model-cell">
+          <label className="config-provider-model-label" htmlFor={contextId}>{configT("modelColumnContext")}</label>
+          <input id={contextId} type="number" inputMode="numeric" min={1} aria-label={configT("modelColumnContext")}
+            aria-invalid={Boolean(contextError)}
+            aria-describedby={contextError ? contextErrorId : undefined}
+            placeholder={configT(catalogAware ? "modelContextPlaceholderCatalog" : "modelContextPlaceholderManual")}
+            value={value.contextWindow ?? ""}
+            onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, contextWindow: event.target.value } } })} />
+          {contextError && <small className="config-field-error" id={contextErrorId} role="alert">{contextError}</small>}
+        </div>
+        <div className="config-provider-model-actions">
+          {removable && <button type="button" className="config-open-file" title={configT(value.remove ? "undoRemoval" : "remove")} aria-label={configT(value.remove ? "undoRemoval" : "remove")}
+            onClick={() => { const models = { ...draft.models }; if (!original) delete models[key]; else models[key] = { ...value, remove: !value.remove }; setDraft({ ...draft, models }); }}>
+            {value.remove ? <RefreshIcon /> : <TrashIcon />}</button>}
+        </div>
+        {!catalogAware && !choices.has(value.provider) && <select id={`config-model-provider-${key}`} aria-label={configT("providerForModel", { model: value.model || configT("newModel") })}
+          value={value.provider} aria-invalid={!choices.has(value.provider)} aria-describedby={references.find((item) => item.target === `config-model-provider-${key}`)?.id} onChange={(event) =>
+            setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, provider: event.target.value } } })}>
+          {!choices.has(value.provider) && <option value={value.provider}>{value.provider || configT("chooseProvider")} {configT("missing")}</option>}
+          {[...choices].map(([id, name]) => <option key={id} value={id}>{name} · {id}</option>)}
+        </select>}
+        {original?.readonlyReason && <small>{original.readonlyReason}</small>}
+        {references.filter((item) => item.target === `config-model-provider-${key}`).map((item) =>
+          <small className="config-field-error" id={item.id} key={item.id}>{item.message}</small>)}
+      </fieldset>;
+    };
     return <div className="config-provider-models">
       <div className="config-workspace-heading"><h3>{configT("modelsHeading")}</h3>
         <button type="button" className="config-open-file" title={configT("addModelEntry")} aria-label={configT("addModelEntry")}
@@ -637,57 +725,12 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             setDraft({ ...draft, models: { ...draft.models, [key]: { index: null, model: "", provider: editorValue.id, remove: false, contextWindow: "" } } });
           }}><PlusIcon /></button>
       </div>
-      {rows.map(({ key, original, value }) => {
-        const catalogAware = Boolean(original && isCatalogRow(original));
-        const hasOverride = catalogAware && (value.contextWindow ?? "").trim() !== "";
-        const parsed = parseContextInput(value.contextWindow ?? "");
-        const contextError = parsed === "invalid" ? configT("contextWindowMustBeAPositiveWholeNumber")
-          : catalogAware && typeof parsed === "number" ? contextLimitError(original?.catalogMaxContextWindow, parsed) : null;
-        const contextErrorId = `config-model-context-${key}-error`;
-        const removable = original ? original.index !== null : true;
-        const badge = catalogAware ? (hasOverride ? configT("modelBadgeOverride") : configT("modelBadgeCatalog")) : null;
-        const modelNameId = `config-model-name-${key}`;
-        const contextId = `config-model-context-${key}`;
-        return <fieldset className={`config-provider-model-row${value.remove ? " config-provider-model-row-removed" : ""}`} key={key} data-provider={value.provider}
-          disabled={!editable || scope !== "user" || Boolean(original?.readonlyReason)}>
-          <div className="config-provider-model-cell">
-            {catalogAware
-              ? <span className="config-provider-model-label">{configT("modelColumnModel")}</span>
-              : <label className="config-provider-model-label" htmlFor={modelNameId}>{configT("modelColumnModel")}</label>}
-            {catalogAware
-              ? <div className="config-provider-model-readonly">
-                <span className="config-provider-model-name">{value.model}</span>
-                {badge && <span className={`config-provider-badge ${hasOverride ? "config-provider-badge-override" : "config-provider-badge-catalog"}`}>{badge}</span>}
-              </div>
-              : <input id={modelNameId} aria-label={configT("modelEntryName")} value={value.model}
-                onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, model: event.target.value } } })} />}
-          </div>
-          <div className="config-provider-model-cell">
-            <label className="config-provider-model-label" htmlFor={contextId}>{configT("modelColumnContext")}</label>
-            <input id={contextId} type="number" inputMode="numeric" min={1} aria-label={configT("modelColumnContext")}
-              aria-invalid={Boolean(contextError)}
-              aria-describedby={contextError ? contextErrorId : undefined}
-              placeholder={configT(catalogAware ? "modelContextPlaceholderCatalog" : "modelContextPlaceholderManual")}
-              value={value.contextWindow ?? ""}
-              onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, contextWindow: event.target.value } } })} />
-            {contextError && <small className="config-field-error" id={contextErrorId} role="alert">{contextError}</small>}
-          </div>
-          <div className="config-provider-model-actions">
-            {removable && <button type="button" className="config-open-file" title={configT(value.remove ? "undoRemoval" : "remove")} aria-label={configT(value.remove ? "undoRemoval" : "remove")}
-              onClick={() => { const models = { ...draft.models }; if (!original) delete models[key]; else models[key] = { ...value, remove: !value.remove }; setDraft({ ...draft, models }); }}>
-              {value.remove ? <RefreshIcon /> : <TrashIcon />}</button>}
-          </div>
-          {!catalogAware && !choices.has(value.provider) && <select id={`config-model-provider-${key}`} aria-label={configT("providerForModel", { model: value.model || configT("newModel") })}
-            value={value.provider} aria-invalid={!choices.has(value.provider)} aria-describedby={references.find((item) => item.target === `config-model-provider-${key}`)?.id} onChange={(event) =>
-              setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, provider: event.target.value } } })}>
-            {!choices.has(value.provider) && <option value={value.provider}>{value.provider || configT("chooseProvider")} {configT("missing")}</option>}
-            {[...choices].map(([id, name]) => <option key={id} value={id}>{name} · {id}</option>)}
-          </select>}
-          {original?.readonlyReason && <small>{original.readonlyReason}</small>}
-          {references.filter((item) => item.target === `config-model-provider-${key}`).map((item) =>
-            <small className="config-field-error" id={item.id} key={item.id}>{item.message}</small>)}
-        </fieldset>;
-      })}
+      {visibleRows.map(renderRow)}
+      {foldedRows.length > 0 && <details className="config-provider-models-more">
+        <summary>{configT("showAllProviderModels", { count: rows.length })}</summary>
+        {foldedRows.map(renderRow)}
+      </details>}
+      {extraDraftRows.map(renderRow)}
     </div>;
   }
   function renderField(field: ReturnType<typeof getFieldDefinitions>[number]) {

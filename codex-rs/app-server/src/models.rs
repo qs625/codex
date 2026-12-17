@@ -18,6 +18,24 @@ pub async fn supported_models(
     config: &Config,
     include_hidden: bool,
 ) -> Vec<Model> {
+    supported_models_with_refresh(
+        thread_service,
+        config,
+        include_hidden,
+        ModelCatalogRefresh::OnlineIfUncached,
+    )
+    .await
+}
+
+/// Same per-provider catalog as [`supported_models`], with an explicit refresh
+/// policy. Read-only projections (e.g. the config workspace) pass `Offline` so
+/// they serve the existing cache without ever starting a network fetch.
+pub async fn supported_models_with_refresh(
+    thread_service: &ThreadService,
+    config: &Config,
+    include_hidden: bool,
+    refresh: ModelCatalogRefresh,
+) -> Vec<Model> {
     let mut model_provider_ids = config.model_providers.keys().collect::<Vec<_>>();
     model_provider_ids
         .sort_by(|left, right| provider_sort_key(left).cmp(&provider_sort_key(right)));
@@ -53,7 +71,7 @@ pub async fn supported_models(
                     model_provider_id,
                     provider_info.clone(),
                     model_catalog,
-                    ModelCatalogRefresh::OnlineIfUncached,
+                    refresh,
                 )
                 .await
                 .into_iter()
