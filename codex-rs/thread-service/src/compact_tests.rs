@@ -1970,3 +1970,43 @@ async fn staged_compact_retry_budget_survives_transport_switch_reset() {
     // short-term `retries` counter); the budget still stops the loop.
     assert_eq!(fallback_activations.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test(start_paused = true)]
+#[serial_test::serial(retry_backoff_override)]
+async fn staged_compact_with_unlimited_retries_stops_at_the_watchdog_deadline() {
+    // Keep the production backoff schedule: the paused clock then reaches the
+    // watchdog deadline in a handful of retries instead of hundreds of
+    // thousands. Serialized with the tests that temporarily override the
+    // global backoff.
+    let (session, turn_context, _rx) = compact_test_session_with_rx().await;
+    let mut turn_context = Arc::into_inner(turn_context).expect("single owner");
+    let mut provider_info = turn_context.provider.info().clone();
+    provider_info.stream_max_retries = Some(0);
+    turn_context.provider =
+        crate::test_support::create_model_provider_for_tests(provider_info, None);
+    let turn_context = Arc::new(turn_context);
+
+    let (mut client, request_count, _http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    client.always_retryable_error = true;
+
+    let result = tokio::time::timeout(
+        crate::retry_watchdog::TURN_RETRY_TOTAL_TIMEOUT + std::time::Duration::from_secs(60),
+        run_test_compact(
+            Arc::clone(&session),
+            Arc::clone(&turn_context),
+            CompactionTrigger::Auto,
+            vec![user_message("protected current request")],
+            client,
+        ),
+    )
+    .await
+    .expect("the watchdog must terminate an unlimited staged compact retry loop");
+
+    assert!(
+        matches!(result, Err(ProtocolErr::RetryLimit(_))),
+        "expected RetryLimit, got {result:?}"
+    );
+    assert!(request_count.load(Ordering::SeqCst) >= 2);
+    assert!(turn_context.retry_watchdog.is_expired());
+}

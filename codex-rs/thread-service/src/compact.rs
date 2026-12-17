@@ -475,6 +475,15 @@ async fn run_compact_task_inner_impl(
     let summary_placeholder_after_retry;
     let mut retry_correction_input: Option<ResponseItem> = None;
     let (compacted_message, summary_recovered) = loop {
+        // The staged recovery loop has no `run_sampling_request` around it, so
+        // it shares the turn-level retry watchdog directly: an expired deadline
+        // terminates the compact turn with the same typed `RetryLimit` error.
+        if staged_recovery
+            && (turn_context.retry_watchdog.is_expired() || turn_context.retry_watchdog.tripped())
+            && !cancellation_token.is_cancelled()
+        {
+            return Err(crate::session::turn::retry_budget_exceeded(None));
+        }
         let mut turn_input = sess
             .clone_history()
             .await
@@ -488,6 +497,18 @@ async fn run_compact_task_inner_impl(
             turn_input.push(correction.clone());
         }
         let turn_metadata_header = turn_context.turn_metadata_state.current_header_value();
+        // A staged compact sampling attempt gets the same turn-level retry
+        // bound as ordinary sampling: the watchdog cancels this attempt's
+        // child token at the shared deadline, interrupting transport-level
+        // retries that have no turn-level loop around them. Non-staged compact
+        // delegates to `run_sampling_request`, which registers its own attempt.
+        let (_attempt_guard, attempt_cancellation) = if staged_recovery {
+            let token = cancellation_token.child_token();
+            let guard = turn_context.retry_watchdog.begin_attempt(token.clone());
+            (Some(guard), token)
+        } else {
+            (None, cancellation_token.clone())
+        };
         let attempt_result = if staged_recovery {
             match run_isolated_compact_sampling_raw(
                 sess.as_ref(),
@@ -496,7 +517,7 @@ async fn run_compact_task_inner_impl(
                 turn_metadata_header.as_deref(),
                 turn_input,
                 &summary_display_id,
-                &cancellation_token,
+                &attempt_cancellation,
             )
             .await
             {
@@ -533,6 +554,7 @@ async fn run_compact_task_inner_impl(
 
         match attempt_result {
             Ok(result) => {
+                turn_context.retry_watchdog.record_success();
                 update_latest_compact_canonical(
                     &mut sampled_compacted_message,
                     result.canonical_assistant_message,
@@ -542,7 +564,19 @@ async fn run_compact_task_inner_impl(
                 }
             }
             Err(ProtocolErr::Interrupted) => return Err(ProtocolErr::Interrupted),
-            Err(ProtocolErr::TurnAborted) => return Err(ProtocolErr::TurnAborted),
+            Err(ProtocolErr::TurnAborted) => {
+                // A transport-level retry interrupted by the watchdog surfaces
+                // as a cancelled attempt. Only the watchdog (never the user)
+                // turns that into a retry-limit failure.
+                if staged_recovery
+                    && (turn_context.retry_watchdog.tripped()
+                        || turn_context.retry_watchdog.is_expired())
+                    && !cancellation_token.is_cancelled()
+                {
+                    return Err(crate::session::turn::retry_budget_exceeded(None));
+                }
+                return Err(ProtocolErr::TurnAborted);
+            }
             Err(e @ ProtocolErr::ContextWindowExceeded) => {
                 sess.set_total_tokens_full(turn_context.as_ref()).await;
                 if emit_context_window_error && !staged_recovery {
@@ -590,17 +624,22 @@ async fn run_compact_task_inner_impl(
                 if !e.is_retryable() {
                     return Err(e);
                 }
+                if turn_context.retry_watchdog.is_expired() && !cancellation_token.is_cancelled() {
+                    return Err(crate::session::turn::retry_budget_exceeded(
+                        e.http_status_code(),
+                    ));
+                }
                 let Some(budget) = staged_retry_budget.as_mut() else {
                     unreachable!("staged retry budget is created for staged recovery");
                 };
                 if !budget.try_consume() {
-                    return Err(ProtocolErr::RetryLimit(
-                        protocol::error::RetryLimitReachedError {
-                            status: e
-                                .http_status_code()
-                                .unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR),
-                            request_id: None,
-                        },
+                    return Err(crate::session::turn::retry_budget_exceeded(
+                        e.http_status_code(),
+                    ));
+                }
+                if turn_context.retry_watchdog.record_failure() {
+                    return Err(crate::session::turn::retry_budget_exceeded(
+                        e.http_status_code(),
                     ));
                 }
                 retries = retries.saturating_add(1);
@@ -622,11 +661,13 @@ async fn run_compact_task_inner_impl(
                     client_session.reset_websocket_session();
                     client_session.begin_request_transport();
                 }
-                let delay = crate::util::capped_backoff(
-                    utils_backoff::DEFAULT_RETRY_BASE_DELAY,
-                    retries.min(8),
-                    utils_backoff::DEFAULT_RETRY_MAX_DELAY,
-                );
+                let delay = turn_context
+                    .retry_watchdog
+                    .clamp_delay(crate::util::capped_backoff(
+                        utils_backoff::DEFAULT_RETRY_BASE_DELAY,
+                        retries.min(8),
+                        utils_backoff::DEFAULT_RETRY_MAX_DELAY,
+                    ));
                 warn!(
                     retries,
                     ?delay,
@@ -634,8 +675,20 @@ async fn run_compact_task_inner_impl(
                     "retryable compact stream failure; rebuilding the request from durable history"
                 );
                 client_session.approved_note_retry_backoff(retries, delay);
+                if turn_context.retry_watchdog.is_expired() && !cancellation_token.is_cancelled() {
+                    return Err(crate::session::turn::retry_budget_exceeded(None));
+                }
                 tokio::select! {
                     _ = cancellation_token.cancelled() => return Err(ProtocolErr::TurnAborted),
+                    _ = attempt_cancellation.cancelled() => {
+                        if cancellation_token.is_cancelled() {
+                            return Err(ProtocolErr::TurnAborted);
+                        }
+                        if turn_context.retry_watchdog.tripped() {
+                            return Err(crate::session::turn::retry_budget_exceeded(None));
+                        }
+                        return Err(ProtocolErr::TurnAborted);
+                    }
                     _ = tokio::time::sleep(delay) => {}
                 }
                 continue;
@@ -1034,6 +1087,11 @@ async fn run_isolated_compact_sampling_inner(
         turn_context.model_info.slug.as_str(),
         turn_context.provider.info().name.as_str(),
     );
+    let retry_observer: model_service_api::SharedRequestRetryObserver = Arc::new(
+        crate::retry_watchdog::RetryWatchdogObserver::new(Arc::clone(
+            &turn_context.retry_watchdog,
+        )),
+    );
     let mut stream = client_session
         .stream_responses(model_service_api::TurnModelRequest {
             usage_observer,
@@ -1059,7 +1117,7 @@ async fn run_isolated_compact_sampling_inner(
             session_telemetry: turn_context.session_telemetry.clone(),
             turn_metadata_header: turn_metadata_header.map(ToOwned::to_owned),
             inference_trace,
-            request_retry_observer: None,
+            request_retry_observer: Some(retry_observer),
         })
         .await
         .map_err(model_service_api::ModelRequestError::into_codex_err)?;
@@ -1070,6 +1128,7 @@ async fn run_isolated_compact_sampling_inner(
     let mut canonical_assistant_message_selected = false;
     let mut active_item_is_canonical_summary = false;
     let mut received_business_output = false;
+    let mut retry_timer_disarmed = false;
     let mut reasoning_included = None;
     let mut summary_stream = CompactSummaryStreamGuard::default();
     while let Some(event) = stream.next().await {
@@ -1079,6 +1138,13 @@ async fn run_isolated_compact_sampling_inner(
                 received_business_output,
             )
         })?;
+        // A real stream content event pauses the retry timer so a long
+        // generation is not interrupted; a later failure resumes the same
+        // bounded streak.
+        if !retry_timer_disarmed && model_response_event_is_stream_content(&event) {
+            turn_context.retry_watchdog.note_stream_open();
+            retry_timer_disarmed = true;
+        }
         received_business_output |= matches!(
             &event,
             model_service_api::ModelResponseEvent::ItemDone { .. }
@@ -1483,6 +1549,24 @@ fn ascii_token_could_still_match(token_prefix: &str) -> bool {
             .any(|prefix| {
                 prefix.starts_with(token_prefix) || token_prefix.starts_with(prefix)
             })
+}
+
+/// Whether a model stream event proves the response body actually started.
+///
+/// Header-derived metadata events do not; they must not disarm the retry
+/// watchdog before real content arrives.
+fn model_response_event_is_stream_content(
+    event: &model_service_api::ModelResponseEvent,
+) -> bool {
+    !matches!(
+        event,
+        model_service_api::ModelResponseEvent::Created
+            | model_service_api::ModelResponseEvent::ServerModel { .. }
+            | model_service_api::ModelResponseEvent::ModelVerifications { .. }
+            | model_service_api::ModelResponseEvent::ServerReasoningIncluded { .. }
+            | model_service_api::ModelResponseEvent::RateLimits { .. }
+            | model_service_api::ModelResponseEvent::ModelsEtag { .. }
+    )
 }
 
 async fn emit_compact_summary_delta(

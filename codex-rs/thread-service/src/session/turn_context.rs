@@ -188,6 +188,8 @@ pub struct TurnContext {
     pub(crate) extension_data: Arc<extension_api::ExtensionData>,
     pub(crate) turn_skills: TurnSkillsContext,
     pub(crate) turn_timing_state: Arc<TurnTimingState>,
+    /// Bounds how long this turn may keep retrying a failing model request.
+    pub(crate) retry_watchdog: Arc<crate::retry_watchdog::RetryWatchdog>,
     pub(crate) server_model_warning_emitted: AtomicBool,
     pub(crate) model_verification_emitted: AtomicBool,
 }
@@ -765,6 +767,7 @@ impl TurnContext {
             extension_data: Arc::clone(&self.extension_data),
             turn_skills: self.turn_skills.clone(),
             turn_timing_state: Arc::clone(&self.turn_timing_state),
+            retry_watchdog: Arc::clone(&self.retry_watchdog),
             server_model_warning_emitted: AtomicBool::new(
                 self.server_model_warning_emitted.load(Ordering::Relaxed),
             ),
@@ -1122,6 +1125,7 @@ impl Session {
             extension_data,
             turn_skills: TurnSkillsContext::new(skills_outcome),
             turn_timing_state: Arc::new(TurnTimingState::default()),
+            retry_watchdog: Arc::new(crate::retry_watchdog::RetryWatchdog::new()),
             server_model_warning_emitted: AtomicBool::new(false),
             model_verification_emitted: AtomicBool::new(false),
         }

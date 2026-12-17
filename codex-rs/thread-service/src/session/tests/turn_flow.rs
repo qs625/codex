@@ -10542,6 +10542,185 @@ async fn sampling_request_retry_budget_survives_transport_switch_reset() {
     );
 }
 
+/// A provider with `stream_max_retries = 0` resolves to an unlimited retry
+/// budget. The per-turn retry watchdog must still bound the loop and terminate
+/// with a typed `RetryLimit` error instead of hanging forever.
+#[tokio::test(start_paused = true)]
+#[serial(retry_backoff_override)]
+async fn sampling_request_with_unlimited_retries_stops_at_the_watchdog_deadline() {
+    // Keep the production backoff schedule so the paused clock reaches the
+    // watchdog deadline in a handful of retries instead of thousands.
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    Box::pin(session.record_initial_context_and_set_reference_context_item(&turn_context)).await;
+    let mut turn_context = Arc::into_inner(turn_context).expect("single owner");
+    let mut provider_info = turn_context.provider.info().clone();
+    provider_info.stream_max_retries = Some(0);
+    turn_context.provider =
+        crate::test_support::create_model_provider_for_tests(provider_info, None);
+    let turn_context = Arc::new(turn_context);
+
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let fallback_activations = Arc::new(AtomicUsize::new(0));
+    let mut client = AlwaysFailingTurnClient {
+        request_count: Arc::clone(&request_count),
+        fallback_activations: Arc::clone(&fallback_activations),
+        switch_on_attempt: None,
+        switched: false,
+    };
+    let result = tokio::time::timeout(
+        crate::retry_watchdog::TURN_RETRY_TOTAL_TIMEOUT + std::time::Duration::from_secs(60),
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        }),
+    )
+    .await
+    .expect("the retry watchdog must terminate an unlimited retry loop");
+
+    assert!(
+        matches!(result, Err(ProtocolErr::RetryLimit(_))),
+        "expected RetryLimit, got {result:?}"
+    );
+    assert!(
+        request_count.load(AtomicOrdering::SeqCst) >= 2,
+        "the loop must actually retry before the watchdog stops it"
+    );
+    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 0);
+}
+
+/// A retry that succeeds before the watchdog deadline clears the streak, so a
+/// later failure gets a fresh budget instead of inheriting the old deadline.
+#[tokio::test(start_paused = true)]
+async fn successful_retry_resets_the_watchdog_streak() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    Box::pin(session.record_initial_context_and_set_reference_context_item(&turn_context)).await;
+    let mut turn_context = Arc::into_inner(turn_context).expect("single owner");
+    let mut provider_info = turn_context.provider.info().clone();
+    provider_info.stream_max_retries = Some(0);
+    turn_context.provider =
+        crate::test_support::create_model_provider_for_tests(provider_info, None);
+    let turn_context = Arc::new(turn_context);
+
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let mut client = ScriptedTurnClient {
+        responses: VecDeque::from([
+            ScriptedTurnResponse::Stream(vec![Err(model_service_api::ModelRequestError::new(
+                "stream disconnected",
+            ))]),
+            ScriptedTurnResponse::Completed,
+        ]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: Some(turn_context.config.model_provider_id.clone()),
+    };
+    let result = crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+        tool_inputs_override: Some(test_tool_inputs(
+            Arc::clone(&session),
+            Arc::clone(&turn_context),
+        )),
+        sess: Arc::clone(&session),
+        turn_context: Arc::clone(&turn_context),
+        turn_store: Arc::clone(&turn_context.extension_data),
+        turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+        client_session: &mut client,
+        turn_metadata_header: None,
+        input: Vec::new(),
+        explicitly_enabled_connectors: &std::collections::HashSet::new(),
+        skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+        cancellation_token: CancellationToken::new(),
+        assistant_message_display_id: None,
+    })
+    .await;
+    assert!(result.is_ok(), "expected recovery, got {result:?}");
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2);
+    assert!(
+        turn_context.retry_watchdog.deadline().is_none(),
+        "a successful retry must clear the watchdog streak"
+    );
+    assert!(!turn_context.retry_watchdog.tripped());
+}
+
+/// Cancellation during an unlimited-retry backoff must still surface as
+/// `TurnAborted` immediately, never wait for the watchdog deadline.
+#[tokio::test]
+#[serial(retry_backoff_override)]
+async fn unlimited_retry_backoff_still_honors_cancellation() {
+    let _guard = RetryBackoffOverrideGuard::set_ms(30_000);
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    Box::pin(session.record_initial_context_and_set_reference_context_item(&turn_context)).await;
+    let mut turn_context = Arc::into_inner(turn_context).expect("single owner");
+    let mut provider_info = turn_context.provider.info().clone();
+    provider_info.stream_max_retries = Some(0);
+    turn_context.provider =
+        crate::test_support::create_model_provider_for_tests(provider_info, None);
+    let turn_context = Arc::new(turn_context);
+
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let fallback_activations = Arc::new(AtomicUsize::new(0));
+    let mut client = AlwaysFailingTurnClient {
+        request_count: Arc::clone(&request_count),
+        fallback_activations: Arc::clone(&fallback_activations),
+        switch_on_attempt: None,
+        switched: false,
+    };
+    let cancellation_token = CancellationToken::new();
+    let cancel_after_failure = {
+        let cancellation = cancellation_token.clone();
+        let request_count = Arc::clone(&request_count);
+        async move {
+            loop {
+                if request_count.load(AtomicOrdering::SeqCst) > 0 {
+                    cancellation.cancel();
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        }
+    };
+    let sampling = crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+        tool_inputs_override: Some(test_tool_inputs(
+            Arc::clone(&session),
+            Arc::clone(&turn_context),
+        )),
+        sess: Arc::clone(&session),
+        turn_context: Arc::clone(&turn_context),
+        turn_store: Arc::clone(&turn_context.extension_data),
+        turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+        client_session: &mut client,
+        turn_metadata_header: None,
+        input: Vec::new(),
+        explicitly_enabled_connectors: &std::collections::HashSet::new(),
+        skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+        cancellation_token,
+        assistant_message_display_id: None,
+    });
+    let (result, ()) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        async { tokio::join!(sampling, cancel_after_failure) },
+    )
+    .await
+    .expect("cancellation must interrupt the retry backoff");
+    assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
+}
+
 /// The shared per-item byte table must not change a single field: projecting
 /// with cached costs and projecting from scratch must be byte-identical, for
 /// both the category breakdown and the token estimate.
