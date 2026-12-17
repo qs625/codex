@@ -5629,15 +5629,15 @@ button.input-fact-content {
   opacity: 0.5;
 }
 
-/* Read-only "queued input" strip above the composer. Lives outside the
-   conversation scroll container, so it never participates in message
-   virtualization. (No selector text here on purpose: a leading-dot class name
-   inside a comment would be picked up by the style assertions in
+/* Read-only "queued input" block. Lives inside the conversation flow via the
+   virtual list's extra-row slot, so it scrolls with the transcript instead of
+   sitting above the composer. (No selector text here on purpose: a leading-dot
+   class name inside a comment would be picked up by the style assertions in
    RightPanel.test.tsx.) */
 .queue-pending {
   flex: 0 0 auto;
-  margin: 0 14px;
-  padding: 8px 4px 10px;
+  margin: 0;
+  padding: 8px 0 10px;
   border-top: 1px solid rgba(16, 24, 40, 0.08);
   background: #fafaf9;
   color: #78716c;

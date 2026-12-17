@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { formatQueuedAge, QueuePendingInput } from "./QueuePendingInput";
+import {
+  estimateQueuePendingInputHeight,
+  formatQueuedAge,
+  orderQueuedInputItems,
+  QueuePendingInput,
+} from "./QueuePendingInput";
 import type { ThreadPendingInput } from "../types";
 import { localeStore } from "../i18n";
 
@@ -67,4 +72,40 @@ test("has list semantics and a single polite live region with no focusable contr
   assert.equal((markup.match(/aria-live="polite"/g) ?? []).length, 1);
   assert.doesNotMatch(markup, /<button/);
   assert.doesNotMatch(markup, /tabindex/i);
+});
+
+test("orders rows by queuedAtMs while keeping backend order for ties", () => {
+  const items = [
+    { id: "late", preview: "third", queuedAtMs: 300 },
+    { id: "first", preview: "first", queuedAtMs: 100 },
+    { id: "tie-a", preview: "tie a", queuedAtMs: 200 },
+    { id: "tie-b", preview: "tie b", queuedAtMs: 200 },
+  ];
+  assert.deepEqual(
+    orderQueuedInputItems(items).map((item) => item.id),
+    ["first", "tie-a", "tie-b", "late"],
+  );
+
+  const markup = render({ count: 4, items });
+  const firstIndex = markup.indexOf("first");
+  const tieAIndex = markup.indexOf("tie a");
+  const tieBIndex = markup.indexOf("tie b");
+  assert.ok(firstIndex >= 0 && firstIndex < tieAIndex);
+  assert.ok(tieAIndex < tieBIndex);
+  // Overflow is computed from the ordered list: the earliest three rows are
+  // kept and the latest one (queuedAtMs 300) is the one collapsed.
+  assert.equal((markup.match(/queue-pending__item/g) ?? []).length, 3);
+  assert.doesNotMatch(markup, /third/);
+  assert.match(markup, /1 more waiting/);
+});
+
+test("estimates the inline block height from the visible row count", () => {
+  assert.equal(estimateQueuePendingInputHeight(null), 0);
+  assert.equal(estimateQueuePendingInputHeight(pending(0, [])), 0);
+  const one = estimateQueuePendingInputHeight(pending(1, ["a"]));
+  const three = estimateQueuePendingInputHeight(pending(3, ["a", "b", "c"]));
+  const six = estimateQueuePendingInputHeight(pending(6, ["a", "b", "c", "d", "e", "f"]));
+  assert.ok(one < three);
+  // The overflow line adds height beyond three rows.
+  assert.ok(six > three);
 });

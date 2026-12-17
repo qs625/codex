@@ -760,7 +760,16 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         pendingBottomStickFrameRef.current = 0;
       }
     };
-  }, [cells, containerRef, hasPriorityScrollRequest, heightVersion, viewport.viewportHeight]);
+  }, [
+    cells,
+    containerRef,
+    hasPriorityScrollRequest,
+    heightVersion,
+    // Extra rows (retry status, queued input) change the flow height without
+    // changing `cells`; a thread pinned to the bottom must follow them.
+    layout,
+    viewport.viewportHeight,
+  ]);
 
   useEffect(() => {
     const nextFocusedItem =

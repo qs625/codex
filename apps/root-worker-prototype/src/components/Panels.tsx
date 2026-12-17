@@ -22,11 +22,17 @@ import { createPortal } from "react-dom";
 
 import { AgentTreeNode } from "./AgentTree";
 import { ApprovalRequestsPanel, ThinkingIndicator } from "./Conversation";
-import { ConversationVirtualList } from "./ConversationVirtualList";
+import {
+  ConversationVirtualList,
+  type ConversationVirtualExtraRow,
+} from "./ConversationVirtualList";
 import type { OpenRecordedPatch } from "./FileChangeRow";
 import { RunConfigPicker } from "./RunConfigPicker";
 import { ComposerUsageFooter } from "./ComposerUsageFooter";
-import { QueuePendingInput } from "./QueuePendingInput";
+import {
+  QueuePendingInput,
+  estimateQueuePendingInputHeight,
+} from "./QueuePendingInput";
 import {
   RETRY_ROW_HEIGHT,
   RetryStatusCard,
@@ -1736,19 +1742,43 @@ function ConversationPanelImpl({
   );
   const displayedConversationCells = retryRowPlacement.cells;
   const conversationExtraRows = useMemo(() => {
-    const index = retryRowPlacement.extraRowIndex;
-    if (!retryRow || index == null) {
-      return undefined;
-    }
-    return [
-      {
-        index,
+    const rows: ConversationVirtualExtraRow[] = [];
+    const retryIndex = retryRowPlacement.extraRowIndex;
+    if (retryRow && retryIndex != null) {
+      rows.push({
+        index: retryIndex,
         id: `retry:${retryRow.turnId ?? "turn"}`,
         estimatedHeight: RETRY_ROW_HEIGHT,
         node: <RetryStatusCard state={retryRow} />,
-      },
-    ];
-  }, [retryRow, retryRowPlacement]);
+      });
+    }
+    // Queued input stays in the transcript flow, after the last existing item
+    // and after the retry row when both land at the tail. Rows are ordered by
+    // enqueue time inside the component; the row is dropped as soon as the
+    // retry phase ends or the backend snapshot empties.
+    if (
+      isRetryWaiting &&
+      pendingInput &&
+      pendingInput.count > 0 &&
+      pendingInput.items.length > 0
+    ) {
+      rows.push({
+        index: displayedConversationCells.length - 1,
+        id: "queue-pending",
+        estimatedHeight: estimateQueuePendingInputHeight(pendingInput),
+        node: <QueuePendingInput pending={pendingInput} />,
+      });
+    }
+    return rows.length > 0 ? rows : undefined;
+  }, [
+    displayedConversationCells.length,
+    isRetryWaiting,
+    pendingInput,
+    retryRow,
+    retryRowPlacement.extraRowIndex,
+  ]);
+  const hasConversationFlowRows =
+    conversationCells.length > 0 || (conversationExtraRows?.length ?? 0) > 0;
 
   const conversationSearchMatches = conversationSearchResults.results;
   const safeActiveSearchIndex =
@@ -2017,7 +2047,7 @@ function ConversationPanelImpl({
             </p>
           </div>
         ) : selectedThread ? (
-          conversationCells.length > 0 ? (
+          hasConversationFlowRows ? (
             <MarkdownImageBasePathProvider
               basePath={selectedThread?.cwd ?? null}
             >
@@ -2058,8 +2088,6 @@ function ConversationPanelImpl({
         )}
         {isThinking ? <ThinkingIndicator /> : null}
       </div>
-
-      {isRetryWaiting ? <QueuePendingInput pending={pendingInput ?? null} /> : null}
 
       <footer className="composer-shell" ref={composerRef} style={{
         "--composer-max-height": `${Math.min(440, paneHeight * 0.45)}px`,
