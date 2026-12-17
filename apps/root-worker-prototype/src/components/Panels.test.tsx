@@ -516,6 +516,70 @@ test("ConversationPanel exposes queue-send only while the turn is retrying", () 
   assert.match(markup, /aria-label="Stop current turn"/);
   assert.match(markup, /queued message/);
   assert.match(markup, /class="queue-pending"/);
+  // The queue block lives inside the conversation flow, not above the composer.
+  const scrollStart = markup.indexOf('class="conversation-scroll"');
+  const queueIndex = markup.indexOf('class="queue-pending"');
+  const composerIndex = markup.indexOf('class="composer-shell"');
+  assert.ok(scrollStart >= 0 && queueIndex > scrollStart);
+  assert.ok(composerIndex > queueIndex);
+});
+
+test("ConversationPanel lands queued input after the last transcript cell in time order", () => {
+  const markup = renderConversationPanel({
+    selectedThread: {
+      ...makeThread("thread-1", "/work/alpha", "Alpha chat"),
+      lifecycleStatus: { type: "active", activeFlags: [] },
+      turns: [
+        {
+          id: "turn-1",
+          items: [],
+          itemsView: "full",
+          status: "running",
+          error: null,
+          startedAt: 1,
+          completedAt: null,
+          durationMs: null,
+        },
+      ],
+    },
+    conversationCells: [
+      {
+        id: "last-cell",
+        kind: "message",
+        entries: [
+          {
+            id: "last-entry",
+            kind: "message",
+            author: "Agent",
+            role: "agent",
+            text: "LAST_TRANSCRIPT_CELL",
+            timestamp: "17:15",
+            attachments: [],
+          },
+        ],
+      },
+    ],
+    retryRow: { phase: "waiting", attempt: 2, nextAttemptAtMs: Date.now() + 60_000 },
+    pendingInput: {
+      count: 2,
+      items: [
+        { id: "q-late", preview: "second queued", queuedAtMs: 200 },
+        { id: "q-early", preview: "first queued", queuedAtMs: 100 },
+      ],
+    },
+  });
+
+  const cellIndex = markup.indexOf("LAST_TRANSCRIPT_CELL");
+  const retryIndex = markup.indexOf('class="retry-inline"');
+  const queueIndex = markup.indexOf('class="queue-pending"');
+  const composerIndex = markup.indexOf('class="composer-shell"');
+  assert.ok(cellIndex >= 0 && retryIndex > cellIndex);
+  assert.ok(queueIndex > retryIndex, "queued input follows the retry row at the tail");
+  assert.ok(composerIndex > queueIndex);
+  assert.ok(
+    markup.indexOf("first queued") < markup.indexOf("second queued"),
+    "queued rows render in enqueue-time order",
+  );
 });
 
 test("ConversationPanel keeps a normal turn stop-only and hides the queue strip", () => {

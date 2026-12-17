@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import "../i18n/catalogs/composer";
 import { useI18n } from "../i18n/react";
@@ -8,6 +8,48 @@ import type { ThreadPendingInput } from "../types";
 const VISIBLE_ROWS = 3;
 /// Below this age the row shows `now`/`12s` and refreshes every second.
 const MINUTE_MS = 60_000;
+/// Fixed height of the inline queue block, derived from the single-line metrics
+/// in styles.css so the virtual list can reserve the right space before the row
+/// mounts. Keep these in sync with the queue-pending rules.
+const QUEUE_BLOCK_VERTICAL_CHROME_PX = 40;
+const QUEUE_ROW_STEP_PX = 21;
+const QUEUE_MORE_HEIGHT_PX = 23;
+
+/// Order queued rows by enqueue time, preserving backend order for ties.
+export function orderQueuedInputItems(
+  items: ThreadPendingInput["items"],
+): ThreadPendingInput["items"] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((left, right) => {
+      const leftMs = Number.isFinite(left.item.queuedAtMs)
+        ? left.item.queuedAtMs
+        : Number.POSITIVE_INFINITY;
+      const rightMs = Number.isFinite(right.item.queuedAtMs)
+        ? right.item.queuedAtMs
+        : Number.POSITIVE_INFINITY;
+      return leftMs === rightMs ? left.index - right.index : leftMs - rightMs;
+    })
+    .map(({ item }) => item);
+}
+
+/// Estimated height of the queue block for the virtual list's extra-row slot.
+export function estimateQueuePendingInputHeight(
+  pending: ThreadPendingInput | null | undefined,
+): number {
+  const items = pending?.items ?? [];
+  const count = pending?.count ?? 0;
+  if (count === 0 || items.length === 0) {
+    return 0;
+  }
+  const visibleCount = Math.min(items.length, VISIBLE_ROWS);
+  const remaining = count - visibleCount;
+  return (
+    QUEUE_BLOCK_VERTICAL_CHROME_PX +
+    visibleCount * QUEUE_ROW_STEP_PX +
+    (remaining > 0 ? QUEUE_MORE_HEIGHT_PX : 0)
+  );
+}
 
 /// Relative queue age: `now` under 10s, `Ns` under a minute, then `Nm`.
 /// Purely presentational; the queued timestamp itself is backend-owned.
@@ -40,16 +82,19 @@ function useQueueClock(items: ThreadPendingInput["items"]): number {
 
 /// Read-only projection of user input still waiting for the next turn.
 ///
-/// Rendered above the composer, outside `.conversation-scroll`. It never owns a
-/// control: no cancel, edit, reorder, or send-now action, and no focusable node,
-/// so the keyboard Tab order is unchanged.
+/// Rendered inside the conversation flow through the virtual list's extra-row
+/// slot. It never owns a control: no cancel, edit, reorder, or send-now action,
+/// and no focusable node, so the keyboard Tab order is unchanged.
 export function QueuePendingInput({
   pending,
 }: {
   pending: ThreadPendingInput | null | undefined;
 }) {
   const { t } = useI18n("composer");
-  const items = pending?.items ?? [];
+  const items = useMemo(
+    () => orderQueuedInputItems(pending?.items ?? []),
+    [pending?.items],
+  );
   const count = pending?.count ?? 0;
   const now = useQueueClock(items);
 
