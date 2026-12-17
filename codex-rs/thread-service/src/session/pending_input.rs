@@ -118,8 +118,10 @@ impl Session {
     /// Queue user input for the next turn regardless of the current turn state.
     ///
     /// Used by the explicit "queue while the turn is retrying" path. Unlike
-    /// `steer_input`, this never injects into the active turn, so the input
-    /// stays visible as unconsumed until the next turn starts.
+    /// `steer_input`, this never injects the input immediately. It stays visible
+    /// as unconsumed until either the running turn admits it at its next
+    /// sampling boundary (see `admit_idle_pending_input_for_active_turn`) or the
+    /// next turn starts.
     pub async fn queue_user_input_for_next_turn(
         self: &Arc<Self>,
         input: Vec<UserInput>,
@@ -188,14 +190,17 @@ impl Session {
     /// Admit the idle next-turn queue into the active turn when that turn can
     /// still accept asynchronous input.
     ///
-    /// This is the retry-boundary drain: input queued with `queueForNextTurn`
-    /// while the turn was waiting to retry must not stay parked until the turn
-    /// ends. Once the turn is about to build its next sampling request it can
-    /// consume the queue the same way a steer would.
+    /// This is the sampling-boundary drain: input queued with
+    /// `queueForNextTurn` (the composer's "send while retrying" affordance) must
+    /// not stay parked until the turn ends. Once the turn is about to build its
+    /// next sampling request it can consume the queue the same way a steer
+    /// would.
     ///
     /// Returns `false` when the queue was left untouched, either because there
     /// is no active turn, the turn has already deferred async input to the next
-    /// turn (answer boundary), or the idle queue is empty.
+    /// turn, or the idle queue is empty. The defer guard means "this turn
+    /// produced its final answer", not "this turn is no longer running": a turn
+    /// that is still working always accepts.
     #[expect(
         clippy::await_holding_invalid_type,
         reason = "turn acceptance and pending-input admission must remain scheduler-atomic"

@@ -9,9 +9,11 @@ import type { Turn } from "./Turn";
  * `thread/input` is the single "send this input" entry point. By default it
  * injects the input into the running turn (the same path a steer used) and
  * starts a new turn when the thread is idle. With `queueForNextTurn` the input
- * is parked on the idle next-turn queue instead, matching the composer's
- * "send in order" affordance; when the thread is idle the queued input starts
- * a new turn immediately.
+ * goes onto the idle next-turn queue instead, matching the composer's "send in
+ * order" affordance; a running turn that is still working admits it at its
+ * next sampling boundary, while a turn that has already produced its final
+ * answer leaves it parked. When the thread is idle the queued input starts a
+ * new turn immediately.
  *
  * The response carries the affected turn so callers can apply it directly; the
  * rest of the turn lifecycle still arrives through thread/turn notifications.
