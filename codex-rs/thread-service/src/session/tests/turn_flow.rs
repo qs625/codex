@@ -10695,6 +10695,7 @@ async fn unlimited_retry_backoff_still_honors_cancellation() {
             }
         }
     };
+    let explicitly_enabled_connectors = std::collections::HashSet::new();
     let sampling = crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
         tool_inputs_override: Some(test_tool_inputs(
             Arc::clone(&session),
@@ -10707,7 +10708,7 @@ async fn unlimited_retry_backoff_still_honors_cancellation() {
         client_session: &mut client,
         turn_metadata_header: None,
         input: Vec::new(),
-        explicitly_enabled_connectors: &std::collections::HashSet::new(),
+        explicitly_enabled_connectors: &explicitly_enabled_connectors,
         skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
         cancellation_token,
         assistant_message_display_id: None,
