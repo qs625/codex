@@ -440,7 +440,7 @@ test(
 
       const trigger = page.locator(".app-annotation-trigger");
       const create = page.getByRole("button", {
-        name: "New project or chat",
+        name: "New thread",
       });
       assert.equal(
         await page.getByRole("button", { name: "Annotate Morpheus UI" }).count(),
@@ -454,7 +454,7 @@ test(
       );
       assert.equal(
         await trigger.evaluate(
-          (element) => element.closest(".project-list-header") === null,
+          (element) => element.closest(".sidebar-tree-header") === null,
         ),
         true,
       );

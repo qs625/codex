@@ -8,9 +8,9 @@ import { buildConversationCells } from "../lib/conversationCompact";
 import { buildConversationSearchResults } from "../lib/conversationSearch";
 
 import type {
+  LocalAgentSidebar,
   NewThreadDraft,
-  ProjectAgentSidebar,
-  SidebarProjectNode,
+  SidebarTab,
   Thread,
   TreeNode,
 } from "../types";
@@ -21,8 +21,8 @@ const {
   ConversationSearchControls,
   NewThreadDialog,
   NewThreadPopover,
-  ProjectSection,
   SidebarPanel,
+  SidebarPanelImpl,
   TreeContextMenu,
   buildBlankChatThreadDraft,
   buildNewThreadDraft,
@@ -112,56 +112,17 @@ function makeNode(thread: Thread, children: TreeNode[] = []): TreeNode {
   };
 }
 
-function makeProject(
-  id: string,
-  label: string,
-  tree: TreeNode,
-  overrides: Partial<SidebarProjectNode> = {},
-): SidebarProjectNode {
-  return {
-    id,
-    label,
-    subtitle: `/work/${label}`,
-    cwd: `/work/${label}`,
-    statusClass: "todo",
-    updatedAt: 1,
-    tree,
-    descendantCount: 0,
-    activeCount: 0,
-    waitingCount: 0,
-    failedCount: 0,
-    ...overrides,
-  };
-}
-
-function makeChatSidebar(
-  overrides: Partial<ProjectAgentSidebar["chat"]> = {},
-): ProjectAgentSidebar["chat"] {
-  return {
-    id: "chat",
-    conversations: [],
-    ...overrides,
-  };
-}
-
-function makeSidebar(
-  projects: SidebarProjectNode[] = [],
-  chat: Partial<ProjectAgentSidebar["chat"]> = {},
-): ProjectAgentSidebar {
-  return {
-    projects,
-    chat: makeChatSidebar(chat),
-  };
+function makeLocalSidebar(roots: TreeNode[] = []): LocalAgentSidebar {
+  return { roots };
 }
 
 function renderSidebar(
-  sidebar: ProjectAgentSidebar,
+  sidebar: LocalAgentSidebar,
   options?: {
     globalAction?: React.ReactNode;
-    collapsedProjects?: string[];
+    cloudAgentGroup?: React.ReactNode;
+    sidebarTab?: SidebarTab;
     deletingThreadIds?: string[];
-    isCreatingChatThread?: boolean;
-    selectedProjectId?: string | null;
     selectedThreadId?: string | null;
     collapsedTreeNodes?: string[];
   },
@@ -169,28 +130,22 @@ function renderSidebar(
   return renderToStaticMarkup(
     <SidebarPanel
       globalAction={options?.globalAction}
-      collapsedProjectSet={new Set(options?.collapsedProjects ?? [])}
+      cloudAgentGroup={options?.cloudAgentGroup}
+      sidebarTab={options?.sidebarTab ?? "local"}
       collapsedSet={new Set(options?.collapsedTreeNodes ?? [])}
       deletingThreadIds={new Set(options?.deletingThreadIds ?? [])}
-      isCreatingChatThread={options?.isCreatingChatThread}
-      newProjectName="Project chat"
-      onArchiveChatThread={() => {}}
-      onArchiveProjectThread={() => {}}
-      onCreateChatThread={() => {}}
-      onCreateProjectThread={() => {}}
+      localSidebar={sidebar}
+      onArchiveRootThread={() => {}}
+      onArchiveThread={() => {}}
       onOpenMenu={() => {}}
-      onSelectProject={() => {}}
+      onSelectSidebarTab={() => {}}
       onSelectThread={() => {}}
-      onSetNewProjectName={() => {}}
       onOpenSettings={() => {}}
       onSubmitNewThreadDraft={() => {}}
-      onToggleProject={() => {}}
       onToggleTreeNode={() => {}}
-      projectSidebar={sidebar}
       runModels={[]}
       runModelsError={null}
       runModelsLoading={false}
-      selectedProjectId={options?.selectedProjectId ?? null}
       selectedThreadId={options?.selectedThreadId ?? null}
       workspacePath="/work/alpha"
     />,
@@ -341,122 +296,6 @@ function findElementByClassName(
 function assertSourceOrder(source: string, first: string, second: string) {
   assert.ok(source.indexOf(first) < source.indexOf(second));
 }
-
-test("SidebarPanel renders projects with nested subagents and no extra root row", () => {
-  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
-    makeNode(makeThread("owner-alpha", "/work/alpha", "owner_dev")),
-  ]);
-  const sidebar = makeSidebar([
-    makeProject("project:/work/alpha", "alpha", root, {
-      descendantCount: 1,
-      activeCount: 1,
-    }),
-    makeProject(
-      "project:/work/beta",
-      "beta",
-      makeNode(makeThread("root-beta", "/work/beta", "Beta chat")),
-    ),
-  ]);
-
-  const markup = renderSidebar(sidebar);
-
-  assert.match(markup, /Projects/);
-  assert.match(markup, /sidebar-window-drag-strip/);
-  assert.match(
-    markup,
-    /class="sidebar-section-header project-list-header"[\s\S]*section-heading[\s\S]*<h2>Projects<\/h2>[\s\S]*2 projects · 0 chats[\s\S]*class="sidebar-action-button project-create-button"/,
-  );
-  assert.match(markup, /alpha/);
-  assert.match(markup, /beta/);
-  assert.match(markup, /owner_dev/);
-  assert.match(markup, /class="tree-node tree-node-root project-tree-root"/);
-  assert.match(markup, /class="tree-node-button project-tree-button"/);
-  assert.match(markup, /aria-expanded="true"/);
-  assert.match(markup, /\/work\/alpha/);
-  assert.doesNotMatch(markup, /Alpha chat/);
-  assert.doesNotMatch(markup, /Beta chat/);
-  assert.doesNotMatch(markup, /Agent Tree/);
-  assert.doesNotMatch(markup, /New Root/);
-});
-
-test("ProjectSection uses the same identity and lifecycle hierarchy as agent rows", () => {
-  const rootThread = {
-    ...makeThread("root-alpha", "/work/alpha", "Alpha chat"),
-    agentRole: "project-pm",
-    lifecycleStatus: {
-      type: "waiting" as const,
-      reason: "child" as const,
-    },
-  };
-  const root = {
-    ...makeNode(rootThread),
-    path: "project-pm",
-  };
-  const project = makeProject("project:/work/alpha", "alpha", root, {
-    subtitle: "project-pm",
-    statusClass: "waiting-subagent",
-    descendantCount: 12,
-  });
-
-  const markup = renderSidebar(makeSidebar([project]));
-
-  assert.match(
-    markup,
-    /class="tree-node-copy project-tree-copy"[\s\S]*class="tree-node-identity"[\s\S]*<strong[^>]*>alpha<\/strong>[\s\S]*class="tree-node-role"[^>]*>project-pm<\/span>[\s\S]*class="tree-node-status">Waiting on subagent<\/span>/,
-  );
-  assert.match(
-    markup,
-    /tree-inline-status waiting-subagent[^>]*aria-label="Waiting on subagent"/,
-  );
-  assert.match(
-    markup,
-    /aria-label="alpha, project-pm, Waiting on subagent, 12 agents"/,
-  );
-  assert.match(
-    markup,
-    /class="tree-count project-tree-count">12 agents<\/span>/,
-  );
-  const previousLocale = localeStore.getSnapshot().preference;
-  const raw = JSON.stringify(project);
-  try {
-    for (const locale of ["zh-CN", "en"] as const) {
-      localeStore.setPreference(locale);
-      const switched = renderSidebar(makeSidebar([project]));
-      assert.match(switched, locale === "en" ? /12 agents/ : /12 个 Agent/);
-      assert.match(switched, locale === "en" ? /Waiting on subagent/ : /等待子 Agent/);
-      assert.equal(JSON.stringify(project), raw);
-    }
-  } finally { localeStore.setPreference(previousLocale); }
-});
-
-test("active project aggregate does not recolor a completed child", () => {
-  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
-    makeNode(
-      makeSubagentThread(
-        "completed-child",
-        "/work/alpha",
-        "completed_child",
-        "root-alpha",
-      ),
-    ),
-  ]);
-  const project = makeProject("project:/work/alpha", "alpha", root, {
-    statusClass: "doing",
-    activeCount: 1,
-    descendantCount: 1,
-  });
-
-  const markup = renderSidebar(makeSidebar([project]));
-
-  assert.match(
-    markup,
-    /project-tree-button[\s\S]*tree-inline-status doing[^>]*aria-label="Done"/,
-  );
-  assert.match(
-    markup,
-    /completed_child[\s\S]*tree-inline-status done[^>]*aria-label="Done"/,
-  );
-});
 
 test("ConversationPanel keeps thread metadata in the composer without placeholder buttons", () => {
   const markup = renderConversationPanel();
@@ -1118,7 +957,7 @@ test("ConversationPanel does not submit or select suggestions during IME composi
 });
 
 test("SidebarPanel exposes the settings action", () => {
-  const sidebar = makeSidebar();
+  const sidebar = makeLocalSidebar();
 
   const markup = renderSidebar(sidebar);
 
@@ -1164,166 +1003,6 @@ test("workspace keeps 4px resizers outside sidebar project-list polish", () => {
   );
 });
 
-test("SidebarPanel indents project subagents relative to the project header", () => {
-  const owner = makeNode(
-    makeSubagentThread("owner-alpha", "/work/alpha", "owner_dev", "root-alpha"),
-    [
-      makeNode(
-        makeSubagentThread(
-          "reviewer-alpha",
-          "/work/alpha",
-          "reviewer",
-          "owner-alpha",
-          2,
-        ),
-      ),
-    ],
-  );
-  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
-    owner,
-  ]);
-  const sidebar = makeSidebar(
-    [makeProject("project:/work/alpha", "alpha", root)],
-    { conversations: [makeNode(makeThread("chat-1", "", "General Q&A"))] },
-  );
-
-  const markup = renderSidebar(sidebar);
-
-  assert.match(markup, /class="tree-node " style="--depth:1"[\s\S]*owner_dev/);
-  assert.match(markup, /class="tree-node " style="--depth:2"[\s\S]*reviewer/);
-  assert.match(markup, /class="chat-list-row"[\s\S]*General Q&amp;A/);
-  assert.match(markup, /aria-label="Delete chat General Q&amp;A"/);
-  assert.doesNotMatch(markup, /tree-node-copy"><strong>General Q&amp;A/);
-});
-
-test("SidebarPanel keeps collapsed project children hidden across sidebar updates", () => {
-  const child = makeNode(makeThread("owner-alpha", "/work/alpha", "owner_dev"));
-  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
-    child,
-  ]);
-  const baseSidebar = makeSidebar([
-    makeProject("project:/work/alpha", "alpha", root),
-  ]);
-  const updatedSidebar: ProjectAgentSidebar = {
-    ...baseSidebar,
-    projects: [
-      makeProject("project:/work/alpha", "alpha", root, {
-        activeCount: 1,
-        waitingCount: 1,
-        descendantCount: 1,
-      }),
-    ],
-  };
-
-  const baseMarkup = renderSidebar(baseSidebar, {
-    collapsedProjects: ["project:/work/alpha"],
-  });
-  const updatedMarkup = renderSidebar(updatedSidebar, {
-    collapsedProjects: ["project:/work/alpha"],
-  });
-
-  assert.match(baseMarkup, /aria-expanded="false"/);
-  assert.doesNotMatch(baseMarkup, /owner_dev/);
-  assert.match(updatedMarkup, /aria-expanded="false"/);
-  assert.match(updatedMarkup, /active/);
-  assert.match(updatedMarkup, /waiting/);
-  assert.doesNotMatch(updatedMarkup, /owner_dev/);
-});
-
-test("SidebarPanel exposes project create and chat quick create", () => {
-  const sidebar = makeSidebar();
-
-  const markup = renderSidebar(sidebar);
-
-  assert.match(markup, /aria-label="New project or chat"/);
-  assert.match(markup, /class="sidebar-action-button project-create-button"/);
-  assert.match(markup, /aria-label="New chat"/);
-  assert.match(markup, /class="chat-create-button"/);
-  assert.doesNotMatch(markup, /New Chat/);
-  assert.doesNotMatch(markup, /Open Project/);
-  assert.doesNotMatch(markup, /id="new-thread-popover"/);
-});
-
-test("SidebarPanel keeps Annotate in global chrome outside Projects actions", () => {
-  const markup = renderSidebar(makeSidebar(), {
-    globalAction: (
-      <button type="button" aria-label="Annotate Morpheus UI">
-        Annotate
-      </button>
-    ),
-  });
-
-  const globalChrome = markup.slice(
-    markup.indexOf('class="sidebar-global-chrome"'),
-    markup.indexOf('class="sidebar-section-header project-list-header"'),
-  );
-  const projectActions = markup.slice(
-    markup.indexOf('class="sidebar-section-header project-list-header"'),
-    markup.indexOf('class="tree-scroll"'),
-  );
-  assert.match(globalChrome, /aria-label="Annotate Morpheus UI"/);
-  assert.doesNotMatch(projectActions, /aria-label="Annotate Morpheus UI"/);
-  assert.match(projectActions, /aria-label="New project or chat"/);
-  assert.equal(markup.match(/aria-label="Annotate Morpheus UI"/g)?.length, 1);
-});
-
-test("SidebarPanel keeps project header actions compact and visible", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-
-  assert.match(
-    css,
-    /\.project-create-button,\s*\.app-annotation-trigger \{[\s\S]*width: 24px;[\s\S]*height: 24px;[\s\S]*background: transparent;[\s\S]*color: #78716c;/,
-  );
-  assert.match(
-    css,
-    /\.project-list-header \{[\s\S]*grid-template-areas:[\s\S]*"heading actions";[\s\S]*-webkit-app-region: no-drag;/,
-  );
-  assert.match(
-    css,
-    /\.sidebar-window-drag-strip \{[\s\S]*grid-area: drag;[\s\S]*-webkit-app-region: drag;/,
-  );
-  assert.match(
-    css,
-    /\.sidebar-action-button \{[\s\S]*opacity: 0;[\s\S]*pointer-events: none;[\s\S]*transition:[\s\S]*opacity 120ms ease;/,
-  );
-  assert.match(
-    css,
-    /\.project-create-button,\s*\.app-annotation-trigger \{[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
-  );
-  assert.match(
-    css,
-    /\.chat-list-header:hover \.chat-create-button,[\s\S]*\.chat-list-header:focus-within \.chat-create-button \{[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
-  );
-});
-
-test("SidebarPanel keeps project create dialog stable during unrelated rerenders", () => {
-  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
-
-  assert.match(source, /const submitNewThreadDraftRef = useRef/);
-  assert.match(
-    source,
-    /submitNewThreadDraftRef\.current = onSubmitNewThreadDraft/,
-  );
-  assert.match(
-    source,
-    /const projectPathKey = projectSidebar\.projects[\s\S]*\.join\("\\u0000"\)/,
-  );
-  assert.match(
-    source,
-    /projectPathsRef\.current\?\.key !== projectPathKey[\s\S]*paths: projectSidebar\.projects\.map\(\(project\) => project\.cwd\)/,
-  );
-  assert.match(source, /const closeCreateMenu = useCallback/);
-  assert.match(source, /const submitNewThreadDraft = useCallback/);
-  assert.match(
-    source,
-    /<MemoizedNewThreadDialog[\s\S]*existingProjectPaths=\{projectPaths\}[\s\S]*onCancel=\{closeCreateMenu\}[\s\S]*onSubmit=\{submitNewThreadDraft\}/,
-  );
-  assert.match(
-    source,
-    /const MemoizedNewThreadDialog = memo\(NewThreadDialog\)/,
-  );
-});
-
 test("queued-input refresh reads only the metadata projection and never polls", () => {
   const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 
@@ -1337,31 +1016,8 @@ test("queued-input refresh reads only the metadata projection and never polls", 
   );
 });
 
-test("SidebarPanel disables chat quick create while a chat is being created", () => {
-  const sidebar = makeSidebar();
-
-  const markup = renderSidebar(sidebar, { isCreatingChatThread: true });
-
-  assert.match(markup, /class="chat-create-button"/);
-  assert.match(markup, /aria-label="New chat"/);
-  assert.match(markup, /disabled=""/);
-});
-
 test("buildBlankChatThreadDraft creates a cwd-free chat draft", () => {
   assert.deepEqual(buildBlankChatThreadDraft(), BLANK_THREAD_DRAFT);
-});
-
-test("Chat creation keeps its display title independent of the agent name field", () => {
-  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-
-  assert.match(
-    source,
-    /if \(draft\.mode === "chat"\) \{\s*await createProjectThread\("Chat", undefined, draft\);/,
-  );
-  assert.doesNotMatch(
-    source,
-    /if \(draft\.mode === "chat"\) \{\s*await createProjectThread\(draft\.taskName/,
-  );
 });
 
 test("Project creation no longer sends an agent identity to thread/start", () => {
@@ -1382,21 +1038,12 @@ test("Project creation no longer sends an agent identity to thread/start", () =>
   );
 });
 
-test("Workspace project lookup uses the same default identity as creation", () => {
-  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-
-  assert.match(
-    source,
-    /async function openWorkspaceProject\(\)[\s\S]*findProjectByRootIdentity\([\s\S]*projectCwd,[\s\S]*defaultNewThreadStartParams\(projectCwd\)\.pathPreview,[\s\S]*\)/,
-  );
-});
-
-test("NewThreadPopover renders thread/start parameter fields", () => {
+test("NewThreadPopover renders thread/start parameter fields without project/chat mode choice", () => {
   const markup = renderNewThreadPopover();
 
-  assert.match(markup, /New conversation/);
-  assert.match(markup, /Project path/);
-  assert.match(markup, /aria-label="Choose project folder"/);
+  assert.match(markup, /New thread/);
+  assert.match(markup, /Working directory/);
+  assert.match(markup, /aria-label="Choose working directory"/);
   assert.doesNotMatch(markup, /<span>Title<\/span>/);
   assert.match(markup, /Agent name/);
   assert.match(markup, /Path preview/);
@@ -1407,9 +1054,10 @@ test("NewThreadPopover renders thread/start parameter fields", () => {
   assert.match(markup, /Use default/);
   assert.match(markup, /reasoningEffort/);
   assert.match(markup, /serviceTier/);
-  assert.match(markup, /chats without a project stay in Chat/);
-  assert.match(markup, /Chat without project/);
-  assert.doesNotMatch(markup, /value="chat" disabled=""/);
+  assert.doesNotMatch(markup, /new-thread-mode/);
+  assert.doesNotMatch(markup, /Chat without project/);
+  assert.doesNotMatch(markup, /Project chat/);
+  assert.doesNotMatch(markup, /value="chat"/);
 });
 
 test("NewThreadDialog renders centered overlay around the existing form", () => {
@@ -1420,14 +1068,14 @@ test("NewThreadDialog renders centered overlay around the existing form", () => 
   assert.match(markup, /role="dialog"/);
   assert.match(markup, /aria-modal="true"/);
   assert.match(markup, /id="new-thread-popover"/);
-  assert.match(markup, /Project path/);
+  assert.match(markup, /Working directory/);
   assert.match(markup, /Agent name/);
   assert.match(markup, /Path preview/);
 });
 
 test("buildNewThreadDraft trims thread start params", () => {
   assert.deepEqual(
-    buildNewThreadDraft("project", "  /work/new  ", {
+    buildNewThreadDraft("  /work/new  ", {
       taskName: "  owner_dev  ",
       threadProvider: "  native  ",
       agentType: "  feature-owner  ",
@@ -1449,17 +1097,17 @@ test("buildNewThreadDraft trims thread start params", () => {
     },
   );
   assert.equal(
-    buildNewThreadDraft("project", "/work/new").taskName,
+    buildNewThreadDraft("/work/new").taskName,
     defaultNewThreadStartParams("/work/new").taskName,
   );
   assert.equal(
-    buildNewThreadDraft("project", "/work/new", {
+    buildNewThreadDraft("/work/new", {
       model: "   ",
     }).model,
     null,
   );
   assert.deepEqual(
-    buildNewThreadDraft("project", "/work/new", {
+    buildNewThreadDraft("/work/new", {
       taskName: " ",
     }),
     { ...BLANK_THREAD_DRAFT, mode: "project", projectPath: "/work/new" },
@@ -1683,119 +1331,119 @@ test("new thread defaults preserve manual task path edits", () => {
   });
 });
 
-test("SidebarPanel renders Chat group conversations separately", () => {
-  const activeChat = {
-    ...makeThread("chat-1", "", "Explain thread status updates"),
-    lifecycleStatus: { type: "active", activeFlags: ["running"] },
-  } satisfies Thread;
-  const waitingChat = {
-    ...makeThread("chat-2", "", "API question"),
-    lifecycleStatus: { type: "waiting", reason: "eventSubscription" },
-  } satisfies Thread;
-  const sidebar = makeSidebar([], {
-    conversations: [makeNode(activeChat), makeNode(waitingChat)],
-  });
-
-  const markup = renderSidebar(sidebar);
-
-  assert.match(markup, /Chat/);
-  assert.match(markup, /Explain thread status updates/);
-  assert.match(markup, /API question/);
-  assert.match(markup, /class="chat-list-row-shell"/);
-  assert.match(
-    markup,
-    /class="chat-list-row"[\s\S]*tree-inline-status chat-inline-status doing/,
-  );
-  assert.match(
-    markup,
-    /class="chat-list-row"[\s\S]*tree-inline-status chat-inline-status waiting-subscription/,
-  );
-  assert.match(markup, /aria-label="Active"/);
-  assert.match(markup, /aria-label="Waiting on subscription"/);
-  assert.match(
-    markup,
-    /aria-label="Delete chat Explain thread status updates"/,
-  );
-  assert.match(markup, /aria-label="Delete chat API question"/);
-  assert.match(markup, /No projects yet/);
-});
-
-test("SidebarPanel exposes project delete only on project roots", () => {
+test("SidebarPanel renders local/cloud tabs with local default and a non-interactive virtual root", () => {
   const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
-    makeNode(makeThread("owner-alpha", "/work/alpha", "owner_dev")),
+    makeNode(
+      makeSubagentThread("owner-alpha", "/work/alpha", "owner_dev", "root-alpha"),
+      [
+        makeNode(
+          makeSubagentThread(
+            "reviewer-alpha",
+            "/work/alpha",
+            "reviewer",
+            "owner-alpha",
+          ),
+        ),
+      ],
+    ),
   ]);
-  const sidebar = makeSidebar(
-    [makeProject("project:/work/alpha", "alpha", root)],
-    { conversations: [makeNode(makeThread("chat-1", "", "General Q&A"))] },
-  );
+  const markup = renderSidebar(makeLocalSidebar([root]));
 
-  const markup = renderSidebar(sidebar);
-
-  assert.match(markup, /aria-label="Delete project alpha"/);
-  assert.match(markup, /aria-label="Delete chat General Q&amp;A"/);
-  assert.doesNotMatch(markup, /Delete project owner_dev/);
-  assert.doesNotMatch(markup, /Delete project General Q&amp;A/);
-  assert.doesNotMatch(markup, /Delete chat owner_dev/);
-  assert.doesNotMatch(markup, /Delete chat Alpha chat/);
+  assert.match(markup, /role="tablist"/);
+  assert.match(markup, /role="tab" aria-selected="true"[^>]*>Local/);
+  assert.match(markup, /role="tab" aria-selected="false"[^>]*>Cloud/);
+  assert.match(markup, /data-virtual-root="true"/);
+  assert.match(markup, /aria-label="New thread"/);
+  assert.match(markup, /class="sidebar-action-button sidebar-create-thread-button"/);
+  assert.doesNotMatch(markup, /Projects/);
+  assert.doesNotMatch(markup, /projectCount|projects ·|chats/);
+  assert.doesNotMatch(markup, /aria-label="New chat"/);
+  assert.match(markup, /class="tree-node " style="--depth:1"[\s\S]*owner_dev/);
+  assert.match(markup, /class="tree-node " style="--depth:2"[\s\S]*reviewer/);
+  assert.match(markup, /aria-label="Delete thread Alpha chat"/);
+  assert.doesNotMatch(markup, /aria-label="Delete thread owner_dev"/);
+  assert.match(markup, /class="local-agent-tree"/);
 });
 
-test("SidebarPanel project delete avoids hidden layout space and reveals for pointer or keyboard focus", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-
-  assert.match(
-    css,
-    /\.project-delete-button \{[\s\S]*width: 0;[\s\S]*min-width: 0;[\s\S]*flex: 0 0 0;[\s\S]*margin: 0;[\s\S]*padding: 0;[\s\S]*overflow: hidden;[\s\S]*opacity: 0;[\s\S]*pointer-events: none;/,
-  );
-  assert.match(
-    css,
-    /\.project-tree-root:hover \.project-delete-button,\s*\.project-tree-root:focus-within \.project-delete-button,\s*\.project-delete-button:focus-visible \{[\s\S]*width: 24px;[\s\S]*flex-basis: 24px;[\s\S]*margin: 7px 5px 0 0;[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
-  );
+test("SidebarPanel tab buttons and new-thread button invoke their callbacks", () => {
+  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"));
+  const selectedTabs: SidebarTab[] = [];
+  const rendered: { element: React.ReactNode } = { element: null };
+  function SidebarHarness() {
+    rendered.element = SidebarPanelImpl({
+      collapsedSet: new Set(),
+      deletingThreadIds: new Set(),
+      localSidebar: makeLocalSidebar([root]),
+      onArchiveRootThread: () => {},
+      onArchiveThread: () => {},
+      onOpenMenu: () => {},
+      onSelectSidebarTab: (tab) => selectedTabs.push(tab),
+      onSelectThread: () => {},
+      onOpenSettings: () => {},
+      onSubmitNewThreadDraft: () => {},
+      onToggleTreeNode: () => {},
+      runModels: [],
+      runModelsError: null,
+      runModelsLoading: false,
+      sidebarTab: "local",
+      selectedThreadId: null,
+      workspacePath: "/work/alpha",
+    });
+    return rendered.element;
+  }
+  renderToStaticMarkup(<SidebarHarness />);
+  const cloudTab = findElementByAriaLabel(rendered.element, "Agent sources");
+  assert.ok(cloudTab);
+  const tabButtons: React.ReactElement<ReactElementProps>[] = [];
+  const collectTabs = (node: React.ReactNode) => {
+    if (!React.isValidElement(node)) return;
+    const element = node as React.ReactElement<ReactElementProps>;
+    if (element.props.role === "tab") tabButtons.push(element);
+    React.Children.forEach(element.props.children, collectTabs);
+  };
+  React.Children.forEach(rendered.element, collectTabs);
+  assert.equal(tabButtons.length, 2);
+  (tabButtons[1]!.props.onClick as () => void)();
+  assert.deepEqual(selectedTabs, ["cloud"]);
+  const createButton = findElementByAriaLabel(rendered.element, "New thread");
+  assert.ok(createButton);
+  assert.equal(typeof createButton.props.onClick, "function");
 });
 
-test("ProjectSection delete calls project archive without selecting the row", () => {
+test("SidebarPanel cloud tab shows only the cloud group under the virtual root", () => {
+  const markup = renderSidebar(makeLocalSidebar(), {
+    sidebarTab: "cloud",
+    cloudAgentGroup: <div data-cloud-group="true">cloud rows</div>,
+  });
+
+  assert.match(markup, /data-virtual-root="true"/);
+  assert.match(markup, /data-cloud-group="true"/);
+  assert.doesNotMatch(markup, /class="local-agent-tree"/);
+  assert.doesNotMatch(markup, /aria-label="New thread"/);
+});
+
+test("SidebarPanel local tab shows an empty state and keeps collapsed subagents hidden", () => {
   const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
-    makeNode(makeThread("owner-alpha", "/work/alpha", "owner_dev")),
+    makeNode(
+      makeSubagentThread("owner-alpha", "/work/alpha", "owner_dev", "root-alpha"),
+    ),
   ]);
-  const project = makeProject("project:/work/alpha", "alpha", root);
-  const archivedThreadIds: string[] = [];
-  const selectedThreadIds: string[] = [];
-  let stoppedPropagation = false;
-  const element = ProjectSection({
-    collapsedProjectSet: new Set(),
-    collapsedSet: new Set(),
-    deletingThreadIds: new Set(),
-    onArchiveProjectThread: (threadId: string) => {
-      archivedThreadIds.push(threadId);
-    },
-    onOpenMenu: (_menu) => {},
-    onSelectProject: (_projectId: string, threadId: string) => {
-      selectedThreadIds.push(threadId);
-    },
-    onSelectThread: (_threadId) => {},
-    onToggleProject: (_projectId) => {},
-    onToggleTreeNode: (_threadId) => {},
-    project,
-    selectedProjectId: null,
-    selectedThreadId: null,
+  const emptyMarkup = renderSidebar(makeLocalSidebar());
+  const collapsedMarkup = renderSidebar(makeLocalSidebar([root]), {
+    collapsedTreeNodes: ["root-alpha"],
   });
-  const deleteButton = findElementByAriaLabel(element, "Delete project alpha");
-
-  assert.ok(deleteButton);
-  const onClick = deleteButton.props.onClick as (event: {
-    stopPropagation: () => void;
-  }) => void;
-  onClick({
-    stopPropagation: () => {
-      stoppedPropagation = true;
-    },
+  const selectedMarkup = renderSidebar(makeLocalSidebar([root]), {
+    selectedThreadId: "owner-alpha",
   });
 
-  assert.deepEqual(archivedThreadIds, ["root-alpha"]);
-  assert.deepEqual(selectedThreadIds, []);
-  assert.equal(stoppedPropagation, true);
+  assert.match(emptyMarkup, /No threads yet\./);
+  assert.doesNotMatch(emptyMarkup, /No projects/);
+  assert.match(collapsedMarkup, /aria-expanded="false"/);
+  assert.doesNotMatch(collapsedMarkup, /owner_dev/);
+  assert.match(selectedMarkup, /data-thread-id="owner-alpha"[^>]*class="[^"]*selected|class="[^"]*selected[^"]*"[^>]*data-thread-id="owner-alpha"/);
 });
 
-test("TreeContextMenu routes project root deletion to the project archive callback", () => {
+test("TreeContextMenu routes root rows to root archive and subagents to agent delete", () => {
   const root = makeThread("root-alpha", "/work/alpha", "Alpha chat");
   const child = makeSubagentThread(
     "owner-alpha",
@@ -1803,16 +1451,14 @@ test("TreeContextMenu routes project root deletion to the project archive callba
     "owner_dev",
     "root-alpha",
   );
-  const archivedProjectThreadIds: string[] = [];
-  const archivedAgentThreadIds: string[] = [];
+  const archivedRoots: string[] = [];
+  const archivedAgents: string[] = [];
   const props: React.ComponentProps<typeof TreeContextMenu> = {
     deletingThreadIds: new Set(),
     threads: [root, child],
-    treeMenu: { threadId: "root-alpha", kind: "project", x: 10, y: 20 },
-    onArchiveProjectThread: (threadId: string) =>
-      archivedProjectThreadIds.push(threadId),
-    onArchiveThread: (threadId: string) =>
-      archivedAgentThreadIds.push(threadId),
+    treeMenu: { threadId: "root-alpha", x: 10, y: 20 },
+    onArchiveRootThread: (threadId: string) => archivedRoots.push(threadId),
+    onArchiveThread: (threadId: string) => archivedAgents.push(threadId),
   };
   const rendered: { element: React.ReactNode } = { element: null };
   function MenuHarness() {
@@ -1821,62 +1467,54 @@ test("TreeContextMenu routes project root deletion to the project archive callba
   }
   const markup = renderToStaticMarkup(<MenuHarness />);
 
-  assert.match(markup, /Delete Project Tree/);
+  assert.match(markup, /Delete Thread Tree/);
   const menuItem = findElementByClassName(
     rendered.element,
     "tree-context-menu-item danger",
   );
   assert.ok(menuItem);
-  const onClick = menuItem.props.onClick as () => void;
-  onClick();
-
-  assert.deepEqual(archivedProjectThreadIds, ["root-alpha"]);
-  assert.deepEqual(archivedAgentThreadIds, []);
+  (menuItem.props.onClick as () => void)();
+  assert.deepEqual(archivedRoots, ["root-alpha"]);
+  assert.deepEqual(archivedAgents, []);
 });
 
 test("SidebarPanel keeps deleting agents disabled with explicit accessible progress", () => {
   const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
-    makeNode(makeThread("owner-alpha", "/work/alpha", "owner_dev")),
+    makeNode(
+      makeSubagentThread("owner-alpha", "/work/alpha", "owner_dev", "root-alpha"),
+    ),
   ]);
-  const markup = renderSidebar(
-    makeSidebar([makeProject("project:/work/alpha", "alpha", root)]),
-    { deletingThreadIds: ["owner-alpha"] },
-  );
+  const markup = renderSidebar(makeLocalSidebar([root]), {
+    deletingThreadIds: ["owner-alpha"],
+  });
 
   assert.match(markup, /tree-node-button[^"]*deleting/);
   assert.match(markup, /data-thread-id="owner-alpha"[^>]*disabled/);
   assert.match(markup, /aria-label="owner_dev, Complete, Done, Deleting"/);
 });
 
-test("SidebarPanel keeps chat as a flat list outside tree collapse", () => {
-  const child = makeNode(
-    makeThread("owner-alpha", "/work/alpha", "owner_dev"),
-    [makeNode(makeThread("reviewer-alpha", "/work/alpha", "reviewer"))],
-  );
-  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
-    child,
-  ]);
-  const sidebar = makeSidebar(
-    [makeProject("project:/work/alpha", "alpha", root)],
-    { conversations: [makeNode(makeThread("chat-1", "", "General Q&A"))] },
-  );
+test("SidebarPanel keeps the new-thread dialog stable across rerenders", () => {
+  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
 
-  const projectCollapsed = renderSidebar(sidebar, {
-    collapsedProjects: ["project:/work/alpha"],
-  });
-  const treeCollapsed = renderSidebar(sidebar, {
-    collapsedTreeNodes: ["owner-alpha"],
-  });
-  const selectedChat = renderSidebar(sidebar, { selectedThreadId: "chat-1" });
-
-  assert.doesNotMatch(projectCollapsed, /owner_dev/);
-  assert.match(treeCollapsed, /owner_dev/);
-  assert.doesNotMatch(treeCollapsed, /reviewer/);
-  assert.match(treeCollapsed, /Chat/);
-  assert.match(treeCollapsed, /General Q&amp;A/);
-  assert.match(selectedChat, /class="chat-list-row-shell selected"/);
-  assert.match(selectedChat, /data-thread-id="chat-1"/);
-  assert.doesNotMatch(selectedChat, /tree-node-copy"><strong>General Q&amp;A/);
+  assert.match(source, /const submitNewThreadDraftRef = useRef/);
+  assert.match(
+    source,
+    /submitNewThreadDraftRef\.current = onSubmitNewThreadDraft/,
+  );
+  assert.match(
+    source,
+    /const existingPathsKey = existingThreadPaths\.join\("\\u0000"\)/,
+  );
+  assert.match(source, /const closeCreateMenu = useCallback/);
+  assert.match(source, /const submitNewThreadDraft = useCallback/);
+  assert.match(
+    source,
+    /<MemoizedNewThreadDialog[\s\S]*existingProjectPaths=\{existingPaths\}[\s\S]*onCancel=\{closeCreateMenu\}[\s\S]*onSubmit=\{submitNewThreadDraft\}/,
+  );
+  assert.match(
+    source,
+    /const MemoizedNewThreadDialog = memo\(NewThreadDialog\)/,
+  );
 });
 
 test("the config workspace stays off the first-paint bundle", () => {

@@ -27,7 +27,6 @@ import {
 import {
   buildBlankChatThreadDraft,
   ConversationPanel,
-  defaultNewThreadStartParams,
   SidebarPanel,
   TreeContextMenu,
 } from "./components/Panels";
@@ -188,11 +187,10 @@ import {
   applyOrQueueInitializedThreadUpdate,
   applyPendingThreadUpdates,
   buildCurrentThreadTodoItems,
-  buildProjectAgentSidebar,
+  buildLocalAgentSidebar,
   buildSidebarNavigationIndex,
   buildSidebarStructureKey,
   canReclaimIdleThreadTurns,
-  findProjectByRootIdentity,
   getAgentRoleLabel,
   getThreadItemNotificationSyntheticTurnStatus,
   getThreadSubtreeIds,
@@ -208,12 +206,10 @@ import {
   isRootThread,
   isSubagentThread,
   markThreadCommandExecutionRunning,
-  mergeDefaultCollapsedProjectIds,
   normalizeProjectCwd,
   normalizeThreadSnapshot,
-  orderSidebarProjectsStable,
-  pickBootstrapInitialProjectThread,
-  pickInitialProjectThread,
+  pickBootstrapInitialLocalThread,
+  pickInitialLocalThread,
   pendingInputEqual,
   queuePendingThreadUpdate,
   reclaimThreadTurns,
@@ -243,7 +239,6 @@ import {
   removeThreadTreeSelectionRevealIds,
   setThreadTreeExpansionPreference,
   storeThreadTreeExpansionPreferences,
-  suppressProjectTreeSelectionReveal,
   suppressThreadTreeSelectionReveal,
 } from "./lib/threadTreeExpansionPreferences";
 import {
@@ -281,6 +276,7 @@ import type {
   ThreadSkill,
   ThreadTokenUsage,
   ThreadUsage,
+  SidebarTab,
   TreeMenuState,
   Turn,
 } from "./types";
@@ -530,7 +526,6 @@ function App() {
     useState<string | null>(null);
   const [cloudAgentCreatePending, setCloudAgentCreatePending] = useState(false);
   const cloudAgentSnapshot = useCloudAgentSnapshot(cloudAgentApi);
-  const [newProjectName, setNewProjectName] = useState("Project chat");
   const [errorState, setError] = useState<string | AppProductError | UiError | null>(null);
   const error = appErrorText(errorState);
   const [threadTreeExpansionPreferences, setThreadTreeExpansionPreferences] =
@@ -538,7 +533,7 @@ function App() {
   const [threadTreeSelectionReveal, setThreadTreeSelectionReveal] = useState(
     emptyThreadTreeSelectionRevealState,
   );
-  const [collapsedProjectIds, setCollapsedProjectIds] = useState<string[]>([]);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("local");
   const [treeMenu, setTreeMenu] = useState<TreeMenuState | null>(null);
   const [rightPanelView, setRightPanelView] = useState<RightPanelView>(
     readStoredRightPanelView,
@@ -702,8 +697,6 @@ function App() {
   const threadMessageSubmissionGateRef = useRef(
     createThreadMessageSubmissionGate(),
   );
-  const touchedProjectCollapseIdsRef = useRef<Set<string>>(new Set());
-  const projectOrderIdsRef = useRef<string[]>([]);
   threadsRef.current = threads;
   workspaceTabsRef.current = workspaceTabs;
 
@@ -1381,50 +1374,28 @@ function App() {
     () => threads.map(buildSidebarStructureKey).join("\u0001"),
     [threads],
   );
-  const rawProjectSidebar = useMemo(
-    () => buildProjectAgentSidebar(threads),
+  const localSidebar = useMemo(
+    () => buildLocalAgentSidebar(threads),
     // `threads` is intentionally read through `sidebarStructureKey`: when only
     // turn content changed, the key is unchanged and the previous sidebar is
     // reused. `locale` re-runs the build so localized labels refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sidebarStructureKey, locale],
   );
-  const projectSidebar = useMemo(() => {
-    const orderedProjects = orderSidebarProjectsStable(
-      rawProjectSidebar.projects,
-      projectOrderIdsRef.current,
-    );
-    return {
-      ...rawProjectSidebar,
-      projects: orderedProjects,
-    };
-  }, [rawProjectSidebar]);
-  useEffect(() => {
-    projectOrderIdsRef.current = projectSidebar.projects.map(
-      (project) => project.id,
-    );
-  }, [projectSidebar.projects]);
-  const projectIds = useMemo(
-    () => projectSidebar.projects.map((project) => project.id),
-    [projectSidebar],
-  );
   const todoItems = useMemo(
     () => buildCurrentThreadTodoItems(sessionThreads, selectedThreadId, "all"),
     [selectedThreadId, sessionThreads, locale],
   );
   const sidebarNavigationIndex = useMemo(
-    () => buildSidebarNavigationIndex(projectSidebar, threads),
+    () => buildSidebarNavigationIndex(localSidebar, threads),
     // Only thread structure (ids/parentage) feeds the navigation index; keying
     // on `sidebarStructureKey` keeps it (and the collapse/selection sets it
     // drives) stable across turn-content-only snapshots, so the memoized
     // sidebar tree can skip re-rendering.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectSidebar, sidebarStructureKey],
+    [localSidebar, sidebarStructureKey],
   );
   const expandableThreadIds = sidebarNavigationIndex.expandableThreadIds;
-  const selectedProjectId = selectedThreadId
-    ? (sidebarNavigationIndex.projectIdByThreadId.get(selectedThreadId) ?? null)
-    : null;
   const collapsedSet = useMemo(() => {
     return collapsedThreadIdsFromPreferences(
       expandableThreadIds,
@@ -1436,26 +1407,6 @@ function App() {
     threadTreeSelectionReveal.revealedThreadIds,
     threadTreeExpansionPreferences,
   ]);
-  const collapsedProjectSet = useMemo(() => {
-    const revealedProjectIds = new Set(
-      threadTreeSelectionReveal.revealedProjectIds,
-    );
-    return new Set(
-      collapsedProjectIds.filter(
-        (projectId) => !revealedProjectIds.has(projectId),
-      ),
-    );
-  }, [collapsedProjectIds, threadTreeSelectionReveal.revealedProjectIds]);
-
-  useEffect(() => {
-    setCollapsedProjectIds((current) =>
-      mergeDefaultCollapsedProjectIds(
-        current,
-        projectIds,
-        touchedProjectCollapseIdsRef.current,
-      ),
-    );
-  }, [projectIds]);
 
   useEffect(() => {
     const explicitlyExpandedThreadIds = expandedThreadIdsFromPreferences(
@@ -1466,19 +1417,16 @@ function App() {
           navigationIndex: sidebarNavigationIndex,
           threadId: selectedThreadId,
         })
-      : { threadIds: [], projectId: null };
+      : { threadIds: [] };
     setThreadTreeSelectionReveal((current) =>
       reconcileThreadTreeSelectionReveal({
         state: current,
         selectedThreadId,
         threadIds: reveal.threadIds,
-        projectId: reveal.projectId,
         explicitlyExpandedThreadIds,
-        collapsedProjectIds: new Set(collapsedProjectIds),
       }),
     );
   }, [
-    collapsedProjectIds,
     sidebarNavigationIndex,
     selectedThreadId,
     threadTreeExpansionPreferences,
@@ -1499,12 +1447,6 @@ function App() {
         storeThreadTreeExpansionPreferences(next);
         return next;
       });
-      touchedProjectCollapseIdsRef.current.clear();
-      setCollapsedProjectIds(
-        buildProjectAgentSidebar(normalizedThreads).projects.map(
-          (project) => project.id,
-        ),
-      );
       setThreads(normalizedThreads.map(applyQueuedThreadUpdates));
       const excludedInitialThreadIds = payload.materializedSelfThreadId
         ? new Set([payload.materializedSelfThreadId])
@@ -1522,7 +1464,7 @@ function App() {
         setSelectedThreadId(rendererRetryThread.id);
         return;
       }
-      const preferredProjectThread = pickBootstrapInitialProjectThread(
+      const preferredProjectThread = pickBootstrapInitialLocalThread(
         normalizedThreads,
         {
           focusThreadId: payload.autoResume?.focusThreadId,
@@ -2039,7 +1981,7 @@ function App() {
       const next = current.filter((thread) => !threadIdSet.has(thread.id));
       setSelectedThreadId((selected) =>
         selected && threadIdSet.has(selected)
-          ? (pickInitialProjectThread(next)?.id ?? null)
+          ? (pickInitialLocalThread(next)?.id ?? null)
           : selected,
       );
       return next;
@@ -2274,54 +2216,15 @@ function App() {
     }
   }
 
-  async function openWorkspaceProject() {
-    const projectCwd = normalizeProjectCwd(workspace);
-    if (!projectCwd) {
-      setError({ messageKey: "workspaceRequired" });
-      return;
-    }
-    const existingProject = findProjectByRootIdentity(
-      projectSidebar.projects,
-      projectCwd,
-      defaultNewThreadStartParams(projectCwd).pathPreview,
-    );
-    if (existingProject) {
-      expandProjectSection(existingProject.id);
-      selectThread(existingProject.tree.threadId);
-      return;
-    }
-    await createProjectThread(
-      newProjectName.trim() || "Project chat",
-      projectCwd,
-    );
-  }
-
   async function submitNewThreadDraft(draft: NewThreadDraft) {
-    if (draft.mode === "chat") {
-      await createProjectThread("Chat", undefined, draft);
-      return;
-    }
-    const projectCwd = normalizeProjectCwd(draft.projectPath);
-    if (!projectCwd) {
-      setError({ messageKey: "projectRequired" });
-      return;
-    }
-    const existingProject = findProjectByRootIdentity(
-      projectSidebar.projects,
-      projectCwd,
-      // Root identity is client-derived from the cwd basename now (the server
-      // no longer receives a task name), so match on that same identity.
-      defaultNewThreadStartParams(projectCwd).pathPreview,
-    );
-    if (existingProject) {
-      setError(null);
-      expandProjectSection(existingProject.id);
-      selectThread(existingProject.tree.threadId);
+    const threadCwd = normalizeProjectCwd(draft.projectPath);
+    if (!threadCwd) {
+      setError({ messageKey: "workspaceRequired" });
       return;
     }
     await createProjectThread(
       draft.taskName || "Project chat",
-      projectCwd,
+      threadCwd,
       draft,
     );
   }
@@ -2867,40 +2770,10 @@ function App() {
     }
   }
 
-  async function archiveChatThread(threadId: string) {
+  async function archiveRootThread(threadId: string) {
     setError(null);
     setTreeMenu(null);
     try {
-      const chatThreadIds = new Set(
-        projectSidebar.chat.conversations.map((node) => node.threadId),
-      );
-      if (!chatThreadIds.has(threadId)) {
-        setError({ messageKey: "chatDelete" });
-        return;
-      }
-      const archive = window.codexDesktop.archiveThread;
-      if (typeof archive !== "function") {
-        setError({ messageKey: "archiveUnavailable" });
-        return;
-      }
-      await archive(threadId);
-      removeThreadLocally(getThreadSubtreeIds(threads, threadId));
-    } catch (archiveError) {
-      setError(toErrorMessage(archiveError));
-    }
-  }
-
-  async function archiveProjectThread(threadId: string) {
-    setError(null);
-    setTreeMenu(null);
-    try {
-      const projectThreadIds = new Set(
-        projectSidebar.projects.map((project) => project.tree.threadId),
-      );
-      if (!projectThreadIds.has(threadId)) {
-        setError({ messageKey: "projectDelete" });
-        return;
-      }
       const archive = window.codexDesktop.archiveThread;
       if (typeof archive !== "function") {
         setError({ messageKey: "archiveUnavailable" });
@@ -2935,30 +2808,6 @@ function App() {
     });
   }
 
-  function toggleProject(projectId: string) {
-    touchedProjectCollapseIdsRef.current.add(projectId);
-    setThreadTreeSelectionReveal((current) =>
-      suppressProjectTreeSelectionReveal(current, projectId),
-    );
-    const shouldCollapse = !collapsedProjectSet.has(projectId);
-    setCollapsedProjectIds((current) => {
-      const currentlyCollapsed = current.includes(projectId);
-      if (shouldCollapse === currentlyCollapsed) {
-        return current;
-      }
-      return shouldCollapse
-        ? [...current, projectId]
-        : current.filter((value) => value !== projectId);
-    });
-  }
-
-  function expandProjectSection(projectId: string) {
-    touchedProjectCollapseIdsRef.current.add(projectId);
-    setCollapsedProjectIds((current) =>
-      current.filter((collapsedProjectId) => collapsedProjectId !== projectId),
-    );
-  }
-
   function selectThread(threadId: string) {
     if (threadId !== selectedThreadIdRef.current) {
       finishClientOperation(clientOperationRef.current, "superseded");
@@ -2968,10 +2817,6 @@ function App() {
     openConversationWorkspaceTab(threadId);
     prepareThreadSelectionHydration(threadId);
     setSelectedThreadId(threadId);
-  }
-
-  function selectProject(_projectId: string, threadId: string) {
-    selectThread(threadId);
   }
 
   function prepareThreadSelectionHydration(threadId: string) {
@@ -4539,66 +4384,37 @@ function App() {
   // `SidebarTreeContent` skip re-rendering when only conversation turn content
   // changed.
   const sidebarHandlersRef = useRef({
-    archiveChatThread,
-    archiveProjectThread,
-    createBlankChatThread,
-    openWorkspaceProject,
+    archiveRootThread,
+    archiveThread,
     setTreeMenu,
-    selectProject,
     selectThread,
-    setNewProjectName,
-    toggleProject,
     toggleTreeNode,
     openConfigWorkspace,
     submitNewThreadDraft,
     openApplicationSettings,
   });
   sidebarHandlersRef.current = {
-    archiveChatThread,
-    archiveProjectThread,
-    createBlankChatThread,
-    openWorkspaceProject,
+    archiveRootThread,
+    archiveThread,
     setTreeMenu,
-    selectProject,
     selectThread,
-    setNewProjectName,
-    toggleProject,
     toggleTreeNode,
     openConfigWorkspace,
     submitNewThreadDraft,
     openApplicationSettings,
   };
-  const sidebarOnArchiveChatThread = useCallback((threadId: string) => {
-    void sidebarHandlersRef.current.archiveChatThread(threadId);
+  const sidebarOnArchiveRootThread = useCallback((threadId: string) => {
+    void sidebarHandlersRef.current.archiveRootThread(threadId);
   }, []);
-  const sidebarOnArchiveProjectThread = useCallback((threadId: string) => {
-    void sidebarHandlersRef.current.archiveProjectThread(threadId);
-  }, []);
-  const sidebarOnCreateChatThread = useCallback(() => {
-    void sidebarHandlersRef.current.createBlankChatThread();
-  }, []);
-  const sidebarOnCreateProjectThread = useCallback(() => {
-    void sidebarHandlersRef.current.openWorkspaceProject();
+  const sidebarOnArchiveThread = useCallback((threadId: string) => {
+    void sidebarHandlersRef.current.archiveThread(threadId);
   }, []);
   const sidebarOnOpenMenu = useCallback(
     (menu: TreeMenuState | null) => sidebarHandlersRef.current.setTreeMenu(menu),
     [],
   );
-  const sidebarOnSelectProject = useCallback(
-    (projectId: string, threadId: string) =>
-      sidebarHandlersRef.current.selectProject(projectId, threadId),
-    [],
-  );
   const sidebarOnSelectThread = useCallback(
     (threadId: string) => sidebarHandlersRef.current.selectThread(threadId),
-    [],
-  );
-  const sidebarOnSetNewProjectName = useCallback(
-    (value: string) => sidebarHandlersRef.current.setNewProjectName(value),
-    [],
-  );
-  const sidebarOnToggleProject = useCallback(
-    (projectId: string) => sidebarHandlersRef.current.toggleProject(projectId),
     [],
   );
   const sidebarOnToggleTreeNode = useCallback(
@@ -4894,28 +4710,21 @@ function App() {
             </Suspense>
           }
           collapsedSet={collapsedSet}
-          collapsedProjectSet={collapsedProjectSet}
           deletingThreadIds={deletingThreadIds}
-          isCreatingChatThread={isCreatingChatThread}
-          newProjectName={newProjectName}
-          onArchiveChatThread={sidebarOnArchiveChatThread}
-          onArchiveProjectThread={sidebarOnArchiveProjectThread}
-          onCreateChatThread={sidebarOnCreateChatThread}
-          onCreateProjectThread={sidebarOnCreateProjectThread}
+          localSidebar={localSidebar}
+          onArchiveRootThread={sidebarOnArchiveRootThread}
+          onArchiveThread={sidebarOnArchiveThread}
           onOpenMenu={sidebarOnOpenMenu}
-          onSelectProject={sidebarOnSelectProject}
+          onSelectSidebarTab={setSidebarTab}
           onSelectThread={sidebarOnSelectThread}
-          onSetNewProjectName={sidebarOnSetNewProjectName}
           onOpenSettings={sidebarOnOpenSettings}
           settingsAction={sidebarSettingsAction}
+          sidebarTab={sidebarTab}
           onSubmitNewThreadDraft={sidebarOnSubmitNewThreadDraft}
-          onToggleProject={sidebarOnToggleProject}
           onToggleTreeNode={sidebarOnToggleTreeNode}
-          projectSidebar={projectSidebar}
           runModels={runModels}
           runModelsError={runModelsError}
           runModelsLoading={runModelsLoading}
-          selectedProjectId={selectedProjectId}
           selectedThreadId={selectedThreadId}
           workspacePath={workspace}
         />
@@ -5496,8 +5305,8 @@ function App() {
         deletingThreadIds={deletingThreadIds}
         threads={threads}
         treeMenu={treeMenu}
-        onArchiveProjectThread={(threadId) =>
-          void archiveProjectThread(threadId)
+        onArchiveRootThread={(threadId) =>
+          void archiveRootThread(threadId)
         }
         onArchiveThread={(threadId) => void archiveThread(threadId)}
       />

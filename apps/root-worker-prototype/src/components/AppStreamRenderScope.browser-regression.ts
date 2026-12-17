@@ -53,7 +53,7 @@ async function resetCounters(page: Page): Promise<void> {
 }
 
 // Faithfully mirrors App's render topology on a realistic 61-thread sidebar:
-// threads state (real reducer) at the root, metadata-gated projectSidebar and
+// threads state (real reducer) at the root, metadata-gated localSidebar and
 // workspace-tab sync, and the real (now memoized) SidebarPanel + ConversationPanel.
 test(
   "selected-thread streaming bails out the sidebar; metadata changes still re-render it",

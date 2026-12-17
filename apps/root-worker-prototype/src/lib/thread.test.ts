@@ -19,12 +19,11 @@ import {
   applyOrQueueInitializedThreadUpdate,
   applyPendingThreadUpdates,
   buildAgentTree,
-  buildProjectAgentSidebar,
+  buildLocalAgentSidebar,
   buildSidebarNavigationIndex,
   buildSidebarStructureKey,
   buildCurrentThreadTodoItems,
   formatUpdatedLabel,
-  findProjectByRootIdentity,
   getAgentRoleLabel,
   getInterruptibleTurn,
   getPresenceLabel,
@@ -41,13 +40,11 @@ import {
   isThreadThinking,
   isActiveTurnMismatchError,
   markThreadCommandExecutionRunning,
-  mergeDefaultCollapsedProjectIds,
   mergeThreadLifecycleStatus,
   mergeThreadSnapshot,
   normalizeThreadSnapshot,
-  orderSidebarProjectsStable,
-  pickBootstrapInitialProjectThread,
-  pickInitialProjectThread,
+  pickBootstrapInitialLocalThread,
+  pickInitialLocalThread,
   preserveTerminalLifecycleStatus,
   pruneThreadToLatestCommittedCompaction,
   queuePendingThreadUpdate,
@@ -56,7 +53,6 @@ import {
   selectThreadTreeSession,
   threadSidebarSelectionReveal,
   threadItemsEqual,
-  rootAgentPathFromTaskName,
   threadDisplayStatusClass,
   threadStatusClass,
   treeThreadLifecycleStatusClass,
@@ -934,7 +930,7 @@ test("buildSidebarStructureKey ignores turn content but tracks structure", () =>
   );
 });
 
-test("buildProjectAgentSidebar groups parentless project chat roots by cwd", () => {
+test("buildLocalAgentSidebar puts every parentless root under one flat virtual root", () => {
   const projectA = makeSidebarThread({
     id: "project-a",
     name: "Alpha chat",
@@ -949,418 +945,234 @@ test("buildProjectAgentSidebar groups parentless project chat roots by cwd", () 
     createdAt: 2,
     updatedAt: 8,
   });
-  const owner = makeSubagentThread("owner-a", "project-a", "/root/owner");
-
-  const sidebar = buildProjectAgentSidebar([projectA, projectB, owner]);
-
-  assert.deepEqual(
-    sidebar.projects.map((project) => project.label),
-    ["alpha", "beta"],
-  );
-  const alpha = sidebar.projects.find(
-    (project) => project.cwd === "/work/alpha",
-  );
-  assert.equal(alpha?.subtitle, "Default Agent");
-  assert.notEqual(alpha?.subtitle, "/work/alpha");
-  assert.equal(alpha?.tree.threadId, "project-a");
-  assert.equal(alpha?.tree.label, "alpha");
-  assert.equal(alpha?.tree.path, "Default Agent");
-  assert.equal(alpha?.tree.children[0]?.threadId, "owner-a");
-  assert.equal(alpha?.descendantCount, 1);
-});
-
-test("buildProjectAgentSidebar orders projects by the newest descendant update", () => {
-  const olderAlphaRoot = makeSidebarThread({
-    id: "alpha-root",
+  const chat = makeSidebarThread({
+    id: "chat",
+    name: "General Q&A",
+    cwd: "",
+    createdAt: 3,
+    updatedAt: 5,
+  });
+  const owner = makeSubagentThread("owner-a", "project-a", "/root/owner", {
     cwd: "/work/alpha",
-    updatedAt: 1,
-  });
-  const newestAlphaChild = makeSubagentThread(
-    "alpha-child",
-    olderAlphaRoot.id,
-    "/root/alpha-child",
-    { updatedAt: 100 },
-  );
-  const newerBetaRoot = makeSidebarThread({
-    id: "beta-root",
-    cwd: "/work/beta",
-    updatedAt: 50,
   });
 
-  const sidebar = buildProjectAgentSidebar([
-    olderAlphaRoot,
-    newerBetaRoot,
-    newestAlphaChild,
-  ]);
+  const sidebar = buildLocalAgentSidebar([projectA, projectB, chat, owner]);
 
   assert.deepEqual(
-    sidebar.projects.map((project) => [project.label, project.updatedAt]),
-    [
-      ["alpha", 100],
-      ["beta", 50],
-    ],
+    sidebar.roots.map((root) => root.threadId),
+    ["project-a", "project-b", "chat"],
   );
+  const alpha = sidebar.roots.find((root) => root.threadId === "project-a");
+  assert.equal(alpha?.label, "Alpha chat");
+  assert.equal(alpha?.path, "alpha");
+  assert.equal(alpha?.children[0]?.threadId, "owner-a");
+  assert.equal(alpha?.descendantCount, 1);
+  assert.equal(sidebar.roots[1]?.path, "beta");
+  assert.equal(sidebar.roots[2]?.path, "Chat");
 });
 
-test("buildProjectAgentSidebar hides identity-less legacy subagents instead of fabricating projects", () => {
+test("buildLocalAgentSidebar shows cwd folder name as root subtitle and keeps chat roots ungrouped", () => {
+  const project = makeSidebarThread({
+    id: "project",
+    name: "Project chat",
+    cwd: "/Users/example/repo",
+  });
+  const compatChat = makeSidebarThread({
+    id: "compat-chat",
+    name: "查看 Claude tools",
+    cwd: "/tmp/root-worker/.my-codex-root-worker-chat-cwd",
+  });
+
+  const sidebar = buildLocalAgentSidebar([project, compatChat]);
+
+  const projectRoot = sidebar.roots.find((root) => root.threadId === "project");
+  const chatRoot = sidebar.roots.find((root) => root.threadId === "compat-chat");
+  assert.equal(projectRoot?.path, "repo");
+  assert.equal(projectRoot?.label, "Project chat");
+  assert.equal(chatRoot?.path, "Chat");
+  assert.equal(chatRoot?.label, "查看 Claude tools");
+});
+
+test("buildLocalAgentSidebar keeps self command roots first and subagents nested", () => {
+  const selfRoot = makeSidebarThread({
+    id: "self-root",
+    name: "/self",
+    path: "/self",
+    cwd: "/Users/example/.morpheus/source_workspace",
+    agentPath: null,
+    createdAt: 2,
+    updatedAt: 10,
+  });
   const project = makeSidebarThread({
     id: "project-root",
-    cwd: "/work/psm-analysis",
+    name: "Alpha chat",
+    cwd: "/Users/example/.morpheus/source_workspace",
     createdAt: 1,
     updatedAt: 4,
   });
-  // Legacy spawn recorded in the server source before identity moved into the
-  // desktop client: no `agentPath` and no `agentParentThreadId`, so the client
-  // cannot place it anywhere in the tree.
+  const owner = makeSubagentThread("owner", "self-root", "/self/owner", {
+    createdAt: 3,
+  });
+  const reviewer = makeSubagentThread(
+    "reviewer",
+    "owner",
+    "/self/owner/reviewer",
+    { createdAt: 4 },
+  );
+
+  const sidebar = buildLocalAgentSidebar([project, reviewer, owner, selfRoot]);
+
+  assert.deepEqual(
+    sidebar.roots.map((root) => root.threadId),
+    ["self-root", "project-root"],
+  );
+  assert.equal(sidebar.roots[0]?.children[0]?.threadId, "owner");
+  assert.equal(sidebar.roots[0]?.children[0]?.children[0]?.threadId, "reviewer");
+  assert.equal(sidebar.roots[0]?.descendantCount, 2);
+});
+
+test("buildLocalAgentSidebar hides identity-less legacy subagents and orphaned cycles", () => {
+  const root = makeSidebarThread({ id: "project-root", cwd: "/work/project" });
   const legacyChild = makeSidebarThread({
     id: "legacy-child",
     sessionId: "session-legacy-child",
-    cwd: "/work/psm-analysis",
+    cwd: "/work/project",
     threadSource: "subagent",
     agentRole: "perf-reviewer",
     agentNickname: "Curie",
     agentPath: null,
     agentParentThreadId: null,
-    createdAt: 10,
-    updatedAt: 10,
   });
-  const liveChild = makeSubagentThread("live-child", project.id, "/psm_analysis/worker");
+  const liveChild = makeSubagentThread("live-child", root.id, "/project/worker");
+  const orphan = makeSubagentThread("orphan", "missing-parent", "/root/orphan");
+  const cycleA = makeSubagentThread("cycle-a", "cycle-b", "/root/cycle-a");
+  const cycleB = makeSubagentThread("cycle-b", "cycle-a", "/root/cycle-b");
 
-  const sidebar = buildProjectAgentSidebar([project, legacyChild, liveChild]);
+  const sidebar = buildLocalAgentSidebar([
+    root,
+    legacyChild,
+    liveChild,
+    orphan,
+    cycleA,
+    cycleB,
+  ]);
 
   assert.deepEqual(
-    sidebar.projects.map((item) => item.label),
-    ["psm-analysis"],
+    sidebar.roots.map((node) => node.threadId),
+    ["project-root"],
   );
-  const root = sidebar.projects[0]!;
-  assert.equal(root.tree.threadId, "project-root");
   assert.deepEqual(
-    root.tree.children.map((child) => child.threadId),
+    sidebar.roots[0]?.children.map((child) => child.threadId),
     ["live-child"],
   );
-  assert.equal(root.descendantCount, 1);
-  assert.equal(sidebar.chat.conversations.length, 0);
 });
 
-test("buildProjectAgentSidebar shows self command roots in ordinary project navigation", () => {
-  const selfRoot = makeSidebarThread({
-    id: "self-root",
-    name: "/self",
-    path: "/self",
-    cwd: "/Users/example/.morpheus/source_workspace",
-    agentPath: null,
-    createdAt: 2,
-    updatedAt: 10,
+test("buildLocalAgentSidebar aggregates a deep tree without recursion issues", () => {
+  const deepRoot = makeSidebarThread({
+    id: "deep-0",
+    cwd: "/work/deep",
+    createdAt: 0,
+    updatedAt: 0,
   });
-  const project = makeSidebarThread({
-    id: "project-root",
-    name: "Project chat",
-    cwd: "/Users/example/.morpheus/source_workspace",
-    createdAt: 1,
-    updatedAt: 4,
+  const deepThreads = [deepRoot];
+  for (let index = 1; index < 400; index += 1) {
+    deepThreads.push(
+      makeSubagentThread(
+        "deep-" + index,
+        "deep-" + (index - 1),
+        "/deep/" + index,
+        { createdAt: index, updatedAt: index },
+      ),
+    );
+  }
+
+  const sidebar = buildLocalAgentSidebar(deepThreads);
+
+  assert.equal(sidebar.roots.length, 1);
+  assert.equal(sidebar.roots[0]?.descendantCount, 399);
+  assert.equal(sidebar.roots[0]?.children[0]?.threadId, "deep-1");
+});
+
+test("buildLocalAgentSidebar separates same-cwd roots without project grouping", () => {
+  const alphaRoot = makeSidebarThread({
+    id: "alpha-root",
+    name: "Alpha",
+    cwd: "/work/project",
+    agentPath: "/alpha",
+  });
+  const betaRoot = makeSidebarThread({
+    id: "beta-root",
+    name: "Beta",
+    cwd: "/work/project/",
+    agentPath: "/beta",
   });
 
-  const sidebar = buildProjectAgentSidebar([selfRoot, project]);
+  const sidebar = buildLocalAgentSidebar([alphaRoot, betaRoot]);
 
-  const selfProject = sidebar.projects.find(
-    (item) => item.tree.threadId === "self-root",
-  );
-  assert.ok(selfProject);
-  assert.equal(
-    selfProject.id,
-    "project:/Users/example/.morpheus/source_workspace|path:/self",
-  );
-  assert.equal(selfProject.label, "/self");
-  assert.equal(selfProject.tree.label, "/self");
   assert.deepEqual(
-    sidebar.projects.map((item) => item.tree.threadId),
-    ["self-root", "project-root"],
+    sidebar.roots.map((root) => root.threadId),
+    ["alpha-root", "beta-root"],
   );
-  assert.equal(sidebar.chat.conversations.length, 0);
+  assert.ok(sidebar.roots.every((root) => root.path === "project"));
 });
 
-test("orderSidebarProjectsStable pins self before existing project order", () => {
-  const selfRoot = makeSidebarThread({
-    id: "self-root",
-    name: "/self",
-    path: "/self",
-    cwd: "/work/source",
-    createdAt: 2,
-    updatedAt: 2,
-  });
-  const alpha = makeSidebarThread({
-    id: "alpha",
+test("buildSidebarNavigationIndex exposes only expandable parents and ancestor reveal", () => {
+  const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
+  const child = makeSubagentThread("child", "root", "/root/child");
+  const grandchild = makeSubagentThread(
+    "grandchild",
+    "child",
+    "/root/child/grandchild",
+  );
+  const sibling = makeSubagentThread("sibling", "root", "/root/sibling");
+  const threads = [grandchild, sibling, root, child];
+  const navigationIndex = buildSidebarNavigationIndex(
+    buildLocalAgentSidebar(threads),
+    threads,
+  );
+
+  assert.deepEqual(navigationIndex.expandableThreadIds, ["root", "child"]);
+  assert.equal(
+    navigationIndex.parentThreadIdByThreadId.get(root.id),
+    null,
+  );
+  assert.deepEqual(
+    threadSidebarSelectionReveal({ navigationIndex, threadId: "grandchild" }),
+    { threadIds: ["child", "root"] },
+  );
+  assert.deepEqual(
+    threadSidebarSelectionReveal({ navigationIndex, threadId: "root" }),
+    { threadIds: [] },
+  );
+});
+
+test("pickInitialLocalThread prefers the first displayed root and honors exclusions", () => {
+  const alphaRoot = makeSidebarThread({
+    id: "alpha-root",
+    name: "Alpha",
     cwd: "/work/alpha",
-    createdAt: 1,
-    updatedAt: 100,
+    updatedAt: 1,
   });
-  const beta = makeSidebarThread({
-    id: "beta",
-    cwd: "/work/beta",
-    createdAt: 3,
-    updatedAt: 3,
-  });
-
-  const sidebar = buildProjectAgentSidebar([alpha, beta, selfRoot]);
-  const ordered = orderSidebarProjectsStable(sidebar.projects, [
-    "project:/work/beta",
-    "project:/work/alpha",
-  ]);
-
-  assert.deepEqual(
-    ordered.map((project) => project.id),
-    [
-      "project:/work/source|path:/self",
-      "project:/work/beta",
-      "project:/work/alpha",
-    ],
-  );
-});
-
-test("orderSidebarProjectsStable preserves project order across backend and activity changes", () => {
-  const first = buildProjectAgentSidebar([
-    makeSidebarThread({
-      id: "alpha",
-      cwd: "/work/alpha",
-      createdAt: 1,
-      updatedAt: 1,
-    }),
-    makeSidebarThread({
-      id: "beta",
-      cwd: "/work/beta",
-      createdAt: 2,
-      updatedAt: 2,
-    }),
-  ]);
-  const firstOrdered = orderSidebarProjectsStable(first.projects, []);
-  const previousProjectIds = firstOrdered.map((project) => project.id);
-
-  const refreshed = buildProjectAgentSidebar([
-    makeSidebarThread({
-      id: "beta",
-      cwd: "/work/beta",
-      createdAt: 2,
-      updatedAt: 200,
-    }),
-    makeSidebarThread({
-      id: "alpha",
-      cwd: "/work/alpha",
-      createdAt: 1,
-      updatedAt: 1,
-    }),
-  ]);
-  const refreshedOrdered = orderSidebarProjectsStable(
-    refreshed.projects,
-    previousProjectIds,
-  );
-
-  assert.deepEqual(
-    refreshedOrdered.map((project) => project.id),
-    ["project:/work/alpha", "project:/work/beta"],
-  );
-  assert.equal(refreshedOrdered[1]?.updatedAt, 200);
-});
-
-test("orderSidebarProjectsStable appends new projects deterministically", () => {
-  const sidebar = buildProjectAgentSidebar([
-    makeSidebarThread({
-      id: "gamma",
-      cwd: "/work/gamma",
-      createdAt: 3,
-      updatedAt: 30,
-    }),
-    makeSidebarThread({
-      id: "alpha",
-      cwd: "/work/alpha",
-      createdAt: 1,
-      updatedAt: 1,
-    }),
-    makeSidebarThread({
-      id: "beta",
-      cwd: "/work/beta",
-      createdAt: 2,
-      updatedAt: 20,
-    }),
-  ]);
-  const ordered = orderSidebarProjectsStable(sidebar.projects, [
-    "project:/work/beta",
-    "project:/work/alpha",
-  ]);
-
-  assert.deepEqual(
-    ordered.map((project) => project.id),
-    ["project:/work/beta", "project:/work/alpha", "project:/work/gamma"],
-  );
-});
-
-test("mergeDefaultCollapsedProjectIds collapses untouched projects by default", () => {
-  const collapsedProjectIds = mergeDefaultCollapsedProjectIds(
-    [],
-    ["project:/work/alpha", "project:/work/beta"],
-    new Set(),
-  );
-
-  assert.deepEqual(collapsedProjectIds, [
-    "project:/work/alpha",
-    "project:/work/beta",
-  ]);
-});
-
-test("mergeDefaultCollapsedProjectIds preserves touched project state across updates", () => {
-  const touchedProjectIds = new Set(["project:/work/alpha"]);
-  const openedProjectIds = mergeDefaultCollapsedProjectIds(
-    [],
-    ["project:/work/alpha"],
-    touchedProjectIds,
-  );
-  const collapsedProjectIds = mergeDefaultCollapsedProjectIds(
-    ["project:/work/alpha"],
-    ["project:/work/alpha"],
-    touchedProjectIds,
-  );
-
-  assert.deepEqual(openedProjectIds, []);
-  assert.deepEqual(collapsedProjectIds, ["project:/work/alpha"]);
-});
-
-test("mergeDefaultCollapsedProjectIds collapses new untouched projects", () => {
-  const collapsedProjectIds = mergeDefaultCollapsedProjectIds(
-    [],
-    ["project:/work/alpha", "project:/work/beta"],
-    new Set(["project:/work/alpha"]),
-  );
-
-  assert.deepEqual(collapsedProjectIds, ["project:/work/beta"]);
-});
-
-test("buildProjectAgentSidebar places no-cwd parentless threads in Chat", () => {
-  const project = makeSidebarThread({ id: "pm", cwd: "/work/project" });
-  const chatA = makeSidebarThread({
-    id: "chat-a",
-    name: "API question",
-    cwd: "",
-    updatedAt: 4,
-  });
-  const chatB = makeSidebarThread({
-    id: "chat-b",
-    name: "General Q&A",
-    cwd: "   ",
-    updatedAt: 7,
+  const zetaRoot = makeSidebarThread({
+    id: "zeta-root",
+    name: "Zeta",
+    cwd: "/work/zeta",
+    updatedAt: 20,
   });
 
-  const sidebar = buildProjectAgentSidebar([project, chatA, chatB]);
-
-  assert.equal(sidebar.projects.length, 1);
-  assert.deepEqual(
-    sidebar.chat.conversations.map((node) => node.threadId),
-    ["chat-b", "chat-a"],
-  );
-  assert.equal(sidebar.chat.conversations[0]?.label, "General Q&A");
-});
-
-test("buildProjectAgentSidebar uses the persisted Chat title instead of deriving from history", () => {
-  const chat = makeSidebarThread({
-    id: "chat",
-    name: "Explain thread status updates",
-    cwd: "",
-    turns: [
-      makeTurn("turn-1", [
-        makeAgentMessage("agent-early", "Welcome"),
-        makeUserMessage("user-1", "  Explain\n\nthread status updates  "),
-      ]),
-      makeTurn("turn-2", [
-        makeUserMessage("user-2", "Do not use the second prompt"),
-      ]),
-    ],
-  });
-
-  const sidebar = buildProjectAgentSidebar([chat]);
-
+  assert.equal(pickInitialLocalThread([zetaRoot, alphaRoot])?.id, "alpha-root");
   assert.equal(
-    sidebar.chat.conversations[0]?.label,
-    "Explain thread status updates",
+    pickInitialLocalThread([alphaRoot, zetaRoot], {
+      excludedThreadIds: new Set(["alpha-root"]),
+    })?.id,
+    "zeta-root",
   );
-});
-
-test("buildProjectAgentSidebar falls back to Chat while the persisted title is absent", () => {
-  const chat = makeSidebarThread({
-    id: "chat",
-    name: null,
-    cwd: "",
-    turns: [
-      makeTurn("turn-1", [
-        makeUserMessage(
-          "user-1",
-          "Client history must not become the authoritative title",
-        ),
-      ]),
-    ],
-  });
-
-  const sidebar = buildProjectAgentSidebar([chat]);
-
-  assert.equal(sidebar.chat.conversations[0]?.label, "Chat");
-});
-
-test("buildProjectAgentSidebar derives project labels from canonical identity", () => {
-  const project = makeSidebarThread({
-    id: "pm",
-    name: "Project chat",
-    cwd: "/work/project",
-    agentPath: "/project/telebot",
-    turns: [
-      makeTurn("turn-1", [
-        makeUserMessage(
-          "user-1",
-          "This prompt should not rename the project root",
-        ),
-      ]),
-    ],
-  });
-
-  const sidebar = buildProjectAgentSidebar([project]);
-
-  assert.equal(sidebar.projects[0]?.label, "/project/telebot");
-  assert.equal(sidebar.projects[0]?.tree.label, "/project/telebot");
-});
-
-test("buildProjectAgentSidebar treats chat compat cwd as Chat", () => {
-  const project = makeSidebarThread({ id: "pm", cwd: "/work/project" });
-  const chat = makeSidebarThread({
-    id: "chat",
-    name: "查看 Claude tools",
-    cwd: `/tmp/root-worker/${CHAT_COMPAT_CWD_BASENAME}`,
-    updatedAt: 9,
-  });
-
-  const sidebar = buildProjectAgentSidebar([project, chat]);
-
-  assert.equal(sidebar.projects.length, 1);
-  assert.equal(sidebar.projects[0]?.cwd, "/work/project");
-  assert.deepEqual(
-    sidebar.chat.conversations.map((node) => node.threadId),
-    ["chat"],
-  );
-  assert.equal(sidebar.chat.conversations[0]?.label, "查看 Claude tools");
-});
-
-test("buildProjectAgentSidebar keeps Chat conversation subagents visible", () => {
-  const chat = makeSidebarThread({
-    id: "chat",
-    name: "General Q&A",
-    cwd: "",
-  });
-  const helper = makeSubagentThread("chat-helper", "chat", "/root/helper", {
-    cwd: "/work/project",
-  });
-
-  const sidebar = buildProjectAgentSidebar([chat, helper]);
-
-  assert.equal(sidebar.projects.length, 0);
-  assert.equal(sidebar.chat.conversations[0]?.threadId, "chat");
   assert.equal(
-    sidebar.chat.conversations[0]?.children[0]?.threadId,
-    "chat-helper",
+    pickBootstrapInitialLocalThread([alphaRoot, zetaRoot], {
+      focusThreadId: "zeta-root",
+      rememberedThreadId: "alpha-root",
+    })?.id,
+    "zeta-root",
   );
 });
 
@@ -1450,32 +1262,6 @@ test("root thread labels distinguish project roots from no-project chats", () =>
     "/root/worker",
   );
   assert.equal(getRootThreadConversationTitle(telebotProject), "/telebot");
-});
-
-test("project subagent labels ignore persisted names and use canonical paths", () => {
-  const root = makeSidebarThread({
-    id: "project-root",
-    name: "stale restart recovery prompt",
-    cwd: "/work/project",
-    agentPath: "/project",
-  });
-  const worker = makeSubagentThread(
-    "project-worker",
-    root.id,
-    "/project/worker",
-    {
-      name: "another stale prompt",
-    },
-  );
-
-  const sidebar = buildProjectAgentSidebar([root, worker]);
-
-  assert.equal(sidebar.projects[0]?.tree.label, "/project");
-  assert.equal(
-    sidebar.projects[0]?.tree.children[0]?.label,
-    "/project/worker",
-  );
-  assert.equal(getThreadLabel(worker), "/project/worker");
 });
 
 test("getThreadAncestorIds returns ancestors for selected Chat subagents", () => {
@@ -1641,375 +1427,6 @@ test("selectThreadTreeSession resolves a deep ancestry chain once", () => {
   );
 });
 
-test("threadSidebarSelectionReveal leaves project roots under project collapse ownership", () => {
-  const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
-  const child = makeSubagentThread("child", "root", "/root/child");
-  const sidebar = buildProjectAgentSidebar([root, child]);
-  const navigationIndex = buildSidebarNavigationIndex(sidebar, [root, child]);
-
-  const state = threadSidebarSelectionReveal({
-    navigationIndex,
-    threadId: "root",
-  });
-
-  assert.deepEqual(state.threadIds, []);
-  assert.equal(state.projectId, null);
-});
-
-test("threadSidebarSelectionReveal does not expand the target or descendants", () => {
-  const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
-  const child = makeSubagentThread("child", "root", "/root/child");
-  const grandchild = makeSubagentThread(
-    "grandchild",
-    "child",
-    "/root/child/grandchild",
-  );
-  const sidebar = buildProjectAgentSidebar([root, child, grandchild]);
-  const navigationIndex = buildSidebarNavigationIndex(sidebar, [
-    root,
-    child,
-    grandchild,
-  ]);
-
-  const state = threadSidebarSelectionReveal({
-    navigationIndex,
-    threadId: "child",
-  });
-
-  assert.deepEqual(state.threadIds, []);
-  assert.equal(state.projectId, "project:/work/alpha");
-});
-
-test("threadSidebarSelectionReveal returns only the ancestor chain needed for a child", () => {
-  const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
-  const child = makeSubagentThread("child", "root", "/root/child");
-  const grandchild = makeSubagentThread(
-    "grandchild",
-    "child",
-    "/root/child/grandchild",
-  );
-  const sibling = makeSubagentThread("sibling", "root", "/root/sibling");
-  const sidebar = buildProjectAgentSidebar([root, child, grandchild, sibling]);
-  const navigationIndex = buildSidebarNavigationIndex(sidebar, [
-    root,
-    child,
-    grandchild,
-    sibling,
-  ]);
-
-  const state = threadSidebarSelectionReveal({
-    navigationIndex,
-    threadId: "grandchild",
-  });
-
-  assert.deepEqual(state.threadIds, ["child"]);
-  assert.equal(state.projectId, "project:/work/alpha");
-});
-
-test("buildSidebarNavigationIndex includes expandable parents only and ignores input order", () => {
-  const root = makeSidebarThread({ id: "root", cwd: "/work/alpha" });
-  const child = makeSubagentThread("child", "root", "/root/child");
-  const grandchild = makeSubagentThread(
-    "grandchild",
-    "child",
-    "/root/child/grandchild",
-  );
-  const sibling = makeSubagentThread("sibling", "root", "/root/sibling");
-
-  const threads = [grandchild, sibling, root, child];
-  assert.deepEqual(
-    buildSidebarNavigationIndex(
-      buildProjectAgentSidebar(threads),
-      threads,
-    ).expandableThreadIds,
-    ["child"],
-  );
-});
-
-test("buildSidebarNavigationIndex follows final duplicate-root project membership", () => {
-  const olderRoot = makeSidebarThread({
-    id: "older-root",
-    cwd: "/work/project",
-    updatedAt: 2,
-  });
-  const activeRoot = makeSidebarThread({
-    id: "active-root",
-    cwd: "/work/project",
-    updatedAt: 1,
-    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
-  });
-  const child = makeSubagentThread(
-    "duplicate-child",
-    olderRoot.id,
-    "/root/duplicate-child",
-  );
-  const threads = [olderRoot, activeRoot, child];
-  const sidebar = buildProjectAgentSidebar(threads);
-  const navigationIndex = buildSidebarNavigationIndex(sidebar, threads);
-
-  assert.equal(
-    navigationIndex.parentThreadIdByThreadId.get(olderRoot.id),
-    activeRoot.id,
-  );
-  assert.equal(
-    navigationIndex.projectIdByThreadId.get(olderRoot.id),
-    sidebar.projects[0]?.id,
-  );
-  assert.deepEqual(
-    threadSidebarSelectionReveal({
-      navigationIndex,
-      threadId: child.id,
-    }),
-    {
-      threadIds: [olderRoot.id],
-      projectId: sidebar.projects[0]?.id,
-    },
-  );
-});
-
-test("buildSidebarNavigationIndex ignores hidden orphan, cycle, and missing selections", () => {
-  const root = makeSidebarThread({ id: "root", cwd: "/work/project" });
-  const orphan = makeSubagentThread(
-    "orphan",
-    "missing-parent",
-    "/root/orphan",
-  );
-  const cycleA = makeSubagentThread("cycle-a", "cycle-b", "/root/cycle-a");
-  const cycleB = makeSubagentThread("cycle-b", "cycle-a", "/root/cycle-b");
-  const threads = [root, orphan, cycleA, cycleB];
-  const navigationIndex = buildSidebarNavigationIndex(
-    buildProjectAgentSidebar(threads),
-    threads,
-  );
-
-  for (const threadId of [orphan.id, cycleA.id, cycleB.id, "missing"]) {
-    assert.deepEqual(
-      threadSidebarSelectionReveal({ navigationIndex, threadId }),
-      { threadIds: [], projectId: null },
-    );
-    assert.equal(
-      navigationIndex.projectIdByThreadId.has(threadId),
-      false,
-    );
-  }
-});
-
-test("SidebarNavigationIndex consumers do not traverse projected trees", () => {
-  const root = makeSidebarThread({ id: "root", cwd: "/work/project" });
-  const child = makeSubagentThread("child", root.id, "/root/child");
-  const grandchild = makeSubagentThread(
-    "grandchild",
-    child.id,
-    "/root/child/grandchild",
-  );
-  const threads = [root, child, grandchild];
-  const sidebar = buildProjectAgentSidebar(threads);
-  let childrenReads = 0;
-  const trackChildrenReads = (node: TreeNode) => {
-    const children = node.children;
-    Object.defineProperty(node, "children", {
-      configurable: true,
-      enumerable: true,
-      get() {
-        childrenReads += 1;
-        return children;
-      },
-    });
-    children.forEach(trackChildrenReads);
-  };
-  sidebar.projects.forEach((project) => trackChildrenReads(project.tree));
-
-  const navigationIndex = buildSidebarNavigationIndex(sidebar, threads);
-  assert.ok(childrenReads > 0);
-  childrenReads = 0;
-
-  assert.deepEqual(navigationIndex.expandableThreadIds, [child.id]);
-  assert.equal(
-    navigationIndex.projectIdByThreadId.get(grandchild.id),
-    sidebar.projects[0]?.id,
-  );
-  assert.deepEqual(
-    threadSidebarSelectionReveal({
-      navigationIndex,
-      threadId: grandchild.id,
-    }),
-    {
-      threadIds: [child.id],
-      projectId: sidebar.projects[0]?.id,
-    },
-  );
-  assert.equal(childrenReads, 0);
-});
-
-test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the same project", () => {
-  const olderRoot = makeSidebarThread({
-    id: "older-root",
-    name: "Older chat",
-    cwd: "/work/project",
-    agentRole: "research-owner",
-    preview: "Complete",
-    updatedAt: 2,
-  });
-  const activeRoot = makeSidebarThread({
-    id: "active-root",
-    cwd: "/work/project/",
-    updatedAt: 1,
-    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
-  });
-
-  const sidebar = buildProjectAgentSidebar([olderRoot, activeRoot]);
-
-  assert.equal(sidebar.projects.length, 1);
-  assert.equal(sidebar.projects[0]?.tree.threadId, "active-root");
-  assert.deepEqual(
-    sidebar.projects[0]?.tree.children.map((child) => child.threadId),
-    ["older-root"],
-  );
-  assert.equal(sidebar.projects[0]?.tree.children[0]?.label, "project");
-  assert.equal(sidebar.projects[0]?.tree.children[0]?.path, "research-owner");
-  assert.equal(sidebar.projects[0]?.descendantCount, 1);
-});
-
-test("buildProjectAgentSidebar aggregates canonical and duplicate root subtrees once", () => {
-  const canonicalRoot = makeSidebarThread({
-    id: "canonical-root",
-    cwd: "/work/project",
-    createdAt: 2,
-    updatedAt: 10,
-    lifecycleStatus: { type: "active", activeFlags: ["running"] },
-  });
-  const duplicateRoot = makeSidebarThread({
-    id: "duplicate-root",
-    cwd: "/work/project",
-    createdAt: 1,
-    updatedAt: 20,
-    lifecycleStatus: {
-      type: "final",
-      result: { type: "completed" },
-    },
-  });
-  const canonicalChild = makeSubagentThread(
-    "canonical-child",
-    canonicalRoot.id,
-    "/root/canonical-child",
-    {
-      updatedAt: 30,
-      lifecycleStatus: { type: "waiting", reason: "child" },
-    },
-  );
-  const duplicateChild = makeSubagentThread(
-    "duplicate-child",
-    duplicateRoot.id,
-    "/root/duplicate-child",
-    {
-      updatedAt: 40,
-      lifecycleStatus: { type: "systemError" },
-    },
-  );
-
-  const project = buildProjectAgentSidebar([
-    canonicalChild,
-    duplicateChild,
-    duplicateRoot,
-    canonicalRoot,
-  ]).projects[0];
-
-  assert.equal(project?.tree.threadId, canonicalRoot.id);
-  assert.deepEqual(
-    project?.tree.children.map((child) => child.threadId),
-    [canonicalChild.id, duplicateRoot.id],
-  );
-  assert.equal(project?.activeCount, 1);
-  assert.equal(project?.waitingCount, 1);
-  assert.equal(project?.failedCount, 1);
-  assert.equal(project?.updatedAt, 40);
-});
-
-test("buildProjectAgentSidebar indexes parent relationships once for many roots", () => {
-  let sourceReads = 0;
-  const roots = Array.from({ length: 200 }, (_, index) => {
-    const thread = makeSidebarThread({
-      id: `root-${index}`,
-      cwd: `/work/project-${index}`,
-      createdAt: index,
-      updatedAt: index,
-    });
-    const source = thread.source;
-    Object.defineProperty(thread, "source", {
-      configurable: true,
-      enumerable: true,
-      get() {
-        sourceReads += 1;
-        return source;
-      },
-    });
-    return thread;
-  });
-
-  const sidebar = buildProjectAgentSidebar(roots);
-
-  assert.equal(sidebar.projects.length, roots.length);
-  assert.ok(
-    sourceReads < roots.length * 20,
-    `expected linear parent metadata reads, received ${sourceReads}`,
-  );
-});
-
-test("buildProjectAgentSidebar stores descendant counts for deep and wide trees", () => {
-  const deepRoot = makeSidebarThread({
-    id: "deep-0",
-    cwd: "/work/deep",
-    createdAt: 0,
-    updatedAt: 0,
-  });
-  const deepThreads = [deepRoot];
-  for (let index = 1; index < 1_000; index += 1) {
-    deepThreads.push(
-      makeSubagentThread(
-        `deep-${index}`,
-        `deep-${index - 1}`,
-        `/deep/${index}`,
-        { createdAt: index, updatedAt: index },
-      ),
-    );
-  }
-
-  const deepTree = buildProjectAgentSidebar(deepThreads).projects[0]?.tree;
-  assert.ok(deepTree);
-  let deepNode: TreeNode | undefined = deepTree;
-  let deepMetricReads = 0;
-  while (deepNode) {
-    assert.equal(deepNode.descendantCount, 999 - deepMetricReads);
-    deepMetricReads += 1;
-    deepNode = deepNode.children[0];
-  }
-  assert.equal(deepMetricReads, 1_000);
-
-  const wideRoot = makeSidebarThread({
-    id: "wide-root",
-    cwd: "/work/wide",
-    createdAt: 0,
-    updatedAt: 0,
-  });
-  const wideChildren = Array.from({ length: 5_000 }, (_, index) =>
-    makeSubagentThread(
-      `wide-${index}`,
-      wideRoot.id,
-      `/wide/${index}`,
-      { createdAt: index + 1, updatedAt: index + 1 },
-    ),
-  );
-  const wideTree = buildProjectAgentSidebar([
-    wideRoot,
-    ...wideChildren,
-  ]).projects[0]?.tree;
-
-  assert.ok(wideTree);
-  assert.equal(wideTree.descendantCount, 5_000);
-  assert.equal(wideTree.children.length, 5_000);
-  assert.ok(wideTree.children.every((child) => child.descendantCount === 0));
-});
-
 test("buildAgentTree stores placeholder descendant counts", () => {
   const child = makeSubagentThread(
     "placeholder-child",
@@ -2172,513 +1589,6 @@ test("buildAgentTree treats a bare slash agentPath as missing, not malformed", (
   assert.deepEqual(warnings, []);
 });
 
-test("buildProjectAgentSidebar preserves child ordering across duplicate roots", () => {
-  const primaryRoot = makeSidebarThread({
-    id: "primary-root",
-    cwd: "/work/project",
-    createdAt: 1,
-    updatedAt: 5,
-  });
-  const duplicateRoot = makeSidebarThread({
-    id: "duplicate-root",
-    cwd: "/work/project",
-    createdAt: 2,
-    updatedAt: 4,
-  });
-  const laterChild = makeSubagentThread(
-    "later-child",
-    primaryRoot.id,
-    "/root/later",
-    { createdAt: 20 },
-  );
-  const earlierChild = makeSubagentThread(
-    "earlier-child",
-    primaryRoot.id,
-    "/root/earlier",
-    { createdAt: 10 },
-  );
-  const duplicateChild = makeSubagentThread(
-    "duplicate-child",
-    duplicateRoot.id,
-    "/root/duplicate",
-  );
-
-  const sidebar = buildProjectAgentSidebar([
-    laterChild,
-    duplicateChild,
-    duplicateRoot,
-    earlierChild,
-    primaryRoot,
-  ]);
-
-  assert.deepEqual(
-    sidebar.projects[0]?.tree.children.map((child) => child.threadId),
-    ["earlier-child", "later-child", "duplicate-root"],
-  );
-  assert.deepEqual(
-    sidebar.projects[0]?.tree.children[2]?.children.map(
-      (child) => child.threadId,
-    ),
-    ["duplicate-child"],
-  );
-});
-
-test("buildProjectAgentSidebar preserves root selection for conflicting duplicate ids", () => {
-  const root = makeSidebarThread({
-    id: "root",
-    cwd: "/work/project",
-    createdAt: 10,
-    updatedAt: 10,
-  });
-  const childRecord = makeSubagentThread("duplicate", root.id, "/root/child", {
-    createdAt: 20,
-  });
-  const parentlessRecord = makeSidebarThread({
-    id: childRecord.id,
-    cwd: "",
-    createdAt: 1,
-    updatedAt: 1,
-  });
-
-  const sidebar = buildProjectAgentSidebar([
-    root,
-    childRecord,
-    parentlessRecord,
-  ]);
-
-  assert.equal(sidebar.projects[0]?.tree.threadId, parentlessRecord.id);
-  assert.equal(sidebar.projects[0]?.tree.thread, parentlessRecord);
-  assert.equal(sidebar.chat.conversations[0]?.threadId, parentlessRecord.id);
-});
-
-test("buildProjectAgentSidebar keeps DFS-first root selection for invalid numeric ties", () => {
-  const root = makeSidebarThread({
-    id: "root",
-    cwd: "/work/project",
-    createdAt: 10,
-  });
-  const earlierReference = makeSubagentThread(
-    "earlier-reference",
-    root.id,
-    "/root/earlier",
-  );
-  const laterReference = makeSubagentThread(
-    "later-reference",
-    root.id,
-    "/root/later",
-  );
-  const earlierParentless = makeSidebarThread({
-    id: earlierReference.id,
-    cwd: "",
-    createdAt: Number.NaN,
-  });
-  const laterParentless = makeSidebarThread({
-    id: laterReference.id,
-    cwd: "",
-    createdAt: 1,
-  });
-  const threads = [
-    root,
-    earlierReference,
-    laterReference,
-    earlierParentless,
-    laterParentless,
-  ];
-
-  const sidebar = buildProjectAgentSidebar(threads);
-
-  assert.equal(sidebar.projects[0]?.tree.threadId, laterParentless.id);
-  assert.equal(sidebar.projects[0]?.tree.thread, laterParentless);
-  assert.deepEqual(threads, [
-    root,
-    earlierReference,
-    laterReference,
-    earlierParentless,
-    laterParentless,
-  ]);
-});
-
-test("buildProjectAgentSidebar retains an empty supplied root id", () => {
-  const emptyIdRoot = makeSidebarThread({
-    id: "",
-    cwd: "/work/project",
-    createdAt: 1,
-  });
-
-  const sidebar = buildProjectAgentSidebar([emptyIdRoot]);
-
-  assert.equal(sidebar.projects[0]?.tree.threadId, "");
-  assert.equal(sidebar.projects[0]?.tree.thread, emptyIdRoot);
-  assert.equal(sidebar.projects[0]?.descendantCount, 0);
-});
-
-test("buildProjectAgentSidebar keeps orphaned and cyclic metadata hidden", () => {
-  const root = makeSidebarThread({
-    id: "root",
-    cwd: "/work/project",
-  });
-  const orphan = makeSubagentThread(
-    "orphan",
-    "missing-parent",
-    "/root/orphan",
-  );
-  const cycleA = makeSubagentThread("cycle-a", "cycle-b", "/root/cycle-a");
-  const cycleB = makeSubagentThread("cycle-b", "cycle-a", "/root/cycle-b");
-
-  const sidebar = buildProjectAgentSidebar([root, orphan, cycleA, cycleB]);
-
-  assert.equal(sidebar.projects.length, 1);
-  assert.equal(sidebar.projects[0]?.tree.threadId, root.id);
-  assert.deepEqual(sidebar.projects[0]?.tree.children, []);
-  assert.deepEqual(sidebar.chat.conversations, []);
-});
-
-test("buildProjectAgentSidebar separates same-cwd roots by project path", () => {
-  const alphaRoot = makeSidebarThread({
-    id: "alpha-root",
-    cwd: "/work/project",
-    agentPath: "/alpha",
-    updatedAt: 4,
-  });
-  const betaRoot = makeSidebarThread({
-    id: "beta-root",
-    cwd: "/work/project/",
-    agentPath: "/beta",
-    updatedAt: 8,
-  });
-
-  const sidebar = buildProjectAgentSidebar([alphaRoot, betaRoot]);
-
-  assert.equal(sidebar.projects.length, 2);
-  assert.deepEqual(
-    sidebar.projects.map((project) => project.label),
-    ["/beta", "/alpha"],
-  );
-  assert.deepEqual(
-    sidebar.projects.map((project) => project.tree.threadId),
-    ["beta-root", "alpha-root"],
-  );
-  assert.notEqual(sidebar.projects[0]?.id, sidebar.projects[1]?.id);
-  assert.deepEqual(
-    sidebar.projects.map((project) => project.cwd),
-    ["/work/project", "/work/project"],
-  );
-});
-
-test("findProjectByRootIdentity matches same-cwd cp_http_api roots by project path", () => {
-  const cpHttpApiRoot = makeSidebarThread({
-    id: "cp-http-api-root",
-    cwd: "/work/project",
-    agentPath: "/cp_http_api",
-    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
-    updatedAt: 12,
-  });
-  const otherRoot = makeSidebarThread({
-    id: "other-api-root",
-    cwd: "/work/project/",
-    agentPath: "/other_api",
-    updatedAt: 10,
-  });
-  const sidebar = buildProjectAgentSidebar([cpHttpApiRoot, otherRoot]);
-
-  const cpProject = findProjectByRootIdentity(
-    sidebar.projects,
-    "/work/project/",
-    rootAgentPathFromTaskName("cp_http_api"),
-  );
-  const otherProject = findProjectByRootIdentity(
-    sidebar.projects,
-    "/work/project",
-    rootAgentPathFromTaskName("other_api"),
-  );
-
-  assert.equal(cpProject?.tree.threadId, "cp-http-api-root");
-  assert.equal(otherProject?.tree.threadId, "other-api-root");
-  assert.notEqual(cpProject?.id, otherProject?.id);
-});
-
-test("findProjectByRootIdentity does not route blank project identity to a named same-cwd root", () => {
-  const namedRoot = makeSidebarThread({
-    id: "cp-http-api-root",
-    cwd: "/work/project",
-    agentPath: "/cp_http_api",
-    updatedAt: 12,
-  });
-  const sidebar = buildProjectAgentSidebar([namedRoot]);
-
-  assert.equal(
-    findProjectByRootIdentity(sidebar.projects, "/work/project", null),
-    null,
-  );
-});
-
-test("findProjectByRootIdentity routes workspace blank identity only to cwd-only roots", () => {
-  const namedRoot = makeSidebarThread({
-    id: "cp-http-api-root",
-    cwd: "/work/project",
-    agentPath: "/cp_http_api",
-    updatedAt: 12,
-  });
-  const workspaceRoot = makeSidebarThread({
-    id: "workspace-root",
-    cwd: "/work/project/",
-    agentPath: null,
-    updatedAt: 10,
-  });
-  const sidebar = buildProjectAgentSidebar([namedRoot, workspaceRoot]);
-
-  const workspaceProject = findProjectByRootIdentity(
-    sidebar.projects,
-    "/work/project",
-    null,
-  );
-
-  assert.equal(workspaceProject?.tree.threadId, "workspace-root");
-});
-
-test("findProjectByRootIdentity matches self roots by self task identity", () => {
-  const selfRoot = makeSidebarThread({
-    id: "self-root",
-    name: "/self",
-    path: "/self",
-    cwd: "/Users/example/.morpheus/source_workspace",
-    agentPath: null,
-    updatedAt: 12,
-  });
-  const workspaceRoot = makeSidebarThread({
-    id: "workspace-root",
-    cwd: "/Users/example/.morpheus/source_workspace",
-    agentPath: null,
-    updatedAt: 10,
-  });
-  const sidebar = buildProjectAgentSidebar([selfRoot, workspaceRoot]);
-
-  const selfProject = findProjectByRootIdentity(
-    sidebar.projects,
-    "/Users/example/.morpheus/source_workspace",
-    rootAgentPathFromTaskName("self"),
-  );
-
-  assert.equal(selfProject?.tree.threadId, "self-root");
-});
-
-test("rootAgentPathFromTaskName accepts segment and path-form root task names", () => {
-  assert.equal(rootAgentPathFromTaskName("cp_http_api"), "/cp_http_api");
-  assert.equal(rootAgentPathFromTaskName("/cp_http_api"), "/cp_http_api");
-  assert.equal(rootAgentPathFromTaskName("/cp_http_api/"), "/cp_http_api");
-  assert.equal(rootAgentPathFromTaskName("  "), null);
-});
-
-test("buildProjectAgentSidebar keeps same-cwd same-project-path roots together", () => {
-  const olderRoot = makeSidebarThread({
-    id: "older-root",
-    name: "Older chat",
-    cwd: "/work/project",
-    agentPath: "/my_codex",
-    updatedAt: 2,
-  });
-  const activeRoot = makeSidebarThread({
-    id: "active-root",
-    cwd: "/work/project/",
-    agentPath: "/my_codex/",
-    updatedAt: 1,
-    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
-  });
-
-  const sidebar = buildProjectAgentSidebar([olderRoot, activeRoot]);
-
-  assert.equal(sidebar.projects.length, 1);
-  assert.equal(sidebar.projects[0]?.id, "project:/work/project|path:/my_codex");
-  assert.equal(sidebar.projects[0]?.label, "/my_codex");
-  assert.equal(sidebar.projects[0]?.tree.threadId, "active-root");
-  assert.deepEqual(
-    sidebar.projects[0]?.tree.children.map((child) => child.threadId),
-    ["older-root"],
-  );
-});
-
-test("pickInitialProjectThread follows sidebar canonical project root selection", () => {
-  const olderRoot = makeSidebarThread({
-    id: "older-root",
-    cwd: "/work/project",
-    updatedAt: 9,
-  });
-  const activeRoot = makeSidebarThread({
-    id: "active-root",
-    cwd: "/work/project",
-    updatedAt: 1,
-    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
-  });
-
-  const picked = pickInitialProjectThread([olderRoot, activeRoot]);
-
-  assert.equal(picked?.id, "active-root");
-});
-
-test("pickInitialProjectThread keeps recency fallback independent from stable display order", () => {
-  const alphaRoot = makeSidebarThread({
-    id: "alpha-root",
-    cwd: "/work/alpha",
-    updatedAt: 1,
-  });
-  const zetaRoot = makeSidebarThread({
-    id: "zeta-root",
-    cwd: "/work/zeta",
-    updatedAt: 20,
-  });
-
-  const picked = pickInitialProjectThread([alphaRoot, zetaRoot]);
-
-  assert.equal(picked?.id, "zeta-root");
-});
-
-test("pickInitialProjectThread skips a freshly materialized self root when possible", () => {
-  const selfRoot = makeSidebarThread({
-    id: "self-root",
-    name: "/self",
-    path: "/self",
-    cwd: "/Users/example/.morpheus/source_workspace",
-    updatedAt: 20,
-  });
-  const projectRoot = makeSidebarThread({
-    id: "project-root",
-    cwd: "/work/project",
-    updatedAt: 10,
-  });
-
-  const picked = pickInitialProjectThread([selfRoot, projectRoot], {
-    excludedThreadIds: new Set(["self-root"]),
-  });
-
-  assert.equal(picked?.id, "project-root");
-});
-
-test("pickInitialProjectThread can fall back to an excluded self root", () => {
-  const selfRoot = makeSidebarThread({
-    id: "self-root",
-    name: "/self",
-    path: "/self",
-    cwd: "/Users/example/.morpheus/source_workspace",
-    updatedAt: 20,
-  });
-
-  const picked = pickInitialProjectThread([selfRoot], {
-    excludedThreadIds: new Set(["self-root"]),
-  });
-
-  assert.equal(picked?.id, "self-root");
-});
-
-test("pickBootstrapInitialProjectThread prefers explicit restart focus", () => {
-  const rememberedRoot = makeSidebarThread({
-    id: "remembered-root",
-    cwd: "/work/remembered",
-    updatedAt: 20,
-  });
-  const focusedRoot = makeSidebarThread({
-    id: "focused-root",
-    cwd: "/work/focused",
-    updatedAt: 1,
-  });
-
-  const picked = pickBootstrapInitialProjectThread(
-    [rememberedRoot, focusedRoot],
-    {
-      focusThreadId: "focused-root",
-      rememberedThreadId: "remembered-root",
-    },
-  );
-
-  assert.equal(picked?.id, "focused-root");
-});
-
-test("pickBootstrapInitialProjectThread restores remembered thread before recency fallback", () => {
-  const activeRoot = makeSidebarThread({
-    id: "active-root",
-    cwd: "/work/active",
-    updatedAt: 30,
-    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
-  });
-  const rememberedRoot = makeSidebarThread({
-    id: "remembered-root",
-    name: "/self",
-    path: "/self",
-    cwd: "/Users/example/.morpheus/source_workspace",
-    updatedAt: 10,
-  });
-
-  const picked = pickBootstrapInitialProjectThread(
-    [activeRoot, rememberedRoot],
-    {
-      rememberedThreadId: "remembered-root",
-    },
-  );
-
-  assert.equal(picked?.id, "remembered-root");
-});
-
-test("pickBootstrapInitialProjectThread falls back when remembered thread is stale", () => {
-  const activeRoot = makeSidebarThread({
-    id: "active-root",
-    cwd: "/work/active",
-    updatedAt: 30,
-  });
-
-  const picked = pickBootstrapInitialProjectThread([activeRoot], {
-    rememberedThreadId: "missing-root",
-  });
-
-  assert.equal(picked?.id, "active-root");
-});
-
-test("buildProjectAgentSidebar makes subagents inherit their project root", () => {
-  const root = makeSidebarThread({ id: "project-root", cwd: "/work/project" });
-  const owner = makeSubagentThread("owner", "project-root", "/root/owner", {
-    cwd: "/another/repo",
-  });
-  const reviewer = makeSubagentThread(
-    "reviewer",
-    "owner",
-    "/root/owner/reviewer",
-  );
-
-  const sidebar = buildProjectAgentSidebar([root, owner, reviewer]);
-  const project = sidebar.projects[0];
-
-  assert.equal(project?.cwd, "/work/project");
-  assert.equal(project?.tree.children[0]?.threadId, "owner");
-  assert.equal(project?.tree.children[0]?.children[0]?.threadId, "reviewer");
-  assert.equal(sidebar.projects.length, 1);
-});
-
-test("buildProjectAgentSidebar keeps live subagents under their parent", () => {
-  const root = makeSidebarThread({ id: "project-root", cwd: "/work/project" });
-  const external = makeSubagentThread(
-    "external-codex",
-    "project-root",
-    "/root/codex_external_subagent",
-    {
-      agentRole: "codex_cli",
-      agentNickname: "codex_cli",
-      lifecycleStatus: {
-        type: "final" as const,
-        result: { type: "completed" as const, lastAgentMessage: "ready" },
-      },
-    },
-  );
-
-  const sidebar = buildProjectAgentSidebar([root, external]);
-  const child = sidebar.projects[0]?.tree.children[0];
-
-  assert.equal(child?.threadId, "external-codex");
-  assert.equal(child?.label, "/root/codex_external_subagent");
-  assert.deepEqual(child?.thread?.lifecycleStatus, {
-    type: "final",
-    result: { type: "completed", lastAgentMessage: "ready" },
-  });
-  assert.equal(sidebar.chat.conversations.length, 0);
-});
-
 test("getThreadSubtreeIdsChildrenFirst returns only a project subtree deepest first", () => {
   const root = makeSidebarThread({ id: "project-root", cwd: "/work/project" });
   const owner = makeSubagentThread("owner", "project-root", "/root/owner");
@@ -2700,138 +1610,6 @@ test("getThreadSubtreeIdsChildrenFirst returns only a project subtree deepest fi
     ),
     ["reviewer", "owner", "project-root"],
   );
-});
-
-test("buildProjectAgentSidebar uses root thread status and aggregates project counts", () => {
-  const pm = makeSidebarThread({
-    id: "pm",
-    cwd: "/work/project",
-    lifecycleStatus: { type: "waiting" as const, reason: "child" as const },
-  });
-  const activeOwner = makeSubagentThread("owner", "pm", "/root/owner", {
-    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
-  });
-  const waitingReviewer = makeSubagentThread(
-    "reviewer",
-    "pm",
-    "/root/reviewer",
-    {
-      lifecycleStatus: { type: "waiting" as const, reason: "child" as const },
-    },
-  );
-  const failedWorker = makeSubagentThread("worker", "pm", "/root/worker", {
-    lifecycleStatus: { type: "systemError" as const },
-  });
-
-  const sidebar = buildProjectAgentSidebar([
-    pm,
-    activeOwner,
-    waitingReviewer,
-    failedWorker,
-  ]);
-  const project = sidebar.projects[0];
-
-  assert.equal(project?.statusClass, "waiting-subagent");
-  assert.equal(project?.activeCount, 1);
-  assert.equal(project?.waitingCount, 2);
-  assert.equal(project?.failedCount, 1);
-});
-
-test("buildProjectAgentSidebar keeps active owner child status aligned with project count", () => {
-  const root = makeSidebarThread({
-    id: "self-root",
-    cwd: "/Users/bytedance/.morpheus/source_workspace",
-    path: "/self",
-    name: "/self",
-    lifecycleStatus: { type: "final" as const, result: { type: "completed" } },
-  });
-  const activeOwner = makeSubagentThread(
-    "owner-dev-3",
-    "self-root",
-    "/self/owner_dev_3",
-    {
-      agentRole: "feature-owner",
-      lifecycleStatus: { type: "active" as const, activeFlags: [] },
-    },
-  );
-  const completedReviewer = makeSubagentThread(
-    "reviewer",
-    "owner-dev-3",
-    "/self/owner_dev_3/reviewer",
-    {
-      agentRole: "code-review",
-      lifecycleStatus: {
-        type: "final" as const,
-        result: { type: "completed" as const },
-      },
-    },
-  );
-
-  const sidebar = buildProjectAgentSidebar([
-    root,
-    activeOwner,
-    completedReviewer,
-  ]);
-  const project = sidebar.projects[0];
-  const ownerNode = project?.tree.children[0];
-  const reviewerNode = ownerNode?.children[0];
-
-  assert.equal(project?.activeCount, 1);
-  assert.ok(ownerNode);
-  assert.equal(treeThreadLifecycleStatusClass(ownerNode), "doing");
-  assert.equal(treeThreadLifecycleStatusLabel("doing"), "Active");
-  assert.ok(reviewerNode);
-  assert.equal(treeThreadLifecycleStatusClass(reviewerNode), "done");
-  assert.equal(treeThreadLifecycleStatusLabel("done"), "Done");
-});
-
-test("buildProjectAgentSidebar keeps project status scoped to cp_http_api root", () => {
-  const cpHttpApiRoot = makeSidebarThread({
-    id: "cp-http-api-root",
-    cwd: "/work/project",
-    agentPath: "/cp_http_api",
-    lifecycleStatus: { type: "final" as const, result: { type: "completed" } },
-    updatedAt: 10,
-  });
-  const activeOwner = makeSubagentThread(
-    "cp-http-api-owner",
-    "cp-http-api-root",
-    "/cp_http_api/owner",
-    {
-      lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
-      updatedAt: 12,
-    },
-  );
-  const idleOtherRoot = makeSidebarThread({
-    id: "other-root",
-    cwd: "/work/project",
-    agentPath: "/other_api",
-    lifecycleStatus: { type: "final" as const, result: { type: "completed" } },
-    updatedAt: 11,
-  });
-
-  const sidebar = buildProjectAgentSidebar([
-    cpHttpApiRoot,
-    activeOwner,
-    idleOtherRoot,
-  ]);
-  const cpProject = findProjectByRootIdentity(
-    sidebar.projects,
-    "/work/project",
-    "/cp_http_api",
-  );
-  const otherProject = findProjectByRootIdentity(
-    sidebar.projects,
-    "/work/project",
-    "/other_api",
-  );
-
-  assert.equal(cpProject?.tree.threadId, "cp-http-api-root");
-  assert.equal(cpProject?.statusClass, "done");
-  assert.equal(cpProject?.activeCount, 1);
-  assert.equal(otherProject?.tree.threadId, "other-root");
-  assert.equal(otherProject?.statusClass, "done");
-  assert.equal(otherProject?.activeCount, 0);
 });
 
 test("mergeThreadSnapshot preserves typed effective Init Context when metadata updates omit it", () => {
@@ -3632,68 +2410,6 @@ test("status notification updates a non-selected local thread without synthesizi
   );
 });
 
-test("authoritative completed notification clears stale system error from non-selected row and project counts", () => {
-  const root = makeSidebarThread({ id: "project-root", cwd: "/work/project" });
-  const staleChild = makeSubagentThread(
-    "reviewer",
-    "project-root",
-    "/root/reviewer",
-    {
-      lifecycleStatus: {
-        type: "systemError" as const,
-        message: "stale failure",
-      },
-    },
-  );
-  const updatedChild = updateThreadLifecycleStatusFromNotification(staleChild, {
-    type: "final",
-    result: { type: "completed" },
-  });
-  const sidebar = buildProjectAgentSidebar([root, updatedChild]);
-  const project = sidebar.projects[0];
-  const child = project?.tree.children[0];
-
-  assert.deepEqual(child?.thread?.lifecycleStatus, {
-    type: "final",
-    result: { type: "completed" },
-  });
-  assert.equal(treeThreadLifecycleStatusLabelForNode(child!), "Done");
-  assert.equal(project?.activeCount, 0);
-  assert.equal(project?.failedCount, 0);
-});
-
-test("project aggregates count only current activity, waits, and authoritative failures", () => {
-  const root = makeSidebarThread({
-    id: "project-root",
-    cwd: "/work/project",
-    lifecycleStatus: { type: "final", result: { type: "completed" } },
-  });
-  const statuses: Thread["lifecycleStatus"][] = [
-    { type: "final", result: { type: "completed" } },
-    { type: "final", result: { type: "interrupted" } },
-    { type: "final", result: { type: "shutdown" } },
-    { type: "initializing" },
-    { type: "active", activeFlags: [] },
-    { type: "waiting", reason: "command" },
-    { type: "final", result: { type: "errored", message: "failed" } },
-    { type: "systemError", message: "runtime failed" },
-  ];
-  const children = statuses.map((lifecycleStatus, index) =>
-    makeSubagentThread(
-      `worker-${index}`,
-      "project-root",
-      `/root/worker-${index}`,
-      { lifecycleStatus },
-    ),
-  );
-
-  const project = buildProjectAgentSidebar([root, ...children]).projects[0];
-
-  assert.equal(project?.activeCount, 2);
-  assert.equal(project?.waitingCount, 1);
-  assert.equal(project?.failedCount, 2);
-});
-
 test("explicit live activity can reopen completed lifecycle", () => {
   const completedThread = {
     ...makeThread(),
@@ -3743,44 +2459,6 @@ test("authoritative lifecycle updates replace stale strong terminal lifecycle", 
     ),
     { type: "final", result: { type: "completed" } },
   );
-});
-
-test("agent tree does not show waiting after completed status is preserved", () => {
-  const root = makeSidebarThread({ id: "project-root", cwd: "/work/project" });
-  const completedOwner = makeSubagentThread(
-    "owner",
-    "project-root",
-    "/root/owner",
-    {
-      lifecycleStatus: {
-        type: "final" as const,
-        result: { type: "completed" as const },
-      },
-    },
-  );
-  const staleWaiting = {
-    type: "waiting" as const,
-    reason: "eventSubscription" as const,
-  };
-  const ownerAfterStaleStatus = {
-    ...completedOwner,
-    lifecycleStatus: preserveTerminalLifecycleStatus(
-      completedOwner.lifecycleStatus,
-      staleWaiting,
-    ),
-  };
-
-  const sidebar = buildProjectAgentSidebar([root, ownerAfterStaleStatus]);
-  const child = sidebar.projects[0]?.tree.children[0];
-
-  assert.deepEqual(child?.thread?.lifecycleStatus, {
-    type: "final",
-    result: { type: "completed" },
-  });
-  assert.ok(child);
-  const statusClass = treeThreadLifecycleStatusClass(child);
-  assert.equal(treeThreadLifecycleStatusLabel(statusClass), "Done");
-  assert.notEqual(statusClass, "waiting-subscription");
 });
 
 test("mergeThreadSnapshot lets authoritative waiting reopen interrupted lifecycle", () => {

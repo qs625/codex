@@ -28,8 +28,8 @@ test("slash descriptions retranslate while tokens, command order and model draft
       const first = projected[0];
       assert.ok(first.type === "command");
       assert.equal(first.description, locale === "en"
-        ? "Archive this project session and start a fresh project chat"
-        : "归档当前项目会话并开始新的项目对话");
+        ? "Archive this thread session and start a fresh thread"
+        : "归档当前 Thread 会话并开始新的 Thread");
       assert.equal(JSON.stringify(input), raw);
     }
   } finally { localeStore.setPreference(previousLocale); }
@@ -127,7 +127,7 @@ test("keeps built-in commands visible when no skills are available", () => {
       token: "clear",
       label: "/clear",
       description:
-        "Archive this project session and start a fresh project chat",
+        "Archive this thread session and start a fresh thread",
       aliases: ["reset", "new"],
     },
     {

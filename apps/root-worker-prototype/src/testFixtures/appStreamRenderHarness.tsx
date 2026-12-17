@@ -11,7 +11,7 @@ import { useAppAnnotationController } from "../components/AppAnnotation";
 import { filterConversationCellsForDisplay } from "../lib/conversationPresentation";
 import {
   applyInitializedThreadUpdate,
-  buildProjectAgentSidebar,
+  buildLocalAgentSidebar,
   buildSidebarStructureKey,
   getAgentRoleLabel,
   getThreadLabel,
@@ -112,17 +112,13 @@ const counters = {
 // Referentially stable sidebar handlers, mirroring App after stabilization.
 const noop = () => {};
 const STABLE_SIDEBAR_HANDLERS = {
-  onArchiveChatThread: noop,
-  onArchiveProjectThread: noop,
-  onCreateChatThread: noop,
-  onCreateProjectThread: noop,
+  onArchiveRootThread: noop,
+  onArchiveThread: noop,
   onOpenMenu: noop,
-  onSelectProject: noop,
+  onSelectSidebarTab: noop,
   onSelectThread: noop,
-  onSetNewProjectName: noop,
   onOpenSettings: noop,
   onSubmitNewThreadDraft: noop,
-  onToggleProject: noop,
   onToggleTreeNode: noop,
 };
 
@@ -266,12 +262,11 @@ function AppLike() {
     () => threads.map(buildSidebarStructureKey).join("\u0001"),
     [threads],
   );
-  const rawProjectSidebar = useMemo(
-    () => buildProjectAgentSidebar(threads),
+  const localSidebar = useMemo(
+    () => buildLocalAgentSidebar(threads),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sidebarStructureKey],
   );
-  const projectSidebar = useMemo(() => rawProjectSidebar, [rawProjectSidebar]);
 
   // Workspace-tab sync exactly like App (metadata-gated effect).
   const workspaceTabThreadsKey = useMemo(
@@ -351,17 +346,14 @@ function AppLike() {
       <CountingSidebar
         globalAction={appAnnotation.action}
         collapsedSet={emptyStringSet}
-        collapsedProjectSet={emptyStringSet}
         deletingThreadIds={emptyStringSet}
-        isCreatingChatThread={false}
-        newProjectName=""
+        localSidebar={localSidebar}
         {...STABLE_SIDEBAR_HANDLERS}
         settingsAction={sidebarSettingsAction}
-        projectSidebar={projectSidebar}
+        sidebarTab="local"
         runModels={emptyArray}
         runModelsError={null}
         runModelsLoading={false}
-        selectedProjectId={null}
         selectedThreadId={selectedThreadId}
         workspacePath="/work/alpha"
       />

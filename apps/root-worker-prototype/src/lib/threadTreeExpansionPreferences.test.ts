@@ -13,7 +13,6 @@ import {
   removeThreadTreeSelectionRevealIds,
   setThreadTreeExpansionPreference,
   storeThreadTreeExpansionPreferences,
-  suppressProjectTreeSelectionReveal,
   suppressThreadTreeSelectionReveal,
   type ThreadTreeExpansionPreferences,
 } from "./threadTreeExpansionPreferences";
@@ -212,31 +211,21 @@ test("selection reveal remains temporary and manual collapse retains ownership t
     state: emptyThreadTreeSelectionRevealState(),
     selectedThreadId: "grandchild",
     threadIds: ["child"],
-    projectId: "project:alpha",
     explicitlyExpandedThreadIds: expandedThreadIdsFromPreferences(preferences),
-    collapsedProjectIds: new Set(["project:alpha"]),
   });
 
   assert.deepEqual(revealState.revealedThreadIds, ["child"]);
-  assert.deepEqual(revealState.revealedProjectIds, ["project:alpha"]);
   assert.deepEqual(preferences, emptyPreferences());
 
   revealState = suppressThreadTreeSelectionReveal(revealState, "child");
-  revealState = suppressProjectTreeSelectionReveal(
-    revealState,
-    "project:alpha",
-  );
   revealState = reconcileThreadTreeSelectionReveal({
     state: revealState,
     selectedThreadId: "grandchild",
     threadIds: ["new-parent", "child"],
-    projectId: "project:alpha",
     explicitlyExpandedThreadIds: new Set(),
-    collapsedProjectIds: new Set(["project:alpha"]),
   });
 
   assert.deepEqual(revealState.revealedThreadIds, ["new-parent"]);
-  assert.deepEqual(revealState.revealedProjectIds, []);
   assert.deepEqual(revealState.suppressedThreadIds, ["child"]);
 });
 
@@ -246,9 +235,7 @@ test("selection change clears suppression while deleted identities are removed",
       state: emptyThreadTreeSelectionRevealState(),
       selectedThreadId: "grandchild",
       threadIds: ["child"],
-      projectId: "project:alpha",
       explicitlyExpandedThreadIds: new Set(),
-      collapsedProjectIds: new Set(["project:alpha"]),
     }),
     "child",
   );
@@ -262,9 +249,7 @@ test("selection change clears suppression while deleted identities are removed",
     state: revealState,
     selectedThreadId: "other-grandchild",
     threadIds: ["child"],
-    projectId: "project:alpha",
     explicitlyExpandedThreadIds: new Set(),
-    collapsedProjectIds: new Set(["project:alpha"]),
   });
   assert.deepEqual(revealState.revealedThreadIds, ["child"]);
   assert.deepEqual(revealState.suppressedThreadIds, []);

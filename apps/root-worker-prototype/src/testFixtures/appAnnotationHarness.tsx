@@ -194,19 +194,19 @@ function Harness() {
           </div>
         </div>
         <div
-          className="sidebar-section-header project-list-header"
+          className="sidebar-section-header sidebar-tree-header"
           data-testid="projects-header"
         >
-          <div className="section-heading">
-            <h2>Projects</h2>
-            <span>1 project</span>
+          <div className="sidebar-tab-list" role="tablist" aria-label="Agent sources">
+            <button type="button" role="tab" aria-selected="true" className="sidebar-tab selected">Local</button>
+            <button type="button" role="tab" aria-selected="false" className="sidebar-tab">Cloud</button>
           </div>
           <div className="sidebar-actions" data-testid="sidebar-actions">
             <button
               type="button"
               className="sidebar-action-button project-create-button"
-              aria-label="New project or chat"
-              title="New project or chat"
+              aria-label="New thread"
+              title="New thread"
             >
               <PlusIcon />
             </button>
