@@ -676,6 +676,88 @@ test("ConversationPanel drops queued input once the retry phase ends or the queu
   assert.match(consumed, /class="retry-inline"/);
 });
 
+test("ConversationPanel only offers queue-send while the retry countdown is actually running", () => {
+  const base = {
+    selectedThread: {
+      ...makeThread("thread-1", "/work/alpha", "Alpha chat"),
+      lifecycleStatus: { type: "active" as const, activeFlags: [] },
+      turns: [
+        {
+          id: "turn-1",
+          items: [],
+          itemsView: "full" as const,
+          status: "running" as const,
+          error: null,
+          startedAt: 1,
+          completedAt: null,
+          durationMs: null,
+        },
+      ],
+    },
+    pendingInput: {
+      count: 1,
+      items: [{ id: "q-1", preview: "queued message", queuedAtMs: Date.now() }],
+    },
+    conversationCells: [
+      {
+        id: "last-cell",
+        kind: "message" as const,
+        entries: [
+          {
+            id: "last-entry",
+            kind: "message" as const,
+            author: "Agent",
+            role: "agent" as const,
+            text: "LAST_TRANSCRIPT_CELL",
+            timestamp: "17:15",
+            attachments: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  // A live backoff countdown keeps both the queue-send affordance and the
+  // queued-input row.
+  const counting = renderConversationPanel({
+    ...base,
+    retryRow: { phase: "waiting", attempt: 2, nextAttemptAtMs: Date.now() + 60_000 },
+  });
+  assert.match(counting, /aria-label="Queue message"/);
+  assert.match(counting, /class="queue-pending"/);
+
+  // The countdown elapsed: the retry attempt is already in flight (or the turn
+  // recovered). The row still shows "正在重试", but the turn is working again,
+  // so it must not be treated as a retry wait for queueing.
+  for (const phase of ["waiting", "cancelFailed"] as const) {
+    const elapsed = renderConversationPanel({
+      ...base,
+      retryRow: { phase, attempt: 2, nextAttemptAtMs: Date.now() - 1_000 },
+    });
+    assert.doesNotMatch(elapsed, /aria-label="Queue message"/, phase);
+    assert.doesNotMatch(elapsed, /class="queue-pending"/, phase);
+    assert.match(elapsed, /class="retry-inline"/, phase);
+    assert.match(elapsed, /aria-label="Stop current turn"/, phase);
+  }
+});
+
+test("composer shortcut always sends now; only the queue-send button queues", () => {
+  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
+  const shortcutStart = source.indexOf(
+    '(event.metaKey || event.ctrlKey) && event.key === "Enter"',
+  );
+  assert.ok(shortcutStart >= 0);
+  const shortcutBody = source.slice(shortcutStart, shortcutStart + 600);
+  assert.match(shortcutBody, /onSendMessage\(\)/);
+  assert.doesNotMatch(shortcutBody, /onQueueMessage\(\)/);
+  assert.doesNotMatch(shortcutBody, /canQueueMessage/);
+
+  const queueButtonStart = source.indexOf('className="queue-send-button"');
+  assert.ok(queueButtonStart >= 0);
+  const queueButton = source.slice(queueButtonStart, queueButtonStart + 900);
+  assert.match(queueButton, /onClick=\{onQueueMessage\}/);
+});
+
 test("ConversationPanel renders accessible Add and selected files in English and Chinese", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   try {

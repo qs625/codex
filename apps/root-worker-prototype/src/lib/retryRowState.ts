@@ -13,6 +13,26 @@ const TERMINAL_PHASES = new Set<RetryRowState["phase"]>([
   "interrupted",
 ]);
 
+/// Whether the retry row is currently parked in a real backoff countdown.
+///
+/// `waiting`/`cancelFailed` only mean "the turn is waiting to retry" while
+/// `nextAttemptAtMs` is still in the future. Once the countdown elapses the
+/// attempt is already in flight (or has recovered), so the turn is working
+/// again and must not be treated as a retry wait: the composer's queue-send
+/// affordance and the queued-input row both key off this predicate.
+export function isRetryWaitCountdownActive(
+  state: RetryRowState | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!state) {
+    return false;
+  }
+  if (state.phase !== "waiting" && state.phase !== "cancelFailed") {
+    return false;
+  }
+  return state.nextAttemptAtMs != null && state.nextAttemptAtMs > nowMs;
+}
+
 /// Where the retry row was inserted: the last conversation cell and the last
 /// entry of that cell at retry time. The entry id matters because the cell can
 /// keep absorbing later entries (consecutive tools of one turn merge into the
