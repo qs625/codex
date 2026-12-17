@@ -537,6 +537,14 @@ const browserMcpAdapter = {
   },
   appExit: (code) =>
     exitPayloadAfterOwnedChildrenStopped(code, "Runtime restart"),
+  // Client MCP `list_models` / `set_model`: thin proxies over the same
+  // app-server RPCs the renderer IPC uses. No catalog copy, no extra state.
+  listModels: async ({ includeHidden = false, cursor } = {}) =>
+    appServerClient.request("model/list", {
+      includeHidden: Boolean(includeHidden),
+      ...(typeof cursor === "string" && cursor ? { cursor } : {}),
+    }),
+  setThreadRunConfig: (payload) => setThreadRunConfig(payload),
 };
 const browserMcpTools = createBrowserMcpTools(browserMcpAdapter);
 const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
@@ -1889,30 +1897,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle("codex:setThreadRunConfig", async (_event, payload) => {
-  const model = typeof payload?.model === "string" ? payload.model.trim() : "";
-  const modelProvider =
-    typeof payload?.modelProvider === "string"
-      ? payload.modelProvider.trim()
-      : "";
-  if (!model || !modelProvider) {
-    throw new Error("thread run config requires model and model provider");
-  }
-  const response = await appServerClient.request("thread/runConfig/set", {
-    threadId: payload.threadId,
-    runConfig: {
-      model,
-      modelProvider,
-      reasoningEffort: payload.reasoningEffort ?? null,
-      serviceTier: payload.serviceTier ?? null,
-    },
-  });
-  rememberThreadRuntime(payload.threadId, {
-    model: response.runConfig.model,
-    modelProvider: response.runConfig.modelProvider,
-    reasoningEffort: response.runConfig.reasoningEffort ?? null,
-    serviceTier: response.runConfig.serviceTier ?? null,
-  });
-  return { ok: true, runConfig: response.runConfig };
+  return setThreadRunConfig(payload);
 });
 
 ipcMain.handle("codex:subscribeThread", async (_event, threadId) => {
@@ -5355,6 +5340,36 @@ async function startThreadTurn(payload, inputRequest) {
 
 function rememberThreadRuntime(threadId, runtime) {
   threadRuntimeById.set(threadId, runtime);
+}
+
+// Shared by the renderer IPC (`codex:setThreadRunConfig`) and the client MCP
+// `set_model` tool so both paths validate, persist, and update the cached
+// thread runtime identically.
+async function setThreadRunConfig(payload) {
+  const model = typeof payload?.model === "string" ? payload.model.trim() : "";
+  const modelProvider =
+    typeof payload?.modelProvider === "string"
+      ? payload.modelProvider.trim()
+      : "";
+  if (!model || !modelProvider) {
+    throw new Error("thread run config requires model and model provider");
+  }
+  const response = await appServerClient.request("thread/runConfig/set", {
+    threadId: payload.threadId,
+    runConfig: {
+      model,
+      modelProvider,
+      reasoningEffort: payload.reasoningEffort ?? null,
+      serviceTier: payload.serviceTier ?? null,
+    },
+  });
+  rememberThreadRuntime(payload.threadId, {
+    model: response.runConfig.model,
+    modelProvider: response.runConfig.modelProvider,
+    reasoningEffort: response.runConfig.reasoningEffort ?? null,
+    serviceTier: response.runConfig.serviceTier ?? null,
+  });
+  return { ok: true, runConfig: response.runConfig };
 }
 
 function normalizeNotification(notification) {

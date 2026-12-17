@@ -31,6 +31,11 @@ const {
   executeRequestRuntimeRestartTool,
 } = require("./runtimeRestartTool.cjs");
 const {
+  MODEL_TOOLS,
+  isModelToolName,
+  executeModelTool,
+} = require("./modelTool.cjs");
+const {
   ARTIFACT_TOOL_NAME,
   buildArtifactMcpTool,
   normalizeArtifactArguments,
@@ -617,6 +622,7 @@ function createBrowserMcpTools(adapter) {
       replyTool,
       ...SCHEDULE_TOOLS,
       requestRuntimeRestartTool,
+      ...MODEL_TOOLS,
     ],
     // Main-only restore seam: never part of model arguments or renderer IPC.
     isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
@@ -649,6 +655,12 @@ function createBrowserMcpTools(adapter) {
         // The tool returns a complete CallToolResult; pass it through as-is.
         return {
           mcpResult: await executeRequestRuntimeRestartTool(input, { threadId, adapter }),
+        };
+      }
+      if (isModelToolName(toolName)) {
+        // The tool returns a complete CallToolResult; pass it through as-is.
+        return {
+          mcpResult: await executeModelTool(toolName, input, { threadId, adapter }),
         };
       }
       if (toolName !== "browser") fail("unknown_tool", "Unknown Browser tool.");

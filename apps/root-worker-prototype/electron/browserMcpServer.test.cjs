@@ -286,7 +286,7 @@ test("cancellation while the page focuses never dispatches a later Enter", async
   assert.equal(keyEvents, 0);
 });
 
-test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_artifact, reply, schedule, and runtime restart tools", async () => {
+test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_artifact, reply, schedule, runtime restart, and model tools", async () => {
   const { tools, store } = makeProjectTaskTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
@@ -306,6 +306,8 @@ test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_a
       "schedule_unsubscribe",
       "schedule_list",
       "request_runtime_restart",
+      "list_models",
+      "set_model",
     ]);
     const task = listed.find((tool) => tool.name === "manage_project_tasks");
     assert.equal(task.inputSchema.type, "object");
@@ -314,6 +316,11 @@ test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_a
     assert.match(reply.description, /channel that delivers an answer for an inbound client input/);
     assert.match(reply.description, /lark_reply_message/);
     assert.match(reply.description, /not shown as a reply/);
+    const listModels = listed.find((tool) => tool.name === "list_models");
+    assert.equal(listModels.inputSchema.properties.includeHidden.type, "boolean");
+    const setModel = listed.find((tool) => tool.name === "set_model");
+    assert.deepEqual(setModel.inputSchema.required, ["model"]);
+    assert.equal(setModel.inputSchema.properties.threadId.type, "string");
   } finally {
     await server.stop();
     store.close();
