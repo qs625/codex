@@ -128,6 +128,7 @@ mod turn_plugin_injection;
 mod turn_resolved_config;
 mod turn_state;
 mod turn_timing;
+mod retry_watchdog;
 mod user_shell_command;
 mod user_turn_input;
 pub mod util;

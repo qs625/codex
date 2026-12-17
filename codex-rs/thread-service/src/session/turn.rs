@@ -1708,12 +1708,24 @@ async fn run_sampling_request_inner(
             turn_context: Arc::clone(&turn_context),
             attempt_ordinal: Arc::clone(&attempt_ordinal),
             limit: retry_limit,
+            watchdog: Arc::clone(&turn_context.retry_watchdog),
         });
     let mut last_retry_status: Option<http::StatusCode> = None;
     let mut checkpoint_canonical_assistant_message = None;
     let mut checkpoint_recovery_context = Vec::new();
     let mut initial_input = Some(input);
     loop {
+        if retry_watchdog_exceeded(&turn_context, &cancellation_token) {
+            return Err(retry_budget_exceeded(last_retry_status));
+        }
+        // Every attempt gets its own cancellation child. The turn's retry
+        // watchdog cancels it when the shared retry deadline elapses, so a
+        // transport-level retry loop (which has no turn-level loop around it)
+        // is interrupted at the same bound as the backoff waits below.
+        let attempt_cancellation = cancellation_token.child_token();
+        let _attempt_guard = turn_context
+            .retry_watchdog
+            .begin_attempt(attempt_cancellation.clone());
         let mut prompt_input = if let Some(input) = initial_input.take() {
             input
         } else {
@@ -1771,7 +1783,7 @@ async fn run_sampling_request_inner(
             turn_diff_tracker: Arc::clone(&turn_diff_tracker),
             prompt,
             prepared_tools_json,
-            cancellation_token: cancellation_token.child_token(),
+            cancellation_token: attempt_cancellation.clone(),
             assistant_message_display_id: assistant_message_display_id.clone(),
             assistant_message_projection_already_committed: checkpoint_canonical_assistant_message
                 .is_some(),
@@ -1780,6 +1792,7 @@ async fn run_sampling_request_inner(
         .await
         {
             Ok(mut output) => {
+                turn_context.retry_watchdog.record_success();
                 if output.canonical_assistant_message.is_none() {
                     output.canonical_assistant_message =
                         checkpoint_canonical_assistant_message.clone();
@@ -1806,7 +1819,13 @@ async fn run_sampling_request_inner(
                 if let Some(status) = source.http_status_code() {
                     last_retry_status = Some(status);
                 }
+                if retry_watchdog_exceeded(&turn_context, &cancellation_token) {
+                    return Err(retry_budget_exceeded(last_retry_status));
+                }
                 if !retry_budget.try_consume() {
+                    return Err(retry_budget_exceeded(last_retry_status));
+                }
+                if turn_context.retry_watchdog.record_failure() {
                     return Err(retry_budget_exceeded(last_retry_status));
                 }
                 // Consume the card ordinal together with the budget so `retry n
@@ -1841,7 +1860,9 @@ async fn run_sampling_request_inner(
                     client_session.reset_websocket_session();
                     client_session.begin_request_transport();
                 }
-                let delay = retry_delay(&source, retries);
+                let delay = turn_context
+                    .retry_watchdog
+                    .clamp_delay(retry_delay(&source, retries));
                 let (retry_source, retry_after) = retry_source(&source);
                 emit_retry_attempt(
                     sess.as_ref(),
@@ -1854,14 +1875,27 @@ async fn run_sampling_request_inner(
                 )
                 .await;
                 client_session.approved_note_retry_backoff(retries, delay);
-                wait_for_retry(&cancellation_token, delay).await?;
+                wait_for_retry(
+                    &cancellation_token,
+                    &attempt_cancellation,
+                    delay,
+                    &turn_context.retry_watchdog,
+                    last_retry_status,
+                )
+                .await?;
                 continue;
             }
             Err(SamplingAttemptError::RequestLevelError(err)) => {
                 if let Some(status) = err.http_status_code() {
                     last_retry_status = Some(status);
                 }
+                if retry_watchdog_exceeded(&turn_context, &cancellation_token) {
+                    return Err(retry_budget_exceeded(last_retry_status));
+                }
                 if !retry_budget.try_consume() {
+                    return Err(retry_budget_exceeded(last_retry_status));
+                }
+                if turn_context.retry_watchdog.record_failure() {
                     return Err(retry_budget_exceeded(last_retry_status));
                 }
                 let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
@@ -1874,7 +1908,9 @@ async fn run_sampling_request_inner(
                     client_session.reset_websocket_session();
                     client_session.begin_request_transport();
                 }
-                let delay = retry_delay(&err, retries);
+                let delay = turn_context
+                    .retry_watchdog
+                    .clamp_delay(retry_delay(&err, retries));
                 let (retry_source, retry_after) = retry_source(&err);
                 emit_retry_attempt_scoped(
                     sess.as_ref(),
@@ -1888,19 +1924,40 @@ async fn run_sampling_request_inner(
                 )
                 .await;
                 client_session.approved_note_retry_backoff(retries, delay);
-                wait_for_retry(&cancellation_token, delay).await?;
+                wait_for_retry(
+                    &cancellation_token,
+                    &attempt_cancellation,
+                    delay,
+                    &turn_context.retry_watchdog,
+                    last_retry_status,
+                )
+                .await?;
                 continue;
             }
             Err(SamplingAttemptError::Error(err)) => err,
         };
 
+        // A transport-level retry interrupted by the watchdog surfaces as a
+        // cancelled attempt. Only the watchdog (never the user) turns that into
+        // a retry-limit failure.
+        if matches!(&err, ProtocolErr::TurnAborted)
+            && retry_watchdog_exceeded(&turn_context, &cancellation_token)
+        {
+            return Err(retry_budget_exceeded(last_retry_status));
+        }
         if !err.is_retryable() {
             return Err(err);
         }
         if let Some(status) = err.http_status_code() {
             last_retry_status = Some(status);
         }
+        if retry_watchdog_exceeded(&turn_context, &cancellation_token) {
+            return Err(retry_budget_exceeded(last_retry_status));
+        }
         if !retry_budget.try_consume() {
+            return Err(retry_budget_exceeded(last_retry_status));
+        }
+        if turn_context.retry_watchdog.record_failure() {
             return Err(retry_budget_exceeded(last_retry_status));
         }
         let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
@@ -1913,7 +1970,9 @@ async fn run_sampling_request_inner(
             client_session.reset_websocket_session();
             client_session.begin_request_transport();
         }
-        let delay = retry_delay(&err, retries);
+        let delay = turn_context
+            .retry_watchdog
+            .clamp_delay(retry_delay(&err, retries));
         warn!(
             retries,
             ?delay,
@@ -1932,7 +1991,14 @@ async fn run_sampling_request_inner(
         )
         .await;
         client_session.approved_note_retry_backoff(retries, delay);
-        wait_for_retry(&cancellation_token, delay).await?;
+        wait_for_retry(
+            &cancellation_token,
+            &attempt_cancellation,
+            delay,
+            &turn_context.retry_watchdog,
+            last_retry_status,
+        )
+        .await?;
     }
 }
 
@@ -2064,6 +2130,7 @@ struct TurnRequestRetryObserver {
     turn_context: Arc<TurnContext>,
     attempt_ordinal: Arc<std::sync::atomic::AtomicU64>,
     limit: Option<u64>,
+    watchdog: Arc<crate::retry_watchdog::RetryWatchdog>,
 }
 
 impl model_service_api::RequestRetryObserver for TurnRequestRetryObserver {
@@ -2073,6 +2140,14 @@ impl model_service_api::RequestRetryObserver for TurnRequestRetryObserver {
         delay: std::time::Duration,
         error: &transport_client_types::TransportError,
     ) {
+        // A transport retry starts/extends the same turn-level retry clock as
+        // the outer sampling loop, so request-level retries are bounded too.
+        if self.watchdog.record_failure() {
+            // The attempt is already cancelled; the outer loop turns the
+            // cancelled request into a typed `RetryLimit` failure.
+            return;
+        }
+        let delay = self.watchdog.clamp_delay(delay);
         let attempt = self
             .attempt_ordinal
             .fetch_add(1, Ordering::SeqCst)
@@ -2137,7 +2212,7 @@ fn transport_retry_source(
 }
 
 /// Terminal error once the per-turn retry budget is exhausted.
-fn retry_budget_exceeded(status: Option<http::StatusCode>) -> ProtocolErr {
+pub(crate) fn retry_budget_exceeded(status: Option<http::StatusCode>) -> ProtocolErr {
     ProtocolErr::RetryLimit(protocol::error::RetryLimitReachedError {
         status: status.unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR),
         request_id: None,
@@ -2177,12 +2252,38 @@ impl RetryBudget {
     }
 }
 
+/// Whether the turn-level retry watchdog has expired (or tripped) for a turn
+/// the user has not cancelled.
+fn retry_watchdog_exceeded(
+    turn_context: &TurnContext,
+    cancellation_token: &CancellationToken,
+) -> bool {
+    !cancellation_token.is_cancelled()
+        && (turn_context.retry_watchdog.tripped() || turn_context.retry_watchdog.is_expired())
+}
+
 async fn wait_for_retry(
     cancellation_token: &CancellationToken,
+    attempt_cancellation: &CancellationToken,
     delay: std::time::Duration,
+    watchdog: &crate::retry_watchdog::RetryWatchdog,
+    last_retry_status: Option<http::StatusCode>,
 ) -> ProtocolResult<()> {
+    let delay = watchdog.clamp_delay(delay);
+    if watchdog.is_expired() && !cancellation_token.is_cancelled() {
+        return Err(retry_budget_exceeded(last_retry_status));
+    }
     tokio::select! {
         _ = cancellation_token.cancelled() => Err(ProtocolErr::TurnAborted),
+        _ = attempt_cancellation.cancelled() => {
+            if cancellation_token.is_cancelled() {
+                Err(ProtocolErr::TurnAborted)
+            } else if watchdog.tripped() {
+                Err(retry_budget_exceeded(last_retry_status))
+            } else {
+                Err(ProtocolErr::TurnAborted)
+            }
+        }
         _ = tokio::time::sleep(delay) => Ok(()),
     }
 }
@@ -3373,6 +3474,7 @@ async fn try_run_sampling_request_observed(
     // first content event is a request-scope retry (connect, headers, or
     // first-event idle timeout) and is surfaced with `scope=request`.
     let mut received_stream_event = false;
+    let mut retry_timer_disarmed = false;
     let mut committed_item_count = 0usize;
     let mut has_non_durable_completed_item = false;
     let mut provider_output_items_in_progress = 0usize;
@@ -3471,6 +3573,14 @@ async fn try_run_sampling_request_observed(
             }
         };
         if response_event_is_stream_content(&event) {
+            // The response stream is open and producing content: pause the
+            // retry timer so a legitimately long generation is never
+            // interrupted. The shared deadline is kept, so a later retryable
+            // failure resumes the same bounded streak.
+            if !retry_timer_disarmed {
+                turn_context.retry_watchdog.note_stream_open();
+                retry_timer_disarmed = true;
+            }
             received_stream_event = true;
         }
         received_business_output |= response_event_has_business_output(&event);
