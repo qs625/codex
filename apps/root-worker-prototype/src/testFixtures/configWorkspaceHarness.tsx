@@ -8,7 +8,7 @@ import { useRunConfigController } from "../components/useRunConfigController";
 import { localeStore } from "../i18n";
 import { LocaleProvider } from "../i18n/react";
 import type { RunModel, Thread } from "../types";
-import type { ConfigWorkspaceReadParams, ConfigWorkspaceReadResponse, ConfigWorkspaceWriteParams } from "../types";
+import type { ConfigWorkspaceProviderPatchField, ConfigWorkspaceReadParams, ConfigWorkspaceReadResponse, ConfigWorkspaceWriteParams } from "../types";
 
 // Exercise pane widths independently of the full app shell's 1400px minimum.
 document.body.style.minWidth = "0";
@@ -23,6 +23,7 @@ let catalogReads = 0;
 let holdNextCatalog = false;
 let finishCatalogRead: (() => void) | null = null;
 const addedModels: Array<{ model: string; provider: string }> = [];
+const liveAddedModels: string[] = [];
 let failReads = false;
 let conflict = false;
 let finishWrite: (() => void) | null = null;
@@ -36,6 +37,8 @@ let longPaths = false;
 const longResources = new URLSearchParams(location.search).has("longResources");
 const i18nFixture = new URLSearchParams(location.search).has("i18n");
 const unsetDefaults = new URLSearchParams(location.search).has("unsetDefaults");
+const liveModelsFixture = new URLSearchParams(location.search).has("liveModels");
+const manyModelsFixture = new URLSearchParams(location.search).has("manyModels");
 const compactSource = new URLSearchParams(location.search).get("compactSource");
 const providerVisual = new URLSearchParams(location.search).has("providerVisual");
 const visualHeight = Number(new URLSearchParams(location.search).get("visualHeight")) || 957;
@@ -83,6 +86,20 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
     inheritedValues: unsetDefaults ? {} : { model: "inherited-model" }, origins: {
       model: origin, model_provider: origin, model_reasoning_effort: origin,
     }, modelOptions: [{ index: 0, model: "custom-model", provider: "custom", readonlyReason: null },
+      ...(liveModelsFixture ? [
+        { index: null, model: "DeepSeek-V4.1-Flash-1214", provider: "traex", source: "catalog" as const,
+          catalogContextWindow: 500_000, catalogMaxContextWindow: 500_000, contextWindow: null, readonlyReason: null },
+        { index: null, model: "ep-live-model", provider: "second", source: "catalog" as const,
+          catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000, contextWindow: null, readonlyReason: null },
+        { index: 1, model: "configured-override", provider: "second", source: "override" as const,
+          catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000, contextWindow: 64_000, readonlyReason: null },
+      ] : []),
+      ...(manyModelsFixture ? Array.from({ length: 25 }, (_, index) => ({
+        index: null, model: `ark-live-model-${String(index + 1).padStart(2, "0")}`, provider: "second", source: "catalog" as const,
+        catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000, contextWindow: null, readonlyReason: null,
+      })) : []),
+      ...liveAddedModels.map((model) => ({ index: null, model, provider: "second", source: "catalog" as const,
+        catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000, contextWindow: null, readonlyReason: null })),
       ...addedModels.map((entry, index) => ({ ...entry, index: index + 1, readonlyReason: null }))],
     providers: [
       { id: "openai", name: "OpenAI", baseUrl: null, wireApi: null, envKey: null, origin: null, readonlyReason: "Built-in" },
@@ -93,6 +110,10 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
         editableFields: directKeyFixture && fixtureKey ? ["name", "baseUrl", "apiKey"] : ["id", "name", "baseUrl", "wireApi", "envKey", "apiKey",
           "requestMaxRetries", "requestRetryBaseDelayMs", "requestRetryMaxDelayMs", "streamMaxRetries", "streamIdleTimeoutMs"] },
       { id: "second", name: "Second Provider", baseUrl: "https://other.test/v1", wireApi: "responses", envKey: null, origin, readonlyReason: null, editableFields: ["id", "name", "baseUrl", "wireApi", "envKey"] },
+      ...(liveModelsFixture ? [
+        { id: "traex", name: "Traex", baseUrl: "https://traex.test/v1", wireApi: "responses", envKey: null, origin, readonlyReason: null,
+          editableFields: ["id", "name", "baseUrl", "wireApi", "envKey"] as ConfigWorkspaceProviderPatchField[] },
+      ] : []),
       { id: "advanced", name: "Advanced", baseUrl: "https://advanced.test/v1", wireApi: null, envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file.", editableFields: ["name", "baseUrl"] },
     ],
     compactPreview: compactSource === "error" ? null : {
@@ -110,7 +131,13 @@ window.codexDesktop = {
       holdNextCatalog = false;
       await new Promise<void>(resolve => { finishCatalogRead = resolve; });
     }
-    return { data: [...(catalogRefresh ? [runModel] : []), ...fixtureModels, ...addedModels.map(entry => ({
+    return { data: [...(catalogRefresh ? [runModel] : []), ...fixtureModels,
+      ...(liveModelsFixture ? [
+        { ...runModel, id: "traex:DeepSeek-V4.1-Flash-1214", model: "DeepSeek-V4.1-Flash-1214", modelProvider: "traex", displayName: "DeepSeek-V4.1-Flash-1214" },
+        { ...runModel, id: "second:ep-live-model", model: "ep-live-model", modelProvider: "second", displayName: "ep-live-model" },
+      ] : []),
+      ...liveAddedModels.map(model => ({ ...runModel, id: `second:${model}`, model, modelProvider: "second", displayName: model })),
+      ...addedModels.map(entry => ({
       ...runModel, id: entry.model, model: entry.model, modelProvider: entry.provider, displayName: entry.model,
     }))] };
   },
@@ -197,8 +224,17 @@ function Harness() {
   const [closed, setClosed] = useState(false);
   const [opened, setOpened] = useState("");
   const [catalogState, setCatalogState] = useState("ready");
+  const [catalogGeneration, setCatalogGeneration] = useState(0);
   const [paneWidth, setPaneWidth] = useState<number | undefined>(() => Number(new URLSearchParams(location.search).get("pane")) || undefined);
   const ref = useRef<ConfigWorkspaceHandle>(null);
+  const models = catalogState === "empty" || catalogState === "error" ? [] : [
+    ...fixtureModels,
+    ...(liveModelsFixture ? [
+      { ...runModel, id: "traex:DeepSeek-V4.1-Flash-1214", model: "DeepSeek-V4.1-Flash-1214", modelProvider: "traex", displayName: "DeepSeek-V4.1-Flash-1214" },
+      { ...runModel, id: "second:ep-live-model", model: "ep-live-model", modelProvider: "second", displayName: "ep-live-model" },
+    ] : []),
+    ...liveAddedModels.map((model) => ({ ...runModel, id: `second:${model}`, model, modelProvider: "second", displayName: model })),
+  ];
   return <>
     {providerVisual && <aside style={{ position: "absolute", left: 12, top: 12, width: 210, fontSize: 12 }}>Synthetic component fixture · not installed<br />850 × 957 Config pane in 1584 × 993 canvas</aside>}
     <div hidden={providerVisual} style={{ display: providerVisual ? "none" : "flex", flexWrap: "wrap", height: 90, overflow: "auto" }}>
@@ -238,6 +274,7 @@ function Harness() {
         } });
       }}>Complete current login</button>
       {["ready", "loading", "error", "empty"].map((state) => <button key={state} onClick={() => setCatalogState(state)}>Model catalog {state}</button>)}
+      <button onClick={() => { const model = `live-added-model-${catalogGeneration + 1}`; liveAddedModels.push(model); setCatalogGeneration((value) => value + 1); }}>Refresh model catalog</button>
       <button onClick={() => setOpened(JSON.stringify({ writes: directKeyFixture ? writes.map(write => ({
         ...write, providers: write.providers.map(provider => ({ ...provider, patch: provider.patch
           ? Object.fromEntries(Object.entries(provider.patch).map(([key, value]) => [key, key === "apiKey" && value !== null ? "[redacted]" : value])) : undefined })),
@@ -254,7 +291,7 @@ function Harness() {
     <div className="workspace-tab-panel" style={providerVisual
       ? { position: "absolute", left: paneWidth ? 0 : 238, top: 36, width: paneWidth ?? 850, height: visualHeight }
       : { height: "calc(100vh - 120px)", maxWidth: paneWidth }}>{closed ? <p>Config closed</p> : <ConfigWorkspace
-      models={catalogState === "empty" || catalogState === "error" ? [] : fixtureModels}
+      models={models}
       modelsLoading={catalogState === "loading"}
       modelsError={catalogState === "error" ? "RAW_MODEL_DIRECTORY_ERROR" : null}
       ref={ref} selectedThreadId={thread} isActive onCloseApproved={() => setClosed(true)}

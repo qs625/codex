@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
   buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, modelRowDraft, newModelKey,
-  normalizeProviderFieldValue, parseContextInput, parseRetryInput, providerFields, retryFieldErrors,
+  mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseContextInput, parseRetryInput, providerFields, retryFieldErrors,
   snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
 
@@ -278,4 +278,78 @@ test("catalog rows write overrides via catalogModels while manual rows keep plai
   const write = buildWorkspaceWrite("user", original, added)!;
   assert.deepEqual(write.models, [{ index: null, model: "fresh", provider: "one", remove: false }]);
   assert.deepEqual(write.catalogModels, [{ provider: "one", model: "fresh", contextWindow: 9000 }]);
+});
+
+test("catalog refresh updates rows in place, appends new models and keeps drafts addressable", () => {
+  const original = snapshot();
+  original.modelOptions = [
+    { index: 0, model: "custom-model", provider: "one", source: "configured", readonlyReason: null },
+    { index: null, model: "DeepSeek-V4.1-Flash-1214", provider: "one", source: "catalog",
+      catalogContextWindow: 500_000, catalogMaxContextWindow: 500_000, contextWindow: null, readonlyReason: null },
+  ];
+  const draft = emptyConfigDraft();
+  draft.models[snapshotModelKey(1)] = { ...modelRowDraft(original.modelOptions[1]!), contextWindow: "400000" };
+  draft.fields.model = "draft-model";
+  const fresh = [
+    { index: 0, model: "custom-model", provider: "one", source: "configured" as const, readonlyReason: null },
+    { index: null, model: "DeepSeek-V4.1-Flash-1214", provider: "one", source: "catalog" as const,
+      catalogContextWindow: 500_000, catalogMaxContextWindow: 1_000_000, contextWindow: null, readonlyReason: null },
+    { index: null, model: "new-live-model", provider: "two", source: "catalog" as const,
+      catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000, contextWindow: null, readonlyReason: null },
+  ];
+  const merged = mergeCatalogRefresh(original, fresh);
+  // Existing rows keep their position (draft keys stay valid); new models are appended.
+  assert.deepEqual(merged.modelOptions.map((row) => [row.provider, row.model]), [
+    ["one", "custom-model"], ["one", "DeepSeek-V4.1-Flash-1214"], ["two", "new-live-model"],
+  ]);
+  assert.equal(merged.modelOptions[1]!.catalogMaxContextWindow, 1_000_000);
+  assert.equal(draft.models[snapshotModelKey(1)]!.contextWindow, "400000");
+  assert.equal(draft.fields.model, "draft-model");
+  // The original snapshot is not mutated.
+  assert.equal(original.modelOptions[1]!.catalogMaxContextWindow, 500_000);
+  assert.equal(original.modelOptions.length, 2);
+});
+
+test("catalog refresh is a no-op for an unchanged or failed/empty directory", () => {
+  const original = snapshot();
+  assert.equal(mergeCatalogRefresh(original, original.modelOptions), original);
+  assert.equal(mergeCatalogRefresh(original, []), original);
+  const partial = mergeCatalogRefresh(original, []);
+  assert.equal(partial.modelOptions.length, original.modelOptions.length);
+});
+
+test("catalog refresh folds a configured override in place and keeps existing catalog rows when a provider directory is empty", () => {
+  const original = snapshot();
+  original.modelOptions = [
+    { index: 0, model: "gpt-5.4", provider: "one", source: "catalog",
+      catalogContextWindow: 272_000, catalogMaxContextWindow: 272_000, contextWindow: null, readonlyReason: null },
+    { index: null, model: "DeepSeek-V4.1-Flash-1214", provider: "traex", source: "catalog",
+      catalogContextWindow: 500_000, catalogMaxContextWindow: 500_000, contextWindow: null, readonlyReason: null },
+  ];
+  // A provider-scoped directory now has a configured entry for the same
+  // (provider, model): the backend folds it into an Override row.
+  const fresh = [
+    { index: 0, model: "gpt-5.4", provider: "one", source: "override" as const,
+      catalogContextWindow: 272_000, catalogMaxContextWindow: 1_000_000, contextWindow: 900_000, readonlyReason: null },
+  ];
+  const merged = mergeCatalogRefresh(original, fresh);
+  assert.deepEqual(merged.modelOptions.map((row) => [row.provider, row.model, row.source]), [
+    ["one", "gpt-5.4", "override"],
+    ["traex", "DeepSeek-V4.1-Flash-1214", "catalog"],
+  ]);
+  // An empty directory for `traex` (offline cache miss) must not drop its row.
+  const emptyTraex = mergeCatalogRefresh(merged, [fresh[0]!]);
+  assert.equal(emptyTraex, merged);
+  assert.equal(original.modelOptions[0]!.source, "catalog");
+});
+
+test("model catalog signature ignores hidden models, order and empty failures", () => {
+  const model = (provider: string, name: string, hidden = false): RunModel => ({
+    id: `${provider}:${name}`, model: name, modelProvider: provider, displayName: name,
+    description: "", hidden, isDefault: false, supportedReasoningEfforts: [], defaultReasoningEffort: "low",
+  });
+  const base = modelCatalogSignature([model("one", "a"), model("two", "b")]);
+  assert.equal(base, modelCatalogSignature([model("two", "b"), model("one", "a"), model("one", "hidden", true)]));
+  assert.notEqual(base, modelCatalogSignature([model("one", "a"), model("two", "b"), model("ark", "c")]));
+  assert.equal(modelCatalogSignature([]), modelCatalogSignature(undefined));
 });

@@ -89,6 +89,56 @@ export function snapshotModelKey(position: number): string {
   return `model:${position}`;
 }
 
+function modelRowIdentity(row: { provider: string; model: string }): string {
+  return JSON.stringify([row.provider, row.model]);
+}
+
+/// Content signature of the live model catalog the composer last listed.
+///
+/// `ConfigWorkspace` uses it to ignore re-renders that hand back an equal list
+/// (or an empty list after a failed `model/list`): only a real content change
+/// is worth a silent workspace snapshot re-read. Order is not significant —
+/// provider rows are projected in their own order by the backend.
+export function modelCatalogSignature(models: readonly RunModel[] | undefined): string {
+  return JSON.stringify((models ?? [])
+    .filter((model) => !model.hidden)
+    .map((model) => [model.modelProvider ?? null, model.model, model.contextWindow ?? null])
+    .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))));
+}
+
+/// Fold a silently re-read `model_options` projection into the current
+/// snapshot without moving any existing row.
+///
+/// Draft rows are addressed by position (`model:<position>`), so a catalog
+/// refresh must update catalog metadata in place and append newly discovered
+/// models at the end; it must never reorder or drop rows (a failed or empty
+/// directory keeps the previous list intact). Returns the same snapshot object
+/// when nothing changed so callers can skip a re-render.
+export function mergeCatalogRefresh(
+  snapshot: ConfigWorkspaceReadResponse,
+  fresh: readonly ConfigWorkspaceModelOption[],
+): ConfigWorkspaceReadResponse {
+  const freshByIdentity = new Map(fresh.map((row) => [modelRowIdentity(row), row]));
+  let changed = false;
+  const seen = new Set<string>();
+  const rows = snapshot.modelOptions.map((row) => {
+    const identity = modelRowIdentity(row);
+    seen.add(identity);
+    const next = freshByIdentity.get(identity);
+    if (!next || same(next, row)) return row;
+    changed = true;
+    return next;
+  });
+  for (const row of fresh) {
+    const identity = modelRowIdentity(row);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    changed = true;
+    rows.push(row);
+  }
+  return changed ? { ...snapshot, modelOptions: rows } : snapshot;
+}
+
 /// Draft key for a newly added manual model row.
 export function newModelKey(sequence: number): string {
   return `new-model:${sequence}`;
