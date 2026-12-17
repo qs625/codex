@@ -118,6 +118,13 @@ const invokeChannels = {
     `,
   ),
   ...invokeChannelGroup(
+    "codex:",
+    `
+      cloudLogin cloudLogout cloudStatus
+      connectCloudThread disconnectCloudThread
+    `,
+  ),
+  ...invokeChannelGroup(
     "codex:projectTasks:",
     `
       snapshot:snapshot create:create

@@ -149,6 +149,40 @@ declare global {
       readCloudAgentConversation: (threadId: string) => Promise<unknown>;
       beginCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
       pollCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
+      // Cloud transport: sign in once, then open one remote app-server
+      // connection per cloud thread. Typed results only; no secret ever comes
+      // back to the renderer.
+      cloudLogin: () => Promise<{
+        ok: boolean;
+        username?: string;
+        code?: string;
+        message?: string;
+      }>;
+      cloudLogout: () => Promise<{ ok: boolean; code?: string; message?: string }>;
+      cloudStatus: () => Promise<{
+        loggedIn: boolean;
+        username: string | null;
+        threadIds: string[];
+        connections: Array<{
+          threadId: string;
+          connected: boolean;
+          identity: unknown;
+          expiresAt: unknown;
+        }>;
+      }>;
+      connectCloudThread: (threadId: string) => Promise<{
+        ok: boolean;
+        threadId?: string;
+        connected?: boolean;
+        reused?: boolean;
+        code?: string;
+        message?: string;
+      }>;
+      disconnectCloudThread: (threadId: string) => Promise<{
+        ok: boolean;
+        threadId: string;
+        disconnected: boolean;
+      }>;
       bootstrap: () => Promise<{
         workspace: string;
         threads: unknown[];
