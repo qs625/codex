@@ -314,11 +314,9 @@ test("list_agents and read_agent surface the thread's durable role description",
   const { deps, threads } = makeDeps();
   await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
   const worker = deps.store.getByPath("/self/worker");
-  threads.push({
-    id: worker.threadId,
-    roleDescription: "Owns feature delivery end to end.",
-    lifecycleStatus: { type: "active", activeFlags: [] },
-  });
+  const workerThread = threads.find((thread) => thread.id === worker.threadId);
+  assert.ok(workerThread, "spawned worker thread should be listed");
+  workerThread.roleDescription = "Owns feature delivery end to end.";
   const listed = await executeInterAgentTool("list_agents", {}, deps);
   const entry = listed.structuredContent.agents.find((agent) => agent.agentName === "/self/worker");
   assert.equal(entry.description, "Owns feature delivery end to end.");
