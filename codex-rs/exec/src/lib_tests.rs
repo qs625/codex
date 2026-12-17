@@ -579,6 +579,7 @@ fn sample_thread_start_response() -> ThreadStartResponse {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
+            role_description: None,
                 git_info: None,
             name: Some("thread".to_string()),
             skills: Vec::new(),
