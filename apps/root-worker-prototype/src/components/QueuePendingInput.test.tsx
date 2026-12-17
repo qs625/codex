@@ -90,13 +90,12 @@ test("orders rows by queuedAtMs while keeping backend order for ties", () => {
   const firstIndex = markup.indexOf("first");
   const tieAIndex = markup.indexOf("tie a");
   const tieBIndex = markup.indexOf("tie b");
-  const lateIndex = markup.indexOf("third");
   assert.ok(firstIndex >= 0 && firstIndex < tieAIndex);
   assert.ok(tieAIndex < tieBIndex);
-  assert.ok(tieBIndex < lateIndex);
-  // Overflow is computed from the ordered list: the earliest row is kept and
-  // the later one is the one collapsed.
+  // Overflow is computed from the ordered list: the earliest three rows are
+  // kept and the latest one (queuedAtMs 300) is the one collapsed.
   assert.equal((markup.match(/queue-pending__item/g) ?? []).length, 3);
+  assert.doesNotMatch(markup, /third/);
   assert.match(markup, /1 more waiting/);
 });
 
