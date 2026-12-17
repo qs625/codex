@@ -603,6 +603,8 @@ async fn compact_test_session_with_rx() -> (
                 model_provider: config.model_provider_id.clone(),
                 memory_mode: protocol::protocol::ThreadMemoryMode::Disabled,
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 root_agent_path: None,
                 root_thread_mode: None,
             },

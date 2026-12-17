@@ -78,6 +78,10 @@ pub struct ThreadConfigSnapshot {
     pub personality: Option<Personality>,
     pub session_source: SessionSource,
     pub root_agent_role: Option<String>,
+    /// One-line description of the durable root agent role, when present.
+    pub root_agent_role_description: Option<String>,
+    /// Developer instructions of the durable root agent role, when present.
+    pub root_agent_role_instructions: Option<String>,
     pub thread_source: Option<ThreadSource>,
 }
 
@@ -454,6 +458,8 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
         resume_config: LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
         root_agent_role: Option<String>,
+        root_agent_role_description: Option<String>,
+        root_agent_role_instructions: Option<String>,
         hooks_policy: LiveThreadHooksPolicy,
     ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 
@@ -711,6 +717,8 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
         resume_config: LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
         root_agent_role: Option<String>,
+        root_agent_role_description: Option<String>,
+        root_agent_role_instructions: Option<String>,
         hooks_policy: LiveThreadHooksPolicy,
     ) -> impl Future<Output = ConstraintResult<()>> + Send + '_;
 
@@ -784,6 +792,8 @@ mod tests {
             personality: None,
             session_source: SessionSource::default(),
             root_agent_role: None,
+            root_agent_role_description: None,
+            root_agent_role_instructions: None,
             thread_source: Some(ThreadSource::User),
         }
     }

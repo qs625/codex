@@ -63,7 +63,7 @@ pub(crate) use tool_specs::CommandToolOptions;
 pub(crate) use tool_specs::GET_GOAL_TOOL_NAME;
 pub(crate) use tool_specs::REQUEST_USER_INPUT_TOOL_NAME;
 pub(crate) use tool_specs::ViewImageToolOptions;
-pub(crate) use tool_specs::create_agent_role_load_tool;
+pub(crate) use tool_specs::create_update_role_tool;
 pub(crate) use tool_specs::create_apply_patch_freeform_tool;
 pub(crate) use tool_specs::create_code_mode_tool;
 pub(crate) use tool_specs::create_code_mode_cancel_tool;

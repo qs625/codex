@@ -646,10 +646,34 @@ impl ThreadRequestProcessor {
             )
         });
         let resume_is_chat = resume_is_typed_chat;
-        let resume_agent_role = native_agent_role_for_resume(
-            resume_session_source.as_ref(),
-            resume_agent_metadata.as_ref(),
-        );
+        // A thread that carries durable role instructions never re-reads the
+        // role file on resume: the snapshot is authoritative, so the role name
+        // must not gate the resume even if the role definition was removed.
+        let durable_role_instructions = resume_source_thread
+            .as_ref()
+            .and_then(|thread| thread.agent_role_instructions.clone())
+            .or_else(|| {
+                persisted_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.agent_role_instructions.clone())
+            });
+        let durable_role_present = durable_role_instructions.is_some()
+            || resume_source_thread
+                .as_ref()
+                .and_then(|thread| thread.agent_role_description.clone())
+                .is_some()
+            || persisted_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.agent_role_description.clone())
+                .is_some();
+        let resume_agent_role = if durable_role_present {
+            None
+        } else {
+            native_agent_role_for_resume(
+                resume_session_source.as_ref(),
+                resume_agent_metadata.as_ref(),
+            )
+        };
         let resume_root_thread_mode = persisted_metadata
             .as_ref()
             .and_then(|metadata| metadata.root_thread_mode)
@@ -680,7 +704,12 @@ impl ThreadRequestProcessor {
         )
         .await
         {
-            Ok(config) => config,
+            Ok(mut config) => {
+                if let Some(instructions) = durable_role_instructions.clone() {
+                    config.developer_instructions = Some(instructions);
+                }
+                config
+            }
             Err(error) => {
                 self.outgoing.send_error(request_id, error).await;
                 return Ok(());
@@ -1444,9 +1473,25 @@ impl ThreadRequestProcessor {
             &stored_thread,
             persisted_metadata.as_ref(),
         )?;
-        let resume_agent_role =
-            native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref());
         let stored_agent_role = stored_thread.agent_role.clone();
+        let stored_role_description = stored_thread.agent_role_description.clone();
+        let stored_role_instructions = stored_thread.agent_role_instructions.clone();
+        let durable_role_instructions = stored_role_instructions.clone().or_else(|| {
+            persisted_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.agent_role_instructions.clone())
+        });
+        let durable_role_present = durable_role_instructions.is_some()
+            || stored_role_description.is_some()
+            || persisted_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.agent_role_description.clone())
+                .is_some();
+        let resume_agent_role = if durable_role_present {
+            None
+        } else {
+            native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref())
+        };
         let mut request_overrides = None;
         let mut typesafe_overrides = self.build_thread_config_overrides(
             /*model*/ None, /*model_provider*/ None, /*service_tier*/ None,
@@ -1553,6 +1598,10 @@ impl ThreadRequestProcessor {
             live_snapshot.as_ref().map(|snapshot| snapshot.session_layers.as_slice()),
         )
         .await?;
+        let mut config = config;
+        if let Some(instructions) = durable_role_instructions {
+            config.developer_instructions = Some(instructions);
+        }
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_load_started) {
             let elapsed = started.elapsed();
             if projected {
@@ -1598,6 +1647,14 @@ impl ThreadRequestProcessor {
                         .as_ref()
                         .and_then(|metadata| metadata.agent_role.clone())
                         .or_else(|| stored_thread.agent_role.clone()),
+                    persisted_metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.agent_role_description.clone())
+                        .or_else(|| stored_role_description.clone()),
+                    persisted_metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.agent_role_instructions.clone())
+                        .or_else(|| stored_role_instructions.clone()),
                     // A read-only refresh publishes the same session settings.
                     // Only turn admission consumes the hook runtime, so it
                     // rebuilds hooks on its own path and freshness is unchanged.
@@ -1732,6 +1789,7 @@ impl ThreadRequestProcessor {
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
             stored_agent_role,
+            stored_role_description,
         );
         let lifecycle_status = self
             .loaded_thread_initial_lifecycle_status(

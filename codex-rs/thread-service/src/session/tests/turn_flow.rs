@@ -1135,6 +1135,8 @@ async fn with_thread_store(
                 model_provider: config.model_provider_id.clone(),
                 memory_mode: ThreadMemoryMode::Disabled,
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 root_agent_path: None,
                 root_thread_mode: None,
             },

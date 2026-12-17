@@ -2271,6 +2271,13 @@
             "null"
           ]
         },
+        "roleDescription": {
+          "description": "One-line description of the thread's durable agent role, when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "runtimeSessionId": {
           "description": "Canonical runtime attachment/thread-tree id. Written alongside legacy `sessionId`.",
           "type": "string"

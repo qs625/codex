@@ -52,7 +52,6 @@ use protocol::mcp::ResourceTemplate;
 use protocol::models::CommandExecutionNotificationKind;
 use protocol::models::PermissionProfile;
 use protocol::models::ResponseItem;
-use protocol::openai_models::ReasoningEffort;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::AskForApproval;
@@ -252,11 +251,10 @@ pub struct ThreadPollEventTimeoutMetadata {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ThreadAgentRoleLoadResult {
-    pub agent_role: String,
+pub struct ThreadUpdateRoleResult {
+    pub description: String,
+    pub instructions: String,
     pub effective: String,
-    pub model: String,
-    pub reasoning_effort: Option<ReasoningEffort>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -742,14 +740,16 @@ pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
 /// Morpheus native agent runtime operations.
 ///
 /// Thread hierarchy, inter-agent routing and agent identity are client-owned;
-/// the only remaining native operation is loading an agent role onto a turn.
+/// the only remaining native operation is updating this thread's durable agent
+/// role (description + developer instructions).
 pub trait NativeAgentRuntime: Send + Sync + 'static {
-    fn load_agent_role<'a>(
+    fn update_role<'a>(
         &'a self,
         turn: Arc<dyn ThreadTurnCapability>,
         call_id: String,
-        agent_type: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadAgentRoleLoadResult, FunctionCallError>>;
+        description: String,
+        instructions: String,
+    ) -> ThreadServiceFuture<'a, Result<ThreadUpdateRoleResult, FunctionCallError>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

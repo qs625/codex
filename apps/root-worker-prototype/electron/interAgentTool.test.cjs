@@ -277,12 +277,14 @@ test("list_agents and read_agent report stored identity plus live status", async
       agentName: "/self",
       agentNickname: null,
       agentRole: null,
+      description: null,
       lifecycleStatus: "running",
     },
     {
       agentName: "/self/worker",
       agentNickname: listed.structuredContent.agents[1].agentNickname,
       agentRole: null,
+      description: null,
       lifecycleStatus: "running",
     },
   ]);
@@ -301,10 +303,26 @@ test("list_agents and read_agent report stored identity plus live status", async
   const read = await executeInterAgentTool("read_agent", { target: "/self/worker" }, deps);
   assert.equal(read.isError, false);
   assert.equal(read.structuredContent.agent.agentName, "/self/worker");
+  assert.equal(read.structuredContent.agent.description, null);
   assert.equal(read.structuredContent.agent.lifecycleStatus, "running");
 
   const missing = await executeInterAgentTool("read_agent", { target: "/self/nobody" }, deps);
   assert.equal(missing.structuredContent.error.code, "target_not_found");
+});
+
+test("list_agents and read_agent surface the thread's durable role description", async () => {
+  const { deps, threads } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  const worker = deps.store.getByPath("/self/worker");
+  const workerThread = threads.find((thread) => thread.id === worker.threadId);
+  assert.ok(workerThread, "spawned worker thread should be listed");
+  workerThread.roleDescription = "Owns feature delivery end to end.";
+  const listed = await executeInterAgentTool("list_agents", {}, deps);
+  const entry = listed.structuredContent.agents.find((agent) => agent.agentName === "/self/worker");
+  assert.equal(entry.description, "Owns feature delivery end to end.");
+
+  const read = await executeInterAgentTool("read_agent", { target: "/self/worker" }, deps);
+  assert.equal(read.structuredContent.agent.description, "Owns feature delivery end to end.");
 });
 
 test("list_agents never leaks agents from another root tree", async () => {

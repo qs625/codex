@@ -18,6 +18,8 @@ mod ephemeral_startup_projection_tests {
             personality: None,
             session_source: protocol::protocol::SessionSource::VSCode,
             root_agent_role: Some("test-role".into()),
+            root_agent_role_description: Some("Test role description.".into()),
+            root_agent_role_instructions: None,
             thread_source: Some(protocol::protocol::ThreadSource::User),
         };
         let thread = super::super::thread_processor::build_thread_from_snapshot(
@@ -29,6 +31,7 @@ mod ephemeral_startup_projection_tests {
         let value = serde_json::to_value(thread).expect("startup thread projection");
         assert_eq!(value["ephemeral"], true);
         assert_eq!(value["agentRole"], "test-role");
+        assert_eq!(value["roleDescription"], "Test role description.");
         assert_eq!(value["cwd"], serde_json::to_value(cwd).expect("cwd"));
         assert!(value["path"].is_null());
     }
@@ -2133,6 +2136,8 @@ mod thread_processor_behavior_tests {
             personality: None,
             session_source: protocol::protocol::SessionSource::Cli,
             root_agent_role: None,
+            root_agent_role_description: None,
+            root_agent_role_instructions: None,
             thread_source: None,
         }
     }
@@ -2467,6 +2472,7 @@ mod thread_processor_behavior_tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
+            role_description: None,
             git_info: None,
             name: None,
             skills: Vec::new(),
@@ -3935,6 +3941,8 @@ mod thread_processor_behavior_tests {
             system_thread: None,
             agent_nickname: None,
             agent_role: None,
+            agent_role_description: None,
+            agent_role_instructions: None,
             git_info: None,
             approval_mode: AskForApproval::OnRequest,
             sandbox_policy: SandboxPolicy::new_read_only_policy(),
@@ -3986,6 +3994,8 @@ mod thread_processor_behavior_tests {
             thread_source: Some(protocol::protocol::ThreadSource::Subagent),
             agent_nickname: Some("researcher".to_string()),
             agent_role: Some("explorer".to_string()),
+            agent_role_description: None,
+            agent_role_instructions: None,
             agent_path: Some("/root/researcher".to_string()),
             thread_status,
             ..stored_thread_fixture(created_at, created_at)
@@ -4074,6 +4084,8 @@ mod thread_processor_behavior_tests {
             personality: None,
             session_source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
             root_agent_role: None,
+            root_agent_role_description: None,
+            root_agent_role_instructions: None,
             thread_source: Some(protocol::protocol::ThreadSource::Subagent),
         };
 
@@ -4388,6 +4400,8 @@ mod thread_processor_behavior_tests {
             personality: None,
             session_source: SessionSource::Cli,
             root_agent_role: None,
+            root_agent_role_description: None,
+            root_agent_role_instructions: None,
             thread_source: None,
         };
 

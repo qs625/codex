@@ -1322,6 +1322,9 @@ pub(super) struct AgentRoleDeveloperInstructions {
     role_name: String,
     source: Option<String>,
     pub(super) instructions: String,
+    /// One-line role description for display-only facts (empty when the role
+    /// only carries instructions).
+    pub(super) description: Option<String>,
 }
 
 struct InitContextSectionDraft {
@@ -1872,11 +1875,13 @@ pub(super) fn append_developer_instructions_section(
 }
 
 fn format_agent_role_init_context_section(role: &AgentRoleDeveloperInstructions) -> String {
-    format!(
-        "# Agent Role: {}\n\n{}",
-        role.role_name.trim(),
-        role.instructions.trim()
-    )
+    let heading = role
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|description| !description.is_empty())
+        .unwrap_or(role.role_name.trim());
+    format!("# Agent Role: {heading}\n\n{}", role.instructions.trim())
 }
 
 #[cfg(test)]
@@ -2110,48 +2115,42 @@ impl Session {
         Some(AvailableSkillsInstructions::from(available_skills).render())
     }
 
+    /// The thread's durable agent role, read from its persisted session facts.
+    ///
+    /// The role is stored on the thread (description + instructions) and is
+    /// never re-resolved from role files: compact, resume and ordinary turns all
+    /// read the same snapshot.
     async fn current_agent_role_developer_instructions(
         &self,
-        turn_context: &TurnContext,
-        session_source: &SessionSource,
+        _turn_context: &TurnContext,
+        _session_source: &SessionSource,
     ) -> Option<AgentRoleDeveloperInstructions> {
-        let role_name = if let Some(role_name) = self
-            .services
-            .agent_control
-            .get_agent_metadata(self.conversation_id)
-            .and_then(|metadata| metadata.agent_role)
-            .or_else(|| session_source.get_agent_role())
-        {
-            role_name
-        } else {
+        let (instructions, description, role_name) = {
             let state = self.state.lock().await;
-            state
-                .session_configuration
+            let configuration = &state.session_configuration;
+            let instructions = configuration.agent_role_instructions.clone()?;
+            let role_name = configuration
                 .root_agent_metadata
                 .as_ref()
-                .and_then(|metadata| metadata.agent_role.clone())?
-        };
-        let source =
-            agent_roles::resolve_role_config(&turn_context.config.agent_roles, &role_name)
-                .and_then(|role| match &role.source {
-                    Some(agent_roles::AgentRoleSource::Plugin { plugin_id }) => {
-                        Some(format!("plugin:{plugin_id}"))
-                    }
-                    None => role
-                        .source_path
-                        .as_ref()
-                        .or(role.config_file.as_ref())
-                        .map(|path| path.display().to_string()),
-                });
-        agent_runtime::load_agent_role_layer(&turn_context.config, &role_name)
-            .await
-            .ok()??
-            .developer_instructions()
-            .map(|instructions| AgentRoleDeveloperInstructions {
+                .and_then(|metadata| metadata.agent_role.clone())
+                .or_else(|| configuration.session_source.get_agent_role())
+                .unwrap_or_else(|| "role".to_string());
+            (
+                instructions,
+                configuration.agent_role_description.clone(),
                 role_name,
-                source,
-                instructions: instructions.to_string(),
-            })
+            )
+        };
+        let instructions = instructions.trim();
+        if instructions.is_empty() {
+            return None;
+        }
+        Some(AgentRoleDeveloperInstructions {
+            role_name,
+            source: None,
+            instructions: instructions.to_string(),
+            description,
+        })
     }
 
     /// Resolve the base instructions for this turn, folding the agent role into

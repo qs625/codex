@@ -124,23 +124,27 @@ fn poll_event_tool_has_empty_object_params_and_bounded_wake_metadata() {
 }
 
 #[test]
-fn agent_role_load_tool_requires_agent_type_and_reports_effective_boundary() {
-    let tool = function_tool(create_agent_role_load_tool(), "agent_role_load");
+fn update_role_tool_requires_description_and_instructions_and_reports_effective_boundary() {
+    let tool = function_tool(create_update_role_tool(), "update_role");
     assert_object_params(&tool);
-    assert_eq!(required_params(&tool), vec!["agent_type".to_string()]);
+    assert_eq!(
+        required_params(&tool),
+        vec!["description".to_string(), "instructions".to_string()]
+    );
 
     let properties = tool
         .parameters
         .properties
         .as_ref()
-        .expect("agent_role_load should define properties");
-    assert!(properties.contains_key("agent_type"));
+        .expect("update_role should define properties");
+    assert!(properties.contains_key("description"));
+    assert!(properties.contains_key("instructions"));
     assert_eq!(tool.parameters.additional_properties, Some(false.into()));
 
-    let output_schema = tool.output_schema.expect("agent_role_load output schema");
+    let output_schema = tool.output_schema.expect("update_role output schema");
     assert_eq!(
         output_schema["required"],
-        json!(["agentRole", "effective", "model", "reasoningEffort"])
+        json!(["description", "instructions", "effective"])
     );
     assert_eq!(
         output_schema["properties"]["effective"]["enum"],

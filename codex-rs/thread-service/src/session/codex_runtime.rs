@@ -896,6 +896,24 @@ impl Codex {
             model_reasoning_summary: config.model_reasoning_summary,
             service_tier,
             developer_instructions: config.developer_instructions.clone(),
+            agent_role_description: root_agent_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.agent_role_description.clone())
+                .or_else(|| {
+                    root_agent_metadata
+                        .is_none()
+                        .then(|| {
+                            agent_roles::resolve_role_config(
+                                &std::collections::BTreeMap::new(),
+                                agent_roles::DEFAULT_ROLE_NAME,
+                            )
+                            .and_then(|role| role.description.clone())
+                        })
+                        .flatten()
+                }),
+            agent_role_instructions: root_agent_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.agent_role_instructions.clone()),
             user_instructions,
             personality: config.personality,
             base_instructions,

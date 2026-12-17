@@ -12,7 +12,7 @@ use thread_service_api::PersistedThreadMetadataRuntime;
 use thread_service_api::RootThreadProviderResolutionError;
 use thread_service_api::RootThreadProviderRoute;
 use thread_service_api::ThreadAgentDeletionRuntime;
-use thread_service_api::ThreadAgentRoleLoadResult;
+use thread_service_api::ThreadUpdateRoleResult;
 use thread_service_api::ThreadCreatedEvent;
 use thread_service_api::ThreadLifecycleRuntime;
 use thread_service_api::ThreadPollEventRequest;
@@ -176,16 +176,17 @@ impl ThreadLifecycleRuntime for ThreadService {
 }
 
 impl NativeAgentRuntime for ThreadService {
-    fn load_agent_role<'a>(
+    fn update_role<'a>(
         &'a self,
         turn: Arc<dyn ThreadTurnCapability>,
         _call_id: String,
-        agent_type: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadAgentRoleLoadResult, FunctionCallError>> {
+        description: String,
+        instructions: String,
+    ) -> ThreadServiceFuture<'a, Result<ThreadUpdateRoleResult, FunctionCallError>> {
         Box::pin(async move {
             let turn = turn_context(turn)?;
             session(turn.as_ref())
-                .load_agent_role_for_next_turn(turn.as_ref(), agent_type)
+                .update_role_for_next_turn(description, instructions)
                 .await
                 .map_err(FunctionCallError::RespondToModel)
         })

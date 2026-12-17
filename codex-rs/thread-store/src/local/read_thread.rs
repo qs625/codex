@@ -1018,6 +1018,10 @@ fn stored_thread_from_meta_line_with_skills(
         system_thread: None,
         agent_nickname: meta_line.meta.agent_nickname,
         agent_role: meta_line.meta.agent_role,
+        // The rollout head has no durable role description/instructions; the
+        // SQLite metadata overlay supplies them on the read/list paths.
+        agent_role_description: None,
+        agent_role_instructions: None,
         agent_path: None,
         git_info: meta_line.git,
         approval_mode: AskForApproval::OnRequest,

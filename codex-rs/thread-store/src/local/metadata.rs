@@ -16,6 +16,8 @@ pub(super) struct ThreadMetadataOverlay {
     title: Option<String>,
     agent_nickname: Option<String>,
     agent_role: Option<String>,
+    agent_role_description: Option<String>,
+    agent_role_instructions: Option<String>,
     agent_path: Option<String>,
     root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     system_thread: Option<protocol::protocol::SystemThreadKind>,
@@ -27,6 +29,8 @@ impl ThreadMetadataOverlay {
             title: distinct_thread_metadata_title(metadata),
             agent_nickname: metadata.agent_nickname.clone(),
             agent_role: metadata.agent_role.clone(),
+            agent_role_description: metadata.agent_role_description.clone(),
+            agent_role_instructions: metadata.agent_role_instructions.clone(),
             agent_path: None,
             root_thread_mode: metadata.root_thread_mode,
             system_thread: metadata.system_thread,
@@ -42,6 +46,12 @@ impl ThreadMetadataOverlay {
         }
         if thread.agent_role.is_none() {
             thread.agent_role = self.agent_role;
+        }
+        if thread.agent_role_description.is_none() {
+            thread.agent_role_description = self.agent_role_description;
+        }
+        if thread.agent_role_instructions.is_none() {
+            thread.agent_role_instructions = self.agent_role_instructions;
         }
         if thread.agent_path.is_none() {
             thread.agent_path = self.agent_path;
@@ -126,6 +136,8 @@ pub(super) async fn stored_thread_from_sqlite_metadata_with_forked_from_id(
         system_thread: metadata.system_thread,
         agent_nickname: metadata.agent_nickname,
         agent_role: metadata.agent_role,
+        agent_role_description: metadata.agent_role_description,
+        agent_role_instructions: metadata.agent_role_instructions,
         agent_path: None,
         git_info: git_info_from_parts(
             metadata.git_sha,
@@ -159,6 +171,12 @@ pub(super) fn apply_sqlite_metadata_overlay_to_rollout_thread(
     }
     if thread.agent_role.is_none() {
         thread.agent_role = metadata.agent_role;
+    }
+    if thread.agent_role_description.is_none() {
+        thread.agent_role_description = metadata.agent_role_description;
+    }
+    if thread.agent_role_instructions.is_none() {
+        thread.agent_role_instructions = metadata.agent_role_instructions;
     }
     if thread.root_thread_mode.is_none() {
         thread.root_thread_mode = metadata.root_thread_mode;
@@ -194,6 +212,12 @@ pub(super) fn prefer_rollout_summary_with_sqlite_metadata(
     rollout_thread.thread_status = sqlite_thread.thread_status;
     if rollout_thread.system_thread.is_none() {
         rollout_thread.system_thread = sqlite_thread.system_thread;
+    }
+    if rollout_thread.agent_role_description.is_none() {
+        rollout_thread.agent_role_description = sqlite_thread.agent_role_description;
+    }
+    if rollout_thread.agent_role_instructions.is_none() {
+        rollout_thread.agent_role_instructions = sqlite_thread.agent_role_instructions;
     }
     if rollout_thread.skills.is_empty() {
         rollout_thread.skills = sqlite_thread.skills;

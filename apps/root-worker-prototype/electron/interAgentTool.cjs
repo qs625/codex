@@ -303,6 +303,18 @@ function findThread(threads, threadId) {
   return (threads ?? []).find((thread) => thread?.id === threadId || thread?.threadId === threadId) ?? null;
 }
 
+// The role description is a durable fact on the thread (`roleDescription` from
+// thread/list and thread/read). Older threads that predate the field fall back
+// to the stored role name/type so the agent list still tells callers something.
+function agentRoleDescription(thread, record) {
+  const description = typeof thread?.roleDescription === "string" ? thread.roleDescription.trim() : "";
+  if (description) {
+    return description;
+  }
+  const role = record?.agentRole ?? null;
+  return typeof role === "string" && role.trim() ? role.trim() : null;
+}
+
 function rootPathOf(agentPath) {
   if (typeof agentPath !== "string" || !agentPath.startsWith("/")) {
     return null;
@@ -590,6 +602,7 @@ async function listAgents(args, deps) {
       agentName: rootPath,
       agentNickname: rootRecord?.nickname ?? null,
       agentRole: rootRecord?.agentRole ?? null,
+      description: agentRoleDescription(rootThread, rootRecord),
       lifecycleStatus: toolLifecycleStatus(rootThread),
     });
     seen.add(rootPath);
@@ -605,6 +618,7 @@ async function listAgents(args, deps) {
       agentName: threadAgentName(record),
       agentNickname: record.nickname,
       agentRole: record.agentRole,
+      description: agentRoleDescription(thread, record),
       lifecycleStatus: toolLifecycleStatus(thread),
     });
   }
@@ -634,6 +648,7 @@ async function readAgent(args, deps) {
       agentName: threadAgentName(record),
       agentNickname: record.nickname,
       agentRole: record.agentRole,
+      description: agentRoleDescription(thread, record),
       lifecycleStatus: status,
       lastTaskMessage,
     },

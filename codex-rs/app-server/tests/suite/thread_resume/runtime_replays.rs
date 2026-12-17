@@ -1864,8 +1864,10 @@ description: Project PM role fixture.
 }
 
 #[tokio::test]
-async fn turn_start_lazy_resume_keeps_invalid_project_agent_role_error() -> Result<()> {
+async fn turn_start_lazy_resume_keeps_durable_role_after_role_file_removed() -> Result<()> {
     skip_if_no_network!(Ok(()));
+
+    const ROLE_BODY: &str = "ROLE_REMOVED_PM_AGENT_MD_UNIQUE_INSTRUCTION";
 
     let server = responses::start_mock_server().await;
     let first_body = responses::sse(vec![
@@ -1873,7 +1875,12 @@ async fn turn_start_lazy_resume_keeps_invalid_project_agent_role_error() -> Resu
         responses::ev_assistant_message("msg-1", "Seeded"),
         responses::ev_completed("resp-1"),
     ]);
-    let _response_mock = responses::mount_sse_sequence(&server, vec![first_body]).await;
+    let second_body = responses::sse(vec![
+        responses::ev_response_created("resp-2"),
+        responses::ev_assistant_message("msg-2", "Done"),
+        responses::ev_completed("resp-2"),
+    ]);
+    let response_mock = responses::mount_sse_sequence(&server, vec![first_body, second_body]).await;
 
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -1884,13 +1891,15 @@ async fn turn_start_lazy_resume_keeps_invalid_project_agent_role_error() -> Resu
     let agent_path = agents_dir.join("pm.agent.md");
     std::fs::write(
         &agent_path,
-        r#"---
+        format!(
+            r#"---
 name: pm
 description: Project PM role fixture.
 ---
 
-ROLE_REMOVED_PM_AGENT_MD_UNIQUE_INSTRUCTION
-"#,
+{ROLE_BODY}
+"#
+        ),
     )?;
 
     let mut primary = McpProcess::new(codex_home.path()).await?;
@@ -1934,6 +1943,8 @@ ROLE_REMOVED_PM_AGENT_MD_UNIQUE_INSTRUCTION
     .await??;
     drop(primary);
 
+    // The thread start snapshot is durable: removing the role file must not
+    // break lazy resume or change the thread's role.
     std::fs::remove_file(agent_path)?;
     rewrite_rollout_session_meta_cwd(rollout_path.as_path(), codex_home.path())?;
 
@@ -1950,15 +1961,20 @@ ROLE_REMOVED_PM_AGENT_MD_UNIQUE_INSTRUCTION
             }],
         }))
         .await?;
-    let err: JSONRPCError = timeout(
+    let turn_resp: JSONRPCResponse = timeout(
         DEFAULT_READ_TIMEOUT,
-        secondary.read_stream_until_error_message(RequestId::Integer(turn_id)),
+        secondary.read_stream_until_response_message(RequestId::Integer(turn_id)),
     )
     .await??;
+    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
+
+    wait_for_response_mock_request_count(&response_mock, 2).await?;
+    let requests = response_mock.requests();
+    let request = &requests[1];
     assert!(
-        err.error.message.contains("unknown agent_type 'pm'"),
-        "unexpected error message: {}",
-        err.error.message
+        request.body_contains_text(ROLE_BODY),
+        "expected lazy-resumed model context to keep the durable role body, got {:?}",
+        request.body_json()
     );
 
     Ok(())

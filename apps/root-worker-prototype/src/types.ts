@@ -689,6 +689,10 @@ export type Thread = {
   agentNickname: string | null;
   agentRole: string | null;
   /**
+   * One-line description of the thread's durable agent role, when present.
+   */
+  roleDescription?: string | null;
+  /**
    * Client-owned agent identity, attached by the main process from
    * `inter-agents.sqlite`. app-server no longer sends `agentPath`; this field
    * is the desktop client's authoritative path for the thread.

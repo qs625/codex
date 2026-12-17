@@ -77,6 +77,8 @@ impl ThreadMetadataSync {
                 .clone()
                 .or_else(|| params.source.get_agent_role())
                 .map(Some),
+            agent_role_description: params.metadata.root_agent_role_description.clone().map(Some),
+            agent_role_instructions: params.metadata.root_agent_role_instructions.clone().map(Some),
             agent_path: params
                 .metadata
                 .root_agent_path
@@ -369,6 +371,8 @@ fn update_has_metadata_facts(update: &ThreadMetadataPatch) -> bool {
         || update.root_thread_mode.is_some()
         || update.agent_nickname.is_some()
         || update.agent_role.is_some()
+        || update.agent_role_description.is_some()
+        || update.agent_role_instructions.is_some()
         || update.agent_path.is_some()
         || update.cwd.is_some()
         || update.cli_version.is_some()
@@ -428,6 +432,8 @@ mod tests {
                 model_provider: "test-provider".to_string(),
                 memory_mode: ThreadMemoryMode::Enabled,
                 root_agent_role: Some("feature-owner".to_string()),
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 root_agent_path: Some("/my_project".to_string()),
                 root_thread_mode: Some(protocol::protocol::RootThreadMode::Project),
             },
@@ -464,6 +470,8 @@ mod tests {
                 model_provider: "test-provider".to_string(),
                 memory_mode: ThreadMemoryMode::Enabled,
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 root_agent_path: None,
                 root_thread_mode: None,
             },
@@ -784,6 +792,8 @@ mod tests {
                 model_provider: "test-provider".to_string(),
                 memory_mode: ThreadMemoryMode::Enabled,
                 root_agent_role: None,
+                root_agent_role_description: None,
+                root_agent_role_instructions: None,
                 root_agent_path: None,
                 root_thread_mode: Some(RootThreadMode::Chat),
             },

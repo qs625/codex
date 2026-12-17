@@ -55,6 +55,10 @@ pub struct AgentMetadata {
     pub agent_path: Option<AgentPath>,
     pub agent_nickname: Option<String>,
     pub agent_role: Option<String>,
+    /// One-line description of the thread's durable agent role, when known.
+    pub agent_role_description: Option<String>,
+    /// Developer instructions of the thread's durable agent role, when known.
+    pub agent_role_instructions: Option<String>,
     pub agent_mode: AgentMode,
     pub counted: bool,
 }

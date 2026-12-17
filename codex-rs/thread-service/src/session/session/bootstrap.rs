@@ -144,6 +144,12 @@ impl Session {
                                             .root_agent_metadata
                                             .as_ref()
                                             .and_then(|metadata| metadata.agent_role.clone()),
+                                        root_agent_role_description: session_configuration
+                                            .agent_role_description
+                                            .clone(),
+                                        root_agent_role_instructions: session_configuration
+                                            .agent_role_instructions
+                                            .clone(),
                                         root_agent_path: None,
                                         root_thread_mode: session_configuration.root_thread_mode,
                                     },
@@ -177,6 +183,8 @@ impl Session {
                                             ThreadMemoryMode::Disabled
                                         },
                                         root_agent_role: None,
+                                        root_agent_role_description: None,
+                                        root_agent_role_instructions: None,
                                         root_agent_path: None,
                                         root_thread_mode: session_configuration.root_thread_mode,
                                     },

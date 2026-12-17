@@ -2072,13 +2072,17 @@ impl Session {
         resume_config: Config,
         cwd: AbsolutePathBuf,
         root_agent_role: Option<String>,
+        root_agent_role_description: Option<String>,
+        root_agent_role_instructions: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
         let call_started = Instant::now();
         let settings_lock_started = Instant::now();
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let settings_lock_wait = settings_lock_started.elapsed();
-        let update_root_agent_metadata = root_agent_role.is_some();
+        let durable_role_present = root_agent_role_description.is_some()
+            || root_agent_role_instructions.is_some();
+        let update_root_agent_metadata = root_agent_role.is_some() || durable_role_present;
         let instr_started = Instant::now();
         let resume_user_instructions = AgentsMdManager::new(&resume_config)
             .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
@@ -2127,6 +2131,18 @@ impl Session {
                 resume_config.model_reasoning_summary.clone();
             next_configuration.developer_instructions =
                 resume_config.developer_instructions.clone();
+            // Durable role facts live on the thread itself; a resume must
+            // restore them instead of re-reading role files.
+            if durable_role_present {
+                next_configuration.agent_role_description =
+                    root_agent_role_description.clone();
+                next_configuration.agent_role_instructions =
+                    root_agent_role_instructions.clone();
+                if root_agent_role_instructions.is_some() {
+                    next_configuration.developer_instructions =
+                        root_agent_role_instructions.clone();
+                }
+            }
             next_configuration.user_instructions = resume_user_instructions;
             next_configuration.compact_prompt = resume_config.compact_prompt.clone();
             next_configuration.personality = resume_config.personality;
@@ -2162,6 +2178,10 @@ impl Session {
                 metadata.agent_id = Some(self.conversation_id);
                 if let Some(agent_role) = root_agent_role {
                     metadata.agent_role = Some(agent_role);
+                }
+                if durable_role_present {
+                    metadata.agent_role_description = root_agent_role_description.clone();
+                    metadata.agent_role_instructions = root_agent_role_instructions.clone();
                 }
                 metadata
             });
@@ -2584,31 +2604,38 @@ impl Session {
         Ok(())
     }
 
+    /// Persist this thread's durable agent role (description + developer
+    /// instructions) and apply it to the live session so the next turn uses it.
+    ///
+    /// The durable facts are stored on the thread metadata row; no role file is
+    /// read or written, and the previous role's config layer (model, approval,
+    /// etc.) is untouched. Compact and resume read the same durable fields.
     #[expect(clippy::await_holding_invalid_type, reason = "the settings-update and state locks are held in fixed order so the agent-role snapshot is consistent for the next turn")]
-    pub(crate) async fn load_agent_role_for_next_turn(
+    pub(crate) async fn update_role_for_next_turn(
         &self,
-        _turn: &TurnContext,
-        agent_role: String,
-    ) -> Result<thread_service_api::ThreadAgentRoleLoadResult, String> {
+        description: String,
+        instructions: String,
+    ) -> Result<thread_service_api::ThreadUpdateRoleResult, String> {
         let _settings_update_guard = self.settings_update_lock.lock().await;
-        let agent_role = agent_role.trim().to_string();
-        if agent_role.is_empty() {
-            return Err("agent_type is required".to_string());
+        let description = description.trim().to_string();
+        let instructions = instructions.trim().to_string();
+        if description.is_empty() {
+            return Err("description is required".to_string());
+        }
+        if instructions.is_empty() {
+            return Err("instructions is required".to_string());
         }
 
-        let next_config = self
-            .build_agent_role_load_config_for_next_turn(agent_role.as_str())
-            .await?;
-
         let live_thread = self
-            .live_thread_for_persistence("load agent role")
+            .live_thread_for_persistence("update agent role")
             .map_err(|err| err.to_string())?;
         live_thread.persist().await.map_err(|err| err.to_string())?;
         live_thread.flush().await.map_err(|err| err.to_string())?;
         live_thread
             .update_metadata(
                 thread_store_api::ThreadMetadataPatch {
-                    agent_role: Some(Some(agent_role.clone())),
+                    agent_role_description: Some(Some(description.clone())),
+                    agent_role_instructions: Some(Some(instructions.clone())),
                     ..Default::default()
                 },
                 /*include_archived*/ false,
@@ -2617,15 +2644,10 @@ impl Session {
             .map_err(|err| err.to_string())?;
         live_thread.flush().await.map_err(|err| err.to_string())?;
 
-        let model = next_config.model.clone().unwrap_or_default();
-        let reasoning_effort = next_config.model_reasoning_effort.clone();
-        let (previous_config, new_config, config) = {
+        let (previous_config, new_config) = {
             let mut state = self.state.lock().await;
             let previous_config =
                 Self::build_effective_session_config(&state.session_configuration);
-            // Register agent metadata before any configuration field is written,
-            // so a registration failure cannot leave the session with changed
-            // settings but an un-bumped revision.
             let mut root_agent_metadata = state
                 .session_configuration
                 .root_agent_metadata
@@ -2640,99 +2662,32 @@ impl Session {
                     ..Default::default()
                 });
             root_agent_metadata.agent_id = Some(self.conversation_id);
-            root_agent_metadata.agent_role = Some(agent_role.clone());
+            root_agent_metadata.agent_role_description = Some(description.clone());
+            root_agent_metadata.agent_role_instructions = Some(instructions.clone());
             self.services
                 .agent_control
                 .register_root_scope_agent_metadata(root_agent_metadata.clone())
                 .map_err(|err| err.to_string())?;
 
-            state.session_configuration.provider = next_config.model_provider.clone();
-            state.session_configuration.collaboration_mode = state
-                .session_configuration
-                .collaboration_mode
-                .with_updates(Some(model.clone()), Some(reasoning_effort.clone()), None);
-            state.session_configuration.model_reasoning_summary =
-                next_config.model_reasoning_summary;
-            state.session_configuration.developer_instructions =
-                next_config.developer_instructions.clone();
-            state.session_configuration.compact_prompt = next_config.compact_prompt.clone();
-            state.session_configuration.personality = next_config.personality;
-            state.session_configuration.approval_policy =
-                next_config.permissions.approval_policy.clone();
-            state
-                .session_configuration
-                .approval_policy_is_session_override =
-                SessionConfiguration::approval_policy_is_session_override(&next_config);
-            state.session_configuration.approvals_reviewer = next_config.approvals_reviewer;
-            state.session_configuration.permission_profile_state =
-                session_permission_profile_state_from_config(&next_config)
-                    .map_err(|err| err.to_string())?;
-            state
-                .session_configuration
-                .permission_profile_is_session_override =
-                SessionConfiguration::permission_profile_is_session_override(&next_config);
-            state.session_configuration.windows_sandbox_level =
-                WindowsSandboxLevel::from_config(&next_config);
-            state.session_configuration.workspace_roots = next_config.workspace_roots.clone();
-            let config = Arc::new(next_config);
-            state.session_configuration.original_config_do_not_use = Arc::clone(&config);
-
+            state.session_configuration.agent_role_description = Some(description.clone());
+            state.session_configuration.agent_role_instructions = Some(instructions.clone());
+            state.session_configuration.developer_instructions = Some(instructions.clone());
             state.session_configuration.root_agent_metadata = Some(root_agent_metadata);
             state.bump_settings_revision();
 
             let new_config = Self::build_effective_session_config(&state.session_configuration);
-            (previous_config, new_config, config)
+            (previous_config, new_config)
         };
         self.emit_config_changed_contributors(Some(&previous_config), Some(&new_config));
         self.services.skill_service.clear_cache();
         self.services.plugins_manager.clear_cache();
-        let hooks = build_hooks_for_config(
-            config.as_ref(),
-            self.services.plugins_manager.as_ref(),
-            self.services.user_shell.as_ref(),
-            self.services.hook_runtime_factory.as_ref(),
-        )
-        .await;
+        self.bump_settings_revision_after_commit().await;
 
-        let state = self.state.lock().await;
-        if Arc::ptr_eq(
-            &state.session_configuration.original_config_do_not_use,
-            &config,
-        ) {
-            *self
-                .services
-                .hooks
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
-            drop(state);
-            let _ = self.sync_mcp_policy_for_committed_settings().await;
-            self.bump_settings_revision_after_commit().await;
-        } else {
-            // A newer mutation superseded this one while hooks were building;
-            // it owns the published hooks. Still publish this mutation's commit
-            // so the session never stays permanently "assigned but uncommitted".
-            drop(state);
-            self.bump_settings_revision_after_commit().await;
-        }
-
-        Ok(thread_service_api::ThreadAgentRoleLoadResult {
-            agent_role,
+        Ok(thread_service_api::ThreadUpdateRoleResult {
+            description,
+            instructions,
             effective: "next_turn".to_string(),
-            model,
-            reasoning_effort,
         })
-    }
-
-    pub(crate) async fn build_agent_role_load_config_for_next_turn(
-        &self,
-        agent_role: &str,
-    ) -> Result<Config, String> {
-        let mut next_config = {
-            let state = self.state.lock().await;
-            Self::build_effective_session_config(&state.session_configuration)
-        };
-        crate::agent::role::apply_role_to_config(&mut next_config, Some(agent_role)).await?;
-        Ok(next_config)
     }
 
     async fn rebuild_runtime_config_with_user_layers(

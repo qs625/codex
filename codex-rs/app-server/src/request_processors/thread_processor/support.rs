@@ -764,6 +764,29 @@ mod persisted_usage_projection_tests {
     }
 }
 
+/// Snapshot a named role's durable facts (description + developer
+/// instructions) at thread/start so the thread no longer depends on the role
+/// file afterwards. A role that resolves but has no developer instructions
+/// (for example the built-in `default` role) snapshots `None` instructions and
+/// only its description.
+pub(super) async fn snapshot_named_role_for_thread_start(
+    config: &config_service::Config,
+    role_name: &str,
+) -> Result<(Option<String>, Option<String>), JSONRPCErrorError> {
+    let description = agent_roles::resolve_role_config(&config.agent_roles, role_name)
+        .and_then(|role| role.description.clone())
+        .map(|description| description.trim().to_string())
+        .filter(|description| !description.is_empty());
+    let instructions = agent_runtime::load_agent_role_layer(config, role_name)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|layer| layer.developer_instructions().map(ToOwned::to_owned))
+        .map(|instructions| instructions.trim().to_string())
+        .filter(|instructions| !instructions.is_empty());
+    Ok((description, instructions))
+}
+
 pub(crate) fn stored_thread_session_source_with_agent_metadata(
     thread: &StoredThread,
 ) -> protocol::protocol::SessionSource {
@@ -783,6 +806,8 @@ pub(crate) fn stored_thread_root_agent_metadata(thread: &StoredThread) -> Option
     }
     Some(AgentMetadata {
         agent_role: thread.agent_role.clone(),
+        agent_role_description: thread.agent_role_description.clone(),
+        agent_role_instructions: thread.agent_role_instructions.clone(),
         ..Default::default()
     })
 }
@@ -796,10 +821,20 @@ pub(crate) fn stored_thread_root_agent_metadata_with_persisted(
     }
 
     let mut metadata = stored_thread_root_agent_metadata(thread).unwrap_or_default();
-    let mut has_metadata = metadata.agent_role.is_some();
+    let mut has_metadata = metadata.agent_role.is_some()
+        || metadata.agent_role_description.is_some()
+        || metadata.agent_role_instructions.is_some();
     if let Some(persisted_metadata) = persisted_metadata {
         if let Some(agent_role) = persisted_metadata.agent_role.as_ref() {
             metadata.agent_role = Some(agent_role.clone());
+            has_metadata = true;
+        }
+        if let Some(description) = persisted_metadata.agent_role_description.as_ref() {
+            metadata.agent_role_description = Some(description.clone());
+            has_metadata = true;
+        }
+        if let Some(instructions) = persisted_metadata.agent_role_instructions.as_ref() {
+            metadata.agent_role_instructions = Some(instructions.clone());
             has_metadata = true;
         }
     }
@@ -816,6 +851,11 @@ pub(crate) fn overlay_live_root_agent_metadata(
             .agent_role
             .clone_from(&config_snapshot.root_agent_role);
     }
+    if config_snapshot.root_agent_role_description.is_some() {
+        thread
+            .role_description
+            .clone_from(&config_snapshot.root_agent_role_description);
+    }
 }
 
 pub(crate) fn thread_from_stored_thread(
@@ -824,6 +864,7 @@ pub(crate) fn thread_from_stored_thread(
     fallback_cwd: &AbsolutePathBuf,
 ) -> (Thread, Option<thread_store::StoredThreadHistory>) {
     let stored_agent_role = thread.agent_role.clone();
+    let stored_role_description = thread.agent_role_description.clone();
     let source = stored_thread_session_source_with_agent_metadata(&thread);
     let path = thread.rollout_path;
     let git_info = thread.git_info.map(|info| ApiGitInfo {
@@ -863,6 +904,7 @@ pub(crate) fn thread_from_stored_thread(
         cli_version: thread.cli_version,
         agent_nickname: source.get_nickname(),
         agent_role: stored_agent_role.or_else(|| source.get_agent_role()),
+        role_description: stored_role_description,
         source: source.into(),
         thread_source: thread.thread_source.map(Into::into),
         git_info,
@@ -887,9 +929,13 @@ pub(crate) fn thread_from_stored_thread(
 pub(crate) fn apply_stored_agent_metadata_to_loaded_thread(
     loaded_thread: &mut Thread,
     stored_agent_role: Option<String>,
+    stored_role_description: Option<String>,
 ) {
     if stored_agent_role.is_some() {
         loaded_thread.agent_role = stored_agent_role;
+    }
+    if stored_role_description.is_some() {
+        loaded_thread.role_description = stored_role_description;
     }
 }
 
@@ -918,6 +964,7 @@ mod stored_agent_metadata_tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
+            role_description: None,
             git_info: None,
             name: None,
             skills: Vec::new(),
@@ -937,7 +984,11 @@ mod stored_agent_metadata_tests {
         let mut thread = loaded_thread();
         thread.agent_role = Some("default".to_string());
 
-        apply_stored_agent_metadata_to_loaded_thread(&mut thread, Some("feature-owner".to_string()));
+        apply_stored_agent_metadata_to_loaded_thread(
+            &mut thread,
+            Some("feature-owner".to_string()),
+            Some("Owns the feature.".to_string()),
+        );
 
         assert_eq!(thread.agent_role.as_deref(), Some("feature-owner"));
     }
@@ -1039,6 +1090,7 @@ pub(crate) fn build_thread_from_snapshot(
             .root_agent_role
             .clone()
             .or_else(|| config_snapshot.session_source.get_agent_role()),
+        role_description: config_snapshot.root_agent_role_description.clone(),
         source: config_snapshot.session_source.clone().into(),
         thread_source: config_snapshot.thread_source.map(Into::into),
         git_info: None,
