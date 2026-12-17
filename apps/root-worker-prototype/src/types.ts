@@ -966,39 +966,11 @@ export type TreeNode = {
   children: TreeNode[];
 };
 
-type SidebarStatusClass =
-  | "todo"
-  | "doing"
-  | "blocked"
-  | "done"
-  | "waiting-approval"
-  | "waiting-input"
-  | "waiting-subagent"
-  | "waiting-eventtool"
-  | "waiting-subscription";
+export type SidebarTab = "local" | "cloud";
 
-export type SidebarProjectNode = {
-  id: string;
-  label: string;
-  subtitle: string | null;
-  cwd: string;
-  statusClass: SidebarStatusClass;
-  updatedAt: number;
-  tree: TreeNode;
-  descendantCount: number;
-  activeCount: number;
-  waitingCount: number;
-  failedCount: number;
-};
-
-type SidebarChatGroup = {
-  id: "chat";
-  conversations: TreeNode[];
-};
-
-export type ProjectAgentSidebar = {
-  projects: SidebarProjectNode[];
-  chat: SidebarChatGroup;
+export type LocalAgentSidebar = {
+  /** Parentless local root agents, ordered for display under the virtual root. */
+  roots: TreeNode[];
 };
 
 export type NewThreadDraft = {
@@ -1184,7 +1156,6 @@ export type InjectedContextSelection = {
 
 export type TreeMenuState = {
   threadId: string;
-  kind?: "agent" | "project";
   x: number;
   y: number;
 };

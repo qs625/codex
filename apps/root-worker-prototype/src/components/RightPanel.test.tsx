@@ -4026,7 +4026,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   assertMatches(appSource, [
     /hasWorkspaceObjectDragData\(event\.dataTransfer\)/,
     /const PANEL_RESIZER_WIDTH = 4/,
-    /buildSidebarNavigationIndex\(projectSidebar, threads\)/,
+    /buildSidebarNavigationIndex\(localSidebar, threads\)/,
     /threadSidebarSelectionReveal\(\{[\s\S]*navigationIndex: sidebarNavigationIndex/,
     /reconcileThreadTreeSelectionReveal\(\{/,
     /suppressThreadTreeSelectionReveal\(current, threadId\)/,
@@ -4348,7 +4348,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   );
   assertMatches(panelsSource, [
     /data-thread-id/,
-    /className="chat-list-row"[\s\S]*data-thread-id=\{node\.threadId\}/,
     /scrollIntoView\(\{ block: "nearest" \}\)/,
   ]);
   assert.match(agentTreeSource, /data-thread-id=\{node\.threadId\}/);

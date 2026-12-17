@@ -305,7 +305,7 @@ test("App wires reserve, begin, finish, and removal through the coordinator", ()
   const loadThread = sourceSlice(
     appSource,
     "  async function loadThread(",
-    "  async function openWorkspaceProject(",
+    "  async function submitNewThreadDraft(",
   );
   assert.match(loadThread, /threadSubscriptionRef\.current\.beginHydration\(threadId\)/);
   assert.match(

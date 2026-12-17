@@ -54,7 +54,6 @@ import {
   type OpenUserLink,
 } from "../lib/markdown";
 import {
-  ChevronDownIcon,
   GearIcon,
   GridIcon,
   OpenIcon,
@@ -62,7 +61,6 @@ import {
   SearchIcon,
   SendIcon,
   StopIcon,
-  TrashIcon,
 } from "./icons";
 import {
   getThreadSubtreeIds,
@@ -70,9 +68,6 @@ import {
   isRootThread,
   isThreadThinking,
   getInterruptibleTurn,
-  treeThreadLifecycleStatusClass,
-  treeThreadLifecycleStatusLabel,
-  treeThreadLifecycleStatusLabelForNode,
   trimPath,
 } from "../lib/thread";
 import {
@@ -101,9 +96,9 @@ import type {
   AgentTypeListResponse,
   AgentTypeOption,
   NewThreadDraft,
-  ProjectAgentSidebar,
+  LocalAgentSidebar,
   RunModel,
-  SidebarProjectNode,
+  SidebarTab,
   Thread,
   ThreadProviderDescriptor,
   ThreadProviderListResponse,
@@ -151,77 +146,62 @@ function SidebarPanelImpl({
   globalAction,
   cloudAgentGroup,
   collapsedSet,
-  collapsedProjectSet,
   deletingThreadIds,
-  isCreatingChatThread,
-  newProjectName,
-  onArchiveChatThread,
-  onArchiveProjectThread,
-  onCreateChatThread,
-  onCreateProjectThread,
+  localSidebar,
+  onArchiveRootThread,
+  onArchiveThread,
   onOpenMenu,
-  onSelectProject,
+  onSelectSidebarTab,
   onSelectThread,
-  onSetNewProjectName,
   onOpenSettings,
   settingsAction,
+  sidebarTab,
   onSubmitNewThreadDraft,
-  onToggleProject,
   onToggleTreeNode,
-  projectSidebar,
   runModels,
   runModelsError,
   runModelsLoading,
-  selectedProjectId,
   selectedThreadId,
   workspacePath,
 }: {
   globalAction?: ReactNode;
   cloudAgentGroup?: ReactNode;
   collapsedSet: Set<string>;
-  collapsedProjectSet: Set<string>;
   deletingThreadIds: Set<string>;
-  isCreatingChatThread?: boolean;
-  newProjectName: string;
-  onArchiveChatThread: (threadId: string) => void;
-  onArchiveProjectThread: (threadId: string) => void;
-  onCreateChatThread: () => void;
-  onCreateProjectThread: () => void;
+  localSidebar: LocalAgentSidebar;
+  onArchiveRootThread: (threadId: string) => void;
+  onArchiveThread: (threadId: string) => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
-  onSelectProject: (projectId: string, threadId: string) => void;
+  onSelectSidebarTab: (tab: SidebarTab) => void;
   onSelectThread: (threadId: string) => void;
-  onSetNewProjectName: (value: string) => void;
   onOpenSettings: () => void;
   settingsAction?: ReactNode;
+  sidebarTab: SidebarTab;
   onSubmitNewThreadDraft: (draft: NewThreadDraft) => void;
-  onToggleProject: (projectId: string) => void;
   onToggleTreeNode: (threadId: string) => void;
-  projectSidebar: ProjectAgentSidebar;
   runModels: RunModel[];
   runModelsError: string | null;
   runModelsLoading: boolean;
-  selectedProjectId: string | null;
   selectedThreadId: string | null;
   workspacePath: string;
 }) {
   const { t: tComposer } = useI18n("composer");
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
   const treeScrollRef = useRef<HTMLDivElement | null>(null);
-  const projectCount = projectSidebar.projects.length;
-  const chatCount = projectSidebar.chat.conversations.length;
   const submitNewThreadDraftRef = useRef(onSubmitNewThreadDraft);
   submitNewThreadDraftRef.current = onSubmitNewThreadDraft;
-  const projectPathKey = projectSidebar.projects
-    .map((project) => project.cwd)
-    .join("\u0000");
-  const projectPathsRef = useRef<{ key: string; paths: string[] } | null>(null);
-  if (projectPathsRef.current?.key !== projectPathKey) {
-    projectPathsRef.current = {
-      key: projectPathKey,
-      paths: projectSidebar.projects.map((project) => project.cwd),
+  const existingThreadPaths = localSidebar.roots
+    .map((root) => root.thread?.cwd ?? "")
+    .filter(Boolean);
+  const existingPathsKey = existingThreadPaths.join("\u0000");
+  const existingPathsRef = useRef<{ key: string; paths: string[] } | null>(null);
+  if (existingPathsRef.current?.key !== existingPathsKey) {
+    existingPathsRef.current = {
+      key: existingPathsKey,
+      paths: existingThreadPaths,
     };
   }
-  const projectPaths = projectPathsRef.current?.paths ?? [];
+  const existingPaths = existingPathsRef.current?.paths ?? [];
   const closeCreateMenu = useCallback(() => {
     setIsCreateMenuOpen(false);
   }, []);
@@ -231,7 +211,7 @@ function SidebarPanelImpl({
   }, []);
 
   useEffect(() => {
-    if (!selectedThreadId) {
+    if (!selectedThreadId || sidebarTab !== "local") {
       return;
     }
     const selectedRows =
@@ -240,7 +220,7 @@ function SidebarPanelImpl({
       (row) => row.dataset.threadId === selectedThreadId,
     );
     selectedRow?.scrollIntoView({ block: "nearest" });
-  }, [selectedThreadId]);
+  }, [selectedThreadId, sidebarTab]);
 
   return (
     <aside className="sidebar">
@@ -248,61 +228,68 @@ function SidebarPanelImpl({
         <div className="sidebar-window-drag-strip" aria-hidden="true" />
         <div className="sidebar-global-actions">{globalAction}</div>
       </div>
-      <div className="sidebar-section-header project-list-header">
-        <div className="section-heading">
-          <h2>{tComposer("projects")}</h2>
-          <span>
-            {tComposer("projectCount", { count: projectCount })} · {tComposer("chatCount", { count: chatCount })}
-          </span>
+      <div className="sidebar-section-header sidebar-tree-header">
+        <div className="sidebar-tab-list" role="tablist" aria-label={tComposer("sidebarTabs")}>
+          {(["local", "cloud"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === tab}
+              className={`sidebar-tab${sidebarTab === tab ? " selected" : ""}`}
+              onClick={() => onSelectSidebarTab(tab)}
+            >
+              {tab === "local" ? tComposer("localTab") : tComposer("cloudTab")}
+            </button>
+          ))}
         </div>
-        <div className="sidebar-actions">
-          <button
-            type="button"
-            className="sidebar-action-button project-create-button"
-            onClick={() => setIsCreateMenuOpen((current) => !current)}
-            aria-label={tComposer("newProjectChat")}
-            aria-controls="new-thread-popover"
-            aria-expanded={isCreateMenuOpen}
-            title={tComposer("newProjectChat")}
-          >
-            <PlusIcon />
-          </button>
-          {isCreateMenuOpen ? (
-            <MemoizedNewThreadDialog
-              existingProjectPaths={projectPaths}
-              onCancel={closeCreateMenu}
-              onSubmit={submitNewThreadDraft}
-              runModels={runModels}
-              runModelsError={runModelsError}
-              runModelsLoading={runModelsLoading}
-              workspacePath={workspacePath}
-            />
-          ) : null}
-        </div>
+        {sidebarTab === "local" ? (
+          <div className="sidebar-actions">
+            <button
+              type="button"
+              className="sidebar-action-button sidebar-create-thread-button"
+              onClick={() => setIsCreateMenuOpen((current) => !current)}
+              aria-label={tComposer("newThread")}
+              aria-controls="new-thread-popover"
+              aria-expanded={isCreateMenuOpen}
+              title={tComposer("newThread")}
+            >
+              <PlusIcon />
+            </button>
+            {isCreateMenuOpen ? (
+              <MemoizedNewThreadDialog
+                existingProjectPaths={existingPaths}
+                onCancel={closeCreateMenu}
+                onSubmit={submitNewThreadDraft}
+                runModels={runModels}
+                runModelsError={runModelsError}
+                runModelsLoading={runModelsLoading}
+                workspacePath={workspacePath}
+              />
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="tree-scroll" ref={treeScrollRef}>
-        <SidebarTreeContent
-          projectSidebar={projectSidebar}
-          collapsedProjectSet={collapsedProjectSet}
-          collapsedSet={collapsedSet}
-          deletingThreadIds={deletingThreadIds}
-          isCreatingChatThread={isCreatingChatThread ?? false}
-          newProjectName={newProjectName}
-          onArchiveChatThread={onArchiveChatThread}
-          onArchiveProjectThread={onArchiveProjectThread}
-          onCreateChatThread={onCreateChatThread}
-          onCreateProjectThread={onCreateProjectThread}
-          onOpenMenu={onOpenMenu}
-          onSelectProject={onSelectProject}
-          onSelectThread={onSelectThread}
-          onSetNewProjectName={onSetNewProjectName}
-          onToggleProject={onToggleProject}
-          onToggleTreeNode={onToggleTreeNode}
-          selectedProjectId={selectedProjectId}
-          selectedThreadId={selectedThreadId}
-        />
-        {cloudAgentGroup}
+        {sidebarTab === "local" ? (
+          <SidebarTreeContent
+            localSidebar={localSidebar}
+            collapsedSet={collapsedSet}
+            deletingThreadIds={deletingThreadIds}
+            onArchiveRootThread={onArchiveRootThread}
+            onArchiveThread={onArchiveThread}
+            onOpenMenu={onOpenMenu}
+            onSelectThread={onSelectThread}
+            onToggleTreeNode={onToggleTreeNode}
+            selectedThreadId={selectedThreadId}
+          />
+        ) : (
+          <section className="sidebar-cloud-tab">
+            <VirtualRootRow label={tComposer("cloudTab")} />
+            {cloudAgentGroup}
+          </section>
+        )}
       </div>
 
       {settingsAction ?? <button
@@ -321,108 +308,98 @@ function SidebarPanelImpl({
   );
 }
 
+/// A non-interactive virtual root at the top of each sidebar tab. It cannot be
+/// selected, collapsed, or opened from a context menu; it only anchors the
+/// parent→child tree rendered underneath it.
+function VirtualRootRow({ label }: { label: string }) {
+  return (
+    <div
+      className="tree-node tree-node-root tree-virtual-root"
+      style={{ "--depth": 0 } as CSSProperties}
+      data-virtual-root="true"
+    >
+      <div className="tree-node-button tree-virtual-root-button">
+        <span className="tree-node-leading">
+          <span className="tree-spacer" />
+          <span className="tree-agent-column">
+            <span className="tree-agent-icon project-agent-icon">
+              <GridIcon />
+            </span>
+          </span>
+        </span>
+        <span className="tree-node-copy">
+          <span className="tree-node-identity">
+            <strong title={label}>{label}</strong>
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 // Memoized so a streaming token on the selected thread — which only changes
 // conversation content, not any sidebar prop — does not re-render the sidebar
-// and its whole agent tree. All props (the metadata-gated projectSidebar, the
+// and its whole agent tree. All props (the metadata-gated localSidebar, the
 // collapse/selection sets, the handler callbacks, and the memoized
 // globalAction/settingsAction JSX) are stabilized by App for this to take
 // effect. Metadata changes (new/removed/renamed/status/agent-tree) change
-// projectSidebar/selectedThreadId, so the sidebar still re-renders.
+// localSidebar/selectedThreadId, so the sidebar still re-renders.
 export const SidebarPanel = memo(SidebarPanelImpl);
 // Exported for the render-profiler harness that counts sidebar render-body
 // executions. Not used by the app shell.
 export { SidebarPanelImpl };
 
-/// The project/chat tree rendered inside the sidebar scroll area. Split out and
+/// The local agent tree rendered inside the sidebar scroll area. Split out and
 /// memoized so a snapshot that only updates conversation turn content (which
 /// leaves every prop here referentially equal) does not re-render the full
-/// agent tree. `projectSidebar`, the collapse/selection sets and the handler
+/// agent tree. localSidebar, the collapse/selection sets and the handler
 /// callbacks are all stabilized by the parent for this to take effect.
 const SidebarTreeContent = memo(function SidebarTreeContent({
-  projectSidebar,
-  collapsedProjectSet,
+  localSidebar,
   collapsedSet,
   deletingThreadIds,
-  isCreatingChatThread,
-  newProjectName,
-  onArchiveChatThread,
-  onArchiveProjectThread,
-  onCreateChatThread,
-  onCreateProjectThread,
+  onArchiveRootThread,
+  onArchiveThread,
   onOpenMenu,
-  onSelectProject,
   onSelectThread,
-  onSetNewProjectName,
-  onToggleProject,
   onToggleTreeNode,
-  selectedProjectId,
   selectedThreadId,
 }: {
-  projectSidebar: ProjectAgentSidebar;
-  collapsedProjectSet: Set<string>;
+  localSidebar: LocalAgentSidebar;
   collapsedSet: Set<string>;
   deletingThreadIds: Set<string>;
-  isCreatingChatThread: boolean;
-  newProjectName: string;
-  onArchiveChatThread: (threadId: string) => void;
-  onArchiveProjectThread: (threadId: string) => void;
-  onCreateChatThread: () => void;
-  onCreateProjectThread: () => void;
+  onArchiveRootThread: (threadId: string) => void;
+  onArchiveThread: (threadId: string) => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
-  onSelectProject: (projectId: string, threadId: string) => void;
   onSelectThread: (threadId: string) => void;
-  onSetNewProjectName: (value: string) => void;
-  onToggleProject: (projectId: string) => void;
   onToggleTreeNode: (threadId: string) => void;
-  selectedProjectId: string | null;
   selectedThreadId: string | null;
 }) {
   const { t: tComposer } = useI18n("composer");
   return (
-    <>
-      {projectSidebar.projects.length > 0 ? (
-        projectSidebar.projects.map((project) => (
-          <ProjectSection
-            key={project.id}
-            collapsedProjectSet={collapsedProjectSet}
+    <section className="local-agent-tree" aria-label={tComposer("localTab")}>
+      <VirtualRootRow label={tComposer("localTab")} />
+      {localSidebar.roots.length > 0 ? (
+        localSidebar.roots.map((root) => (
+          <AgentTreeNode
+            key={root.key}
             collapsedSet={collapsedSet}
             deletingThreadIds={deletingThreadIds}
-            onArchiveProjectThread={onArchiveProjectThread}
+            depth={1}
+            node={root}
+            onArchive={onArchiveRootThread}
+            onSelect={onSelectThread}
+            onToggle={onToggleTreeNode}
             onOpenMenu={onOpenMenu}
-            onSelectProject={onSelectProject}
-            onSelectThread={onSelectThread}
-            onToggleProject={onToggleProject}
-            onToggleTreeNode={onToggleTreeNode}
-            project={project}
-            selectedProjectId={selectedProjectId}
             selectedThreadId={selectedThreadId}
           />
         ))
       ) : (
         <div className="empty-card">
-          <p>{tComposer("noProjects")}</p>
-          <div className="empty-card-actions">
-            <input
-              value={newProjectName}
-              onChange={(event) => onSetNewProjectName(event.target.value)}
-              placeholder={tComposer("projectChat")}
-            />
-            <button type="button" onClick={onCreateProjectThread}>
-              {tComposer("open")}
-            </button>
-          </div>
+          <p>{tComposer("noThreads")}</p>
         </div>
       )}
-      <ChatSection
-        chatNodes={projectSidebar.chat.conversations}
-        isCreatingChatThread={isCreatingChatThread}
-        onArchiveChatThread={onArchiveChatThread}
-        onCreateChatThread={onCreateChatThread}
-        onOpenMenu={onOpenMenu}
-        onSelectThread={onSelectThread}
-        selectedThreadId={selectedThreadId}
-      />
-    </>
+    </section>
   );
 });
 
@@ -469,7 +446,7 @@ export function NewThreadDialog({
     >
       <div
         ref={dialogRef}
-        aria-label={tComposer("newConversation")}
+        aria-label={tComposer("newThread")}
         aria-modal="true"
         className="new-thread-dialog-shell"
         role="dialog"
@@ -514,7 +491,6 @@ export function NewThreadPopover({
   workspacePath: string;
 }) {
   const { t: tComposer } = useI18n("composer");
-  const [mode, setMode] = useState<NewThreadDraft["mode"]>("project");
   const [projectPath, setProjectPath] = useState(workspacePath);
   const initialThreadStartParams = defaultNewThreadStartParams(workspacePath);
   const [taskName, setTaskName] = useState(initialThreadStartParams.taskName);
@@ -626,7 +602,7 @@ export function NewThreadPopover({
       ? tComposer("invalidAgentName")
       : "";
   const canCreate =
-    (mode === "chat" || trimmedProjectPath.length > 0) &&
+    trimmedProjectPath.length > 0 &&
     trimmedTaskName.length > 0 &&
     !taskNameError &&
     providerControls.canStartThread;
@@ -786,7 +762,7 @@ export function NewThreadPopover({
       return;
     }
     onSubmit(
-      buildNewThreadDraft(mode, trimmedProjectPath, {
+      buildNewThreadDraft(trimmedProjectPath, {
         taskName,
         threadProvider:
           effectiveThreadProvider === "native" ? "" : effectiveThreadProvider,
@@ -808,36 +784,9 @@ export function NewThreadPopover({
       onSubmit={submitDraft}
     >
       <header className="sidebar-create-popover-header">
-        <strong>{tComposer("newConversation")}</strong>
-        <span>{tComposer("chooseConversation")}</span>
+        <strong>{tComposer("newThread")}</strong>
+        <span>{tComposer("newThreadHint")}</span>
       </header>
-
-      <fieldset className="sidebar-create-mode">
-        <legend>{tComposer("target")}</legend>
-        <label>
-          <input
-            checked={mode === "project"}
-            name="new-thread-mode"
-            onChange={() => setMode("project")}
-            type="radio"
-            value="project"
-          />
-          <span>{tComposer("projectChat")}</span>
-        </label>
-        <label>
-          <input
-            checked={mode === "chat"}
-            name="new-thread-mode"
-            onChange={() => setMode("chat")}
-            type="radio"
-            value="chat"
-          />
-          <span>{tComposer("noProjectChat")}</span>
-        </label>
-        <p>
-          {tComposer("grouping")}
-        </p>
-      </fieldset>
 
       <label className="sidebar-create-field">
         <span>{tComposer("projectPath")}</span>
@@ -1030,7 +979,6 @@ export function NewThreadPopover({
 }
 
 export function buildNewThreadDraft(
-  mode: NewThreadDraft["mode"],
   projectPath: string,
   params: Partial<
     Pick<
@@ -1049,7 +997,7 @@ export function buildNewThreadDraft(
   const defaultParams = defaultNewThreadStartParams(projectPath);
   const taskName = requestedTaskName ?? defaultParams.taskName;
   return {
-    mode,
+    mode: "project",
     projectPath: projectPath.trim(),
     taskName,
     threadProvider: optionalThreadStartParam(params.threadProvider),
@@ -1197,252 +1145,6 @@ function sanitizeAgentPathSegment(value: string) {
   const sanitized = value.toLowerCase().replace(/[^a-z0-9_]+/g, "_");
   const trimmed = sanitized.replace(/^_+|_+$/g, "").replace(/_+/g, "_");
   return isValidAgentPathSegment(trimmed) ? trimmed : "";
-}
-
-export function ProjectSection({
-  collapsedProjectSet,
-  collapsedSet,
-  deletingThreadIds,
-  onOpenMenu,
-  onArchiveProjectThread,
-  onSelectProject,
-  onSelectThread,
-  onToggleProject,
-  onToggleTreeNode,
-  project,
-  selectedProjectId,
-  selectedThreadId,
-}: {
-  collapsedProjectSet: Set<string>;
-  collapsedSet: Set<string>;
-  deletingThreadIds: Set<string>;
-  onOpenMenu: (menu: TreeMenuState | null) => void;
-  onArchiveProjectThread: (threadId: string) => void;
-  onSelectProject: (projectId: string, threadId: string) => void;
-  onSelectThread: (threadId: string) => void;
-  onToggleProject: (projectId: string) => void;
-  onToggleTreeNode: (threadId: string) => void;
-  project: SidebarProjectNode;
-  selectedProjectId: string | null;
-  selectedThreadId: string | null;
-}) {
-  const isCollapsed = collapsedProjectSet.has(project.id);
-  const isSelected = project.tree.threadId === selectedThreadId;
-  const containsSelected =
-    selectedThreadId != null && selectedProjectId === project.id;
-  const buttonClassName = [
-    "tree-node-button",
-    "project-tree-button",
-    isSelected ? "selected" : null,
-    !isSelected && containsSelected ? "contains-selected" : null,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const counts = [
-    project.failedCount > 0 ? getTranslator("composer")("failedCount", { count: project.failedCount }) : null,
-    project.activeCount > 0 ? getTranslator("composer")("activeCount", { count: project.activeCount }) : null,
-    project.waitingCount > 0 ? getTranslator("composer")("waitingCount", { count: project.waitingCount }) : null,
-    project.descendantCount > 0 ? getTranslator("composer")("agentCount", { count: project.descendantCount }) : null,
-  ].filter(Boolean);
-  const statusLabel = treeThreadLifecycleStatusLabelForNode(project.tree);
-  const accessibleLabel = [
-    project.label,
-    project.subtitle,
-    statusLabel,
-    ...counts,
-  ]
-    .filter(Boolean)
-    .join(", ");
-
-  return (
-    <section className="project-section">
-      <div
-        className={[
-          "tree-node tree-node-root project-tree-root",
-          isSelected ? "selected" : null,
-          !isSelected && containsSelected ? "contains-selected" : null,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          onOpenMenu({
-            threadId: project.tree.threadId,
-            kind: "project",
-            x: event.clientX,
-            y: event.clientY,
-          });
-        }}
-        style={{ "--depth": 0 } as CSSProperties}
-      >
-        <button
-          type="button"
-          className={buttonClassName}
-          data-thread-id={project.tree.threadId}
-          aria-label={accessibleLabel}
-          aria-expanded={!isCollapsed}
-          onClick={() => onSelectProject(project.id, project.tree.threadId)}
-        >
-          <span className="tree-node-leading">
-            <span
-              className={`tree-toggle ${isCollapsed ? "collapsed" : ""}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleProject(project.id);
-              }}
-            >
-              <ChevronDownIcon />
-            </span>
-            <span className="tree-agent-column">
-              <span className="tree-agent-icon project-agent-icon">
-                <GridIcon />
-              </span>
-              <span
-                className={`tree-inline-status ${project.statusClass}`}
-                title={statusLabel}
-                aria-label={statusLabel}
-              />
-            </span>
-          </span>
-          <span className="tree-node-copy project-tree-copy">
-            <span className="tree-node-identity">
-              <strong title={project.label}>{project.label}</strong>
-              {project.subtitle ? (
-                <span className="tree-node-role" title={project.subtitle}>
-                  {project.subtitle}
-                </span>
-              ) : null}
-            </span>
-            <span className="tree-node-status">{statusLabel}</span>
-          </span>
-          {counts.length > 0 ? (
-            <span className="tree-count project-tree-count">
-              {counts.join(" · ")}
-            </span>
-          ) : null}
-        </button>
-        <button
-          type="button"
-          className="project-delete-button"
-          aria-label={getTranslator("composer")("deleteNamedProject", { name: project.label })}
-          title={getTranslator("composer")("deleteNamedProject", { name: project.label })}
-          onClick={(event) => {
-            event.stopPropagation();
-            onArchiveProjectThread(project.tree.threadId);
-          }}
-        >
-          <TrashIcon />
-        </button>
-      </div>
-      {!isCollapsed
-        ? project.tree.children.length > 0
-          ? project.tree.children.map((child) => (
-              <AgentTreeNode
-                key={child.key}
-                collapsedSet={collapsedSet}
-                deletingThreadIds={deletingThreadIds}
-                depth={1}
-                node={child}
-                onSelect={onSelectThread}
-                onToggle={onToggleTreeNode}
-                onOpenMenu={onOpenMenu}
-                selectedThreadId={selectedThreadId}
-              />
-            ))
-          : null
-        : null}
-    </section>
-  );
-}
-
-function ChatSection({
-  chatNodes,
-  isCreatingChatThread = false,
-  onArchiveChatThread,
-  onCreateChatThread,
-  onOpenMenu,
-  onSelectThread,
-  selectedThreadId,
-}: {
-  chatNodes: TreeNode[];
-  isCreatingChatThread?: boolean;
-  onArchiveChatThread: (threadId: string) => void;
-  onCreateChatThread: () => void;
-  onOpenMenu: (menu: TreeMenuState | null) => void;
-  onSelectThread: (threadId: string) => void;
-  selectedThreadId: string | null;
-}) {
-  const { t: tComposer } = useI18n("composer");
-  return (
-    <section className="chat-section" aria-label={tComposer("chatConversations")}>
-      <div className="chat-list-header">
-        <div className="chat-list-title">
-          <span>{tComposer("chat")}</span>
-        </div>
-        <button
-          type="button"
-          className="chat-create-button"
-          aria-label={tComposer("newChat")}
-          disabled={isCreatingChatThread}
-          onClick={onCreateChatThread}
-        >
-          <PlusIcon />
-        </button>
-      </div>
-      <div className="chat-list">
-        {chatNodes.length > 0 ? (
-          chatNodes.map((node) => {
-            const statusClass = treeThreadLifecycleStatusClass(node);
-            const statusLabel = treeThreadLifecycleStatusLabel(statusClass);
-            return (
-              <div
-                key={node.key}
-                className={`chat-list-row-shell${node.threadId === selectedThreadId ? " selected" : ""}`}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  onOpenMenu({
-                    threadId: node.threadId,
-                    x: event.clientX,
-                    y: event.clientY,
-                  });
-                }}
-              >
-                <button
-                  type="button"
-                  className="chat-list-row"
-                  data-thread-id={node.threadId}
-                  onClick={() => onSelectThread(node.threadId)}
-                  title={node.label}
-                >
-                  <span
-                    className={`tree-inline-status chat-inline-status ${statusClass}`}
-                    title={statusLabel}
-                    aria-label={statusLabel}
-                  />
-                  <span className="chat-row-label">{node.label}</span>
-                </button>
-                <button
-                  type="button"
-                  className="chat-delete-button"
-                  aria-label={tComposer("deleteNamedChat", { name: node.label })}
-                  title={tComposer("deleteNamedChat", { name: node.label })}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onArchiveChatThread(node.threadId);
-                  }}
-                >
-                  <TrashIcon />
-                </button>
-              </div>
-            );
-          })
-        ) : (
-          <div className="chat-empty">{tComposer("noChats")}</div>
-        )}
-      </div>
-    </section>
-  );
 }
 
 /// Current time for the retry-wait countdown check. Ticks once a second only
@@ -2983,14 +2685,14 @@ export function TreeContextMenu({
   deletingThreadIds,
   threads,
   treeMenu,
+  onArchiveRootThread,
   onArchiveThread,
-  onArchiveProjectThread,
 }: {
   deletingThreadIds: Set<string>;
   threads: Thread[];
   treeMenu: TreeMenuState | null;
+  onArchiveRootThread: (threadId: string) => void;
   onArchiveThread: (threadId: string) => void;
-  onArchiveProjectThread: (threadId: string) => void;
 }) {
   const { t: tComposer } = useI18n("composer");
   if (!treeMenu) {
@@ -3004,14 +2706,7 @@ export function TreeContextMenu({
     return null;
   }
 
-  const isProjectMenu = treeMenu.kind === "project";
-  if (isProjectMenu && !isRootThread(thread)) {
-    return null;
-  }
-  if (!isProjectMenu && isRootThread(thread)) {
-    return null;
-  }
-
+  const isRootMenu = isRootThread(thread);
   const descendantCount = getThreadSubtreeIds(threads, thread.id).size - 1;
   const isDeleting = deletingThreadIds.has(thread.id);
 
@@ -3026,17 +2721,17 @@ export function TreeContextMenu({
         className="tree-context-menu-item danger"
         disabled={isDeleting}
         onClick={() =>
-          isProjectMenu
-            ? onArchiveProjectThread(treeMenu.threadId)
+          isRootMenu
+            ? onArchiveRootThread(treeMenu.threadId)
             : onArchiveThread(treeMenu.threadId)
         }
       >
         {isDeleting
           ? tComposer("deleting")
-          : isProjectMenu
+          : isRootMenu
             ? descendantCount > 0
-              ? tComposer("deleteProjectTree")
-              : tComposer("deleteProject")
+              ? tComposer("deleteThreadTree")
+              : tComposer("deleteThread")
             : descendantCount > 0
               ? tComposer("deleteAgentTree")
               : tComposer("deleteAgent")}

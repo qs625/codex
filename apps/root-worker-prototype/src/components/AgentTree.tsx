@@ -3,12 +3,11 @@ import { useI18n } from "../i18n/react";
 import type { CSSProperties, MouseEvent } from "react";
 
 import {
-  isRootThread,
   treeThreadLifecycleStatusClass,
   treeThreadLifecycleStatusLabelForNode,
 } from "../lib/thread";
 import type { TreeMenuState, TreeNode } from "../types";
-import { ChevronDownIcon, RobotIcon } from "./icons";
+import { ChevronDownIcon, RobotIcon, TrashIcon } from "./icons";
 
 export function formatAgentTreeDisplayLabel(label: string) {
   if (!label.startsWith("/")) {
@@ -23,6 +22,7 @@ export function AgentTreeNode({
   deletingThreadIds,
   node,
   depth,
+  onArchive,
   onSelect,
   onToggle,
   onOpenMenu,
@@ -32,6 +32,7 @@ export function AgentTreeNode({
   deletingThreadIds: Set<string>;
   node: TreeNode;
   depth: number;
+  onArchive: (threadId: string) => void;
   onSelect: (threadId: string) => void;
   onToggle: (threadId: string) => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
@@ -41,7 +42,6 @@ export function AgentTreeNode({
   const count = node.descendantCount;
   const isCollapsed = collapsedSet.has(node.threadId);
   const hasChildren = node.children.length > 0;
-  const isThreadRoot = node.thread ? isRootThread(node.thread) : depth === 0;
   const isVisualRoot = depth === 0;
   const isDeleting = deletingThreadIds.has(node.threadId);
   const statusClass = treeThreadLifecycleStatusClass(node);
@@ -64,7 +64,7 @@ export function AgentTreeNode({
   const openContextMenu = (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    if (isThreadRoot || node.isPlaceholder || !node.thread) {
+    if (node.isPlaceholder || !node.thread) {
       onOpenMenu(null);
       return;
     }
@@ -132,6 +132,20 @@ export function AgentTreeNode({
         </span>
         {count > 0 ? <span className="tree-count">{count}</span> : null}
       </button>
+      {node.thread && depth === 1 ? (
+        <button
+          type="button"
+          className="tree-delete-button"
+          aria-label={tConversation("deleteThreadNamed", { name: node.label })}
+          title={tConversation("deleteThreadNamed", { name: node.label })}
+          onClick={(event) => {
+            event.stopPropagation();
+            onArchive(node.threadId);
+          }}
+        >
+          <TrashIcon />
+        </button>
+      ) : null}
       {hasChildren && !isCollapsed ? (
         <div className="tree-node-children">
           {node.children.map((child) => (
@@ -141,6 +155,7 @@ export function AgentTreeNode({
               deletingThreadIds={deletingThreadIds}
               depth={depth + 1}
               node={child}
+              onArchive={onArchive}
               onSelect={onSelect}
               onToggle={onToggle}
               onOpenMenu={onOpenMenu}

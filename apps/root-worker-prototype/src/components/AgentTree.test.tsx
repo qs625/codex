@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { buildProjectAgentSidebar } from "../lib/thread";
+import { buildLocalAgentSidebar } from "../lib/thread";
 import type { Thread, ThreadLifecycleStatus, TreeNode } from "../types";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
@@ -92,6 +92,7 @@ function renderNode(
       deletingThreadIds={new Set(options?.deleting ?? [])}
       node={node}
       depth={options?.depth ?? 0}
+      onArchive={() => {}}
       onSelect={() => {}}
       onToggle={() => {}}
       onOpenMenu={() => {}}
@@ -410,49 +411,60 @@ test("AgentTreeNode expands one level without recursively opening descendants", 
   assert.doesNotMatch(markup, /\/grandchild/);
 });
 
-test("duplicate project roots keep depth-one layout and agent role identity", () => {
-  const canonicalRoot = {
+test("local root rows keep depth-one layout, cwd subtitle, and agent role identity", () => {
+  const projectRoot = {
     ...makeThread(
-      "canonical-root",
+      "project-root",
       { type: "active", activeFlags: ["running"] },
       "project-pm",
     ),
     source: "cli" as const,
     threadSource: null,
     name: "Canonical project",
+    cwd: "/work/project",
     updatedAt: 20,
   };
-  const duplicateRoot = {
-    ...makeThread(
-      "duplicate-root",
-      { type: "final", result: { type: "completed" } },
-      "research-owner",
-    ),
-    source: "cli" as const,
-    threadSource: null,
-    name: "Long duplicate root label",
-    preview: "Complete",
-    updatedAt: 10,
-  };
-  const project = buildProjectAgentSidebar([canonicalRoot, duplicateRoot])
-    .projects[0];
-  const duplicateNode = project?.tree.children.find(
-    (child) => child.threadId === duplicateRoot.id,
-  );
-
-  assert.ok(duplicateNode);
-  assert.equal(duplicateNode.path, "research-owner");
-  const markup = renderNode(duplicateNode, { depth: 1 });
+  const sidebar = buildLocalAgentSidebar([projectRoot]);
+  const rootNode = sidebar.roots[0];
+  assert.ok(rootNode);
+  assert.equal(rootNode.label, "Canonical project");
+  assert.equal(rootNode.path, "project");
+  const markup = renderNode(rootNode, { depth: 1 });
 
   assert.match(markup, /class="tree-node " style="--depth:1"/);
   assert.doesNotMatch(markup, /class="tree-node tree-node-root"/);
   assert.match(
     markup,
-    /class="tree-node-identity"[\s\S]*<strong title="project">project<\/strong>[\s\S]*class="tree-node-role"[^>]*>research-owner<\/span>/,
+    /class="tree-node-identity"[\s\S]*<strong title="Canonical project">Canonical project<\/strong>[\s\S]*class="tree-node-role"[^>]*>project<\/span>/,
   );
-  assert.match(markup, /class="tree-node-status">Done<\/span>/);
-  assert.match(markup, /tree-inline-status done[^>]*aria-label="Done"/);
-  assert.match(markup, /aria-label="project, research-owner, Done"/);
+  assert.match(markup, /class="tree-node-status">Active<\/span>/);
+  assert.match(markup, /aria-label="Canonical project, project, Active"/);
+  assert.match(markup, /class="tree-delete-button"/);
+});
+
+test("local subagent rows do not expose root delete action", () => {
+  const root = {
+    ...makeThread("root", { type: "final", result: { type: "completed" } }),
+    source: "cli" as const,
+    threadSource: null,
+    name: "Root",
+    cwd: "/work/project",
+  };
+  const child = {
+    ...makeThread(
+      "child",
+      { type: "final", result: { type: "completed" } },
+      "feature-owner",
+    ),
+    agentParentThreadId: "root",
+    agentPath: "/root/child",
+    threadSource: "subagent" as const,
+  };
+  const sidebar = buildLocalAgentSidebar([root, child]);
+  const childNode = sidebar.roots[0]?.children[0];
+  assert.ok(childNode);
+  const markup = renderNode(childNode, { depth: 2 });
+  assert.doesNotMatch(markup, /class="tree-delete-button"/);
 });
 
 test("thread tree depth and truncation use one stable layout formula", () => {

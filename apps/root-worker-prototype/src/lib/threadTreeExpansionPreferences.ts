@@ -17,9 +17,7 @@ export type ThreadTreeExpansionPreferences = {
 type ThreadTreeSelectionRevealState = {
   selectedThreadId: string | null;
   revealedThreadIds: string[];
-  revealedProjectIds: string[];
   suppressedThreadIds: string[];
-  suppressedProjectIds: string[];
 };
 
 type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
@@ -34,9 +32,7 @@ export function emptyThreadTreeSelectionRevealState(): ThreadTreeSelectionReveal
   return {
     selectedThreadId: null,
     revealedThreadIds: [],
-    revealedProjectIds: [],
     suppressedThreadIds: [],
-    suppressedProjectIds: [],
   };
 }
 
@@ -138,27 +134,19 @@ export function collapsedThreadIdsFromPreferences(
 }
 
 export function reconcileThreadTreeSelectionReveal({
-  collapsedProjectIds,
   explicitlyExpandedThreadIds,
-  projectId,
   selectedThreadId,
   state,
   threadIds,
 }: {
-  collapsedProjectIds: ReadonlySet<string>;
   explicitlyExpandedThreadIds: ReadonlySet<string>;
-  projectId: string | null;
   selectedThreadId: string | null;
   state: ThreadTreeSelectionRevealState;
   threadIds: readonly string[];
 }): ThreadTreeSelectionRevealState {
   const selectionChanged = state.selectedThreadId !== selectedThreadId;
   const suppressedThreadIds = selectionChanged ? [] : state.suppressedThreadIds;
-  const suppressedProjectIds = selectionChanged
-    ? []
-    : state.suppressedProjectIds;
   const suppressedThreadIdSet = new Set(suppressedThreadIds);
-  const suppressedProjectIdSet = new Set(suppressedProjectIds);
 
   return {
     selectedThreadId,
@@ -169,15 +157,7 @@ export function reconcileThreadTreeSelectionReveal({
             !suppressedThreadIdSet.has(threadId),
         )
       : [],
-    revealedProjectIds:
-      selectedThreadId &&
-      projectId &&
-      collapsedProjectIds.has(projectId) &&
-      !suppressedProjectIdSet.has(projectId)
-        ? [projectId]
-        : [],
     suppressedThreadIds,
-    suppressedProjectIds,
   };
 }
 
@@ -191,19 +171,6 @@ export function suppressThreadTreeSelectionReveal(
       (value) => value !== threadId,
     ),
     suppressedThreadIds: appendUnique(state.suppressedThreadIds, threadId),
-  };
-}
-
-export function suppressProjectTreeSelectionReveal(
-  state: ThreadTreeSelectionRevealState,
-  projectId: string,
-): ThreadTreeSelectionRevealState {
-  return {
-    ...state,
-    revealedProjectIds: state.revealedProjectIds.filter(
-      (value) => value !== projectId,
-    ),
-    suppressedProjectIds: appendUnique(state.suppressedProjectIds, projectId),
   };
 }
 

@@ -11,6 +11,8 @@ export type CloudAgentTone = "ok" | "attention" | "stopped" | "failed" | "unknow
 
 export type CloudAgentRow = {
   threadId: string;
+  /** Optional client-visible parent instance id; absent means a root row. */
+  parentThreadId?: string | null;
   sandboxSessionId: string;
   endpointUrl: string;
   name: string;
@@ -148,6 +150,9 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
   const threadId = text(value.thread_id ?? value.threadId ?? value.id);
   return {
     threadId,
+    parentThreadId: nullableText(
+      value.parent_thread_id ?? value.parentThreadId ?? value.parent_instance_id ?? value.parentInstanceId,
+    ),
     sandboxSessionId: text(value.sandbox_session_id ?? value.sandboxSessionId),
     endpointUrl: text(value.endpoint_url ?? value.endpointUrl),
     // The control service does not persist an agent name yet; never present the
@@ -356,4 +361,38 @@ export function deviceAuthFromPayload(payload: unknown): CloudAgentDeviceAuth {
     userName: nullableText(value.user_name ?? value.userName),
     expiryLabel: nullableText(value.expiry_label ?? value.expiryLabel),
   };
+}
+
+export type CloudAgentTreeNode = {
+  row: CloudAgentRow;
+  depth: number;
+  children: CloudAgentTreeNode[];
+};
+
+/// Groups cloud rows by their optional parent instance. Rows without a
+/// resolvable parent (the common case: the control service exposes no
+/// hierarchy) stay at the top level, so the sidebar falls back to a flat list
+/// under the virtual root.
+export function buildCloudAgentTree(rows: readonly CloudAgentRow[]): CloudAgentTreeNode[] {
+  const rowById = new Map(rows.map((row) => [row.threadId, row]));
+  const childrenByParent = new Map<string, CloudAgentRow[]>();
+  const roots: CloudAgentRow[] = [];
+  for (const row of rows) {
+    const parentId = row.parentThreadId ?? null;
+    if (parentId && parentId !== row.threadId && rowById.has(parentId)) {
+      const children = childrenByParent.get(parentId) ?? [];
+      children.push(row);
+      childrenByParent.set(parentId, children);
+    } else {
+      roots.push(row);
+    }
+  }
+  const build = (row: CloudAgentRow, depth: number, visited: Set<string>): CloudAgentTreeNode => {
+    visited.add(row.threadId);
+    const children = (childrenByParent.get(row.threadId) ?? [])
+      .filter((child) => !visited.has(child.threadId))
+      .map((child) => build(child, depth + 1, visited));
+    return { row, depth, children };
+  };
+  return roots.map((row) => build(row, 0, new Set()));
 }

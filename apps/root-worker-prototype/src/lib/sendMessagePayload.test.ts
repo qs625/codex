@@ -6,7 +6,7 @@ import {
   applyRunConfigSelectionToThread,
   buildSendMessagePayload,
 } from "./sendMessagePayload";
-import { buildProjectAgentSidebar, findProjectByRootIdentity } from "./thread";
+import { buildLocalAgentSidebar } from "./thread";
 import type { ComposerDraft } from "./composerDraft";
 import type { Thread } from "../types";
 import { localeStore } from "../i18n";
@@ -467,7 +467,7 @@ test("buildSendMessagePayload omits an unknown service tier", () => {
   assert.equal(Object.hasOwn(payload, "serviceTier"), false);
 });
 
-test("buildSendMessagePayload targets the selected cp_http_api project root", () => {
+test("buildSendMessagePayload targets the selected local root thread", () => {
   const cpHttpApiRoot = makeThread({
     id: "cp-http-api-root",
     cwd: "/work/project",
@@ -483,18 +483,16 @@ test("buildSendMessagePayload targets the selected cp_http_api project root", ()
     cwd: "/work/project",
     agentPath: "/other_api",
   });
-  const sidebar = buildProjectAgentSidebar([
+  const sidebar = buildLocalAgentSidebar([
     cpHttpApiRoot,
     workspaceRoot,
     otherRoot,
   ]);
-  const project = findProjectByRootIdentity(
-    sidebar.projects,
-    "/work/project",
-    "/cp_http_api",
+  const root = sidebar.roots.find(
+    (candidate) => candidate.threadId === "cp-http-api-root",
   );
 
-  assert.equal(project?.tree.threadId, "cp-http-api-root");
+  assert.ok(root);
   assert.equal(
     buildSendMessagePayload({
       draft: {
@@ -503,7 +501,7 @@ test("buildSendMessagePayload targets the selected cp_http_api project root", ()
         images: [],
       },
       thread: cpHttpApiRoot,
-      threadId: project!.tree.threadId,
+      threadId: root.threadId,
     }).threadId,
     "cp-http-api-root",
   );

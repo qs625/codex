@@ -262,7 +262,7 @@ test("read snapshot epochs track conversation updates instead of metadata update
 test("thread read snapshots replace the display baseline and discard covered pending updates", () => {
   const loadThreadSource = appFunctionSource(
     "loadThread",
-    "openWorkspaceProject",
+    "submitNewThreadDraft",
   );
 
   assert.match(
@@ -282,7 +282,7 @@ test("an applied authoritative read establishes a reusable live cache baseline",
   );
   const loadThreadSource = appFunctionSource(
     "loadThread",
-    "openWorkspaceProject",
+    "submitNewThreadDraft",
   );
 
   assert.match(
@@ -396,7 +396,7 @@ test("selection policy reuses subscribed live cache when switching back", () => 
 });
 
 test("thread selection withholds cached cells only when policy requires hydration", () => {
-  const selectThreadSource = appFunctionSource("selectThread", "selectProject");
+  const selectThreadSource = appFunctionSource("selectThread", "prepareThreadSelectionHydration");
   const prepareHydrationSource = appFunctionSource(
     "prepareThreadSelectionHydration",
     "handleServerRequest",

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  buildCloudAgentTree,
   cloudAgentCounts,
   cloudAgentDotTone,
   cloudAgentIdentityLabel,
@@ -177,4 +178,39 @@ test("config failures map to localized copy and unknown codes fall back", () => 
     assert.ok(cloudAgentEn[key].length > 0);
     assert.notEqual(cloudAgentZh[key], cloudAgentEn[key]);
   }
+});
+
+test("cloud rows without parentage stay flat under the virtual root", () => {
+  const tree = buildCloudAgentTree([
+    row({ threadId: "t1", name: "A" }),
+    row({ threadId: "t2", name: "B" }),
+  ]);
+
+  assert.deepEqual(
+    tree.map((node) => [node.row.threadId, node.depth, node.children.length]),
+    [
+      ["t1", 0, 0],
+      ["t2", 0, 0],
+    ],
+  );
+});
+
+test("cloud rows with parentage nest under their parent and ignore orphan or cyclic links", () => {
+  const tree = buildCloudAgentTree([
+    row({ threadId: "root", name: "Root" }),
+    row({ threadId: "child", name: "Child", parentThreadId: "root" }),
+    row({ threadId: "grandchild", name: "Grandchild", parentThreadId: "child" }),
+    row({ threadId: "orphan", name: "Orphan", parentThreadId: "missing" }),
+    row({ threadId: "cycle-a", name: "Cycle A", parentThreadId: "cycle-b" }),
+    row({ threadId: "cycle-b", name: "Cycle B", parentThreadId: "cycle-a" }),
+  ]);
+
+  assert.deepEqual(
+    tree.map((node) => node.row.threadId),
+    ["root", "orphan"],
+  );
+  assert.equal(tree[0]?.children[0]?.row.threadId, "child");
+  assert.equal(tree[0]?.children[0]?.depth, 1);
+  assert.equal(tree[0]?.children[0]?.children[0]?.row.threadId, "grandchild");
+  assert.equal(tree[0]?.children[0]?.children[0]?.depth, 2);
 });
