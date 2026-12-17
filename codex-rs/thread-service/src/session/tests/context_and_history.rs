@@ -1087,7 +1087,7 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
 
 #[tokio::test]
 async fn update_role_survives_compact_and_resume_metadata() {
-    let (session, turn_context) = make_session_and_context().await;
+    let (mut session, turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
     let description = "Owns the durable role after compaction.";
     let instructions = "Durable role body that must survive compaction and resume.";
@@ -1097,7 +1097,7 @@ async fn update_role_survives_compact_and_resume_metadata() {
         .expect("update role");
 
     let snapshot = session
-        .build_fresh_compact_initial_context(turn_context.as_ref())
+        .build_fresh_compact_initial_context(&turn_context)
         .await
         .expect("fresh compact initial context");
     assert!(
@@ -1109,7 +1109,7 @@ async fn update_role_survives_compact_and_resume_metadata() {
         "compact display item must keep the durable role, got {:?}",
         snapshot.initialization_display_item
     );
-    let base_instructions = session.base_instructions_for_turn(turn_context.as_ref()).await;
+    let base_instructions = session.base_instructions_for_turn(&turn_context).await;
     assert!(
         base_instructions.contains(instructions),
         "compact base instructions must keep the durable role, got {base_instructions:?}"
@@ -2884,7 +2884,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
             Some("role instructions v1".to_string());
     }
     let previous_context_item = session
-        .reference_context_item_for_turn(turn_context.as_ref())
+        .reference_context_item_for_turn(&turn_context)
         .await;
     {
         let mut state = session.state.lock().await;
@@ -2899,13 +2899,13 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
         .expect("update role");
 
     session
-        .record_context_updates_and_set_reference_context_item(turn_context.as_ref())
+        .record_context_updates_and_set_reference_context_item(&turn_context)
         .await;
 
     let history = session.clone_history().await;
     assert_ne!(
         history.raw_items(),
-        session.build_initial_context(turn_context.as_ref()).await,
+        session.build_initial_context(&turn_context).await,
         "ordinary role diff must not append full Init Context"
     );
     // Agent role text lives in the top-level `instructions` field, not in the
@@ -2916,7 +2916,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
         !text.contains("# Agent Role: ordinary-role") && !text.contains("role instructions v"),
         "agent role must stay out of the model-visible input history: {text}"
     );
-    let base_instructions = session.base_instructions_for_turn(turn_context.as_ref()).await;
+    let base_instructions = session.base_instructions_for_turn(&turn_context).await;
     assert!(
         base_instructions.contains("# Agent Role: Ordinary role.")
             && base_instructions.contains("role instructions v2"),

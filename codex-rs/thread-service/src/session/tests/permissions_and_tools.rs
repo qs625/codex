@@ -178,7 +178,7 @@ async fn api_key_backend_keeps_supported_hosted_tools() {
 
 #[tokio::test]
 async fn update_role_persists_durable_role_and_applies_on_next_turn() {
-    let (session, _turn_context) = make_session_and_context().await;
+    let (mut session, _turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
 
     let result = session
@@ -240,7 +240,7 @@ async fn update_role_persists_durable_role_and_applies_on_next_turn() {
 
 #[tokio::test]
 async fn update_role_applies_to_live_session_and_keeps_previous_instructions_out() {
-    let (session, _turn_context) = make_session_and_context().await;
+    let (mut session, _turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
 
     session
