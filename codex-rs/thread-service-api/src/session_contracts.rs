@@ -52,7 +52,6 @@ use protocol::mcp::ResourceTemplate;
 use protocol::models::CommandExecutionNotificationKind;
 use protocol::models::PermissionProfile;
 use protocol::models::ResponseItem;
-use protocol::openai_models::ReasoningEffort;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::AskForApproval;

@@ -100,6 +100,7 @@ impl SessionConfiguration {
 
     /// The durable agent role facts for this session. `instructions` is only
     /// returned when non-empty; `description` is the one-line role summary.
+    #[cfg(test)]
     pub(crate) fn durable_agent_role(&self) -> (Option<String>, Option<String>) {
         (
             self.agent_role_description.clone(),

@@ -1087,7 +1087,7 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
 
 #[tokio::test]
 async fn update_role_survives_compact_and_resume_metadata() {
-    let (session, turn_context, _rx) = make_session_and_context().await;
+    let (session, turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
     let description = "Owns the durable role after compaction.";
     let instructions = "Durable role body that must survive compaction and resume.";
@@ -2864,7 +2864,7 @@ async fn ordinary_context_update_emits_instruction_file_diff_without_full_init_c
 
 #[tokio::test]
 async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context() {
-    let (mut session, turn_context, _rx) = make_session_and_context().await;
+    let (mut session, turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
     {
         let mut state = session.state.lock().await;
