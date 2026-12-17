@@ -748,7 +748,7 @@
       "description": "Override the personality for this turn and subsequent turns."
     },
     "queueForNextTurn": {
-      "description": "When `true`, append the input to the thread's next-turn queue instead of injecting it into the running turn. The queued input stays unconsumed until the next turn starts, and starts one immediately when the thread is idle. Defaults to `false`, which is the plain \"send this now\" semantics.",
+      "description": "When `true`, append the input to the thread's next-turn queue instead of injecting it into the running turn. If the running turn is still working (for example it recovered from a retry or is executing a tool call) the queued input is admitted into that turn at its next sampling boundary; otherwise it stays parked until the next turn starts. When the thread is idle the queued input starts a new turn immediately. Defaults to `false`, which is the plain \"send this now\" semantics.",
       "type": "boolean"
     },
     "sandboxPolicy": {

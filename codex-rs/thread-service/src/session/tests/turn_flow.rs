@@ -5441,6 +5441,351 @@ async fn queued_input_is_admitted_into_the_turn_after_retry_recovers() {
     *session.active_turn.lock().await = None;
 }
 
+/// Drives a real turn whose first sampling request fails once and then
+/// recovers, queueing next-turn input from inside the client at the point the
+/// test wants it enqueued. Used by the retry-admission matrix below.
+struct QueueAtRequestClient {
+    session: Arc<crate::session::session::Session>,
+    responses: VecDeque<ScriptedTurnResponse>,
+    request_count: Arc<AtomicUsize>,
+    request_inputs: Arc<StdMutex<Vec<Vec<ResponseItem>>>>,
+    queue_at_request: usize,
+    queued_text: &'static str,
+    queued_once: Arc<AtomicBool>,
+    provider: String,
+}
+
+impl model_service_api::ModelTurnClientApi for QueueAtRequestClient {
+    fn provider(&self) -> Option<&str> {
+        Some(self.provider.as_str())
+    }
+    fn replace_prepared_request(
+        &mut self,
+        _prepared_request: model_service_api::PreparedModelProviderRequest,
+    ) -> bool {
+        true
+    }
+    fn begin_request_transport(&mut self) {}
+    fn fallback_transport_active(&self) -> bool {
+        false
+    }
+    fn reset_websocket_session(&mut self) {}
+    fn send_response_processed<'a>(
+        &'a self,
+        _response_id: &'a str,
+    ) -> model_service_api::ModelFuture<'a, ()> {
+        Box::pin(async {})
+    }
+    fn prewarm_websocket(
+        &mut self,
+        _request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<'_, Result<(), model_service_api::ModelRequestError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn stream_responses(
+        &mut self,
+        request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<
+        '_,
+        Result<model_service_api::ModelResponseStream, model_service_api::ModelRequestError>,
+    > {
+        let request_index = self.request_count.fetch_add(1, AtomicOrdering::SeqCst) + 1;
+        self.request_inputs
+            .lock()
+            .expect("request inputs mutex poisoned")
+            .push(request.request.input.clone());
+        let session = Arc::clone(&self.session);
+        let queued_once = Arc::clone(&self.queued_once);
+        let queue_now = request_index == self.queue_at_request;
+        let queued_text = self.queued_text;
+        let response = self
+            .responses
+            .pop_front()
+            .expect("scripted turn response should be available");
+        Box::pin(async move {
+            if queue_now && !queued_once.swap(true, AtomicOrdering::SeqCst) {
+                session
+                    .queue_user_input_for_next_turn(
+                        vec![UserInput::Text {
+                            text: queued_text.to_string(),
+                            text_elements: Vec::new(),
+                        }],
+                        None,
+                    )
+                    .await
+                    .expect("queue user input for next turn");
+            }
+            match response {
+                ScriptedTurnResponse::Completed => Ok(Box::pin(futures::stream::iter(vec![Ok(
+                    model_service_api::ModelResponseEvent::Completed {
+                        response_id: format!("response-{request_index}"),
+                        source_usage: Default::default(),
+                        token_usage: None,
+                        end_turn: Some(true),
+                    },
+                )]))
+                    as model_service_api::ModelResponseStream),
+                ScriptedTurnResponse::Events(events) => {
+                    Ok(Box::pin(futures::stream::iter(events.into_iter().map(Ok)))
+                        as model_service_api::ModelResponseStream)
+                }
+                ScriptedTurnResponse::Stream(events) => Ok(Box::pin(futures::stream::iter(events))
+                    as model_service_api::ModelResponseStream),
+                _ => unreachable!("unsupported scripted response"),
+            }
+        })
+    }
+    fn try_switch_fallback_transport(
+        &mut self,
+        _session_telemetry: session_telemetry_api::SharedSessionTelemetry,
+        _model_info: ModelInfo,
+    ) -> bool {
+        false
+    }
+}
+
+/// Retry recovered, then the turn keeps working: the queued item must be
+/// admitted into the *same* turn and consumed by the next sampling request.
+#[tokio::test]
+#[serial(retry_backoff_override)]
+async fn queued_input_after_retry_recovery_is_admitted_into_the_running_turn() {
+    let _guard = RetryBackoffOverrideGuard::set_ms(1);
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    *session.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
+    let request_inputs = Arc::new(StdMutex::new(Vec::new()));
+    let request_count = Arc::new(AtomicUsize::new(0));
+
+    // Request 1 fails once; request 2 recovers and asks for a follow-up (a
+    // tool-call continuation is the realistic trigger, here signalled with
+    // `end_turn: false`); the item is queued while request 3 streams, i.e.
+    // strictly *after* the retry already recovered, and request 3 itself ends
+    // its turn. Only admitting the queue at request 3's sampling boundary makes
+    // request 4 exist at all, so the request count alone separates the fixed
+    // behavior from the old one (which left the item parked until the turn
+    // ended).
+    let client = QueueAtRequestClient {
+        session: Arc::clone(&session),
+        responses: VecDeque::from([
+            ScriptedTurnResponse::Stream(vec![Err(model_service_api::ModelRequestError::new(
+                "stream disconnected",
+            ))]),
+            ScriptedTurnResponse::Events(vec![model_service_api::ModelResponseEvent::Completed {
+                response_id: "recovered".to_string(),
+                source_usage: Default::default(),
+                token_usage: None,
+                end_turn: Some(false),
+            }]),
+            ScriptedTurnResponse::Completed,
+            ScriptedTurnResponse::Completed,
+        ]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: Arc::clone(&request_inputs),
+        queue_at_request: 3,
+        queued_text: "queued after retry recovered",
+        queued_once: Arc::new(AtomicBool::new(false)),
+        provider: turn_context.config.model_provider_id.clone(),
+    };
+
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        crate::session::turn::run_turn(
+            Arc::clone(&session),
+            Arc::clone(&turn_context),
+            Arc::clone(&turn_context.extension_data),
+            vec![UserInput::Text {
+                text: "initial request".to_string(),
+                text_elements: Vec::new(),
+            }],
+            /*allow_empty_input_without_pending*/ false,
+            Some(Box::new(client)),
+            CancellationToken::new(),
+        ),
+    )
+    .await
+    .expect("retry-recovery turn must finish under the test timeout");
+
+    let requests = request_inputs
+        .lock()
+        .expect("request inputs mutex poisoned");
+    assert_eq!(
+        requests.len(),
+        4,
+        "the turn must issue its normal follow-up requests"
+    );
+    assert_eq!(
+        count_text(
+            &user_input_texts(&requests[3]),
+            "queued after retry recovered"
+        ),
+        1,
+        "the sampling request after admission must carry the input queued after recovery"
+    );
+    drop(requests);
+    assert!(
+        session.queued_user_input_summaries().await.is_empty(),
+        "admitted input must leave the idle next-turn queue"
+    );
+    *session.active_turn.lock().await = None;
+}
+
+/// Ordinary turns must not pay for this: with no queued input the request
+/// count is unchanged and nothing is admitted.
+#[tokio::test(start_paused = true)]
+async fn ordinary_turn_without_queued_input_keeps_its_request_count() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    *session.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let client = ScriptedTurnClient {
+        responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: Some(turn_context.config.model_provider_id.clone()),
+    };
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "plain request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(client)),
+        CancellationToken::new(),
+    )
+    .await;
+
+    assert_eq!(
+        request_count.load(AtomicOrdering::SeqCst),
+        1,
+        "a turn with no queued input must issue exactly one sampling request"
+    );
+    assert!(
+        session.queued_user_input_summaries().await.is_empty(),
+        "an empty queue must not be reported as pending"
+    );
+    *session.active_turn.lock().await = None;
+}
+
+/// Retry recovered and the model answered with a final message: the queued item
+/// must not be injected into the turn that just ended. It stays parked, and the
+/// follow-up turn that completion starts consumes it.
+#[tokio::test]
+#[serial(retry_backoff_override)]
+async fn queued_input_after_retry_final_answer_is_consumed_by_the_follow_up_turn() {
+    let _guard = RetryBackoffOverrideGuard::set_ms(1);
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    // Register the turn as a live active task so `defer_async_input_to_next_turn`
+    // reaches its `TurnState`; the body below drives it directly.
+    register_active_turn_for_test(&session, &turn_context).await;
+    let request_inputs = Arc::new(StdMutex::new(Vec::new()));
+    let request_count = Arc::new(AtomicUsize::new(0));
+
+    let final_answer = |id: &str, text: &str| ResponseItem::Message {
+        id: Some(id.to_string()),
+        role: "assistant".to_string(),
+        content: vec![ContentItem::OutputText {
+            text: text.to_string(),
+        }],
+        phase: None,
+    };
+    // Request 1 fails once; request 2 recovers, the item is queued while it
+    // streams, and the model answers with a final message, which defers async
+    // input to the next turn.
+    let client = QueueAtRequestClient {
+        session: Arc::clone(&session),
+        responses: VecDeque::from([
+            ScriptedTurnResponse::Stream(vec![Err(model_service_api::ModelRequestError::new(
+                "stream disconnected",
+            ))]),
+            ScriptedTurnResponse::Events(vec![
+                model_service_api::ModelResponseEvent::ItemAdded {
+                    item: final_answer("final", ""),
+                },
+                model_service_api::ModelResponseEvent::OutputTextDelta {
+                    delta: "final answer".to_string(),
+                },
+                model_service_api::ModelResponseEvent::ItemDone {
+                    item: final_answer("final", "final answer"),
+                },
+                model_service_api::ModelResponseEvent::Completed {
+                    response_id: "recovered".to_string(),
+                    source_usage: Default::default(),
+                    token_usage: None,
+                    end_turn: Some(true),
+                },
+            ]),
+        ]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: Arc::clone(&request_inputs),
+        queue_at_request: 2,
+        queued_text: "queued before final answer",
+        queued_once: Arc::new(AtomicBool::new(false)),
+        provider: turn_context.config.model_provider_id.clone(),
+    };
+
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        crate::session::turn::run_turn(
+            Arc::clone(&session),
+            Arc::clone(&turn_context),
+            Arc::clone(&turn_context.extension_data),
+            vec![UserInput::Text {
+                text: "initial request".to_string(),
+                text_elements: Vec::new(),
+            }],
+            /*allow_empty_input_without_pending*/ false,
+            Some(Box::new(client)),
+            CancellationToken::new(),
+        ),
+    )
+    .await
+    .expect("retry-recovery turn must finish under the test timeout");
+
+    assert_eq!(
+        request_count.load(AtomicOrdering::SeqCst),
+        2,
+        "a turn that produced its final answer must not issue another request for queued input"
+    );
+    let requests = request_inputs
+        .lock()
+        .expect("request inputs mutex poisoned");
+    assert_eq!(
+        count_text(
+            &user_input_texts(&requests[1]),
+            "queued before final answer"
+        ),
+        0,
+        "the finished turn must not carry input queued for the next turn"
+    );
+    drop(requests);
+    assert_eq!(
+        session.queued_user_input_summaries().await.len(),
+        1,
+        "the queued input must remain parked for the follow-up turn"
+    );
+
+    // Completing the turn must hand the parked item to a follow-up turn, which
+    // drains it at its own start.
+    session
+        .on_task_finished(Arc::clone(&turn_context), /*last_agent_message*/ None)
+        .await;
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if session.queued_user_input_summaries().await.is_empty() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the follow-up turn must consume the queued item");
+    session.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn hidden_http_fallback_failure_retries_http_until_success() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;

@@ -55,9 +55,12 @@ pub struct ThreadInputParams {
     pub thread_id: String,
     pub input: Vec<UserInput>,
     /// When `true`, append the input to the thread's next-turn queue instead of
-    /// injecting it into the running turn. The queued input stays unconsumed
-    /// until the next turn starts, and starts one immediately when the thread is
-    /// idle. Defaults to `false`, which is the plain "send this now" semantics.
+    /// injecting it into the running turn. If the running turn is still working
+    /// (for example it recovered from a retry or is executing a tool call) the
+    /// queued input is admitted into that turn at its next sampling boundary;
+    /// otherwise it stays parked until the next turn starts. When the thread is
+    /// idle the queued input starts a new turn immediately. Defaults to
+    /// `false`, which is the plain "send this now" semantics.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub queue_for_next_turn: bool,
     /// Optional active turn id precondition for the queued (`queueForNextTurn`)
@@ -149,9 +152,11 @@ pub struct ThreadInputParams {
 /// `thread/input` is the single "send this input" entry point. By default it
 /// injects the input into the running turn (the same path a steer used) and
 /// starts a new turn when the thread is idle. With `queueForNextTurn` the input
-/// is parked on the idle next-turn queue instead, matching the composer's
-/// "send in order" affordance; when the thread is idle the queued input starts
-/// a new turn immediately.
+/// goes onto the idle next-turn queue instead, matching the composer's "send in
+/// order" affordance; a running turn that is still working admits it at its
+/// next sampling boundary, while a turn that has already produced its final
+/// answer leaves it parked. When the thread is idle the queued input starts a
+/// new turn immediately.
 ///
 /// The response carries the affected turn so callers can apply it directly; the
 /// rest of the turn lifecycle still arrives through thread/turn notifications.
