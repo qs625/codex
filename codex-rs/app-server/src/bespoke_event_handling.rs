@@ -46,6 +46,7 @@ use app_server_protocol::NetworkPolicyAmendment as V2NetworkPolicyAmendment;
 use app_server_protocol::NetworkPolicyRuleAction as V2NetworkPolicyRuleAction;
 use app_server_protocol::PermissionsRequestApprovalParams;
 use app_server_protocol::PermissionsRequestApprovalResponse;
+use app_server_protocol::RequestId;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequestPayload;
 use app_server_protocol::ThreadContextUsageUpdatedNotification;
@@ -102,6 +103,7 @@ use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
 use thread_service_api::ThreadRuntimeStatus;
 use tokio::sync::Mutex;
+use tokio::sync::oneshot;
 use tracing::error;
 
 pub(crate) async fn emit_interrupted_tool_items(

@@ -93,6 +93,15 @@ function mcpHarness() {
   return { ...brokerState, tools, server, post };
 }
 
+async function waitFor(predicate, message, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(message);
+}
+
 function callBody(id, threadId, questionsArg) {
   return {
     id,
@@ -106,6 +115,7 @@ test("MCP request_user_input waits past the browser timeout and returns the user
   const endpoint = await server.start();
   try {
     const call = post(endpoint, callBody(1, "thread-A", questions));
+    await waitFor(() => requests.length === 1, "request_user_input never reached the broker");
     // Wait past the 50ms browser timeout: the prompt must still be pending.
     await new Promise((resolve) => setTimeout(resolve, 120));
     assert.equal(broker.pendingCount(), 1);
@@ -125,8 +135,7 @@ test("MCP request_user_input keeps two concurrent requests separate", async () =
   try {
     const first = post(endpoint, callBody(11, "thread-A", [{ id: "qa", header: "A", question: "Ask A" }]));
     const second = post(endpoint, callBody(12, "thread-B", [{ id: "qb", header: "B", question: "Ask B" }]));
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    assert.equal(requests.length, 2);
+    await waitFor(() => requests.length === 2, "concurrent requests never reached the broker");
     const byThread = new Map(requests.map((request) => [request.threadId, request]));
     broker.respond(byThread.get("thread-B").requestId, { qb: { answers: ["B answer"] } });
     broker.respond(byThread.get("thread-A").requestId, { qa: { answers: ["A answer"] } });
@@ -143,7 +152,7 @@ test("MCP request_user_input returns a typed error when the user cancels", async
   const endpoint = await server.start();
   try {
     const call = post(endpoint, callBody(21, "thread-A", questions));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await waitFor(() => requests.length === 1, "request_user_input never reached the broker");
     broker.cancel(requests[0].requestId);
     const reply = await call;
     assert.equal(reply.result.isError, true);
@@ -157,11 +166,11 @@ test("MCP request_user_input returns a typed error when the user cancels", async
 });
 
 test("MCP request_user_input returns a typed error when no window can answer", async () => {
-  const { server, post, broker } = mcpHarness();
+  const { server, post, requests, broker } = mcpHarness();
   const endpoint = await server.start();
   try {
     const call = post(endpoint, callBody(31, "thread-A", questions));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await waitFor(() => requests.length === 1, "request_user_input never reached the broker");
     broker.cancelAll("window_unavailable");
     const reply = await call;
     assert.equal(reply.result.isError, true);

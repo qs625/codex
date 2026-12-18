@@ -395,7 +395,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             &HashMap::new(),
         )
     });
-    let config = turn_context.config.clone();
     sess.services
         .mcp_service
         .maybe_prompt_and_install_mcp_dependencies(

@@ -123,7 +123,6 @@ use core_test_support::test_codex::test_codex;
 use core_test_support::test_path_buf;
 use core_test_support::tracing::install_test_tracing;
 use core_test_support::wait_for_event;
-use core_test_support::wait_for_event_match;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
 use mcp_types::McpElicitationSchema;

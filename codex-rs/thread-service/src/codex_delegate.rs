@@ -10,7 +10,6 @@ use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ExecApprovalRequestEvent;
 use protocol::protocol::Op;
-use protocol::protocol::ReviewDecision;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use protocol::protocol::Submission;
