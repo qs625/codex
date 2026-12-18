@@ -13,7 +13,6 @@ use protocol::protocol::SkillScope;
 pub struct SkillMetadata {
     pub name: String,
     pub description: String,
-    #[ts(optional)]
     pub short_description: Option<String>,
     pub interface: Option<SkillInterface>,
     pub dependencies: Option<SkillDependencies>,
