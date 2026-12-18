@@ -291,7 +291,6 @@ mod agent {
     }
 
     /// Handle the agent while it is running.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn handle(
         context: Arc<MemoryStartupContext>,
         claim: Claim,

@@ -51,7 +51,6 @@ mod windows_impl {
     pub use crate::windows_impl::CaptureResult;
 
     /// Launches the command runner under the sandbox user and captures its output.
-    #[allow(clippy::too_many_arguments)]
     pub fn run_windows_sandbox_capture(
         request: ElevatedSandboxCaptureRequest<'_>,
     ) -> Result<CaptureResult> {
@@ -257,7 +256,6 @@ mod stub {
     }
 
     /// Stub implementation for non-Windows targets; sandboxing only works on Windows.
-    #[allow(clippy::too_many_arguments)]
     pub fn run_windows_sandbox_capture(
         _request: ElevatedSandboxCaptureRequest<'_>,
     ) -> Result<CaptureResult> {

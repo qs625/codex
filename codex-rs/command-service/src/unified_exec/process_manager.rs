@@ -594,7 +594,6 @@ async fn spawn_unified_exec_process(
         })
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn run_unified_exec_attempt(
     manager: &UnifiedExecProcessManager,
     request: &ExecCommandRequest,

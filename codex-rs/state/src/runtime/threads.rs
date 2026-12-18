@@ -205,7 +205,6 @@ ORDER BY position ASC
     }
 
     /// Find the newest thread whose user-facing title exactly matches `title`.
-    #[allow(clippy::too_many_arguments)]
     pub async fn find_thread_by_exact_title(
         &self,
         title: &str,
