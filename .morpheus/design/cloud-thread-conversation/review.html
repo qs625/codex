@@ -83,7 +83,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <figcaption><span>真实 baseline</span><span class="src">左侧面板结构基准</span></figcaption>
 </figure>
 <figure>
-<p class="label">Baseline · 旧云端 tab 左侧面板</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-cloud-sidebar.png" data-caption="安装态旧云端 tab 左侧面板：只有「云端」虚拟根与空的「云端 AGENT」段，没有账号条与 agent tree。本稿在云端 tab 顶部加账号条，并把云端行渲染为 agent tree。" data-source="Morpheus 安装态 app-ui 裁剪 · 2026-12-18 · 500×1960"><img src="assets/baseline-cloud-sidebar.png" alt="Morpheus 安装态旧云端 tab 左侧面板截图：本地/云端切换与云端虚拟根"></button>
+<p class="label">Baseline · 旧云端 tab 左侧面板</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-cloud-sidebar.png" data-caption="安装态旧云端 tab 左侧面板：只有「云端」虚拟根，没有账号条与 agent tree。本稿在云端 tab 顶部加账号条，并把云端行渲染为 agent tree。" data-source="Morpheus 安装态 app-ui 裁剪 · 2026-12-18 · 500×1960"><img src="assets/baseline-cloud-sidebar.png" alt="Morpheus 安装态旧云端 tab 左侧面板截图：本地/云端切换与云端虚拟根"></button>
 <figcaption><span>真实 baseline</span><span class="src">旧形态，待替换</span></figcaption>
 </figure>
 </div>
@@ -101,7 +101,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <p class="sub">用户切到云端 tab：顶部账号条显示「未登录 / 登录后与云端实例对话 / 登录」；下方是虚拟根「云端 3」与 parent→child agent tree，节点状态点保持中性灰。点击「登录」直接调用 <code>cloudLogin()</code> 在系统浏览器发起 OAuth；点击任意行只切换选中并在主区打开现有 conversation tab，不发起连接、不伪造对话。</p>
 <div class="panelpair">
 <figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-01-cloud-unlogged.png" data-caption="云端 tab 未登录：账号条显示未登录 + 登录按钮；云端虚拟根 3 与 agent tree 可见，状态点中性灰；子节点「报价子任务」在「客服助手」下。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-01-cloud-unlogged.png" alt="云端 tab 未登录状态：左侧账号条显示未登录与登录按钮，下方为云端虚拟根与 agent tree"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub 只读文件页（采用 tree 结构）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 仓库页左侧文件树：虚拟根 + 缩进子节点，负责定位对象；采用其树形层级关系。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-github-readonly.png" alt="GitHub 代码阅读页截图：左侧文件树与右侧内容"></button><p class="stepmeta"><b>采用：</b>虚拟根 + 缩进子节点的树形层级；点击行即切换主区。<br><b>拒绝：</b>不把 tree 做成中央列表或卡片网格；不在面板里增加登录页入口。</p></div>
+<div class="refbox"><h3>参考 · GitHub 只读文件页（采用 tree 结构）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 仓库页左侧文件树：虚拟根 + 缩进子节点，负责定位对象；采用其树形层级关系。" data-source="真实参考截图 · 原归档 analysis-running-command-inspect/assets/reference-github-readonly.png"><img src="assets/ref-github-readonly.png" alt="GitHub 代码阅读页截图：左侧文件树与右侧内容"></button><p class="stepmeta"><b>采用：</b>虚拟根 + 缩进子节点的树形层级；点击行即切换主区。<br><b>拒绝：</b>不把 tree 做成中央列表或卡片网格；不在面板里增加登录页入口。</p></div>
 </div>
 </section>
 
@@ -110,7 +110,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <p class="sub">点击账号条「登录」后，账号条切换为「正在登录… / 请在浏览器完成授权 / 取消」；其余面板内容不变。主区不出现登录等待页或等待卡。</p>
 <div class="panelpair">
 <figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-02-cloud-login-pending.png" data-caption="云端 tab 登录中：账号条显示「正在登录… / 请在浏览器完成授权 / 取消」；tree 与节点保持原样，底部一行轻提示「登录中… 完成后自动继续」。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-02-cloud-login-pending.png" alt="云端 tab 登录中状态：账号条显示正在登录与取消按钮，下方 tree 不变"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Microsoft device code（采用外部浏览器授权心智）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权：授权在浏览器完成，客户端只显示进行中状态与取消，不嵌入登录表单。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权页面截图，用作外部浏览器授权心智参考"></button><p class="stepmeta"><b>采用：</b>授权在系统浏览器完成，客户端只在账号条保留进行中状态与取消。<br><b>拒绝：</b>不在主区做登录等待页，不复制设备码输入框，不自动重试登录。</p></div>
+<div class="refbox"><h3>参考 · Microsoft device code（采用外部浏览器授权心智）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权：授权在浏览器完成，客户端只显示进行中状态与取消，不嵌入登录表单。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权页面截图，用作外部浏览器授权心智参考"></button><p class="stepmeta"><b>采用：</b>授权在系统浏览器完成，客户端只在账号条保留进行中状态与取消。<br><b>拒绝：</b>不在主区做登录等待页，不复制设备码输入框，不自动重试登录。</p></div>
 </div>
 </section>
 
@@ -128,7 +128,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <p class="sub">登录成功后账号条显示用户名与「退出登录」；tree 节点状态点按实例状态着色（绿=运行中、灰=已停止）。点击行只把该行设为选中并打开现有 conversation tab；连接中 / 已连接 / 已断开由现有 conversation 顶部状态表达。</p>
 <div class="panelpair">
 <figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-04-cloud-logged-in-selected.png" data-caption="云端 tab 已登录并选中「客服助手」：账号条显示「马诗麒 / 已登录云端 / 退出登录」；选中行有浅灰底，行内显示绿色运行中状态点，子节点展开。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-04-cloud-logged-in-selected.png" alt="云端 tab 已登录选中状态：账号条显示用户名与退出登录，客服助手行高亮并展开子节点"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Codex 桌面端左侧导航（采用选中/层级关系）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-conversation.png" data-caption="Codex 桌面端左侧导航：当前项高亮、层级缩进清晰；采用其「左侧定位 → 右侧内容」关系。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-codex-conversation.png" alt="Codex 桌面端对话界面截图：左侧会话列表、中间对话、底部输入框"></button><p class="stepmeta"><b>采用：</b>选中行浅灰底 + 状态点双编码，行点击即切换主区。<br><b>拒绝：</b>不复制品牌与配色，不重新设计右侧对话 UI。</p></div>
+<div class="refbox"><h3>参考 · Codex 桌面端左侧导航（采用选中/层级关系）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-conversation.png" data-caption="Codex 桌面端左侧导航：当前项高亮、层级缩进清晰；采用其「左侧定位 → 右侧内容」关系。" data-source="真实参考截图 · 原归档 global-visual-direction/assets/ref-chatgpt-desktop-conversation.png"><img src="assets/ref-codex-conversation.png" alt="Codex 桌面端对话界面截图：左侧会话列表、中间对话、底部输入框"></button><p class="stepmeta"><b>采用：</b>选中行浅灰底 + 状态点双编码，行点击即切换主区。<br><b>拒绝：</b>不复制品牌与配色，不重新设计右侧对话 UI。</p></div>
 </div>
 </section>
 
@@ -137,7 +137,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <p class="sub">点击行尾箭头可折叠 / 展开 parent→child 子节点；折叠只收起子节点，不改变选中行，也不改变主区已打开的 conversation tab。</p>
 <div class="panelpair">
 <figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-05-cloud-collapsed.png" data-caption="折叠子节点：客服助手行尾箭头为向右，子节点「报价子任务」收起；选中态保持，其余行上移。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-05-cloud-collapsed.png" alt="云端 tab 折叠子节点状态：客服助手子节点收起，选中态保持不变"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub 只读文件页（采用树折叠箭头）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 文件树：行尾箭头表示可折叠，折叠只影响子节点显示。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-github-readonly.png" alt="GitHub 文件树截图，用作折叠箭头参考"></button><p class="stepmeta"><b>采用：</b>行尾箭头表示折叠状态；折叠不改变选中。<br><b>拒绝：</b>不把折叠做成独立页面或弹层。</p></div>
+<div class="refbox"><h3>参考 · GitHub 只读文件页（采用树折叠箭头）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 文件树：行尾箭头表示可折叠，折叠只影响子节点显示。" data-source="真实参考截图 · 原归档 analysis-running-command-inspect/assets/reference-github-readonly.png"><img src="assets/ref-github-readonly.png" alt="GitHub 文件树截图，用作折叠箭头参考"></button><p class="stepmeta"><b>采用：</b>行尾箭头表示折叠状态；折叠不改变选中。<br><b>拒绝：</b>不把折叠做成独立页面或弹层。</p></div>
 </div>
 </section>
 
@@ -146,16 +146,16 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <p class="sub">已登录但没有任何云端 Agent 时，虚拟根计数为 0，下面显示空态说明与「新建 Thread」按钮；点击「+」或空态按钮进入同一个新建 Thread 页面并预选「云端 Agent」。</p>
 <div class="panelpair">
 <figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-06-cloud-empty.png" data-caption="云端 tab 空态：账号条为已登录；虚拟根「云端 0」；空态卡说明「还没有云端 Agent」，提供「新建 Thread」按钮。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-06-cloud-empty.png" alt="云端 tab 空态：账号条已登录，云端计数 0，显示空态说明与新建 Thread 按钮"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub 只读文件页（采用空态克制表达）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 仓库页：空态只给一句说明与一个下一步，不铺满卡片。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-github-readonly.png" alt="GitHub 仓库页截图，用作空态参考"></button><p class="stepmeta"><b>采用：</b>一句说明 + 一个主入口，留在面板内。<br><b>拒绝：</b>不在主区新增云端总览空态页。</p></div>
+<div class="refbox"><h3>参考 · GitHub 只读文件页（采用空态克制表达）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 仓库页：空态只给一句说明与一个下一步，不铺满卡片。" data-source="真实参考截图 · 原归档 analysis-running-command-inspect/assets/reference-github-readonly.png"><img src="assets/ref-github-readonly.png" alt="GitHub 仓库页截图，用作空态参考"></button><p class="stepmeta"><b>采用：</b>一句说明 + 一个主入口，留在面板内。<br><b>拒绝：</b>不在主区新增云端总览空态页。</p></div>
 </div>
 </section>
 
 <section id="step-07" data-review-step="7" data-review-status="self-checked">
 <h2><span class="n">07</span>本地 tab · 保持现有结构</h2>
-<p class="sub">本地 tab 保留现有左侧面板结构：本地 / 云端切换、「+」新建 Thread、thread 树与子节点；本稿不改变本地 tab 的信息架构与视觉。</p>
+<p class="sub">本地 tab 保留现有左侧面板结构：本地 / 云端切换、「+」新建 Thread、虚拟根「本地」与 thread 树 / 子节点；本稿不改变本地 tab 的信息架构与视觉。</p>
 <div class="panelpair">
-<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-07-local-tab.png" data-caption="本地 tab：本地/云端切换选中「本地」；「本地」虚拟根下为现有 thread 树与子节点，选中项浅灰底。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-07-local-tab.png" alt="本地 tab 左侧面板：本地/云端切换、thread 树与子节点"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Codex 桌面端左侧导航（采用分组清晰）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-conversation.png" data-caption="Codex 左侧导航：分组标题清晰、当前项高亮；采用其分组与层级节奏。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-codex-conversation.png" alt="Codex 桌面端左侧会话导航截图"></button><p class="stepmeta"><b>采用：</b>分组清晰、层级缩进一致。<br><b>拒绝：</b>不重新设计本地对话主区。</p></div>
+<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-07-local-tab.png" data-caption="本地 tab：本地/云端切换选中「本地」；「本地」虚拟根下为现有 thread 树与子节点，选中项浅灰底；本地 tab 保持现状，本稿不新增或改动本地分组。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-07-local-tab.png" alt="本地 tab 左侧面板：本地/云端切换、thread 树与子节点"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Codex 桌面端左侧导航（采用分组清晰）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-conversation.png" data-caption="Codex 左侧导航：分组标题清晰、当前项高亮；采用其分组与层级节奏。" data-source="真实参考截图 · 原归档 global-visual-direction/assets/ref-chatgpt-desktop-conversation.png"><img src="assets/ref-codex-conversation.png" alt="Codex 桌面端左侧会话导航截图"></button><p class="stepmeta"><b>采用：</b>分组清晰、层级缩进一致。<br><b>拒绝：</b>不重新设计本地对话主区。</p></div>
 </div>
 </section>
 
@@ -164,7 +164,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <p class="sub">已登录但尚未选中任何云端行时，账号条显示用户名与「退出登录」，tree 节点按实例状态着色，无选中行；主区保持现有状态，不新增云端占位页。</p>
 <div class="panelpair">
 <figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-08-cloud-logged-in-idle.png" data-caption="云端 tab 已登录未选中：账号条显示「马诗麒 / 已登录云端 / 退出登录」；tree 节点按状态着色，无选中行；主区沿用现有状态。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-08-cloud-logged-in-idle.png" alt="云端 tab 已登录未选中状态：账号条显示用户名与退出登录，tree 无高亮行"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub 只读文件页（采用未选中态）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 文件树：未选中项保持中性，无额外占位页。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-github-readonly.png" alt="GitHub 文件树截图，用作未选中态参考"></button><p class="stepmeta"><b>采用：</b>未选中时 tree 仍可读，主区不新增占位页。<br><b>拒绝：</b>不在主区新增「选择左侧云端 Agent」占位页。</p></div>
+<div class="refbox"><h3>参考 · GitHub 只读文件页（采用未选中态）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 文件树：未选中项保持中性，无额外占位页。" data-source="真实参考截图 · 原归档 analysis-running-command-inspect/assets/reference-github-readonly.png"><img src="assets/ref-github-readonly.png" alt="GitHub 文件树截图，用作未选中态参考"></button><p class="stepmeta"><b>采用：</b>未选中时 tree 仍可读，主区不新增占位页。<br><b>拒绝：</b>不在主区新增「选择左侧云端 Agent」占位页。</p></div>
 </div>
 </section>
 
