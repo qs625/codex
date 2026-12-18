@@ -33,7 +33,6 @@ fn test_mcp_config(codex_home: PathBuf) -> McpConfig {
         use_legacy_landlock: false,
         client_elicitation_support: McpClientElicitationSupport::Disabled,
         configured_mcp_servers: HashMap::new(),
-        plugin_capability_summaries: Vec::new(),
     }
 }
 

@@ -59,11 +59,9 @@ use crate::build_mcp_tool_call_started_item;
 use crate::codex_apps_auth_context;
 use crate::handle_mcp_tool_call;
 use crate::insert_sandbox_state_request_meta;
-use crate::list_tool_suggest_discoverable_tools_with_auth;
 use crate::maybe_prompt_and_install_mcp_dependencies;
 use crate::maybe_request_mcp_tool_approval;
 use crate::mcp_call_metric_tags;
-use tool_service_api::DiscoverableTool;
 
 #[derive(Clone)]
 pub struct McpService {
@@ -198,52 +196,6 @@ impl McpServiceApi for McpService {
         )
     }
 
-    fn list_available_connectors<'a>(
-        &self,
-        plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
-        all_mcp_tools: &'a [ToolInfo],
-        config: &'a config_service::Config,
-    ) -> McpRuntimeFuture<'a, Vec<connectors_api::AppInfo>> {
-        Box::pin(async move {
-            let plugin_effective_apps = plugin_runtime
-                .effective_apps_for_config(&config.plugins_config_input())
-                .await;
-            let connectors = connectors_api::merge::merge_plugin_connectors_with_accessible(
-                plugin_effective_apps
-                    .into_iter()
-                    .map(|connector_id| connector_id.0),
-                crate::accessible_connectors_from_mcp_tools(all_mcp_tools),
-            );
-            crate::with_app_enabled_state(connectors, config)
-        })
-    }
-
-    fn list_discoverable_tools<'a>(
-        &self,
-        turn: &'a dyn ThreadTurnCapability,
-        plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
-        accessible_connectors: &'a [connectors_api::AppInfo],
-        config: &'a config_service::Config,
-        tool_suggest_enabled: bool,
-    ) -> McpRuntimeFuture<'a, Result<Vec<DiscoverableTool>, String>> {
-        Box::pin(async move {
-            if !tool_suggest_enabled {
-                return Ok(Vec::new());
-            }
-
-            let auth_snapshot = turn.auth_snapshot().await;
-            let connector_auth_context = codex_apps_auth_context(auth_snapshot.as_ref());
-            list_tool_suggest_discoverable_tools_with_auth(
-                config,
-                plugin_runtime,
-                connector_auth_context.as_ref(),
-                accessible_connectors,
-            )
-            .await
-            .map_err(|err| err.to_string())
-        })
-    }
-
     fn build_tool_exposure(
         &self,
         all_mcp_tools: &[ToolInfo],
@@ -300,35 +252,22 @@ impl McpServiceApi for McpService {
 
     fn configured_servers<'a>(
         &self,
-        plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
         config: &'a config_service::Config,
     ) -> McpRuntimeFuture<'a, HashMap<String, config_service::McpServerConfig>> {
         Box::pin(async move {
-            let mcp_config = config.to_mcp_config(plugin_runtime).await;
+            let mcp_config = config.to_mcp_config().await;
             mcp_types::configured_mcp_servers(&mcp_config)
         })
     }
 
     fn effective_servers<'a>(
         &self,
-        plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
         config: &'a config_service::Config,
         auth_context: Option<&'a mcp_types::AppsAuthContext>,
     ) -> McpRuntimeFuture<'a, HashMap<String, mcp_types::EffectiveMcpServer>> {
         Box::pin(async move {
-            let mcp_config = config.to_mcp_config(plugin_runtime).await;
+            let mcp_config = config.to_mcp_config().await;
             mcp_types::effective_mcp_servers(&mcp_config, auth_context)
-        })
-    }
-
-    fn tool_plugin_provenance<'a>(
-        &self,
-        plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
-        config: &'a config_service::Config,
-    ) -> McpRuntimeFuture<'a, mcp_types::ToolPluginProvenance> {
-        Box::pin(async move {
-            let mcp_config = config.to_mcp_config(plugin_runtime).await;
-            mcp_types::tool_plugin_provenance(&mcp_config)
         })
     }
 
@@ -348,7 +287,6 @@ impl McpServiceApi for McpService {
 
     fn fetch_accessible_connectors<'a>(
         &self,
-        plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
         config: &'a config_service::Config,
         auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
         environment_provider: &'a dyn exec_server_api::ExecEnvironmentProvider,
@@ -359,7 +297,6 @@ impl McpServiceApi for McpService {
             crate::list_accessible_connectors_from_mcp_tools(
                 config,
                 auth_snapshot,
-                plugin_runtime,
                 environment_provider,
                 mcp_auth_runtime,
                 mcp_connection_runtime_factory,
@@ -529,13 +466,12 @@ impl McpServiceApi for McpService {
 
     fn custom_tool_approval_mode<'a>(
         &self,
-        plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
         config: &'a config_service::Config,
         server: &'a str,
         tool_name: &'a str,
     ) -> McpRuntimeFuture<'a, config_types::AppToolApproval> {
         Box::pin(async move {
-            crate::custom_mcp_tool_approval_mode(config, plugin_runtime, server, tool_name).await
+            crate::custom_mcp_tool_approval_mode(config, server, tool_name).await
         })
     }
 
@@ -552,14 +488,12 @@ impl McpServiceApi for McpService {
 
     fn persist_non_app_mcp_tool_approval<'a>(
         &self,
-        plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
         config: &'a config_service::Config,
         server: &'a str,
         tool_name: &'a str,
     ) -> McpRuntimeFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
-            crate::persist_non_app_mcp_tool_approval(config, plugin_runtime, server, tool_name)
-                .await
+            crate::persist_non_app_mcp_tool_approval(config, server, tool_name).await
         })
     }
 

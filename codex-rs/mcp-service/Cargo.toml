@@ -24,7 +24,6 @@ config-service = { workspace = true }
 config-types = { workspace = true }
 connectors-api = { workspace = true }
 skill-service-api = { workspace = true }
-plugin-service-api = { workspace = true }
 exec-server-api = { workspace = true }
 features = { workspace = true }
 guardian = { workspace = true }

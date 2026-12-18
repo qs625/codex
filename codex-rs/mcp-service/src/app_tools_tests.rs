@@ -44,7 +44,6 @@ fn app(id: &str) -> AppInfo {
         labels: None,
         is_accessible: false,
         is_enabled: true,
-        plugin_display_names: Vec::new(),
     }
 }
 

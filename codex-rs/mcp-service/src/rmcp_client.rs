@@ -46,7 +46,6 @@ pub use mcp_types::MCP_SANDBOX_STATE_META_CAPABILITY;
 use mcp_types::McpTool;
 use mcp_types::ToolAnnotations;
 use mcp_types::ToolInfo;
-use mcp_types::ToolPluginProvenance;
 use protocol::protocol::Event;
 use rmcp::model::ClientCapabilities;
 use rmcp::model::ElicitationCapability;
@@ -144,7 +143,6 @@ pub(crate) struct AsyncManagedClient {
     /// signal for "startup finished and failed" (unlike `Shared::peek`, which
     /// returns `None` once a given handle has already yielded its output).
     pub(crate) startup_failed: Arc<AtomicBool>,
-    pub(crate) tool_plugin_provenance: Arc<ToolPluginProvenance>,
     pub(crate) cancel_token: CancellationToken,
     /// Local child pid, filled in once the transport is created. `0` means
     /// "no local child" (remote executor, in-process, or not started yet).
@@ -163,7 +161,6 @@ pub(crate) struct McpServerLaunchSpec {
     pub(crate) store_mode: OAuthCredentialsStoreMode,
     pub(crate) elicitation_requests: ElicitationRequestManager,
     pub(crate) tools_cache: Option<ServerToolsCache>,
-    pub(crate) tool_plugin_provenance: Arc<ToolPluginProvenance>,
     pub(crate) runtime_environment: McpRuntimeEnvironment,
     pub(crate) client_elicitation_capability: ElicitationCapability,
     pub(crate) thread_id: Option<String>,
@@ -181,7 +178,6 @@ impl McpServerLaunchSpec {
             self.tx_event.clone(),
             self.elicitation_requests.clone(),
             self.tools_cache.clone(),
-            Arc::clone(&self.tool_plugin_provenance),
             self.runtime_environment.clone(),
             self.client_elicitation_capability.clone(),
             self.thread_id.clone(),
@@ -202,7 +198,6 @@ impl AsyncManagedClient {
         tx_event: Sender<Event>,
         elicitation_requests: ElicitationRequestManager,
         tools_cache: Option<ServerToolsCache>,
-        tool_plugin_provenance: Arc<ToolPluginProvenance>,
         runtime_environment: McpRuntimeEnvironment,
         client_elicitation_capability: ElicitationCapability,
         thread_id: Option<String>,
@@ -297,7 +292,6 @@ impl AsyncManagedClient {
             startup_snapshot,
             startup_complete,
             startup_failed,
-            tool_plugin_provenance,
             cancel_token,
             child_pid,
         }
@@ -393,7 +387,6 @@ impl AsyncManagedClient {
     /// Returns the memoized `Arc` untouched when annotation is a no-op for this
     /// server, so listing a cached multi-MB catalog copies nothing.
     pub(crate) async fn listed_tools_shared(&self) -> Option<Arc<Vec<ToolInfo>>> {
-        // Keep cache payloads raw; plugin provenance is resolved per-session at read time.
         let tools = if let Some(startup_tools) = self.startup_snapshot_while_initializing() {
             Some(startup_tools)
         } else {
@@ -411,7 +404,7 @@ impl AsyncManagedClient {
                 Ok(Err(_)) | Err(_) => self.startup_snapshot.clone(),
             }
         };
-        tools.map(|tools| annotate_listed_tools_shared(tools, &self.tool_plugin_provenance))
+        tools
     }
 
     /// Owned listing. Copies the shared catalog once for callers that mutate
@@ -422,73 +415,6 @@ impl AsyncManagedClient {
             .await
             .map(|tools| tools.as_ref().clone())
     }
-}
-
-/// Apply model-visible schema masking and plugin provenance to a raw catalog.
-fn annotate_listed_tools_shared(
-    tools: Arc<Vec<ToolInfo>>,
-    provenance: &ToolPluginProvenance,
-) -> Arc<Vec<ToolInfo>> {
-    // A server with no plugin provenance is unaffected by annotation, so hand
-    // back the memoized catalog itself instead of copying a multi-MB payload
-    // every turn.
-    let needs_work = tools.iter().any(|tool| {
-        let plugin_names = match tool.connector_id.as_deref() {
-            Some(connector_id) => provenance.plugin_display_names_for_connector_id(connector_id),
-            None => provenance.plugin_display_names_for_mcp_server_name(tool.server_name.as_str()),
-        };
-        !plugin_names.is_empty()
-            || !tool.plugin_display_names.is_empty()
-    });
-    if !needs_work {
-        return tools;
-    }
-    Arc::new(annotate_listed_tools(tools.as_ref().clone(), provenance))
-}
-
-fn annotate_listed_tools(
-    mut tools: Vec<ToolInfo>,
-    provenance: &ToolPluginProvenance,
-) -> Vec<ToolInfo> {
-    for tool in &mut tools {
-        let plugin_names = match tool.connector_id.as_deref() {
-            Some(connector_id) => provenance.plugin_display_names_for_connector_id(connector_id),
-            None => provenance.plugin_display_names_for_mcp_server_name(tool.server_name.as_str()),
-        };
-        tool.plugin_display_names = plugin_names.to_vec();
-
-        if plugin_names.is_empty() {
-            continue;
-        }
-
-        let plugin_source_note = if plugin_names.len() == 1 {
-            format!("This tool is part of plugin `{}`.", plugin_names[0])
-        } else {
-            format!(
-                "This tool is part of plugins {}.",
-                plugin_names
-                    .iter()
-                    .map(|plugin_name| format!("`{plugin_name}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        };
-        let description = tool
-            .tool
-            .description
-            .as_deref()
-            .map(str::trim)
-            .unwrap_or("");
-        let annotated_description = if description.is_empty() {
-            plugin_source_note
-        } else if matches!(description.chars().last(), Some('.' | '!' | '?')) {
-            format!("{description} {plugin_source_note}")
-        } else {
-            format!("{description}. {plugin_source_note}")
-        };
-        tool.tool.description = Some(annotated_description);
-    }
-    tools
 }
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -546,7 +472,6 @@ pub(crate) async fn list_tools_for_client_uncached(
                 tool: mcp_tool_from_rmcp_tool(tool_def),
                 connector_id,
                 connector_name,
-                plugin_display_names: Vec::new(),
             }
         })
         .collect();
@@ -1119,7 +1044,6 @@ mod tests {
                 startup_snapshot: None,
                 startup_complete: Arc::new(AtomicBool::new(true)),
                 startup_failed: Arc::new(AtomicBool::new(false)),
-                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             },
@@ -1145,8 +1069,7 @@ mod tests {
                     tool: McpTool::new(format!("tool_{index}"), "description", schema),
                     connector_id: None,
                     connector_name: None,
-                    plugin_display_names: Vec::new(),
-                }
+                    }
             })
             .collect()
     }
@@ -1188,11 +1111,7 @@ mod tests {
 
     #[tokio::test]
     async fn shared_catalog_preserves_owned_annotations_and_last_reference_lifetime() {
-        let (mut fixture, transport) = catalog_client(catalog_tools(2, 4096, 2)).await;
-        fixture.tool_plugin_provenance = Arc::new(ToolPluginProvenance::from_plugin_sources(
-            [],
-            [("synthetic".into(), "Synthetic Plugin".into())],
-        ));
+        let (fixture, transport) = catalog_client(catalog_tools(2, 4096, 2)).await;
         let first = fixture.client().await.unwrap();
         let second = fixture.client().await.unwrap();
         assert!(Arc::ptr_eq(&first.tools, &second.tools));
@@ -1200,22 +1119,11 @@ mod tests {
         let original = serde_json::to_value(first.tools.as_slice()).unwrap();
         let mut left = fixture.listed_tools().await.unwrap();
         let right = fixture.listed_tools().await.unwrap();
-        assert_eq!(left[0].plugin_display_names, vec!["Synthetic Plugin"]);
-        assert!(
-            left[0]
-                .tool
-                .description
-                .as_deref()
-                .unwrap()
-                .contains("Synthetic Plugin")
-        );
         assert_ne!(
             schema_payload_ptr(&left[0].tool.input_schema),
             schema_payload_ptr(&right[0].tool.input_schema)
         );
         left[0].tool.input_schema = serde_json::json!({"changed":true});
-        left[0].plugin_display_names.clear();
-        assert_eq!(right[0].plugin_display_names, vec!["Synthetic Plugin"]);
         assert_eq!(
             serde_json::to_value(first.tools.as_slice()).unwrap(),
             original
@@ -1270,7 +1178,6 @@ mod tests {
             startup_snapshot: None,
             startup_complete: Arc::new(AtomicBool::new(true)),
             startup_failed: Arc::new(AtomicBool::new(true)),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         };
@@ -1298,7 +1205,6 @@ mod tests {
                 startup_snapshot: Some(std::sync::Arc::new(catalog_tools(1, 8, 0))),
                 startup_complete: Arc::new(AtomicBool::new(true)),
                 startup_failed: Arc::new(AtomicBool::new(true)),
-                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             };
@@ -1564,7 +1470,6 @@ mod tests {
                 None,
             ),
             tools_cache: Some(cache),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             runtime_environment: McpRuntimeEnvironment::new(
                 mcp_service_api::McpRuntimeEnvironmentParams {
                     remote_available: false,
@@ -1688,7 +1593,6 @@ mod tests {
             ),
             connector_id: None,
             connector_name: None,
-            plugin_display_names: Vec::new(),
         }
     }
 

@@ -18,7 +18,6 @@ use async_channel::unbounded;
 use mcp_types::McpConfig;
 use mcp_types::McpTool;
 use mcp_types::effective_mcp_servers;
-use mcp_types::tool_plugin_provenance;
 use protocol::mcp::ReadResourceRequestParams;
 use protocol::mcp::ReadResourceResult;
 use protocol::mcp::Resource;
@@ -85,7 +84,6 @@ pub async fn read_mcp_resource(
         runtime_environment,
         config.codex_home.clone(),
         config.client_elicitation_support,
-        tool_plugin_provenance(config),
         /*elicitation_reviewer*/ None,
         /*mcp_input_sink*/ None,
     )
@@ -119,7 +117,6 @@ pub async fn collect_mcp_server_status_snapshot_with_detail(
     detail: McpSnapshotDetail,
 ) -> McpServerStatusSnapshot {
     let mcp_servers = effective_mcp_servers(config, auth_context);
-    let tool_plugin_provenance = tool_plugin_provenance(config);
     if mcp_servers.is_empty() {
         return McpServerStatusSnapshot {
             tools_by_server: HashMap::new(),
@@ -150,7 +147,6 @@ pub async fn collect_mcp_server_status_snapshot_with_detail(
         runtime_environment,
         config.codex_home.clone(),
         config.client_elicitation_support,
-        tool_plugin_provenance,
         /*elicitation_reviewer*/ None,
         /*mcp_input_sink*/ None,
     )
