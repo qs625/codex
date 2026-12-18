@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
-  buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, modelRowDraft, newModelKey,
+  buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
   mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseContextInput, parseRetryInput, providerFields, retryFieldErrors,
   snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
@@ -222,6 +222,23 @@ test("provider fields reject secret-bearing URLs and accept variable names only"
   const draft = emptyConfigDraft();
   draft.providers.one = { originalId: "one", value: { ...providerFields(original.providers[0]!), envKey: "secret value" } };
   assert.ok(validateWorkspaceDraft(original, draft).includes("Environment key must be a variable name."));
+});
+
+test("provider base URL validation accepts HTTP(S) and rejects secret-bearing or malformed URLs", () => {
+  for (const baseUrl of ["https://example.test/v1", "http://localhost:8080/v1"]) {
+    assert.equal(isValidProviderBaseUrl(baseUrl), true);
+  }
+  for (const baseUrl of [
+    "",
+    "not a url",
+    "file:///tmp/config",
+    "https://user@example.test",
+    "https://:secret@example.test",
+    "https://example.test?key=secret",
+    "https://example.test#fragment",
+  ]) {
+    assert.equal(isValidProviderBaseUrl(baseUrl), false);
+  }
 });
 
 test("retry inputs distinguish 0 (unlimited) from empty (clear) and reject non-integers", () => {

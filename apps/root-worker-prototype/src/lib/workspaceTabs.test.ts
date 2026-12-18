@@ -7,7 +7,6 @@ import {
   mergeWorkspaceTabOrder,
   readStoredWorkspaceTabOrder,
   reorderWorkspaceTabs,
-  replaceWorkspaceTabIfChanged,
   resolveActiveWorkspaceTabId,
   sanitizeWorkspaceTabs,
   storeWorkspaceTabOrder,
@@ -118,28 +117,6 @@ test("upsertWorkspaceTab updates an existing object tab without duplicating it",
   ]);
 });
 
-test("replaceWorkspaceTabIfChanged preserves identity for unchanged tabs", () => {
-  const tabs = [
-    {
-      id: "conversation:root",
-      kind: "conversation" as const,
-      title: "/root",
-      subtitle: "Complete",
-      threadId: "root",
-    },
-  ];
-
-  const unchanged = replaceWorkspaceTabIfChanged(tabs, { ...tabs[0]! });
-  assert.equal(unchanged, tabs);
-
-  const changed = replaceWorkspaceTabIfChanged(tabs, {
-    ...tabs[0]!,
-    subtitle: "Running",
-  });
-  assert.notEqual(changed, tabs);
-  assert.equal(changed[0]?.subtitle, "Running");
-});
-
 test("syncConversationWorkspaceTabs is idempotent for stable thread labels", () => {
   const tabs = [
     {
@@ -167,6 +144,15 @@ test("syncConversationWorkspaceTabs is idempotent for stable thread labels", () 
     syncConversationWorkspaceTabs(tabs, new Map()).map((item) => item.id),
     ["terminal:active"],
   );
+  const updated = {
+    ...replacement,
+    title: "/renamed",
+    subtitle: "Running",
+  };
+  const synced = syncConversationWorkspaceTabs(tabs, new Map([["root", updated]]));
+  assert.notEqual(synced, tabs);
+  assert.equal(synced[0], updated);
+  assert.equal(synced[1], tabs[1]);
 });
 
 test("closeWorkspaceTabById removes only the central workspace tab", () => {

@@ -51,20 +51,6 @@ export function upsertWorkspaceTab(
   return OrderedWorkspaceTabs.from(tabs).upsert(tab);
 }
 
-export function replaceWorkspaceTabIfChanged(
-  tabs: readonly WorkspaceObjectTab[],
-  tab: WorkspaceObjectTab,
-): readonly WorkspaceObjectTab[] {
-  const existingIndex = tabs.findIndex((item) => item.id === tab.id);
-  if (existingIndex === -1) {
-    return tabs;
-  }
-  if (workspaceTabsEqual(tabs[existingIndex]!, tab)) {
-    return tabs;
-  }
-  return tabs.map((item, index) => (index === existingIndex ? tab : item));
-}
-
 export function syncConversationWorkspaceTabs(
   tabs: readonly WorkspaceObjectTab[],
   threadsById: ReadonlyMap<string, WorkspaceObjectTab>,

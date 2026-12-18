@@ -251,7 +251,6 @@ import {
   closeWorkspaceTabById,
   readStoredWorkspaceTabOrder,
   reorderWorkspaceTabs,
-  replaceWorkspaceTabIfChanged,
   resolveActiveWorkspaceTabId,
   storeWorkspaceTabOrder,
   syncConversationWorkspaceTabs,
@@ -806,17 +805,6 @@ function App() {
     ? conversationWorkspaceTabId(selectedThread.id)
     : null;
   const draft = selectedComposerDraft.text;
-
-  useEffect(() => {
-    if (!selectedThread) {
-      return;
-    }
-    const tab = workspaceTabForThread(selectedThread);
-    setWorkspaceTabs(
-      (current) =>
-        replaceWorkspaceTabIfChanged(current, tab) as WorkspaceObjectTab[],
-    );
-  }, [selectedThread]);
 
   useEffect(() => {
     if (selectedThreadId) {
