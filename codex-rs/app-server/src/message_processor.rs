@@ -681,8 +681,6 @@ impl MessageProcessor {
         let account_processor = AccountRequestProcessor::new(
             auth_manager.clone(),
             Arc::clone(&thread_service),
-            Arc::clone(&model_service),
-            Arc::clone(&skill_service),
             outgoing.clone(),
             Arc::clone(&config),
             config_manager.clone(),
