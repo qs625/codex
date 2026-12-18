@@ -445,25 +445,6 @@ export type ThreadSkill = {
   kind: ThreadSkillKind;
 };
 
-type WorkflowSource = "home" | "project";
-
-type WorkflowInputSpec = {
-  type: string;
-  description?: string | null;
-};
-
-export type WorkflowSummary = {
-  id: string;
-  name: string;
-  description: string;
-  source: WorkflowSource;
-  path: string;
-  entry: string;
-  version?: string | null;
-  whenToUse: string[];
-  inputs: Record<string, WorkflowInputSpec>;
-};
-
 export type ThreadWorkflowRunProgressKind =
   | "started"
   | "resumed"

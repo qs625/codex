@@ -6,6 +6,7 @@ import type {
   ThreadItem,
 } from "../types";
 import { initText } from "../i18n/catalogs/initContext";
+import { readBrowserLocalStorage } from "./shared";
 
 type ContextSectionPresentation = {
   kind: InitContextStructured["type"] | "exact";
@@ -93,7 +94,7 @@ export function resolveContextSectionIndex(
 }
 
 export function readInitContextPreferences(
-  storage: InitContextPreferenceStorage | null | undefined = getLocalStorage(),
+  storage: InitContextPreferenceStorage | null | undefined = readBrowserLocalStorage(),
 ): InitContextPreferencesByThread {
   if (!storage) {
     return {};
@@ -122,7 +123,7 @@ export function readInitContextPreferences(
 
 export function storeInitContextPreferences(
   preferences: InitContextPreferencesByThread,
-  storage: InitContextPreferenceStorage | null | undefined = getLocalStorage(),
+  storage: InitContextPreferenceStorage | null | undefined = readBrowserLocalStorage(),
 ) {
   if (!storage) {
     return;
@@ -434,17 +435,6 @@ function isBoolean(value: unknown): value is boolean {
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
-}
-
-function getLocalStorage(): InitContextPreferenceStorage | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
 }
 
 function isArrayOf(value: unknown, guard: ValueGuard): value is unknown[] {

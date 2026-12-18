@@ -1,4 +1,5 @@
 import { analysisText } from "../i18n/catalogs/analysis";
+import { stringOrNull } from "./shared";
 
 type ScheduleOccurrence = {
   startsAt: string;
@@ -568,12 +569,4 @@ function safeJson(value: unknown) {
   } catch {
     return String(value);
   }
-}
-
-function stringOrNull(value: unknown) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
 }

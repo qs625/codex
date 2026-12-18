@@ -21,3 +21,22 @@ export function displayUiError(error: unknown) {
 export function isThreadNotFoundError(message: string) {
   return /thread\s+[0-9a-f-]+\s+not found/i.test(message);
 }
+
+// Renderer-local browser storage access: absent window (SSR/tests) and blocked
+// localStorage getters (privacy mode / sandbox) both resolve to null.
+export function readBrowserLocalStorage(): Storage | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function stringOrNull(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : null;
+}

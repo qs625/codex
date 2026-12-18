@@ -1,3 +1,5 @@
+import { readBrowserLocalStorage } from "./shared";
+
 type WorkspaceObjectTabKind =
   | "conversation"
   | "file"
@@ -100,7 +102,7 @@ export function sanitizeWorkspaceTabs(
 }
 
 export function readStoredWorkspaceTabOrder(
-  storage: WorkspaceTabStorage | null | undefined = getLocalStorage(),
+  storage: WorkspaceTabStorage | null | undefined = readBrowserLocalStorage(),
 ): string[] {
   return StoredWorkspaceTabOrder.read(storage).ids;
 }
@@ -114,7 +116,7 @@ export function applyStoredWorkspaceTabOrder(
 
 export function storeWorkspaceTabOrder(
   tabs: readonly WorkspaceObjectTab[],
-  storage: WorkspaceTabStorage | null | undefined = getLocalStorage(),
+  storage: WorkspaceTabStorage | null | undefined = readBrowserLocalStorage(),
   previousOrder: readonly string[] = [],
 ): string[] {
   const order = StoredWorkspaceTabOrder.merge(tabs, previousOrder);
@@ -334,16 +336,4 @@ function workspaceTabsEqual(
     (left.cwd ?? null) === (right.cwd ?? null) &&
     (left.status ?? null) === (right.status ?? null)
   );
-}
-
-function getLocalStorage(): WorkspaceTabStorage | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
 }

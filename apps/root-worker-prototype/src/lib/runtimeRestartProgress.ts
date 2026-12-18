@@ -1,5 +1,6 @@
 import type { NotificationEnvelope } from "../types";
 import { runtimeText } from "../i18n/catalogs/runtime";
+import { stringOrNull } from "./shared";
 
 type RuntimeRestartProgressStatus =
   | "active"
@@ -208,8 +209,4 @@ function stageMessage(stage: string, reason: string | null | undefined) {
     default:
       return reason || "Runtime restart is in progress.";
   }
-}
-
-function stringOrNull(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
 }

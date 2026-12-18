@@ -78,7 +78,7 @@ export function foldConversationActivity(
     const childCells = run;
     run = [];
     const inProgress =
-      isTail && options.threadStreaming && childCells.some(cellInProgress);
+      isTail && options.threadStreaming && childCells.some(conversationCellInProgress);
     result.push({
       id: foldCellId(childCells),
       kind: "activityFold",
@@ -99,7 +99,7 @@ export function foldConversationActivity(
   return result;
 }
 
-function cellInProgress(cell: ConversationCell): boolean {
+export function conversationCellInProgress(cell: ConversationCell): boolean {
   return cell.entries.some(
     (entry) =>
       entry.toolStatus === "inProgress" ||

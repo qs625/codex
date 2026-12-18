@@ -1,5 +1,7 @@
 import { getTranslator } from "../i18n";
 import "../i18n/catalogs/conversation";
+import { stringOrNull } from "./shared";
+export { stringOrNull };
 
 /** Presentation only: callers retain the original status for control flow. */
 export function formatToolStatusLabel(status: string | null | undefined): string {
@@ -86,12 +88,6 @@ export function previewInlineText(value: unknown, maxChars: number) {
   return chars.length > maxChars
     ? `${chars.slice(0, maxChars).join("").trimEnd()}…`
     : text;
-}
-
-export function stringOrNull(value: unknown) {
-  return typeof value === "string" && value.trim().length > 0
-    ? value.trim()
-    : null;
 }
 
 export function numberOrNull(value: unknown) {
