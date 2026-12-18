@@ -5,6 +5,7 @@ import type {
   ConversationCell,
   ConversationEntry,
   InterAgentDisplayContentPart,
+  LarkQuotedMessage,
   Thread,
   ThreadItem,
   ThreadLifecycleStatus,
@@ -2071,6 +2072,8 @@ function buildReplyCardEntry(
 /// card by naming a tool `lark_reply_message`. Failures fold as tool rows.
 const LARK_SERVER_NAME = "lark";
 const LARK_REPLY_TOOL_NAME = "lark_reply_message";
+const LARK_SEARCH_MESSAGES_TOOL_NAME = "lark_search_messages";
+const LARK_GET_MESSAGES_TOOL_NAME = "lark_get_messages";
 
 function buildLarkReplyCardEntry(
   item: Extract<ThreadItem, { type: "mcpToolCall" }>,
@@ -2536,7 +2539,8 @@ function summarizeToolCall(
   >,
 ) {
   if (item.type === "mcpToolCall") {
-    return `${item.server}/${item.tool}`;
+    const larkSummary = summarizeLarkQueryToolCall(item);
+    return larkSummary ?? `${item.server}/${item.tool}`;
   }
   if (item.type === "eventDrivenToolCall") {
     return summarizeEventDrivenToolCall(item);
@@ -2545,6 +2549,40 @@ function summarizeToolCall(
     return `${item.namespace}/${item.tool}`;
   }
   return item.tool;
+}
+
+/// Minimal readable summary for the lark server's read-only query tools, so a
+/// row says what was asked (search keyword / how many ids were fetched) instead
+/// of only `lark/lark_search_messages`. Any other tool keeps the plain
+/// `server/tool` label.
+function summarizeLarkQueryToolCall(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+): string | null {
+  if (item.server !== LARK_SERVER_NAME) {
+    return null;
+  }
+  const args = objectOrNull(item.arguments);
+  if (item.tool === LARK_SEARCH_MESSAGES_TOOL_NAME) {
+    const query = stringOrNull(args?.query);
+    const chatId = stringOrNull(args?.chat_id);
+    const detail = query ?? chatId;
+    return detail
+      ? `${LARK_SEARCH_MESSAGES_TOOL_NAME} • ${previewInlineText(detail, 80)}`
+      : LARK_SEARCH_MESSAGES_TOOL_NAME;
+  }
+  if (item.tool === LARK_GET_MESSAGES_TOOL_NAME) {
+    const ids = Array.isArray(args?.message_ids)
+      ? args.message_ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+      : [];
+    const csvCount = typeof args?.message_ids_csv === "string"
+      ? args.message_ids_csv.split(",").filter((id) => id.trim().length > 0).length
+      : 0;
+    const count = ids.length + csvCount;
+    return count > 0
+      ? `${LARK_GET_MESSAGES_TOOL_NAME} • ${count}`
+      : LARK_GET_MESSAGES_TOOL_NAME;
+  }
+  return null;
 }
 
 function summarizeBuiltinToolCall(
@@ -3475,6 +3513,7 @@ function buildMcpInputEntry(
               chatType: lark.chatType,
               threadId: lark.threadId,
               senderType: lark.senderType,
+              ...(lark.quoted ? { quoted: lark.quoted } : {}),
             },
           }
         : {}),
@@ -3489,6 +3528,7 @@ type ParsedLarkInput = {
   threadId: string | null;
   senderType: string | null;
   messageId: string | null;
+  quoted: LarkQuotedMessage | null;
 };
 
 /// Parse the Lark server's structured `text` envelope. Returns `null` for any
@@ -3530,7 +3570,46 @@ function parseLarkInputText(raw: string | null): ParsedLarkInput | null {
     threadId: stringOrNull(thread?.thread_id),
     senderType: stringOrNull(sender?.type),
     messageId: stringOrNull(message?.id),
+    quoted: parseLarkQuoted(root.quoted),
   };
+}
+
+/// Project the envelope's `quoted` object (`message_id`, `sender_name`,
+/// `msg_type`, `create_time`, `content`) into the UI's read-only fact. Returns
+/// `null` when there is no quoted object or none of its facts are usable, so
+/// the caller renders no quote block. `content` is normalized to display text
+/// (a JSON object/array becomes its serialized form rather than `[object
+/// Object]`).
+function parseLarkQuoted(raw: unknown): LarkQuotedMessage | null {
+  const quoted = objectOrNull(raw);
+  if (!quoted) {
+    return null;
+  }
+  const rawContent = quoted.content;
+  let content: string | null = null;
+  if (typeof rawContent === "string") {
+    content = stringOrNull(rawContent);
+  } else if (rawContent !== null && rawContent !== undefined) {
+    try {
+      content = stringOrNull(JSON.stringify(rawContent));
+    } catch {
+      content = null;
+    }
+  }
+  const parsed: LarkQuotedMessage = {
+    messageId: stringOrNull(quoted.message_id),
+    senderName: stringOrNull(quoted.sender_name),
+    msgType: stringOrNull(quoted.msg_type),
+    createTime: stringOrNull(quoted.create_time),
+    content,
+  };
+  const hasFacts =
+    parsed.messageId !== null ||
+    parsed.senderName !== null ||
+    parsed.msgType !== null ||
+    parsed.createTime !== null ||
+    parsed.content !== null;
+  return hasFacts ? parsed : null;
 }
 
 /// Read only the platform message id from a Lark structured body, so a Lark

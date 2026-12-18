@@ -1,5 +1,6 @@
 import "../i18n/catalogs/conversation";
 import { formatToolStatusLabel } from "../lib/conversationFormatting";
+import { createClockTimeFormatter } from "../lib/thread";
 import { useI18n } from "../i18n/react";
 import { getTranslator } from "../i18n";
 import {
@@ -8,6 +9,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -24,6 +26,7 @@ import type {
   ApprovalRequest,
   ConversationEntry,
   InterAgentDisplayContentPart,
+  LarkQuotedMessage,
   PendingUserInputRequest,
 } from "../types";
 import { emptyDraft, type UserInputDraft } from "../lib/userInputRequests";
@@ -2228,6 +2231,9 @@ export const McpInputClusterRow = memo(function McpInputClusterRow({
               key={entry.id}
               className="message-bubble mcp-input-bubble"
             >
+              {entry.mcpInput?.lark?.quoted ? (
+                <LarkQuotedMessageBlock quoted={entry.mcpInput.lark.quoted} />
+              ) : null}
               <div className="mcp-input-body">
                 <MarkdownContent text={entry.text} />
               </div>
@@ -2239,6 +2245,84 @@ export const McpInputClusterRow = memo(function McpInputClusterRow({
     </article>
   );
 });
+
+/**
+ * Compact quote of the message a Lark inbound message replied to. Mirrors the
+ * reply card's quote style: a left rule, the quoted sender/time line, and the
+ * content clamped to three lines with a title tooltip. Long quotes expand in
+ * place via the existing Show full / Show less copy. Renders nothing when the
+ * envelope carried no usable quoted facts.
+ */
+function LarkQuotedMessageBlock({ quoted }: { quoted: LarkQuotedMessage }) {
+  const { t: tConversation, locale } = useI18n("conversation");
+  const [expanded, setExpanded] = useState(false);
+  const content = quoted.content ?? "";
+  const isLong =
+    content.length > LARK_QUOTED_PREVIEW_CHARS ||
+    content.split("\n").length > LARK_QUOTED_PREVIEW_LINES;
+  const senderLabel = quoted.senderName ?? tConversation("larkQuotedUnknownSender");
+  const time = useMemo(
+    () => formatLarkQuotedTime(quoted.createTime, locale),
+    [quoted.createTime, locale],
+  );
+  return (
+    <blockquote
+      className="lark-quoted"
+      data-conversation-quoted="lark"
+      data-expanded={isLong ? expanded : undefined}
+      aria-label={tConversation("larkQuotedMessage")}
+    >
+      <div className="lark-quoted-meta">
+        <strong>{senderLabel}</strong>
+        {time ? <time>{time}</time> : null}
+      </div>
+      {content ? (
+        <>
+          <div
+            className={`lark-quoted-content${isLong && !expanded ? " is-clamped" : ""}`}
+            title={content}
+          >
+            {content}
+          </div>
+          {isLong ? (
+            <button
+              type="button"
+              className="lark-quoted-toggle"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((current) => !current)}
+            >
+              {expanded
+                ? tConversation("showLess")
+                : tConversation("showFull")}
+            </button>
+          ) : null}
+        </>
+      ) : null}
+    </blockquote>
+  );
+}
+
+const LARK_QUOTED_PREVIEW_CHARS = 140;
+const LARK_QUOTED_PREVIEW_LINES = 3;
+
+/// Lark's `create_time` is a millisecond epoch string; render it as a local
+/// clock time in the active locale. Unparseable values are omitted instead of
+/// showing raw epoch digits.
+function formatLarkQuotedTime(
+  createTime: string | null,
+  locale: ReturnType<typeof useI18n>["locale"],
+): string | null {
+  if (!createTime) {
+    return null;
+  }
+  const value = Number(createTime);
+  if (!Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  // Feishu emits milliseconds; tolerate a seconds-precision value too.
+  const seconds = value >= 1e11 ? value / 1000 : value;
+  return createClockTimeFormatter(locale)(seconds);
+}
 
 function mcpInputClusterHeading(
   kind: "client" | "agent" | "event" | "external_app" | undefined,

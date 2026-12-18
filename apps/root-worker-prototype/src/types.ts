@@ -1034,6 +1034,18 @@ export type TodoCardItem = {
   threadId: string;
 };
 
+/// Compact facts for the message a Lark inbound message quotes. Mirrors the
+/// `quoted` object the lark server merges into the structured `text` envelope:
+/// `{ message_id, sender_name, msg_type, create_time, content }`. Every field
+/// is nullable because the server emits `null` for facts it could not resolve.
+export type LarkQuotedMessage = {
+  messageId: string | null;
+  senderName: string | null;
+  msgType: string | null;
+  createTime: string | null;
+  content: string | null;
+};
+
 export type ConversationEntry = {
   fileChange?: Extract<ThreadItem, { type: "fileChange" }>;
   id: string;
@@ -1140,6 +1152,9 @@ export type ConversationEntry = {
       chatType: "p2p" | "group" | null;
       threadId: string | null;
       senderType: string | null;
+      /// The message this inbound message quotes (`envelope.quoted`), when the
+      /// Lark server resolved one. Read-only context; never used for routing.
+      quoted?: LarkQuotedMessage;
     };
   };
   replyCard?: {
