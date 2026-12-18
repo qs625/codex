@@ -1201,25 +1201,10 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "modelStreamRecovery") {
-    const reason =
-      item.reason === "responseCompletedBeforeItemDone"
-        ? getTranslator("conversation")("responseEnded")
-        : getTranslator("conversation")("responseDisconnected");
-    return [
-      {
-        id: item.id,
-        kind: "event" as const,
-        author,
-        role: "system" as const,
-        text: getTranslator("conversation")("streamRecovered", { count: item.committedItemCount }),
-        timestamp,
-        attachments: [],
-        toolName: getTranslator("conversation")("streamRecovery"),
-        toolStatus: "completed",
-        toolDetails: reason,
-        toolCategory: "system",
-      },
-    ];
+    // Automatic model-stream recovery stays a backend concern: the client
+    // keeps the typed protocol item and its replay facts, but renders no row
+    // for it (the recovery is silent to the reader).
+    return [];
   }
 
   if (item.type === "webSearch") {

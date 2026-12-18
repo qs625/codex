@@ -661,7 +661,7 @@ function makeInitContext(
   };
 }
 
-test("model stream recovery retains its typed system category after replay", () => {
+test("model stream recovery stays silent on live and replayed conversations", () => {
   for (const reason of [
     "streamDisconnected",
     "responseCompletedBeforeItemDone",
@@ -673,30 +673,29 @@ test("model stream recovery retains its typed system category after replay", () 
       reason,
       occurredAtMs: 1000,
     };
-    const live = buildConversationEntries(makeThread([item]));
+    const liveThread = makeThread([
+      { type: "userMessage", id: "before-recovery", content: [{ type: "text", text: "Hello" }] },
+      item,
+    ]);
+    const live = buildConversationEntries(liveThread);
     const replay = buildConversationEntries(
-      makeThread(JSON.parse(JSON.stringify([item]))),
+      makeThread(JSON.parse(JSON.stringify(liveThread.turns[0]!.items))),
     );
     assert.deepEqual(replay, live);
-    assert.equal(live.length, 1);
-    assert.equal(live[0].id, item.id);
-    assert.equal(live[0].toolCategory, "system");
-    assert.equal(live[0].toolStatus, "completed");
-    assert.equal(live[0].text, "Response interrupted. Continuing automatically.");
+    assert.deepEqual(live.map((entry) => entry.id), ["before-recovery"]);
+    assert.equal(buildConversationCells(live).length, 1);
     assert.equal(
-      live[0].toolDetails,
-      reason === "streamDisconnected"
-        ? "The model response stream disconnected."
-        : "The model response ended before its active output item was completed.",
+      liveThread.turns[0]!.items.filter((entry) => entry.type === "modelStreamRecovery").length,
+      1,
     );
     const raw = JSON.stringify(item);
     const previousLocale = localeStore.getSnapshot().preference;
     try {
       for (const locale of ["zh-CN", "en"] as const) {
         localeStore.setPreference(locale);
-        const projected = buildConversationEntries(makeThread([item]))[0];
-        assert.equal(projected.text, locale === "en"
-          ? "Response interrupted. Continuing automatically." : "响应中断，正在自动继续。");
+        const projected = buildConversationEntries(makeThread([item]));
+        assert.equal(projected.length, 0);
+        assert.equal(buildConversationCells(projected).length, 0);
         assert.equal(JSON.stringify(item), raw);
         assert.equal(item.committedItemCount, 3);
         assert.equal(item.reason, reason);
