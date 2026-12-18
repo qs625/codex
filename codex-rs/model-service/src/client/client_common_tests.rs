@@ -615,16 +615,29 @@ fn formatted_responses_input_preserves_sources_and_freeform_gate() {
 #[cfg(test)]
 mod image_generation_provider_tests {
     use super::*;
+    use crate::ModelClient;
+    use crate::ModelTransportStateRegistry;
+    use crate::client::AttemptInvocationBackend;
     use model_service_api::ApiRuntimeFactory;
     use model_service_api::ApiRuntimeFuture;
+    use model_service_api::ApiError;
+    use model_service_api::AuthProvider;
     use model_service_api::DisabledApiRuntimeFactory;
     use model_service_api::ImageGenerationClientRuntime;
     use model_service_api::ImageGenerationRequest;
     use model_service_api::ImageGenerationResult;
     use model_service_api::ModelAttemptInvocationContext;
     use model_service_api::ModelProviderInfo;
+    use model_service_api::ModelProviderRequestSetup;
     use model_service_api::ModelVisibleImageIndex;
+    use model_service_api::Provider as ApiProvider;
+    use model_service_api::SharedAuthProvider;
     use model_service_api::WireApi;
+    use protocol::SessionId;
+    use protocol::ThreadId;
+    use protocol::protocol::SessionSource;
+    use std::collections::HashMap;
+    use std::sync::Arc;
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -699,7 +712,7 @@ mod image_generation_provider_tests {
             &self,
             request: ImageGenerationRequest,
             turn_id: String,
-        ) -> ApiRuntimeFuture<'_, Result<ImageGenerationResult, ApiError>> {
+        ) -> ApiRuntimeFuture<'_, std::result::Result<ImageGenerationResult, ApiError>> {
             self.0.requests.lock().unwrap().push((request, turn_id));
             Box::pin(async {
                 Ok(ImageGenerationResult {
@@ -755,7 +768,7 @@ mod image_generation_provider_tests {
         let setup = client.current_client_setup().await.unwrap();
         let capabilities = client.capabilities_for_client_setup(&setup);
         let session = client.new_session_with_setup(
-            model_service_api::ModelProviderRequestSetup {
+            ModelProviderRequestSetup {
                 auth: setup.auth,
                 auth_source: setup.auth_source,
                 api_provider: setup.api_provider,
