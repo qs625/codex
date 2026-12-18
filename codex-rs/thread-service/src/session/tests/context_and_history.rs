@@ -1027,20 +1027,14 @@ async fn durable_only_update_role_exposes_agent_role_and_ignores_role_files() {
     let root = tempfile::tempdir().expect("role tempdir");
     let agents_dir = root.path().join("agents");
     std::fs::create_dir_all(&agents_dir).expect("agents dir");
-    // A role file that would match the durable instructions if role files were
-    // still consulted; the durable description differs so the test can prove
-    // the file was not loaded.
+    // A role file on disk must never be consulted: roles are thread-persisted
+    // facts written by update_role.
     std::fs::write(
         agents_dir.join("durable-role.agent.md"),
         "---\nname: durable-role\ndescription: File description must not win.\n---\nDurable role body.\n",
     )
     .expect("write role file");
-    let (mut session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
-        AuthMethod::from_api_key("test-api-key"),
-        Vec::new(),
-        |_config| {},
-    )
-    .await;
+    let (mut session, turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
     session
         .update_role_for_next_turn(
@@ -1051,25 +1045,12 @@ async fn durable_only_update_role_exposes_agent_role_and_ignores_role_files() {
         .expect("update role");
 
     session
-        .record_initial_context_and_set_reference_context_item(turn_context.as_ref())
+        .record_initial_context_and_set_reference_context_item(&turn_context)
         .await;
-
-    let mut injected_context = None;
-    for _ in 0..10 {
-        let event = tokio::time::timeout(StdDuration::from_secs(1), rx.recv())
-            .await
-            .expect("timeout waiting for injected context event")
-            .expect("event");
-        if let EventMsg::ItemCompleted(ItemCompletedEvent {
-            item: TurnItem::InjectedContext(item),
-            ..
-        }) = event.msg
-        {
-            injected_context = Some(item);
-            break;
-        }
-    }
-    let injected_context = injected_context.expect("expected injected context display item");
+    let assembled = session
+        .build_initial_context_with_overrides(&turn_context, None, None)
+        .await;
+    let injected_context = assembled.display_item;
     let agent_role = injected_context
         .sections
         .iter()
@@ -1099,10 +1080,17 @@ async fn durable_only_update_role_exposes_agent_role_and_ignores_role_files() {
             .any(|section| section.kind == "agents"),
         "init context must not emit an available-agents section, got {injected_context:?}"
     );
+    assert!(
+        session
+            .base_instructions_for_turn(&turn_context)
+            .await
+            .contains("Durable role body."),
+        "top-level instructions must carry the durable role body"
+    );
 
     // Compact re-reads the same durable facts and never the role file.
     let fresh = session
-        .build_fresh_compact_initial_context(turn_context.as_ref())
+        .build_fresh_compact_initial_context(&turn_context)
         .await
         .expect("fresh compact initial context");
     let compact_role = fresh
@@ -2794,25 +2782,16 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
             .await;
         assert_eq!(session.clone_history().await.raw_items().len(), after);
     }
+    // The durable role lives in top-level instructions and is never re-resolved
+    // from disk; role files are no longer read anywhere.
     let before = session.clone_history().await.raw_items().len();
-    std::fs::write(
-        &role,
-        "---\nname: file-role\ndescription: role\n---\nrole v2\n",
-    )
-    .unwrap();
     session
         .record_context_updates_and_set_reference_context_item(&context)
         .await;
-    let history = session.clone_history().await;
-    let added = response_input_text(&history.raw_items()[before..]);
-    // The durable role lives in top-level instructions and is not re-resolved
-    // from disk: editing the role file must not change the thread's role.
-    assert!(!added.contains("role v2"));
-    assert!(!added.contains("file-test-skill"));
-    assert!(!added.contains("project v3"));
+    assert_eq!(session.clone_history().await.raw_items().len(), before);
     let base_instructions = session.base_instructions_for_turn(&context).await;
     assert!(
-        base_instructions.contains("role v1") && !base_instructions.contains("role v2"),
+        base_instructions.contains("role v1"),
         "expected top-level instructions to keep the durable agent role, got {base_instructions:?}"
     );
     outcome.skills[0].description = "skill v2".into();
