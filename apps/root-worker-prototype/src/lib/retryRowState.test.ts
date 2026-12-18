@@ -9,6 +9,7 @@ import type {
 import {
   applyRetryAttempt,
   isRetryWaitCountdownActive,
+  latestCompactCellId,
   placeRetryRowAfterAnchor,
   retryTailCellId,
   type RetryRowAnchor,
@@ -45,6 +46,69 @@ function toolCell(id: string, entryIds: string[]): ConversationCell {
       timestamp: "17:16",
       attachments: [],
     })),
+  };
+}
+
+function turnToolCell(
+  id: string,
+  turnId: string,
+  entryIds: string[],
+): ConversationCell {
+  const cell = toolCell(id, entryIds);
+  return {
+    ...cell,
+    entries: cell.entries.map((entry) => ({ ...entry, turnId })),
+  };
+}
+
+function messageCell(
+  id: string,
+  turnId: string,
+  role: "user" | "agent",
+  text: string,
+): ConversationCell {
+  return {
+    id,
+    kind: "message",
+    entries: [
+      {
+        id,
+        turnId,
+        kind: "message",
+        author: role === "user" ? "You" : "Agent",
+        role,
+        text,
+        timestamp: "17:16",
+        attachments: [],
+      },
+    ],
+  };
+}
+
+function activityFold(cells: ConversationCell[]): ConversationCell {
+  return {
+    id: `activity-fold:${cells[0]!.id}`,
+    kind: "activityFold",
+    entries: cells.flatMap((cell) => cell.entries),
+    activityFold: { cells, inProgress: false },
+  };
+}
+
+function compactCell(id: string): ConversationCell {
+  return {
+    id,
+    kind: "compact",
+    entries: [
+      {
+        id,
+        kind: "compact",
+        author: "root",
+        role: "system",
+        text: "Context compacted",
+        timestamp: "13:57",
+        attachments: [],
+      },
+    ],
   };
 }
 
@@ -158,27 +222,182 @@ test("placement stays right after the cell when nothing new merged into it", () 
   assert.equal(placement.cells, cells);
 });
 
-test("placement never splits an activity-fold cell", () => {
-  const fold: ConversationCell = {
-    id: "activity-fold:t1",
-    kind: "activityFold",
-    entries: [
-      ...toolCell("t1", ["tool-a"]).entries,
-      ...toolCell("t2", ["tool-b"]).entries,
-    ],
-    activityFold: {
-      cells: [toolCell("t1", ["tool-a"]), toolCell("t2", ["tool-b"])],
-      inProgress: false,
-    },
-  };
-  const cells = [fold];
-  const placement = placeRetryRowAfterAnchor(cells, {
-    cellId: "activity-fold:t1",
+test("placement cuts an activity-fold at the anchor entry into two consistent folds", () => {
+  // The anchor landed on tool-a while the fold kept growing (tool-b arrived
+  // later in the same turn). Keeping the whole fold before the row would drag
+  // the row below content that arrived after the retry.
+  const fold = activityFold([
+    toolCell("t1", ["tool-a"]),
+    toolCell("t2", ["tool-b"]),
+  ]);
+  const placement = placeRetryRowAfterAnchor([fold], {
+    cellId: fold.id,
     entryId: "tool-a",
   });
-  // The fold stays intact (no head/tail split) and the row lands after it.
+  assert.equal(placement.extraRowIndex, 0);
+  assert.deepEqual(
+    placement.cells.map((cell) => [
+      cell.id,
+      cell.kind,
+      cell.entries.map((entry) => entry.id),
+      cell.activityFold?.cells.map((child) => [
+        child.id,
+        child.entries.map((entry) => entry.id),
+      ]),
+    ]),
+    [
+      [
+        "activity-fold:t1",
+        "activityFold",
+        ["tool-a"],
+        [["t1", ["tool-a"]]],
+      ],
+      [
+        "activity-fold:t2",
+        "activityFold",
+        ["tool-b"],
+        [["t2", ["tool-b"]]],
+      ],
+    ],
+  );
+  // The head keeps the original fold id so its expanded state survives; the
+  // two folds' counts sum to the original and no entry is duplicated.
+  assert.equal(placement.cells[0]!.id, fold.id);
+  assert.equal(
+    placement.cells[0]!.entries.length + placement.cells[1]!.entries.length,
+    fold.entries.length,
+  );
+});
+
+test("placement splits a single growing tool cell inside an activity-fold", () => {
+  // Consecutive tools of one turn merge into one child cell; the anchor is in
+  // the middle of that cell after later tools arrived.
+  const child = toolCell("t1", ["tool-a", "tool-b", "tool-c"]);
+  const fold = activityFold([child]);
+  const placement = placeRetryRowAfterAnchor([fold], {
+    cellId: fold.id,
+    entryId: "tool-b",
+  });
+  assert.equal(placement.extraRowIndex, 0);
+  const [head, tail] = placement.cells;
+  assert.deepEqual(
+    head!.entries.map((entry) => entry.id),
+    ["tool-a", "tool-b"],
+  );
+  assert.deepEqual(
+    tail!.entries.map((entry) => entry.id),
+    ["tool-c"],
+  );
+  assert.deepEqual(
+    tail!.activityFold!.cells.map((cell) => [
+      cell.id,
+      cell.entries.map((entry) => entry.id),
+    ]),
+    [[retryTailCellId("t1"), ["tool-c"]]],
+  );
+});
+
+test("placement keeps an activity-fold intact when the anchor is its last entry", () => {
+  const fold = activityFold([
+    toolCell("t1", ["tool-a"]),
+    toolCell("t2", ["tool-b"]),
+  ]);
+  const cells = [fold];
+  const placement = placeRetryRowAfterAnchor(cells, {
+    cellId: fold.id,
+    entryId: "tool-b",
+  });
   assert.equal(placement.extraRowIndex, 0);
   assert.equal(placement.cells, cells);
+});
+
+test("placement lands before the newest compact boundary when compaction pruned the anchor", () => {
+  // The retry happened at 13:55 (before the 13:57 compaction), the anchor
+  // pointed at a tool entry that compaction later pruned from the projection.
+  const cells = [
+    compactCell("compact-old"),
+    toolCell("old-tool", ["tool-a"]),
+    compactCell("compact-new"),
+    messageCell("summary", "turn-2", "agent", "compact summary"),
+    messageCell("user-1", "turn-3", "user", "什么进度了"),
+    messageCell("reply-1", "turn-3", "agent", "ok"),
+  ];
+  const placement = placeRetryRowAfterAnchor(cells, {
+    cellId: "activity-fold:old-tool",
+    entryId: "pruned-tool",
+    turnId: "turn-1",
+    compactId: "compact-old",
+  });
+  // Right before the new compact boundary — the oldest surviving content that
+  // arrived after the retry.
+  assert.equal(placement.extraRowIndex, 1);
+  assert.equal(cells[placement.extraRowIndex + 1]!.id, "compact-new");
+});
+
+test("placement falls back to the retrying turn's last surviving cell when the anchor is gone", () => {
+  const cells = [
+    messageCell("user-1", "turn-1", "user", "hi"),
+    turnToolCell("turn-1-tool", "turn-1", ["tool-a"]),
+    messageCell("user-2", "turn-2", "user", "next"),
+    messageCell("reply-2", "turn-2", "agent", "later reply"),
+  ];
+  // Anchor entry and cell both pruned, but the retrying turn still has cells.
+  const placement = placeRetryRowAfterAnchor(cells, {
+    cellId: "gone",
+    entryId: "gone",
+    turnId: "turn-1",
+    compactId: null,
+  });
+  assert.equal(placement.extraRowIndex, 1);
+});
+
+test("placement puts a stale anchor behind the retrying turn's user input", () => {
+  // The retry notification arrived in the same batch as the send, so the
+  // anchor still pointed at the previous turn's last cell.
+  const cells = [
+    messageCell("prev-reply", "turn-1", "agent", "previous turn"),
+    messageCell("user-2", "turn-2", "user", "new message"),
+    toolCell("turn-2-tool", ["tool-a"]),
+  ];
+  const placement = placeRetryRowAfterAnchor(cells, {
+    cellId: "prev-reply",
+    entryId: "prev-reply",
+    turnId: "turn-2",
+    compactId: null,
+  });
+  assert.equal(placement.extraRowIndex, 1);
+  assert.equal(cells[placement.extraRowIndex]!.id, "user-2");
+});
+
+test("placement with no captured anchor lands after the retrying turn's user input", () => {
+  // Retry started while the thread was not selected (no anchor captured at
+  // all); once the turn's input is projected the row belongs right after it,
+  // before the turn's response.
+  const cells = [
+    messageCell("prev-reply", "turn-1", "agent", "previous turn"),
+    messageCell("user-2", "turn-2", "user", "new message"),
+    messageCell("reply-2", "turn-2", "agent", "response"),
+  ];
+  const placement = placeRetryRowAfterAnchor(cells, {
+    cellId: "",
+    entryId: "",
+    turnId: "turn-2",
+  });
+  assert.equal(placement.extraRowIndex, 1);
+  assert.equal(cells[placement.extraRowIndex]!.id, "user-2");
+});
+
+test("latestCompactCellId finds the newest compact cell or null", () => {
+  assert.equal(latestCompactCellId([]), null);
+  assert.equal(
+    latestCompactCellId([
+      compactCell("compact-1"),
+      toolCell("tool", ["a"]),
+      compactCell("compact-2"),
+      messageCell("m", "turn-1", "agent", "hi"),
+    ]),
+    "compact-2",
+  );
 });
 
 test("placement falls back to the anchor cell id, then to the tail", () => {

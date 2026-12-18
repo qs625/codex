@@ -179,7 +179,11 @@ import {
   type ThreadReadEpochRetryState,
 } from "./lib/threadSelectionPolicy";
 import { createThreadSubscriptionCoordinator } from "./lib/threadHydrationGate";
-import { applyRetryAttempt, type RetryRowAnchor } from "./lib/retryRowState";
+import {
+  applyRetryAttempt,
+  latestCompactCellId,
+  type RetryRowAnchor,
+} from "./lib/retryRowState";
 import {
   appendAgentDelta,
   appendCommandExecutionDelta,
@@ -2874,17 +2878,28 @@ function App() {
   // selected thread at retry time, so it lands between the pre-retry item and
   // any recovered content. The entry id is required because the anchor cell
   // keeps absorbing later entries (consecutive tools of one turn merge into it).
+  // The retrying turn + newest compaction are recorded as order-verified
+  // fallbacks for when the anchor entry is later pruned from the projection.
   // Non-selected threads have no visible cells to anchor to.
-  function currentConversationAnchor(threadId: string): RetryRowAnchor | null {
+  function currentConversationAnchor(
+    threadId: string,
+    turnId: string,
+  ): RetryRowAnchor | null {
     if (threadId !== selectedThreadIdRef.current) {
       return null;
     }
     const cells = conversationCellsRef.current;
     const lastCell = cells[cells.length - 1];
     const lastEntry = lastCell?.entries[lastCell.entries.length - 1];
-    return lastCell && lastEntry
-      ? { cellId: lastCell.id, entryId: lastEntry.id }
-      : null;
+    if (lastCell && lastEntry) {
+      return {
+        cellId: lastCell.id,
+        entryId: lastEntry.id,
+        turnId,
+        compactId: latestCompactCellId(cells),
+      };
+    }
+    return null;
   }
 
   function handleStreamEvent(payload: NotificationEnvelope) {
@@ -3117,7 +3132,10 @@ function App() {
             applyRetryAttempt(
               current,
               notification,
-              currentConversationAnchor(notification.threadId),
+              currentConversationAnchor(
+                notification.threadId,
+                notification.turnId,
+              ),
             ),
           );
           break;

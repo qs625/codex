@@ -13,6 +13,28 @@ export type RetryRowPhase =
   | "settled"
   | "exhausted";
 
+/// Where the retry row was inserted: the last conversation cell and the last
+/// entry of that cell at retry time. The entry id matters because the cell can
+/// keep absorbing later entries (consecutive tools of one turn merge into the
+/// cell that already exists), so the cell alone cannot mark the insertion point.
+///
+/// `turnId` is the retrying turn, used only as an order-verified fallback when
+/// the anchored entry/cell no longer exists in the projected cells (for example
+/// after a history compaction). It lets the row land after the last cell of the
+/// turn that was retrying instead of jumping to the very bottom of the thread.
+///
+/// `compactId` is the latest visible compaction cell id at retry time. When it
+/// differs from the current one, a compaction happened *after* the retry: the
+/// anchored entries were pruned from the projection, and the retry row belongs
+/// right before the newest compact boundary rather than at the transcript tail.
+/// `undefined` means unknown (the thread was not selected at retry time).
+export type RetryRowAnchor = {
+  cellId: string;
+  entryId: string;
+  turnId?: string | null;
+  compactId?: string | null;
+};
+
 /// Session-only state for the inline retry row. `attempt`/`limit`/`source`
 /// describe the retry fact; `nextAttemptAtMs` drives the countdown; the span
 /// (`startedAtMs`→`endedAtMs`) is captured when the turn settles so the
@@ -33,7 +55,7 @@ export type RetryRowState = {
   /** Wall clock when the user pressed Stop, shown in the `stopping` phase. */
   stoppingAtMs?: number | null;
   /** Insertion point captured when the retry started (see `applyRetryAttempt`). */
-  anchor?: { cellId: string; entryId: string } | null;
+  anchor?: RetryRowAnchor | null;
 };
 
 /// Fixed height of the single-line retry row (matches the 19px design line
