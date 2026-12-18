@@ -3200,6 +3200,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
                 allow_default_fallback: true,
                 refresh: ModelCatalogRefresh::OnlineIfUncached,
             },
+            image_provider: config.image_provider_id.clone(),
             installation_id: "11111111-1111-4111-8111-111111111111".to_string(),
             session_id: thread_id.into(),
             thread_id,

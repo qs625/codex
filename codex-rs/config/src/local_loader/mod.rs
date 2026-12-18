@@ -119,6 +119,7 @@ const PROJECT_LOCAL_CONFIG_DENYLIST: &[&str] = &[
     "openai_base_url",
     "chatgpt_base_url",
     "model_provider",
+    "image_provider",
     "model_providers",
     "notify",
     "profile",

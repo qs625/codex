@@ -611,3 +611,247 @@ fn formatted_responses_input_preserves_sources_and_freeform_gate() {
     assert_eq!(output_text(&function_only.items[1]), raw_output);
     assert_eq!(output_text(&no_tools.items[1]), raw_output);
 }
+
+#[cfg(test)]
+mod image_generation_provider_tests {
+    use super::*;
+    use crate::ModelClient;
+    use crate::ModelTransportStateRegistry;
+    use crate::client::AttemptInvocationBackend;
+    use model_service_api::ApiRuntimeFactory;
+    use model_service_api::ApiRuntimeFuture;
+    use model_service_api::ApiError;
+    use model_service_api::AuthProvider;
+    use model_service_api::DisabledApiRuntimeFactory;
+    use model_service_api::ImageGenerationClientRuntime;
+    use model_service_api::ImageGenerationRequest;
+    use model_service_api::ImageGenerationResult;
+    use model_service_api::ModelAttemptInvocationContext;
+    use model_service_api::ModelProviderInfo;
+    use model_service_api::ModelProviderRequestSetup;
+    use model_service_api::ModelVisibleImageIndex;
+    use model_service_api::Provider as ApiProvider;
+    use model_service_api::SharedAuthProvider;
+    use model_service_api::WireApi;
+    use protocol::SessionId;
+    use protocol::ThreadId;
+    use protocol::protocol::SessionSource;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct CapturedImageRequests {
+        provider: Mutex<Option<ApiProvider>>,
+        auth: Mutex<Option<SharedAuthProvider>>,
+        requests: Mutex<Vec<(ImageGenerationRequest, String)>>,
+    }
+
+    struct RecordingImageFactory(Arc<CapturedImageRequests>);
+
+    impl ApiRuntimeFactory for RecordingImageFactory {
+        fn responses_websocket_connector(
+            &self,
+            provider: ApiProvider,
+            auth: SharedAuthProvider,
+        ) -> Box<dyn model_service_api::ResponsesWebsocketConnectorRuntime> {
+            DisabledApiRuntimeFactory.responses_websocket_connector(provider, auth)
+        }
+
+        fn compact_client(
+            &self,
+            provider: ApiProvider,
+            auth: SharedAuthProvider,
+        ) -> Box<dyn model_service_api::CompactClientRuntime> {
+            DisabledApiRuntimeFactory.compact_client(provider, auth)
+        }
+
+        fn memories_client(
+            &self,
+            provider: ApiProvider,
+            auth: SharedAuthProvider,
+        ) -> Box<dyn model_service_api::MemoriesClientRuntime> {
+            DisabledApiRuntimeFactory.memories_client(provider, auth)
+        }
+
+        fn chat_completions_client(
+            &self,
+            provider: ApiProvider,
+            auth: SharedAuthProvider,
+        ) -> Box<dyn model_service_api::ChatCompletionsClientRuntime> {
+            DisabledApiRuntimeFactory.chat_completions_client(provider, auth)
+        }
+
+        fn responses_client(
+            &self,
+            provider: ApiProvider,
+            auth: SharedAuthProvider,
+        ) -> Box<dyn model_service_api::ResponsesClientRuntime> {
+            DisabledApiRuntimeFactory.responses_client(provider, auth)
+        }
+
+        fn image_generation_client(
+            &self,
+            provider: ApiProvider,
+            auth: SharedAuthProvider,
+        ) -> Box<dyn ImageGenerationClientRuntime> {
+            *self.0.provider.lock().unwrap() = Some(provider);
+            *self.0.auth.lock().unwrap() = Some(auth);
+            Box::new(RecordingImageClient(Arc::clone(&self.0)))
+        }
+
+        fn arc_monitor_client(&self) -> Box<dyn model_service_api::ArcMonitorClientRuntime> {
+            DisabledApiRuntimeFactory.arc_monitor_client()
+        }
+    }
+
+    struct RecordingImageClient(Arc<CapturedImageRequests>);
+
+    impl ImageGenerationClientRuntime for RecordingImageClient {
+        fn generate(
+            &self,
+            request: ImageGenerationRequest,
+            turn_id: String,
+        ) -> ApiRuntimeFuture<'_, std::result::Result<ImageGenerationResult, ApiError>> {
+            self.0.requests.lock().unwrap().push((request, turn_id));
+            Box::pin(async {
+                Ok(ImageGenerationResult {
+                    base64: "Zm9v".to_string(),
+                    output_format: "png".to_string(),
+                })
+            })
+        }
+    }
+
+    fn provider(name: &str, base_url: &str, token: &str) -> ModelProviderInfo {
+        ModelProviderInfo {
+            name: name.to_string(),
+            base_url: Some(base_url.to_string()),
+            experimental_bearer_token: Some(token.to_string()),
+            wire_api: WireApi::Responses,
+            ..ModelProviderInfo::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn image_generation_uses_configured_image_provider_not_llm_provider() {
+        let captured = Arc::new(CapturedImageRequests::default());
+        let llm_provider = provider(
+            "Chat LLM",
+            "https://chat.example.test/v1",
+            "chat-key",
+        );
+        let image_provider = provider(
+            "Images",
+            "https://images.example.test/v1",
+            "images-key",
+        );
+        let client = ModelClient::new_with_transport_registry(
+            None,
+            SessionId::new(),
+            ThreadId::new(),
+            "test-installation".to_string(),
+            Arc::new(RecordingImageFactory(Arc::clone(&captured))),
+            Arc::new(crate::DefaultModelProviderFactory),
+            llm_provider,
+            Some(image_provider),
+            SessionSource::Exec,
+            None,
+            HashMap::new(),
+            false,
+            false,
+            None,
+            None,
+            Arc::new(ModelTransportStateRegistry::default()),
+            "chat-llm".to_string(),
+        );
+        let setup = client.current_client_setup().await.unwrap();
+        let capabilities = client.capabilities_for_client_setup(&setup);
+        let session = client.new_session_with_setup(
+            ModelProviderRequestSetup {
+                auth: setup.auth,
+                auth_source: setup.auth_source,
+                api_provider: setup.api_provider,
+                api_auth: setup.api_auth,
+            },
+            capabilities,
+        );
+        let context = session.attempt_invocation_context(
+            AttemptInvocationBackend::Unavailable,
+            ModelVisibleImageIndex::default(),
+        );
+        let result = context
+            .generate_image(
+                ImageGenerationRequest::Generate {
+                    prompt: "a cat".to_string(),
+                },
+                "turn-1".to_string(),
+            )
+            .await
+            .expect("image provider should serve the request");
+
+        assert_eq!(result.base64, "Zm9v");
+        let api_provider = captured.provider.lock().unwrap().clone().expect("provider captured");
+        assert_eq!(api_provider.base_url, "https://images.example.test/v1");
+        let auth = captured.auth.lock().unwrap().clone().expect("auth captured");
+        let headers = auth.to_auth_headers();
+        assert_eq!(
+            headers
+                .get(http::header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok()),
+            Some("Bearer images-key")
+        );
+        assert_eq!(captured.requests.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn image_generation_falls_back_to_model_transport_without_image_provider() {
+        let captured = Arc::new(CapturedImageRequests::default());
+        let llm_provider = provider(
+            "Chat LLM",
+            "https://chat.example.test/v1",
+            "chat-key",
+        );
+        let client = ModelClient::new_with_transport_registry(
+            None,
+            SessionId::new(),
+            ThreadId::new(),
+            "test-installation".to_string(),
+            Arc::new(RecordingImageFactory(Arc::clone(&captured))),
+            Arc::new(crate::DefaultModelProviderFactory),
+            llm_provider,
+            None,
+            SessionSource::Exec,
+            None,
+            HashMap::new(),
+            false,
+            false,
+            None,
+            None,
+            Arc::new(ModelTransportStateRegistry::default()),
+            "chat-llm".to_string(),
+        );
+        let setup = client.current_client_setup().await.unwrap();
+        let api_provider = setup.api_provider.clone();
+        let api_auth = Arc::clone(&setup.api_auth);
+        let session = client.new_session();
+        let context = session.attempt_invocation_context(
+            AttemptInvocationBackend::Bound {
+                api_provider,
+                api_auth,
+            },
+            ModelVisibleImageIndex::default(),
+        );
+        context
+            .generate_image(
+                ImageGenerationRequest::Generate {
+                    prompt: "a cat".to_string(),
+                },
+                "turn-1".to_string(),
+            )
+            .await
+            .expect("legacy fallback should use the bound model provider");
+        let provider = captured.provider.lock().unwrap().clone().expect("provider captured");
+        assert_eq!(provider.base_url, "https://chat.example.test/v1");
+    }
+}

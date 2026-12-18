@@ -16,6 +16,7 @@ use model_service_api::ListModelsRequest;
 use model_service_api::ModelCatalogRefresh;
 use model_service_api::ModelProviderFactory;
 use model_service_api::PreparedModelProviderRequest;
+use model_service_api::ProviderCapabilities;
 use model_service_api::SharedModelProvider;
 use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::SharedModelServiceApi;
@@ -53,6 +54,18 @@ pub(super) async fn prepare_model_provider_request(
             }
         }
     }
+}
+
+/// Whether the standalone image generation tool should be exposed.
+///
+/// An explicitly configured `image_provider` enables the tool independently of
+/// the LLM provider. Without one, the legacy behavior applies: only providers
+/// that can serve the OpenAI Images API expose the tool.
+pub(super) fn image_generation_available(
+    config: &Config,
+    provider_capabilities: ProviderCapabilities,
+) -> bool {
+    config.image_provider.is_some() || provider_capabilities.standalone_image_generation
 }
 
 #[derive(Clone, Debug)]
@@ -696,6 +709,10 @@ impl TurnContext {
             available_models: &available_models,
             features: &features,
             provider_capabilities,
+            image_generation_available: image_generation_available(
+                &self.config,
+                provider_capabilities,
+            ),
             web_search_mode: Some(self.config.web_search_mode.value()),
             web_search_mode_explicitly_configured: self
                 .config
@@ -1030,6 +1047,10 @@ impl Session {
             available_models,
             features: &per_turn_config.features,
             provider_capabilities,
+            image_generation_available: image_generation_available(
+                &per_turn_config,
+                provider_capabilities,
+            ),
             web_search_mode: Some(per_turn_config.web_search_mode.value()),
             web_search_mode_explicitly_configured: per_turn_config
                 .web_search_mode_explicitly_configured,

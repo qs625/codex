@@ -23,6 +23,8 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         service_tier: None,
         model_provider_id: "openai".to_string(),
         model_provider: fixture.openai_provider.clone(),
+        image_provider_id: None,
+        image_provider: None,
         model_options: Vec::new(),
         permissions: Permissions {
             approval_policy: Constrained::allow_any(AskForApproval::OnFailure),
@@ -480,6 +482,80 @@ async fn test_load_config_unknown_provider_still_fails_with_not_found() -> std::
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     assert!(error.to_string().contains("not_a_real_provider"));
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_load_config_resolves_explicit_image_provider() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    let cfg = ConfigToml {
+        image_provider: Some("openai-images".to_string()),
+        model_providers: HashMap::from([(
+            "openai-images".to_string(),
+            ModelProviderInfo {
+                name: "OpenAI images".to_string(),
+                base_url: Some("https://images.example.test/v1".to_string()),
+                env_key: Some("OPENAI_API_KEY".to_string()),
+                wire_api: WireApi::Responses,
+                ..Default::default()
+            },
+        )]),
+        ..Default::default()
+    };
+
+    let config = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await?;
+
+    assert_eq!(config.image_provider_id.as_deref(), Some("openai-images"));
+    assert_eq!(
+        config
+            .image_provider
+            .as_ref()
+            .and_then(|provider| provider.base_url.as_deref()),
+        Some("https://images.example.test/v1")
+    );
+    // The LLM provider selection is unaffected by the image provider.
+    assert_eq!(config.model_provider_id, "openai");
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_load_config_without_image_provider_keeps_legacy_fallback() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    let config = Config::load_from_base_config_with_overrides(
+        ConfigToml::default(),
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await?;
+
+    assert_eq!(config.image_provider_id, None);
+    assert!(config.image_provider.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_load_config_rejects_unknown_image_provider() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    let cfg = ConfigToml {
+        image_provider: Some("missing-images".to_string()),
+        ..Default::default()
+    };
+
+    let error = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await
+    .expect_err("unknown image provider must fail");
+
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(error.to_string().contains("missing-images"));
     Ok(())
 }
 

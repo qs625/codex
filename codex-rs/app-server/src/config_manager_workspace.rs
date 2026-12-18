@@ -852,8 +852,14 @@ fn validate_references(effective: &TomlValue) -> Result<(), ConfigManagerError> 
     if let Some(id) = cfg.model_provider
         && !available.contains_key(&id)
     { return Err(invalid("Default provider reference must be repaired before saving.")); }
+    if let Some(id) = cfg.image_provider
+        && !available.contains_key(&id)
+    { return Err(invalid("Image provider reference must be repaired before saving.")); }
     if cfg.profiles.values().any(|profile| profile.model_provider.as_ref().is_some_and(|id| !available.contains_key(id))) {
         return Err(invalid("A profile provider reference must be repaired in its source file before saving."));
+    }
+    if cfg.profiles.values().any(|profile| profile.image_provider.as_ref().is_some_and(|id| !available.contains_key(id))) {
+        return Err(invalid("A profile image provider reference must be repaired in its source file before saving."));
     }
     let mut seen = std::collections::HashSet::new();
     for option in cfg.model_options {

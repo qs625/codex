@@ -223,6 +223,8 @@ fn new_config(model: Option<String>, arg0_paths: Arg0DispatchPaths) -> anyhow::R
         model_auto_compact_ratio: config_types::DEFAULT_AUTO_COMPACT_RATIO,
         model_provider_id,
         model_provider,
+        image_provider_id: None,
+        image_provider: None,
         model_options: Vec::new(),
         personality: None,
         permissions: Permissions::from_approval_and_profile(

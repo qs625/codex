@@ -636,6 +636,10 @@
           },
           "type": "object"
         },
+        "image_provider": {
+          "description": "The key in the `model_providers` map identifying the [`ModelProviderInfo`] to use for image generation.",
+          "type": "string"
+        },
         "include_apps_instructions": {
           "type": "boolean"
         },
@@ -4350,6 +4354,10 @@
         }
       ],
       "description": "Lifecycle hooks configured inline in TOML plus user-level overrides."
+    },
+    "image_provider": {
+      "description": "Provider to use from the model_providers map for image generation.",
+      "type": "string"
     },
     "include_apps_instructions": {
       "description": "Whether to inject the `<apps_instructions>` developer block.",

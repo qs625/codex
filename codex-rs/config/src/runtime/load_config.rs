@@ -731,6 +731,21 @@ impl Config {
                 std::io::Error::new(std::io::ErrorKind::NotFound, message)
             })?
             .clone();
+        let image_provider_id = config_profile.image_provider.or(cfg.image_provider);
+        let image_provider = match image_provider_id.as_deref() {
+            Some(image_provider_id) => Some(
+                model_providers
+                    .get(image_provider_id)
+                    .ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::NotFound,
+                            format!("Image provider `{image_provider_id}` not found"),
+                        )
+                    })?
+                    .clone(),
+            ),
+            None => None,
+        };
 
         let shell_environment_policy = cfg.shell_environment_policy.into();
         let allow_login_shell = cfg.allow_login_shell.unwrap_or(true);
@@ -1166,6 +1181,8 @@ impl Config {
             model_auto_compact_ratio: auto_compact_policy.ratio(),
             model_provider_id,
             model_provider,
+            image_provider_id,
+            image_provider,
             model_options,
             cwd: resolved_cwd.clone(),
             workspace_roots: workspace_roots.clone(),

@@ -207,6 +207,7 @@ impl StageOneModelClientRequest<'_> {
                 allow_default_fallback: true,
                 refresh: ModelCatalogRefresh::Offline,
             },
+            image_provider: self.config.image_provider_id.clone(),
             installation_id: self.installation_id,
             session_id: SessionId::from(self.thread_id),
             thread_id: self.thread_id,
