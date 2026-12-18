@@ -3841,9 +3841,6 @@ export function threadStatusClass(lifecycleStatus: ThreadLifecycleStatus) {
       if (lifecycleStatus.activeFlags.includes("waitingOnApproval")) {
         return "waiting-approval";
       }
-      if (lifecycleStatus.activeFlags.includes("waitingOnUserInput")) {
-        return "waiting-input";
-      }
       return "doing";
     case "waiting":
       if (lifecycleStatus.reason === "command") {
@@ -3874,7 +3871,6 @@ type TreeThreadLifecycleStatusClass =
   | "blocked"
   | "done"
   | "waiting-approval"
-  | "waiting-input"
   | "waiting-subagent"
   | "waiting-eventtool"
   | "waiting-subscription";
@@ -3899,8 +3895,6 @@ export function treeThreadLifecycleStatusLabel(
       return threadText()("treeSubscription");
     case "waiting-approval":
       return threadText()("treeApproval");
-    case "waiting-input":
-      return threadText()("treeInput");
     case "blocked":
       return threadText()("treeError");
     case "done":
@@ -3948,9 +3942,6 @@ function selfTreeThreadLifecycleStatusClass(
   if (thread.lifecycleStatus.type === "active") {
     if (thread.lifecycleStatus.activeFlags.includes("waitingOnApproval")) {
       return "waiting-approval";
-    }
-    if (thread.lifecycleStatus.activeFlags.includes("waitingOnUserInput")) {
-      return "waiting-input";
     }
     return "doing";
   }
@@ -4080,9 +4071,6 @@ function mapTaskStatus(
 function getActivePresenceLabel(activeFlags: ThreadLifecycleActiveFlag[]) {
   if (activeFlags.includes("waitingOnApproval")) {
     return threadText()("approval");
-  }
-  if (activeFlags.includes("waitingOnUserInput")) {
-    return threadText()("input");
   }
   if (activeFlags.includes("running")) {
     return threadText()("running");

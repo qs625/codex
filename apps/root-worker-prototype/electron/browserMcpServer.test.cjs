@@ -308,6 +308,7 @@ test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_a
       "request_runtime_restart",
       "list_models",
       "set_model",
+      "request_user_input",
     ]);
     const task = listed.find((tool) => tool.name === "manage_project_tasks");
     assert.equal(task.inputSchema.type, "object");
@@ -321,6 +322,9 @@ test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_a
     const setModel = listed.find((tool) => tool.name === "set_model");
     assert.deepEqual(setModel.inputSchema.required, ["model"]);
     assert.equal(setModel.inputSchema.properties.threadId.type, "string");
+    const userInput = listed.find((tool) => tool.name === "request_user_input");
+    assert.equal(userInput.annotations.readOnlyHint, true);
+    assert.deepEqual(userInput.inputSchema.required, ["questions"]);
   } finally {
     await server.stop();
     store.close();
@@ -584,6 +588,9 @@ test("actual main adapter uses owned, selected, then any existing host without U
     // visibility; an empty map keeps every thread non-self here.
     threadAgentPathById: new Map(),
     broadcastProjectTasksChanged: () => {},
+    // Client MCP `request_user_input` broker seam; the Browser slice only
+    // needs it present so the production adapter stays constructible.
+    userInputBroker: { request: async () => ({}) },
   });
   await adapter.open("https://example.com", "A", new AbortController().signal);
   assert.equal(created.panel.window.id, 2);

@@ -111,12 +111,16 @@ async fn real_backend_http_two_thread_browser_isolation() {
     let catalog = a.list_tools(None, Some(Duration::from_secs(5))).await.unwrap();
     // The client publishes Browser and project-task tools from one server;
     // assert by name so tool order or extra tools never break this check.
-    assert_eq!(catalog.tools.len(), 2);
+    assert_eq!(catalog.tools.len(), 3);
     let tool_names: Vec<&str> = catalog.tools.iter().map(|tool| tool.name.as_ref()).collect();
     assert!(tool_names.contains(&"browser"), "missing browser tool: {tool_names:?}");
     assert!(
         tool_names.contains(&"manage_project_tasks"),
         "missing manage_project_tasks tool: {tool_names:?}"
+    );
+    assert!(
+        tool_names.contains(&"request_user_input"),
+        "missing request_user_input tool: {tool_names:?}"
     );
     assert_eq!(data(call(&a, "thread-A", json!({"action":"list"})).await)["tabs"], json!([]));
     assert_eq!(call(&a, "thread-A", json!({"action":"close","tabId":"ui-tab"})).await.structured_content.unwrap()["error"]["code"], "tab_not_found");

@@ -53,7 +53,6 @@ use crate::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use crate::parse_command::ParsedCommand;
 use crate::request_permissions::RequestPermissionsEvent;
 use crate::request_permissions::RequestPermissionsResponse;
-use crate::request_user_input::RequestUserInputResponse;
 use crate::subscriptions::PersistedSubscription;
 use crate::user_input::UserInput;
 use utils_absolute_path::AbsolutePathBuf;
@@ -90,7 +89,6 @@ pub use crate::permissions::FileSystemSpecialPath;
 pub use crate::permissions::NetworkSandboxPolicy;
 use crate::permissions::default_read_only_subpaths_for_writable_root;
 pub use crate::request_permissions::RequestPermissionsArgs;
-pub use crate::request_user_input::RequestUserInputEvent;
 
 include!("protocol_parts/session_types.rs");
 include!("protocol_parts/event_types.rs");

@@ -7778,39 +7778,6 @@ test("builds visible entries for runtime state inspection builtin tools", () => 
           ],
         },
       },
-      {
-        type: "builtinToolCall",
-        id: "builtin-list-subscriptions-empty",
-        tool: "list_subscriptions",
-        arguments: {},
-        status: "completed",
-        output: {
-          subscriptions: [],
-        },
-      },
-      {
-        type: "builtinToolCall",
-        id: "builtin-list-subscriptions-active",
-        tool: "list_subscriptions",
-        arguments: {},
-        status: "completed",
-        output: {
-          subscriptions: [
-            {
-              type: "schedule",
-              subscription_id: "schedule-1",
-              label: "daily cleanup",
-              status: "active",
-              schedule: {
-                kind: "every_day_at",
-                time: "09:00",
-                timezone: "Asia/Shanghai",
-              },
-              message: "cleanup",
-            },
-          ],
-        },
-      },
     ]),
   );
 
@@ -7835,20 +7802,6 @@ test("builds visible entries for runtime state inspection builtin tools", () => 
         kind: "tool",
         text: "list_commands • 1 live command • rtk cargo test",
         toolName: "list_commands",
-        toolCategory: "external",
-      },
-      {
-        id: "builtin-list-subscriptions-empty",
-        kind: "tool",
-        text: "list_subscriptions • no active subscriptions",
-        toolName: "list_subscriptions",
-        toolCategory: "external",
-      },
-      {
-        id: "builtin-list-subscriptions-active",
-        kind: "tool",
-        text: "list_subscriptions • 1 active subscription • daily cleanup",
-        toolName: "list_subscriptions",
         toolCategory: "external",
       },
     ],

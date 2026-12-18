@@ -73,7 +73,6 @@ impl Drop for ThreadWatchActiveGuard {
 #[derive(Clone, Copy)]
 enum ThreadWatchActiveGuardType {
     Permission,
-    UserInput,
 }
 
 impl Default for ThreadWatchManager {
@@ -258,7 +257,6 @@ impl ThreadWatchManager {
             runtime.running = false;
             runtime.retrying = false;
             runtime.pending_permission_requests = 0;
-            runtime.pending_user_input_requests = 0;
             runtime.post_turn_wait_child = wait_child;
             runtime.post_turn_wait_command = wait_command;
             runtime.post_turn_wait_event_subscription = wait_event_subscription;
@@ -301,7 +299,6 @@ impl ThreadWatchManager {
             runtime.running = false;
             runtime.retrying = false;
             runtime.pending_permission_requests = 0;
-            runtime.pending_user_input_requests = 0;
             runtime.pending_event_subscription_count = 0;
             runtime.post_turn_wait_child = false;
             runtime.post_turn_wait_command = false;
@@ -332,7 +329,6 @@ impl ThreadWatchManager {
             runtime.running = false;
             runtime.retrying = false;
             runtime.pending_permission_requests = 0;
-            runtime.pending_user_input_requests = 0;
             runtime.pending_event_subscription_count = 0;
             runtime.post_turn_wait_child = false;
             runtime.post_turn_wait_command = false;
@@ -350,7 +346,6 @@ impl ThreadWatchManager {
             runtime.running = false;
             runtime.retrying = false;
             runtime.pending_permission_requests = 0;
-            runtime.pending_user_input_requests = 0;
             runtime.pending_event_subscription_count = 0;
             runtime.post_turn_wait_child = false;
             runtime.post_turn_wait_command = false;
@@ -424,14 +419,6 @@ impl ThreadWatchManager {
         thread_id: &str,
     ) -> ThreadWatchActiveGuard {
         self.note_pending_request(thread_id, ThreadWatchActiveGuardType::Permission)
-            .await
-    }
-
-    pub(crate) async fn note_user_input_requested(
-        &self,
-        thread_id: &str,
-    ) -> ThreadWatchActiveGuard {
-        self.note_pending_request(thread_id, ThreadWatchActiveGuardType::UserInput)
             .await
     }
 
@@ -545,7 +532,6 @@ impl ThreadWatchManager {
     ) -> &mut u32 {
         match guard_type {
             ThreadWatchActiveGuardType::Permission => &mut runtime.pending_permission_requests,
-            ThreadWatchActiveGuardType::UserInput => &mut runtime.pending_user_input_requests,
         }
     }
 }
@@ -760,7 +746,6 @@ struct RuntimeFacts {
     /// is cleared on the next real progress event or any terminal transition.
     retrying: bool,
     pending_permission_requests: u32,
-    pending_user_input_requests: u32,
     pending_event_subscription_count: u32,
     post_turn_wait_command: bool,
     post_turn_wait_child: bool,
@@ -782,12 +767,6 @@ impl RuntimeFacts {
                 self.running = active_flags.contains(&ThreadLifecycleActiveFlag::Running);
                 self.pending_permission_requests =
                     if active_flags.contains(&ThreadLifecycleActiveFlag::WaitingOnApproval) {
-                        1
-                    } else {
-                        0
-                    };
-                self.pending_user_input_requests =
-                    if active_flags.contains(&ThreadLifecycleActiveFlag::WaitingOnUserInput) {
                         1
                     } else {
                         0
@@ -835,7 +814,6 @@ fn loaded_thread_status(runtime: &RuntimeFacts) -> ThreadLifecycleStatus {
     if runtime.running
         && runtime.retrying
         && runtime.pending_permission_requests == 0
-        && runtime.pending_user_input_requests == 0
     {
         return ThreadLifecycleStatus::Waiting {
             reason: ThreadLifecycleWaitReason::Retrying,
@@ -848,9 +826,6 @@ fn loaded_thread_status(runtime: &RuntimeFacts) -> ThreadLifecycleStatus {
     }
     if runtime.pending_permission_requests > 0 {
         active_flags.push(ThreadLifecycleActiveFlag::WaitingOnApproval);
-    }
-    if runtime.pending_user_input_requests > 0 {
-        active_flags.push(ThreadLifecycleActiveFlag::WaitingOnUserInput);
     }
 
     if runtime.running || !active_flags.is_empty() {
@@ -1169,36 +1144,7 @@ mod tests {
             },
         );
 
-        let user_input_guard = manager
-            .note_user_input_requested(INTERACTIVE_THREAD_ID)
-            .await;
-        assert_eq!(
-            manager
-                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
-                .await,
-            ThreadLifecycleStatus::Active {
-                active_flags: vec![
-                    ThreadLifecycleActiveFlag::Running,
-                    ThreadLifecycleActiveFlag::WaitingOnApproval,
-                    ThreadLifecycleActiveFlag::WaitingOnUserInput,
-                ],
-            },
-        );
-
         drop(permission_guard);
-        wait_for_status(
-            &manager,
-            INTERACTIVE_THREAD_ID,
-            ThreadLifecycleStatus::Active {
-                active_flags: vec![
-                    ThreadLifecycleActiveFlag::Running,
-                    ThreadLifecycleActiveFlag::WaitingOnUserInput,
-                ],
-            },
-        )
-        .await;
-
-        drop(user_input_guard);
         wait_for_status(
             &manager,
             INTERACTIVE_THREAD_ID,
@@ -1714,7 +1660,6 @@ mod tests {
                 .update_runtime_for_thread(&thread_key, |runtime| {
                     runtime.running = running;
                     runtime.pending_permission_requests = u32::from(with_waits);
-                    runtime.pending_user_input_requests = u32::from(with_waits);
                     runtime.pending_event_subscription_count = u32::from(with_waits);
                     runtime.post_turn_wait_child = with_waits;
                     runtime.post_turn_wait_command = with_waits;
@@ -1758,7 +1703,6 @@ mod tests {
             }
             assert!(!facts.running);
             assert_eq!(facts.pending_permission_requests, 0);
-            assert_eq!(facts.pending_user_input_requests, 0);
             assert_eq!(facts.pending_event_subscription_count, 0);
             assert!(!facts.post_turn_wait_child);
             assert!(!facts.post_turn_wait_command);

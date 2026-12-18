@@ -7,7 +7,6 @@ use protocol::ThreadId;
 use protocol::protocol::BuiltinToolCallDisplayEvent;
 use protocol::protocol::BuiltinToolCallStatus;
 use protocol::protocol::EventMsg;
-use protocol::subscriptions::PersistedSubscription;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -26,24 +25,16 @@ use crate::support::function_tool_json_output;
 use crate::support::parse_tool_arguments;
 use crate::planning::ToolSpec;
 use crate::planning::create_list_commands_tool;
-use crate::planning::create_list_subscriptions_tool;
 
 const LIST_COMMANDS_TOOL_NAME: &str = "list_commands";
-const LIST_SUBSCRIPTIONS_TOOL_NAME: &str = "list_subscriptions";
 
 pub(crate) fn specs(_request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
-    vec![
-        create_list_commands_tool(),
-        create_list_subscriptions_tool(),
-    ]
+    vec![create_list_commands_tool()]
 }
 
 pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &ToolName) -> bool {
     tool_name.namespace.is_none()
-        && matches!(
-            tool_name.name.as_str(),
-            LIST_COMMANDS_TOOL_NAME | LIST_SUBSCRIPTIONS_TOOL_NAME
-        )
+        && tool_name.name == LIST_COMMANDS_TOOL_NAME
 }
 
 pub(crate) fn create_diff_consumer(
@@ -102,26 +93,6 @@ pub(crate) async fn dispatch(
                 .await;
             tool_output
         }
-        LIST_SUBSCRIPTIONS_TOOL_NAME => {
-            let result = list_subscriptions_for_session(session.as_ref()).await;
-            let output = serialized_value(&result, LIST_SUBSCRIPTIONS_TOOL_NAME)?;
-            let tool_output = function_tool_json_output(&result, LIST_SUBSCRIPTIONS_TOOL_NAME)?;
-            session
-                .emit_event(
-                    turn.as_ref(),
-                    runtime_state_display_msg(
-                        session.as_ref(),
-                        turn.as_ref(),
-                        &call.call_id,
-                        LIST_SUBSCRIPTIONS_TOOL_NAME,
-                        arguments,
-                        BuiltinToolCallStatus::Completed,
-                        Some(output),
-                    ),
-                )
-                .await;
-            tool_output
-        }
         _ => {
             session
                 .emit_event(
@@ -167,18 +138,6 @@ async fn list_commands_for_thread(
     ListCommandsOutput { commands }
 }
 
-async fn list_subscriptions_for_session(
-    session: &dyn ThreadContextCapability,
-) -> ListSubscriptionsOutput {
-    let subscriptions = session
-        .active_subscriptions()
-        .await
-        .into_iter()
-        .filter_map(|subscription| ActiveSubscriptionSummary::try_from(subscription).ok())
-        .collect();
-    ListSubscriptionsOutput { subscriptions }
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EmptyArgs {}
@@ -213,82 +172,6 @@ impl From<RunningCommandSnapshot> for RunningCommandSummary {
             cwd: command.cwd.to_string_lossy().to_string(),
             command_text: command.command,
         }
-    }
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-struct ListSubscriptionsOutput {
-    subscriptions: Vec<ActiveSubscriptionSummary>,
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum ActiveSubscriptionSummary {
-    Fs {
-        subscription_id: String,
-        label: Option<String>,
-        status: &'static str,
-        path: String,
-        recursive: bool,
-    },
-    EventCommand {
-        subscription_id: String,
-        label: Option<String>,
-        status: &'static str,
-        command_text: String,
-        cwd: Option<String>,
-    },
-    ProcessExit {
-        subscription_id: String,
-        label: Option<String>,
-        status: &'static str,
-        session_id: i32,
-    },
-}
-
-impl TryFrom<PersistedSubscription> for ActiveSubscriptionSummary {
-    type Error = ();
-
-    fn try_from(subscription: PersistedSubscription) -> Result<Self, ()> {
-        Ok(match subscription {
-            PersistedSubscription::Fs {
-                subscription_id,
-                path,
-                recursive,
-                label,
-            } => Self::Fs {
-                subscription_id,
-                label,
-                status: "active",
-                path,
-                recursive,
-            },
-            PersistedSubscription::EventCommand {
-                subscription_id,
-                command,
-                cwd,
-                label,
-            } => Self::EventCommand {
-                subscription_id,
-                label,
-                status: "active",
-                command_text: command,
-                cwd,
-            },
-            // Schedule moved to the client-owned MCP server and is never an
-            // active backend subscription; legacy entries are skipped.
-            PersistedSubscription::Schedule { .. } => return Err(()),
-            PersistedSubscription::ProcessExit {
-                subscription_id,
-                session_id,
-                label,
-            } => Self::ProcessExit {
-                subscription_id,
-                label,
-                status: "active",
-                session_id,
-            },
-        })
     }
 }
 
@@ -494,37 +377,4 @@ mod tests {
         assert!(!serialized.contains("secret recent output"));
     }
 
-    #[test]
-    fn subscription_summary_serializes_all_active_subscription_kinds() {
-        let subscriptions = ListSubscriptionsOutput {
-            subscriptions: vec![
-                ActiveSubscriptionSummary::try_from(PersistedSubscription::Fs {
-                    subscription_id: "fs-1".to_string(),
-                    path: "/tmp/out.log".to_string(),
-                    recursive: true,
-                    label: Some("logs".to_string()),
-                }).expect("fs subscription"),
-                ActiveSubscriptionSummary::try_from(PersistedSubscription::EventCommand {
-                    subscription_id: "event-1".to_string(),
-                    command: "rtk cargo test".to_string(),
-                    cwd: Some("/repo".to_string()),
-                    label: None,
-                }).expect("event command subscription"),
-                ActiveSubscriptionSummary::try_from(PersistedSubscription::ProcessExit {
-                    subscription_id: "process-1".to_string(),
-                    session_id: 9,
-                    label: None,
-                }).expect("process exit subscription"),
-            ],
-        };
-
-        let value = serde_json::to_value(subscriptions).expect("output serializes");
-
-        assert_eq!(value["subscriptions"][0]["type"], "fs");
-        assert_eq!(value["subscriptions"][1]["type"], "event_command");
-        assert_eq!(value["subscriptions"][2]["type"], "process_exit");
-        for subscription in value["subscriptions"].as_array().expect("subscriptions") {
-            assert_eq!(subscription["status"], "active");
-        }
-    }
 }

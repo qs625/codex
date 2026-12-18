@@ -304,7 +304,12 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
       if (!res.writableEnded) controller.abort();
     };
     res.once("close", disconnected);
-    const timer = setTimeout(() => controller.abort(new Error("timeout")), timeoutMs);
+    // `request_user_input` waits for a human; it is bounded by the explicit
+    // cancel IPC / window lifecycle, never by the browser-operation timeout.
+    const toolName = body.params?.name;
+    const timer = toolName === "request_user_input"
+      ? null
+      : setTimeout(() => controller.abort(new Error("timeout")), timeoutMs);
     let abortListener;
     const aborted = new Promise((_, reject) => {
       abortListener = () => reject(Object.assign(new Error(
@@ -337,7 +342,7 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
     } catch (error) {
       reply({ result: toolError(error.code ?? "browser_error", error.message) });
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       controller.signal.removeEventListener("abort", abortListener);
       res.off("close", disconnected);
       pending.delete(key);

@@ -127,7 +127,10 @@ fn host_browser_http_server(endpoint: Option<String>) -> Option<McpServerConfig>
         tool_exposure: Default::default(),
         disabled_reason: None,
         startup_timeout_sec: Some(Duration::from_secs(5)),
-        tool_timeout_sec: Some(Duration::from_secs(25)),
+        // Browser calls are bounded by the client MCP server's own 20s
+        // timeout; `request_user_input` intentionally waits for a human, so
+        // the server-side budget must not cut a pending prompt short.
+        tool_timeout_sec: Some(Duration::from_secs(600)),
         default_tools_approval_mode: None,
         enabled_tools: None,
         disabled_tools: None,
@@ -223,6 +226,10 @@ mod tests {
         assert!(!config.supports_parallel_tool_calls);
         assert!(matches!(config.transport,
             McpServerTransportConfig::StreamableHttp { bearer_token_env_var: None, .. }));
+        assert!(
+            config.tool_timeout_sec >= Some(Duration::from_secs(300)),
+            "request_user_input may wait for a human; the host browser MCP tool timeout must allow it"
+        );
     }
 
     fn test_mcp_config(codex_home: PathBuf) -> McpConfig {

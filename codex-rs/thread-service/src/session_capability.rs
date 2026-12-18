@@ -56,7 +56,6 @@ use session_telemetry_api::SharedSessionTelemetry;
 use state_api::ExternalGoalSet;
 use state_api::SharedStateDbRuntime;
 use std::collections::HashMap;
-use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -414,19 +413,6 @@ impl ThreadTurnCapability for TurnContext {
             let turn = self.self_arc();
             session
                 .request_permissions(&turn, call_id, args, cancellation_token)
-                .await
-        })
-    }
-
-    fn request_user_input<'a>(
-        &'a self,
-        call_id: String,
-        args: protocol::request_user_input::RequestUserInputArgs,
-    ) -> SessionCapabilityFuture<'a, Option<protocol::request_user_input::RequestUserInputResponse>>
-    {
-        Box::pin(async move {
-            self.session_arc()
-                .request_user_input(self, call_id, args)
                 .await
         })
     }
@@ -959,25 +945,6 @@ impl ThreadContextCapability for Session {
             self.configured_mcp_servers(self.get_config().await.as_ref())
                 .await
         })
-    }
-
-    fn mcp_dependency_prompted<'a>(&'a self) -> SessionCapabilityFuture<'a, HashSet<String>> {
-        Box::pin(async move { self.mcp_dependency_prompted().await })
-    }
-
-    fn record_mcp_dependency_prompted<'a>(
-        &'a self,
-        names: Vec<String>,
-    ) -> SessionCapabilityFuture<'a, ()> {
-        Box::pin(async move { self.record_mcp_dependency_prompted(names).await })
-    }
-
-    fn notify_user_input_response<'a>(
-        &'a self,
-        sub_id: &'a str,
-        response: protocol::request_user_input::RequestUserInputResponse,
-    ) -> SessionCapabilityFuture<'a, ()> {
-        Box::pin(async move { self.notify_user_input_response(sub_id, response).await })
     }
 
     fn mcp_oauth_login_support<'a>(

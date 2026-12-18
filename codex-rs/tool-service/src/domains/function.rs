@@ -1,25 +1,19 @@
 use std::sync::Arc;
 
-use crate::planning::REQUEST_USER_INPUT_TOOL_NAME;
 use crate::planning::ResponsesApiNamespace;
 use crate::planning::ResponsesApiNamespaceTool;
 use crate::planning::ToolSpec;
 use crate::planning::ViewImageToolOptions;
 use crate::planning::create_request_permissions_tool;
-use crate::planning::create_request_user_input_tool;
 use crate::planning::create_view_image_tool;
 use crate::planning::default_namespace_description;
 use crate::planning::dynamic_tool_to_responses_api_tool;
 use crate::planning::hosted_model_tool_specs;
-use crate::planning::normalize_request_user_input_args;
 use crate::planning::request_permissions_tool_description;
-use crate::planning::request_user_input_tool_description;
-use crate::planning::request_user_input_unavailable_message;
 use sandboxing_api::policy_transforms::normalize_additional_permissions;
 use utils_absolute_path::AbsolutePathBufGuard;
 use utils_image::PromptImageMode;
 use utils_image::load_for_prompt_bytes;
-use protocol::config_types::ModeKind;
 use protocol::dynamic_tools::DynamicToolSpec;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
 use protocol::models::FunctionCallOutputBody;
@@ -32,7 +26,6 @@ use protocol::models::new_image_attachment_id;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ViewImageToolCallEvent;
 use protocol::request_permissions::RequestPermissionsArgs;
-use protocol::request_user_input::RequestUserInputArgs;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -84,9 +77,6 @@ pub(crate) fn specs(
 ) -> Vec<ToolSpec> {
     let mut specs = vec![
         create_request_permissions_tool(request_permissions_tool_description()),
-        create_request_user_input_tool(request_user_input_tool_description(
-            &request.config.request_user_input_available_modes,
-        )),
         create_view_image_tool(ViewImageToolOptions {
             can_request_original_image_detail: false,
             include_environment_id: matches!(
@@ -115,7 +105,6 @@ pub(crate) fn owns_tool_name(request: &TypedToolSpecRequest<'_>, tool_name: &Too
         && matches!(
             tool_name.name.as_str(),
             REQUEST_PERMISSIONS_TOOL_NAME
-                | REQUEST_USER_INPUT_TOOL_NAME
                 | protocol::models::VIEW_IMAGE_TOOL_NAME
         )
 }
@@ -130,9 +119,7 @@ pub(crate) fn create_diff_consumer(
 pub(crate) fn supports_parallel(request: &TypedToolSpecRequest<'_>, call: &ToolCall) -> bool {
     matches!(
         call.tool_name.name.as_str(),
-        REQUEST_PERMISSIONS_TOOL_NAME
-            | REQUEST_USER_INPUT_TOOL_NAME
-            | protocol::models::VIEW_IMAGE_TOOL_NAME
+        REQUEST_PERMISSIONS_TOOL_NAME | protocol::models::VIEW_IMAGE_TOOL_NAME
     ) || request
         .params
         .dynamic_tools
@@ -142,7 +129,6 @@ pub(crate) fn supports_parallel(request: &TypedToolSpecRequest<'_>, call: &ToolC
 
 pub(crate) async fn dispatch(
     turn: Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-    request_user_input_available_modes: Vec<ModeKind>,
     dynamic_tools: Vec<DynamicToolSpec>,
     cancellation_token: CancellationToken,
     call: ToolCall,
@@ -151,10 +137,6 @@ pub(crate) async fn dispatch(
         REQUEST_PERMISSIONS_TOOL_NAME => {
             Box::new(dispatch_request_permissions(turn.as_ref(), cancellation_token, &call).await?)
         }
-        REQUEST_USER_INPUT_TOOL_NAME => Box::new(
-            dispatch_request_user_input(turn.as_ref(), &request_user_input_available_modes, &call)
-                .await?,
-        ),
         protocol::models::VIEW_IMAGE_TOOL_NAME => {
             Box::new(dispatch_view_image(turn.as_ref(), &call).await?)
         }
@@ -208,43 +190,6 @@ async fn dispatch_request_permissions(
         .map_err(|err| {
             FunctionCallError::Fatal(format!(
                 "failed to serialize request_permissions response: {err}"
-            ))
-        })
-}
-
-async fn dispatch_request_user_input(
-    turn: &(impl ThreadTurnCapability + ?Sized),
-    available_modes: &[ModeKind],
-    call: &ToolCall,
-) -> Result<FunctionToolOutput, FunctionCallError> {
-    if turn.is_non_root_agent() {
-        return Err(FunctionCallError::RespondToModel(
-            "request_user_input can only be used by the root thread".to_string(),
-        ));
-    }
-
-    let mode = turn.session_collaboration_mode().await;
-    if let Some(message) = request_user_input_unavailable_message(mode, available_modes) {
-        return Err(FunctionCallError::RespondToModel(message));
-    }
-
-    let args =
-        normalize_request_user_input_args(parse_tool_arguments::<RequestUserInputArgs>(call)?)
-            .map_err(FunctionCallError::RespondToModel)?;
-    let response = turn
-        .request_user_input(call.call_id.clone(), args)
-        .await
-        .ok_or_else(|| {
-            FunctionCallError::RespondToModel(format!(
-                "{REQUEST_USER_INPUT_TOOL_NAME} was cancelled before receiving a response"
-            ))
-        })?;
-
-    serde_json::to_string(&response)
-        .map(|text| FunctionToolOutput::from_text(text, Some(true)))
-        .map_err(|err| {
-            FunctionCallError::Fatal(format!(
-                "failed to serialize {REQUEST_USER_INPUT_TOOL_NAME} response: {err}"
             ))
         })
 }

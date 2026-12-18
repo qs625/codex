@@ -22,8 +22,6 @@ use protocol::models::PermissionProfile;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::McpInvocation;
 use protocol::protocol::ReviewDecision;
-use protocol::request_user_input::RequestUserInputArgs;
-use protocol::request_user_input::RequestUserInputResponse;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 use tracing::error;
@@ -107,11 +105,6 @@ pub trait McpToolApprovalReviewHost: McpToolApprovalPersistenceHost {
         params: mcp_types::McpServerElicitationRequestParams,
     ) -> impl std::future::Future<Output = Option<mcp_types::ElicitationResponse>> + Send;
 
-    fn request_user_mcp_tool_approval(
-        &self,
-        call_id: String,
-        args: RequestUserInputArgs,
-    ) -> impl std::future::Future<Output = Option<RequestUserInputResponse>> + Send;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -354,27 +347,7 @@ pub async fn maybe_request_mcp_tool_approval(
         return Some(decision);
     }
 
-    let decision = mcp_types::normalize_approval_decision_for_mode(
-        mcp_types::parse_mcp_tool_approval_response(
-            host.request_user_mcp_tool_approval(
-                context.call_id.to_string(),
-                RequestUserInputArgs {
-                    questions: vec![question],
-                },
-            )
-            .await,
-            &question_id,
-        ),
-        context.approval_mode,
-    );
-    apply_mcp_tool_approval_decision(
-        host,
-        &decision,
-        session_approval_key,
-        persistent_approval_key,
-    )
-    .await;
-    Some(decision)
+    Some(McpToolApprovalDecision::Cancel)
 }
 
 pub async fn custom_mcp_tool_approval_mode(
@@ -940,7 +913,6 @@ mod tests {
         monitor_calls: Mutex<usize>,
         hook_calls: Mutex<usize>,
         guardian_calls: Mutex<usize>,
-        user_prompt_calls: Mutex<usize>,
     }
 
     impl Default for FakeApprovalReviewHost {
@@ -955,7 +927,6 @@ mod tests {
                 monitor_calls: Mutex::new(0),
                 hook_calls: Mutex::new(0),
                 guardian_calls: Mutex::new(0),
-                user_prompt_calls: Mutex::new(0),
             }
         }
     }
@@ -1028,14 +999,6 @@ mod tests {
             None
         }
 
-        async fn request_user_mcp_tool_approval(
-            &self,
-            _call_id: String,
-            _args: RequestUserInputArgs,
-        ) -> Option<RequestUserInputResponse> {
-            *self.user_prompt_calls.lock().unwrap() += 1;
-            None
-        }
     }
 
     #[tokio::test]
@@ -1076,7 +1039,6 @@ mod tests {
 
         assert_eq!(decision, Some(McpToolApprovalDecision::Accept));
         assert_eq!(*host.hook_calls.lock().unwrap(), 0);
-        assert_eq!(*host.user_prompt_calls.lock().unwrap(), 0);
     }
 
     #[tokio::test]
@@ -1118,7 +1080,6 @@ mod tests {
         );
         assert_eq!(*host.hook_calls.lock().unwrap(), 1);
         assert_eq!(*host.guardian_calls.lock().unwrap(), 0);
-        assert_eq!(*host.user_prompt_calls.lock().unwrap(), 0);
     }
 
     #[tokio::test]
@@ -1157,7 +1118,6 @@ mod tests {
         );
         assert_eq!(*host.hook_calls.lock().unwrap(), 1);
         assert_eq!(*host.guardian_calls.lock().unwrap(), 1);
-        assert_eq!(*host.user_prompt_calls.lock().unwrap(), 0);
     }
 
     #[tokio::test]
@@ -1190,7 +1150,6 @@ mod tests {
         assert_eq!(*host.monitor_calls.lock().unwrap(), 0);
         assert_eq!(*host.hook_calls.lock().unwrap(), 0);
         assert_eq!(*host.guardian_calls.lock().unwrap(), 0);
-        assert_eq!(*host.user_prompt_calls.lock().unwrap(), 0);
     }
 
     #[derive(Default)]

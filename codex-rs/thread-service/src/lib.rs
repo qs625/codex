@@ -76,7 +76,6 @@ pub use session_startup_prewarm::StartupPrewarmPolicy;
 pub mod skills;
 pub(crate) use skills::build_skill_service_input_from_config;
 pub(crate) use skills::emit_thread_skills_update;
-pub(crate) use skills::resolve_skill_dependencies_for_turn;
 mod event_mapping;
 pub mod review_format;
 pub mod review_prompts;

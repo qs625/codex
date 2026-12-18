@@ -6,6 +6,7 @@ const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
 const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
+const { createUserInputBroker } = require("./userInputRequest.cjs");
 const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./browserPanelPersistence.cjs");
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { createModelCacheWatcher } = require("./modelCacheWatch.cjs");
@@ -599,6 +600,10 @@ const browserMcpAdapter = {
   },
   archiveAgentThread: (threadId) => appServerClient.request("thread/archive", { threadId }),
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
+  // Client MCP `request_user_input`: broker the prompt to the renderer and
+  // resolve with its answers. Nothing is persisted or derived from app-server.
+  requestUserInput: ({ threadId, questions, signal }) =>
+    userInputBroker.request({ threadId, questions, signal }),
   // Store-first: the client identity table is authoritative. The map is only a
   // cache populated when a list/start registered the thread.
   threadAgentPath: (threadId) => {
@@ -1022,10 +1027,14 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
     rendererThreadContextByWindowId.delete(window.id);
     stopLocalDirectoryWatch(rendererWebContentsId);
     windows.delete(window);
+    if (windows.size === 0) userInputBroker.cancelAll("window_unavailable");
   });
   rootContents.on("render-process-gone", (_event, details) => {
     if (quittingAfterAppServerStop || fatalPayloadExitRequested) {
       return;
+    }
+    if (![...windows].some((candidate) => !candidate.isDestroyed() && candidate !== window && !rootContentsForWindow(candidate)?.isDestroyed?.())) {
+      userInputBroker.cancelAll("renderer_unavailable");
     }
     void rendererRecovery
       .handleRenderProcessGone({
@@ -1391,6 +1400,21 @@ function broadcast(channel, payload) {
     }
   }
 }
+
+// Client-owned `request_user_input`: the MCP call waits here until the
+// renderer posts answers, the user cancels, the call aborts, or no window can
+// answer. Broadcast reaches every window; the first response wins.
+const userInputBroker = createUserInputBroker({
+  sendRequest: (payload) => {
+    if (![...windows].some((window) => !window.isDestroyed())) {
+      throw Object.assign(new Error("Open a Morpheus client window, then retry."), {
+        code: "window_unavailable",
+      });
+    }
+    broadcast("codex:userInput:request", payload);
+  },
+  sendResolved: (payload) => broadcast("codex:userInput:resolved", payload),
+});
 
 appServerClient.on("notification", (notification) => {
   if (
@@ -2856,6 +2880,22 @@ ipcMain.handle("codex:rejectServerRequest", async (_event, payload) => {
     payload.code,
   );
   return { ok: true };
+});
+
+ipcMain.handle("codex:userInput:respond", async (_event, payload) => {
+  const requestId = typeof payload?.requestId === "string" ? payload.requestId : "";
+  if (!requestId) {
+    return { ok: false, code: "invalid_arguments" };
+  }
+  return userInputBroker.respond(requestId, payload?.answers);
+});
+
+ipcMain.handle("codex:userInput:cancel", async (_event, payload) => {
+  const requestId = typeof payload?.requestId === "string" ? payload.requestId : "";
+  if (!requestId) {
+    return { ok: false, code: "invalid_arguments" };
+  }
+  return userInputBroker.cancel(requestId, "cancelled");
 });
 
 ipcMain.handle("codex:requestMicrophoneAccess", async () => {

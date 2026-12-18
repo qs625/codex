@@ -36,6 +36,11 @@ const {
   executeModelTool,
 } = require("./modelTool.cjs");
 const {
+  REQUEST_USER_INPUT_TOOL_NAME,
+  requestUserInputTool,
+  executeUserInputTool,
+} = require("./userInputTool.cjs");
+const {
   ARTIFACT_TOOL_NAME,
   buildArtifactMcpTool,
   normalizeArtifactArguments,
@@ -623,6 +628,7 @@ function createBrowserMcpTools(adapter) {
       ...SCHEDULE_TOOLS,
       requestRuntimeRestartTool,
       ...MODEL_TOOLS,
+      requestUserInputTool,
     ],
     // Main-only restore seam: never part of model arguments or renderer IPC.
     isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
@@ -661,6 +667,12 @@ function createBrowserMcpTools(adapter) {
         // The tool returns a complete CallToolResult; pass it through as-is.
         return {
           mcpResult: await executeModelTool(toolName, input, { threadId, adapter }),
+        };
+      }
+      if (toolName === REQUEST_USER_INPUT_TOOL_NAME) {
+        // The tool returns a complete CallToolResult; pass it through as-is.
+        return {
+          mcpResult: await executeUserInputTool(input, { threadId, signal, adapter }),
         };
       }
       if (toolName !== "browser") fail("unknown_tool", "Unknown Browser tool.");

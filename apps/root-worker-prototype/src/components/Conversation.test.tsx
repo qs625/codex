@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   ActivityFoldRow,
   ApprovalRequestsPanel,
+  UserInputRequestsPanel,
   ArtifactRow,
   CompactRow,
   ContextRow,
@@ -3555,4 +3556,52 @@ test("compact row does not render large legacy embedded summaries", () => {
   assert.doesNotMatch(markup, /\[truncated: [\d,]+ characters omitted\]/);
   assert.doesNotMatch(markup, /UNBOUNDED_COMPACT_SENTINEL/);
   assert.doesNotMatch(markup, /<details class="compact-summary-details"/);
+});
+
+test("UserInputRequestsPanel renders options, other choice, and secret input", () => {
+  const request = {
+    requestId: "req-1",
+    threadId: "thread-1",
+    status: "pending" as const,
+    error: null,
+    questions: [
+      {
+        id: "mode",
+        header: "Mode",
+        question: "Pick one",
+        options: [
+          { label: "Fast", description: "Quick" },
+          { label: "Careful", description: "Slow" },
+        ],
+        isOther: true,
+        isSecret: false,
+      },
+      {
+        id: "token",
+        header: "Token",
+        question: "Paste a token",
+        options: [],
+        isOther: false,
+        isSecret: true,
+      },
+    ],
+  };
+  const markup = renderToStaticMarkup(
+    <UserInputRequestsPanel requests={[request]} onRespond={() => {}} onCancel={() => {}} />,
+  );
+  assert.match(markup, /Waiting for your input/);
+  assert.match(markup, /Pick one/);
+  assert.match(markup, /Fast/);
+  assert.match(markup, /Careful/);
+  assert.match(markup, /None of the above/);
+  assert.match(markup, /type="password"/);
+  assert.match(markup, /Submit answers/);
+  assert.match(markup, /Cancel/);
+});
+
+test("UserInputRequestsPanel renders nothing without pending prompts", () => {
+  const markup = renderToStaticMarkup(
+    <UserInputRequestsPanel requests={[]} onRespond={() => {}} onCancel={() => {}} />,
+  );
+  assert.equal(markup, "");
 });

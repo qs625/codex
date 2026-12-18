@@ -107,6 +107,7 @@ function Harness() {
     <div className="fixture-region" style={{ width }}>
       <ConversationPanel
         availableSkills={[]} availableWorkflows={[]} approvalRequests={[]}
+      userInputRequests={[]}
         conversationCells={[]} conversationScrollRef={scrollRef} composerDraft={draft}
         pendingComposerSnapshot={null} focusedConversationItem={null} imageInputRef={imageRef}
         isHydrationStale={false} isLoadingThread={false} isApplyingRunConfig={false}
@@ -119,7 +120,7 @@ function Harness() {
         onRemoveDraftFile={(id) => setDraft((current) => ({ ...current, files: current.files?.filter((file) => file.id !== id) }))}
         onOpenLocalFile={noop} onOpenArtifactUrl={noop} onNavigateToAgent={noop} onPauseGoal={noop}
         onEditDraftAnnotationComment={noop} onRemoveDraftAnnotation={noop} onRemoveDraftImage={noop}
-        onRemoveDraftSkill={noop} onReopenDraftAnnotation={noop} onRespondApproval={noop} onResumeGoal={noop}
+        onRemoveDraftSkill={noop} onReopenDraftAnnotation={noop} onRespondApproval={noop} onRespondUserInput={noop} onCancelUserInput={noop} onResumeGoal={noop}
         onRunSlashCommand={noop}
         onUpdateRunConfig={(selection) => {
           setApplied((count) => count + 1);

@@ -129,8 +129,8 @@ app.whenReady().then(async () => {
     "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
   );
   const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-  const start = source.indexOf("const browserMcpTools = createBrowserMcpTools(");
-  const end = source.indexOf("const browserMcpServer =", start);
+  const start = source.indexOf("const browserMcpAdapter = {");
+  const end = source.indexOf("const browserMcpTools = createBrowserMcpTools(", start);
   // Execute the production adapter, with real native composition and its
   // existing registries. No fixture implementation of host fallback.
   const tools = vm.runInNewContext(`${source.slice(start, end)} browserMcpTools`, {
@@ -172,6 +172,9 @@ app.whenReady().then(async () => {
     getProjectTaskStore: () => null,
     threadCwdById: new Map(),
     broadcastProjectTasksChanged: () => {},
+    // Client MCP `request_user_input` broker seam; the Browser slice only
+    // needs it present so the production adapter stays constructible.
+    userInputBroker: { request: async () => ({}) },
     // Inter-agent tools are client-owned too. The fixture has no thread
     // lifecycle, so keep these seams inert but present.
     interAgentStore: () => null,

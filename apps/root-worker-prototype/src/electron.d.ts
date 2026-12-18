@@ -784,6 +784,20 @@ declare global {
       subscribeModelsChanged: (
         listener: (event: { reason: "cache-file" }) => void,
       ) => () => void;
+      // Client MCP `request_user_input`: main-process broker round trip.
+      subscribeUserInputRequests: (
+        listener: (event: import("./types").UserInputRequestEvent) => void,
+      ) => () => void;
+      subscribeUserInputResolved: (
+        listener: (event: { requestId: string; reason?: string | null }) => void,
+      ) => () => void;
+      respondUserInputRequest: (payload: {
+        requestId: string;
+        answers: Record<string, { answers: string[] }>;
+      }) => Promise<{ ok: boolean; code?: string }>;
+      cancelUserInputRequest: (payload: {
+        requestId: string;
+      }) => Promise<{ ok: boolean; code?: string }>;
       sendMessage: (payload: {
         files?: Array<{ name: string; bytes: ArrayBuffer }>;
         threadId: string;

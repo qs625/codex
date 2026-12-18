@@ -964,8 +964,7 @@ mod tests {
     use app_server_protocol::SessionSource as ApiSessionSource;
     use app_server_protocol::ThreadStartParams;
     use app_server_protocol::ThreadStartResponse;
-    use app_server_protocol::ToolRequestUserInputParams;
-    use app_server_protocol::ToolRequestUserInputQuestion;
+    use app_server_protocol::FileChangeRequestApprovalParams;
     use config_service::ThreadConfigLoadErrorCode;
     use futures::SinkExt;
     use futures::StreamExt;
@@ -1974,22 +1973,28 @@ mod tests {
             let request_id = RequestId::String("srv-1".to_string());
             let server_request = JSONRPCRequest {
                 id: request_id.clone(),
-                method: "item/tool/requestUserInput".to_string(),
+                method: "item/fileChange/requestApproval".to_string(),
+
                 params: Some(
-                    serde_json::to_value(ToolRequestUserInputParams {
+
+                    serde_json::to_value(FileChangeRequestApprovalParams {
+
                         thread_id: "thread-1".to_string(),
+
                         turn_id: "turn-1".to_string(),
+
                         item_id: "call-1".to_string(),
-                        questions: vec![ToolRequestUserInputQuestion {
-                            id: "question-1".to_string(),
-                            header: "Mode".to_string(),
-                            question: "Pick one".to_string(),
-                            is_other: false,
-                            is_secret: false,
-                            options: Some(vec![]),
-                        }],
+
+                        started_at_ms: 0,
+
+                        reason: None,
+
+                        grant_root: None,
+
                     })
+
                     .expect("params should serialize"),
+
                 ),
                 trace: None,
             };
@@ -2035,22 +2040,28 @@ mod tests {
                 &mut websocket,
                 JSONRPCMessage::Request(JSONRPCRequest {
                     id: request_id.clone(),
-                    method: "item/tool/requestUserInput".to_string(),
+                    method: "item/fileChange/requestApproval".to_string(),
+
                     params: Some(
-                        serde_json::to_value(ToolRequestUserInputParams {
+
+                        serde_json::to_value(FileChangeRequestApprovalParams {
+
                             thread_id: "thread-1".to_string(),
+
                             turn_id: "turn-1".to_string(),
+
                             item_id: "call-1".to_string(),
-                            questions: vec![ToolRequestUserInputQuestion {
-                                id: "question-1".to_string(),
-                                header: "Mode".to_string(),
-                                question: "Pick one".to_string(),
-                                is_other: false,
-                                is_secret: false,
-                                options: Some(vec![]),
-                            }],
+
+                            started_at_ms: 0,
+
+                            reason: None,
+
+                            grant_root: None,
+
                         })
+
                         .expect("params should serialize"),
+
                     ),
                     trace: None,
                 }),

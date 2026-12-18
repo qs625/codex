@@ -38,7 +38,6 @@ use protocol::protocol::ThreadRolledBackEvent;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::WarningEvent;
 use protocol::request_permissions::RequestPermissionsResponse;
-use protocol::request_user_input::RequestUserInputResponse;
 
 use crate::user_turn_submission_from_op;
 use context_manager::is_user_turn_boundary;
@@ -335,14 +334,6 @@ pub async fn patch_approval(sess: &Arc<Session>, id: String, decision: ReviewDec
         }
         other => sess.notify_approval(&id, None, other).await,
     }
-}
-
-pub async fn request_user_input_response(
-    sess: &Arc<Session>,
-    id: String,
-    response: RequestUserInputResponse,
-) {
-    sess.notify_user_input_response(&id, response).await;
 }
 
 pub async fn request_permissions_response(
@@ -910,10 +901,6 @@ pub(super) async fn submission_loop(
                 }
                 Op::PatchApproval { id, decision } => {
                     patch_approval(&sess, id, decision).await;
-                    false
-                }
-                Op::UserInputAnswer { id, response } => {
-                    request_user_input_response(&sess, id, response).await;
                     false
                 }
                 Op::RequestPermissionsResponse { id, response } => {

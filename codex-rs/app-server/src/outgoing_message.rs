@@ -742,7 +742,6 @@ mod tests {
     use app_server_protocol::RateLimitSnapshot;
     use app_server_protocol::RateLimitWindow;
     use app_server_protocol::ServerResponse;
-    use app_server_protocol::ToolRequestUserInputParams;
     use auth_types::AuthMode;
     use pretty_assertions::assert_eq;
     use protocol::ThreadId;
@@ -1395,12 +1394,14 @@ mod tests {
             ))
             .await;
         let (first_request_id, _first_waiter) = thread_outgoing
-            .send_request(ServerRequestPayload::ToolRequestUserInput(
-                ToolRequestUserInputParams {
+            .send_request(ServerRequestPayload::FileChangeRequestApproval(
+                FileChangeRequestApprovalParams {
                     thread_id: thread_id.to_string(),
                     turn_id: "turn-1".to_string(),
                     item_id: "call-1".to_string(),
-                    questions: vec![],
+                    started_at_ms: 0,
+                    reason: None,
+                    grant_root: None,
                 },
             ))
             .await;
@@ -1456,13 +1457,15 @@ mod tests {
                 },
             ))
             .await;
-        let (_request_id, user_input_waiter) = thread_outgoing
-            .send_request(ServerRequestPayload::ToolRequestUserInput(
-                ToolRequestUserInputParams {
+        let (_request_id, file_change_waiter) = thread_outgoing
+            .send_request(ServerRequestPayload::FileChangeRequestApproval(
+                FileChangeRequestApprovalParams {
                     thread_id: thread_id.to_string(),
                     turn_id: "turn-1".to_string(),
                     item_id: "call-1".to_string(),
-                    questions: vec![],
+                    started_at_ms: 0,
+                    reason: None,
+                    grant_root: None,
                 },
             ))
             .await;
@@ -1476,12 +1479,12 @@ mod tests {
             .await
             .expect("dynamic tool waiter should resolve")
             .expect("dynamic tool waiter should receive a callback");
-        let user_input_result = timeout(Duration::from_secs(1), user_input_waiter)
+        let file_change_result = timeout(Duration::from_secs(1), file_change_waiter)
             .await
             .expect("user input waiter should resolve")
-            .expect("user input waiter should receive a callback");
+            .expect("file change waiter should receive a callback");
         assert_eq!(dynamic_tool_result, Err(error.clone()));
-        assert_eq!(user_input_result, Err(error));
+        assert_eq!(file_change_result, Err(error));
         assert!(
             outgoing
                 .pending_requests_for_thread(thread_id)

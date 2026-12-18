@@ -805,37 +805,6 @@ async fn shutdown_and_normal_completion_claim_exactly_one_terminal() {
 }
 
 #[tokio::test]
-async fn cancelling_user_input_wait_closes_only_its_response_channel() {
-    use thread_service_api::ThreadTurnCapability;
-    let (session, origin, events) = make_session_and_context_with_rx().await;
-    start_poll_event_test_turn(&session, &origin).await;
-    let cancellation = CancellationToken::new();
-    let bound = crate::bound_tool_execution::BoundTurnCapabilities::new(
-        origin.clone(), origin.clone(), cancellation.clone(),
-    );
-    let waiter = tokio::spawn(async move {
-        bound.request_user_input(
-            "pending-question".into(),
-            protocol::request_user_input::RequestUserInputArgs {
-                questions: vec![protocol::request_user_input::RequestUserInputQuestion {
-                    id: "question".into(), header: "Input".into(), question: "Continue?".into(),
-                    is_other: false, is_secret: false, options: None,
-                }],
-            },
-        ).await
-    });
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if matches!(events.recv().await.unwrap().msg, EventMsg::RequestUserInput(_)) { break; }
-        }
-    }).await.unwrap();
-    cancellation.cancel();
-    assert!(tokio::time::timeout(Duration::from_secs(2), waiter).await.unwrap().unwrap().is_none());
-    assert_eq!(session.active_turn_id().await, Some(origin.sub_id.clone()));
-    session.abort_all_tasks(TurnAbortReason::Replaced).await;
-}
-
-#[tokio::test]
 async fn continuation_cannot_borrow_approval_authority_from_another_owner() {
     use approval_service_api::ApprovalSessionCapability;
     use protocol::protocol::ReviewDecision;

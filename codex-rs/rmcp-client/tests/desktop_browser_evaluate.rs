@@ -85,12 +85,16 @@ async fn real_owned_evaluate_bounds_termination_and_isolation() {
     let catalog = a.list_tools(None, Some(Duration::from_secs(5))).await.unwrap();
     // One server publishes both tools; select Browser by name rather than
     // position so ordering or extra tools never break this assertion.
-    assert_eq!(catalog.tools.len(), 2);
+    assert_eq!(catalog.tools.len(), 3);
     let tool_names: Vec<&str> = catalog.tools.iter().map(|tool| tool.name.as_ref()).collect();
     assert!(tool_names.contains(&"browser"), "missing browser tool: {tool_names:?}");
     assert!(
         tool_names.contains(&"manage_project_tasks"),
         "missing manage_project_tasks tool: {tool_names:?}"
+    );
+    assert!(
+        tool_names.contains(&"request_user_input"),
+        "missing request_user_input tool: {tool_names:?}"
     );
     let browser_tool = catalog
         .tools

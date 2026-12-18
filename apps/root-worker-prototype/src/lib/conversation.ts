@@ -29,7 +29,6 @@ import {
   timestampMsFromSeconds,
   trimThreadId,
 } from "./thread";
-import { formatScheduleArgument } from "./scheduleDisplay";
 import {
   formatMillisecondsDuration,
   formatResponseItemDetails,
@@ -2580,9 +2579,6 @@ function summarizeBuiltinToolCall(
   if (item.tool === "list_commands") {
     return summarizeListCommandsToolCall(item);
   }
-  if (item.tool === "list_subscriptions") {
-    return summarizeListSubscriptionsToolCall(item);
-  }
   const details = extractEventDrivenSummaryDetails(item.tool, item.arguments);
   return details ? `${item.tool} • ${details}` : item.tool;
 }
@@ -2607,53 +2603,6 @@ function summarizeListCommandsToolCall(
   return label
     ? `list_commands • ${countLabel} • ${previewInlineText(label, 120)}`
     : `list_commands • ${countLabel}`;
-}
-
-function summarizeListSubscriptionsToolCall(
-  item: Extract<ThreadItem, { type: "builtinToolCall" }>,
-) {
-  if (isToolStatusInProgress(item.status)) {
-    return getTranslator("conversation")("checkingSubscriptions");
-  }
-  const output = objectOrNull(item.output);
-  const subscriptions = Array.isArray(output?.subscriptions)
-    ? output.subscriptions
-    : [];
-  if (subscriptions.length === 0) {
-    return getTranslator("conversation")("noSubscriptions");
-  }
-  const firstSubscription = objectOrNull(subscriptions[0]);
-  const label =
-    stringOrNull(firstSubscription?.label) ??
-    formatSubscriptionSnapshot(firstSubscription) ??
-    stringOrNull(firstSubscription?.subscription_id);
-  const countLabel = getTranslator("conversation")("activeSubscriptions", { count: subscriptions.length });
-  return label
-    ? `list_subscriptions • ${countLabel} • ${previewInlineText(label, 120)}`
-    : `list_subscriptions • ${countLabel}`;
-}
-
-function formatSubscriptionSnapshot(
-  subscription: Record<string, unknown> | null,
-) {
-  if (!subscription) {
-    return null;
-  }
-  const type = stringOrNull(subscription.type);
-  if (type === "schedule") {
-    return formatScheduleArgument(subscription.schedule) ?? getTranslator("conversation")("schedule");
-  }
-  if (type === "event_command") {
-    return stringOrNull(subscription.command_text) ?? getTranslator("conversation")("eventCommand");
-  }
-  if (type === "fs") {
-    return stringOrNull(subscription.path) ?? getTranslator("conversation")("fileWatch");
-  }
-  if (type === "process_exit") {
-    const sessionId = numberOrNull(subscription.session_id);
-    return sessionId === null ? getTranslator("conversation")("processExit") : getTranslator("conversation")("processId", { id: sessionId });
-  }
-  return type;
 }
 
 function summarizeReadAgentToolCall(
@@ -3281,8 +3230,7 @@ function lifecycleStatusLabel(status: ThreadLifecycleStatus) {
       return status.activeFlags.length > 0
         ? getTranslator("conversation")("activeFlags", {
           flags: status.activeFlags.map((flag) => getTranslator("conversation")(
-            flag === "waitingOnApproval" ? "waitingApproval"
-              : flag === "waitingOnUserInput" ? "waitingInput" : "running",
+            flag === "waitingOnApproval" ? "waitingApproval" : "running",
           )).join(", "),
         })
         : getTranslator("conversation")("active");

@@ -12,7 +12,6 @@ use protocol::protocol::ReviewDecision;
 use protocol::protocol::TokenUsage;
 use protocol::request_permissions::RequestPermissionProfile;
 use protocol::request_permissions::RequestPermissionsResponse;
-use protocol::request_user_input::RequestUserInputResponse;
 use tokio::sync::oneshot;
 
 use crate::PendingInputItem;
@@ -42,7 +41,6 @@ pub struct TurnState {
     pending_approvals: HashMap<String, oneshot::Sender<ReviewDecision>>,
     early_approval_decisions: HashMap<(String, String), ReviewDecision>,
     pending_request_permissions: HashMap<String, PendingRequestPermissions>,
-    pending_user_input: HashMap<String, oneshot::Sender<RequestUserInputResponse>>,
     pending_elicitations: HashMap<(String, RequestId), oneshot::Sender<ElicitationResponse>>,
     pending_dynamic_tools: HashMap<String, oneshot::Sender<DynamicToolResponse>>,
     pending_input: Vec<PendingInputItem>,
@@ -62,7 +60,6 @@ impl Default for TurnState {
             pending_approvals: HashMap::default(),
             early_approval_decisions: HashMap::default(),
             pending_request_permissions: HashMap::default(),
-            pending_user_input: HashMap::default(),
             pending_elicitations: HashMap::default(),
             pending_dynamic_tools: HashMap::default(),
             pending_input: Vec::default(),
@@ -89,7 +86,6 @@ impl TurnState {
     pub(crate) fn prune_closed_tool_callbacks(&mut self) {
         self.pending_approvals.retain(|_, sender| !sender.is_closed());
         self.pending_request_permissions.retain(|_, pending| !pending.tx_response.is_closed());
-        self.pending_user_input.retain(|_, sender| !sender.is_closed());
         self.pending_elicitations.retain(|_, sender| !sender.is_closed());
         self.pending_dynamic_tools.retain(|_, sender| !sender.is_closed());
     }
@@ -162,7 +158,6 @@ impl TurnState {
         self.pending_approvals.clear();
         self.early_approval_decisions.clear();
         self.pending_request_permissions.clear();
-        self.pending_user_input.clear();
         self.pending_elicitations.clear();
         self.pending_dynamic_tools.clear();
         self.pending_input.clear();
@@ -182,21 +177,6 @@ impl TurnState {
         key: &str,
     ) -> Option<PendingRequestPermissions> {
         self.pending_request_permissions.remove(key)
-    }
-
-    pub fn insert_pending_user_input(
-        &mut self,
-        key: String,
-        tx: oneshot::Sender<RequestUserInputResponse>,
-    ) -> Option<oneshot::Sender<RequestUserInputResponse>> {
-        self.pending_user_input.insert(key, tx)
-    }
-
-    pub fn remove_pending_user_input(
-        &mut self,
-        key: &str,
-    ) -> Option<oneshot::Sender<RequestUserInputResponse>> {
-        self.pending_user_input.remove(key)
     }
 
     pub fn insert_pending_elicitation(
@@ -282,7 +262,7 @@ impl TurnState {
     }
 
     /// Whether this turn is waiting on a response only an external party can
-    /// deliver (approval, permission request, user input, elicitation, or a
+    /// deliver (approval, permission request, elicitation, or a
     /// dynamic tool call).
     ///
     /// Such a wait must never be timed out by shutdown: no local code can
@@ -297,7 +277,6 @@ impl TurnState {
                 .pending_request_permissions
                 .values()
                 .any(|pending| !pending.tx_response.is_closed())
-            || self.pending_user_input.values().any(|tx| !tx.is_closed())
             || self.pending_elicitations.values().any(|tx| !tx.is_closed())
             || self
                 .pending_dynamic_tools
@@ -412,11 +391,6 @@ mod pending_external_response_tests {
         state.insert_pending_dynamic_tool("dynamic".into(), dynamic);
         assert!(state.has_pending_external_response());
         state.remove_pending_dynamic_tool("dynamic");
-
-        let (input, _keep_input) = oneshot::channel::<RequestUserInputResponse>();
-        state.insert_pending_user_input("input".into(), input);
-        assert!(state.has_pending_external_response());
-        state.remove_pending_user_input("input");
 
         let (approval, _keep_approval) = oneshot::channel::<ReviewDecision>();
         state.insert_pending_approval("turn", "approval".into(), approval);

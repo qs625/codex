@@ -125,7 +125,6 @@ mod thread_processor_behavior_tests {
     use app_server_protocol::ThreadItem;
     use app_server_protocol::ThreadLifecycleStatus;
     use app_server_protocol::ThreadLifecycleWaitReason;
-    use app_server_protocol::ToolRequestUserInputParams;
     use chrono::DateTime;
     use chrono::Utc;
     use config_service::CloudRequirementsLoader;
@@ -5009,12 +5008,14 @@ mod thread_processor_behavior_tests {
         );
 
         let (request_id, client_request_rx) = thread_outgoing
-            .send_request(ServerRequestPayload::ToolRequestUserInput(
-                ToolRequestUserInputParams {
+            .send_request(ServerRequestPayload::FileChangeRequestApproval(
+                app_server_protocol::FileChangeRequestApprovalParams {
                     thread_id: thread_id.to_string(),
                     turn_id: "turn-1".to_string(),
                     item_id: "call-1".to_string(),
-                    questions: vec![],
+                    started_at_ms: 0,
+                    reason: None,
+                    grant_root: None,
                 },
             ))
             .await;
@@ -5024,7 +5025,7 @@ mod thread_processor_behavior_tests {
         let OutgoingEnvelope::ToConnection {
             connection_id: request_connection_id,
             message:
-                OutgoingMessage::Request(ServerRequest::ToolRequestUserInput {
+                OutgoingMessage::Request(ServerRequest::FileChangeRequestApproval {
                     request_id: sent_request_id,
                     ..
                 }),

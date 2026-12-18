@@ -13,6 +13,8 @@ test("subscribeIpcState ignores invalid listeners", () => {
     ["subscribeReviewImagePreview", "codex:browser:review-image"],
     ["subscribeTerminalState", "codex:terminal:state"],
     ["subscribeLocalDirectoryChanges", "codex:fileTree:change"],
+    ["subscribeUserInputRequests", "codex:userInput:request"],
+    ["subscribeUserInputResolved", "codex:userInput:resolved"],
   ]) {
     const ipcRenderer = new EventEmitter();
     ipcRenderer.invoke = async () => ({ ok: true });
@@ -49,6 +51,8 @@ test("subscribeIpcState delivers valid state and unsubscribes cleanly", () => {
     ["subscribeReviewImagePreview", "codex:browser:review-image"],
     ["subscribeTerminalState", "codex:terminal:state"],
     ["subscribeLocalDirectoryChanges", "codex:fileTree:change"],
+    ["subscribeUserInputRequests", "codex:userInput:request"],
+    ["subscribeUserInputResolved", "codex:userInput:resolved"],
   ]) {
     const ipcRenderer = new EventEmitter();
     ipcRenderer.invoke = async () => ({ ok: true });
@@ -285,4 +289,40 @@ test("packaged preload keeps batch config write and omits removed IPC bridges", 
   ]);
   assert.doesNotMatch(mainSource, /["']codex:writeConfigValue["']/);
   assert.doesNotMatch(mainSource, /["']codex:terminal:reattach["']/);
+});
+
+
+test("packaged preload exposes the user input answer and cancel channels", async () => {
+  const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
+  const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  const invocations = [];
+  let exposedApi = null;
+  const ipcRenderer = new EventEmitter();
+  ipcRenderer.invoke = async (channel, ...args) => {
+    invocations.push({ channel, args });
+    return { ok: true };
+  };
+  vm.runInNewContext(preloadSource, {
+    require(specifier) {
+      assert.equal(specifier, "electron");
+      return {
+        contextBridge: {
+          exposeInMainWorld(name, api) {
+            assert.equal(name, "codexDesktop");
+            exposedApi = api;
+          },
+        },
+        ipcRenderer,
+      };
+    },
+  });
+  await exposedApi.respondUserInputRequest({ requestId: "req-1", answers: {} });
+  await exposedApi.cancelUserInputRequest({ requestId: "req-1" });
+  assert.deepEqual(invocations, [
+    { channel: "codex:userInput:respond", args: [{ requestId: "req-1", answers: {} }] },
+    { channel: "codex:userInput:cancel", args: [{ requestId: "req-1" }] },
+  ]);
+  assert.match(mainSource, /ipcMain\.handle\("codex:userInput:respond"/);
+  assert.match(mainSource, /ipcMain\.handle\("codex:userInput:cancel"/);
+  assert.match(mainSource, /userInputBroker\.request\(/);
 });

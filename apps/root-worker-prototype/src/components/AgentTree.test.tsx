@@ -300,11 +300,6 @@ test("AgentTreeNode lifecycle text and status dot share the typed status label",
       "Waiting on approval",
     ],
     [
-      { type: "active", activeFlags: ["waitingOnUserInput"] },
-      "waiting-input",
-      "Waiting on input",
-    ],
-    [
       { type: "waiting", reason: "child" },
       "waiting-subagent",
       "Waiting on subagent",

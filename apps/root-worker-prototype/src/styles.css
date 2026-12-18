@@ -1689,11 +1689,6 @@ body.macos-window-chrome
   background: #ca8a04;
 }
 
-.tree-inline-status.waiting-input {
-  color: #2563eb;
-  background: #2563eb;
-}
-
 .tree-inline-status.waiting-subagent {
   color: #2563eb;
   background: #2563eb;
@@ -1735,11 +1730,6 @@ body.macos-window-chrome
 .status-dot.waiting-approval {
   color: #ca8a04;
   background: #ca8a04;
-}
-
-.status-dot.waiting-input {
-  color: #2563eb;
-  background: #2563eb;
 }
 
 .status-dot.waiting-subagent {
@@ -2089,6 +2079,86 @@ body.macos-window-chrome
 .approval-request-action:disabled {
   cursor: default;
   opacity: 0.55;
+}
+
+.user-input-strip .approval-request-card {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.user-input-strip .approval-request-actions {
+  grid-column: 2;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+
+.user-input-question {
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.user-input-question legend {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 0;
+  color: #292524;
+  font-size: 12px;
+}
+
+.user-input-question legend .user-input-header {
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.user-input-options {
+  display: grid;
+  gap: 4px;
+}
+
+.user-input-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 7px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.user-input-option span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.user-input-option strong {
+  color: #18181b;
+  font-size: 12px;
+}
+
+.user-input-option small {
+  color: #78716c;
+  font-size: 11px;
+}
+
+.user-input-notes {
+  width: 100%;
+  min-height: 30px;
+  padding: 6px 8px;
+  border: 1px solid rgba(16, 24, 40, 0.14);
+  border-radius: 7px;
+  background: #ffffff;
+  color: #18181b;
+  font: inherit;
+  font-size: 12px;
+  box-sizing: border-box;
 }
 
 .run-config-picker {

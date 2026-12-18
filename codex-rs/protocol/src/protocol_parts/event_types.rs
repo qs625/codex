@@ -118,8 +118,6 @@ pub enum EventMsg {
 
     RequestPermissions(RequestPermissionsEvent),
 
-    RequestUserInput(RequestUserInputEvent),
-
     DynamicToolCallRequest(DynamicToolCallRequest),
 
     DynamicToolCallResponse(DynamicToolCallResponseEvent),
@@ -591,7 +589,6 @@ pub enum ThreadLifecycleStatus {
 pub enum ThreadLifecycleActiveFlag {
     Running,
     WaitingOnApproval,
-    WaitingOnUserInput,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]

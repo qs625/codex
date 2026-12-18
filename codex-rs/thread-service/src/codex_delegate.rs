@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_channel::Sender;
@@ -10,10 +9,7 @@ use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ExecApprovalRequestEvent;
-use protocol::protocol::McpInvocation;
 use protocol::protocol::Op;
-use protocol::protocol::RequestUserInputEvent;
-use protocol::protocol::ReviewDecision;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use protocol::protocol::Submission;
@@ -22,12 +18,9 @@ use protocol::request_permissions::PermissionGrantScope;
 use protocol::request_permissions::RequestPermissionsArgs;
 use protocol::request_permissions::RequestPermissionsEvent;
 use protocol::request_permissions::RequestPermissionsResponse;
-use protocol::request_user_input::RequestUserInputArgs;
-use protocol::request_user_input::RequestUserInputResponse;
 use protocol::user_input::UserInput;
 use serde_json::Value;
 use std::time::Duration;
-use tokio::sync::Mutex;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -43,11 +36,6 @@ use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use auth_types::SharedAuthRuntime;
 use guardian::GuardianApprovalRequest;
-use mcp_service::build_guardian_mcp_tool_review_request;
-use mcp_types::MCP_TOOL_APPROVAL_ACCEPT;
-use mcp_types::MCP_TOOL_APPROVAL_ACCEPT_FOR_SESSION;
-use mcp_types::MCP_TOOL_APPROVAL_DECLINE_SYNTHETIC;
-use mcp_types::is_mcp_tool_approval_question_id;
 use model_service_api::SharedModelProviderAuthManager;
 use protocol::error::ProtocolErr;
 use protocol::protocol::InitialHistory;
@@ -161,17 +149,12 @@ pub(crate) async fn run_codex_thread_interactive(
     let parent_session_clone = Arc::clone(&parent_session);
     let parent_ctx_clone = Arc::clone(&parent_ctx);
     let codex_for_events = Arc::clone(&codex);
-    // Cache delegated MCP invocations so guardian can recover the full tool call
-    // context when the later legacy RequestUserInput approval event only carries
-    // a call_id plus approval question metadata.
-    let pending_mcp_invocations = Arc::new(Mutex::new(HashMap::<String, McpInvocation>::new()));
     tokio::spawn(async move {
         forward_events(
             codex_for_events,
             tx_sub,
             parent_session_clone,
             parent_ctx_clone,
-            pending_mcp_invocations,
             cancel_token_events,
         )
         .await;
@@ -281,7 +264,6 @@ async fn forward_events(
     tx_sub: Sender<Event>,
     parent_session: Arc<Session>,
     parent_ctx: Arc<TurnContext>,
-    pending_mcp_invocations: Arc<Mutex<HashMap<String, McpInvocation>>>,
     cancel_token: CancellationToken,
 ) {
     let cancelled = cancel_token.cancelled();
@@ -373,27 +355,8 @@ async fn forward_events(
                     }
                     Event {
                         id,
-                        msg: EventMsg::RequestUserInput(event),
-                    } => {
-                        handle_request_user_input(
-                            &codex,
-                            id,
-                            &parent_session,
-                            &parent_ctx,
-                            &pending_mcp_invocations,
-                            event,
-                            &cancel_token,
-                        )
-                        .await;
-                    }
-                    Event {
-                        id,
                         msg: EventMsg::McpToolCallBegin(event),
                     } => {
-                        pending_mcp_invocations
-                            .lock()
-                            .await
-                            .insert(event.call_id.clone(), event.invocation.clone());
                         if !forward_event_or_shutdown(
                             &codex,
                             &tx_sub,
@@ -412,7 +375,6 @@ async fn forward_events(
                         id,
                         msg: EventMsg::McpToolCallEnd(event),
                     } => {
-                        pending_mcp_invocations.lock().await.remove(&event.call_id);
                         if !forward_event_or_shutdown(
                             &codex,
                             &tx_sub,
@@ -690,129 +652,6 @@ async fn handle_patch_approval(
         .await;
 }
 
-async fn handle_request_user_input(
-    codex: &Codex,
-    id: String,
-    parent_session: &Arc<Session>,
-    parent_ctx: &Arc<TurnContext>,
-    pending_mcp_invocations: &Arc<Mutex<HashMap<String, McpInvocation>>>,
-    event: RequestUserInputEvent,
-    cancel_token: &CancellationToken,
-) {
-    if routes_approval_to_guardian(
-        &parent_ctx.approval_policy.value(),
-        parent_ctx.config.approvals_reviewer,
-    ) && let Some(response) = maybe_auto_review_mcp_request_user_input(
-        parent_session,
-        parent_ctx,
-        pending_mcp_invocations,
-        &event,
-        cancel_token,
-    )
-    .await
-    {
-        let _ = codex.submit(Op::UserInputAnswer { id, response }).await;
-        return;
-    }
-
-    let args = RequestUserInputArgs {
-        questions: event.questions,
-    };
-    let response_fut =
-        parent_session.request_user_input(parent_ctx, parent_ctx.sub_id.clone(), args);
-    let response = await_user_input_with_cancel(
-        response_fut,
-        parent_session,
-        &parent_ctx.sub_id,
-        cancel_token,
-    )
-    .await;
-    let _ = codex.submit(Op::UserInputAnswer { id, response }).await;
-}
-
-/// Intercepts delegated legacy MCP approval prompts on the RequestUserInput
-/// compatibility path and, when guardian is active, answers them
-/// programmatically after running the guardian review.
-///
-/// The RequestUserInput event only carries `call_id` plus approval question
-/// metadata, so this helper joins it back to the cached `McpToolCallBegin`
-/// invocation in order to rebuild the full guardian review request.
-async fn maybe_auto_review_mcp_request_user_input(
-    parent_session: &Arc<Session>,
-    parent_ctx: &Arc<TurnContext>,
-    pending_mcp_invocations: &Arc<Mutex<HashMap<String, McpInvocation>>>,
-    event: &RequestUserInputEvent,
-    cancel_token: &CancellationToken,
-) -> Option<RequestUserInputResponse> {
-    // TODO(ccunningham): Support delegated MCP approval elicitations here too after
-    // coordinating with @fouad. Today guardian only auto-reviews the RequestUserInput
-    // compatibility path for delegated MCP approvals.
-    let question = event
-        .questions
-        .iter()
-        .find(|question| is_mcp_tool_approval_question_id(&question.id))?;
-    let invocation = pending_mcp_invocations
-        .lock()
-        .await
-        .get(&event.call_id)
-        .cloned()?;
-    let metadata = parent_session
-        .services
-        .mcp_service
-        .lookup_tool_metadata(
-            Arc::clone(parent_session) as Arc<dyn thread_service_api::ThreadContextCapability>,
-            Arc::clone(parent_ctx) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-            &invocation.server,
-            &invocation.tool,
-        )
-        .await;
-    let decision = parent_session
-        .services
-        .approval_service
-        .review_guardian_request(GuardianReviewDispatch {
-            session: Arc::clone(parent_session)
-                as Arc<dyn approval_service_api::ApprovalSessionCapability>,
-            turn: Arc::clone(parent_ctx) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-            review_id: uuid::Uuid::new_v4().to_string(),
-            request: build_guardian_mcp_tool_review_request(
-                &event.call_id,
-                &invocation,
-                metadata.as_ref(),
-            ),
-            retry_reason: None,
-            approval_request_source: GuardianApprovalRequestSource::DelegatedSubagent,
-            cancellation_token: Some(cancel_token.child_token()),
-        })
-        .await
-        .decision;
-    let selected_label = match decision {
-        ReviewDecision::ApprovedForSession => question
-            .options
-            .as_ref()
-            .and_then(|options| {
-                options
-                    .iter()
-                    .find(|option| option.label == MCP_TOOL_APPROVAL_ACCEPT_FOR_SESSION)
-            })
-            .map(|option| option.label.clone())
-            .unwrap_or_else(|| MCP_TOOL_APPROVAL_ACCEPT.to_string()),
-        ReviewDecision::Approved
-        | ReviewDecision::ApprovedExecpolicyAmendment { .. }
-        | ReviewDecision::NetworkPolicyAmendment { .. } => MCP_TOOL_APPROVAL_ACCEPT.to_string(),
-        ReviewDecision::Denied | ReviewDecision::TimedOut | ReviewDecision::Abort => {
-            MCP_TOOL_APPROVAL_DECLINE_SYNTHETIC.to_string()
-        }
-    };
-    Some(RequestUserInputResponse {
-        answers: HashMap::from([(
-            question.id.clone(),
-            protocol::request_user_input::RequestUserInputAnswer {
-                answers: vec![selected_label],
-            },
-        )]),
-    })
-}
-
 async fn handle_request_permissions(
     codex: &Codex,
     parent_session: &Arc<Session>,
@@ -845,32 +684,6 @@ async fn handle_request_permissions(
             response,
         })
         .await;
-}
-
-async fn await_user_input_with_cancel<F>(
-    fut: F,
-    parent_session: &Session,
-    sub_id: &str,
-    cancel_token: &CancellationToken,
-) -> RequestUserInputResponse
-where
-    F: core::future::Future<Output = Option<RequestUserInputResponse>>,
-{
-    tokio::select! {
-        biased;
-        _ = cancel_token.cancelled() => {
-            let empty = RequestUserInputResponse {
-                answers: HashMap::new(),
-            };
-            parent_session
-                .notify_user_input_response(sub_id, empty.clone())
-                .await;
-            empty
-        }
-        response = fut => response.unwrap_or_else(|| RequestUserInputResponse {
-            answers: HashMap::new(),
-        }),
-    }
 }
 
 async fn await_request_permissions_with_cancel<F>(

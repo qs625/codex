@@ -21,7 +21,8 @@ import {
 import { createPortal } from "react-dom";
 
 import { AgentTreeNode } from "./AgentTree";
-import { ApprovalRequestsPanel, ThinkingIndicator } from "./Conversation";
+import { ApprovalRequestsPanel, ThinkingIndicator, UserInputRequestsPanel } from "./Conversation";
+import type { UserInputDraft } from "../lib/userInputRequests";
 import {
   ConversationVirtualList,
   type ConversationVirtualExtraRow,
@@ -96,6 +97,7 @@ import type {
   DraftSkill,
   ApprovalDecision,
   ApprovalRequest,
+  PendingUserInputRequest,
   AgentTypeListResponse,
   AgentTypeOption,
   NewThreadDraft,
@@ -1300,6 +1302,7 @@ function ConversationPanelImpl({
   availableSkills,
   availableWorkflows,
   approvalRequests,
+  userInputRequests,
   conversationCells,
   conversationScrollRef,
   conversationRestoreScroll,
@@ -1338,6 +1341,8 @@ function ConversationPanelImpl({
   onRemoveDraftSkill,
   onReopenDraftAnnotation,
   onRespondApproval,
+  onRespondUserInput,
+  onCancelUserInput,
   onResumeGoal,
   onRunSlashCommand,
   onUpdateRunConfig,
@@ -1358,6 +1363,7 @@ function ConversationPanelImpl({
   availableSkills: ThreadSkill[];
   availableWorkflows: WorkflowSummary[];
   approvalRequests: ApprovalRequest[];
+  userInputRequests: PendingUserInputRequest[];
   conversationCells: ConversationCell[];
   conversationScrollRef: RefObject<HTMLDivElement | null>;
   conversationRestoreScroll?: ConversationScrollMemory | null;
@@ -1403,6 +1409,11 @@ function ConversationPanelImpl({
     request: ApprovalRequest,
     decision: ApprovalDecision,
   ) => void;
+  onRespondUserInput: (
+    request: PendingUserInputRequest,
+    drafts: Record<string, UserInputDraft>,
+  ) => void;
+  onCancelUserInput: (request: PendingUserInputRequest) => void;
   onResumeGoal: () => void;
   onRunSlashCommand: (commandId: ComposerSlashCommandId) => void;
   onUpdateRunConfig: (selection: RunConfigSelection) => void;
@@ -1886,6 +1897,12 @@ function ConversationPanelImpl({
       <ApprovalRequestsPanel
         requests={approvalRequests}
         onRespond={onRespondApproval}
+      />
+
+      <UserInputRequestsPanel
+        requests={userInputRequests}
+        onRespond={onRespondUserInput}
+        onCancel={onCancelUserInput}
       />
 
       <div
