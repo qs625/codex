@@ -2796,6 +2796,7 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
     );
     outcome.skills[0].description = "skill v2".into();
     context.turn_skills = TurnSkillsContext::new(Arc::new(outcome));
+    let history = session.clone_history().await;
     let before = history.raw_items().len();
     session
         .record_context_updates_and_set_reference_context_item(&context)
