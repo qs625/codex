@@ -258,70 +258,12 @@ impl Config {
         resolve_cli_auth_credentials_store_mode(configured, env!("CARGO_PKG_VERSION"))
     }
 
-    /// Resolve plugin discovery without constructing a cwd-dependent runtime Config.
-    pub fn plugin_discovery_input(
-        stack: &ConfigLayerStack,
-    ) -> std::io::Result<PluginsConfigInput> {
-        let cfg: ConfigToml = stack.effective_config().try_into()
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-        let profile = cfg.get_config_profile(None)?;
-        let features = Features::from_sources(
-            FeatureConfigSource {
-                features: cfg.features.as_ref(),
-                experimental_use_unified_exec_tool: cfg.experimental_use_unified_exec_tool,
-            },
-            FeatureConfigSource {
-                features: profile.features.as_ref(),
-                experimental_use_unified_exec_tool: profile.experimental_use_unified_exec_tool,
-            },
-            FeatureOverrides::default(),
-        );
-        let features = ManagedFeatures::from_configured(features, stack.requirements().feature_requirements.clone())?;
-        Ok(PluginsConfigInput::new(
-            plugin_config_layer_stack_from_config_layer_stack(stack),
-            features.enabled(Feature::Plugins),
-            features.enabled(Feature::RemotePlugin),
-            features.enabled(Feature::PluginHooks),
-            profile.chatgpt_base_url.or(cfg.chatgpt_base_url)
-                .unwrap_or_else(|| "https://chatgpt.com/backend-api/".into()),
-        ))
-    }
-
-    /// Build the plugin-manager input from the effective config.
-    pub fn plugins_config_input(&self) -> PluginsConfigInput {
-        PluginsConfigInput::new(
-            plugin_config_layer_stack_from_config_layer_stack(&self.config_layer_stack),
-            self.features.enabled(Feature::Plugins),
-            self.features.enabled(Feature::RemotePlugin),
-            self.features.enabled(Feature::PluginHooks),
-            self.chatgpt_base_url.clone(),
-        )
-    }
-
-    pub async fn to_mcp_config(&self, plugins_manager: &dyn PluginRuntime) -> McpConfig {
-        let plugins_input = self.plugins_config_input();
-        let loaded_plugins = plugins_manager.plugins_for_config(&plugins_input).await;
+    pub async fn to_mcp_config(&self) -> McpConfig {
         let mut configured_mcp_servers = self.mcp_servers.get().clone();
-        for plugin in loaded_plugins
-            .plugins()
-            .iter()
-            .filter(|plugin| plugin.is_active())
-        {
-            let mut plugin_mcp_servers = plugin.mcp_servers.clone();
-            filter_plugin_mcp_servers_by_requirements(
-                &plugin.config_name,
-                &mut plugin_mcp_servers,
-                self.config_layer_stack.requirements().plugins.as_ref(),
-            );
-            for (name, plugin_server) in plugin_mcp_servers {
-                configured_mcp_servers.entry(name).or_insert(plugin_server);
-            }
-        }
         if let Some(mcp_requirements) = self.config_layer_stack.requirements().mcp_servers.as_ref()
             && mcp_requirements.value.is_empty()
         {
-            // A present empty allowlist bans configurable MCPs, including plugin MCPs merged
-            // above.
+            // A present empty allowlist bans configurable MCPs.
             filter_mcp_servers_by_requirements(&mut configured_mcp_servers, Some(mcp_requirements));
         }
 
@@ -342,7 +284,6 @@ impl Config {
                     self.features.enabled(Feature::AuthElicitation),
                 ),
             configured_mcp_servers,
-            plugin_capability_summaries: loaded_plugins.capability_summaries().to_vec(),
         }
     }
 

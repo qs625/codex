@@ -150,7 +150,7 @@ mod tests {
             ThreadConfigSource::Session(SessionThreadConfig {
                 model_provider: Some("local".to_string()),
                 model_providers: HashMap::from([("local".to_string(), test_provider("local"))]),
-                features: BTreeMap::from([("plugins".to_string(), false)]),
+                features: BTreeMap::from([("tool_search".to_string(), false)]),
             }),
             ThreadConfigSource::User(UserThreadConfig::default()),
         ]);
@@ -169,7 +169,7 @@ mod tests {
                 ThreadConfigSource::Session(SessionThreadConfig {
                     model_provider: Some("local".to_string()),
                     model_providers: HashMap::from([("local".to_string(), test_provider("local"))]),
-                    features: BTreeMap::from([("plugins".to_string(), false)]),
+                    features: BTreeMap::from([("tool_search".to_string(), false)]),
                 }),
                 ThreadConfigSource::User(UserThreadConfig::default()),
             ]

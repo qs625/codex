@@ -4,8 +4,6 @@ use config_state::ConfigLayerStackOrdering;
 use hooks_api::HookConfigLayerEntry;
 use hooks_api::HookConfigLayerStack;
 use hooks_api::HookManagedHooksRequirement;
-use plugin_service_api::PluginConfigLayerEntry;
-use plugin_service_api::PluginConfigLayerStack;
 use skill_service_api::SkillConfigLayerEntry;
 use skill_service_api::SkillConfigLayerStack;
 
@@ -91,27 +89,6 @@ pub fn skill_config_layer_stack_from_config_layer_stack(
         })
         .collect();
     SkillConfigLayerStack::new(layers)
-}
-
-pub fn plugin_config_layer_stack_from_config_layer_stack(
-    config_layer_stack: &ConfigLayerStack,
-) -> PluginConfigLayerStack {
-    let layers = config_layer_stack
-        .get_layers(
-            ConfigLayerStackOrdering::LowestPrecedenceFirst,
-            /*include_disabled*/ true,
-        )
-        .into_iter()
-        .map(|layer| {
-            PluginConfigLayerEntry::new_with_config_folder(
-                layer.name.clone(),
-                layer.config.clone(),
-                layer.config_folder(),
-                layer.is_disabled(),
-            )
-        })
-        .collect();
-    PluginConfigLayerStack::new(layers)
 }
 
 #[cfg(test)]

@@ -179,7 +179,6 @@ impl Config {
             feature_requirements,
             managed_hooks: _,
             mcp_servers,
-            plugins: _,
             exec_policy: _,
             enforce_residency,
             network: network_requirements,
@@ -192,6 +191,11 @@ impl Config {
             .startup_warnings()
             .unwrap_or_default()
             .to_vec();
+        if !cfg.plugins.is_empty() || !cfg.marketplaces.is_empty() || cfg.tool_suggest.is_some() {
+            let message = "The `plugins`, `marketplaces`, and `tool_suggest` settings were removed and are now ignored. Remove them from config.toml.";
+            tracing::warn!("{message}");
+            startup_warnings.push(message.to_string());
+        }
 
         // Destructure ConfigOverrides fully to ensure all overrides are applied.
         let ConfigOverrides {
@@ -266,7 +270,6 @@ impl Config {
                 .clone(),
             None => ConfigProfile::default(),
         };
-        let tool_suggest = resolve_tool_suggest_config(&cfg, &config_layer_stack);
         let feature_overrides = FeatureOverrides {
             web_search_request: override_tools_web_search_request,
         };
@@ -1325,7 +1328,6 @@ impl Config {
                 .as_ref()
                 .and_then(|feedback| feedback.enabled)
                 .unwrap_or(true),
-            tool_suggest,
             tui_notifications: cfg
                 .tui
                 .as_ref()

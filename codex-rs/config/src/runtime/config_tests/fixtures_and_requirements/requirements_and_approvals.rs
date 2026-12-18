@@ -118,7 +118,6 @@ async fn explicit_sandbox_mode_falls_back_when_disallowed_by_requirements() -> s
         feature_requirements: None,
         hooks: None,
         mcp_servers: None,
-        plugins: None,
         apps: None,
         rules: None,
         enforce_residency: None,
@@ -386,35 +385,34 @@ async fn explicit_approval_policy_falls_back_when_disallowed_by_requirements() -
 }
 
 #[tokio::test]
-async fn resource_discovery_inputs_match_runtime_auth_and_managed_plugins() -> std::io::Result<()> {
-    for mode in ["keyring", "auto"] {
-        for (configured, required, expected) in [
-            (false, None, false), (true, None, true),
-            (true, Some(false), false), (false, Some(true), true),
-        ] {
-            let home = TempDir::new()?;
-            std::fs::write(home.path().join("config.toml"), format!(
-                "cli_auth_credentials_store='{mode}'\nchatgpt_base_url='https://example.test/backend'\n[features]\nplugins={configured}\n"
-            ))?;
-            let config = ConfigBuilder::without_managed_config_for_tests()
-                .codex_home(home.path().to_path_buf())
-                .cloud_requirements(CloudRequirementsLoader::new(async move {
-                    Ok(required.map(|enabled| config_service::ConfigRequirementsToml {
-                        feature_requirements: Some(config_service::FeatureRequirementsToml {
-                            entries: BTreeMap::from([("plugins".to_owned(), enabled)]),
-                        }),
-                        ..Default::default()
-                    }))
-                })).build().await?;
-            let raw = if mode == "keyring" { AuthCredentialsStoreMode::Keyring } else { AuthCredentialsStoreMode::Auto };
-            assert_eq!(Config::discovery_auth_credentials_store_mode(raw), config.cli_auth_credentials_store_mode);
-            assert_eq!(config.cli_auth_credentials_store_mode, AuthCredentialsStoreMode::File);
-            let input = Config::plugin_discovery_input(&config.config_layer_stack)?;
-            assert_eq!(input.plugins_enabled, expected);
-            assert_eq!(input.plugins_enabled, config.plugins_config_input().plugins_enabled);
-            assert_eq!(input.chatgpt_base_url, "https://example.test/backend");
-        }
-    }
+async fn legacy_plugins_feature_and_requirement_are_ignored_with_warning() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    std::fs::write(
+        home.path().join("config.toml"),
+        "[features]
+plugins=true
+",
+    )?;
+    let config = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(home.path().to_path_buf())
+        .cloud_requirements(CloudRequirementsLoader::new(async move {
+            Ok(Some(config_service::ConfigRequirementsToml {
+                feature_requirements: Some(config_service::FeatureRequirementsToml {
+                    entries: BTreeMap::from([("plugins".to_owned(), true)]),
+                }),
+                ..Default::default()
+            }))
+        }))
+        .build()
+        .await?;
+    assert!(
+        config
+            .startup_warnings
+            .iter()
+            .any(|warning| warning.contains("Ignoring unknown `features` requirement `plugins`")),
+        "{:?}",
+        config.startup_warnings
+    );
     Ok(())
 }
 

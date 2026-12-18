@@ -16,7 +16,6 @@ use config_types::Notice;
 use config_types::OAuthCredentialsStoreMode;
 use config_types::OtelConfig;
 use config_types::SessionPickerViewMode;
-use config_types::ToolSuggestConfig;
 use config_types::TuiKeymap;
 use config_types::TuiNotificationSettings;
 use config_types::TuiPetAnchor;
@@ -490,9 +489,6 @@ pub struct Config {
     /// When `false`, disables feedback collection across Codex product surfaces.
     /// Defaults to `true`.
     pub feedback_enabled: bool,
-
-    /// Configured discoverable tools for tool suggestions.
-    pub tool_suggest: ToolSuggestConfig,
 
     /// OTEL configuration (exporter type, endpoint, headers, etc.).
     pub otel: OtelConfig,

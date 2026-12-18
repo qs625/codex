@@ -102,7 +102,7 @@ mod tests {
             ThreadConfigSource::Session(SessionThreadConfig {
                 model_provider: Some("local".to_string()),
                 model_providers: HashMap::from([("local".to_string(), test_provider("local"))]),
-                features: BTreeMap::from([("plugins".to_string(), false)]),
+                features: BTreeMap::from([("tool_search".to_string(), false)]),
             }),
         ]);
         let layers = load_thread_config_layers(
@@ -135,7 +135,7 @@ mod tests {
                     supports_websockets = true
 
                     [features]
-                    plugins = false
+                    tool_search = false
                 }
                 .into()
             )]

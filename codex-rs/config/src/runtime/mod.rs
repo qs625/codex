@@ -15,7 +15,6 @@ use config_requirements::FeatureRequirementsToml;
 use config_requirements::FilesystemConstraints;
 use config_requirements::McpServerIdentity;
 use config_requirements::McpServerRequirement;
-use config_requirements::PluginRequirementsToml;
 use config_requirements::SandboxModeRequirement;
 use config_requirements::Sourced;
 use config_requirements::sandbox_mode_requirement_for_permission_profile;
@@ -38,9 +37,6 @@ use config_types::McpServerTransportConfig;
 use config_types::MemoriesConfig;
 use config_types::OAuthCredentialsStoreMode;
 use config_types::ThreadStoreToml;
-use config_types::ToolSuggestConfig;
-use config_types::ToolSuggestDisabledTool;
-use config_types::ToolSuggestDiscoverable;
 use config_types::UriBasedFileOpener;
 use config_types::WindowsSandboxModeToml;
 use features::Feature;
@@ -68,8 +64,6 @@ use model_service_api::built_in_model_providers;
 use model_service_api::merge_configured_model_providers;
 use model_service_api::validate_model_providers;
 use model_service_api::validate_oss_provider;
-use plugin_service_api::PluginRuntime;
-use plugin_service_api::PluginsConfigInput;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::Personality;
 use protocol::config_types::ProfileV2Name;
@@ -129,7 +123,6 @@ mod runtime_config;
 #[cfg(test)]
 mod schema;
 mod session_overlay;
-mod tool_suggest;
 pub use crate::loader::ConfigLoadOptions;
 pub use crate::loader::LoaderOverrides;
 pub use crate::loader::ProjectConfig;
@@ -149,13 +142,11 @@ pub use config_types::ConstraintResult;
 pub use network_proxy_api::NetworkProxyAuditMetadata;
 pub use layer_stacks::child_uses_parent_exec_policy;
 pub use layer_stacks::hook_config_layer_stack_from_config_layer_stack;
-pub use layer_stacks::plugin_config_layer_stack_from_config_layer_stack;
 pub use layer_stacks::skill_config_layer_stack_from_config_layer_stack;
 pub use managed_features::ManagedFeatures;
 use mcp_requirements::apply_requirement_constrained_value;
 use mcp_requirements::constrain_mcp_servers;
 use mcp_requirements::filter_mcp_servers_by_requirements;
-use mcp_requirements::filter_plugin_mcp_servers_by_requirements;
 use model_settings::load_model_catalog;
 use model_settings::validate_model_options;
 pub use network_proxy_spec::NetworkProxySpec;
@@ -175,10 +166,18 @@ pub use session_overlay::EffectiveSessionConfigOverlay;
 pub use session_overlay::SessionConfigOverlay;
 pub use session_overlay::build_effective_session_config_from_session_overlay;
 pub use session_overlay::build_per_turn_config_from_session_overlay;
-use tool_suggest::is_session_layer;
-use tool_suggest::resolve_tool_suggest_config;
-pub use tool_suggest::resolve_tool_suggest_config_from_layer_stack;
-use tool_suggest::thread_store_config;
+
+fn is_session_layer(source: &ConfigLayerSource) -> bool {
+    matches!(source, ConfigLayerSource::SessionFlags)
+}
+
+fn thread_store_config(thread_store: Option<ThreadStoreToml>) -> ThreadStoreConfig {
+    match thread_store {
+        Some(ThreadStoreToml::Local {}) => ThreadStoreConfig::Local,
+        Some(ThreadStoreToml::InMemory { id }) => ThreadStoreConfig::InMemory { id },
+        None => ThreadStoreConfig::Local,
+    }
+}
 
 use feature_resolvers::network_proxy_toml_config;
 use feature_resolvers::resolve_multi_agent_v2_config;

@@ -13,8 +13,6 @@ auth-types = { workspace = true }
 config-types = { workspace = true }
 connectors = { workspace = true }
 connectors-api = { workspace = true }
-plugin-service = { workspace = true }
-plugin-service-api = { workspace = true }
 login = { workspace = true }
 model-service = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

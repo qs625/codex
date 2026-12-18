@@ -494,17 +494,16 @@ async fn to_mcp_config_preserves_auth_elicitation_feature_from_config() -> std::
         codex_home.abs(),
     )
     .await?;
-    let plugin_runtime = TestPluginRuntime::default();
 
     // Auth elicitation is stable and on by default.
-    let mcp_config = config.to_mcp_config(&plugin_runtime).await;
+    let mcp_config = config.to_mcp_config().await;
     assert_eq!(
         mcp_config.client_elicitation_support,
         mcp_types::McpClientElicitationSupport::AuthElicitation
     );
 
     let _ = config.features.disable(Feature::AuthElicitation);
-    let mcp_config = config.to_mcp_config(&plugin_runtime).await;
+    let mcp_config = config.to_mcp_config().await;
     assert_eq!(
         mcp_config.client_elicitation_support,
         mcp_types::McpClientElicitationSupport::Disabled

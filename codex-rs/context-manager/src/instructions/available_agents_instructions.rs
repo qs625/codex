@@ -1,6 +1,5 @@
 use agent_roles::AgentCapabilityAllowlist;
 use agent_roles::AgentRoleConfig;
-use agent_roles::AgentRoleSource;
 
 use super::ContextualUserFragment;
 
@@ -34,7 +33,7 @@ impl AvailableAgentsInstructions {
                 Some(AvailableAgent {
                     name: name.clone(),
                     description: role.description.clone()?,
-                    source: render_source(name, role),
+                    source: render_source(role),
                     model: role.model.clone(),
                     model_reasoning_effort: role.model_reasoning_effort.clone(),
                     tools: role.tool_allowlist.clone(),
@@ -118,14 +117,10 @@ impl ContextualUserFragment for AvailableAgentsInstructions {
     }
 }
 
-fn render_source(name: &str, role: &AgentRoleConfig) -> Option<String> {
-    match &role.source {
-        Some(AgentRoleSource::Plugin { plugin_id }) => Some(format!("plugin: {plugin_id}/{name}")),
-        None => role
-            .source_path
-            .as_ref()
-            .map(|path| path.display().to_string()),
-    }
+fn render_source(role: &AgentRoleConfig) -> Option<String> {
+    role.source_path
+        .as_ref()
+        .map(|path| path.display().to_string())
 }
 
 fn render_allowlist(label: &str, allowlist: &AgentCapabilityAllowlist) -> Option<String> {
@@ -159,8 +154,7 @@ mod tests {
     use crate::ContextualUserFragment;
     use agent_roles::AgentCapabilityAllowlist;
     use agent_roles::AgentRoleConfig;
-    use agent_roles::AgentRoleSource;
-
+    
     use super::AvailableAgentsInstructions;
     use super::MAX_RENDERED_AGENTS;
 
@@ -172,9 +166,6 @@ mod tests {
                 description: Some("Review code changes.".to_string()),
                 model: Some("gpt-5.4".to_string()),
                 model_reasoning_effort: Some("high".to_string()),
-                source: Some(AgentRoleSource::Plugin {
-                    plugin_id: "code-review".to_string(),
-                }),
                 tool_allowlist: AgentCapabilityAllowlist::Patterns(vec![
                     "exec_command".to_string(),
                     "apply_patch".to_string(),
@@ -186,7 +177,7 @@ mod tests {
         .expect("agent instructions should render");
 
         assert_eq!(
-            "\n## Agents\nAgents are reusable subagent definitions. Use `spawn_agent.agent_type` to start one.\n### Available agents\n- `reviewer`: Review code changes.\n  Source: plugin: code-review/reviewer\n  Model: gpt-5.4\n  Effort: high\n  Tools: exec_command, apply_patch\n  Skills: *\n### How to use agents\n- Choose an `agent_type` whose description matches the delegated task.\n- The list above reflects agents loaded for the current turn. If `spawn_agent.cwd` points to another directory, that directory or its repository may contribute additional agent types even when they are not listed here.\n- The agent body is applied only to the spawned agent.\n",
+            "\n## Agents\nAgents are reusable subagent definitions. Use `spawn_agent.agent_type` to start one.\n### Available agents\n- `reviewer`: Review code changes.\n  Model: gpt-5.4\n  Effort: high\n  Tools: exec_command, apply_patch\n  Skills: *\n### How to use agents\n- Choose an `agent_type` whose description matches the delegated task.\n- The list above reflects agents loaded for the current turn. If `spawn_agent.cwd` points to another directory, that directory or its repository may contribute additional agent types even when they are not listed here.\n- The agent body is applied only to the spawned agent.\n",
             fragment.body()
         );
     }

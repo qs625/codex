@@ -471,7 +471,7 @@ mod tests {
                             supports_websockets: true,
                         }],
                         features: HashMap::from([
-                            ("plugins".to_string(), false),
+                            ("tool_search".to_string(), false),
                             ("tools".to_string(), true),
                         ]),
                     },
@@ -491,7 +491,7 @@ mod tests {
                 model_provider: Some("local".to_string()),
                 model_providers: HashMap::from([("local".to_string(), expected_provider())]),
                 features: BTreeMap::from([
-                    ("plugins".to_string(), false),
+                    ("tool_search".to_string(), false),
                     ("tools".to_string(), true),
                 ]),
             }),

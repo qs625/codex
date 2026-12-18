@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use auth_types::AuthManagerConfig;
 use config_types::AuthCredentialsStoreMode;
 use login::AuthMethod;
-use plugin_service_api::PluginsConfigInput;
 
 /// Resolved ChatGPT backend settings required by this crate.
 #[derive(Clone, Debug)]
@@ -13,7 +12,6 @@ pub struct ChatGptConfig {
     pub forced_chatgpt_workspace_id: Option<Vec<String>>,
     pub chatgpt_base_url: String,
     pub apps_feature_enabled: bool,
-    pub plugins_config_input: PluginsConfigInput,
 }
 
 impl ChatGptConfig {

@@ -1,7 +1,6 @@
 use crate::agents_md::DEFAULT_AGENTS_MD_FILENAME;
 use crate::agents_md::LOCAL_AGENTS_MD_FILENAME;
 use crate::config::AgentCapabilityAllowlist;
-use crate::config::AgentRoleSource;
 use crate::config::CONFIG_TOML_FILE;
 use crate::config::ThreadStoreConfig;
 use crate::config::edit::ConfigEdit;
@@ -56,8 +55,6 @@ use config_service::types::OtelExporterKind;
 use config_service::types::SandboxWorkspaceWrite;
 use config_service::types::SessionPickerViewMode;
 use config_service::types::SkillsConfig;
-use config_service::types::ToolSuggestDisabledTool;
-use config_service::types::ToolSuggestDiscoverableType;
 use config_service::types::Tui;
 use config_service::types::TuiKeymap;
 use config_service::types::TuiNotificationSettings;
@@ -69,12 +66,6 @@ use model_service_api::LMSTUDIO_OSS_PROVIDER_ID;
 use model_service_api::ModelProviderInfo;
 use model_service_api::OLLAMA_OSS_PROVIDER_ID;
 use model_service_api::WireApi;
-use plugin_service_api::LoadedPlugin;
-use plugin_service_api::PluginLoadOutcome;
-use plugin_service_api::PluginRuntime;
-use plugin_service_api::PluginRuntimeFuture;
-use plugin_service_api::PluginsConfigInput;
-use plugin_service_api::ToolSuggestDiscoverablePlugin;
 use protocol::config_types::ReasoningSummary;
 use protocol::config_types::ServiceTier;
 use protocol::config_types::ShellEnvironmentPolicy;
@@ -185,62 +176,6 @@ fn http_mcp(url: &str) -> McpServerConfig {
         oauth_resource: None,
         tools: HashMap::new(),
     }
-}
-
-#[derive(Clone, Default)]
-struct TestPluginRuntime {
-    outcome: PluginLoadOutcome,
-}
-
-impl TestPluginRuntime {
-    fn with_mcp_servers(mcp_servers: impl IntoIterator<Item = (String, McpServerConfig)>) -> Self {
-        Self {
-            outcome: PluginLoadOutcome::from_plugins(vec![LoadedPlugin {
-                config_name: "sample@test".to_string(),
-                manifest_name: Some("sample".to_string()),
-                manifest_description: None,
-                root: test_absolute_path("/tmp/test-plugin"),
-                enabled: true,
-                skill_roots: Vec::new(),
-                disabled_skill_paths: Default::default(),
-                has_enabled_skills: false,
-                mcp_servers: mcp_servers.into_iter().collect(),
-                apps: Vec::new(),
-                hook_sources: Vec::new(),
-                hook_load_warnings: Vec::new(),
-                error: None,
-            }]),
-        }
-    }
-}
-
-impl PluginRuntime for TestPluginRuntime {
-    fn plugins_for_config<'a>(
-        &'a self,
-        _config: &'a PluginsConfigInput,
-    ) -> PluginRuntimeFuture<'a, PluginLoadOutcome> {
-        let outcome = self.outcome.clone();
-        Box::pin(async move { outcome })
-    }
-
-    fn is_configured_plugin_installed(
-        &self,
-        _config: &PluginsConfigInput,
-        _plugin_id: &str,
-    ) -> bool {
-        false
-    }
-
-    fn list_tool_suggest_discoverable_plugins<'a>(
-        &'a self,
-        _config: &'a PluginsConfigInput,
-        _configured_plugin_ids: &'a std::collections::HashSet<String>,
-        _disabled_plugin_ids: &'a std::collections::HashSet<String>,
-    ) -> PluginRuntimeFuture<'a, Result<Vec<ToolSuggestDiscoverablePlugin>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-
-    fn clear_cache(&self) {}
 }
 
 async fn derive_legacy_sandbox_policy_for_test(

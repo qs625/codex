@@ -8,13 +8,10 @@ use connectors::ConnectorDirectoryCacheKey;
 use connectors::DirectoryListResponse;
 use connectors::filter::filter_disallowed_connectors;
 use connectors::merge::merge_connectors;
-use connectors::merge::merge_plugin_connectors;
 use connectors_api::AppInfo;
 use login::AuthManager;
 use login::AuthMethod;
 use login::default_client::originator;
-use plugin_service::PluginsManager;
-use plugin_service_api::AppConnectorId;
 
 use crate::ChatGptConfig;
 
@@ -49,13 +46,6 @@ pub async fn list_cached_all_connectors(config: &ChatGptConfig) -> Option<Vec<Ap
     let auth = connector_auth(config).await.ok()?;
     let cache_context = connector_directory_cache_context(config, &auth);
     let connectors = connectors::cached_directory_connectors(&cache_context)?;
-    let connectors = merge_plugin_connectors(
-        connectors,
-        plugin_apps_for_config(config)
-            .await
-            .into_iter()
-            .map(|connector_id| connector_id.0),
-    );
     Some(filter_disallowed_connectors(
         connectors,
         originator().value.as_str(),
@@ -85,13 +75,6 @@ pub async fn list_all_connectors_with_options(
         },
     )
     .await?;
-    let connectors = merge_plugin_connectors(
-        connectors,
-        plugin_apps_for_config(config)
-            .await
-            .into_iter()
-            .map(|connector_id| connector_id.0),
-    );
     Ok(filter_disallowed_connectors(
         connectors,
         originator().value.as_str(),
@@ -111,35 +94,6 @@ fn connector_directory_cache_context(
             auth.is_workspace_account(),
         ),
     )
-}
-
-async fn plugin_apps_for_config(config: &ChatGptConfig) -> Vec<AppConnectorId> {
-    let plugins_input = config.plugins_config_input.clone();
-    PluginsManager::new(config.codex_home.to_path_buf())
-        .plugins_for_config(&plugins_input)
-        .await
-        .effective_apps()
-}
-
-pub fn connectors_for_plugin_apps(
-    connectors: Vec<AppInfo>,
-    plugin_apps: &[AppConnectorId],
-) -> Vec<AppInfo> {
-    let plugin_app_ids = plugin_apps
-        .iter()
-        .map(|connector_id| connector_id.0.as_str())
-        .collect::<HashSet<_>>();
-
-    let connectors = merge_plugin_connectors(
-        connectors,
-        plugin_apps
-            .iter()
-            .map(|connector_id| connector_id.0.clone()),
-    );
-    filter_disallowed_connectors(connectors, originator().value.as_str())
-        .into_iter()
-        .filter(|connector| plugin_app_ids.contains(connector.id.as_str()))
-        .collect()
 }
 
 pub fn merge_connectors_with_accessible(
@@ -167,7 +121,6 @@ pub fn merge_connectors_with_accessible(
 mod tests {
     use super::*;
     use connectors::metadata::connector_install_url;
-    use plugin_service_api::AppConnectorId;
     use pretty_assertions::assert_eq;
 
     fn app(id: &str) -> AppInfo {
@@ -184,7 +137,6 @@ mod tests {
             install_url: None,
             is_accessible: false,
             is_enabled: true,
-            plugin_display_names: Vec::new(),
         }
     }
 
@@ -202,7 +154,6 @@ mod tests {
             install_url: Some(connector_install_url(id, id)),
             is_accessible,
             is_enabled: true,
-            plugin_display_names: Vec::new(),
         }
     }
 
@@ -232,29 +183,5 @@ mod tests {
         );
     }
 
-    #[test]
-    fn connectors_for_plugin_apps_returns_only_requested_plugin_apps() {
-        let connectors = connectors_for_plugin_apps(
-            vec![app("alpha"), app("beta")],
-            &[
-                AppConnectorId("alpha".to_string()),
-                AppConnectorId("gmail".to_string()),
-            ],
-        );
-        assert_eq!(
-            connectors,
-            vec![app("alpha"), merged_app("gmail", /*is_accessible*/ false)]
-        );
-    }
 
-    #[test]
-    fn connectors_for_plugin_apps_filters_disallowed_plugin_apps() {
-        let connectors = connectors_for_plugin_apps(
-            Vec::new(),
-            &[AppConnectorId(
-                "asdk_app_6938a94a61d881918ef32cb999ff937c".to_string(),
-            )],
-        );
-        assert_eq!(connectors, Vec::<AppInfo>::new());
-    }
 }
