@@ -18,6 +18,8 @@ async fn load_config_resolves_agent_interrupt_message() -> std::io::Result<()> {
 
     assert!(!config.agent_interrupt_message_enabled);
 
+    Ok(())
+}
 
 #[tokio::test]
 async fn model_catalog_json_loads_from_path() -> std::io::Result<()> {

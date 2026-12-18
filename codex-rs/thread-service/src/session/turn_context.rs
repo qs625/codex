@@ -1433,8 +1433,7 @@ impl Session {
             .map(|turn_environment| turn_environment.cwd.clone())
             .unwrap_or_else(|| session_configuration.cwd.clone());
         let config_started = timings.as_ref().map(|_| std::time::Instant::now());
-        let mut per_turn_config =
-            Self::build_per_turn_config(&session_configuration, cwd.clone());
+        let per_turn_config = Self::build_per_turn_config(&session_configuration, cwd.clone());
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_started) {
             timings.turn_build_config = Some(started.elapsed());
         }
