@@ -295,9 +295,7 @@ impl InboundRouter {
                         continue;
                     }
                 }
-                delivered_total += router
-                    .flush_pending(thread_id, Arc::clone(&delivery))
-                    .await;
+                delivered_total += router.flush_pending(thread_id, Arc::clone(&delivery)).await;
                 if let Ok(mut flushing) = router.flushing.lock() {
                     flushing.remove(thread_id);
                 }
@@ -1289,7 +1287,11 @@ mod tests {
         let push_sink = RecordingDelivery::healthy();
         router.register_push_peer(push_sink.clone());
 
-        assert!(router.dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1"))).await);
+        assert!(
+            router
+                .dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1")))
+                .await
+        );
 
         // Delivered exactly once, and only on the push peer.
         assert_eq!(push_sink.delivered(), vec!["om_1".to_string()]);
@@ -1317,7 +1319,11 @@ mod tests {
             .unwrap();
 
         // No push peer, no thread peer: buffered.
-        assert!(router.dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1"))).await);
+        assert!(
+            router
+                .dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1")))
+                .await
+        );
 
         let push_sink = RecordingDelivery::healthy();
         router.register_push_peer(push_sink.clone());

@@ -15,12 +15,12 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use lark::Identity;
+use lark::LarkMcpServer;
 use lark::create::AppCreator;
 use lark::events::InboundMessage;
 use lark::router::InboundRouter;
 use lark::store::Store;
-use lark::Identity;
-use lark::LarkMcpServer;
 use rmcp::ClientHandler;
 use rmcp::ServiceExt;
 use rmcp::model::ClientInfo;
@@ -99,10 +99,7 @@ async fn push_channel_receives_inbound_with_thread_id_over_real_http() {
     // 1. Real lark HTTP MCP server backed by an in-memory store.
     let store = Arc::new(Store::open_in_memory().await.expect("in-memory store"));
     let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
-    let creator = Arc::new(AppCreator::new(
-        Arc::clone(&store),
-        &std::env::temp_dir(),
-    ));
+    let creator = Arc::new(AppCreator::new(Arc::clone(&store), &std::env::temp_dir()));
     let service: StreamableHttpService<LarkMcpServer, LocalSessionManager> =
         StreamableHttpService::new(
             {
