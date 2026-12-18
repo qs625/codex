@@ -176,7 +176,6 @@ mod platform {
         let stat = match fs::read_to_string(&path) {
             Ok(stat) => stat,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
             Err(error) => return Err(error),
         };
         parse_proc_stat(&stat).map(Some)

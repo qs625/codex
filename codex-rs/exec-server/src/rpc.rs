@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::future::Future;
+use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::AtomicI64;
@@ -442,6 +443,16 @@ pub(crate) fn internal_error(message: String) -> JSONRPCErrorError {
         code: -32603,
         data: None,
         message,
+    }
+}
+
+pub(crate) fn map_fs_error(err: io::Error) -> JSONRPCErrorError {
+    match err.kind() {
+        io::ErrorKind::NotFound => not_found(err.to_string()),
+        io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied => {
+            invalid_request(err.to_string())
+        }
+        _ => internal_error(err.to_string()),
     }
 }
 
