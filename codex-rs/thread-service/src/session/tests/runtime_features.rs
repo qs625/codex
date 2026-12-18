@@ -1815,7 +1815,7 @@ async fn new_default_turn_uses_config_aware_skills_for_role_overrides() {
         .services
         .skill_service
         .skills_for_cwd(
-            &crate::build_skill_service_input_from_config(&parent_config, Vec::new()),
+            &crate::build_skill_service_input_from_config(&parent_config),
             /*force_reload*/ true,
             Some(Arc::clone(&skill_fs)),
         )
