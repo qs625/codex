@@ -90,7 +90,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <h2><span class="n">A</span>方向 A · 分组树（推荐）</h2>
 <p class="sub">保留 parent→child 结构，但在 self 下按状态分组：「进行中 1」置顶，「已完成 10」收在下方；每行回到单行（状态点 + 名称 + 右侧 role），选中行浅灰底 + 左侧 2px 黑条。活跃项永远在第一屏，已完成项变成低对比列表。</p>
 <div class="pair">
-<figure><p class="label">image_gen 方向稿</p><button type="button" class="shot" data-morpheus-review-image="assets/direction-a-grouped-tree.png" data-caption="方向 A：self 根下按「进行中 1」与「已完成 10」分组；进行中的 ui_design 置顶高亮，已完成项单行低对比，role 右对齐。" data-source="image_gen 概念稿 · 1024×1536 · 非运行截图"><img src="assets/direction-a-grouped-tree.png" alt="方向 A 概念图：左侧栏含本地/云端切换、对话列表、AGENT TREE 根 self 与「进行中 1 / 已完成 10」分组及单行节点"></button>
+<figure><p class="label">image_gen 方向稿</p><button type="button" class="shot" data-morpheus-review-image="assets/direction-a-grouped-tree.png" data-caption="方向 A：self 根 → 分组（进行中 1 / 已完成 10）→ 组内子节点，两级缩进 + 连接线；进行中的 ui_design 置顶高亮，已完成项单行低对比，role 右对齐。" data-source="image_gen 概念稿 · 1024×1536 · 非运行截图"><img src="assets/direction-a-grouped-tree.png" alt="方向 A 概念图：左侧栏含本地/云端切换、对话列表、AGENT TREE 根 self 与「进行中 1 / 已完成 10」分组及单行节点"></button>
 <figcaption><span>方向 A</span><span class="src">image_gen · 1024×1536</span></figcaption></figure>
 <div class="refbox"><h3>参考 · GitHub 文件树</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树：展开/折叠箭头 + 缩进 + 单行名称，层级靠缩进和细线表达。" data-source="真实参考截图 · 原归档 console-agent-tree/assets/ref-github-tree-expanded.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树截图：展开的目录与缩进文件列表"></button><p class="stepmeta"><b>采用：</b>单行节点、缩进 + 细连接线表达父子；展开箭头放在名称左侧。<br><b>拒绝：</b>不引入文件图标与路径面包屑。</p></div>
 </div>
@@ -137,7 +137,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <h2><span class="n">S</span>交互 storyboard（方向 A）</h2>
 <p class="sub">以下状态以方向 A 的视觉语言为准；图中节点为真实数据形态（self → 后代；1 活跃 + 10 已完成）。</p>
 <div class="grid2">
-<figure><p class="label">S1 · 默认展开</p><button type="button" class="shot" data-morpheus-review-image="assets/direction-a-grouped-tree.png" data-caption="S1 默认展开：self 根展开，「进行中 1」与「已完成 10」都带 chevron；进行中置顶显示 ui_design，已完成项在下方单行列出，role 右对齐。" data-source="image_gen 概念稿 · 1024×1536"><img src="assets/direction-a-grouped-tree.png" alt="方向 A 默认态：进行中分组置顶，已完成分组在下方"></button><figcaption><span>S1 默认展开</span></figcaption></figure>
+<figure><p class="label">S1 · 默认展开</p><button type="button" class="shot" data-morpheus-review-image="assets/direction-a-grouped-tree.png" data-caption="S1 默认展开：self 根 → 分组（进行中 1 / 已完成 10）→ 子节点两级缩进；进行中置顶显示 ui_design，已完成项在下方单行列出，role 右对齐；对话区带时间列。" data-source="image_gen 概念稿 · 1024×1536"><img src="assets/direction-a-grouped-tree.png" alt="方向 A 默认态：进行中分组置顶，已完成分组在下方"></button><figcaption><span>S1 默认展开</span></figcaption></figure>
 <figure><p class="label">S2 · 折叠已完成分组</p><button type="button" class="shot" data-morpheus-review-image="assets/storyboard-s2-collapsed.png" data-caption="S2 折叠「已完成 10」后：只剩进行中的 ui_design；折叠行 chevron 朝右，左侧连接线止于该行；折叠状态本地记忆，不影响选中与主区。" data-source="image_gen 概念稿 · 1024×1536"><img src="assets/storyboard-s2-collapsed.png" alt="方向 A 折叠态：已完成分组折叠后只保留进行中项"></button><figcaption><span>S2 折叠已完成</span></figcaption></figure>
 </div>
 <p class="stepmeta"><b>交互：</b>点分组标题整行折叠 / 展开；折叠只影响该分组，不改变选中与主区。点节点行 → 选中并打开该 Agent 的现有 conversation tab（主区对话沿用现有 ConversationPanel / Composer，不重新设计）。点根行左侧箭头 → 折叠整个 tree。</p>
@@ -149,11 +149,12 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <thead><tr><th>范围</th><th>契约</th></tr></thead>
 <tbody>
 <tr><td>保留结构</td><td>本地 / 云端 tab、「对话」独立列表、虚拟根 + parent→child agent tree、新建 Thread 入口全部保留；本稿只重做 tree 的视觉与信息层次，不改数据结构、不改对话区。</td></tr>
-<tr><td>分组规则</td><td>根下按状态分组：「进行中」= Active / Waiting；「已完成」= Done；组内保持现有排序。无活跃项时不渲染「进行中」分组标题。</td></tr>
-<tr><td>节点行</td><td>单行：状态点（4px）+ 名称（12.5px/600，截断 ellipsis）+ 右侧 role（10.5px 灰色，可省略）。选中行浅灰底 + 左侧 2px 黑条；悬停行轻微底色。</td></tr>
-<tr><td>折叠</td><td>点分组标题或根箭头折叠 / 展开；折叠状态本地记忆；折叠不影响选中与主区；折叠后根 / 分组行显示数量。</td></tr>
+<tr><td>分组规则</td><td>根下按状态分组：「进行中」= Active / Waiting；「已完成」= Done；组内保持现有排序。无活跃项时不渲染「进行中」分组标题。分组标题行带 chevron + 计数（右对齐）。</td></tr>
+<tr><td>节点行</td><td>两级缩进：根 → 分组 → 组内子节点，各层有 1px 竖连接线。子节点单行：状态点（4px）+ 名称（12.5px/600，截断 ellipsis）+ 右侧 role（10.5px 灰色，可省略）。选中行浅灰底 + 左侧 2px 黑条；悬停行轻微底色。</td></tr>
+<tr><td>折叠</td><td>点分组标题或根箭头折叠 / 展开；折叠时 chevron 转向、子节点收起、连接线止于该行；折叠状态本地记忆；折叠不影响选中与主区。</td></tr>
 <tr><td>选中与主区</td><td>点节点行设为唯一选中并打开 / 激活该 Agent 的现有 conversation tab；对话区沿用现有本地 ConversationPanel / Composer / 停止语义与视觉，不新增对话样式。</td></tr>
 <tr><td>状态点</td><td>绿 = 活跃 / 运行中；灰 = 已完成；琥珀 = 等待；紫 = 等待事件（沿用现有语义）。状态点只作辅助，分组标题已表达状态。</td></tr>
+<tr><td>对话区</td><td>「对话」独立列表保持现状：两行示例可带时间列（10:24 / 09:57），与 tree 之间用 hairline 分隔；不在本稿改对话区交互。</td></tr>
 <tr><td>长名称</td><td>名称单行截断，title / tooltip 显示全名；role 在窄宽度下先省略。</td></tr>
 <tr><td>键盘与 a11y</td><td>节点行、分组标题、根箭头均为可聚焦 button；Enter / Space 触发；分组标题 aria-expanded；选中行 aria-current。</td></tr>
 </tbody></table></div>
@@ -162,7 +163,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <section id="brief" data-review-status="self-checked">
 <h2><span class="n">B</span>实现 brief</h2>
 <ul class="tight">
-<li>只改左侧 tree 组件（现有侧栏 AgentTree 渲染）：在根节点 children 渲染前按状态分组为 <code>active</code> / <code>done</code> 两段，段标题行 + 单行节点行；不改数据来源与排序逻辑。</li>
+<li>只改左侧 tree 组件（现有侧栏 AgentTree 渲染）：在根节点 children 渲染前按状态分组为 <code>active</code> / <code>done</code> 两段，段标题行（chevron + 标题 + 右对齐计数）+ 组内单行节点行（二级缩进 + 连接线）；不改数据来源与排序逻辑。</li>
 <li>节点行改为单行 flex：状态点 + 名称（flex:1，text-overflow ellipsis）+ role（右侧，可选）；选中行背景与左侧指示条复用现有 token。</li>
 <li>分组折叠状态存本地 state（默认展开）；折叠状态不写入 thread 数据。</li>
 <li>删除行内重复的状态文案（已完成 / 活跃）改用分组标题 + 状态点表达；等待事件等特殊状态仍用状态点颜色 + tooltip。</li>
