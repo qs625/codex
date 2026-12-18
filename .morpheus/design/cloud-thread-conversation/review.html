@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>云端 Agent 统一对话 UI · 设计 review（修订稿）</title>
+<title>左侧 Agent Tree Panel · 设计 review（收敛稿）</title>
 <style>
 :root{--bg:#fafaf9;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.14);--text:#1d1d1f;--muted:#78716c;--accent:#3b6ef5;--ok:#16a34a;--warn:#b42318;--r:14px}
 *{box-sizing:border-box}html,body{margin:0;padding:0}body{background:var(--bg);color:var(--text);font-family:"SF Pro Display","Segoe UI",sans-serif;font-size:14px;line-height:1.62;-webkit-font-smoothing:antialiased}
@@ -14,7 +14,7 @@ nav.toc ol{list-style:none;margin:0;padding:0}nav.toc li{margin:0 0 1px}
 nav.toc a{display:block;padding:5px 8px;border-radius:8px;color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.4}
 nav.toc a:hover{background:rgba(0,0,0,.05)}nav.toc a .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:7px}
 nav.toc .sep{height:1px;background:var(--line);margin:10px 6px}
-main{padding:30px 38px 92px;max-width:1220px}
+main{padding:30px 38px 92px;max-width:1120px}
 section{scroll-margin-top:18px;padding-bottom:28px;margin-bottom:28px;border-bottom:1px solid var(--line)}section:last-of-type{border-bottom:0}
 h1{font-size:21px;line-height:1.35;margin:0 0 7px;font-weight:650;letter-spacing:-.01em}
 h2{font-size:15.5px;margin:0 0 5px;font-weight:650}h2 .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px;font-weight:500}
@@ -25,7 +25,8 @@ button.shot{display:block;width:100%;padding:0;margin:0;border:1px solid var(--l
 button.shot:hover{border-color:rgba(0,0,0,.24)}button.shot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button.shot img{display:block;width:100%;height:auto}
 figcaption{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap}figcaption .src{color:var(--muted)}
-.pair{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.panelpair{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:20px;align-items:start;margin-top:10px}
+.panelpair figure{margin:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 .label{font-size:11px;letter-spacing:.04em;color:var(--muted);margin:0 0 5px;font-weight:600}
 .note{border-left:2px solid var(--line2);padding:2px 0 2px 12px;color:var(--muted);font-size:13px;margin:12px 0}
@@ -43,30 +44,23 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 .review-lightbox__caption{color:rgba(255,255,255,.84);font-size:12.5px;margin-top:10px;text-align:center;max-width:90vw}
 .review-lightbox__close{position:absolute;top:-6px;right:-6px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(20,20,22,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer}
 .review-lightbox__close:focus-visible{outline:2px solid #fff;outline-offset:2px}body.lb-open{overflow:hidden}
-@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}nav.toc{position:sticky;top:0;height:auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}main{padding:20px 16px 72px}.pair,.grid2{grid-template-columns:1fr}.review-lightbox__dialog{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}.review-lightbox__image{border-radius:0}.review-lightbox__close{top:8px;right:8px;width:44px;height:44px}}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}nav.toc{position:sticky;top:0;height:auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}main{padding:20px 16px 72px}.panelpair,.grid2{grid-template-columns:1fr}.review-lightbox__dialog{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}.review-lightbox__image{border-radius:0}.review-lightbox__close{top:8px;right:8px;width:44px;height:44px}}
 </style>
 </head>
 <body>
 <div class="layout">
 <nav class="toc" aria-label="设计步骤目录">
-<div class="brand">云端 Agent 统一对话 · 修订稿</div>
+<div class="brand">左侧 Agent Tree Panel · 收敛稿</div>
 <ol>
 <li><a href="#baseline"><span class="n">00</span>真实 baseline</a></li>
-<li><a href="#step-01"><span class="n">01</span>未登录：仅左侧账号条</a></li>
-<li><a href="#step-02"><span class="n">02</span>登录中（账号条）</a></li>
-<li><a href="#step-03"><span class="n">03</span>登录失败（账号条轻提示）</a></li>
-<li><a href="#step-04"><span class="n">04</span>已登录：选中行进入对话</a></li>
-<li><a href="#step-05"><span class="n">05</span>连接成功 · 远端历史</a></li>
-<li><a href="#step-06"><span class="n">06</span>已连接运行中</a></li>
-<li><a href="#step-07"><span class="n">07</span>已连接空闲/实例信息</a></li>
-<li><a href="#step-08"><span class="n">08</span>断开重试</a></li>
-<li><a href="#step-09"><span class="n">09</span>未连接</a></li>
-<li><a href="#step-10"><span class="n">10</span>已停止只读</a></li>
-<li><a href="#step-11"><span class="n">11</span>实例失败只读</a></li>
-<li><a href="#step-12"><span class="n">12</span>新建 Thread · 本地</a></li>
-<li><a href="#step-13"><span class="n">13</span>新建 Thread · 云端基本信息</a></li>
-<li><a href="#step-14"><span class="n">14</span>新建 Thread · 云端绑定 bot</a></li>
-<li><a href="#step-15"><span class="n">15</span>创建完成：落入 tree 并进入对话</a></li>
+<li><a href="#step-01"><span class="n">01</span>云端未登录</a></li>
+<li><a href="#step-02"><span class="n">02</span>云端登录中</a></li>
+<li><a href="#step-03"><span class="n">03</span>云端登录失败</a></li>
+<li><a href="#step-04"><span class="n">04</span>云端已登录 · 选中</a></li>
+<li><a href="#step-05"><span class="n">05</span>云端折叠子节点</a></li>
+<li><a href="#step-06"><span class="n">06</span>云端空态</a></li>
+<li><a href="#step-07"><span class="n">07</span>本地 tab</a></li>
+<li><a href="#step-08"><span class="n">08</span>云端已登录未选中</a></li>
 </ol>
 <div class="sep"></div>
 <ol>
@@ -77,172 +71,100 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 </ol>
 </nav>
 <main>
-<h1>云端 Agent：左侧 tab + agent tree，主工作区直接就是对话</h1>
-<p class="lead">本修订取消「云端总览 / 云端列表页」：云端 tab 只保留左侧「本地 / 云端」切换、账号条和 agent tree（虚拟根 + parent→child，保留「+」）；选中任意云端行后，主工作区直接进入统一 conversation，不再先经过列表或 DetailView。登录只在左侧账号条体现：点击账号条「登录」直接在系统浏览器发起 OAuth，主区不做登录引导页 / 等待页 / 错误页。新建云端 Agent 复用同一个「新建 Thread」入口与页面壳，内部按本地 / 云端目标类型分流；创建成功后新 Agent 落入左侧云端 tree 并直接进入其对话。</p>
+<h1>左侧 Agent Tree Panel：本地 / 云端 tab、账号条与 agent tree</h1>
+<p class="lead">本稿只设计左侧 Agent Tree Panel：本地 / 云端两个 tab、云端账号条（未登录 / 登录中 / 失败 / 已登录，只在这条里表达）、虚拟根 + parent→child agent tree、「+」新建 Thread 入口、节点选中 / 折叠 / 状态。主区对话沿用现有本地 <code>ConversationPanel</code> / Composer / 停止语义与视觉，不重新设计；连接状态由现有 conversation 顶部状态表达，实例信息 rail 与新建 Thread 表单不在本稿范围。</p>
 
 <section id="baseline" data-review-status="self-checked">
-<h2><span class="n">00</span>真实 baseline</h2>
-<p class="sub">当前安装态 capsule <code>00f8a1ef</code>：云端 tab 仍显示旧的总览列表；本地 conversation 提供统一对话视觉基准；真实「新建 Thread」页面提供创建入口壳。</p>
+<h2><span class="n">00</span>真实 baseline（左侧面板裁剪）</h2>
+<p class="sub">当前安装态 capsule <code>00f8a1ef</code>：左侧面板已有「本地 / 云端」切换、虚拟根和树；旧云端 tab 没有账号条与 agent tree。本稿只改左侧面板，右侧主区保持现状。</p>
 <div class="grid2">
 <figure>
-<p class="label">Baseline · 旧云端总览（将被取消）</p>
-<button type="button" class="shot" data-morpheus-review-image="assets/baseline-cloud-tab-empty.png" data-caption="安装态旧云端 tab：主区域是列表空态，右侧仍显示本地 Terminal。本修订取消这个主区域列表页，改为左侧 tree + 主区域直接对话。" data-source="Morpheus 安装态 app-ui · 2026-12-18 · 3040×1960"><img src="assets/baseline-cloud-tab-empty.png" alt="Morpheus 安装态旧云端 tab：左侧本地/云端切换，主区域云端列表空态，右侧终端面板"></button>
+<p class="label">Baseline · 本地 tab 左侧面板</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-local-sidebar.png" data-caption="安装态本地 tab 左侧面板：本地 / 云端切换、虚拟根「本地」与 thread 树；本稿在此结构上保留本地 tab，并在云端 tab 增加账号条与 agent tree。" data-source="Morpheus 安装态 app-ui 裁剪 · 2026-12-18 · 520×1960"><img src="assets/baseline-local-sidebar.png" alt="Morpheus 安装态本地 tab 左侧面板截图：本地/云端切换、本地虚拟根与 thread 树"></button>
+<figcaption><span>真实 baseline</span><span class="src">左侧面板结构基准</span></figcaption>
+</figure>
+<figure>
+<p class="label">Baseline · 旧云端 tab 左侧面板</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-cloud-sidebar.png" data-caption="安装态旧云端 tab 左侧面板：只有「云端」虚拟根与空的「云端 AGENT」段，没有账号条与 agent tree。本稿在云端 tab 顶部加账号条，并把云端行渲染为 agent tree。" data-source="Morpheus 安装态 app-ui 裁剪 · 2026-12-18 · 520×1960"><img src="assets/baseline-cloud-sidebar.png" alt="Morpheus 安装态旧云端 tab 左侧面板截图：本地/云端切换与云端虚拟根"></button>
 <figcaption><span>真实 baseline</span><span class="src">旧形态，待替换</span></figcaption>
 </figure>
-<figure>
-<p class="label">Baseline · 本地 conversation（统一对话基准）</p>
-<button type="button" class="shot" data-morpheus-review-image="assets/baseline-local-conversation.png" data-caption="当前本地 thread：顶部 workspace tab、消息流、底部 Composer、右侧本地专属面板。云端复用对话形态，但隐藏本地专属右面板。" data-source="Morpheus 安装态 app-ui · 2026-12-18 · 3040×1960"><img src="assets/baseline-local-conversation.png" alt="Morpheus 本地 thread 对话截图：顶部标签、消息流、底部输入区、右侧终端与文件面板"></button>
-<figcaption><span>真实 baseline</span><span class="src">统一对话视觉基准</span></figcaption>
-</figure>
 </div>
-<figure>
-<p class="label">Baseline · 真实「新建 Thread」页面</p>
-<button type="button" class="shot" data-morpheus-review-image="assets/baseline-new-thread-local.png" data-caption="安装态点击「新建 Thread」后的真实页面：工作目录、Agent 名称、路径预览、threadProvider、agentType、modelProvider/model、reasoningEffort/serviceTier。本修订在这同一页面壳内增加目标类型选择，内部按本地 / 云端分流。" data-source="Morpheus 安装态 app-ui · 2026-12-18 · 3456×2170"><img src="assets/baseline-new-thread-local.png" alt="Morpheus 安装态真实新建 Thread 页面截图：居中弹层内包含工作目录、Agent 名称、Provider、模型与推理配置"></button>
-<figcaption><span>真实 baseline</span><span class="src">创建入口与页面壳</span></figcaption>
-</figure>
 <h3>改动边界</h3>
 <ul class="tight">
-<li>保留左侧「本地 / 云端」两个 tab、虚拟根和 parent→child 树；云端 tree 节点来自真实实例列表，但不展示为中央列表页。</li>
-<li>工作区顶部 tab 条不再出现「云端」workspace tab / 云端总览页 / 「选择左侧云端 Agent」占位页：该 tab 被取消，tab 条里只会出现具体云端 Agent 的 conversation tab（如「客服助手×」）。</li>
-<li>选中云端行直接打开统一 conversation tab；登录入口固定在左侧云端 tab 顶部账号条，主区始终保持对话上下文。</li>
-<li>未登录 / 登录中 / 登录失败只在左侧账号条（或顶部轻提示）呈现：主区不渲染登录引导页、等待卡、错误卡；未登录时主区只显示选中 Agent 的空态或已有对话，不伪造对话与连接。</li>
-<li>云端 conversation 隐藏本地 cwd / 文件 / Terminal / Browser / Thread 分析，仅保留右侧「实例信息」rail（名称、状态、Session、Identity）。</li>
-<li>移除 <code>CloudAgentConsole</code> 总览页 / 自写 DetailView / 自写 composer 的入口；创建流程不再作为独立云端向导页面。</li>
+<li>只设计左侧 Agent Tree Panel：本地 / 云端 tab、账号条、虚拟根 + parent→child tree、「+」入口、节点选中 / 折叠 / 状态点。</li>
+<li>主区对话沿用现有本地 <code>ConversationPanel</code> / Composer / 停止语义与视觉，不新增对话样式、消息行或 composer；本稿不再绘制主区对话页面。</li>
+<li>云端账号条是登录的唯一入口与唯一状态表达：未登录 / 登录中 / 失败轻提示 / 已登录，主区不出现登录引导页、等待页或错误页。</li>
+<li>连接状态由现有 conversation 顶部状态表达（连接中 / 已连接 / 已断开 / 未连接），左侧只在 tree 行用状态点轻量映射；实例信息 rail 与新建 Thread 表单沿用现有实现，不在本稿重画。</li>
 </ul>
 </section>
 
 <section id="step-01" data-review-step="1" data-review-status="self-checked">
-<h2><span class="n">01</span>未登录：只在左侧账号条体现</h2>
-<p class="sub">用户在左侧切到云端 tab，看到账号条「未登录 / 登录后与云端实例对话 / 登录」与云端 agent tree。主区不出现登录引导页或卡片：点击云端行只切换到该 Agent 的对话壳与空态（「暂无对话」），不发起连接、不伪造消息；Composer 保持禁用并说明「未登录」。只有点击账号条「登录」才调用 <code>cloudLogin()</code> 在系统浏览器发起 OAuth。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-01-unlogged-account-bar.png" data-caption="未登录状态：左侧账号条显示「未登录 / 登录后与云端实例对话 / 登录」；云端 tree 仍可浏览；主区只有选中 Agent 的对话壳与空态「暂无对话」，没有任何登录引导卡或伪造对话；Composer 禁用并标注「未登录」。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-01-unlogged-account-bar.png" alt="未登录设计状态图：左侧账号条显示未登录与登录按钮，主区仅显示选中 Agent 的空态对话"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub Status（采用就地状态）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ghstatus.png" data-caption="GitHub Status：状态与恢复动作就地呈现，不额外增加页面。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-ghstatus.png" alt="GitHub Status 页面截图：状态徽标与状态条"></button><p class="stepmeta"><b>采用：</b>未登录状态与登录动作只在账号条就地呈现，主区保持原任务上下文。<br><b>拒绝：</b>不新增登录引导页 / 登录卡片，不在主区插入空态以外的登录说明，不显示 token / session。</p></div>
+<h2><span class="n">01</span>云端 tab · 未登录</h2>
+<p class="sub">用户切到云端 tab：顶部账号条显示「未登录 / 登录后与云端实例对话 / 登录」；下方是虚拟根「云端 3」与 parent→child agent tree，节点状态点保持中性灰。点击「登录」直接调用 <code>cloudLogin()</code> 在系统浏览器发起 OAuth；点击任意行只切换选中并在主区打开现有 conversation tab，不发起连接、不伪造对话。</p>
+<div class="panelpair">
+<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-01-cloud-unlogged.png" data-caption="云端 tab 未登录：账号条显示未登录 + 登录按钮；云端虚拟根 3 与 agent tree 可见，状态点中性灰；子节点「报价子任务」在「客服助手」下。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-01-cloud-unlogged.png" alt="云端 tab 未登录状态：左侧账号条显示未登录与登录按钮，下方为云端虚拟根与 agent tree"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
+<div class="refbox"><h3>参考 · GitHub 只读文件页（采用 tree 结构）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 仓库页左侧文件树：虚拟根 + 缩进子节点，负责定位对象；采用其树形层级关系。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-github-readonly.png" alt="GitHub 代码阅读页截图：左侧文件树与右侧内容"></button><p class="stepmeta"><b>采用：</b>虚拟根 + 缩进子节点的树形层级；点击行即切换主区。<br><b>拒绝：</b>不把 tree 做成中央列表或卡片网格；不在面板里增加登录页入口。</p></div>
 </div>
 </section>
 
 <section id="step-02" data-review-step="2" data-review-status="self-checked">
-<h2><span class="n">02</span>登录中：仅账号条显示「正在登录… / 取消」</h2>
-<p class="sub">点击账号条「登录」后 Electron 打开系统浏览器并监听 loopback；左侧账号条切换为「正在登录… / 请在浏览器完成授权 / 取消」，顶部只保留一个「登录中」状态 chip。主区不出现登录等待页或等待卡，仍只显示选中 Agent 的对话壳与空态。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-02-login-pending.png" data-caption="登录中：左侧账号条显示「正在登录… / 请在浏览器完成授权 / 取消」；顶部状态为「登录中」；主区保持选中 Agent 的对话壳与空态「暂无对话」，没有等待卡或伪造对话。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-02-login-pending.png" alt="登录中设计状态图：左侧账号条显示正在登录与取消按钮，主区仅为空态对话"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Microsoft device code（采用外部浏览器授权心智）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权：授权在浏览器完成，客户端不嵌入登录表单，也不假装已登录。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权页面截图，用作外部浏览器授权心智参考"></button><p class="stepmeta"><b>采用：</b>授权在系统浏览器完成，客户端只保留进行中状态与取消。<br><b>拒绝：</b>不在客户端做主区登录等待页，不复制设备码输入框，不把浏览器内容嵌入 Morpheus，不自动重试登录。</p></div>
+<h2><span class="n">02</span>云端 tab · 登录中（仅账号条）</h2>
+<p class="sub">点击账号条「登录」后，账号条切换为「正在登录… / 请在浏览器完成授权 / 取消」；其余面板内容不变。主区不出现登录等待页或等待卡。</p>
+<div class="panelpair">
+<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-02-cloud-login-pending.png" data-caption="云端 tab 登录中：账号条显示「正在登录… / 请在浏览器完成授权 / 取消」；tree 与节点保持原样，底部一行轻提示「登录中… 完成后自动继续」。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-02-cloud-login-pending.png" alt="云端 tab 登录中状态：账号条显示正在登录与取消按钮，下方 tree 不变"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Microsoft device code（采用外部浏览器授权心智）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权：授权在浏览器完成，客户端只显示进行中状态与取消，不嵌入登录表单。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权页面截图，用作外部浏览器授权心智参考"></button><p class="stepmeta"><b>采用：</b>授权在系统浏览器完成，客户端只在账号条保留进行中状态与取消。<br><b>拒绝：</b>不在主区做登录等待页，不复制设备码输入框，不自动重试登录。</p></div>
 </div>
 </section>
 
 <section id="step-03" data-review-step="3" data-review-status="self-checked">
-<h2><span class="n">03</span>登录失败：只在账号条给一句轻提示</h2>
-<p class="sub"><code>cloudLogin()</code> 返回 <code>timeout</code>、<code>state_mismatch</code>、<code>open_failed</code> 等 typed 错误时，保持未登录与当前对话 tab；左侧账号条仍显示「未登录」，说明文案换成一句轻提示（如「登录超时，请重试」），「登录」按钮可直接再次点击重试。主区不出现登录错误卡或错误页。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-03-login-error.png" data-caption="登录失败：左侧账号条保持「未登录」，说明换成红色轻提示「登录超时，请重试」，「登录」按钮可再次点击；主区仍是空态对话，没有错误卡或等待页。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-03-login-error.png" alt="登录失败设计状态图：左侧账号条显示未登录与登录超时轻提示，主区仅为空态对话"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub Issue 详情（采用就地错误层级）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-gh-issue.png" data-caption="GitHub Issue 详情：状态/错误说明就地收口，不跳转独立错误页。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-gh-issue.png"><img src="assets/ref-gh-issue.png" alt="GitHub Issue 详情页截图：主列消息卡与右侧属性栏"></button><p class="stepmeta"><b>采用：</b>错误说明就地呈现、一句自然文案 + 可再次触发的恢复动作。<br><b>拒绝：</b>不在主区插入登录错误卡或错误页，不暴露原始 URL、session 或内部错误码，不跳回列表页。</p></div>
+<h2><span class="n">03</span>云端 tab · 登录失败（账号条轻提示）</h2>
+<p class="sub"><code>cloudLogin()</code> 返回 <code>timeout</code>、<code>state_mismatch</code>、<code>open_failed</code> 等 typed 错误时，账号条仍显示「未登录」，说明换成一句红色轻提示（如「登录超时，请重试」），「登录」按钮可直接再点重试。tree 不变，主区不出现错误卡或错误页。</p>
+<div class="panelpair">
+<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-03-cloud-login-error.png" data-caption="云端 tab 登录失败：账号条显示「未登录 / 登录超时，请重试」与「登录」按钮；tree 与状态点保持中性灰，没有额外错误页。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-03-cloud-login-error.png" alt="云端 tab 登录失败状态：账号条显示未登录与登录超时轻提示，下方 tree 不变"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
+<div class="refbox"><h3>参考 · GitHub Status（采用就地状态）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ghstatus.png" data-caption="GitHub Status：状态与恢复动作就地呈现，不新增独立页面。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-ghstatus.png" alt="GitHub Status 页面截图：状态徽标与状态条"></button><p class="stepmeta"><b>采用：</b>错误说明就地呈现、一句自然文案 + 可再次触发的恢复动作。<br><b>拒绝：</b>不在主区插入错误卡或错误页，不暴露 URL、session、ticket。</p></div>
 </div>
 </section>
 
 <section id="step-04" data-review-step="4" data-review-status="self-checked">
-<h2><span class="n">04</span>已登录：账号条显示用户名；选中行直接进入对话</h2>
-<p class="sub">登录成功后左侧账号条显示用户名与「退出登录」；无需经过任何列表页，点击云端 agent tree 行即直接打开该 Agent 的 conversation tab，并立即调用 <code>connectCloudThread(threadId)</code> 开始连接：顶部显示「连接中」、主区是加载骨架、Composer 禁用。连接成功前不显示错误卡，也不伪造消息。登录本身只在左侧账号条完成，主区不出现登录引导 / 等待 / 错误页面。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-04-logged-in-opened.png" data-caption="已登录并选中行：左侧账号条显示「马诗麒 / 已登录云端 / 退出登录」；云端 tree 行被选中，主区直接打开客服助手 conversation tab，顶部「连接中」，主区加载骨架，Composer 禁用。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-04-logged-in-opened.png" alt="已登录云端对话设计状态图：左侧账号条显示用户名，云端树选中客服助手，主区直接进入对话并显示连接中"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub 只读文件页（采用 tree 选择）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 仓库页：左侧文件树负责定位对象，右侧内容区直接展示所选对象；采用「tree 选择 → 主区内容」关系。" data-source="真实参考截图 · 原归档 analysis-running-command-inspect/assets/reference-github-readonly.png"><img src="assets/ref-github-readonly.png" alt="GitHub 代码阅读页截图：左侧文件树，右侧代码内容"></button><p class="stepmeta"><b>采用：</b>左侧 tree 是云端 Agent 的唯一导航，点击即切换主区。<br><b>拒绝：</b>不把 tree 变成重复的中央表格或卡片网格。</p></div>
+<h2><span class="n">04</span>云端 tab · 已登录并选中行</h2>
+<p class="sub">登录成功后账号条显示用户名与「退出登录」；tree 节点状态点按实例状态着色（绿=运行中、灰=已停止）。点击行只把该行设为选中并打开现有 conversation tab；连接中 / 已连接 / 已断开由现有 conversation 顶部状态表达。</p>
+<div class="panelpair">
+<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-04-cloud-logged-in-selected.png" data-caption="云端 tab 已登录并选中「客服助手」：账号条显示「马诗麒 / 已登录云端 / 退出登录」；选中行有浅灰底，行内显示绿色运行中状态点，子节点展开。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-04-cloud-logged-in-selected.png" alt="云端 tab 已登录选中状态：账号条显示用户名与退出登录，客服助手行高亮并展开子节点"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Codex 桌面端左侧导航（采用选中/层级关系）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-conversation.png" data-caption="Codex 桌面端左侧导航：当前项高亮、层级缩进清晰；采用其「左侧定位 → 右侧内容」关系。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-codex-conversation.png" alt="Codex 桌面端对话界面截图：左侧会话列表、中间对话、底部输入框"></button><p class="stepmeta"><b>采用：</b>选中行浅灰底 + 状态点双编码，行点击即切换主区。<br><b>拒绝：</b>不复制品牌与配色，不重新设计右侧对话 UI。</p></div>
 </div>
 </section>
 
 <section id="step-05" data-review-step="5" data-review-status="self-checked">
-<h2><span class="n">05</span>连接成功：远端历史加载完成，Composer 可用</h2>
-<p class="sub">连接成功后顶部变为「已连接」，主区用远端 <code>thread/read</code> 返回的历史替换加载骨架，右侧实例信息 rail 同步为「运行中 · 已连接」。Composer 此时才可用；若实例处于运行中，发送与停止走远端 <code>thread/input</code> / <code>turn/interrupt</code>。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-05-connected-loaded.png" data-caption="已连接：conversation tab 显示客服助手与「已连接」状态，主区显示远端 thread 历史，右侧实例信息 rail 显示运行中·已连接，Composer 可用。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-05-connected-loaded.png" alt="连接成功设计状态图：云端对话标签、已连接状态、远端历史消息、实例信息栏与可用 Composer"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub Status（采用状态条）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ghstatus.png" data-caption="GitHub Status：用图标 + 一句状态文字表达当前状态，不新增独立监控页。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-ghstatus.png" alt="GitHub Status 页面截图：绿色对勾徽标和系统状态条"></button><p class="stepmeta"><b>采用：</b>状态条放在对话上方，不遮挡既有上下文。<br><b>拒绝：</b>不把连接中写成绿色成功，也不展示连接票据。</p></div>
+<h2><span class="n">05</span>云端 tab · 折叠子节点</h2>
+<p class="sub">点击行尾箭头可折叠 / 展开 parent→child 子节点；折叠只收起子节点，不改变选中行，也不改变主区已打开的 conversation tab。</p>
+<div class="panelpair">
+<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-05-cloud-collapsed.png" data-caption="折叠子节点：客服助手行尾箭头为向右，子节点「报价子任务」收起；选中态保持，其余行上移。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-05-cloud-collapsed.png" alt="云端 tab 折叠子节点状态：客服助手子节点收起，选中态保持不变"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
+<div class="refbox"><h3>参考 · GitHub 只读文件页（采用树折叠箭头）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 文件树：行尾箭头表示可折叠，折叠只影响子节点显示。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-github-readonly.png" alt="GitHub 文件树截图，用作折叠箭头参考"></button><p class="stepmeta"><b>采用：</b>行尾箭头表示折叠状态；折叠不改变选中。<br><b>拒绝：</b>不把折叠做成独立页面或弹层。</p></div>
 </div>
 </section>
 
 <section id="step-06" data-review-step="6" data-review-status="self-checked">
-<h2><span class="n">06</span>已连接且运行中：Composer 可用，发送 / 停止走远端</h2>
-<p class="sub">连接成功后以远端 <code>thread/read</code> 的历史为权威。运行中 Composer 可用，发送调用 <code>thread/input</code>，停止调用 <code>turn/interrupt</code>；活动与停止反馈沿用现有 conversation。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-06-connected-running.png" data-caption="已连接运行中：顶部「已连接」；消息流显示用户请求、助手回复与「正在处理请求…」；Composer 可用，右下为停止按钮；无本地 cwd/文件/终端右面板。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-06-connected-running.png" alt="已连接运行中设计状态图：云端对话消息流、正在处理请求提示、可用 Composer 和停止按钮"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Codex 桌面端对话（采用会话骨架）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-conversation.png" data-caption="Codex 桌面端：左侧会话导航、中间消息流、底部单一输入框；采用「对话是主任务、输入区固定底部」的心智。" data-source="真实参考截图 · 原归档 global-visual-direction/assets/ref-chatgpt-desktop-conversation.png"><img src="assets/ref-codex-conversation.png" alt="Codex 桌面端对话界面截图：左侧会话列表，中间对话正文，底部输入框"></button><p class="stepmeta"><b>采用：</b>消息流是主区域，输入区只保留一个 Composer。<br><b>拒绝：</b>不复制 Codex 品牌与左侧双栏，Morpheus 保留自己的 tree 与 tab。</p></div>
+<h2><span class="n">06</span>云端 tab · 空态</h2>
+<p class="sub">已登录但没有任何云端 Agent 时，虚拟根计数为 0，下面显示空态说明与「新建 Thread」按钮；点击「+」或空态按钮进入同一个新建 Thread 页面并预选「云端 Agent」。</p>
+<div class="panelpair">
+<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-06-cloud-empty.png" data-caption="云端 tab 空态：账号条为已登录；虚拟根「云端 0」；空态卡说明「还没有云端 Agent」，提供「新建 Thread」按钮。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-06-cloud-empty.png" alt="云端 tab 空态：账号条已登录，云端计数 0，显示空态说明与新建 Thread 按钮"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
+<div class="refbox"><h3>参考 · GitHub 只读文件页（采用空态克制表达）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 仓库页：空态只给一句说明与一个下一步，不铺满卡片。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-github-readonly.png" alt="GitHub 仓库页截图，用作空态参考"></button><p class="stepmeta"><b>采用：</b>一句说明 + 一个主入口，留在面板内。<br><b>拒绝：</b>不在主区新增云端总览空态页。</p></div>
 </div>
 </section>
 
 <section id="step-07" data-review-step="7" data-review-status="self-checked">
-<h2><span class="n">07</span>已连接空闲：对话 + 实例信息 rail</h2>
-<p class="sub">空闲时仍保持统一 conversation；右侧只保留实例信息（名称、状态、Session、Identity），不显示本地 cwd / 文件 / Terminal / Browser / Thread 分析。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-07-connected-idle-info.png" data-caption="已连接空闲：完整消息流与可用 Composer；右侧「实例信息」rail 高亮，显示名称、运行中·已连接、Session、Identity。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-07-connected-idle-info.png" alt="已连接空闲设计状态图：云端对话完整对话、右侧实例信息栏和可用 Composer"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub Issue 详情（采用右侧属性栏）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-gh-issue.png" data-caption="GitHub Issue 右侧属性栏：正文留主列，实体元数据固定在右侧；采用「正文 / 元数据」两栏关系。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-gh-issue.png"><img src="assets/ref-gh-issue.png" alt="GitHub Issue 详情页截图：左侧主列消息流，右侧属性栏"></button><p class="stepmeta"><b>采用：</b>实例元数据不侵入消息流。<br><b>拒绝：</b>不保留本地 Thread 分析、文件、Terminal 等无关面板。</p></div>
+<h2><span class="n">07</span>本地 tab · 保持现有结构</h2>
+<p class="sub">本地 tab 保留现有左侧面板结构：本地 / 云端切换、「+」新建 Thread、thread 树与子节点；本稿不改变本地 tab 的信息架构与视觉。</p>
+<div class="panelpair">
+<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-07-local-tab.png" data-caption="本地 tab：本地/云端切换选中「本地」；「本地」虚拟根下为现有 thread 树与子节点，选中项浅灰底。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-07-local-tab.png" alt="本地 tab 左侧面板：本地/云端切换、thread 树与子节点"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Codex 桌面端左侧导航（采用分组清晰）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-conversation.png" data-caption="Codex 左侧导航：分组标题清晰、当前项高亮；采用其分组与层级节奏。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-codex-conversation.png" alt="Codex 桌面端左侧会话导航截图"></button><p class="stepmeta"><b>采用：</b>分组清晰、层级缩进一致。<br><b>拒绝：</b>不重新设计本地对话主区。</p></div>
 </div>
 </section>
 
 <section id="step-08" data-review-step="8" data-review-status="self-checked">
-<h2><span class="n">08</span>连接断开：保留历史、不自动重连、可重试</h2>
-<p class="sub"><code>cloud/threadConnection/changed {connected:false}</code> 到达后，顶部状态切为「已断开」，对话顶部显示持久提示条；已加载历史保留，Composer 禁用并说明原因。唯一恢复入口是「重试连接」，不自动重连。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-08-disconnected-retry.png" data-caption="断开重试：顶部「已断开 / 重试连接」；消息流上方黄色状态条说明历史已保留且不会自动重连；Composer 禁用并提示使用上方重试。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-08-disconnected-retry.png" alt="断开重试设计状态图：云端对话顶部已断开状态、历史保留提示、重试连接按钮与禁用 Composer"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub Status（采用状态语义）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ghstatus.png" data-caption="GitHub Status：状态变更先说明当前事实，不隐藏既有内容；采用状态条与明确恢复动作的组合。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-ghstatus.png" alt="GitHub Status 页面截图，用作状态条参考"></button><p class="stepmeta"><b>采用：</b>历史不因断线消失，状态条持久可见。<br><b>拒绝：</b>不做全屏错误页，不自动无限重连。</p></div>
-</div>
-</section>
-
-<section id="step-09" data-review-step="9" data-review-status="self-checked">
-<h2><span class="n">09</span>未连接：连接失败后明确重试</h2>
-<p class="sub">选中行后先进入「连接中」；只有当 <code>connectCloudThread</code> 返回 <code>unreachable / timeout / login_required</code> 等错误时，才切换为「未连接」并在对话主区显示错误卡与「重试连接」；Composer 保持禁用。若原因是登录失效，同时提升登录入口。点击「重试连接」回到步骤 04 的连接中状态。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-09-unconnected.png" data-caption="连接超时：顶部「未连接」，主区提示「连接超时，尚未连接到实例」并说明远端 app-server 未在预期时间内响应，提供重试连接；Composer 禁用。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-09-unconnected.png" alt="连接超时设计状态图：云端对话主区连接超时提示卡、重试连接按钮与禁用 Composer"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub Issue 详情（采用错误卡层级）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-gh-issue.png" data-caption="GitHub Issue 详情：错误/阻塞信息用卡片内标题、说明和动作收口；采用此层级组织未连接提示。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-gh-issue.png"><img src="assets/ref-gh-issue.png" alt="GitHub Issue 详情页截图，用作错误卡结构参考"></button><p class="stepmeta"><b>采用：</b>错误卡不抢走当前 tab 与实例上下文。<br><b>拒绝：</b>不自动重试有副作用的连接请求，不展示 wsUrl / ticket。</p></div>
-</div>
-</section>
-
-<section id="step-10" data-review-step="10" data-review-status="self-checked">
-<h2><span class="n">10</span>已停止：只读历史，给出下一步</h2>
-<p class="sub">实例状态为 stopped 时，保留完整历史与实例信息；顶部显示「已停止」，Composer 禁用并说明原因，提供「刷新状态」与「新建云端 Agent」两个下一步。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-10-stopped-readonly.png" data-caption="已停止只读：顶部「已停止」，主区提示「实例已停止，当前只能查看历史」；Composer 禁用并显示刷新状态、新建云端 Agent；历史与实例 rail 保留。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-10-stopped-readonly.png" alt="已停止只读设计状态图：云端对话灰态提示条、禁用 Composer、刷新状态与新建云端 Agent 按钮"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub 只读文件页（采用只读语义）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 只读文件页：内容仍可阅读，但不提供编辑动作；采用「内容保留、动作降级」的只读表达。" data-source="真实参考截图 · 原归档 analysis-running-command-inspect/assets/reference-github-readonly.png"><img src="assets/ref-github-readonly.png" alt="GitHub 只读文件页面截图：文件树、文件内容与只读工具按钮"></button><p class="stepmeta"><b>采用：</b>只读不是空白页，历史与元数据继续可读。<br><b>拒绝：</b>不显示假的「继续对话」或可编辑 Composer。</p></div>
-</div>
-</section>
-
-<section id="step-11" data-review-step="11" data-review-status="self-checked">
-<h2><span class="n">11</span>实例失败：只读历史，区分“连接失败”与“实例失败”</h2>
-<p class="sub">实例状态为 failed 时，顶部显示「实例异常」并用红色状态语义；历史仍保留但 Composer 禁用。提供「刷新状态」与「新建云端 Agent」，不把实例失败误写成断线，也不自动重启。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-11-failed-readonly.png" data-caption="实例失败只读：顶部「实例异常」，主区红色提示「实例运行失败，当前只能查看历史」；Composer 禁用，提供刷新状态与新建云端 Agent。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-11-failed-readonly.png" alt="实例失败只读设计状态图：云端对话红色提示条、实例异常状态、禁用 Composer 与新建云端 Agent 按钮"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · GitHub 只读页（采用只读 + 失败说明）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="只读内容保留，错误说明与下一步放在对话顶部；结合 Issue 的错误层级区分实例失败与普通断线。" data-source="真实参考截图 · 原归档 analysis-running-command-inspect/assets/reference-github-readonly.png"><img src="assets/ref-github-readonly.png" alt="GitHub 只读文件页面截图，用作只读历史参考"></button><p class="stepmeta"><b>采用：</b>只读历史继续可读，错误原因与下一步明确。<br><b>拒绝：</b>不自动重试 / 重启有副作用的实例。</p></div>
-</div>
-</section>
-
-<section id="step-12" data-review-step="12" data-review-status="self-checked">
-<h2><span class="n">12</span>同一个「新建 Thread」入口：本地内部流程</h2>
-<p class="sub">左侧「+」与「新建 Thread」进入同一个 <code>NewThreadDialog</code> 页面壳；页面顶部增加「本地 Thread / 云端 Agent」目标类型分段。选择「本地 Thread」时，内部仍是现有本地创建字段与逻辑。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-12-new-thread-local.png" data-caption="同一「新建 Thread」页面的本地内部状态：顶部目标类型分段选中「本地 Thread」，下方保留工作目录、Agent 名称、路径预览、Provider、模型与推理配置；取消 / 创建或打开。" data-source="真实 baseline-new-thread + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-12-new-thread-local.png" alt="新建 Thread 页面本地分支设计状态图：顶部目标类型分段选中本地 Thread，下方保留现有本地创建字段"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Vercel New Project（采用创建节奏）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-vercel-new.png" data-caption="Vercel New Project：顶部标示当前任务、左对齐单列、说明写在控件上方、一个主按钮收口；采用其任务清晰的创建节奏。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-vercel-new.png"><img src="assets/ref-vercel-new.png" alt="Vercel 新建项目页截图：顶部导航、创建表单、主按钮与模板区域"></button><p class="stepmeta"><b>采用：</b>同一个入口、清晰类型切换、主按钮收口。<br><b>拒绝：</b>不采用 Vercel 全屏留白与模板网格，保留 Morpheus 现有 New Thread 弹层壳。</p></div>
-</div>
-</section>
-
-<section id="step-13" data-review-step="13" data-review-status="self-checked">
-<h2><span class="n">13</span>同一页面内切到「云端 Agent」：云端专用字段</h2>
-<p class="sub">在同一个「新建 Thread」页面选择「云端 Agent」后，页面内部切换为云端创建流程：名称、说明、初始指令、身份（bot / bot + user）、飞书 bot 选择、模型来源、运行环境；不把本地字段强行合并进来。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-13-new-thread-cloud-basic.png" data-caption="同一「新建 Thread」页面的云端基本信息状态：目标类型分段选中「云端 Agent」；字段为 Agent 名称、说明、初始指令、身份（bot / bot+user）、飞书 bot（新建 / 复用 profile）、模型来源与运行环境；下一步绑定 bot。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-13-new-thread-cloud-basic.png" alt="新建 Thread 页面云端分支设计状态图：顶部选中云端 Agent，显示名称、说明、初始指令、身份、飞书 bot、模型来源与运行环境"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Vercel New Project（采用单列任务流）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-vercel-new.png" data-caption="同一创建页面内，用明确的目标类型和小节标题承接不同内部流程；采用「入口一致、内部按类型分流」的页面节奏。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-vercel-new.png"><img src="assets/ref-vercel-new.png" alt="Vercel 新建项目页截图，用作单页创建流程参考"></button><p class="stepmeta"><b>采用：</b>同一页面壳内切换内部表单，字段不混用。<br><b>拒绝：</b>不新增第二个云端创建页面，不把云端创建作为独立全屏向导。</p></div>
-</div>
-</section>
-
-<section id="step-14" data-review-step="14" data-review-status="self-checked">
-<h2><span class="n">14</span>云端内部流程：绑定飞书 bot / 身份授权</h2>
-<p class="sub">同一「新建 Thread」页面的云端分支进入绑定步骤：新建 bot（浏览器创建企业自建应用，粘贴 appId / appSecret）或复用已有 profile；user 身份可选，授权后以真人身份收发，token 会过期。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-14-new-thread-cloud-bind.png" data-caption="同一「新建 Thread」页面的云端绑定状态：三步指示「1 基本信息 / 2 绑定飞书 bot / 3 确认启动」；新建 bot 等待浏览器完成创建，复用已有 profile 当前禁用并说明原因；身份区显示 bot / bot+user 与授权 user 身份入口。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-14-new-thread-cloud-bind.png" alt="新建 Thread 页面云端绑定 bot 设计状态图：三步进度、新建 bot 等待区、复用禁用说明、身份授权入口"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Microsoft device code（采用外部授权心智）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft device code：外部浏览器完成授权、客户端只等待回跳；采用「浏览器操作 + 回到 Morpheus 继续」的授权心智。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权页面截图，用作外部授权流程参考"></button><p class="stepmeta"><b>采用：</b>把浏览器授权与客户端等待状态分开，不假装已完成。<br><b>拒绝：</b>不展示 appSecret，不把设备码输入嵌进 Morpheus。</p></div>
-</div>
-</section>
-
-<section id="step-15" data-review-step="15" data-review-status="self-checked">
-<h2><span class="n">15</span>创建完成：落入左侧云端 tree，并直接进入该对话</h2>
-<p class="sub">创建成功后关闭新建页面，刷新左侧云端 tree，新 Agent 出现在树中并保持选中；主工作区直接进入它的 conversation tab 并开始连接，不经过列表页。</p>
-<div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-15-created-landing.png" data-caption="创建完成落点：左侧云端 tree 新增「新客服助手」并选中；主区直接打开它的 conversation tab，显示「已创建 / 正在连接并打开对话」与加载骨架；右侧实例信息 rail 显示新 Session。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-15-created-landing.png" alt="创建完成落点设计状态图：左侧云端树新增并选中新客服助手，主区直接进入该 Agent 的对话并显示创建完成提示"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Codex 桌面端对话（采用完成后直接进入会话）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-conversation.png" data-caption="创建/切换完成后直接落在对话；采用「完成即进入会话」的主任务路径，而不是停在管理页。" data-source="真实参考截图 · 原归档 global-visual-direction/assets/ref-chatgpt-desktop-conversation.png"><img src="assets/ref-codex-conversation.png" alt="Codex 桌面端对话界面截图：左侧会话列表，中间对话正文，底部输入框"></button><p class="stepmeta"><b>采用：</b>创建结果直接成为当前对话上下文。<br><b>拒绝：</b>不弹出「创建成功，请到列表查看」的中间页。</p></div>
+<h2><span class="n">08</span>云端 tab · 已登录未选中</h2>
+<p class="sub">已登录但尚未选中任何云端行时，账号条显示用户名与「退出登录」，tree 节点按实例状态着色，无选中行；主区保持现有状态，不新增云端占位页。</p>
+<div class="panelpair">
+<figure><p class="label">左侧 panel 状态</p><button type="button" class="shot" data-morpheus-review-image="assets/panel-08-cloud-logged-in-idle.png" data-caption="云端 tab 已登录未选中：账号条显示「马诗麒 / 已登录云端 / 退出登录」；tree 节点按状态着色，无选中行；主区沿用现有状态。" data-source="设计状态图 · 基于真实左侧面板结构 · 600×1640"><img src="assets/panel-08-cloud-logged-in-idle.png" alt="云端 tab 已登录未选中状态：账号条显示用户名与退出登录，tree 无高亮行"></button><figcaption><span>左侧 panel</span><span class="src">600×1640</span></figcaption></figure>
+<div class="refbox"><h3>参考 · GitHub 只读文件页（采用未选中态）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 文件树：未选中项保持中性，无额外占位页。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-github-readonly.png" alt="GitHub 文件树截图，用作未选中态参考"></button><p class="stepmeta"><b>采用：</b>未选中时 tree 仍可读，主区不新增占位页。<br><b>拒绝：</b>不在主区新增「选择左侧云端 Agent」占位页。</p></div>
 </div>
 </section>
 
@@ -251,77 +173,69 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <div class="tablewrap"><table>
 <thead><tr><th>范围</th><th>契约</th></tr></thead>
 <tbody>
-<tr><td>左侧导航</td><td>保留「本地 / 云端」两个 tab、云端虚拟根与 parent→child agent tree；云端 tab 顶部为账号条。云端 Agent 的唯一导航入口是 tree 行和「+」。</td></tr>
-<tr><td>主工作区</td><td>主工作区就是对话：选中任意云端行后直接打开该 Agent 的 conversation tab，复用 <code>ConversationPanel</code>、Composer 与停止语义；不先经过云端列表页 / 总览页 / DetailView。工作区顶部 tab 条只有具体云端 Agent 的 conversation tab（如「客服助手×」），没有名为「云端」的 workspace tab，也没有「选择左侧云端 Agent」占位页。</td></tr>
-<tr><td>登录入口</td><td>未登录时只在左侧云端 tab 顶部账号条显示「未登录 / 登录后与云端实例对话 / 登录」。点击账号条「登录」直接调用 <code>cloudLogin()</code> 在系统浏览器发起 OAuth；主区不做登录引导页 / 引导卡片。未登录时点击云端行只切换到该 Agent 的对话壳与空态，不发起连接、不伪造对话；Composer 禁用并标注「未登录」。</td></tr>
-<tr><td>登录中 / 失败</td><td>登录中只在左侧账号条显示「正在登录… / 请在浏览器完成授权 / 取消」（顶部状态 chip 为「登录中」），主区保持当前 Agent 的对话壳与空态，不做等待页。失败时账号条仍为「未登录」，说明换成一句轻提示（如「登录超时，请重试」），「登录」按钮可直接再点重试；不在主区插入错误卡或错误页，不展示 URL、session、ticket。</td></tr>
-<tr><td>已登录</td><td>账号条显示用户名 + 退出登录；退出登录调用 <code>cloudLogout()</code>，断开当前云端连接并回到未登录态。</td></tr>
-<tr><td>连接四态</td><td>未连接 / 连接中 / 已连接 / 已断开。选中行后调用 <code>connectCloudThread(threadId)</code>；连接成功后以远端 <code>thread/read</code> 历史为权威。</td></tr>
-<tr><td>断开恢复</td><td>监听 <code>cloud/threadConnection/changed</code>；<code>connected:false</code> 时保留已加载历史、显示持久状态条、Composer 禁用，且不自动重连；用户点击「重试连接」才再次连接。</td></tr>
-<tr><td>运行中</td><td>已连接且实例运行中时 Composer 可用；发送走远端 <code>thread/input</code>，停止走远端 <code>turn/interrupt</code>；运行反馈、活动分组、停止中与发送失败沿用现有 Conversation / Composer。</td></tr>
-<tr><td>只读状态</td><td><code>stopped</code> / <code>failed</code> 时保留只读历史；Composer 禁用并写明原因。提供「刷新状态」与「新建云端 Agent」；连接失败提供「重试连接」，两者不混淆。</td></tr>
-<tr><td>右面板</td><td>云端 conversation 隐藏本地专属 cwd / 文件 / Terminal / Browser / Thread 分析，只保留「实例信息」rail：名称、实例状态、Session、Identity。</td></tr>
-<tr><td>新建 Thread</td><td>客户端只保留一个「新建 Thread」入口与页面壳（复用现有 <code>NewThreadDialog</code>）。页面内提供「本地 Thread / 云端 Agent」目标类型选择；本地分支保留现有本地字段与流程，云端分支使用云端专用字段（名称、说明、初始指令、身份 bot / bot+user、飞书 bot、模型来源、运行环境）。</td></tr>
-<tr><td>创建入口</td><td>云端 tab 的「+」只跳转到同一个「新建 Thread」页面并预选「云端 Agent」，不打开独立的 <code>CloudAgentCreateWizard</code> 页面作为唯一入口。创建取消 / 关闭沿用现有确认丢弃逻辑。</td></tr>
-<tr><td>创建完成</td><td>创建成功后关闭新建页面，刷新云端 agent tree；新 Agent 出现在树中并保持选中，主区直接进入它的 conversation tab 并开始连接。</td></tr>
-<tr><td>Typed ownership</td><td>渲染层只消费 T2 IPC typed 结果与 <code>remote:true</code> / <code>threadId</code> 通知；不持有 wsUrl / ticket / session；不自行推断远端实例状态。发送、停止、中断、订阅按 threadId 路由到远端 app-server。</td></tr>
+<tr><td>左侧面板结构</td><td>左侧面板只包含：本地 / 云端分段切换、「+」新建 Thread 入口、云端账号条（仅云端 tab）、虚拟根与 parent→child tree。本地 tab 保持现有结构；云端 tab 为账号条 + 虚拟根「云端」+ agent tree。</td></tr>
+<tr><td>账号条</td><td>未登录：显示「未登录 / 登录后与云端实例对话 / 登录」。登录中：显示「正在登录… / 请在浏览器完成授权 / 取消」。失败：仍为未登录，说明换成一句轻提示（如「登录超时，请重试」），「登录」可再次点击。已登录：显示用户名、「已登录云端」、「退出登录」。</td></tr>
+<tr><td>登录触发</td><td>只有点击账号条「登录」才调用 <code>cloudLogin()</code> 在系统浏览器发起 OAuth；点击 tree 行或主区 Composer 都不触发登录，也不打开登录页。</td></tr>
+<tr><td>登录状态表达</td><td>登录中 / 失败只在账号条（可加一行底部轻提示）表达；主区不渲染登录引导页、等待卡、错误卡。未登录时点击云端行只切换选中并在主区打开现有 conversation tab 的空态，不发起连接、不伪造对话。</td></tr>
+<tr><td>云端 tree</td><td>虚拟根「云端」+ 数量 +「+」；节点行：状态点 + 名称 + 副标题（identity · 状态）+ 行尾折叠箭头；parent→child 子节点缩进 + 连接线。数据来自现有实例 snapshot，不新增列表页。</td></tr>
+<tr><td>选中 / 折叠</td><td>点击行设为唯一选中（浅灰底）并打开 / 激活该 Agent 的现有 conversation tab；点击行尾箭头只折叠 / 展开子节点，不改变选中与主区。折叠状态本地记忆。</td></tr>
+<tr><td>状态点</td><td>tree 行状态点按实例状态着色：绿=运行中、灰=已停止、琥珀=连接异常/未连接、红=失败；未登录时全部中性灰（不推断实例状态）。状态点只是映射，不替代主区顶部连接状态。</td></tr>
+<tr><td>主区对话</td><td>主区对话沿用现有本地 <code>ConversationPanel</code> / Composer / 停止语义与视觉；云端上下文隐藏本地 cwd / 文件 / Terminal / Browser / Thread 分析，仅保留现有「实例信息」rail（名称 / 状态 / Session / Identity）。连接四态（未连接 / 连接中 / 已连接 / 已断开）由现有 conversation 顶部状态表达；断线保留历史不自动重连，重试由用户触发。</td></tr>
+<tr><td>新建 Thread</td><td>「+」打开现有新建 Thread 页面并预选「云端 Agent」（同一页面壳内本地 Thread / 云端 Agent 目标类型分流，表单沿用现有实现，不在本稿重画）。创建成功后新 Agent 出现在云端 tree 并选中，主区直接进入其现有 conversation tab。</td></tr>
+<tr><td>空态</td><td>已登录且无云端 Agent 时，虚拟根计数为 0，面板内显示一句说明 +「新建 Thread」按钮；不在主区新增云端总览或占位页。</td></tr>
+<tr><td>Typed ownership</td><td>面板只消费 <code>cloudStatus()</code> 与实例 snapshot / <code>cloud/threadConnection/changed</code> 的 typed 结果；不持有 wsUrl / ticket / session，不自行推断远端实例状态。</td></tr>
 </tbody></table></div>
-<div class="note">本设计不新增云端 delete / restart 能力；也不为已停止/失败实例自动启动或重试，避免有副作用的请求被静默重复。</div>
+<div class="note">本设计不新增云端 delete / restart 能力；也不为已停止 / 失败实例自动启动或重试，避免有副作用的请求被静默重复。</div>
 </section>
 
 <section id="brief" data-review-status="self-checked">
 <h2><span class="n">B</span>实现 brief（可执行）</h2>
 <h3>1. 状态与所有权</h3>
 <ul class="tight">
-<li>新增客户端云端状态 hook/reducer：初始调用 <code>cloudStatus()</code>，订阅 <code>cloud/threadConnection/changed</code>，维护 <code>loggedIn / username / byThread</code>（<code>unconnected / connecting / connected / disconnected / stopped / failed</code>）。</li>
-<li>登录由 <code>cloudLogin()</code> 驱动；等待时仅显示 pending UI，不写入伪登录态。成功后刷新 <code>cloudStatus()</code> 并恢复当前选中行的对话上下文。</li>
-<li>连接由 <code>connectCloudThread(threadId)</code> 驱动；失败保留错误原因与重试入口。断开事件只更新连接态，不删除已加载 conversation snapshot。</li>
-<li>退出登录：调用 <code>cloudLogout()</code>，对当前已连接 thread 调 <code>disconnectCloudThread</code>，清空账号条与连接态。</li>
+<li>复用 / 新增左侧面板状态：<code>sidebarTab: 'local' | 'cloud'</code>、<code>cloudAuth: 'unlogged' | 'pending' | 'error' | 'logged'</code>（由 <code>cloudStatus()</code> + <code>cloudLogin()</code> 驱动）、<code>selectedRowId</code>、<code>collapsed: Set&lt;threadId&gt;</code>。</li>
+<li><code>cloudLogin()</code> 进行中仅更新账号条为 pending，不写入伪登录态；失败写入一条 typed 错误提示（只取自然文案），成功后刷新 <code>cloudStatus()</code> 显示用户名。</li>
+<li>退出登录调用 <code>cloudLogout()</code>，对当前已连接 thread 调 <code>disconnectCloudThread</code>，账号条回到未登录。</li>
+<li>实例状态与连接状态来自现有 snapshot / 事件；面板只做映射，不自行推断。</li>
 </ul>
-<h3>2. 左侧 tree 与主区 tab</h3>
+<h3>2. 左侧面板结构</h3>
 <ul class="tight">
-<li>左侧云端 tab 只渲染账号条、云端虚拟根和 parent→child agent tree；不再渲染云端总览列表页。云端行点击直接创建/激活该 thread 的 workspace conversation tab。登录中 / 失败状态只更新账号条与顶部状态 chip，不改变主区内容。</li>
-<li>登录入口固定在左侧账号条（未登录 / 登录中 / 已登录）；只有点击账号条「登录」才调用 <code>cloudLogin()</code> 打开系统浏览器。未登录时点击云端行或 Composer 不打开任何登录页，也不发起连接：主区只显示该 Agent 的对话壳与空态，Composer 禁用并标注「未登录」。</li>
-<li>conversation tab 增加 <code>cloud</code> 上下文标记（来自 row.threadId / remote 事件）；本地 conversation 不改变现有布局与行为。</li>
-<li>删除 <code>CloudAgentConsole</code> 的总览页、<code>CloudAgentDetailView</code>、自写 composer / conversation 渲染；云端树数据可由现有 snapshot 提供，但不再以列表主区域呈现。</li>
+<li>顶部：本地 / 云端分段（沿用现有样式与位置）+「+」新建 Thread 入口；本地 tab 保持现状。</li>
+<li>云端 tab：账号条（高度约 68px，圆角 12，浅底描边）+ 虚拟根行「云端 n +」+ agent tree。</li>
+<li>agent tree 行：状态点（3.8px）+ 名称（12.5px/600）+ 副标题（identity · 状态，10.5px）+ 行尾折叠箭头；选中行浅灰底；子节点缩进 + 连接线。</li>
+<li>空态：面板内一张轻卡片（一句说明 +「新建 Thread」按钮），不跳主区。</li>
 </ul>
-<h3>3. Conversation / Composer</h3>
+<h3>3. 与主区的关系</h3>
 <ul class="tight">
-<li>云端 conversation 复用现有 <code>ConversationPanel</code>、消息虚拟列表、活动折叠、Composer、停止按钮与错误提示；只替换数据源与右面板。</li>
-<li>发送走 <code>thread/input</code>，停止走 <code>turn/interrupt</code>；保留现有 pending submission / 失败重试语义，不新增第二套发送状态机。</li>
-<li>右面板：云端上下文不渲染本地 Thread 分析 / 文件 / Terminal / Browser；显示只读实例信息 rail。窄屏时 rail 可折叠为标题栏「实例信息」按钮，不挤压 Composer。</li>
-<li>只读判断：实例 <code>stopped</code> / <code>failed</code> 禁用 Composer 并显示原因；连接中 / 未连接 / 已断开 / 未登录同样禁用并显示对应原因。未登录时主区只渲染空态（「暂无对话 / 该对话的内容尚未加载」）或已缓存历史，不渲染登录引导卡、等待卡、错误卡。</li>
+<li>点击行：设为唯一选中 → 打开 / 激活该 Agent 的现有 conversation tab（复用现有 <code>ConversationPanel</code> / Composer / 停止语义与视觉）。</li>
+<li>未登录点击行：只打开 conversation tab 的空态，不调用 <code>connectCloudThread</code>，不渲染登录引导 / 等待 / 错误页面。</li>
+<li>已登录点击行：由现有 conversation 流程调用 <code>connectCloudThread(threadId)</code>，连接四态与重试由现有 conversation 顶部状态呈现。</li>
+<li>云端 conversation 隐藏本地 cwd / 文件 / Terminal / Browser / Thread 分析，仅保留现有「实例信息」rail。</li>
+<li>不新增对话样式、消息行或 composer；本稿不涉及对话区视觉重设计。</li>
 </ul>
-<h3>4. 同一个「新建 Thread」页面</h3>
+<h3>4. 新建 Thread</h3>
 <ul class="tight">
-<li>复用现有 <code>NewThreadDialog</code> / <code>NewThreadPopover</code> 页面壳，增加目标类型分段「本地 Thread / 云端 Agent」；默认按入口上下文预选（本地「新建 Thread」默认本地，云端 tab「+」预选云端 Agent）。</li>
-<li>本地分支：原样保留现有工作目录、Agent 名称、路径预览、threadProvider、agentType、modelProvider/model、reasoningEffort/serviceTier 与提交逻辑。</li>
-<li>云端分支：在同一个页面壳内部复用云端创建流程字段与步骤（基本信息 → 绑定飞书 bot → 确认启动）；包含名称、说明、初始指令、身份（bot / bot+user）、飞书 bot（新建 / 复用 profile）、模型来源、运行环境；不把本地字段混入。</li>
-<li>云端 tab「+」打开同一个新建页面并预选云端 Agent；不再把独立 <code>CloudAgentCreateWizard</code> 页面/模态作为唯一入口。取消 / 关闭沿用现有 dirty confirm 与 Esc 行为。</li>
-<li>创建成功：关闭页面，刷新云端 tree；将新 thread 加入 tree 并选中，创建/激活对应 conversation tab，调用 <code>connectCloudThread</code> 进入连接中。</li>
+<li>「+」与空态按钮都打开现有 <code>NewThreadDialog</code> 页面并预选「云端 Agent」；本地 Thread / 云端 Agent 目标类型分流与字段沿用现有实现。</li>
+<li>创建成功：关闭页面，刷新云端 tree，新 Agent 加入并选中，主区打开其现有 conversation tab。</li>
 </ul>
 <h3>5. 视觉与 a11y</h3>
 <ul class="tight">
-<li>复用现有灰阶 token、1px 分隔线、10px 行圆角、12px 辅助字号；不新增品牌色。状态使用「圆点/图标 + 文本」双编码，不能只靠颜色。</li>
-<li>树行、账号登录、重试、停止、新建类型分段、向导按钮均为可聚焦 button；Enter / Space 触发；Esc 关闭新建页面 / 取消登录等待并返回焦点。</li>
-<li>状态变化通过 <code>role="status"</code>，错误/只读通过 <code>role="alert"</code>；加载骨架带 <code>aria-busy</code>。</li>
-<li>沿用桌面 1400px 最小宽度；窄容器中账号条、空态、新建页面单列，实例信息折叠，不出现横向溢出。</li>
+<li>沿用现有灰阶 token、1px 分隔线、10px 行圆角、12px 辅助字号；不新增品牌色。状态使用「圆点 + 文本」双编码，不只靠颜色。</li>
+<li>tab、账号条按钮、tree 行、折叠箭头、空态按钮均为可聚焦 button；Enter / Space 触发；折叠箭头 <code>aria-expanded</code>，选中行 <code>aria-current</code>。</li>
+<li>账号条状态变化 <code>role="status"</code>，登录失败提示 <code>role="alert"</code>。</li>
+<li>面板固定宽度（现有 260px）；窄容器中面板仍单列可滚动，不出现横向溢出。</li>
 </ul>
 <h3>6. 建议改动面（仅设计 brief，不实现）</h3>
 <ul class="tight">
-<li><code>apps/root-worker-prototype/src/App.tsx</code>：云端行选中 → workspace conversation tab；云端上下文隐藏本地右面板；接入账号条（含登录中 / 失败轻提示）、连接状态与新建页面的云端分支。主区不渲染登录引导页 / 等待页 / 错误页。</li>
-<li><code>apps/root-worker-prototype/src/components/Panels.tsx</code>：在现有 <code>NewThreadDialog</code> / <code>NewThreadPopover</code> 内加入目标类型分段与云端创建分支，不新增第二个创建页面。</li>
-<li><code>apps/root-worker-prototype/src/components/CloudAgentConsole.tsx/.css</code>：移除总览页 / DetailView / 自写对话；复用其云端创建字段与逻辑作为新建页面内部组件。</li>
-<li>新增/收敛云端连接状态 hook（消费 T2 的 <code>cloudStatus</code> / <code>cloudLogin</code> / <code>cloudLogout</code> / <code>connectCloudThread</code> / <code>disconnectCloudThread</code> 与通知）。</li>
-<li><code>ConversationPanel</code> / Composer：增加云端只读原因与远端连接状态展示，不复制组件。</li>
+<li><code>apps/root-worker-prototype/src/App.tsx</code> / 侧栏组件：云端 tab 渲染账号条 + 虚拟根 + agent tree；接入 <code>cloudStatus</code> / <code>cloudLogin</code> / <code>cloudLogout</code>。</li>
+<li><code>CloudAgentConsole.tsx/.css</code>：移除总览页 / DetailView / 自写对话与自写 composer；复用其云端创建字段作为新建页面内部组件。</li>
+<li>现有 <code>NewThreadDialog</code>：仅作为「+」的跳转目标，保持本地 / 云端分流；本稿不改其视觉。</li>
 </ul>
 <h3>7. 完成证明</h3>
 <ul class="tight">
-<li>登录完成：左侧账号条显示真实用户名，退出登录可恢复未登录；登录全过程主区不出现登录引导 / 等待 / 错误页面；日志/状态只显示 typed facts。</li>
-<li>连接完成：连接成功后真实 <code>thread/read</code> 历史出现，Composer 才可用；未连接/连接中不可发送。</li>
-<li>发送/停止：消息与 turn 状态由远端事件/权威快照驱动，UI 不自行伪造完成；停止中保持现有语义。</li>
-<li>断线恢复：断开后历史仍在、状态条出现、Composer 禁用；只有用户点重试才重新连接。</li>
-<li>创建完成：新 Agent 出现在左侧云端 tree，主区直接进入其对话并开始连接；旧总览页和独立云端向导入口不再出现。</li>
+<li>左侧面板在未登录 / 登录中 / 失败 / 已登录四种账号条状态下表现一致，tree 与选中不丢失。</li>
+<li>登录中 / 失败主区不出现登录引导 / 等待 / 错误页面；只有账号条变化。</li>
+<li>点击行打开现有 conversation tab；折叠只影响子节点；空态只在面板内。</li>
+<li>主区对话与本地 thread 视觉一致，无新对话样式。</li>
 </ul>
 </section>
 
@@ -330,19 +244,17 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <div class="tablewrap"><table>
 <thead><tr><th>#</th><th>验收项</th><th>验收方式</th><th>对应设计</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>左侧只有「本地 / 云端」tab + 账号条 + 云端 agent tree；主区没有云端总览/列表页</td><td>安装态 DOM + 截图</td><td>baseline / contract / 步骤 01–04</td></tr>
-<tr><td>2</td><td>选中云端行直接打开统一 conversation tab，复用 ConversationPanel / Composer / 停止语义</td><td>代码 review + 安装态</td><td>步骤 04–07 / B.2</td></tr>
-<tr><td>3</td><td>未登录只在左侧账号条体现；主区没有登录引导页/卡片；点账号条「登录」才调用 <code>cloudLogin()</code>；未登录点行只显示空态、不伪造对话与连接</td><td>安装态 + IPC 日志</td><td>步骤 01–03</td></tr>
-<tr><td>4</td><td>登录中只在账号条显示「正在登录… / 取消」；失败只在账号条给一句轻提示并可重试；主区始终不出现登录等待/错误页；成功后刷新用户名并回到当前对话且不泄露凭据</td><td>安装态 + typed error 注入</td><td>步骤 02–03</td></tr>
-<tr><td>5</td><td>选中行立即进入连接中（非错误卡）；连接成功才显示历史与可用 Composer；连接失败才显示未连接 + 重试；断开保留历史且不自动重连</td><td>安装态 + 断网/停止远端模拟</td><td>步骤 04、05、08、09</td></tr>
-<tr><td>6</td><td>运行中发送走 <code>thread/input</code>、停止走 <code>turn/interrupt</code>；运行反馈与停止语义复用现有 conversation</td><td>IPC 日志 + 安装态</td><td>步骤 06</td></tr>
-<tr><td>7</td><td>stopped / failed 为只读，Composer 禁用并说明原因，提供刷新/新建下一步</td><td>状态 fixture + 安装态</td><td>步骤 10–11</td></tr>
-<tr><td>8</td><td>云端 conversation 隐藏本地右面板，仅显示实例信息（名称/状态/Session/Identity）</td><td>安装态 DOM + 截图</td><td>步骤 04–11</td></tr>
-<tr><td>9</td><td>只有一个「新建 Thread」入口与页面壳；本地分支保留现有本地字段，云端分支展示云端专用字段</td><td>安装态 + 代码 review</td><td>步骤 12–14 / B.4</td></tr>
-<tr><td>10</td><td>云端 tab「+」打开同一新建页面并预选云端 Agent；不再打开独立云端创建页面</td><td>安装态 + 代码 review</td><td>步骤 12–14</td></tr>
-<tr><td>11</td><td>创建成功后新云端 Agent 出现在左侧 tree 并直接进入其对话（workspace 即对话）</td><td>安装态 + 创建流程</td><td>步骤 15</td></tr>
-<tr><td>12</td><td>键盘可达、焦点返回、状态不只靠颜色；窄容器无横向溢出</td><td>手动键盘 / 窄窗检查</td><td>B.5</td></tr>
-<tr><td>13</td><td>无 wsUrl / ticket / session 进入 renderer 或日志；远端通知按 threadId 路由</td><td>代码 review + 日志</td><td>contract typed ownership</td></tr>
+<tr><td>1</td><td>左侧面板仅含本地 / 云端 tab、云端账号条、虚拟根 + parent→child tree、「+」；本地 tab 保持现状</td><td>安装态 DOM + 截图</td><td>baseline / 步骤 01、07</td></tr>
+<tr><td>2</td><td>未登录账号条显示未登录 + 登录；点击「登录」才调用 <code>cloudLogin()</code>；主区无登录引导页</td><td>安装态 + IPC 日志</td><td>步骤 01</td></tr>
+<tr><td>3</td><td>登录中账号条显示「正在登录… / 取消」；失败只给账号条轻提示且可重试；主区无等待 / 错误页</td><td>安装态 + typed error 注入</td><td>步骤 02–03</td></tr>
+<tr><td>4</td><td>已登录账号条显示用户名 + 退出登录；退出后回到未登录并断开当前连接</td><td>安装态 + IPC 日志</td><td>步骤 04、08</td></tr>
+<tr><td>5</td><td>tree 行显示状态点 + 名称 + 副标题 + 折叠箭头；点击行选中并打开现有 conversation tab</td><td>安装态 DOM + 截图</td><td>步骤 04–05</td></tr>
+<tr><td>6</td><td>折叠只收起子节点，不改变选中与主区；空态在面板内给「新建 Thread」</td><td>安装态交互检查</td><td>步骤 05–06</td></tr>
+<tr><td>7</td><td>主区对话沿用现有本地 ConversationPanel / Composer / 停止语义与视觉，无新对话样式</td><td>代码 review + 安装态对照本地 thread</td><td>改动边界 / B.3</td></tr>
+<tr><td>8</td><td>云端 conversation 隐藏本地右面板，仅保留现有实例信息 rail；连接四态由现有顶部状态表达</td><td>安装态 DOM + 截图</td><td>contract / B.3</td></tr>
+<tr><td>9</td><td>「+」打开现有新建 Thread 页面并预选云端 Agent；创建成功新 Agent 入 tree 并进入现有对话</td><td>安装态 + 创建流程</td><td>contract / B.4</td></tr>
+<tr><td>10</td><td>键盘可达、焦点可见、状态不只靠颜色；面板无横向溢出</td><td>手动键盘 / 窄窗检查</td><td>B.5</td></tr>
+<tr><td>11</td><td>无 wsUrl / ticket / session 进入 renderer 或日志；远端通知按 threadId 路由</td><td>代码 review + 日志</td><td>contract typed ownership</td></tr>
 </tbody></table></div>
 </section>
 
@@ -351,24 +263,22 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <div class="tablewrap"><table>
 <thead><tr><th>参考</th><th>真实来源</th><th>采用</th><th>拒绝 / 边界</th></tr></thead>
 <tbody>
-<tr><td>Microsoft device code</td><td><code>ref-ms-device.png</code></td><td>登录说明 + 单一主按钮的等待心智；浏览器授权与客户端等待分离</td><td>不复制设备码输入；不在客户端显示凭据</td></tr>
-<tr><td>GitHub Issue 详情</td><td><code>ref-gh-issue.png</code></td><td>错误说明层级 + 右侧属性栏</td><td>不复制评论流；不把实例信息做成编辑器</td></tr>
-<tr><td>GitHub Status</td><td><code>ref-ghstatus.png</code></td><td>克制的状态条 + 明确恢复动作</td><td>不新增独立监控页，不用绿色表示连接中</td></tr>
-<tr><td>Codex 桌面端对话</td><td><code>ref-codex-conversation.png</code></td><td>对话主区域 + 底部单一 Composer；完成后直接进入会话</td><td>不复制品牌与左侧双栏</td></tr>
-<tr><td>GitHub 只读文件页</td><td><code>ref-github-readonly.png</code></td><td>内容保留、动作降级的只读语义</td><td>不复制仓库文件操作</td></tr>
-<tr><td>Vercel New Project</td><td><code>ref-vercel-new.png</code></td><td>任务明确的创建节奏，同一页面内按目标类型分流</td><td>不采用全屏留白与模板网格，保留 Morpheus 现有 New Thread 弹层壳</td></tr>
+<tr><td>GitHub 只读文件页</td><td><code>ref-github-readonly.png</code></td><td>虚拟根 + 缩进子节点 + 折叠箭头的树形层级</td><td>不复制仓库文件操作</td></tr>
+<tr><td>Microsoft device code</td><td><code>ref-ms-device.png</code></td><td>外部浏览器授权心智；客户端只显示进行中与取消</td><td>不复制设备码输入；不在主区做登录页</td></tr>
+<tr><td>GitHub Status</td><td><code>ref-ghstatus.png</code></td><td>就地状态 + 明确恢复动作</td><td>不新增独立状态页</td></tr>
+<tr><td>Codex 桌面端左侧导航</td><td><code>ref-codex-conversation.png</code></td><td>选中高亮 + 分组 / 层级清晰</td><td>不复制品牌与配色，不重设计对话 UI</td></tr>
 </tbody></table></div>
 <div class="refgap" style="margin-top:12px">
 <b>证据缺口</b>
-1）未找到与 Morpheus 云端登录等待 / 断线重试 / 同一新建页分流完全同构的外部真实页面；步骤 02–03、08–09、12–14 使用 Microsoft device code、GitHub Status / Issue、Vercel New Project 作为结构与语义参考，属间接证据。<br>
-2）本文件的状态图为基于真实 baseline（含真实新建 Thread 页面）与参考截图的设计合成图，不是运行态截图；安装态实现完成后需按 01–15 逐步重放验收。<br>
-3）T2 IPC 已提供 typed 结果，但云端实例列表字段/状态枚举仍需以 T1/T2 实际返回为准；若字段名变化，只影响数据绑定，不改变本设计布局。模型来源等云端字段当前以实例默认/中心服务能力为准，界面不伪造未支持的覆盖能力。
+1）未找到与 Morpheus 云端账号条 + agent tree 完全同构的外部真实页面；树形层级、折叠与选中参考 GitHub 文件树 / Codex 左侧导航，登录状态参考 Microsoft device code 与 GitHub Status，属结构与语义参考。<br>
+2）8 张 panel 状态图为基于真实左侧面板结构（本地 / 旧云端裁剪 baseline）的设计合成图，不是运行态截图；安装态实现完成后需按 01–08 逐步重放验收。<br>
+3）本稿不包含主区对话、连接状态页、实例信息 rail 与新建 Thread 表单的视觉设计——这些沿用现有实现；若现有实现与 contract 描述有偏差，以现有 UI 为准并只在必要时同步文案。
 </div>
-<div id="review" class="note" style="margin-top:14px">自检：<span class="tag ok">静态结构与视觉自检完成</span> · 15 个 storyboard 步骤、3 张真实 baseline、6 张真实参考截图、1 个共享 lightbox；不设独立 reviewer，不把本稿标成运行态验收 PASS。</div>
+<div id="review" class="note" style="margin-top:14px">自检：<span class="tag ok">静态结构与视觉自检完成</span> · 8 个 panel storyboard 状态、2 张真实 baseline 裁剪、4 张真实参考截图、1 个共享 lightbox；不设独立 reviewer，不把本稿标成运行态验收 PASS。</div>
 </section>
 </main>
 </div>
-<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览"><div class="review-lightbox__dialog"><button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button><img class="review-lightbox__image" src="assets/baseline-cloud-tab-empty.png" alt="设计稿图片预览"><p class="review-lightbox__caption"></p></div></dialog>
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览"><div class="review-lightbox__dialog"><button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button><img class="review-lightbox__image" src="assets/panel-01-cloud-unlogged.png" alt="设计稿图片预览"><p class="review-lightbox__caption"></p></div></dialog>
 <script>
 (function(){var dlg=document.getElementById('review-lightbox'),img=dlg.querySelector('.review-lightbox__image'),cap=dlg.querySelector('.review-lightbox__caption'),closeBtn=dlg.querySelector('.review-lightbox__close'),last=null;function open(btn){var src=btn.getAttribute('data-morpheus-review-image'),inner=btn.querySelector('img');if(!inner||inner.getAttribute('src')!==src)return;last=btn;img.src=src;img.alt=inner.getAttribute('alt')||'';var c=btn.getAttribute('data-caption')||'',s=btn.getAttribute('data-source')||'';cap.textContent=s?c+' · '+s:c;document.body.classList.add('lb-open');if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');closeBtn.focus();}function close(){if(typeof dlg.close==='function'&&dlg.open)dlg.close();else dlg.removeAttribute('open');document.body.classList.remove('lb-open');if(last){last.focus();last=null;}}document.querySelectorAll('button.shot[data-morpheus-review-image]').forEach(function(btn){btn.addEventListener('click',function(e){e.preventDefault();open(btn);});btn.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();open(btn);}});});closeBtn.addEventListener('click',close);dlg.addEventListener('cancel',function(e){e.preventDefault();close();});dlg.addEventListener('click',function(e){if(e.target===dlg)close();});})();
 </script>
