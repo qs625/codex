@@ -54,7 +54,6 @@ use crate::McpToolExecutionHost;
 use crate::McpToolMetadataLookupHost;
 use crate::build_mcp_tool_call_completed_item;
 use crate::build_mcp_tool_call_started_item;
-use crate::codex_apps_auth_context;
 use crate::handle_mcp_tool_call;
 use crate::insert_sandbox_state_request_meta;
 use crate::maybe_prompt_and_install_mcp_dependencies;

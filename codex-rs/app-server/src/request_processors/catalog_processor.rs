@@ -8,7 +8,6 @@ use skill_service_api::SkillsLoadInput;
 
 #[derive(Clone)]
 pub(crate) struct CatalogRequestProcessor {
-    pub(super) auth_manager: Arc<AuthManager>,
     pub(super) thread_service: Arc<ThreadService>,
     pub(super) thread_provider_catalog:
         Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>,
@@ -301,7 +300,6 @@ fn provider_capabilities_to_api(
 impl CatalogRequestProcessor {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        auth_manager: Arc<AuthManager>,
         thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,
         config: Arc<Config>,
@@ -311,7 +309,6 @@ impl CatalogRequestProcessor {
         let thread_provider_catalog = Arc::clone(&thread_service)
             as Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>;
         Self {
-            auth_manager,
             thread_service,
             thread_provider_catalog,
             skill_service,

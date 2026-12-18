@@ -9,8 +9,6 @@ use crate::planning::ToolSpec;
 use crate::planning::create_tool_search_tool;
 use crate::planning::dynamic_tool_to_responses_api_tool;
 use mcp_types::ToolInfo;
-use serde_json::json;
-use std::sync::Arc;
 use tool_service_api::AnyToolResult;
 use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
@@ -18,8 +16,6 @@ use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
 
 use crate::context::TypedToolSpecRequest;
-use crate::output::FunctionToolOutput;
-use crate::support::parse_tool_arguments;
 
 pub(crate) fn specs(
     request: &TypedToolSpecRequest<'_>,
@@ -246,6 +242,7 @@ fn build_mcp_search_text(info: &ToolInfo) -> String {
 mod tests {
     use super::*;
     use mcp_types::McpTool;
+    use serde_json::json;
 
     #[test]
     fn dynamic_source_depends_only_on_projector_validity() {

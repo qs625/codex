@@ -27,7 +27,6 @@ use app_server_protocol::NetworkDomainPermission;
 use app_server_protocol::NetworkRequirements;
 use app_server_protocol::NetworkUnixSocketPermission;
 use app_server_protocol::SandboxMode;
-use analytics::AnalyticsEventsClient;
 use config_types::HookEventsToml;
 use config_types::HookHandlerConfig as CoreHookHandlerConfig;
 use config_types::ManagedHooksRequirementsToml;
@@ -631,6 +630,7 @@ fn config_write_error(code: ConfigWriteErrorCode, message: impl Into<String>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use analytics::AnalyticsEventsClient;
     use app_server_protocol::ConfigEdit;
     use app_server_protocol::MergeStrategy;
     use app_server_protocol::NetworkDomainPermission;

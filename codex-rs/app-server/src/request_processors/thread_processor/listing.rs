@@ -485,12 +485,8 @@ impl ThreadRequestProcessor {
         timings.auto_resume = Some(phase_started.elapsed());
         // A cold resume derives the restart history from the segment it parsed;
         // the response uses it directly instead of scanning the rollout again.
-        let mut resumed_restart_history = None;
-        let persisted_run_config = match resume_result {
-            Ok(refresh) => {
-                resumed_restart_history = refresh.restart_history;
-                refresh.run_config
-            }
+        let (persisted_run_config, mut resumed_restart_history) = match resume_result {
+            Ok(refresh) => (refresh.run_config, refresh.restart_history),
             Err(err) => return Err(err),
         };
         let phase_started = std::time::Instant::now();
@@ -523,40 +519,36 @@ impl ThreadRequestProcessor {
         // so it must keep reading them. Every other live read needs only the
         // restart history, which is a durable projection of the rollout and is
         // therefore served from the stat-keyed cache when nothing changed.
-        let (persisted_items, runtime_restart_history) =
-            if include_turns {
-                match persisted_items {
-                    Some(items) => {
-                        let runtime_restart_history = runtime_restart_history(&items);
-                        (Some(items), runtime_restart_history)
-                    }
-                    None => {
-                        // A cold resume already parsed the segment and handed
-                        // back the projection; use it instead of rescanning.
-                        // The phase is still reported (near zero) so the
-                        // include_turns contract stays observable.
-                        let phase_started = std::time::Instant::now();
-                        let runtime_restart_history = match resumed_restart_history.take() {
-                            Some(runtime_restart_history) => runtime_restart_history,
-                            None => read_live_restart_history_cached(
-                                self.thread_store.as_ref(),
-                                thread_uuid,
-                                thread.path.as_deref(),
-                            )
-                            .await
-                            .map_err(|err| {
-                                internal_error(format!(
-                                    "failed to read persisted history for thread {thread_uuid}: {err}"
-                                ))
-                            })?,
-                        };
-                        timings.persisted_history = Some(phase_started.elapsed());
-                        (None, runtime_restart_history)
-                    }
+        let runtime_restart_history = if include_turns {
+            match persisted_items {
+                Some(items) => runtime_restart_history(&items),
+                None => {
+                    // A cold resume already parsed the segment and handed
+                    // back the projection; use it instead of rescanning.
+                    // The phase is still reported (near zero) so the
+                    // include_turns contract stays observable.
+                    let phase_started = std::time::Instant::now();
+                    let runtime_restart_history = match resumed_restart_history.take() {
+                        Some(runtime_restart_history) => runtime_restart_history,
+                        None => read_live_restart_history_cached(
+                            self.thread_store.as_ref(),
+                            thread_uuid,
+                            thread.path.as_deref(),
+                        )
+                        .await
+                        .map_err(|err| {
+                            internal_error(format!(
+                                "failed to read persisted history for thread {thread_uuid}: {err}"
+                            ))
+                        })?,
+                    };
+                    timings.persisted_history = Some(phase_started.elapsed());
+                    runtime_restart_history
                 }
-            } else {
-                (None, Vec::new())
-            };
+            }
+        } else {
+            Vec::new()
+        };
         let run_config = persisted_run_config;
         // The inspector never renders MCP image blocks, so shipping their base64
         // data only costs serialization and transfer. Bound it here, at the one
@@ -575,16 +567,6 @@ impl ThreadRequestProcessor {
             run_config,
             runtime_restart_history,
         })
-    }
-
-    /// Reads the persisted items the unknown-agent-role path needs for its
-    /// `run_config`, falling back to a full store read for stores without the
-    /// narrow restart-history projection.
-    async fn read_persisted_history(
-        &self,
-        thread_uuid: ThreadId,
-    ) -> Result<Vec<RolloutItem>, ThreadStoreError> {
-        read_persisted_history(self.thread_store.as_ref(), thread_uuid).await
     }
 
     async fn list_threads_common(

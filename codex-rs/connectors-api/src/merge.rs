@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 use crate::AppInfo;
 use crate::metadata::connector_install_url;
