@@ -103,6 +103,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <h3>改动边界</h3>
 <ul class="tight">
 <li>保留左侧「本地 / 云端」两个 tab、虚拟根和 parent→child 树；云端 tree 节点来自真实实例列表，但不展示为中央列表页。</li>
+<li>工作区顶部 tab 条不再出现「云端」workspace tab / 云端总览页 / 「选择左侧云端 Agent」占位页：该 tab 被取消，tab 条里只会出现具体云端 Agent 的 conversation tab（如「客服助手×」）。</li>
 <li>选中云端行直接打开统一 conversation tab；登录入口固定在左侧云端 tab 顶部账号条，主区始终保持对话上下文。</li>
 <li>云端 conversation 隐藏本地 cwd / 文件 / Terminal / Browser / Thread 分析，仅保留右侧「实例信息」rail（名称、状态、Session、Identity）。</li>
 <li>移除 <code>CloudAgentConsole</code> 总览页 / 自写 DetailView / 自写 composer 的入口；创建流程不再作为独立云端向导页面。</li>
@@ -250,7 +251,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <thead><tr><th>范围</th><th>契约</th></tr></thead>
 <tbody>
 <tr><td>左侧导航</td><td>保留「本地 / 云端」两个 tab、云端虚拟根与 parent→child agent tree；云端 tab 顶部为账号条。云端 Agent 的唯一导航入口是 tree 行和「+」。</td></tr>
-<tr><td>主工作区</td><td>主工作区就是对话：选中任意云端行后直接打开该 Agent 的 conversation tab，复用 <code>ConversationPanel</code>、Composer 与停止语义；不先经过云端列表页 / 总览页 / DetailView。</td></tr>
+<tr><td>主工作区</td><td>主工作区就是对话：选中任意云端行后直接打开该 Agent 的 conversation tab，复用 <code>ConversationPanel</code>、Composer 与停止语义；不先经过云端列表页 / 总览页 / DetailView。工作区顶部 tab 条只有具体云端 Agent 的 conversation tab（如「客服助手×」），没有名为「云端」的 workspace tab，也没有「选择左侧云端 Agent」占位页。</td></tr>
 <tr><td>登录入口</td><td>未登录时左侧账号条显示「未登录 / 登录后与云端实例对话 / 登录」；主区选中行后显示对话内登录引导。点击行或 Composer 只进入引导，不静默打开浏览器；点击「登录」或「登录云端」才调用 <code>cloudLogin()</code>。</td></tr>
 <tr><td>登录中 / 失败</td><td>登录中左侧账号条显示「正在登录… / 取消」；主区保持在当前 Agent 对话上下文并显示等待卡。失败只显示自然文案与重试 / 返回，不离开当前对话，不展示 URL、session、ticket。</td></tr>
 <tr><td>已登录</td><td>账号条显示用户名 + 退出登录；退出登录调用 <code>cloudLogout()</code>，断开当前云端连接并回到未登录态。</td></tr>
