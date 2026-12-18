@@ -5083,7 +5083,6 @@ mod tests {
 
         for active_flags in [
             vec![ThreadLifecycleActiveFlag::WaitingOnApproval],
-            vec![ThreadLifecycleActiveFlag::WaitingOnUserInput],
             vec![
                 ThreadLifecycleActiveFlag::Running,
                 ThreadLifecycleActiveFlag::WaitingOnApproval,

@@ -51,6 +51,7 @@ import { useI18n } from "./i18n/react";
 import type { AppProductError } from "./i18n/catalogs/app";
 import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
 import { useApprovalRequestController } from "./components/useApprovalRequestController";
+import { useUserInputRequestController } from "./components/useUserInputRequestController";
 import { useFilePreviewController } from "./components/useFilePreviewController";
 import { useFileTreeController } from "./components/useFileTreeController";
 import { usePanelResizeController } from "./components/usePanelResizeController";
@@ -971,6 +972,29 @@ function App() {
     respond: respondToApprovalRequest,
     selectedRequests: selectedApprovalRequests,
   } = useApprovalRequestController({
+    clearGlobalError: () => setError(null),
+    onRequestsCommitted: (hasPendingForThread) => {
+      for (const threadId of subscribedThreadIdsRef.current) {
+        if (threadId === selectedThreadIdRef.current) {
+          continue;
+        }
+        if (hasPendingForThread(threadId)) {
+          clearThreadUnsubscribeTimer(threadId);
+        } else {
+          scheduleThreadIdleUnsubscribe(threadId);
+        }
+      }
+    },
+    reportGlobalError: setError,
+    selectedThreadId,
+  });
+
+  const {
+    cancel: cancelUserInputRequest,
+    removeThreads: removeUserInputRequestThreads,
+    respond: respondToUserInputRequest,
+    selectedRequests: selectedUserInputRequests,
+  } = useUserInputRequestController({
     clearGlobalError: () => setError(null),
     onRequestsCommitted: (hasPendingForThread) => {
       for (const threadId of subscribedThreadIdsRef.current) {
@@ -1977,6 +2001,7 @@ function App() {
       pendingThreadUpdatesRef.current.delete(threadId);
     }
     removeApprovalRequestThreads(threadIdSet);
+    removeUserInputRequestThreads(threadIdSet);
     setThreads((current) => {
       const next = current.filter((thread) => !threadIdSet.has(thread.id));
       setSelectedThreadId((selected) =>
@@ -4465,6 +4490,8 @@ function App() {
     removeDraftSkill,
     reopenDraftAnnotation,
     respondApproval: respondToApprovalRequest,
+    respondUserInput: respondToUserInputRequest,
+    cancelUserInput: cancelUserInputRequest,
     resumeGoal: resumeCurrentThreadGoal,
     runSlashCommand: runComposerSlashCommand,
     updateRunConfig: updateSelectedThreadRunConfig,
@@ -4495,6 +4522,8 @@ function App() {
     removeDraftSkill,
     reopenDraftAnnotation,
     respondApproval: respondToApprovalRequest,
+    respondUserInput: respondToUserInputRequest,
+    cancelUserInput: cancelUserInputRequest,
     resumeGoal: resumeCurrentThreadGoal,
     runSlashCommand: runComposerSlashCommand,
     updateRunConfig: updateSelectedThreadRunConfig,
@@ -4598,6 +4627,20 @@ function App() {
   >(
     (request, decision) =>
       void conversationHandlersRef.current.respondApproval(request, decision),
+    [],
+  );
+  const onRespondUserInputStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onRespondUserInput"]
+  >(
+    (request, drafts) =>
+      void conversationHandlersRef.current.respondUserInput(request, drafts),
+    [],
+  );
+  const onCancelUserInputStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onCancelUserInput"]
+  >(
+    (request) =>
+      void conversationHandlersRef.current.cancelUserInput(request),
     [],
   );
   const onResumeGoalStable = useCallback(
@@ -4964,6 +5007,7 @@ function App() {
                 availableSkills={availableSkills}
                 availableWorkflows={availableWorkflows}
                 approvalRequests={selectedApprovalRequests}
+                userInputRequests={selectedUserInputRequests}
                 conversationCells={conversationCells}
                 conversationScrollRef={conversationScrollRef}
                 conversationRestoreScroll={
@@ -5016,6 +5060,8 @@ function App() {
                 onRemoveDraftSkill={onRemoveDraftSkillStable}
                 onReopenDraftAnnotation={onReopenDraftAnnotationStable}
                 onRespondApproval={onRespondApprovalStable}
+                onRespondUserInput={onRespondUserInputStable}
+                onCancelUserInput={onCancelUserInputStable}
                 onResumeGoal={onResumeGoalStable}
                 onRunSlashCommand={onRunSlashCommandStable}
                 onUpdateRunConfig={onUpdateRunConfigStable}

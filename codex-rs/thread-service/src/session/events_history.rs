@@ -2640,74 +2640,6 @@ impl Session {
         clippy::await_holding_invalid_type,
         reason = "active turn checks and turn state updates must remain atomic"
     )]
-    pub async fn request_user_input(
-        &self,
-        turn_context: &TurnContext,
-        call_id: String,
-        args: RequestUserInputArgs,
-    ) -> Option<RequestUserInputResponse> {
-        let sub_id = turn_context.sub_id.clone();
-        let (tx_response, rx_response) = oneshot::channel();
-        let event_id = sub_id.clone();
-        let prev_entry = {
-            let mut active = self.active_turn.lock().await;
-            match active.as_mut() {
-                Some(at) if at.tasks.contains_key(&turn_context.sub_id) => {
-                    let mut ts = at.turn_state.lock().await;
-                    ts.insert_pending_user_input(sub_id, tx_response)
-                }
-                None | Some(_) => return None,
-            }
-        };
-        if prev_entry.is_some() {
-            warn!("Overwriting existing pending user input for sub_id: {event_id}");
-        }
-
-        let event = EventMsg::RequestUserInput(RequestUserInputEvent {
-            call_id,
-            turn_id: turn_context.sub_id.clone(),
-            questions: args.questions,
-        });
-        turn_context
-            .turn_metadata_state
-            .mark_user_input_requested_during_turn();
-        self.send_event(turn_context, event).await;
-        rx_response.await.ok()
-    }
-
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "active turn checks and turn state updates must remain atomic"
-    )]
-    pub async fn notify_user_input_response(
-        &self,
-        sub_id: &str,
-        response: RequestUserInputResponse,
-    ) {
-        let entry = {
-            let mut active = self.active_turn.lock().await;
-            match active.as_mut() {
-                Some(at) => {
-                    let mut ts = at.turn_state.lock().await;
-                    ts.remove_pending_user_input(sub_id)
-                }
-                None => None,
-            }
-        };
-        match entry {
-            Some(tx_response) => {
-                tx_response.send(response).ok();
-            }
-            None => {
-                warn!("No pending user input found for sub_id: {sub_id}");
-            }
-        }
-    }
-
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "active turn checks and turn state updates must remain atomic"
-    )]
     pub async fn notify_request_permissions_response(
         &self,
         call_id: &str,
@@ -4417,21 +4349,6 @@ impl Session {
     ) {
         self.record_rate_limits_info(new_rate_limits).await;
         self.send_token_count_event(turn_context).await;
-    }
-
-    pub(crate) async fn mcp_dependency_prompted(&self) -> HashSet<String> {
-        let state = self.state.lock().await;
-        state.mcp_dependency_prompted()
-    }
-
-    pub async fn dependency_env(&self) -> HashMap<String, String> {
-        let state = self.state.lock().await;
-        state.dependency_env()
-    }
-
-    pub async fn set_dependency_env(&self, values: HashMap<String, String>) {
-        let mut state = self.state.lock().await;
-        state.set_dependency_env(values);
     }
 
     pub(crate) async fn send_token_count_event(&self, turn_context: &TurnContext) {

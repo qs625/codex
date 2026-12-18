@@ -5402,8 +5402,7 @@
     "ThreadLifecycleActiveFlag": {
       "enum": [
         "running",
-        "waitingOnApproval",
-        "waitingOnUserInput"
+        "waitingOnApproval"
       ],
       "type": "string"
     },

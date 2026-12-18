@@ -49,9 +49,6 @@ export function relatedThreadLifecycleLabel(
       if (lifecycleStatus.activeFlags.includes("waitingOnApproval")) {
         return t("waitingApproval");
       }
-      if (lifecycleStatus.activeFlags.includes("waitingOnUserInput")) {
-        return t("waitingInput");
-      }
       return t("running");
     case "waiting":
       switch (lifecycleStatus.reason) {

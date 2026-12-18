@@ -4,8 +4,6 @@ use features::Features;
 use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::HostedWebSearchCapability;
 use model_service_api::ProviderCapabilities;
-use protocol::config_types::ModeKind;
-use protocol::config_types::TUI_VISIBLE_COLLABORATION_MODES;
 use protocol::config_types::WebSearchConfig;
 use protocol::config_types::WebSearchMode;
 use protocol::config_types::WindowsSandboxLevel;
@@ -33,17 +31,6 @@ pub enum ToolUserShellType {
     PowerShell,
     Sh,
     Cmd,
-}
-
-pub fn request_user_input_available_modes(features: &Features) -> Vec<ModeKind> {
-    TUI_VISIBLE_COLLABORATION_MODES
-        .into_iter()
-        .filter(|mode| {
-            mode.allows_request_user_input()
-                || (features.enabled(Feature::DefaultModeRequestUserInput)
-                    && *mode == ModeKind::Default)
-        })
-        .collect()
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -126,7 +113,6 @@ pub struct ToolsConfig {
     pub spawn_agent_usage_hint: bool,
     pub spawn_agent_usage_hint_text: Option<String>,
     pub max_concurrent_threads_per_session: Option<usize>,
-    pub request_user_input_available_modes: Vec<ModeKind>,
     pub experimental_supported_tools: Vec<String>,
     pub agent_jobs_tools: bool,
     pub agent_jobs_worker_tools: bool,
@@ -275,7 +261,6 @@ impl ToolsConfig {
             spawn_agent_usage_hint: true,
             spawn_agent_usage_hint_text: None,
             max_concurrent_threads_per_session: None,
-            request_user_input_available_modes: request_user_input_available_modes(features),
             experimental_supported_tools: model_info.experimental_supported_tools.clone(),
             agent_jobs_tools: include_agent_jobs,
             agent_jobs_worker_tools,

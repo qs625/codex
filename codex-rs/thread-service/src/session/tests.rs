@@ -177,8 +177,6 @@ use protocol::protocol::TurnCompleteEvent;
 use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
 use protocol::protocol::W3cTraceContext;
-use protocol::request_user_input::RequestUserInputAnswer;
-use protocol::request_user_input::RequestUserInputResponse;
 use rollout::RolloutRecorder;
 use std::path::Path;
 use std::time::Duration;

@@ -3,7 +3,6 @@
 use sandboxing_api::policy_transforms::merge_permission_profiles;
 use protocol::models::AdditionalPermissionProfile;
 use protocol::models::ResponseItem;
-use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::session::PreviousTurnSettings;
@@ -64,8 +63,6 @@ pub(crate) struct SessionState {
     compact_window_start: Option<usize>,
     pub(crate) latest_rate_limits: Option<RateLimitSnapshot>,
     pub(crate) server_reasoning_included: Option<bool>,
-    pub(crate) dependency_env: HashMap<String, String>,
-    pub(crate) mcp_dependency_prompted: HashSet<String>,
     /// Settings used by the latest regular user turn, used for turn-to-turn
     /// model handling on subsequent regular turns (including full-context
     /// reinjection after resume or `/compact`).
@@ -111,8 +108,6 @@ impl SessionState {
             compact_window_start: None,
             latest_rate_limits: None,
             server_reasoning_included: None,
-            dependency_env: HashMap::new(),
-            mcp_dependency_prompted: HashSet::new(),
             previous_turn_settings: None,
             startup_prewarm: None,
             startup_prewarm_scheduled: false,
@@ -349,27 +344,6 @@ impl SessionState {
     #[cfg(test)]
     pub(crate) fn server_reasoning_included(&self) -> bool {
         self.server_reasoning_included.unwrap_or(false)
-    }
-
-    pub(crate) fn record_mcp_dependency_prompted<I>(&mut self, names: I)
-    where
-        I: IntoIterator<Item = String>,
-    {
-        self.mcp_dependency_prompted.extend(names);
-    }
-
-    pub(crate) fn mcp_dependency_prompted(&self) -> HashSet<String> {
-        self.mcp_dependency_prompted.clone()
-    }
-
-    pub(crate) fn set_dependency_env(&mut self, values: HashMap<String, String>) {
-        for (key, value) in values {
-            self.dependency_env.insert(key, value);
-        }
-    }
-
-    pub(crate) fn dependency_env(&self) -> HashMap<String, String> {
-        self.dependency_env.clone()
     }
 
     pub(crate) fn set_session_startup_prewarm(

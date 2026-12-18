@@ -49,6 +49,8 @@ pub const REMOVED_FEATURE_KEYS: &[&str] = &[
     "workspace_owner_usage_nudge",
     "responses_websockets",
     "responses_websockets_v2",
+    "default_mode_request_user_input",
+    "skill_env_var_dependency_prompt",
 ];
 
 /// High-level lifecycle stage for a feature.
@@ -176,12 +178,8 @@ pub enum Feature {
     ImageGeneration,
     /// Allow prompting and installing missing MCP dependencies.
     SkillMcpDependencyInstall,
-    /// Prompt for missing skill env var dependencies.
-    SkillEnvVarDependencyPrompt,
     /// Enable the unified mention popup prototype.
     MentionsV2,
-    /// Allow request_user_input in Default collaboration mode.
-    DefaultModeRequestUserInput,
     /// Enable automatic review for approval prompts.
     GuardianApproval,
     /// Enable persisted thread goals and automatic goal continuation.
@@ -828,12 +826,6 @@ pub const FEATURES: &[FeatureSpec] = &[
         default_enabled: true,
     },
     FeatureSpec {
-        id: Feature::SkillEnvVarDependencyPrompt,
-        key: "skill_env_var_dependency_prompt",
-        stage: Stage::UnderDevelopment,
-        default_enabled: false,
-    },
-    FeatureSpec {
         id: Feature::MentionsV2,
         key: "mentions_v2",
         stage: Stage::Experimental {
@@ -841,12 +833,6 @@ pub const FEATURES: &[FeatureSpec] = &[
             menu_description: "Use a unified @ mention popup for files, folders, apps, plugins, and skills.",
             announcement: "",
         },
-        default_enabled: false,
-    },
-    FeatureSpec {
-        id: Feature::DefaultModeRequestUserInput,
-        key: "default_mode_request_user_input",
-        stage: Stage::UnderDevelopment,
         default_enabled: false,
     },
     FeatureSpec {

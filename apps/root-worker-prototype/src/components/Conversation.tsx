@@ -24,7 +24,9 @@ import type {
   ApprovalRequest,
   ConversationEntry,
   InterAgentDisplayContentPart,
+  PendingUserInputRequest,
 } from "../types";
+import { emptyDraft, type UserInputDraft } from "../lib/userInputRequests";
 import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { annotationDisplayContent } from "../lib/conversationUserInput";
 import { isExternalHttpUrl } from "../lib/approvalRequests";
@@ -126,6 +128,15 @@ type ActivityFoldRowProps = {
 type ApprovalRequestsPanelProps = {
   requests: ApprovalRequest[];
   onRespond: (request: ApprovalRequest, decision: ApprovalDecision) => void;
+};
+
+type UserInputRequestsPanelProps = {
+  requests: PendingUserInputRequest[];
+  onRespond: (
+    request: PendingUserInputRequest,
+    drafts: Record<string, UserInputDraft>,
+  ) => void;
+  onCancel: (request: PendingUserInputRequest) => void;
 };
 
 type LocalImageCacheEntry = {
@@ -540,6 +551,171 @@ function UrlElicitationCard({
           className="approval-request-action danger"
           disabled={isSubmitting}
           onClick={() => onRespond(request, "decline")}
+        >
+          {tConversation("cancel")}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+export function UserInputRequestsPanel({
+  requests,
+  onRespond,
+  onCancel,
+}: UserInputRequestsPanelProps) {
+  const { t: tConversation } = useI18n("conversation");
+  if (requests.length === 0) {
+    return null;
+  }
+  return (
+    <section
+      className="approval-request-strip user-input-strip"
+      aria-label={tConversation("userInputPending")}
+    >
+      {requests.map((request) => (
+        <UserInputRequestCard
+          key={request.requestId}
+          request={request}
+          onRespond={onRespond}
+          onCancel={onCancel}
+        />
+      ))}
+    </section>
+  );
+}
+
+function UserInputRequestCard({
+  request,
+  onRespond,
+  onCancel,
+}: {
+  request: PendingUserInputRequest;
+  onRespond: (
+    request: PendingUserInputRequest,
+    drafts: Record<string, UserInputDraft>,
+  ) => void;
+  onCancel: (request: PendingUserInputRequest) => void;
+}) {
+  const { t: tConversation } = useI18n("conversation");
+  const [drafts, setDrafts] = useState<Record<string, UserInputDraft>>(() =>
+    Object.fromEntries(request.questions.map((question) => [question.id, emptyDraft()])),
+  );
+  const isSubmitting = request.status === "submitting";
+  const updateDraft = (questionId: string, update: Partial<UserInputDraft>) => {
+    setDrafts((current) => ({
+      ...current,
+      [questionId]: { ...(current[questionId] ?? emptyDraft()), ...update },
+    }));
+  };
+  return (
+    <article className="approval-request-card approval-request-userInput">
+      <div className="approval-request-icon">
+        <GearIcon />
+      </div>
+      <div className="approval-request-main">
+        <div className="approval-request-heading">
+          <strong>{tConversation("userInputPending")}</strong>
+          {request.status === "failed" ? (
+            <span>{tConversation("failed")}</span>
+          ) : isSubmitting ? (
+            <span>{tConversation("submitting")}</span>
+          ) : null}
+        </div>
+        {request.questions.map((question) => {
+          const draft = drafts[question.id] ?? emptyDraft();
+          const hasOptions = question.options.length > 0;
+          const choices = hasOptions
+            ? [
+                ...question.options.map((option) => ({
+                  label: option.label,
+                  description: option.description,
+                })),
+                ...(question.isOther
+                  ? [
+                      {
+                        label: tConversation("userInputOtherOption"),
+                        description: tConversation("userInputNotesPlaceholder"),
+                      },
+                    ]
+                  : []),
+              ]
+            : [];
+          return (
+            <fieldset
+              key={question.id}
+              className="user-input-question"
+              disabled={isSubmitting}
+            >
+              <legend>
+                <span className="user-input-header">{question.header}</span>
+                <span>{question.question}</span>
+              </legend>
+              {hasOptions ? (
+                <div className="user-input-options" role="radiogroup">
+                  {choices.map((choice, index) => (
+                    <label key={choice.label} className="user-input-option">
+                      <input
+                        type="radio"
+                        name={`${request.requestId}:${question.id}`}
+                        checked={draft.selectedIndex === index}
+                        onChange={() =>
+                          updateDraft(question.id, { selectedIndex: index })
+                        }
+                      />
+                      <span>
+                        <strong>{choice.label}</strong>
+                        {choice.description ? <small>{choice.description}</small> : null}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+              <input
+                type={question.isSecret ? "password" : "text"}
+                className="user-input-notes"
+                value={draft.notes}
+                autoComplete={question.isSecret ? "off" : undefined}
+                placeholder={
+                  question.isSecret
+                    ? tConversation("userInputSecretPlaceholder")
+                    : hasOptions
+                      ? tConversation("userInputNotesPlaceholder")
+                      : tConversation("userInputFreeformPlaceholder")
+                }
+                onChange={(event) =>
+                  updateDraft(question.id, { notes: event.target.value })
+                }
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (!isSubmitting) onRespond(request, drafts);
+                  }
+                }}
+              />
+            </fieldset>
+          );
+        })}
+        {request.error ? (
+          <div className="approval-request-error" role="status">
+            {request.error}
+          </div>
+        ) : null}
+      </div>
+      <div className="approval-request-actions">
+        <button
+          type="button"
+          className="approval-request-action primary"
+          disabled={isSubmitting}
+          onClick={() => onRespond(request, drafts)}
+        >
+          {tConversation("userInputSubmit")}
+        </button>
+        <button
+          type="button"
+          className="approval-request-action"
+          disabled={isSubmitting}
+          onClick={() => onCancel(request)}
         >
           {tConversation("cancel")}
         </button>

@@ -96,7 +96,7 @@ test("tree consumer status helpers project every typed branch in the current loc
     ["doing", "Active", "活跃"], ["waiting-subagent", "Waiting on subagent", "等待子 Agent"],
     ["waiting-eventtool", "Waiting on event tool", "等待事件 Tool"],
     ["waiting-subscription", "Waiting on subscription", "等待订阅"],
-    ["waiting-approval", "Waiting on approval", "等待批准"], ["waiting-input", "Waiting on input", "等待输入"],
+    ["waiting-approval", "Waiting on approval", "等待批准"],
     ["blocked", "System error", "系统错误"], ["done", "Done", "已完成"], ["todo", "Done", "已完成"],
   ] as const;
   const thread = { ...makeThread(), lifecycleStatus: {
@@ -130,7 +130,6 @@ test("Thread presentation reprojects locale without changing lifecycle, names or
     assert.equal(getThreadPresenceLabel(thread), "Waiting on Approval");
     localeStore.setPreference("zh-CN");
     assert.equal(getThreadPresenceLabel(thread), "等待批准");
-    assert.equal(treeThreadLifecycleStatusLabel("waiting-input"), "等待输入");
     assert.equal(threadDisplayStatusClass(thread), statusClass);
     assert.equal(getThreadLabel(thread), "RAW_THREAD_NAME");
     assert.equal(getAgentRoleLabel(thread), "RAW_ROLE");
@@ -12341,11 +12340,6 @@ test("tree lifecycle projection separates runtime activity from durable outcome"
       "Waiting on approval",
     ],
     [
-      { type: "active", activeFlags: ["waitingOnUserInput"] },
-      "waiting-input",
-      "Waiting on input",
-    ],
-    [
       { type: "waiting", reason: "child" },
       "waiting-subagent",
       "Waiting on subagent",
@@ -12784,13 +12778,6 @@ test("getPresenceLabel surfaces canonical thread lifecycle status", () => {
   assert.equal(
     getPresenceLabel({
       type: "active",
-      activeFlags: ["waitingOnUserInput"],
-    }),
-    "Waiting on Input",
-  );
-  assert.equal(
-    getPresenceLabel({
-      type: "active",
       activeFlags: [],
     }),
     "Active",
@@ -12931,7 +12918,7 @@ test("isThreadThinking stays false while a turn only injects init context", () =
     ...makeThread(),
     lifecycleStatus: {
       type: "active" as const,
-      activeFlags: ["waitingOnUserInput"],
+      activeFlags: [],
     },
     turns: [
       {

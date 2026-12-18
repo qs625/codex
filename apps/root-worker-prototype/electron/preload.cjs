@@ -130,6 +130,12 @@ const invokeChannels = {
       snapshot:snapshot create:create
     `,
   ),
+  ...invokeChannelGroup(
+    "codex:userInput:",
+    `
+      respondUserInputRequest:respond cancelUserInputRequest:cancel
+    `,
+  ),
 };
 
 contextBridge.exposeInMainWorld("codexDesktop", {
@@ -179,6 +185,14 @@ contextBridge.exposeInMainWorld("codexDesktop", {
   // copied catalog state.
   subscribeModelsChanged(listener) {
     return subscribeIpcState("codex:models:changed", listener);
+  },
+  // Client MCP `request_user_input`: the main process brokers the prompt and
+  // resolves the tool call from the renderer's answer or cancel.
+  subscribeUserInputRequests(listener) {
+    return subscribeIpcState("codex:userInput:request", listener);
+  },
+  subscribeUserInputResolved(listener) {
+    return subscribeIpcState("codex:userInput:resolved", listener);
   },
   startLocalDirectoryWatch(target) {
     return ipcRenderer.invoke("codex:fileTree:watch", target);

@@ -14,4 +14,3 @@ pub use tool_config::ToolUserShellType;
 pub use tool_config::ToolsConfig;
 pub use tool_config::ToolsConfigParams;
 pub use tool_config::UnifiedExecShellMode;
-pub use tool_config::request_user_input_available_modes;

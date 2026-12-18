@@ -127,13 +127,6 @@ impl ToolService {
         let session = Arc::clone(&tool_request.session);
         let approval_session = Arc::clone(&tool_request.approval_session);
         let turn = Arc::clone(&tool_request.turn);
-        let request_user_input_available_modes = if matches!(domain, domains::ToolDomain::Function)
-            && request.call.tool_name.name == "request_user_input"
-        {
-            tool_request.config.request_user_input_available_modes.clone()
-        } else {
-            Vec::new()
-        };
         let dynamic_tools = if matches!(
             domain,
             domains::ToolDomain::Discovery | domains::ToolDomain::Function
@@ -270,7 +263,6 @@ impl ToolService {
                 domains::ToolDomain::Function => {
                     domains::function::dispatch(
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-                        request_user_input_available_modes,
                         dynamic_tools,
                         cancellation_token,
                         call,

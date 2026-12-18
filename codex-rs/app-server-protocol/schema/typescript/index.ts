@@ -553,11 +553,6 @@ export type { ThreadWorkflowRunProgressEvent } from "./ThreadWorkflowRunProgress
 export type { ThreadWorkflowRunProgressKind } from "./ThreadWorkflowRunProgressKind";
 export type { TokenUsageBreakdown } from "./TokenUsageBreakdown";
 export type { Tool } from "./Tool";
-export type { ToolRequestUserInputAnswer } from "./ToolRequestUserInputAnswer";
-export type { ToolRequestUserInputOption } from "./ToolRequestUserInputOption";
-export type { ToolRequestUserInputParams } from "./ToolRequestUserInputParams";
-export type { ToolRequestUserInputQuestion } from "./ToolRequestUserInputQuestion";
-export type { ToolRequestUserInputResponse } from "./ToolRequestUserInputResponse";
 export type { ToolsV2 } from "./ToolsV2";
 export type { Turn } from "./Turn";
 export type { TurnCompletedNotification } from "./TurnCompletedNotification";

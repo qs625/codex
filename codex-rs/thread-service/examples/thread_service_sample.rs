@@ -427,9 +427,6 @@ async fn run_turn(thread: &SessionThread, thread_id: &str, prompt: String) -> an
             EventMsg::RequestPermissions(_) => {
                 bail!("turn requested permissions");
             }
-            EventMsg::RequestUserInput(_) => {
-                bail!("turn requested user input");
-            }
             EventMsg::DynamicToolCallRequest(_) => {
                 bail!("turn requested a dynamic tool call");
             }

@@ -46,7 +46,6 @@ use app_server_protocol::NetworkPolicyAmendment as V2NetworkPolicyAmendment;
 use app_server_protocol::NetworkPolicyRuleAction as V2NetworkPolicyRuleAction;
 use app_server_protocol::PermissionsRequestApprovalParams;
 use app_server_protocol::PermissionsRequestApprovalResponse;
-use app_server_protocol::RequestId;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequestPayload;
 use app_server_protocol::ThreadContextUsageUpdatedNotification;
@@ -58,10 +57,6 @@ use app_server_protocol::ThreadRollbackResponse;
 use app_server_protocol::ThreadSkillsUpdatedNotification;
 use app_server_protocol::ThreadTokenUsage;
 use app_server_protocol::ThreadTokenUsageUpdatedNotification;
-use app_server_protocol::ToolRequestUserInputOption;
-use app_server_protocol::ToolRequestUserInputParams;
-use app_server_protocol::ToolRequestUserInputQuestion;
-use app_server_protocol::ToolRequestUserInputResponse;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnDiffUpdatedNotification;
@@ -94,9 +89,6 @@ use protocol::protocol::TurnDiffEvent;
 use protocol::request_permissions::PermissionGrantScope as CorePermissionGrantScope;
 use protocol::request_permissions::RequestPermissionProfile as CoreRequestPermissionProfile;
 use protocol::request_permissions::RequestPermissionsResponse as CoreRequestPermissionsResponse;
-use protocol::request_user_input::RequestUserInputAnswer as CoreRequestUserInputAnswer;
-use protocol::request_user_input::RequestUserInputResponse as CoreRequestUserInputResponse;
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -110,7 +102,6 @@ use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
 use thread_service_api::ThreadRuntimeStatus;
 use tokio::sync::Mutex;
-use tokio::sync::oneshot;
 use tracing::error;
 
 pub(crate) async fn emit_interrupted_tool_items(
@@ -408,18 +399,6 @@ pub(crate) async fn apply_bespoke_event_handling(
                     thread_state.clone(),
                     &thread_watch_manager,
                     ev,
-                )
-                .await;
-            }
-            EventMsg::RequestUserInput(request) => {
-                handle_request_user_input(
-                    &conversation_id,
-                    event_turn_id,
-                    live_thread_command,
-                    &outgoing,
-                    thread_state,
-                    &thread_watch_manager,
-                    request,
                 )
                 .await;
             }

@@ -192,6 +192,7 @@ function renderConversationPanel(
       availableSkills={[]}
       availableWorkflows={[]}
       approvalRequests={[]}
+      userInputRequests={[]}
       conversationCells={[]}
       conversationScrollRef={React.createRef<HTMLDivElement>()}
       composerDraft={{
@@ -232,6 +233,8 @@ function renderConversationPanel(
       onRemoveDraftSkill={() => {}}
       onReopenDraftAnnotation={() => {}}
       onRespondApproval={() => {}}
+      onRespondUserInput={() => {}}
+      onCancelUserInput={() => {}}
       onResumeGoal={() => {}}
       onRunSlashCommand={() => {}}
       onSelectInjectedContext={() => {}}

@@ -574,8 +574,7 @@ type ThreadStats = {
 
 export type ThreadLifecycleActiveFlag =
   | "running"
-  | "waitingOnApproval"
-  | "waitingOnUserInput";
+  | "waitingOnApproval";
 
 type ThreadLifecycleWaitReason =
   | "child"
@@ -633,6 +632,34 @@ export type ApprovalRequest = {
   status: "pending" | "submitting" | "failed";
   error: string | null;
   availableDecisions: ApprovalDecision[];
+};
+
+export type UserInputOption = {
+  label: string;
+  description: string;
+};
+
+export type UserInputQuestion = {
+  id: string;
+  header: string;
+  question: string;
+  options: UserInputOption[];
+  isOther: boolean;
+  isSecret: boolean;
+};
+
+export type UserInputRequestEvent = {
+  requestId: string;
+  threadId: string;
+  questions: UserInputQuestion[];
+};
+
+export type PendingUserInputRequest = {
+  requestId: string;
+  threadId: string;
+  questions: UserInputQuestion[];
+  status: "pending" | "submitting" | "failed";
+  error: string | null;
 };
 
 export type ThreadGoalStatus =

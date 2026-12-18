@@ -2,8 +2,6 @@ use super::*;
 use async_channel::bounded;
 use core_test_support::PathBufExt;
 use core_test_support::test_path_buf;
-use mcp_types::MCP_TOOL_APPROVAL_DECLINE_SYNTHETIC;
-use mcp_types::MCP_TOOL_APPROVAL_QUESTION_ID_PREFIX;
 use pretty_assertions::assert_eq;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::models::NetworkPermissions;
@@ -15,7 +13,6 @@ use protocol::protocol::ExecApprovalRequestEvent;
 use protocol::protocol::GuardianAssessmentAction;
 use protocol::protocol::GuardianAssessmentStatus;
 use protocol::protocol::GuardianCommandSource;
-use protocol::protocol::McpInvocation;
 use protocol::protocol::RawResponseItemEvent;
 use protocol::protocol::ReviewDecision;
 use protocol::protocol::TurnAbortReason;
@@ -23,12 +20,7 @@ use protocol::protocol::TurnAbortedEvent;
 use protocol::request_permissions::RequestPermissionProfile;
 use protocol::request_permissions::RequestPermissionsEvent;
 use protocol::request_permissions::RequestPermissionsResponse;
-use protocol::request_user_input::RequestUserInputAnswer;
-use protocol::request_user_input::RequestUserInputEvent;
-use protocol::request_user_input::RequestUserInputQuestion;
-use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::Mutex;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -66,7 +58,6 @@ async fn forward_events_cancelled_while_send_blocked_shuts_down_delegate() {
         tx_out.clone(),
         session,
         ctx,
-        Arc::new(Mutex::new(HashMap::new())),
         cancel.clone(),
     ));
 
@@ -404,63 +395,5 @@ async fn handle_exec_approval_uses_call_id_for_guardian_review_and_approval_id_f
             turn_id: Some("child-turn-1".to_string()),
             decision: ReviewDecision::Abort,
         }
-    );
-}
-
-#[tokio::test]
-async fn delegated_mcp_guardian_abort_returns_synthetic_decline_answer() {
-    let (parent_session, parent_ctx, _rx_events) =
-        crate::session::tests::make_session_and_context_with_rx().await;
-    let mut parent_ctx = Arc::try_unwrap(parent_ctx).expect("single turn context ref");
-    let mut config = (*parent_ctx.config).clone();
-    config.approvals_reviewer = ApprovalsReviewer::AutoReview;
-    parent_ctx.config = Arc::new(config);
-    parent_ctx
-        .approval_policy
-        .set(AskForApproval::OnRequest)
-        .expect("set on-request policy");
-    let parent_ctx = Arc::new(parent_ctx);
-
-    let pending_mcp_invocations = Arc::new(Mutex::new(HashMap::from([(
-        "call-1".to_string(),
-        McpInvocation {
-            server: "custom_server".to_string(),
-            tool: "dangerous_tool".to_string(),
-            arguments: None,
-        },
-    )])));
-    let cancel_token = CancellationToken::new();
-    cancel_token.cancel();
-
-    let response = maybe_auto_review_mcp_request_user_input(
-        &parent_session,
-        &parent_ctx,
-        &pending_mcp_invocations,
-        &RequestUserInputEvent {
-            call_id: "call-1".to_string(),
-            turn_id: "child-turn-1".to_string(),
-            questions: vec![RequestUserInputQuestion {
-                id: format!("{MCP_TOOL_APPROVAL_QUESTION_ID_PREFIX}_call-1"),
-                header: "Approve app tool call?".to_string(),
-                question: "Allow this app tool?".to_string(),
-                is_other: false,
-                is_secret: false,
-                options: None,
-            }],
-        },
-        &cancel_token,
-    )
-    .await;
-
-    assert_eq!(
-        response,
-        Some(RequestUserInputResponse {
-            answers: HashMap::from([(
-                format!("{MCP_TOOL_APPROVAL_QUESTION_ID_PREFIX}_call-1"),
-                RequestUserInputAnswer {
-                    answers: vec![MCP_TOOL_APPROVAL_DECLINE_SYNTHETIC.to_string()],
-                },
-            )]),
-        })
     );
 }

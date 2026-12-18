@@ -7,7 +7,6 @@
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::collections::HashSet;
 use std::future::Future;
 use std::path::Path;
 use std::path::PathBuf;
@@ -433,13 +432,6 @@ pub trait ThreadTurnCapability: Send + Sync + 'static {
         Option<protocol::request_permissions::RequestPermissionsResponse>,
     >;
 
-    /// Request structured user input from the client/runtime.
-    fn request_user_input<'a>(
-        &'a self,
-        call_id: String,
-        args: protocol::request_user_input::RequestUserInputArgs,
-    ) -> SessionCapabilityFuture<'a, Option<protocol::request_user_input::RequestUserInputResponse>>;
-
     /// Dispatch one dynamic tool call through the active thread runtime.
     fn request_dynamic_tool<'a>(
         &'a self,
@@ -613,15 +605,6 @@ where
     > {
         self.as_ref()
             .request_permissions(call_id, args, cancellation_token)
-    }
-
-    fn request_user_input<'a>(
-        &'a self,
-        call_id: String,
-        args: protocol::request_user_input::RequestUserInputArgs,
-    ) -> SessionCapabilityFuture<'a, Option<protocol::request_user_input::RequestUserInputResponse>>
-    {
-        self.as_ref().request_user_input(call_id, args)
     }
 
     fn request_dynamic_tool<'a>(
@@ -1114,22 +1097,6 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
     fn configured_mcp_servers<'a>(
         &'a self,
     ) -> SessionCapabilityFuture<'a, HashMap<String, config_types::McpServerConfig>>;
-
-    /// 返回当前 session 已提示过的 MCP dependency key 集合。
-    fn mcp_dependency_prompted<'a>(&'a self) -> SessionCapabilityFuture<'a, HashSet<String>>;
-
-    /// 记录当前 session 已提示过的 MCP dependency key。
-    fn record_mcp_dependency_prompted<'a>(
-        &'a self,
-        names: Vec<String>,
-    ) -> SessionCapabilityFuture<'a, ()>;
-
-    /// 向当前 session 交付一次结构化 user input 响应。
-    fn notify_user_input_response<'a>(
-        &'a self,
-        sub_id: &'a str,
-        response: protocol::request_user_input::RequestUserInputResponse,
-    ) -> SessionCapabilityFuture<'a, ()>;
 
     /// 查询指定 transport 的 MCP OAuth 登录支持情况。
     fn mcp_oauth_login_support<'a>(

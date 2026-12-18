@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::collections::HashMap;
 
 use config_types::AppToolApproval;
 use protocol::mcp_approval_meta::APPROVAL_KIND_KEY as MCP_TOOL_APPROVAL_KIND_KEY;
@@ -17,10 +16,6 @@ use protocol::mcp_approval_meta::TOOL_PARAMS_DISPLAY_KEY as MCP_TOOL_APPROVAL_TO
 use protocol::mcp_approval_meta::TOOL_PARAMS_KEY as MCP_TOOL_APPROVAL_TOOL_PARAMS_KEY;
 use protocol::mcp_approval_meta::TOOL_TITLE_KEY as MCP_TOOL_APPROVAL_TOOL_TITLE_KEY;
 use protocol::protocol::McpInvocation;
-use protocol::request_user_input::RequestUserInputAnswer;
-use protocol::request_user_input::RequestUserInputQuestion;
-use protocol::request_user_input::RequestUserInputQuestionOption;
-use protocol::request_user_input::RequestUserInputResponse;
 use serde::Serialize;
 use serde_json::Map;
 use serde_json::Value;
@@ -43,6 +38,20 @@ pub enum McpToolApprovalDecision {
     Decline { message: Option<String> },
     Cancel,
     BlockedBySafetyMonitor(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpToolApprovalQuestionOption {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpToolApprovalQuestion {
+    pub id: String,
+    pub header: String,
+    pub question: String,
+    pub options: Option<Vec<McpToolApprovalQuestionOption>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -71,7 +80,7 @@ pub struct McpToolApprovalElicitationRequest<'a> {
     pub metadata: Option<&'a McpToolApprovalMetadata>,
     pub tool_params: Option<&'a Value>,
     pub tool_params_display: Option<&'a [RenderedMcpToolApprovalParam]>,
-    pub question: RequestUserInputQuestion,
+    pub question: McpToolApprovalQuestion,
     pub message_override: Option<&'a str>,
     pub prompt_options: McpToolApprovalPromptOptions,
 }
@@ -86,7 +95,6 @@ pub struct McpToolApprovalKey {
 pub const MCP_TOOL_APPROVAL_QUESTION_ID_PREFIX: &str = "mcp_tool_call_approval";
 pub const MCP_TOOL_APPROVAL_ACCEPT: &str = "Allow";
 pub const MCP_TOOL_APPROVAL_ACCEPT_FOR_SESSION: &str = "Allow for this session";
-pub const MCP_TOOL_APPROVAL_DECLINE_SYNTHETIC: &str = "__codex_mcp_decline__";
 pub const MCP_TOOL_APPROVAL_ACCEPT_AND_REMEMBER: &str = "Allow and don't ask me again";
 pub const MCP_TOOL_APPROVAL_CANCEL: &str = "Cancel";
 
@@ -163,7 +171,7 @@ pub fn build_mcp_tool_approval_question(
     connector_name: Option<&str>,
     prompt_options: McpToolApprovalPromptOptions,
     question_override: Option<&str>,
-) -> RequestUserInputQuestion {
+) -> McpToolApprovalQuestion {
     let question = question_override
         .map(ToString::to_string)
         .unwrap_or_else(|| {
@@ -171,33 +179,31 @@ pub fn build_mcp_tool_approval_question(
         });
     let question = format!("{}?", question.trim_end_matches('?'));
 
-    let mut options = vec![RequestUserInputQuestionOption {
+    let mut options = vec![McpToolApprovalQuestionOption {
         label: MCP_TOOL_APPROVAL_ACCEPT.to_string(),
         description: "Run the tool and continue.".to_string(),
     }];
     if prompt_options.allow_session_remember {
-        options.push(RequestUserInputQuestionOption {
+        options.push(McpToolApprovalQuestionOption {
             label: MCP_TOOL_APPROVAL_ACCEPT_FOR_SESSION.to_string(),
             description: "Run the tool and remember this choice for this session.".to_string(),
         });
     }
     if prompt_options.allow_persistent_approval {
-        options.push(RequestUserInputQuestionOption {
+        options.push(McpToolApprovalQuestionOption {
             label: MCP_TOOL_APPROVAL_ACCEPT_AND_REMEMBER.to_string(),
             description: "Run the tool and remember this choice for future tool calls.".to_string(),
         });
     }
-    options.push(RequestUserInputQuestionOption {
+    options.push(McpToolApprovalQuestionOption {
         label: MCP_TOOL_APPROVAL_CANCEL.to_string(),
         description: "Cancel this tool call.".to_string(),
     });
 
-    RequestUserInputQuestion {
+    McpToolApprovalQuestion {
         id: question_id,
         header: "Approve app tool call?".to_string(),
         question,
-        is_other: false,
-        is_secret: false,
         options: Some(options),
     }
 }
@@ -377,7 +383,7 @@ pub fn build_mcp_tool_approval_display_params(
 
 pub fn parse_mcp_tool_approval_elicitation_response(
     response: Option<ElicitationResponse>,
-    question_id: &str,
+    _question_id: &str,
 ) -> McpToolApprovalDecision {
     let Some(response) = response else {
         return McpToolApprovalDecision::Cancel;
@@ -400,82 +406,10 @@ pub fn parse_mcp_tool_approval_elicitation_response(
                 _ => {}
             }
 
-            match parse_mcp_tool_approval_response(
-                request_user_input_response_from_elicitation_content(response.content),
-                question_id,
-            ) {
-                McpToolApprovalDecision::Cancel => McpToolApprovalDecision::Accept,
-                decision => decision,
-            }
+            McpToolApprovalDecision::Accept
         }
         ElicitationAction::Decline => McpToolApprovalDecision::Decline { message: None },
         ElicitationAction::Cancel => McpToolApprovalDecision::Cancel,
-    }
-}
-
-fn request_user_input_response_from_elicitation_content(
-    content: Option<Value>,
-) -> Option<RequestUserInputResponse> {
-    let Some(content) = content else {
-        return Some(RequestUserInputResponse {
-            answers: HashMap::new(),
-        });
-    };
-    let content = content.as_object()?;
-    let answers = content
-        .iter()
-        .filter_map(|(question_id, value)| {
-            let answers = match value {
-                Value::String(answer) => vec![answer.clone()],
-                Value::Array(values) => values
-                    .iter()
-                    .filter_map(|value| value.as_str().map(ToString::to_string))
-                    .collect(),
-                _ => return None,
-            };
-            Some((question_id.clone(), RequestUserInputAnswer { answers }))
-        })
-        .collect();
-
-    Some(RequestUserInputResponse { answers })
-}
-
-pub fn parse_mcp_tool_approval_response(
-    response: Option<RequestUserInputResponse>,
-    question_id: &str,
-) -> McpToolApprovalDecision {
-    let Some(response) = response else {
-        return McpToolApprovalDecision::Cancel;
-    };
-    let answers = response
-        .answers
-        .get(question_id)
-        .map(|answer| answer.answers.as_slice());
-    let Some(answers) = answers else {
-        return McpToolApprovalDecision::Cancel;
-    };
-    if answers
-        .iter()
-        .any(|answer| answer == MCP_TOOL_APPROVAL_DECLINE_SYNTHETIC)
-    {
-        McpToolApprovalDecision::Decline { message: None }
-    } else if answers
-        .iter()
-        .any(|answer| answer == MCP_TOOL_APPROVAL_ACCEPT_FOR_SESSION)
-    {
-        McpToolApprovalDecision::AcceptForSession
-    } else if answers
-        .iter()
-        .any(|answer| answer == MCP_TOOL_APPROVAL_ACCEPT_AND_REMEMBER)
-    {
-        McpToolApprovalDecision::AcceptAndRemember
-    } else if answers
-        .iter()
-        .any(|answer| answer == MCP_TOOL_APPROVAL_ACCEPT)
-    {
-        McpToolApprovalDecision::Accept
-    } else {
-        McpToolApprovalDecision::Cancel
     }
 }
 
@@ -923,20 +857,6 @@ mod tests {
             McpToolApprovalDecision::Decline { message: None }
         );
         assert_eq!(
-            parse_mcp_tool_approval_response(
-                Some(RequestUserInputResponse {
-                    answers: HashMap::from([(
-                        "approval".to_string(),
-                        RequestUserInputAnswer {
-                            answers: vec![MCP_TOOL_APPROVAL_DECLINE_SYNTHETIC.to_string()],
-                        },
-                    )]),
-                }),
-                "approval",
-            ),
-            McpToolApprovalDecision::Decline { message: None }
-        );
-        assert_eq!(
             parse_mcp_tool_approval_elicitation_response(
                 Some(ElicitationResponse {
                     action: ElicitationAction::Accept,
@@ -984,7 +904,7 @@ mod tests {
                 }),
                 "approval",
             ),
-            McpToolApprovalDecision::AcceptAndRemember
+            McpToolApprovalDecision::Accept
         );
     }
 }

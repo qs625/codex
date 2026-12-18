@@ -21,9 +21,7 @@ fn needs_display(domain: ToolDomain, name: &str) -> bool {
         ToolDomain::Discovery | ToolDomain::Goal => true,
         ToolDomain::Function => matches!(
             name,
-            "request_permissions"
-                | "request_user_input"
-                | "view_image"
+            "request_permissions" | "view_image"
         ),
         _ => false,
     }
@@ -208,10 +206,10 @@ mod tests {
         // The removed update_plan tool must not reappear in any spec surface,
         // including the code-mode exec definition list.
         assert!(!names.contains("update_plan"));
-        let expected = "poll_event update_role apply_patch command_write_stdin tool_search request_plugin_install exec_command list_commands list_subscriptions request_permissions request_user_input view_image get_goal create_goal update_goal imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource exec cancel_exec"
+        let expected = "poll_event update_role apply_patch command_write_stdin tool_search request_plugin_install exec_command list_commands request_permissions view_image get_goal create_goal update_goal imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource exec cancel_exec"
             .split_whitespace().map(str::to_string).collect::<BTreeSet<_>>();
         assert_eq!(names, expected);
-        assert_eq!(names.len(), 21);
+        assert_eq!(names.len(), 19);
         let wrapped = names
             .iter()
             .filter(|name| {
@@ -222,9 +220,9 @@ mod tests {
             .count();
         // `needs_display` wraps Discovery (tool_search, request_plugin_install),
         // Goal (get/create/update_goal) and Function (request_permissions,
-        // request_user_input, view_image). The Workflow domain was removed in
-        // 6240f283d3, so the count is 8, not the earlier 14.
-        assert_eq!(wrapped, 8);
+        // view_image). The Workflow domain was removed in 6240f283d3 and
+        // request_user_input moved to the client MCP server, so the count is 7.
+        assert_eq!(wrapped, 7);
     }
 
     #[tokio::test]

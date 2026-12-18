@@ -8,7 +8,6 @@ use approval_service_api::is_guardian_reviewer_source;
 use feedback_api::feedback_tags;
 use features::Feature;
 use skill_service_api::SkillLoadOutcome;
-use skill_service_api::collect_env_var_dependencies;
 use skill_service_api::collect_explicit_app_ids_from_messages;
 use skill_service_api::filter_connectors_for_user_messages;
 use skill_service_api::injection::SkillInjections;
@@ -30,7 +29,6 @@ use crate::emit_thread_skills_update;
 use crate::mentions::build_skill_name_counts;
 use crate::mentions::collect_explicit_plugin_mentions;
 use crate::parse_turn_item;
-use crate::resolve_skill_dependencies_for_turn;
 use crate::session::PreviousTurnSettings;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
@@ -398,14 +396,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         )
     });
     let config = turn_context.config.clone();
-    if config
-        .features
-        .enabled(Feature::SkillEnvVarDependencyPrompt)
-    {
-        let env_var_dependencies = collect_env_var_dependencies(&mentioned_skills);
-        resolve_skill_dependencies_for_turn(&sess, &turn_context, &env_var_dependencies).await;
-    }
-
     sess.services
         .mcp_service
         .maybe_prompt_and_install_mcp_dependencies(
@@ -4239,7 +4229,7 @@ async fn try_run_sampling_request_observed(
     .await?;
 
     if should_emit_token_count {
-        // A tool call such as request_user_input can intentionally pause the turn. Emit token
+        // A tool call can intentionally pause the turn. Emit token
         // counts only after pending tools resolve so clients do not see progress events while the
         // turn is waiting on the user. This also needs to happen before returning cancellation so
         // token usage already recorded from the completed response is still persisted.

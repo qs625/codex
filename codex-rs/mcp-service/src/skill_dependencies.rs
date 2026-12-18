@@ -19,26 +19,18 @@ use mcp_types::mcp_permission_prompt_is_auto_approved;
 use mcp_types::resolve_oauth_scopes;
 use protocol::models::PermissionProfile;
 use protocol::protocol::AskForApproval;
-use protocol::request_user_input::RequestUserInputArgs;
-use protocol::request_user_input::RequestUserInputQuestion;
-use protocol::request_user_input::RequestUserInputQuestionOption;
-use protocol::request_user_input::RequestUserInputResponse;
 use skill_service_api::SkillMetadata;
 use skill_service_api::model::SkillToolDependency;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-const SKILL_MCP_DEPENDENCY_PROMPT_ID: &str = "skill_mcp_dependency_install";
-const MCP_DEPENDENCY_OPTION_INSTALL: &str = "Install";
-const MCP_DEPENDENCY_OPTION_SKIP: &str = "Continue anyway";
 
 /// Turn-scoped values needed by skill MCP dependency installation.
 ///
 /// Hosts build this from their concrete turn/session runtime. The dependency
 /// installer only needs these stable policy fields and does not depend on a
 /// concrete core `TurnContext`.
-pub struct McpSkillDependencyTurnContext<'a> {
-    pub sub_id: &'a str,
+pub struct McpSkillDependencyTurnContext {
     pub approval_policy: AskForApproval,
     pub permission_profile: PermissionProfile,
 }
@@ -53,25 +45,6 @@ pub trait McpSkillDependencyHost: Send + Sync {
         &'a self,
         config: &'a Config,
     ) -> McpRuntimeFuture<'a, HashMap<String, McpServerConfig>>;
-
-    fn prompted_dependency_keys(&self) -> McpRuntimeFuture<'_, HashSet<String>>;
-
-    fn record_prompted_dependency_keys<'a>(
-        &'a self,
-        names: Vec<String>,
-    ) -> McpRuntimeFuture<'a, ()>;
-
-    fn request_user_input<'a>(
-        &'a self,
-        call_id: String,
-        args: RequestUserInputArgs,
-    ) -> McpRuntimeFuture<'a, Option<RequestUserInputResponse>>;
-
-    fn notify_user_input_response<'a>(
-        &'a self,
-        sub_id: &'a str,
-        response: RequestUserInputResponse,
-    ) -> McpRuntimeFuture<'a, ()>;
 
     fn oauth_login_support<'a>(
         &'a self,
@@ -99,9 +72,9 @@ pub trait McpSkillDependencyHost: Send + Sync {
 
 pub async fn maybe_prompt_and_install_mcp_dependencies(
     host: &impl McpSkillDependencyHost,
-    turn_context: &McpSkillDependencyTurnContext<'_>,
+    turn_context: &McpSkillDependencyTurnContext,
     config: &Config,
-    cancellation_token: &CancellationToken,
+    _cancellation_token: &CancellationToken,
     mentioned_skills: &[SkillMetadata],
     elicitation_reviewer: Option<ElicitationReviewerHandle>,
 ) {
@@ -125,14 +98,7 @@ pub async fn maybe_prompt_and_install_mcp_dependencies(
         return;
     }
 
-    let unprompted_missing = filter_prompted_mcp_dependencies(host, &missing).await;
-    if unprompted_missing.is_empty() {
-        return;
-    }
-
-    if should_install_mcp_dependencies(host, turn_context, &unprompted_missing, cancellation_token)
-        .await
-    {
+    if should_install_mcp_dependencies(turn_context, &missing) {
         maybe_install_mcp_dependencies(
             host,
             turn_context,
@@ -141,12 +107,17 @@ pub async fn maybe_prompt_and_install_mcp_dependencies(
             elicitation_reviewer,
         )
         .await;
+    } else {
+        warn!(
+            "skipping auto-install of missing MCP skill dependencies ({}) because approval is required",
+            format_missing_mcp_dependencies(&missing)
+        );
     }
 }
 
 pub async fn maybe_install_mcp_dependencies(
     host: &impl McpSkillDependencyHost,
-    _turn_context: &McpSkillDependencyTurnContext<'_>,
+    _turn_context: &McpSkillDependencyTurnContext,
     config: &Config,
     mentioned_skills: &[SkillMetadata],
     elicitation_reviewer: Option<ElicitationReviewerHandle>,
@@ -274,96 +245,16 @@ pub async fn maybe_install_mcp_dependencies(
     .await;
 }
 
-async fn should_install_mcp_dependencies(
-    host: &impl McpSkillDependencyHost,
-    turn_context: &McpSkillDependencyTurnContext<'_>,
+fn should_install_mcp_dependencies(
+    turn_context: &McpSkillDependencyTurnContext,
     missing: &HashMap<String, McpServerConfig>,
-    cancellation_token: &CancellationToken,
 ) -> bool {
-    if mcp_permission_prompt_is_auto_approved(
+    let _ = missing;
+    mcp_permission_prompt_is_auto_approved(
         turn_context.approval_policy,
         &turn_context.permission_profile,
         McpPermissionPromptAutoApproveContext::default(),
-    ) {
-        return true;
-    }
-
-    let server_list = format_missing_mcp_dependencies(missing);
-    let question = RequestUserInputQuestion {
-        id: SKILL_MCP_DEPENDENCY_PROMPT_ID.to_string(),
-        header: "Install MCP servers?".to_string(),
-        question: format!(
-            "The following MCP servers are required by the selected skills but are not installed yet: {server_list}. Install them now?"
-        ),
-        is_other: false,
-        is_secret: false,
-        options: Some(vec![
-            RequestUserInputQuestionOption {
-                label: MCP_DEPENDENCY_OPTION_INSTALL.to_string(),
-                description:
-                    "Install and enable the missing MCP servers in your global config."
-                        .to_string(),
-            },
-            RequestUserInputQuestionOption {
-                label: MCP_DEPENDENCY_OPTION_SKIP.to_string(),
-                description: "Skip installation for now and do not show again for these MCP servers in this session."
-                    .to_string(),
-            },
-        ]),
-    };
-    let args = RequestUserInputArgs {
-        questions: vec![question],
-    };
-    let sub_id = turn_context.sub_id;
-    let call_id = format!("mcp-deps-{sub_id}");
-    let response_fut = host.request_user_input(call_id, args);
-    let response = tokio::select! {
-        biased;
-        _ = cancellation_token.cancelled() => {
-            let empty = RequestUserInputResponse {
-                answers: HashMap::new(),
-            };
-            host.notify_user_input_response(sub_id, empty.clone()).await;
-            empty
-        }
-        response = response_fut => response.unwrap_or_else(|| RequestUserInputResponse {
-            answers: HashMap::new(),
-        }),
-    };
-
-    let install = response
-        .answers
-        .get(SKILL_MCP_DEPENDENCY_PROMPT_ID)
-        .is_some_and(|answer| {
-            answer
-                .answers
-                .iter()
-                .any(|entry| entry == MCP_DEPENDENCY_OPTION_INSTALL)
-        });
-
-    let prompted_keys = missing
-        .iter()
-        .map(|(name, config)| canonical_mcp_server_key(name, config))
-        .collect();
-    host.record_prompted_dependency_keys(prompted_keys).await;
-
-    install
-}
-
-async fn filter_prompted_mcp_dependencies(
-    host: &impl McpSkillDependencyHost,
-    missing: &HashMap<String, McpServerConfig>,
-) -> HashMap<String, McpServerConfig> {
-    let prompted = host.prompted_dependency_keys().await;
-    if prompted.is_empty() {
-        return missing.clone();
-    }
-
-    missing
-        .iter()
-        .filter(|(name, config)| !prompted.contains(&canonical_mcp_server_key(name, config)))
-        .map(|(name, config)| (name.clone(), config.clone()))
-        .collect()
+    )
 }
 
 fn format_missing_mcp_dependencies(missing: &HashMap<String, McpServerConfig>) -> String {

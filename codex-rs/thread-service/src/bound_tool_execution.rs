@@ -140,12 +140,6 @@ impl ThreadTurnCapability for BoundTurnCapabilities {
             ThreadTurnCapability::request_permissions(self.authority.as_ref(), call_id, args, cancel).await
         })
     }
-    fn request_user_input<'a>(&'a self, call_id: String, args: protocol::request_user_input::RequestUserInputArgs) -> SessionCapabilityFuture<'a, Option<protocol::request_user_input::RequestUserInputResponse>> {
-        Box::pin(async move {
-            await_callback(self, ThreadTurnCapability::request_user_input(self.owner.as_ref(), call_id, args))
-                .await.flatten()
-        })
-    }
     fn request_dynamic_tool<'a>(&'a self, call_id: String, name: ToolName, arguments: serde_json::Value) -> SessionCapabilityFuture<'a, Option<protocol::dynamic_tools::DynamicToolResponse>> {
         // This sends an execution request to an external client. Once issued,
         // cancellation is not evidence that its effect stopped: the scheduler

@@ -356,15 +356,6 @@ pub enum Op {
         meta: Option<Value>,
     },
 
-    /// Resolve a request_user_input tool call.
-    #[serde(rename = "user_input_answer", alias = "request_user_input_response")]
-    UserInputAnswer {
-        /// Turn id for the in-flight request.
-        id: String,
-        /// User-provided answers.
-        response: RequestUserInputResponse,
-    },
-
     /// Resolve a request_permissions tool call.
     RequestPermissionsResponse {
         /// Call id for the in-flight request.
@@ -689,7 +680,6 @@ impl Op {
             Self::ExecApproval { .. } => "exec_approval",
             Self::PatchApproval { .. } => "patch_approval",
             Self::ResolveElicitation { .. } => "resolve_elicitation",
-            Self::UserInputAnswer { .. } => "user_input_answer",
             Self::RequestPermissionsResponse { .. } => "request_permissions_response",
             Self::DynamicToolResponse { .. } => "dynamic_tool_response",
             Self::RefreshMcpServers { .. } => "refresh_mcp_servers",

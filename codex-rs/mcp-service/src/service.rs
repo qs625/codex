@@ -29,8 +29,6 @@ use protocol::mcp::Resource;
 use protocol::mcp::ResourceTemplate;
 use protocol::protocol::McpInvocation;
 use protocol::protocol::ReviewDecision;
-use protocol::request_user_input::RequestUserInputArgs;
-use protocol::request_user_input::RequestUserInputResponse;
 use skill_service_api::SkillMetadata;
 use thread_service_api::AutoApprovalSafetyOutcome;
 use thread_service_api::HookToolName;
@@ -101,37 +99,6 @@ impl McpSkillDependencyHost for ServiceMcpSkillDependencyHost<'_> {
     ) -> McpRuntimeFuture<'a, HashMap<String, config_types::McpServerConfig>> {
         let _ = config;
         self.session.configured_mcp_servers()
-    }
-
-    fn prompted_dependency_keys(&self) -> McpRuntimeFuture<'_, std::collections::HashSet<String>> {
-        self.session.mcp_dependency_prompted()
-    }
-
-    fn record_prompted_dependency_keys<'a>(
-        &'a self,
-        names: Vec<String>,
-    ) -> McpRuntimeFuture<'a, ()> {
-        self.session.record_mcp_dependency_prompted(names)
-    }
-
-    fn request_user_input<'a>(
-        &'a self,
-        call_id: String,
-        args: RequestUserInputArgs,
-    ) -> McpRuntimeFuture<'a, Option<RequestUserInputResponse>> {
-        self.turn.request_user_input(call_id, args)
-    }
-
-    fn notify_user_input_response<'a>(
-        &'a self,
-        sub_id: &'a str,
-        response: RequestUserInputResponse,
-    ) -> McpRuntimeFuture<'a, ()> {
-        Box::pin(async move {
-            self.session
-                .notify_user_input_response(sub_id, response)
-                .await;
-        })
     }
 
     fn oauth_login_support<'a>(
@@ -272,7 +239,6 @@ impl McpServiceApi for McpService {
     ) -> McpRuntimeFuture<'a, ()> {
         let host = ServiceMcpSkillDependencyHost { session, turn };
         let turn_context = McpSkillDependencyTurnContext {
-            sub_id: turn.runtime_turn_id_str(),
             approval_policy: turn.approval_policy(),
             permission_profile: turn.permission_profile(),
         };
@@ -1074,13 +1040,6 @@ impl McpToolApprovalReviewHost for ServiceMcpHost {
             .await
     }
 
-    async fn request_user_mcp_tool_approval(
-        &self,
-        call_id: String,
-        args: RequestUserInputArgs,
-    ) -> Option<RequestUserInputResponse> {
-        self.turn_view().request_user_input(call_id, args).await
-    }
 }
 
 impl McpToolCallHost for ServiceMcpHost {

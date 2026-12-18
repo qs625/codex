@@ -256,20 +256,6 @@ fn runtime_state_builtin_tool_history_rebuilds_inspection_items() {
             "command_text": "rtk cargo test --workspace"
         }]
     });
-    let subscriptions_output = serde_json::json!({
-        "subscriptions": [{
-            "type": "schedule",
-            "subscription_id": "schedule-1",
-            "label": "daily cleanup",
-            "status": "active",
-            "schedule": {
-                "kind": "every_day_at",
-                "time": "09:00",
-                "timezone": "Asia/Shanghai"
-            },
-            "message": "cleanup"
-        }]
-    });
     let items = vec![
         RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
             turn_id: "turn-1".into(),
@@ -289,18 +275,6 @@ fn runtime_state_builtin_tool_history_rebuilds_inspection_items() {
                 lifecycle_at_ms: 123,
             },
         )),
-        RolloutItem::EventMsg(EventMsg::BuiltinToolCallCompleted(
-            protocol::protocol::BuiltinToolCallDisplayEvent {
-                thread_id: ThreadId::new(),
-                turn_id: "turn-1".into(),
-                id: "list-subscriptions-1".into(),
-                tool: "list_subscriptions".into(),
-                arguments: serde_json::json!({}),
-                status: protocol::protocol::BuiltinToolCallStatus::Completed,
-                output: Some(subscriptions_output.clone()),
-                lifecycle_at_ms: 124,
-            },
-        )),
     ];
 
     let turns = build_turns_from_rollout_items(&items);
@@ -317,15 +291,6 @@ fn runtime_state_builtin_tool_history_rebuilds_inspection_items() {
                 arguments: serde_json::json!({}),
                 status: DynamicToolCallStatus::Completed,
                 output: Some(commands_output),
-            },
-            ThreadItem::BuiltinToolCall {
-                started_at_ms: None,
-                completed_at_ms: Some(124),
-                id: "list-subscriptions-1".into(),
-                tool: "list_subscriptions".into(),
-                arguments: serde_json::json!({}),
-                status: DynamicToolCallStatus::Completed,
-                output: Some(subscriptions_output),
             },
         ]
     );

@@ -183,62 +183,6 @@ pub(super) async fn handle_exec_approval_request(
     });
 }
 
-pub(super) async fn handle_request_user_input(
-    conversation_id: &ThreadId,
-    event_turn_id: String,
-    live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
-    outgoing: &ThreadScopedOutgoingMessageSender,
-    thread_state: Arc<Mutex<ThreadState>>,
-    thread_watch_manager: &ThreadWatchManager,
-    request: protocol::protocol::RequestUserInputEvent,
-) {
-    let conversation_id = *conversation_id;
-    let user_input_guard = thread_watch_manager
-        .note_user_input_requested(&conversation_id.to_string())
-        .await;
-    let questions = request
-        .questions
-        .into_iter()
-        .map(|question| ToolRequestUserInputQuestion {
-            id: question.id,
-            header: question.header,
-            question: question.question,
-            is_other: question.is_other,
-            is_secret: question.is_secret,
-            options: question.options.map(|options| {
-                options
-                    .into_iter()
-                    .map(|option| ToolRequestUserInputOption {
-                        label: option.label,
-                        description: option.description,
-                    })
-                    .collect()
-            }),
-        })
-        .collect();
-    let params = ToolRequestUserInputParams {
-        thread_id: conversation_id.to_string(),
-        turn_id: request.turn_id,
-        item_id: request.call_id,
-        questions,
-    };
-    let (pending_request_id, rx) = outgoing
-        .send_request(ServerRequestPayload::ToolRequestUserInput(params))
-        .await;
-    tokio::spawn(async move {
-        on_request_user_input_response(
-            conversation_id,
-            event_turn_id,
-            pending_request_id,
-            rx,
-            live_thread_command,
-            thread_state,
-            user_input_guard,
-        )
-        .await;
-    });
-}
-
 pub(super) async fn handle_elicitation_request(
     conversation_id: &ThreadId,
     live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
