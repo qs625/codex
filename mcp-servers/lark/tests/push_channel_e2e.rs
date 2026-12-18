@@ -15,12 +15,12 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use lark::Identity;
+use lark::LarkMcpServer;
 use lark::create::AppCreator;
 use lark::events::InboundMessage;
 use lark::router::InboundRouter;
 use lark::store::Store;
-use lark::Identity;
-use lark::LarkMcpServer;
 use rmcp::ClientHandler;
 use rmcp::ServiceExt;
 use rmcp::model::ClientInfo;
@@ -35,9 +35,11 @@ use rmcp::transport::streamable_http_server::tower::StreamableHttpService;
 use tokio_util::sync::CancellationToken;
 
 /// Captures `notifications/mcp-input` pushes and their `_meta.threadId`.
+type RecordedPushes = Arc<Mutex<Vec<(Option<String>, String)>>>;
+
 #[derive(Clone, Default)]
 struct PushRecorder {
-    pushes: Arc<Mutex<Vec<(Option<String>, String)>>>,
+    pushes: RecordedPushes,
 }
 
 impl ClientHandler for PushRecorder {
@@ -60,7 +62,9 @@ impl ClientHandler for PushRecorder {
                 .and_then(|value| value.as_str())
                 .unwrap_or_default()
                 .to_string();
-            self.pushes.lock().unwrap().push((thread_id, text));
+            if let Ok(mut pushes) = self.pushes.lock() {
+                pushes.push((thread_id, text));
+            }
         }
         std::future::ready(())
     }
@@ -95,10 +99,7 @@ async fn push_channel_receives_inbound_with_thread_id_over_real_http() {
     // 1. Real lark HTTP MCP server backed by an in-memory store.
     let store = Arc::new(Store::open_in_memory().await.expect("in-memory store"));
     let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
-    let creator = Arc::new(AppCreator::new(
-        Arc::clone(&store),
-        &std::env::temp_dir(),
-    ));
+    let creator = Arc::new(AppCreator::new(Arc::clone(&store), &std::env::temp_dir()));
     let service: StreamableHttpService<LarkMcpServer, LocalSessionManager> =
         StreamableHttpService::new(
             {
@@ -164,6 +165,8 @@ async fn push_channel_receives_inbound_with_thread_id_over_real_http() {
         chat_id: Some("oc_1".to_string()),
         text: "{\"text\":\"hello e2e\"}".to_string(),
         content: serde_json::json!({"message_id": "om_e2e"}),
+        reply_to: None,
+        root_id: None,
     };
     assert!(
         router.dispatch(Some("cli_e2e"), &message).await,

@@ -417,7 +417,17 @@ pub fn list_messages_argv(
 }
 
 /// `lark_search_messages` -> `lark-cli im +messages-search`.
-pub fn search_messages_argv(identity: Identity, query: &str, limit: usize) -> Vec<String> {
+///
+/// `query` may be empty when a structured filter (`chat_id`/`start`/`end`) is
+/// supplied; `lark-cli` accepts `--query ""` together with those filters.
+pub fn search_messages_argv(
+    identity: Identity,
+    query: &str,
+    limit: usize,
+    chat_id: Option<&str>,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Vec<String> {
     let mut argv = base_argv(
         &["im", "+messages-search"],
         identity,
@@ -425,8 +435,40 @@ pub fn search_messages_argv(identity: Identity, query: &str, limit: usize) -> Ve
     );
     argv.push("--query".to_string());
     argv.push(query.to_string());
+    for (flag, value) in [("--chat-id", chat_id), ("--start", start), ("--end", end)] {
+        if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
+            push_flag(&mut argv, flag, value.to_string());
+        }
+    }
     argv.push("--page-size".to_string());
     argv.push(limit.to_string());
+    argv
+}
+
+/// `lark_get_messages` -> `lark-cli im +messages-mget`.
+///
+/// `message_ids` must already be validated (non-empty, at most
+/// [`MAX_GET_MESSAGES`]); they are passed as one comma-separated value.
+pub fn get_messages_argv(identity: Identity, message_ids: &[String]) -> Vec<String> {
+    let mut argv = base_argv(
+        &["im", "+messages-mget"],
+        identity,
+        /*with_json_format*/ true,
+    );
+    push_flag(&mut argv, "--message-ids", message_ids.join(","));
+    argv
+}
+
+/// Maximum number of message ids accepted by `lark_get_messages` (and by
+/// `lark-cli im +messages-mget`).
+pub const MAX_GET_MESSAGES: usize = 50;
+
+/// Append `--profile <name>` only when a profile is known (the legacy default
+/// consumer has none and relies on `lark-cli`'s active profile).
+pub fn with_optional_profile(mut argv: Vec<String>, profile: Option<&str>) -> Vec<String> {
+    if let Some(profile) = profile.map(str::trim).filter(|profile| !profile.is_empty()) {
+        push_profile(&mut argv, profile);
+    }
     argv
 }
 
@@ -440,6 +482,145 @@ pub fn get_chat_argv(identity: Identity, chat_id: &str) -> Vec<String> {
     argv.push("--chat-id".to_string());
     argv.push(chat_id.to_string());
     argv
+}
+
+/// Tenant scopes a Morpheus bot needs at creation time. `lark-cli config init
+/// --new` only prints a verification link carrying `user_code`; the Feishu
+/// landing page reads requested scopes/events from an `addons` query parameter
+/// (`gzip + base64url JSON`), so we append them to the link ourselves.
+pub const BOT_CREATE_SCOPES: [&str; 7] = [
+    "im:message.p2p_msg:readonly",
+    "im:message.group_at_msg:readonly",
+    "im:message:readonly",
+    "im:message:send_as_bot",
+    "im:chat:read",
+    "search:message",
+    "im:message.reactions:read",
+];
+
+/// Tenant event subscriptions requested at creation time.
+pub const BOT_CREATE_EVENTS: [&str; 1] = ["im.message.receive_v1"];
+
+/// The `addons` payload the verification link carries: the tenant scopes and
+/// event subscription a Morpheus bot needs.
+pub fn bot_create_addons_payload() -> Value {
+    json!({
+        "scopes": {
+            "tenant": BOT_CREATE_SCOPES,
+            "user": [],
+        },
+        "events": {
+            "items": {
+                "tenant": BOT_CREATE_EVENTS,
+                "user": [],
+            },
+        },
+    })
+}
+
+/// Encodes an `addons` JSON payload the way the landing page expects:
+/// `JSON -> gzip -> base64url (no padding)`.
+///
+/// The gzip container is built here (10-byte header, raw DEFLATE body from
+/// `miniz_oxide`, CRC32 + ISIZE trailer) so the only new dependency is a
+/// pure-Rust deflate implementation.
+pub fn encode_addons(payload: &Value) -> String {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    // `Value` always serializes; fall back to an empty object rather than
+    // panicking if serde ever fails here.
+    let json = serde_json::to_vec(payload).unwrap_or_else(|_| b"{}".to_vec());
+    let deflated = miniz_oxide::deflate::compress_to_vec(&json, 9);
+    let mut gz = Vec::with_capacity(10 + deflated.len() + 8);
+    // ID1 ID2 CM FLG MTIME(4) XFL OS — fixed zero mtime so the encoding is
+    // deterministic (tests assert on it, and a stable URL is nicer to debug).
+    gz.extend_from_slice(&[0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xff]);
+    gz.extend_from_slice(&deflated);
+    gz.extend_from_slice(&crc32(&json).to_le_bytes());
+    gz.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    URL_SAFE_NO_PAD.encode(&gz)
+}
+
+/// Decodes an `addons` parameter the way the landing page does
+/// (`base64url -> gunzip -> JSON`). Exposed for tests that assert on the link
+/// we hand out.
+pub fn decode_addons(encoded: &str) -> Result<Value, String> {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    let gz = URL_SAFE_NO_PAD
+        .decode(encoded)
+        .map_err(|err| format!("addons is not base64url: {err}"))?;
+    if gz.len() < 18 || gz[..3] != [0x1f, 0x8b, 0x08] {
+        return Err("addons is not a gzip stream".to_string());
+    }
+    let body = &gz[10..gz.len() - 8];
+    // The landing page rejects a decoded payload over 1 MiB; cap the inflate
+    // at the same size so a hostile/huge `addons` cannot balloon memory.
+    let inflated = miniz_oxide::inflate::decompress_to_vec_with_limit(body, ADDONS_MAX_BYTES)
+        .map_err(|err| format!("addons deflate body is unreadable: {err:?}"))?;
+    let crc = gz[gz.len() - 8..gz.len() - 4]
+        .try_into()
+        .map(u32::from_le_bytes)
+        .unwrap_or(0);
+    let size = gz[gz.len() - 4..]
+        .try_into()
+        .map(u32::from_le_bytes)
+        .unwrap_or(0);
+    if crc != crc32(&inflated) {
+        return Err("addons gzip CRC32 mismatch".to_string());
+    }
+    if size as usize != inflated.len() {
+        return Err("addons gzip ISIZE mismatch".to_string());
+    }
+    serde_json::from_slice(&inflated).map_err(|err| format!("addons JSON is unreadable: {err}"))
+}
+
+/// Landing page cap for a decoded `addons` payload.
+pub const ADDONS_MAX_BYTES: usize = 1_048_576;
+
+/// Standard CRC-32 (IEEE 802.3, reflected polynomial 0xEDB88320), the gzip
+/// trailer checksum.
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// Appends the `addons` query parameter (and nothing else) to a verification
+/// link, replacing any `addons` already present. Returns the link unchanged if
+/// it cannot be parsed as a URL.
+pub fn verification_url_with_addons(verification_url: &str, addons: &str) -> String {
+    let Ok(mut url) = url::Url::parse(verification_url) else {
+        return verification_url.to_string();
+    };
+    let existing: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(key, _)| key.as_ref() != "addons")
+        .map(|(key, value)| (key.as_ref().to_string(), value.as_ref().to_string()))
+        .collect();
+    url.set_query(None);
+    {
+        let mut query = url.query_pairs_mut();
+        for (key, value) in existing {
+            query.append_pair(&key, &value);
+        }
+        query.append_pair("addons", addons);
+    }
+    url.to_string()
+}
+
+/// Attach the bot's creation-time scopes/events to a verification link.
+pub fn verification_url_with_bot_addons(verification_url: &str) -> String {
+    let addons = encode_addons(&bot_create_addons_payload());
+    verification_url_with_addons(verification_url, &addons)
 }
 
 /// Build the `lark-cli event consume` argv for the inbound push subscriber.
@@ -812,5 +993,158 @@ mod tests {
                 .windows(2)
                 .any(|w| w == ["--data", "{\"file_name\":\"v.mp4\",\"file_type\":\"mp4\"}"])
         );
+    }
+
+    #[test]
+    fn search_messages_argv_adds_optional_filters_and_allows_empty_query() {
+        let plain = search_messages_argv(Identity::Bot, "needle", 20, None, None, None);
+        assert_eq!(
+            plain,
+            vec![
+                "lark-cli",
+                "im",
+                "+messages-search",
+                "--as",
+                "bot",
+                "--format",
+                "json",
+                "--query",
+                "needle",
+                "--page-size",
+                "20",
+            ]
+        );
+
+        let filtered = search_messages_argv(
+            Identity::Bot,
+            "",
+            5,
+            Some("oc_1"),
+            Some("2026-03-24T00:00:00+08:00"),
+            Some("2026-03-25T23:59:59+08:00"),
+        );
+        assert!(filtered.windows(2).any(|w| w == ["--query", ""]));
+        assert!(filtered.windows(2).any(|w| w == ["--chat-id", "oc_1"]));
+        assert!(
+            filtered
+                .windows(2)
+                .any(|w| w == ["--start", "2026-03-24T00:00:00+08:00"])
+        );
+        assert!(
+            filtered
+                .windows(2)
+                .any(|w| w == ["--end", "2026-03-25T23:59:59+08:00"])
+        );
+        assert!(filtered.windows(2).any(|w| w == ["--page-size", "5"]));
+
+        // Blank filters are dropped instead of passing empty flag values.
+        let blank = search_messages_argv(Identity::Bot, "q", 20, Some("  "), Some(""), None);
+        assert!(!blank.iter().any(|part| part == "--chat-id"));
+        assert!(!blank.iter().any(|part| part == "--start"));
+        assert!(!blank.iter().any(|part| part == "--end"));
+    }
+
+    #[test]
+    fn get_messages_argv_passes_comma_separated_ids() {
+        let argv = get_messages_argv(Identity::Bot, &["om_a".to_string(), "om_b".to_string()]);
+        assert_eq!(
+            argv,
+            vec![
+                "lark-cli",
+                "im",
+                "+messages-mget",
+                "--as",
+                "bot",
+                "--format",
+                "json",
+                "--message-ids",
+                "om_a,om_b",
+            ]
+        );
+    }
+
+    #[test]
+    fn with_optional_profile_skips_absent_or_blank_profile() {
+        let base = vec!["lark-cli".to_string()];
+        assert_eq!(with_optional_profile(base.clone(), None), base);
+        assert_eq!(with_optional_profile(base.clone(), Some(" ")), base);
+        let scoped = with_optional_profile(base, Some("cli_a"));
+        assert!(scoped.windows(2).any(|w| w == ["--profile", "cli_a"]));
+    }
+
+    #[test]
+    fn bot_addons_payload_requests_required_scopes_and_event() {
+        let payload = bot_create_addons_payload();
+        let tenant = payload["scopes"]["tenant"]
+            .as_array()
+            .expect("tenant scopes");
+        let scopes: Vec<&str> = tenant.iter().filter_map(Value::as_str).collect();
+        assert_eq!(
+            scopes,
+            vec![
+                "im:message.p2p_msg:readonly",
+                "im:message.group_at_msg:readonly",
+                "im:message:readonly",
+                "im:message:send_as_bot",
+                "im:chat:read",
+                "search:message",
+                "im:message.reactions:read",
+            ]
+        );
+        assert_eq!(payload["scopes"]["user"], json!([]));
+        assert_eq!(
+            payload["events"]["items"]["tenant"],
+            json!(["im.message.receive_v1"])
+        );
+        assert_eq!(payload["events"]["items"]["user"], json!([]));
+    }
+
+    #[test]
+    fn encode_addons_round_trips_through_decode_addons() {
+        let payload = bot_create_addons_payload();
+        let encoded = encode_addons(&payload);
+        assert!(!encoded.contains('='), "base64url must be unpadded");
+        assert!(!encoded.contains('+') && !encoded.contains('/'));
+        assert_eq!(decode_addons(&encoded).expect("decode"), payload);
+        // Deterministic: same payload yields the same link fragment.
+        assert_eq!(encoded, encode_addons(&payload));
+    }
+
+    #[test]
+    fn verification_url_with_addons_appends_next_to_user_code() {
+        let addons = encode_addons(&bot_create_addons_payload());
+        let url = verification_url_with_addons(
+            "https://open.feishu.cn/page/cli?user_code=ABCD-1234&lpv=1",
+            &addons,
+        );
+        let parsed = url::Url::parse(&url).expect("url");
+        let params: std::collections::HashMap<String, String> =
+            parsed.query_pairs().into_owned().collect();
+        assert_eq!(
+            params.get("user_code").map(String::as_str),
+            Some("ABCD-1234")
+        );
+        assert_eq!(params.get("lpv").map(String::as_str), Some("1"));
+        assert_eq!(
+            params.get("addons").map(String::as_str),
+            Some(addons.as_str())
+        );
+        let decoded = decode_addons(params.get("addons").expect("addons")).expect("decode");
+        assert_eq!(decoded, bot_create_addons_payload());
+    }
+
+    #[test]
+    fn verification_url_with_addons_replaces_existing_addons() {
+        let url = verification_url_with_addons(
+            "https://open.feishu.cn/page/cli?user_code=U&addons=old",
+            "fresh",
+        );
+        let parsed = url::Url::parse(&url).expect("url");
+        let addons: Vec<String> = parsed
+            .query_pairs()
+            .filter(|(key, _)| key == "addons")
+            .map(|(_, value)| value.into_owned())
+            .collect();
+        assert_eq!(addons, vec!["fresh".to_string()]);
     }
 }

@@ -83,7 +83,18 @@ at-least-once (a failed delivered-mark retries the row).
 ## Tools
 
 IM tools: `lark_send_message`, `lark_reply_message`, `lark_add_reaction`,
-`lark_list_messages`, `lark_search_messages`, `lark_get_chat`, `lark_upload_file`.
+`lark_list_messages`, `lark_search_messages`, `lark_get_messages`, `lark_get_chat`,
+`lark_upload_file`.
+
+`lark_search_messages` accepts `query` (may be empty when filters are given),
+optional `chat_id`, `start`, and `end` (ISO 8601 with local timezone offset),
+and `limit` (default 20, max 50). `lark_get_messages` fetches full messages by
+id (`message_ids` array or `message_ids_csv`, up to 50 per call).
+
+Inbound replies (messages carrying `reply_to`, or else `root_id`) are enriched
+before delivery: the quoted parent is fetched with `lark-cli im +messages-mget`
+(5s timeout, failures logged and ignored) and its compact facts are merged into
+the structured `text` envelope under `quoted`.
 
 `lark_add_reaction {message_id, emoji_type}` adds an emoji reaction to a
 message — it is an acknowledgement, not a text reply. `emoji_type` is the
@@ -129,7 +140,9 @@ Auth tools (per thread):
   `verification_url` + `expires_at`
   (10 min). The creation child is supervised (pid recorded; killed on timeout,
   shutdown, or a stale pending row reaped on startup) and creation is serialized
-  (one child at a time).
+  (one child at a time). The returned `verification_url` carries an `addons`
+  parameter (gzip + base64url JSON) requesting the bot's scopes and
+  `im.message.receive_v1` event subscription at creation time.
 - `lark_auth_poll` — completes the pending creation; success requires the child
   to exit 0 **and** `profile list` to show the new app, after which the binding
   is written, the profile name recorded, and inbound push re-targeted to the new

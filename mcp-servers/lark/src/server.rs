@@ -41,6 +41,7 @@ use crate::cli::UploadKind;
 use crate::cli::add_reaction_argv as add_reaction_argv_for;
 use crate::cli::clamp_limit;
 use crate::cli::get_chat_argv;
+use crate::cli::get_messages_argv;
 use crate::cli::list_messages_argv;
 use crate::cli::reply_message_argv;
 use crate::cli::run_json;
@@ -56,6 +57,7 @@ pub const REPLY_MESSAGE_TOOL: &str = "lark_reply_message";
 pub const ADD_REACTION_TOOL: &str = "lark_add_reaction";
 pub const LIST_MESSAGES_TOOL: &str = "lark_list_messages";
 pub const SEARCH_MESSAGES_TOOL: &str = "lark_search_messages";
+pub const GET_MESSAGES_TOOL: &str = "lark_get_messages";
 pub const GET_CHAT_TOOL: &str = "lark_get_chat";
 pub const UPLOAD_FILE_TOOL: &str = "lark_upload_file";
 pub const AUTH_STATUS_TOOL: &str = "lark_auth_status";
@@ -209,10 +211,31 @@ struct ListMessagesArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SearchMessagesArgs {
-    /// Keyword to search for.
+    /// Keyword to search for. May be empty (or omitted) when `chat_id`/`start`/
+    /// `end` filters are supplied.
+    #[serde(default)]
     query: String,
     /// Max messages to return. Defaults to 20, clamped to 50.
     limit: Option<usize>,
+    /// Restrict to chat ids (`oc_...`, comma-separated for several chats).
+    chat_id: Option<String>,
+    /// Start of the time range, ISO 8601 with local timezone offset
+    /// (e.g. `2026-03-24T00:00:00+08:00`).
+    start: Option<String>,
+    /// End of the time range, ISO 8601 with local timezone offset
+    /// (e.g. `2026-03-25T23:59:59+08:00`).
+    end: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GetMessagesArgs {
+    /// Message ids to fetch (`om_...`). Max 50 ids across `message_ids` and
+    /// `message_ids_csv`.
+    #[serde(default)]
+    message_ids: Vec<String>,
+    /// Comma-separated message ids (`om_a,om_b`), merged with `message_ids`.
+    message_ids_csv: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -272,6 +295,7 @@ impl LarkMcpServer {
                 add_reaction_tool(),
                 list_messages_tool(),
                 search_messages_tool(),
+                get_messages_tool(),
                 get_chat_tool(),
                 upload_file_tool(),
                 auth_status_tool(),
@@ -589,10 +613,10 @@ impl Drop for LarkMcpServer {
         // If this session was the global push channel, clear exactly its slot so
         // a newer reconnected channel (registered under a different Arc) is not
         // removed.
-        if let Ok(mut guard) = self.push_registration.lock() {
-            if let Some(delivery) = guard.take() {
-                self.router.clear_push_peer_if(&delivery);
-            }
+        if let Ok(mut guard) = self.push_registration.lock()
+            && let Some(delivery) = guard.take()
+        {
+            self.router.clear_push_peer_if(&delivery);
         }
     }
 }
@@ -709,6 +733,7 @@ impl ServerHandler for LarkMcpServer {
             },
             LIST_MESSAGES_TOOL => list_argv(self.identity, value)?,
             SEARCH_MESSAGES_TOOL => search_argv(self.identity, value)?,
+            GET_MESSAGES_TOOL => get_messages_argv_for(self.identity, value)?,
             GET_CHAT_TOOL => get_chat_argv_for(self.identity, value)?,
             other => {
                 return Err(McpError::invalid_params(
@@ -750,7 +775,8 @@ impl ServerHandler for LarkMcpServer {
             .and_then(Value::as_str)
             .or_else(|| context.meta.0.get("mcpInputRole").and_then(Value::as_str))
             == Some("push");
-        self.is_push_channel.store(is_push_channel, Ordering::SeqCst);
+        self.is_push_channel
+            .store(is_push_channel, Ordering::SeqCst);
         let thread_id = request
             .meta
             .as_ref()
@@ -1343,7 +1369,41 @@ fn search_argv(identity: Identity, value: Value) -> Result<Vec<String>, McpError
         identity,
         &args.query,
         clamp_limit(args.limit),
+        args.chat_id.as_deref(),
+        args.start.as_deref(),
+        args.end.as_deref(),
     ))
+}
+
+fn get_messages_argv_for(identity: Identity, value: Value) -> Result<Vec<String>, McpError> {
+    let args: GetMessagesArgs = parse_args(value)?;
+    let mut ids: Vec<String> = args
+        .message_ids
+        .into_iter()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    if let Some(csv) = args.message_ids_csv {
+        ids.extend(
+            csv.split(',')
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_string),
+        );
+    }
+    if ids.is_empty() {
+        return Err(McpError::invalid_params(
+            "`message_ids` or `message_ids_csv` must provide at least one message id".to_string(),
+            None,
+        ));
+    }
+    if ids.len() > crate::cli::MAX_GET_MESSAGES {
+        let max = crate::cli::MAX_GET_MESSAGES;
+        let count = ids.len();
+        let detail = format!("at most {max} message ids may be requested at once (got {count})");
+        return Err(McpError::invalid_params(detail, None));
+    }
+    Ok(get_messages_argv(identity, &ids))
 }
 
 fn get_chat_argv_for(identity: Identity, value: Value) -> Result<Vec<String>, McpError> {
@@ -1411,8 +1471,26 @@ fn list_messages_tool() -> Tool {
 fn search_messages_tool() -> Tool {
     let mut tool = Tool::new(
         Cow::Borrowed(SEARCH_MESSAGES_TOOL),
-        Cow::Borrowed("Search Feishu/Lark messages by keyword (limit defaults to 20, max 50)."),
+        Cow::Borrowed(
+            "Search Feishu/Lark messages by keyword, optionally narrowed by `chat_id`, \
+             `start`, and `end` (ISO 8601 with local timezone offset). `query` may be \
+             empty when filters are supplied. Limit defaults to 20, max 50.",
+        ),
         Arc::new(schema::input_schema_for::<SearchMessagesArgs>()),
+    );
+    tool.annotations = Some(ToolAnnotations::new().read_only(true).open_world(true));
+    tool
+}
+
+fn get_messages_tool() -> Tool {
+    let mut tool = Tool::new(
+        Cow::Borrowed(GET_MESSAGES_TOOL),
+        Cow::Borrowed(
+            "Fetch full Feishu/Lark messages by message ids (`om_...`), up to 50 per call. \
+             Pass `message_ids` (array) or `message_ids_csv` (comma-separated). Returns \
+             sender names, message type, create time, and content.",
+        ),
+        Arc::new(schema::input_schema_for::<GetMessagesArgs>()),
     );
     tool.annotations = Some(ToolAnnotations::new().read_only(true).open_world(true));
     tool
@@ -1917,6 +1995,57 @@ mod tests {
     }
 
     #[test]
+    fn search_tool_passes_optional_filters_and_accepts_empty_query() {
+        let argv = search_argv(
+            Identity::Bot,
+            json!({
+                "query": "",
+                "limit": 10,
+                "chat_id": "oc_1",
+                "start": "2026-03-24T00:00:00+08:00",
+                "end": "2026-03-25T23:59:59+08:00"
+            }),
+        )
+        .unwrap();
+        assert!(argv.windows(2).any(|w| w == ["--query", ""]));
+        assert!(argv.windows(2).any(|w| w == ["--chat-id", "oc_1"]));
+        assert!(
+            argv.windows(2)
+                .any(|w| w == ["--start", "2026-03-24T00:00:00+08:00"])
+        );
+        assert!(
+            argv.windows(2)
+                .any(|w| w == ["--end", "2026-03-25T23:59:59+08:00"])
+        );
+        assert!(argv.windows(2).any(|w| w == ["--page-size", "10"]));
+
+        // `query` may be omitted entirely when filters are given.
+        let without_query = search_argv(Identity::Bot, json!({"chat_id": "oc_1"})).unwrap();
+        assert!(without_query.windows(2).any(|w| w == ["--query", ""]));
+    }
+
+    #[test]
+    fn get_messages_tool_merges_ids_and_rejects_empty_or_oversized_lists() {
+        let argv = get_messages_argv_for(
+            Identity::Bot,
+            json!({"message_ids": ["om_a", " om_b "], "message_ids_csv": "om_c,om_d"}),
+        )
+        .unwrap();
+        assert!(
+            argv.windows(2)
+                .any(|w| w == ["--message-ids", "om_a,om_b,om_c,om_d"])
+        );
+        assert!(argv.windows(2).any(|w| w == ["--format", "json"]));
+
+        assert!(get_messages_argv_for(Identity::Bot, json!({})).is_err());
+        assert!(get_messages_argv_for(Identity::Bot, json!({"message_ids_csv": " , "})).is_err());
+        let too_many: Vec<String> = (0..51).map(|index| format!("om_{index}")).collect();
+        let err =
+            get_messages_argv_for(Identity::Bot, json!({"message_ids": too_many})).unwrap_err();
+        assert!(err.message.contains("50"));
+    }
+
+    #[test]
     fn get_chat_tool_builds_get_argv() {
         let argv = get_chat_argv_for(Identity::Bot, json!({"chat_id": "oc_1"})).unwrap();
         assert_eq!(
@@ -1992,6 +2121,7 @@ mod tests {
             reply_message_tool(),
             list_messages_tool(),
             search_messages_tool(),
+            get_messages_tool(),
             get_chat_tool(),
             upload_file_tool(),
             auth_status_tool(),

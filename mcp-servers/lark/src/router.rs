@@ -262,13 +262,12 @@ impl InboundRouter {
     /// Clear the global push channel if it is still `delivery` (so a stale
     /// sender never removes a newer reconnected channel).
     pub fn clear_push_peer_if(&self, delivery: &Arc<dyn Delivery>) {
-        if let Ok(mut guard) = self.push_peer.lock() {
-            if guard
+        if let Ok(mut guard) = self.push_peer.lock()
+            && guard
                 .as_ref()
                 .is_some_and(|current| Arc::ptr_eq(current, delivery))
-            {
-                *guard = None;
-            }
+        {
+            *guard = None;
         }
     }
 
@@ -296,9 +295,7 @@ impl InboundRouter {
                         continue;
                     }
                 }
-                delivered_total += router
-                    .flush_pending(thread_id, Arc::clone(&delivery))
-                    .await;
+                delivered_total += router.flush_pending(thread_id, Arc::clone(&delivery)).await;
                 if let Ok(mut flushing) = router.flushing.lock() {
                     flushing.remove(thread_id);
                 }
@@ -822,6 +819,8 @@ mod tests {
             chat_id: chat_id.map(str::to_string),
             text: format!("{{\"text\":\"{input_id}\"}}"),
             content: serde_json::json!({}),
+            reply_to: None,
+            root_id: None,
         }
     }
 
@@ -1288,7 +1287,11 @@ mod tests {
         let push_sink = RecordingDelivery::healthy();
         router.register_push_peer(push_sink.clone());
 
-        assert!(router.dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1"))).await);
+        assert!(
+            router
+                .dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1")))
+                .await
+        );
 
         // Delivered exactly once, and only on the push peer.
         assert_eq!(push_sink.delivered(), vec!["om_1".to_string()]);
@@ -1316,7 +1319,11 @@ mod tests {
             .unwrap();
 
         // No push peer, no thread peer: buffered.
-        assert!(router.dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1"))).await);
+        assert!(
+            router
+                .dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1")))
+                .await
+        );
 
         let push_sink = RecordingDelivery::healthy();
         router.register_push_peer(push_sink.clone());
