@@ -43,6 +43,35 @@ function makeDeps(overrides = {}) {
   return { deps, started, sent, archived, threads, store };
 }
 
+test("spawn_agent schema no longer offers agent_type", () => {
+  const spec = INTER_AGENT_TOOL_SPECS.find((tool) => tool.name === "spawn_agent");
+  assert.ok(spec, "spawn_agent spec must exist");
+  const properties = spec.inputSchema.properties;
+  assert.equal(properties.agent_type, undefined);
+  assert.equal(properties.agentType, undefined);
+  assert.deepEqual(Object.keys(properties).sort(), [
+    "cwd",
+    "message",
+    "model",
+    "reasoning_effort",
+    "service_tier",
+    "task_name",
+  ]);
+  assert.doesNotMatch(spec.description, /agent_type|agent type/i);
+});
+
+test("spawn_agent never forwards a legacy agent_type to thread/start or the store", async () => {
+  const { deps, started, store } = makeDeps();
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "do it", agent_type: "feature-owner" },
+    deps,
+  );
+  assert.equal(result.isError, false);
+  assert.equal(started[0].agentType, undefined);
+  assert.equal(store.getByPath("/self/worker").agentRole, null);
+});
+
 test("spawn_agent assigns a child path, parent link and nickname", async () => {
   const { deps, started, sent, store } = makeDeps();
   const result = await executeInterAgentTool(

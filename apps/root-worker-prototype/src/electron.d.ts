@@ -233,24 +233,12 @@ declare global {
           | { type: "chatgptDeviceCode" },
       ) => Promise<unknown>;
       cancelAccountLogin: (payload: { loginId: string }) => Promise<unknown>;
-      listAgentTypes: (cwd?: string) => Promise<{
-        data: Array<{
-          name: string;
-          description?: string | null;
-          builtIn?: boolean;
-        }>;
-      }>;
       listThreadProviders: (cwd?: string) => Promise<{
         data: Array<{
           id: string;
           displayName: string;
           kind: "native";
           description: string;
-          agentTypes: Array<{
-            name: string;
-            description?: string | null;
-            builtIn?: boolean;
-          }>;
           modelSelection: {
             mode: "catalog" | "providerDefault" | "none";
             modelProviders: string[];
@@ -294,7 +282,6 @@ declare global {
         agentPath?: string | null;
         taskName?: string | null;
         threadProvider?: string | null;
-        agentType?: string | null;
         model?: string | null;
         modelProvider?: string | null;
         reasoningEffort?: string | null;

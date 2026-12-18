@@ -45,6 +45,7 @@ import {
   formatUserInputContent,
   isContextualUserMessageContent,
 } from "./conversationUserInput";
+import { withVisibleInitContextSections } from "./contextInspector";
 import {
   extractEventDrivenSummaryDetails,
   formatCommandExecutionDetails,
@@ -3640,6 +3641,10 @@ function buildInjectedContextEntries(
     timestamp: string;
   },
 ): ConversationEntry[] {
+  // Legacy rollouts may still carry removed sections (e.g. the dropped Agent
+  // types section); project the same visible sections the Init Context panel
+  // shows so historical threads match new ones.
+  const visibleSections = withVisibleInitContextSections(item).sections;
   if (
     item.kind !== "initializationTools" &&
     item.kind !== "compactionTools"
@@ -3660,7 +3665,7 @@ function buildInjectedContextEntries(
             : {}),
           title: item.title || getTranslator("conversation")("contextRestored"),
           preview: item.preview,
-          sections: item.sections.map((section) => ({
+          sections: visibleSections.map((section) => ({
             ...section,
             text: stringOrFallback(section.text, ""),
           })),
@@ -3669,7 +3674,7 @@ function buildInjectedContextEntries(
     ];
   }
 
-  if (item.sections.length === 0) {
+  if (visibleSections.length === 0) {
     return [
       {
         id: item.id,
@@ -3689,7 +3694,7 @@ function buildInjectedContextEntries(
       },
     ];
   }
-  return item.sections.map((section, index) => {
+  return visibleSections.map((section, index) => {
     const label = section.label || getTranslator("conversation")("section", { index: index + 1 });
     const text = stringOrFallback(section.text, "");
     return {

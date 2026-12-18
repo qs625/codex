@@ -2287,7 +2287,6 @@ function App() {
         threadMode: draft?.mode === "chat" ? "chat" : "project",
         name,
         threadProvider: draft?.threadProvider,
-        agentType: draft?.agentType,
         model: draft?.model,
         modelProvider: draft?.modelProvider,
         reasoningEffort: draft?.reasoningEffort,

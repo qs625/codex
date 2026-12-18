@@ -1916,11 +1916,6 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   ["codex:startAccountLogin", "account/login/start", (payload) => payload],
   ["codex:cancelAccountLogin", "account/login/cancel", (payload) => payload],
   [
-    "codex:listAgentTypes",
-    "agentType/list",
-    (cwd = defaultWorkspace) => ({ cwd }),
-  ],
-  [
     "codex:listThreadProviders",
     "threadProvider/list",
     (cwd = defaultWorkspace) => ({ cwd }),

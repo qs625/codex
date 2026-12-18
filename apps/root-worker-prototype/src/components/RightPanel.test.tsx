@@ -483,18 +483,10 @@ test("context inspector renders every structured variant without deriving Markdo
       expected: ["Feature Development", "new feature", "complex bug"],
     },
     {
-      type: "agents" as const,
-      agents: [
-        { name: "reviewer", description: "Reviews code", source: "project" },
-      ],
-      omittedCount: 0,
-      expected: ["reviewer", "Reviews code"],
-    },
-    {
       type: "agentRole" as const,
       name: "feature-owner",
-      source: "/agents/feature-owner.md",
-      expected: ["feature-owner", "/agents/feature-owner.md"],
+      description: "Owns feature delivery end to end.",
+      expected: ["feature-owner", "Owns feature delivery end to end."],
     },
     {
       type: "environment" as const,
@@ -561,6 +553,110 @@ test("context inspector renders every structured variant without deriving Markdo
       /hidden-derived-card/,
     );
   }
+});
+
+test("init context drops legacy agents sections and renders durable agent role facts", () => {
+  const legacyAgents = {
+    type: "agents" as const,
+    agents: [{ name: "reviewer", description: "Reviews code", source: "project" }],
+    omittedCount: 0,
+  };
+  const markup = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "legacy-agents",
+        kind: "initialization",
+        title: "Init Context",
+        preview: "Init Context",
+        sections: [
+          { id: "agents", kind: "agents", label: "Agent types", text: "legacy agents", structured: legacyAgents as unknown as InitContextStructured },
+          { id: "role", kind: "agentRole", label: "Agent Role", text: "Role document", structured: { type: "agentRole", name: "owner", description: "Owns delivery end to end." } },
+        ],
+      }}
+      selectedSectionIndex={null}
+    />,
+  );
+  // The legacy Agent types section is gone from the selector and the overview.
+  assert.doesNotMatch(markup, /Agent types/);
+  assert.doesNotMatch(markup, /legacy agents/);
+  assert.match(markup, /Agent Role/);
+  assert.doesNotMatch(markup, /agents/);
+});
+
+test("agentRole section shows only name and description, ignoring legacy source", () => {
+  const withSource = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "role-legacy",
+        title: "Init Context",
+        preview: "",
+        sections: [
+          {
+            label: "Agent Role",
+            text: "role doc",
+            structured: {
+              type: "agentRole",
+              name: "reviewer",
+              description: "Reviews changes.",
+              source: "/agents/reviewer.md",
+            } as unknown as InitContextStructured,
+          },
+        ],
+      }}
+      selectedSectionIndex={0}
+    />,
+  );
+  assert.match(withSource, /<dt>Role<\/dt><dd>reviewer<\/dd>/);
+  assert.match(withSource, /<dt class="sr-only">Description<\/dt><dd>Reviews changes\.<\/dd>/);
+  assert.doesNotMatch(withSource, /Source/);
+  assert.doesNotMatch(withSource, /agents\/reviewer\.md/);
+  // The Exact hint stays.
+  assert.match(withSource, /The exact role document remains available in Exact\./);
+
+  const descriptionOnly = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "role-description-only",
+        title: "Init Context",
+        preview: "",
+        sections: [
+          {
+            label: "Agent Role",
+            text: "role doc",
+            structured: { type: "agentRole", description: "Only the description survived." },
+          },
+        ],
+      }}
+      selectedSectionIndex={0}
+    />,
+  );
+  assert.doesNotMatch(descriptionOnly, /<dt>Role<\/dt>/);
+  assert.match(descriptionOnly, /<dt class="sr-only">Description<\/dt><dd>Only the description survived\.<\/dd>/);
+  assert.match(descriptionOnly, /The exact role document remains available in Exact\./);
+
+  const emptyRole = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "role-empty",
+        title: "Init Context",
+        preview: "",
+        sections: [
+          {
+            label: "Agent Role",
+            text: "role doc",
+            structured: { type: "agentRole" },
+          },
+        ],
+      }}
+      selectedSectionIndex={0}
+    />,
+  );
+  assert.match(emptyRole, /No description captured/);
+  assert.match(emptyRole, /The exact role document remains available in Exact\./);
 });
 
 test("context inspector reports complete, omitted, and unavailable tool schemas", () => {
@@ -735,7 +831,6 @@ test("context section labels agree between selector and overview after validatio
 test("empty captured collections retain omission and availability facts", () => {
   for (const structured of [
     { type: "workflows", workflows: [], omittedCount: 2 },
-    { type: "agents", agents: [], omittedCount: 2 },
     { type: "skills", skills: [], totalCount: 8, omittedCount: 2, rootAliases: [], truncatedDescriptionCount: 1, truncatedDescriptionChars: 12 },
   ] satisfies InitContextStructured[]) {
     const markup = renderToStaticMarkup(<ContextInspector item={{
@@ -851,9 +946,9 @@ test("context inspector distinguishes malformed structured data from typed empty
         preview: "",
         sections: [
           {
-            label: "Agents",
-            text: "exact empty agents",
-            structured: { type: "agents", agents: [], omittedCount: 0 },
+            label: "Workflows",
+            text: "exact empty workflows",
+            structured: { type: "workflows", workflows: [], omittedCount: 0 },
           },
         ],
       }}
@@ -864,7 +959,7 @@ test("context inspector distinguishes malformed structured data from typed empty
   assert.match(malformed, /typed representation is malformed/i);
   assert.match(malformed, /exact malformed payload/);
   assert.match(malformed, /disabled=""/);
-  assert.match(typedEmpty, /No agent types captured/);
+  assert.match(typedEmpty, /No workflows captured/);
   assert.doesNotMatch(typedEmpty, /Structured view unavailable/);
 });
 const {

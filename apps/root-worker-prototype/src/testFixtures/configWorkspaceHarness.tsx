@@ -142,7 +142,6 @@ window.codexDesktop = {
     }))] };
   },
   listThreadProviders: async () => ({ data: [] }),
-  listAgentTypes: async () => ({ data: [] }),
   readConfig: async () => {
     settingsReads++;
     const origin = { name: { type: "user", file: "/home/config.toml", profile: null }, version: "raw-version" };
