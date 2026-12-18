@@ -96,7 +96,6 @@ use app_server_protocol::SendAddCreditsNudgeEmailParams;
 use app_server_protocol::SendAddCreditsNudgeEmailResponse;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequestResolvedNotification;
-use app_server_protocol::SkillSummary;
 use app_server_protocol::SkillsConfigWriteParams;
 use app_server_protocol::SkillsConfigWriteResponse;
 use app_server_protocol::SkillsListParams;

@@ -779,7 +779,6 @@ impl MessageProcessor {
             auth_manager,
             thread_service.clone(),
             Arc::clone(&skill_service),
-            analytics_events_client,
         );
         let external_agent_config_processor = ExternalAgentConfigRequestProcessor::new(
             outgoing.clone(),

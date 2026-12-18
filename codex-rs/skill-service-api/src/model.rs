@@ -13,6 +13,7 @@ use protocol::protocol::SkillScope;
 pub struct SkillMetadata {
     pub name: String,
     pub description: String,
+    #[ts(optional)]
     pub short_description: Option<String>,
     pub interface: Option<SkillInterface>,
     pub dependencies: Option<SkillDependencies>,
@@ -54,14 +55,21 @@ pub struct SkillPolicy {
     pub products: Vec<Product>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq, Eq, schemars::JsonSchema, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export_to = "v2/")]
 pub struct SkillInterface {
+    #[ts(optional)]
     pub display_name: Option<String>,
+    #[ts(optional)]
     pub short_description: Option<String>,
+    #[ts(optional)]
     pub icon_small: Option<AbsolutePathBuf>,
+    #[ts(optional)]
     pub icon_large: Option<AbsolutePathBuf>,
+    #[ts(optional)]
     pub brand_color: Option<String>,
+    #[ts(optional)]
     pub default_prompt: Option<String>,
 }
 

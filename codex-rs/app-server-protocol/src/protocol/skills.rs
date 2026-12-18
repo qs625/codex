@@ -18,24 +18,7 @@ use std::path::PathBuf;
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export_to = "v2/"))]
-pub struct SkillInterface {
-    #[cfg_attr(feature = "schema-export", ts(optional))]
-    pub display_name: Option<String>,
-    #[cfg_attr(feature = "schema-export", ts(optional))]
-    pub short_description: Option<String>,
-    #[cfg_attr(feature = "schema-export", ts(optional))]
-    pub icon_small: Option<AbsolutePathBuf>,
-    #[cfg_attr(feature = "schema-export", ts(optional))]
-    pub icon_large: Option<AbsolutePathBuf>,
-    #[cfg_attr(feature = "schema-export", ts(optional))]
-    pub brand_color: Option<String>,
-    #[cfg_attr(feature = "schema-export", ts(optional))]
-    pub default_prompt: Option<String>,
-}
+pub use skill_service_api::SkillInterface;
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]

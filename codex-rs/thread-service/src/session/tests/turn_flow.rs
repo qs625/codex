@@ -10209,20 +10209,15 @@ async fn config_change_contributor_observes_effective_config_changes() {
     let next_config = load_latest_config_for_session(&session).await;
     session.refresh_runtime_config(next_config).await;
 
-    let expected = vec![
-        RecordedConfigChange {
-            previous_model: Some(original_model),
-            new_model: Some(next_model.to_string()),
-            saw_session_store: true,
-            saw_thread_store: true,
-        },
-        RecordedConfigChange {
-            previous_model: Some(next_model.to_string()),
-            new_model: Some(next_model.to_string()),
-            saw_session_store: true,
-            saw_thread_store: true,
-        },
-    ];
+    // `refresh_runtime_config` only refreshes user-layer-backed settings and
+    // keeps the session-static model unchanged, so it emits no additional
+    // contributor notification. The single record comes from `update_settings`.
+    let expected = vec![RecordedConfigChange {
+        previous_model: Some(original_model),
+        new_model: Some(next_model.to_string()),
+        saw_session_store: true,
+        saw_thread_store: true,
+    }];
     let actual = records
         .lock()
         .expect("config change records lock")

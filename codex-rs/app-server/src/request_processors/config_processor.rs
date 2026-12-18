@@ -160,7 +160,7 @@ impl ConfigRequestProcessor {
         auth_manager: Arc<AuthManager>,
         thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,
-                ) -> Self {
+    ) -> Self {
         let reload_runtime: Arc<dyn ConfigReloadRuntime> = thread_service;
         Self {
             outgoing,

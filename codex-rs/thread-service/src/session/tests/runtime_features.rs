@@ -4234,11 +4234,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
     .expect("build session");
     let config = (*session.get_config().await).clone();
 
-    let skills_input = skill_service_api::SkillsLoadInput::new(
-        config.cwd.clone(),
-        skill_service_api::SkillConfigLayerStack::new(Vec::new()),
-        /*bundled_skills_enabled*/ false,
-    );
+    let skills_input = crate::build_skill_service_input_from_config(&config);
     // The loader canonicalizes skill paths (on macOS `/var/...` resolves to
     // `/private/var/...`), so compare against the canonical path.
     let canonical_skill_path = utils_absolute_path::AbsolutePathBuf::try_from(
