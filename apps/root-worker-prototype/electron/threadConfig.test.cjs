@@ -70,7 +70,7 @@ test("buildChatCompatCwd uses a stable recognizable basename", () => {
   );
 });
 
-test("buildCreateThreadStartParams creates read-only chat thread params", () => {
+test("buildCreateThreadStartParams gives chat threads the same full-access profile as project threads", () => {
   const params = buildCreateThreadStartParams(
     {
       threadMode: "chat",
@@ -85,9 +85,10 @@ test("buildCreateThreadStartParams creates read-only chat thread params", () => 
   );
 
   assert.equal(params.cwd, "/tmp/root-worker/.my-codex-root-worker-chat-cwd");
-  assert.equal(params.permissions, ":read-only");
+  // Chat threads are no longer restricted by a read-only permissions profile.
+  assert.equal(params.permissions, undefined);
   assert.equal(params.threadMode, "chat");
-  assert.equal(params.sandbox, undefined);
+  assert.equal(params.sandbox, "danger-full-access");
   assert.equal(params.approvalPolicy, "never");
   // Agent identity is client-owned: thread/start must not carry it.
   assert.equal(params.taskName, undefined);

@@ -112,8 +112,11 @@ function makeNode(thread: Thread, children: TreeNode[] = []): TreeNode {
   };
 }
 
-function makeLocalSidebar(roots: TreeNode[] = []): LocalAgentSidebar {
-  return { roots };
+function makeLocalSidebar(
+  roots: TreeNode[] = [],
+  chats: TreeNode[] = [],
+): LocalAgentSidebar {
+  return { roots, chats };
 }
 
 function renderSidebar(
@@ -123,6 +126,7 @@ function renderSidebar(
     cloudAgentGroup?: React.ReactNode;
     sidebarTab?: SidebarTab;
     deletingThreadIds?: string[];
+    isCreatingChatThread?: boolean;
     selectedThreadId?: string | null;
     collapsedTreeNodes?: string[];
   },
@@ -134,9 +138,12 @@ function renderSidebar(
       sidebarTab={options?.sidebarTab ?? "local"}
       collapsedSet={new Set(options?.collapsedTreeNodes ?? [])}
       deletingThreadIds={new Set(options?.deletingThreadIds ?? [])}
+      isCreatingChatThread={options?.isCreatingChatThread ?? false}
       localSidebar={sidebar}
       onArchiveRootThread={() => {}}
+      onArchiveChatThread={() => {}}
       onArchiveThread={() => {}}
+      onCreateChatThread={() => {}}
       onOpenMenu={() => {}}
       onSelectSidebarTab={() => {}}
       onSelectThread={() => {}}
@@ -1439,12 +1446,62 @@ test("SidebarPanel renders local/cloud tabs with local default and a non-interac
   assert.match(markup, /class="sidebar-action-button sidebar-create-thread-button"/);
   assert.doesNotMatch(markup, /Projects/);
   assert.doesNotMatch(markup, /projectCount|projects ·|chats/);
-  assert.doesNotMatch(markup, /aria-label="New chat"/);
   assert.match(markup, /class="tree-node " style="--depth:1"[\s\S]*owner_dev/);
   assert.match(markup, /class="tree-node " style="--depth:2"[\s\S]*reviewer/);
   assert.match(markup, /aria-label="Delete thread Alpha chat"/);
   assert.doesNotMatch(markup, /aria-label="Delete thread owner_dev"/);
   assert.match(markup, /class="local-agent-tree"/);
+  // The Chat section is a separate region below the agent tree.
+  assert.match(markup, /class="chat-section"/);
+  assert.match(markup, /aria-label="New chat"/);
+});
+
+test("SidebarPanel keeps chat conversations in a separate Chat section below the agent tree", () => {
+  const projectRoot = makeNode(
+    makeThread("root-alpha", "/work/alpha", "Alpha project"),
+    [
+      makeNode(
+        makeSubagentThread("owner-alpha", "/work/alpha", "owner_dev", "root-alpha"),
+      ),
+    ],
+  );
+  const chatNode = makeNode(makeThread("chat-1", "/chat/cwd", "General Q&A"));
+  const markup = renderSidebar(makeLocalSidebar([projectRoot], [chatNode]));
+
+  const treeStart = markup.indexOf('class="local-agent-tree"');
+  const chatStart = markup.indexOf('class="chat-section"');
+  assert.ok(treeStart >= 0 && chatStart > treeStart);
+  // The agent tree holds only project/agent roots — no chat rows.
+  const agentTreeMarkup = markup.slice(treeStart, chatStart);
+  assert.doesNotMatch(agentTreeMarkup, /General Q&A/);
+  assert.doesNotMatch(agentTreeMarkup, /data-thread-id="chat-1"/);
+  // The Chat section is a flat list with its own header/create/row/delete.
+  const chatMarkup = markup.slice(chatStart);
+  assert.match(chatMarkup, /aria-label="Chat conversations"/);
+  assert.match(chatMarkup, /aria-label="New chat"/);
+  assert.match(chatMarkup, /class="chat-list-row"[^>]*data-thread-id="chat-1"/);
+  assert.match(chatMarkup, /aria-label="Delete chat General Q&amp;A"/);
+  assert.doesNotMatch(chatMarkup, /class="tree-node /);
+});
+
+test("SidebarPanel Chat section renders an empty state and supports create/select/delete", () => {
+  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha project"));
+  const emptyMarkup = renderSidebar(makeLocalSidebar([root]));
+  assert.match(emptyMarkup, /aria-label="Chat conversations"/);
+  assert.match(emptyMarkup, /No chat conversations\./);
+
+  const selectedMarkup = renderSidebar(
+    makeLocalSidebar(
+      [root],
+      [makeNode(makeThread("chat-1", "/chat/cwd", "General Q&A"))],
+    ),
+    { selectedThreadId: "chat-1", isCreatingChatThread: true },
+  );
+  assert.match(
+    selectedMarkup,
+    /class="chat-list-row-shell selected"[\s\S]*data-thread-id="chat-1"/,
+  );
+  assert.match(selectedMarkup, /class="chat-create-button"[^>]*disabled=""/);
 });
 
 test("SidebarPanel tab buttons and new-thread button invoke their callbacks", () => {
@@ -1455,9 +1512,12 @@ test("SidebarPanel tab buttons and new-thread button invoke their callbacks", ()
     rendered.element = SidebarPanelImpl({
       collapsedSet: new Set(),
       deletingThreadIds: new Set(),
+      isCreatingChatThread: false,
       localSidebar: makeLocalSidebar([root]),
       onArchiveRootThread: () => {},
+      onArchiveChatThread: () => {},
       onArchiveThread: () => {},
+      onCreateChatThread: () => {},
       onOpenMenu: () => {},
       onSelectSidebarTab: (tab) => selectedTabs.push(tab),
       onSelectThread: () => {},
