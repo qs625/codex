@@ -20,6 +20,7 @@ pub use server::AUTH_LOGIN_TOOL;
 pub use server::AUTH_POLL_TOOL;
 pub use server::AUTH_STATUS_TOOL;
 pub use server::GET_CHAT_TOOL;
+pub use server::GET_MESSAGES_TOOL;
 pub use server::LIST_MESSAGES_TOOL;
 pub use server::LarkMcpServer;
 pub use server::REPLY_MESSAGE_TOOL;

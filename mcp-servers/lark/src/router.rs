@@ -822,6 +822,8 @@ mod tests {
             chat_id: chat_id.map(str::to_string),
             text: format!("{{\"text\":\"{input_id}\"}}"),
             content: serde_json::json!({}),
+            reply_to: None,
+            root_id: None,
         }
     }
 

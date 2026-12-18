@@ -704,10 +704,14 @@ async fn wait_for_url(log_path: &Path) -> Result<String> {
 
 fn read_verification_url(log_path: &Path) -> Option<String> {
     let content = std::fs::read_to_string(log_path).ok()?;
-    content
+    let url = content
         .split_whitespace()
         .find(|token| token.contains("user_code=") && token.starts_with("https://"))
-        .map(str::to_string)
+        .map(str::to_string)?;
+    // `config init --new` only prints the `user_code` link; append the bot's
+    // creation-time scopes/events as the `addons` parameter so the landing page
+    // prefills and applies them when the user confirms.
+    Some(crate::cli::verification_url_with_bot_addons(&url))
 }
 
 fn read_tail(log_path: &Path) -> String {
@@ -834,9 +838,29 @@ mod tests {
             "打开以下链接配置应用:\n\n  https://open.feishu.cn/page/cli?user_code=ABCD-1234&lpv=1\n\n等待配置应用...\n",
         )
         .unwrap();
+        let url = read_verification_url(&path).expect("verification url");
+        let parsed = url::Url::parse(&url).expect("url");
+        let params: std::collections::HashMap<String, String> =
+            parsed.query_pairs().into_owned().collect();
         assert_eq!(
-            read_verification_url(&path).as_deref(),
-            Some("https://open.feishu.cn/page/cli?user_code=ABCD-1234&lpv=1")
+            params.get("user_code").map(String::as_str),
+            Some("ABCD-1234")
+        );
+        assert_eq!(params.get("lpv").map(String::as_str), Some("1"));
+        let addons = crate::cli::decode_addons(params.get("addons").expect("addons"))
+            .expect("addons decode");
+        let tenant: Vec<&str> = addons["scopes"]["tenant"]
+            .as_array()
+            .expect("tenant scopes")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(tenant.len(), 7);
+        assert!(tenant.contains(&"search:message"));
+        assert!(tenant.contains(&"im:message.reactions:read"));
+        assert_eq!(
+            addons["events"]["items"]["tenant"],
+            json!(["im.message.receive_v1"])
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -36,6 +36,24 @@ pub struct InboundMessage {
     pub chat_id: Option<String>,
     pub text: String,
     pub content: Value,
+    /// Parent message id of the direct reply context, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    /// Root message id of the reply/thread context, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_id: Option<String>,
+}
+
+impl InboundMessage {
+    /// The message whose body is being quoted: the direct reply target when
+    /// present, otherwise the thread root. `None` for messages that quote
+    /// nothing.
+    pub fn quoted_target(&self) -> Option<&str> {
+        self.reply_to
+            .as_deref()
+            .or(self.root_id.as_deref())
+            .filter(|id| !id.is_empty())
+    }
 }
 
 /// Parse one NDJSON line. Returns `Ok(None)` for lines that are not JSON objects
@@ -58,12 +76,78 @@ pub fn parse_event_line(line: &str) -> Option<InboundMessage> {
     let body = extract_text(object);
     let text = structured_text(object, &input_id, &body);
     let chat_id = string_field(object, "chat_id");
+    let reply_to = string_field(object, "reply_to");
+    let root_id = string_field(object, "root_id");
     Some(InboundMessage {
         input_id,
         chat_id,
         text,
         content: truncate_content(&value),
+        reply_to,
+        root_id,
     })
+}
+
+/// Merge a fetched quoted message into the structured `text` envelope under a
+/// top-level `quoted` key. Leaves the envelope untouched if it is not a JSON
+/// object. Returns whether the envelope was updated.
+pub fn attach_quoted(message: &mut InboundMessage, quoted: Value) -> bool {
+    let Ok(Value::Object(mut envelope)) = serde_json::from_str::<Value>(&message.text) else {
+        return false;
+    };
+    envelope.insert("quoted".to_string(), quoted);
+    match serde_json::to_string(&Value::Object(envelope)) {
+        Ok(serialized) => {
+            message.text = serialized;
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Pull the compact quoted-message facts (`message_id`, `sender_name`,
+/// `msg_type`, `create_time`, `content`) out of a `lark-cli im +messages-mget`
+/// response for `message_id`. Tolerates the shapes the CLI has emitted
+/// (`{messages: [...]}`, `{data: {messages|items: [...]}}`, or a bare array).
+pub fn extract_quoted_message(response: &Value, message_id: &str) -> Option<Value> {
+    let items = mget_items(response)?;
+    let message = items
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|item| string_field(item, "message_id").as_deref() == Some(message_id))?;
+    let sender_name = string_field(message, "sender_name").or_else(|| {
+        message
+            .get("sender")
+            .and_then(Value::as_object)
+            .and_then(|sender| string_field(sender, "name"))
+    });
+    let content = match message.get("content") {
+        Some(Value::String(text)) => Value::String(text.clone()),
+        Some(value @ Value::Object(_)) | Some(value @ Value::Array(_)) => {
+            Value::String(extract_structured_text(value))
+        }
+        _ => Value::Null,
+    };
+    Some(json!({
+        "message_id": string_field_or_null(message, "message_id"),
+        "sender_name": sender_name.map_or(Value::Null, Value::String),
+        "msg_type": string_field_or_null(message, "msg_type"),
+        "create_time": string_field_or_null(message, "create_time"),
+        "content": content,
+    }))
+}
+
+fn mget_items(response: &Value) -> Option<&Vec<Value>> {
+    if let Some(items) = response.as_array() {
+        return Some(items);
+    }
+    if let Some(items) = response.get("messages").and_then(Value::as_array) {
+        return Some(items);
+    }
+    let data = response.get("data")?;
+    data.get("messages")
+        .or_else(|| data.get("items"))
+        .and_then(Value::as_array)
 }
 
 /// Field name used by the structured `text` envelope.
@@ -305,6 +389,8 @@ mod tests {
             chat_id: Some("oc_1".to_string()),
             text: structured_text(&serde_json::Map::new(), "om_1", "hi"),
             content: json!({"message_id": "om_1"}),
+            reply_to: None,
+            root_id: None,
         };
         let params = notification_params(&message, "thread-1");
         // Server pushes carry only the body; no input id or provenance source.
@@ -525,5 +611,156 @@ mod tests {
                 .contains("unsupported message type: unknown"),
             "placeholder body still names the unknown type"
         );
+    }
+
+    #[test]
+    fn reply_and_root_ids_are_captured_and_quoted_target_prefers_reply_to() {
+        let line = json!({
+            "message_id": "om_child",
+            "message_type": "text",
+            "content": "回复",
+            "chat_id": "oc_group",
+            "thread_id": "omt_abc",
+            "root_id": "om_root",
+            "reply_to": "om_parent"
+        })
+        .to_string();
+        let message = parse_event_line(&line).expect("event should parse");
+        assert_eq!(message.reply_to.as_deref(), Some("om_parent"));
+        assert_eq!(message.root_id.as_deref(), Some("om_root"));
+        assert_eq!(message.quoted_target(), Some("om_parent"));
+
+        // Without reply_to the thread root is the quoted target.
+        let root_only = json!({
+            "message_id": "om_child2",
+            "message_type": "text",
+            "content": "回复",
+            "root_id": "om_root"
+        })
+        .to_string();
+        let message = parse_event_line(&root_only).expect("event should parse");
+        assert_eq!(message.reply_to, None);
+        assert_eq!(message.quoted_target(), Some("om_root"));
+
+        // A plain message quotes nothing.
+        let plain = json!({
+            "message_id": "om_plain",
+            "message_type": "text",
+            "content": "hi"
+        })
+        .to_string();
+        let message = parse_event_line(&plain).expect("event should parse");
+        assert_eq!(message.quoted_target(), None);
+    }
+
+    #[test]
+    fn attach_quoted_merges_into_structured_text_envelope() {
+        let line = json!({
+            "message_id": "om_child",
+            "message_type": "text",
+            "content": "同意",
+            "chat_id": "oc_group",
+            "reply_to": "om_parent"
+        })
+        .to_string();
+        let mut message = parse_event_line(&line).expect("event should parse");
+        let quoted = json!({
+            "message_id": "om_parent",
+            "sender_name": "Alice",
+            "msg_type": "text",
+            "create_time": "1700000000000",
+            "content": "明天上午十点开会"
+        });
+        assert!(attach_quoted(&mut message, quoted.clone()));
+        let text: Value = serde_json::from_str(&message.text).expect("structured json");
+        assert_eq!(text["quoted"], quoted);
+        // The original envelope facts survive the merge.
+        assert_eq!(text["source"], json!("lark"));
+        assert_eq!(text["text"], json!("同意"));
+        assert_eq!(text["thread"]["reply_to"], json!("om_parent"));
+    }
+
+    #[test]
+    fn attach_quoted_leaves_non_object_text_untouched() {
+        let mut message = InboundMessage {
+            input_id: "om_1".to_string(),
+            chat_id: None,
+            text: "plain text".to_string(),
+            content: json!({}),
+            reply_to: None,
+            root_id: None,
+        };
+        assert!(!attach_quoted(&mut message, json!({"message_id": "om_p"})));
+        assert_eq!(message.text, "plain text");
+    }
+
+    #[test]
+    fn extract_quoted_message_picks_compact_facts_from_mget_shapes() {
+        let response = json!({
+            "messages": [
+                {
+                    "message_id": "om_other",
+                    "msg_type": "text",
+                    "content": "other"
+                },
+                {
+                    "message_id": "om_parent",
+                    "msg_type": "text",
+                    "create_time": "1700000000000",
+                    "sender": {"id": "ou_a", "name": "Alice"},
+                    "content": "明天上午十点开会",
+                    "reactions": {"counts": []}
+                }
+            ],
+            "total": 2
+        });
+        let quoted = extract_quoted_message(&response, "om_parent").expect("quoted message");
+        assert_eq!(
+            quoted,
+            json!({
+                "message_id": "om_parent",
+                "sender_name": "Alice",
+                "msg_type": "text",
+                "create_time": "1700000000000",
+                "content": "明天上午十点开会"
+            })
+        );
+        // Unknown id yields nothing rather than a bogus empty quote.
+        assert!(extract_quoted_message(&response, "om_missing").is_none());
+    }
+
+    #[test]
+    fn extract_quoted_message_accepts_data_items_and_flat_sender_name() {
+        let response = json!({
+            "data": {
+                "items": [{
+                    "message_id": "om_parent",
+                    "msg_type": "post",
+                    "create_time": "1700000000001",
+                    "sender_name": "Bob",
+                    "content": {"title": "T", "blocks": [{"text": "正文"}]}
+                }]
+            }
+        });
+        let quoted = extract_quoted_message(&response, "om_parent").expect("quoted message");
+        assert_eq!(quoted["sender_name"], json!("Bob"));
+        assert_eq!(quoted["msg_type"], json!("post"));
+        assert_eq!(quoted["content"], json!("正文"));
+    }
+
+    #[test]
+    fn inbound_message_serialization_stays_compatible_without_reply_fields() {
+        let legacy = json!({
+            "input_id": "om_1",
+            "chat_id": "oc_1",
+            "text": "{}",
+            "content": {}
+        });
+        let message: InboundMessage = serde_json::from_value(legacy).expect("legacy row");
+        assert_eq!(message.reply_to, None);
+        assert_eq!(message.root_id, None);
+        let serialized = serde_json::to_value(&message).expect("serialize");
+        assert!(serialized.get("reply_to").is_none());
+        assert!(serialized.get("root_id").is_none());
     }
 }

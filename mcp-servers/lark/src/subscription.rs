@@ -26,6 +26,12 @@ use tokio::process::Command;
 
 use crate::cli::Identity;
 use crate::cli::event_consume_argv;
+use crate::cli::get_messages_argv;
+use crate::cli::run_json;
+use crate::cli::with_optional_profile;
+use crate::events::InboundMessage;
+use crate::events::attach_quoted;
+use crate::events::extract_quoted_message;
 use crate::events::parse_event_line;
 use crate::router::InboundRouter;
 
@@ -38,6 +44,10 @@ pub const MCP_INPUT_METHOD: &str = "notifications/mcp-input";
 
 /// How long to wait for the `[event] ready` marker before giving up.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Bound for the best-effort quoted-message lookup so a slow `lark-cli` never
+/// delays delivering the inbound message itself.
+pub const QUOTED_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Whether the client declared the canonical `mcp-input` capability extension.
 pub fn mcp_input_declared(extensions: Option<&ExtensionCapabilities>) -> bool {
@@ -224,15 +234,90 @@ async fn run_once(
     });
 
     let mut stdout_reader = tokio::io::BufReader::new(stdout).lines();
+    // Delivery order must match event order. Each message resolves its quoted
+    // parent concurrently (bounded by QUOTED_LOOKUP_TIMEOUT) but waits for the
+    // previous message to be dispatched before it dispatches.
+    let mut previous_delivery: Option<tokio::sync::oneshot::Receiver<()>> = None;
     while let Some(line) = stdout_reader.next_line().await? {
         let Some(message) = parse_event_line(&line) else {
             continue;
         };
-        router.dispatch(app_id, &message).await;
+        let router = Arc::clone(&router);
+        let app_id = app_id.map(str::to_string);
+        let profile = profile.map(str::to_string);
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        let wait_for_previous = previous_delivery.take();
+        previous_delivery = Some(done_rx);
+        tokio::spawn(async move {
+            let mut message = message;
+            attach_quoted_lookup(identity, profile.as_deref(), &mut message).await;
+            if let Some(wait_for_previous) = wait_for_previous {
+                let _ = wait_for_previous.await;
+            }
+            router.dispatch(app_id.as_deref(), &message).await;
+            let _ = done_tx.send(());
+        });
     }
 
     let status = child.wait().await;
     anyhow::bail!("lark-cli event consumer stream ended ({status:?})")
+}
+
+/// Resolve the quoted parent message for an inbound reply and merge its compact
+/// facts into the message's structured `text` envelope (`quoted`). Best-effort:
+/// a failed lookup or timeout is logged and the message is delivered as-is.
+async fn attach_quoted_lookup(
+    identity: Identity,
+    profile: Option<&str>,
+    message: &mut InboundMessage,
+) {
+    let Some(target) = message.quoted_target().map(str::to_string) else {
+        return;
+    };
+    let argv = with_optional_profile(
+        get_messages_argv(identity, std::slice::from_ref(&target)),
+        profile,
+    );
+    let response = match tokio::time::timeout(QUOTED_LOOKUP_TIMEOUT, run_json(&argv)).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(err)) => {
+            tracing::warn!(
+                input_id = %message.input_id,
+                quoted_message_id = %target,
+                error = %err,
+                "failed to fetch quoted message; delivering without quote"
+            );
+            return;
+        }
+        Err(_) => {
+            tracing::warn!(
+                input_id = %message.input_id,
+                quoted_message_id = %target,
+                "timed out fetching quoted message; delivering without quote"
+            );
+            return;
+        }
+    };
+    if !merge_quoted_response(message, &target, &response) {
+        tracing::warn!(
+            input_id = %message.input_id,
+            quoted_message_id = %target,
+            "quoted message not present in mget response; delivering without quote"
+        );
+    }
+}
+
+/// Merge the quoted message from an `im +messages-mget` response into the
+/// inbound message. Returns whether the quote was attached.
+fn merge_quoted_response(
+    message: &mut InboundMessage,
+    target: &str,
+    response: &serde_json::Value,
+) -> bool {
+    let Some(quoted) = extract_quoted_message(response, target) else {
+        return false;
+    };
+    attach_quoted(message, quoted)
 }
 
 #[cfg(test)]
@@ -290,5 +375,46 @@ mod tests {
         // A bound thread scopes the consumer to its app via --profile.
         let scoped = event_consume_argv(Identity::Bot, Some("cli_x"));
         assert!(scoped.windows(2).any(|w| w == ["--profile", "cli_x"]));
+    }
+
+    #[test]
+    fn merge_quoted_response_attaches_quote_to_inbound_text() {
+        let line = serde_json::json!({
+            "message_id": "om_child",
+            "message_type": "text",
+            "content": "同意",
+            "chat_id": "oc_group",
+            "reply_to": "om_parent"
+        })
+        .to_string();
+        let mut message = parse_event_line(&line).expect("event should parse");
+        let response = serde_json::json!({
+            "messages": [{
+                "message_id": "om_parent",
+                "msg_type": "text",
+                "create_time": "1700000000000",
+                "sender": {"name": "Alice"},
+                "content": "明天上午十点开会"
+            }]
+        });
+        assert!(merge_quoted_response(&mut message, "om_parent", &response));
+        let text: serde_json::Value = serde_json::from_str(&message.text).expect("structured json");
+        assert_eq!(text["quoted"]["message_id"], serde_json::json!("om_parent"));
+        assert_eq!(text["quoted"]["sender_name"], serde_json::json!("Alice"));
+        assert_eq!(
+            text["quoted"]["content"],
+            serde_json::json!("明天上午十点开会")
+        );
+        assert_eq!(text["text"], serde_json::json!("同意"));
+
+        // A response that does not contain the target leaves the message alone.
+        let mut plain = parse_event_line(&line).expect("event should parse");
+        let before = plain.text.clone();
+        assert!(!merge_quoted_response(
+            &mut plain,
+            "om_parent",
+            &serde_json::json!({"messages": []})
+        ));
+        assert_eq!(plain.text, before);
     }
 }

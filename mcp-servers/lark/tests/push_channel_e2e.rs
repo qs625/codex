@@ -164,6 +164,8 @@ async fn push_channel_receives_inbound_with_thread_id_over_real_http() {
         chat_id: Some("oc_1".to_string()),
         text: "{\"text\":\"hello e2e\"}".to_string(),
         content: serde_json::json!({"message_id": "om_e2e"}),
+        reply_to: None,
+        root_id: None,
     };
     assert!(
         router.dispatch(Some("cli_e2e"), &message).await,
