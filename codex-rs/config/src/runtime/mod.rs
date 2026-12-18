@@ -134,7 +134,6 @@ pub use builder::load_config_as_toml_with_cli_overrides;
 pub use builder::resolve_profile_v2_config_path;
 pub use ::agent_roles::AgentCapabilityAllowlist;
 pub use ::agent_roles::AgentRoleConfig;
-pub use ::agent_roles::AgentRoleSource;
 pub use config_types::CONFIG_TOML_FILE;
 pub use config_types::Constrained;
 pub use config_types::ConstraintError;

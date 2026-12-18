@@ -220,7 +220,6 @@ pub use permissions_service_api::RequirementsExecPolicyPrefixRuleToml;
 pub use permissions_service_api::RequirementsExecPolicyToml;
 pub use runtime::AgentCapabilityAllowlist;
 pub use runtime::AgentRoleConfig;
-pub use runtime::AgentRoleSource;
 pub use runtime::Config;
 pub use runtime::CompactPromptSource;
 pub use runtime::GoalPromptSource;

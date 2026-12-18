@@ -1,6 +1,5 @@
 pub use config_service::AgentCapabilityAllowlist;
 pub use config_service::AgentRoleConfig;
-pub use config_service::AgentRoleSource;
 pub use config_service::CONFIG_TOML_FILE;
 pub use config_service::Config;
 pub use config_service::ConfigBuilder;
