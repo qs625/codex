@@ -1,6 +1,7 @@
 import React from "react";
 import { useI18n } from "../i18n/react";
 import { shellText } from "../i18n/catalogs/shell";
+import { readBrowserLocalStorage } from "../lib/shared";
 
 type AppErrorBoundaryProps = {
   children: React.ReactNode;
@@ -99,7 +100,7 @@ export function buildAppErrorDiagnosticRecord(
 export function persistAppErrorDiagnostic(
   error: Error,
   errorInfo: React.ErrorInfo | null,
-  storage: Pick<Storage, "getItem" | "setItem"> | null = readLocalStorage(),
+  storage: Pick<Storage, "getItem" | "setItem"> | null = readBrowserLocalStorage(),
 ) {
   if (!storage) {
     return;
@@ -273,17 +274,6 @@ function finiteNumberOrUndefined(value: number | undefined) {
 function readDiagnosticContext() {
   try {
     return diagnosticContextProvider?.() ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function readLocalStorage() {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    return window.localStorage;
   } catch {
     return null;
   }

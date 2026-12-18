@@ -1,3 +1,5 @@
+import { readBrowserLocalStorage } from "./shared";
+
 const TERMINAL_DISPLAY_PREFERENCES_STORAGE_KEY =
   "root-worker-prototype:terminal-display-preferences";
 let liveDisplayPreferences: TerminalDisplayPreferences | null = null;
@@ -134,7 +136,7 @@ class TerminalDisplayPreferenceSource {
 }
 
 export function readTerminalDisplayPreferences(
-  storage: PreferenceStorage | null | undefined = getLocalStorage(),
+  storage: PreferenceStorage | null | undefined = readBrowserLocalStorage(),
 ): TerminalDisplayPreferences {
   if (!storage) {
     return DEFAULT_TERMINAL_DISPLAY_PREFERENCES;
@@ -159,7 +161,7 @@ export function updateTerminalDisplayPreferences(
 }
 
 export function resetTerminalDisplayPreferences(
-  storage: PreferenceStorage | null | undefined = getLocalStorage(),
+  storage: PreferenceStorage | null | undefined = readBrowserLocalStorage(),
 ): TerminalDisplayPreferences {
   if (storage) {
     try {
@@ -174,7 +176,7 @@ export function resetTerminalDisplayPreferences(
 
 export function storeTerminalDisplayPreferences(
   preferences: TerminalDisplayPreferences,
-  storage: PreferenceStorage | null | undefined = getLocalStorage(),
+  storage: PreferenceStorage | null | undefined = readBrowserLocalStorage(),
 ) {
   const next = normalizeTerminalDisplayPreferences(preferences);
   notifyDisplayPreferences(next);
@@ -248,16 +250,4 @@ function interactiveNumber(
   // Divide integer step counts by the scale to avoid decimal multiplication tails.
   const scale = 1 / step;
   return Math.round(clamped * scale) / scale;
-}
-
-function getLocalStorage(): PreferenceStorage | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
 }

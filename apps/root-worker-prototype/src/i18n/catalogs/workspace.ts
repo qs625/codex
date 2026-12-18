@@ -1,13 +1,10 @@
 import { getTranslator, registerCatalog } from "../index";
 export const en = {
   views: "Right panel views", analysis: "Thread Analysis", init: "Init Context", preview: "File Preview",
-  gitChanges: "Git Changes", browser: "Browser", terminal: "Terminal", workflow: "Workflow",
-  runner: "Runner", run: "Run", updated: "Updated", unknown: "Unknown", noWorkflowMessage: "No workflow message.",
-  graph: "Graph", stages: "Stages", workflowStages: "Workflow stages", graphUnavailable: "Graph unavailable",
-  progress: "Progress", recentEvents: "Recent Events",
+  gitChanges: "Git Changes", browser: "Browser", terminal: "Terminal",
+  unknown: "Unknown",
   events_one: "{{count}} event", events_other: "{{count}} events",
-  noWorkflow: "No workflow activity in this thread.", available: "Available", workflows: "Workflows",
-  done: "Done", current: "Current", failed: "Failed", aborted: "Aborted", waiting: "Waiting",
+  failed: "Failed",
   lifetime_one: "Lifetime {{duration}} · {{count}} compaction",
   lifetime_other: "Lifetime {{duration}} · {{count}} compactions",
   context: "Context", unavailable: "Unavailable", waitingUsage: "Waiting for token usage", monitors: "Monitors",
@@ -28,18 +25,13 @@ export const en = {
   setting: "Setting", pausing: "Pausing", resuming: "Resuming",
   goalActive: "Goal active", goalPaused: "Goal paused", budgetLimited: "Budget limited", goalComplete: "Goal complete",
   goalTokens: "{{used}} tokens", goalBudget: "{{used}} / {{budget}} tokens",
-  currentPlan: "Current thread plan", plan: "Plan", steps_one: "{{count}} step", steps_other: "{{count}} steps",
-  noPlan: "No plan published yet.", inProgress: "In progress", blocked: "Blocked", pending: "Pending",
 } as const;
 export const zhCN = {
   views: "右侧面板视图", analysis: "Thread 分析", init: "Init 上下文", preview: "文件预览",
-  gitChanges: "Git 更改", browser: "Browser", terminal: "Terminal", workflow: "Workflow",
-  runner: "Runner", run: "运行", updated: "更新时间", unknown: "未知", noWorkflowMessage: "无 Workflow 消息。",
-  graph: "流程图", stages: "阶段", workflowStages: "Workflow 阶段", graphUnavailable: "流程图不可用",
-  progress: "进度", recentEvents: "最近事件",
+  gitChanges: "Git 更改", browser: "Browser", terminal: "Terminal",
+  unknown: "未知",
   events_one: "{{count}} 个事件", events_other: "{{count}} 个事件",
-  noWorkflow: "此 Thread 中暂无 Workflow 活动。", available: "可用", workflows: "Workflow",
-  done: "已完成", current: "当前", failed: "失败", aborted: "已中止", waiting: "等待中",
+  failed: "失败",
   lifetime_one: "持续时间 {{duration}} · {{count}} 次压缩",
   lifetime_other: "持续时间 {{duration}} · {{count}} 次压缩",
   context: "上下文", unavailable: "不可用", waitingUsage: "等待 token 用量", monitors: "监控",
@@ -60,8 +52,6 @@ export const zhCN = {
   setting: "设置中", pausing: "暂停中", resuming: "恢复中",
   goalActive: "目标进行中", goalPaused: "目标已暂停", budgetLimited: "预算受限", goalComplete: "目标已完成",
   goalTokens: "{{used}} tokens", goalBudget: "{{used}} / {{budget}} tokens",
-  currentPlan: "当前 Thread 计划", plan: "计划", steps_one: "{{count}} 步", steps_other: "{{count}} 步",
-  noPlan: "尚未发布计划。", inProgress: "进行中", blocked: "已阻塞", pending: "待处理",
 } satisfies Record<keyof typeof en, string>;
 declare module "../index" { interface MessageNamespaces { workspace: typeof en } }
 registerCatalog("workspace", en, zhCN);

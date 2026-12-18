@@ -5,6 +5,7 @@ import {
 import type { Thread, ThreadItem, Turn } from "../types";
 import { analysisText } from "../i18n/catalogs/analysis";
 import { localeStore } from "../i18n";
+import { stringOrNull } from "./shared";
 import {
   isRunningCommandExecutionStatus,
   selectActiveCommandItems,
@@ -91,22 +92,7 @@ const UNSUBSCRIBE_TOOLS = {
   schedule_unsubscribe: "schedule",
 } as const satisfies Record<string, MonitorKind>;
 
-const MONITOR_SECTIONS: Array<{
-  kind: MonitorKind;
-  title: string;
-  emptyLabel: string;
-}> = [
-  {
-    kind: "command",
-    title: "Live Commands",
-    emptyLabel: "No live commands.",
-  },
-  {
-    kind: "schedule",
-    title: "Schedules",
-    emptyLabel: "No scheduled listeners.",
-  },
-];
+const MONITOR_SECTIONS: MonitorKind[] = ["command", "schedule"];
 
 export function buildThreadAnalysis(
   thread: Thread | null,
@@ -216,11 +202,11 @@ function buildMonitorSections(
   const inventory = MonitorInventory.fromThread(thread);
   const activeMonitors = inventory.activeMonitors();
   const publicMonitors = activeMonitors.map(toPublicMonitorSummary);
-  const sections = MONITOR_SECTIONS.map((section) => ({
-    ...section,
-    title: analysisText()(section.kind === "command" ? "commands" : "schedules"),
-    emptyLabel: analysisText()(section.kind === "command" ? "noCommands" : "noSchedules"),
-    monitors: publicMonitors.filter((monitor) => monitor.kind === section.kind),
+  const sections = MONITOR_SECTIONS.map((kind) => ({
+    kind,
+    title: analysisText()(kind === "command" ? "commands" : "schedules"),
+    emptyLabel: analysisText()(kind === "command" ? "noCommands" : "noSchedules"),
+    monitors: publicMonitors.filter((monitor) => monitor.kind === kind),
   }));
 
   return {
@@ -741,12 +727,6 @@ function objectRecord(value: unknown): Record<string, unknown> {
   }
 
   return value as Record<string, unknown>;
-}
-
-function stringOrNull(value: unknown) {
-  return typeof value === "string" && value.trim().length > 0
-    ? value.trim()
-    : null;
 }
 
 function subscriptionIdFromOutput(output: unknown) {

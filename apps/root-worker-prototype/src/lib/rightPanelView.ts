@@ -1,4 +1,5 @@
 import type { RightPanelView } from "../types";
+import { readBrowserLocalStorage } from "./shared";
 
 const RIGHT_PANEL_VIEW_STORAGE_KEY = "root-worker-prototype:right-panel-view";
 
@@ -15,7 +16,7 @@ const RIGHT_PANEL_VIEWS = new Set<RightPanelView>([
 type PanelViewStorage = Pick<Storage, "getItem" | "setItem">;
 
 export function readStoredRightPanelView(
-  storage: PanelViewStorage | null | undefined = getLocalStorage(),
+  storage: PanelViewStorage | null | undefined = readBrowserLocalStorage(),
 ): RightPanelView {
   if (!storage) {
     return DEFAULT_RIGHT_PANEL_VIEW;
@@ -31,7 +32,7 @@ export function readStoredRightPanelView(
 
 export function storeRightPanelView(
   view: RightPanelView,
-  storage: PanelViewStorage | null | undefined = getLocalStorage(),
+  storage: PanelViewStorage | null | undefined = readBrowserLocalStorage(),
 ) {
   if (!storage) {
     return;
@@ -67,16 +68,4 @@ export function resolveRightPanelTabClick({
 
 function isRightPanelView(value: string | null): value is RightPanelView {
   return value !== null && RIGHT_PANEL_VIEWS.has(value as RightPanelView);
-}
-
-function getLocalStorage(): PanelViewStorage | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
 }

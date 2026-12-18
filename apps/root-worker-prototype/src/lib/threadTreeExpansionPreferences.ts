@@ -1,3 +1,5 @@
+import { readBrowserLocalStorage } from "./shared";
+
 const THREAD_TREE_EXPANSION_STORAGE_KEY =
   "root-worker-prototype:thread-tree-expansion-preferences";
 const THREAD_TREE_EXPANSION_SCHEMA_VERSION = 1;
@@ -37,7 +39,7 @@ export function emptyThreadTreeSelectionRevealState(): ThreadTreeSelectionReveal
 }
 
 export function readThreadTreeExpansionPreferences(
-  storage: PreferenceStorage | null | undefined = getLocalStorage(),
+  storage: PreferenceStorage | null | undefined = readBrowserLocalStorage(),
 ): ThreadTreeExpansionPreferences {
   if (!storage) {
     return EMPTY_THREAD_TREE_EXPANSION_PREFERENCES;
@@ -191,7 +193,7 @@ export function removeThreadTreeSelectionRevealIds(
 
 export function storeThreadTreeExpansionPreferences(
   preferences: ThreadTreeExpansionPreferences,
-  storage: PreferenceStorage | null | undefined = getLocalStorage(),
+  storage: PreferenceStorage | null | undefined = readBrowserLocalStorage(),
 ) {
   if (!storage) {
     return;
@@ -256,15 +258,4 @@ function normalizeThreadTreeExpansionPreferences(
 
 function appendUnique(values: readonly string[], value: string): string[] {
   return values.includes(value) ? [...values] : [...values, value];
-}
-
-function getLocalStorage(): PreferenceStorage | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
 }

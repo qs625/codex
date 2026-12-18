@@ -6,6 +6,7 @@ import type {
   AppServerRetryAttemptNotification,
   ConversationCell,
 } from "../types";
+import { conversationCellInProgress } from "./conversationActivityFold";
 
 export type { RetryRowAnchor };
 
@@ -355,20 +356,10 @@ function placeRetryRowInActivityFold(
     entries: tailChildCells.flatMap((cell) => cell.entries),
     activityFold: {
       cells: tailChildCells,
-      inProgress: fold.inProgress && tailChildCells.some(cellInProgress),
+      inProgress: fold.inProgress && tailChildCells.some(conversationCellInProgress),
     },
   };
   const next = cells.slice();
   next.splice(foldIndex, 1, headFold, tailFold);
   return { cells: next, extraRowIndex: foldIndex };
-}
-
-/// Mirrors the activity-fold "in progress" check for a child cell.
-function cellInProgress(cell: ConversationCell): boolean {
-  return cell.entries.some(
-    (entry) =>
-      entry.toolStatus === "inProgress" ||
-      entry.fileChange?.status === "inProgress" ||
-      entry.inputFact?.status === "received",
-  );
 }
