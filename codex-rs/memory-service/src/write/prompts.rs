@@ -1,4 +1,5 @@
 use crate::memory_extensions_root;
+use crate::prompts::parse_embedded_template;
 use utils_output_truncation::TruncationPolicy;
 use utils_output_truncation::truncate_text;
 use utils_template::Template;
@@ -31,13 +32,6 @@ static MEMORY_EXTENSIONS_PRIMARY_INPUTS_TEMPLATE: LazyLock<Template> = LazyLock:
         "memories/extensions_primary_inputs.md",
     )
 });
-
-fn parse_embedded_template(source: &'static str, template_name: &str) -> Template {
-    match Template::parse(source) {
-        Ok(template) => template,
-        Err(err) => panic!("embedded template {template_name} is invalid: {err}"),
-    }
-}
 
 /// Builds the consolidation subagent prompt for a specific memory root.
 pub fn build_consolidation_prompt(memory_root: &Path) -> String {

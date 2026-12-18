@@ -18,6 +18,8 @@ use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
 
@@ -95,6 +97,13 @@ pub(crate) fn wants_no_sandbox_approval(policy: AskForApproval) -> bool {
         AskForApproval::OnRequest => false,
         AskForApproval::Granular(granular_config) => granular_config.sandbox_approval,
     }
+}
+
+pub(crate) fn now_unix_timestamp_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
 }
 
 pub(crate) fn plan_apply_patch(

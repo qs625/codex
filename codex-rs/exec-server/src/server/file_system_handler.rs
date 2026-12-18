@@ -1,5 +1,3 @@
-use std::io;
-
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use jsonrpc_types::JSONRPCErrorError;
@@ -25,9 +23,8 @@ use crate::protocol::FsRemoveParams;
 use crate::protocol::FsRemoveResponse;
 use crate::protocol::FsWriteFileParams;
 use crate::protocol::FsWriteFileResponse;
-use crate::rpc::internal_error;
 use crate::rpc::invalid_request;
-use crate::rpc::not_found;
+use crate::rpc::map_fs_error;
 
 #[derive(Clone)]
 pub(crate) struct FileSystemHandler {
@@ -144,16 +141,6 @@ impl FileSystemHandler {
             .await
             .map_err(map_fs_error)?;
         Ok(FsCopyResponse {})
-    }
-}
-
-fn map_fs_error(err: io::Error) -> JSONRPCErrorError {
-    match err.kind() {
-        io::ErrorKind::NotFound => not_found(err.to_string()),
-        io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied => {
-            invalid_request(err.to_string())
-        }
-        _ => internal_error(err.to_string()),
     }
 }
 

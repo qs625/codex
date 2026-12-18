@@ -1,6 +1,4 @@
 use std::sync::Arc;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use crate::planning::ToolSpec;
 use crate::planning::create_update_role_tool;
@@ -89,7 +87,7 @@ impl<'a> BuiltinToolDisplayLifecycle<'a> {
             arguments: self.arguments.clone(),
             status,
             output,
-            lifecycle_at_ms: now_unix_timestamp_ms(),
+            lifecycle_at_ms: crate::support::now_unix_timestamp_ms(),
         };
         match status {
             BuiltinToolCallStatus::InProgress => EventMsg::BuiltinToolCallStarted(event),
@@ -293,13 +291,6 @@ pub(crate) async fn dispatch(
         result: Box::new(result),
         post_tool_use_payload: None,
     })
-}
-
-fn now_unix_timestamp_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
 }
 
 #[derive(Debug, Deserialize)]

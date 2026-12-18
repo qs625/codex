@@ -954,7 +954,7 @@ pub fn set_project_trust_level_in_document(
     //
     // [projects]
     // "/path/to/project" = { trust_level = "trusted" }
-    let project_key = project_trust_key(project_path);
+    let project_key = crate::loader::project_trust_key(project_path);
 
     // Ensure top-level `projects` exists as a non-inline, explicit table. If it
     // exists but was previously represented as a non-table (e.g., inline),
@@ -1012,23 +1012,6 @@ impl ServiceTierConfigValue {
             "flex" => Some(Self::Flex),
             _ => None,
         }
-    }
-}
-
-fn project_trust_key(path: &Path) -> String {
-    normalize_project_trust_lookup_key(
-        dunce::canonicalize(path)
-            .unwrap_or_else(|_| path.to_path_buf())
-            .to_string_lossy()
-            .to_string(),
-    )
-}
-
-fn normalize_project_trust_lookup_key(key: String) -> String {
-    if cfg!(windows) {
-        key.to_ascii_lowercase()
-    } else {
-        key
     }
 }
 

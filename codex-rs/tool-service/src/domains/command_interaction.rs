@@ -1,6 +1,4 @@
 use std::sync::Arc;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use crate::planning::ToolSpec;
 use crate::planning::create_write_stdin_tool;
@@ -126,7 +124,7 @@ async fn dispatch_command_write_stdin(
         command_id: response.process_id.to_string(),
         bytes_written: response.bytes_written,
         contains_newline: chars.contains('\n'),
-        created_at_ms: now_unix_timestamp_ms(),
+        created_at_ms: crate::support::now_unix_timestamp_ms(),
     };
     session
         .record_model_items_and_emit_display_events(turn, vec![response_item])
@@ -174,11 +172,4 @@ where
     serde_json::from_str(arguments).map_err(|err| {
         FunctionCallError::RespondToModel(format!("failed to parse function arguments: {err}"))
     })
-}
-
-fn now_unix_timestamp_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
 }

@@ -15,8 +15,6 @@ use protocol::protocol::PatchApplyStatus;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 use tool_service_api::FunctionCallError;
 
 pub(crate) trait ToolEventHost {
@@ -86,7 +84,7 @@ impl ToolEmitter {
                             stdout: None,
                             stderr: None,
                         }),
-                        started_at_ms: now_unix_timestamp_ms(),
+                        started_at_ms: crate::support::now_unix_timestamp_ms(),
                     }))
                     .await;
             }
@@ -193,19 +191,12 @@ impl ToolEmitter {
                     stdout: Some(stdout),
                     stderr: Some(stderr),
                 }),
-                completed_at_ms: now_unix_timestamp_ms(),
+                completed_at_ms: crate::support::now_unix_timestamp_ms(),
             }))
             .await;
         ctx.host.update_patch_diff(tracker_update).await;
         result
     }
-}
-
-fn now_unix_timestamp_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
 }
 
 fn tracker_update_for_known_delta(delta: &AppliedPatchDelta) -> ToolPatchTrackerUpdate<'_> {

@@ -201,7 +201,7 @@ fn runtime_state_display_msg(
         arguments,
         status,
         output,
-        lifecycle_at_ms: now_unix_timestamp_ms(),
+        lifecycle_at_ms: crate::support::now_unix_timestamp_ms(),
     };
     match status {
         BuiltinToolCallStatus::InProgress => EventMsg::BuiltinToolCallStarted(event),
@@ -220,13 +220,6 @@ where
             "failed to serialize {tool_name} display result: {err}"
         ))
     })
-}
-
-fn now_unix_timestamp_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]
