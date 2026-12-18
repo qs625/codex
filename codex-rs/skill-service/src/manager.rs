@@ -782,7 +782,7 @@ impl SkillService {
             })
         });
         let cleared_config = self.retain_config_entries(|key| {
-            !key.roots.iter().any(|(path, _, _)| {
+            !key.roots.iter().any(|(path, _)| {
                 paths
                     .iter()
                     .any(|candidate| paths_overlap(path.as_path(), candidate))
