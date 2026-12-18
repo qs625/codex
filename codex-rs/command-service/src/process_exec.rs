@@ -70,7 +70,6 @@ pub struct StdoutStream {
     pub tx_event: Sender<Event>,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn process_exec_tool_call(
     params: ExecParams,
     permission_profile: &PermissionProfile,

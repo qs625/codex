@@ -445,7 +445,6 @@ impl ModelClientSession {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn build_responses_options(
         &self,
         turn_metadata_header: Option<&str>,

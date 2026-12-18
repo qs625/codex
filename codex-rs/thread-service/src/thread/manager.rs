@@ -3332,7 +3332,6 @@ macro_rules! delegate_thread_service_state_runtime {
             )*
         }
     ) => {
-        #[allow(clippy::manual_async_fn)]
         impl $runtime for ThreadService {
             $(
                 fn $method(&self, $($arg: $arg_ty),*) -> $ret {
@@ -3621,7 +3620,6 @@ async fn wait_for_agent_delete_termination(
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 fn thread_store_rollout_read_error(err: ThreadStoreError) -> ProtocolErr {
     let display = err.to_string();
     match err {
