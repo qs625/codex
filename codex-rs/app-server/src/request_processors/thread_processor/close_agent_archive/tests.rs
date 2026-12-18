@@ -92,12 +92,6 @@ impl ThreadLifecycleRuntime for FakeLifecycle {
     ) -> ThreadServiceFuture<'a, thread_service_api::ThreadShutdownReport> {
         Box::pin(async { thread_service_api::ThreadShutdownReport::default() })
     }
-    fn shutdown_all_threads_for_runtime_teardown_bounded<'a>(
-        &'a self,
-        _timeout: Duration,
-    ) -> ThreadServiceFuture<'a, thread_service_api::ThreadShutdownReport> {
-        Box::pin(async { thread_service_api::ThreadShutdownReport::default() })
-    }
     fn shutdown_live_thread<'a>(
         &'a self,
         _thread_id: ThreadId,
