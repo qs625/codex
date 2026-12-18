@@ -62,11 +62,8 @@ function makeItem(itemId: string): ContextItem {
       { id: "workflows", label: "Workflows", text: "exact workflows", structured: {
         type: "workflows", workflows: [{ id: "feature-dev", name: "Feature Development", description: "Ship a feature", source: "project", whenToUse: ["Develop features"] }], omittedCount: 2,
       } },
-      { id: "agents", label: "Agents", text: "exact agents", structured: {
-        type: "agents", agents: [{ name: "reviewer", description: "Independent review", source: null }], omittedCount: 1,
-      } },
       { id: "role", label: "Agent Role", text: "Full captured role document", structured: {
-        type: "agentRole", name: "owner", source: null,
+        type: "agentRole", name: "owner", description: "Owns delivery end to end.",
       } },
       { id: "environment", label: "Environment", text: "exact environment", structured: {
         type: "environment", currentDate: null, timezone: "Asia/Shanghai",

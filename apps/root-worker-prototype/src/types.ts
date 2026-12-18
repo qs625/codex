@@ -1,7 +1,23 @@
-import type { InitContextStructured } from "../../../codex-rs/app-server-protocol/schema/typescript/InitContextStructured";
+import type { InitContextStructured as GeneratedInitContextStructured } from "../../../codex-rs/app-server-protocol/schema/typescript/InitContextStructured";
 import type { UserInput } from "../../../codex-rs/app-server-protocol/schema/typescript/UserInput";
 
-export type { InitContextStructured };
+/// Persisted Agent Role facts. The role is now a durable thread fact written
+/// by `update_role`: `name` and `description` are both optional, and legacy
+/// rollouts may still carry `source`, which the UI ignores.
+export type InitContextAgentRoleFact = {
+  type: "agentRole";
+  name?: string | null;
+  description?: string | null;
+  /** Legacy rollouts only; ignored. */
+  source?: string | null;
+};
+
+/// Client view of the Init Context structured facts. The `agents` (Agent
+/// types) variant is removed; legacy rollouts that still carry it are filtered
+/// out by `withVisibleInitContextSections` and never reach this union.
+export type InitContextStructured =
+  | Exclude<GeneratedInitContextStructured, { type: "agentRole" } | { type: "agents" }>
+  | InitContextAgentRoleFact;
 
 type ConversationAnnotationUserInput = Extract<
   UserInput,
@@ -813,16 +829,6 @@ export type RunModelListResponse = {
   data: RunModel[];
 };
 
-export type AgentTypeOption = {
-  name: string;
-  description?: string | null;
-  builtIn?: boolean;
-};
-
-export type AgentTypeListResponse = {
-  data: AgentTypeOption[];
-};
-
 type ThreadProviderModelSelectionMode = "catalog" | "providerDefault" | "none";
 
 export type ThreadProviderDescriptor = {
@@ -830,7 +836,6 @@ export type ThreadProviderDescriptor = {
   displayName: string;
   kind: "native";
   description: string;
-  agentTypes: AgentTypeOption[];
   modelSelection: {
     mode: ThreadProviderModelSelectionMode;
     modelProviders: string[];
@@ -1014,7 +1019,6 @@ export type NewThreadDraft = {
   projectPath: string;
   taskName: string;
   threadProvider: string | null;
-  agentType: string | null;
   model: string | null;
   modelProvider: string | null;
   reasoningEffort: string | null;
@@ -1032,6 +1036,18 @@ export type TodoCardItem = {
   updatedLabel: string;
   summary: string;
   threadId: string;
+};
+
+/// Compact facts for the message a Lark inbound message quotes. Mirrors the
+/// `quoted` object the lark server merges into the structured `text` envelope:
+/// `{ message_id, sender_name, msg_type, create_time, content }`. Every field
+/// is nullable because the server emits `null` for facts it could not resolve.
+export type LarkQuotedMessage = {
+  messageId: string | null;
+  senderName: string | null;
+  msgType: string | null;
+  createTime: string | null;
+  content: string | null;
 };
 
 export type ConversationEntry = {
@@ -1140,6 +1156,9 @@ export type ConversationEntry = {
       chatType: "p2p" | "group" | null;
       threadId: string | null;
       senderType: string | null;
+      /// The message this inbound message quotes (`envelope.quoted`), when the
+      /// Lark server resolved one. Read-only context; never used for routing.
+      quoted?: LarkQuotedMessage;
     };
   };
   replyCard?: {

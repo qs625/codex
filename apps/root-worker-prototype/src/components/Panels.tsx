@@ -98,8 +98,6 @@ import type {
   ApprovalDecision,
   ApprovalRequest,
   PendingUserInputRequest,
-  AgentTypeListResponse,
-  AgentTypeOption,
   NewThreadDraft,
   LocalAgentSidebar,
   RunModel,
@@ -617,7 +615,6 @@ export function NewThreadPopover({
   const initialThreadStartParams = defaultNewThreadStartParams(workspacePath);
   const [taskName, setTaskName] = useState(initialThreadStartParams.taskName);
   const [threadProvider, setThreadProvider] = useState("native");
-  const [agentType, setAgentType] = useState("");
   const [model, setModel] = useState("");
   const [modelProvider, setModelProvider] = useState("");
   const [threadProviders, setThreadProviders] = useState<
@@ -630,10 +627,6 @@ export function NewThreadPopover({
   >(null);
   const [isLoadingThreadProviders, setIsLoadingThreadProviders] =
     useState(false);
-  const [agentTypes, setAgentTypes] = useState<AgentTypeOption[]>([]);
-  const [agentTypesProjectPath, setAgentTypesProjectPath] = useState("");
-  const [agentTypesError, setAgentTypesError] = useState<string | null>(null);
-  const [isLoadingAgentTypes, setIsLoadingAgentTypes] = useState(false);
   const [isChoosingProjectPath, setIsChoosingProjectPath] = useState(false);
   const [reasoningEffort, setReasoningEffort] = useState("");
   const [serviceTier, setServiceTier] = useState("");
@@ -649,37 +642,15 @@ export function NewThreadPopover({
     optionsProjectPath: threadProvidersProjectPath,
     projectPath: trimmedProjectPath,
   });
-  const scopedAgentTypes = resolveNewThreadProjectScopedOptions({
-    options: agentTypes,
-    optionsProjectPath: agentTypesProjectPath,
-    projectPath: trimmedProjectPath,
-  });
   const selectedThreadProvider =
     scopedThreadProviders.find((provider) => provider.id === threadProvider) ??
     null;
   const providerControls = resolveNewThreadProviderControls({
-    fallbackAgentTypes: scopedAgentTypes,
     selectedThreadProvider,
   });
   const effectiveThreadProvider = providerControls.effectiveThreadProvider;
-  const providerAgentTypes = providerControls.agentTypes;
   const providerModelProviders = providerControls.modelProviders;
   const canSelectModel = providerControls.canSelectModel;
-  const hasProjectPath = trimmedProjectPath.length > 0;
-  const isLoadingProjectThreadOptions =
-    hasProjectPath &&
-    (isLoadingThreadProviders ||
-      isLoadingAgentTypes ||
-      threadProvidersProjectPath !== trimmedProjectPath ||
-      agentTypesProjectPath !== trimmedProjectPath);
-  const validatedAgentType = resolveNewThreadAgentTypeSelection({
-    agentType,
-    effectiveThreadProvider,
-    providerAgentTypes,
-  });
-  const displayedAgentType = isLoadingProjectThreadOptions
-    ? ""
-    : validatedAgentType;
   const modelProviders = useMemo(
     () =>
       [
@@ -756,11 +727,6 @@ export function NewThreadPopover({
     setThreadProvidersProjectPath("");
     setThreadProvidersError(null);
     setIsLoadingThreadProviders(false);
-    setAgentTypes([]);
-    setAgentTypesProjectPath("");
-    setAgentTypesError(null);
-    setIsLoadingAgentTypes(false);
-
     if (!trimmedProjectPath) {
       return;
     }
@@ -768,8 +734,6 @@ export function NewThreadPopover({
     let cancelled = false;
     setIsLoadingThreadProviders(true);
     setThreadProvidersError(null);
-    setIsLoadingAgentTypes(true);
-    setAgentTypesError(null);
     window.codexDesktop
       .listThreadProviders(trimmedProjectPath)
       .then((response: ThreadProviderListResponse) => {
@@ -794,26 +758,6 @@ export function NewThreadPopover({
           setIsLoadingThreadProviders(false);
         }
       });
-    window.codexDesktop
-      .listAgentTypes(trimmedProjectPath)
-      .then((response: AgentTypeListResponse) => {
-        if (!cancelled) {
-          setAgentTypes(response.data ?? []);
-          setAgentTypesProjectPath(trimmedProjectPath);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setAgentTypes([]);
-          setAgentTypesProjectPath(trimmedProjectPath);
-          setAgentTypesError(toErrorMessage(error));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsLoadingAgentTypes(false);
-        }
-      });
 
     return () => {
       cancelled = true;
@@ -821,18 +765,7 @@ export function NewThreadPopover({
   }, [trimmedProjectPath]);
 
   useEffect(() => {
-    if (isLoadingProjectThreadOptions) {
-      return;
-    }
-    const nextAgentType = validatedAgentType;
-    if (nextAgentType !== agentType) {
-      setAgentType(nextAgentType);
-    }
-  }, [agentType, isLoadingProjectThreadOptions, validatedAgentType]);
-
-  useEffect(() => {
     if (effectiveThreadProvider !== "native") {
-      setAgentType("");
       setModel("");
       setModelProvider("");
       setReasoningEffort("");
@@ -888,7 +821,6 @@ export function NewThreadPopover({
         taskName,
         threadProvider:
           effectiveThreadProvider === "native" ? "" : effectiveThreadProvider,
-        agentType: displayedAgentType,
         model: canSelectModel ? (selectedRunModel?.model ?? "") : "",
         modelProvider: canSelectModel
           ? (selectedRunModel?.modelProvider ?? modelProvider)
@@ -981,30 +913,6 @@ export function NewThreadPopover({
         </select>
         {threadProvidersError ? (
           <em className="sidebar-create-error">{threadProvidersError}</em>
-        ) : null}
-      </label>
-
-      <label className="sidebar-create-field">
-        <span>agentType</span>
-        <select
-          disabled={effectiveThreadProvider !== "native"}
-          onChange={(event) => setAgentType(event.target.value)}
-          value={displayedAgentType}
-        >
-          <option value="">
-            {isLoadingAgentTypes ? tComposer("loadingAgents") : tComposer("useDefault")}
-          </option>
-          {providerAgentTypes.map((agentTypeOption) => (
-            <option key={agentTypeOption.name} value={agentTypeOption.name}>
-              {agentTypeOption.name}
-              {agentTypeOption.description
-                ? ` - ${agentTypeOption.description}`
-                : ""}
-            </option>
-          ))}
-        </select>
-        {agentTypesError ? (
-          <em className="sidebar-create-error">{agentTypesError}</em>
         ) : null}
       </label>
 
@@ -1107,7 +1015,6 @@ export function buildNewThreadDraft(
       NewThreadDraft,
       | "taskName"
       | "threadProvider"
-      | "agentType"
       | "model"
       | "modelProvider"
       | "reasoningEffort"
@@ -1123,7 +1030,6 @@ export function buildNewThreadDraft(
     projectPath: projectPath.trim(),
     taskName,
     threadProvider: optionalThreadStartParam(params.threadProvider),
-    agentType: optionalThreadStartParam(params.agentType),
     model: optionalThreadStartParam(params.model),
     modelProvider: optionalThreadStartParam(params.modelProvider),
     reasoningEffort: optionalThreadStartParam(params.reasoningEffort),
@@ -1132,10 +1038,8 @@ export function buildNewThreadDraft(
 }
 
 export function resolveNewThreadProviderControls({
-  fallbackAgentTypes,
   selectedThreadProvider,
 }: {
-  fallbackAgentTypes: AgentTypeOption[];
   selectedThreadProvider: ThreadProviderDescriptor | null;
 }) {
   const effectiveThreadProvider = selectedThreadProvider?.id ?? "native";
@@ -1145,9 +1049,6 @@ export function resolveNewThreadProviderControls({
     (isNative ? "catalog" : "providerDefault");
   return {
     effectiveThreadProvider,
-    agentTypes:
-      selectedThreadProvider?.agentTypes ??
-      (isNative ? fallbackAgentTypes : []),
     modelProviders:
       selectedThreadProvider?.modelSelection?.modelProviders ??
       EMPTY_MODEL_PROVIDERS,
@@ -1171,31 +1072,12 @@ export function resolveNewThreadProjectScopedOptions<T>({
     : [];
 }
 
-export function resolveNewThreadAgentTypeSelection({
-  agentType,
-  effectiveThreadProvider,
-  providerAgentTypes,
-}: {
-  agentType: string;
-  effectiveThreadProvider: string;
-  providerAgentTypes: AgentTypeOption[];
-}) {
-  const trimmedAgentType = agentType.trim();
-  if (!trimmedAgentType || effectiveThreadProvider !== "native") {
-    return "";
-  }
-  return providerAgentTypes.some((option) => option.name === trimmedAgentType)
-    ? trimmedAgentType
-    : "";
-}
-
 export function buildBlankChatThreadDraft(): NewThreadDraft {
   return {
     mode: "chat",
     projectPath: "",
     taskName: "",
     threadProvider: null,
-    agentType: null,
     model: null,
     modelProvider: null,
     reasoningEffort: null,

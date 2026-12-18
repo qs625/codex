@@ -154,6 +154,113 @@ test("lark structured input renders the body and exposes chat/thread facts", () 
   });
 });
 
+test("lark structured input keeps quoted message facts without changing the body", () => {
+  const structured = JSON.stringify({
+    source: "lark",
+    chat: { id: "oc_group", type: "group" },
+    thread: { thread_id: "omt_1", root_id: "om_root", reply_to: "om_parent" },
+    sender: { id: "ou_alice", type: "user" },
+    message: { id: "om_2", type: "text", create_time: "1700000000000" },
+    mentions: [],
+    quoted: {
+      message_id: "om_parent",
+      sender_name: "Bob",
+      msg_type: "text",
+      create_time: "1700000000000",
+      content: "被引用的原始消息",
+    },
+    text: "这条在回复上面那条",
+  });
+  const thread = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-om_2",
+      serverName: "lark",
+      source: { kind: "external_app", label: "飞书" },
+      text: structured,
+      content: {},
+    },
+  ]);
+  const entry = buildConversationEntries(thread)[0]!;
+  assert.equal(entry.text, "这条在回复上面那条");
+  assert.deepEqual(entry.mcpInput?.lark?.quoted, {
+    messageId: "om_parent",
+    senderName: "Bob",
+    msgType: "text",
+    createTime: "1700000000000",
+    content: "被引用的原始消息",
+  });
+});
+
+test("lark structured input without quoted leaves the quote absent", () => {
+  const structured = JSON.stringify({
+    source: "lark",
+    chat: { id: "oc_group", type: "group" },
+    thread: { thread_id: null, root_id: null, reply_to: null },
+    sender: { id: "ou_alice", type: "user" },
+    message: { id: "om_3", type: "text", create_time: "1700000000000" },
+    mentions: [],
+    text: "普通消息",
+  });
+  const entry = buildConversationEntries(
+    makeThread([
+      {
+        type: "mcpInput",
+        id: "mcp-input-om_3",
+        serverName: "lark",
+        source: { kind: "external_app", label: "飞书" },
+        text: structured,
+        content: {},
+      },
+    ]),
+  )[0]!;
+  assert.equal(entry.mcpInput?.lark?.quoted, undefined);
+  assert.equal(entry.text, "普通消息");
+});
+
+test("lark search and get message tool rows summarize their query", () => {
+  const thread = makeThread([
+    {
+      type: "mcpToolCall",
+      id: "lark-search",
+      server: "lark",
+      tool: "lark_search_messages",
+      status: "completed",
+      arguments: { query: "部署进度", chat_id: "oc_1" },
+      result: null,
+      error: null,
+      durationMs: 5,
+    },
+    {
+      type: "mcpToolCall",
+      id: "lark-get",
+      server: "lark",
+      tool: "lark_get_messages",
+      status: "completed",
+      arguments: { message_ids: ["om_1", "om_2"] },
+      result: null,
+      error: null,
+      durationMs: 5,
+    },
+    {
+      type: "mcpToolCall",
+      id: "lark-other",
+      server: "lark",
+      tool: "lark_list_messages",
+      status: "completed",
+      arguments: { chat_id: "oc_1" },
+      result: null,
+      error: null,
+      durationMs: 5,
+    },
+  ]);
+  const entries = buildConversationEntries(thread);
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  assert.equal(byId.get("lark-search")?.text, "lark_search_messages • 部署进度");
+  assert.equal(byId.get("lark-get")?.text, "lark_get_messages • 2");
+  assert.equal(byId.get("lark-other")?.text, "lark/lark_list_messages");
+});
+
 test("lark structured input with bad JSON or wrong shape falls back to raw text", () => {
   const badJson = makeThread([
     {
@@ -4517,6 +4624,36 @@ test("renders one selectable context entry for an injected context item", () => 
       cell.entries.map((entry) => entry.id),
     ]),
     [["ctx-1", "context", ["ctx-1"]]],
+  );
+});
+
+test("legacy agents init-context sections are hidden from the conversation projection", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "injectedContext",
+        id: "ctx-legacy-agents",
+        kind: "compactionBoundary",
+        injectionReason: "compaction",
+        title: "Init Context",
+        preview: "Init",
+        sections: [
+          {
+            id: "agents",
+            kind: "agents",
+            label: "Agent types",
+            text: "legacy agents",
+            structured: { type: "agents", agents: [], omittedCount: 0 } as never,
+          },
+          { id: "role", kind: "agentRole", label: "Agent Role", text: "role doc" },
+        ],
+      },
+    ]),
+  );
+  assert.equal(entries.length, 1);
+  assert.deepEqual(
+    entries[0]?.injectedContext?.sections.map((section) => section.label),
+    ["Agent Role"],
   );
 });
 
