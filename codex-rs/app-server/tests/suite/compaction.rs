@@ -174,6 +174,8 @@ async fn auto_compaction_with_chatgpt_auth_still_uses_local_compact() -> Result<
             .contains("LOCAL_SUMMARY")
     );
 
+    Ok(())
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -> Result<()> {
     skip_if_no_network!(Ok(()));
@@ -484,6 +486,8 @@ async fn thread_compact_start_keeps_project_agent_path_server_neutral() -> Resul
         .find(|thread| thread.id == thread_id)
         .expect("thread/list should include reloaded compacted project thread");
 
+    Ok(())
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thread_compact_start_rejects_invalid_thread_id() -> Result<()> {
     skip_if_no_network!(Ok(()));
@@ -517,6 +521,83 @@ async fn thread_compact_start_rejects_invalid_thread_id() -> Result<()> {
     assert_eq!(error.error.code, INVALID_REQUEST_ERROR_CODE);
     assert!(error.error.message.contains("invalid thread id"));
 
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_compact_start_rejects_unknown_and_cold_thread_ids() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+
+    let server = responses::start_mock_server().await;
+    let codex_home = TempDir::new()?;
+    write_mock_responses_config_toml(
+        codex_home.path(),
+        &server.uri(),
+        &BTreeMap::default(),
+        AUTO_COMPACT_LIMIT,
+        /*requires_openai_auth*/ None,
+        "mock_provider",
+        COMPACT_PROMPT,
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let cold_thread_id = start_thread(&mut mcp).await?;
+    drop(mcp);
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    for thread_id in [
+        "67e55044-10b1-426f-9247-bb680e5fe0c8".to_string(),
+        cold_thread_id,
+    ] {
+        let request_id = mcp
+            .send_thread_compact_start_request(ThreadCompactStartParams {
+                thread_id: thread_id.clone(),
+            })
+            .await?;
+        let error: JSONRPCError = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_error_message(RequestId::Integer(request_id)),
+        )
+        .await??;
+
+        assert_eq!(error.error.code, INVALID_REQUEST_ERROR_CODE);
+        assert_eq!(
+            error.error.message,
+            format!("thread not found: {thread_id}")
+        );
+        assert_eq!(error.error.data, None);
+    }
+    assert!(
+        server
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .iter()
+            .all(|request| !request.url.path().ends_with("/responses")),
+        "rejected compact operations must not reach the model"
+    );
+
+    Ok(())
+}
+
+async fn start_project_thread(mcp: &mut McpProcess, _agent_path: &str) -> Result<(String, String)> {
+    let thread_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("mock-model".to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let thread_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(thread_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
+    Ok((thread.id, String::new()))
+}
 fn thread_list_params(limit: Option<u32>) -> ThreadListParams {
     ThreadListParams {
         include_restart_recovery: None,
