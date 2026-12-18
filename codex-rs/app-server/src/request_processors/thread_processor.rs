@@ -794,7 +794,7 @@ pub(super) async fn load_resume_config_with_live_layers_timed(
     prefer_persisted_cwd: bool,
     persisted_model_provider_override: bool,
     live_layers: Option<&[config_service::ConfigLayerEntry]>,
-    timings: Option<&mut ResumeConfigTimings>,
+    mut timings: Option<&mut ResumeConfigTimings>,
 ) -> Result<Config, JSONRPCErrorError> {
     let total_started = timings.as_ref().map(|_| std::time::Instant::now());
     let clear_reasoning_effort = request_overrides

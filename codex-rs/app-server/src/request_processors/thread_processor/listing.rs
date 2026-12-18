@@ -2413,7 +2413,6 @@ mod tests {
     use thread_service_api::ThreadRuntimeStatus;
     use tokio::sync::Barrier;
     use utils_absolute_path::test_support::PathBufExt;
-    use utils_absolute_path::test_support::PathExt;
     use utils_absolute_path::test_support::test_path_buf;
 
     fn turn_context(
