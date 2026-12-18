@@ -1037,7 +1037,6 @@ mod tests {
         let load = |config: &thread_service::config::Config| {
             let input = skill_service::SkillsLoadInput::new(
                 config.cwd.clone(),
-                Vec::new(),
                 thread_service::config::skill_config_layer_stack_from_config_layer_stack(
                     &config.config_layer_stack,
                 ),
