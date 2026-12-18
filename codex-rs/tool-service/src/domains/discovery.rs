@@ -126,6 +126,122 @@ fn dispatch_tool_search(
     })
 }
 
+fn search_infos(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSearchInfo> {
+    let mut infos = Vec::new();
+
+    for tool in request.params.mcp_tools.into_iter().flatten() {
+        if let Some(info) = tool_info_to_search_info(tool, /*deferred*/ false) {
+            infos.push(info);
+        }
+    }
+
+    for tool in request.params.deferred_mcp_tools.into_iter().flatten() {
+        if let Some(info) = tool_info_to_search_info(tool, /*deferred*/ true) {
+            infos.push(info);
+        }
+    }
+
+    infos
+}
+
+fn search_infos_from_parts(
+    dynamic_tools: &[protocol::dynamic_tools::DynamicToolSpec],
+    mcp_tools: Option<&[ToolInfo]>,
+    deferred_mcp_tools: Option<&[ToolInfo]>,
+) -> Vec<ToolSearchInfo> {
+    let mut infos = Vec::new();
+
+    for tool in dynamic_tools {
+        let Some(spec) = dynamic_tool_to_spec(tool) else {
+            continue;
+        };
+        if let Some(info) = ToolSearchInfo::from_spec(
+            build_dynamic_search_text(tool),
+            spec,
+            Some(ToolSearchSourceInfo {
+                name: "Dynamic tools".to_string(),
+                description: Some("Tools provided by the current Codex thread.".to_string()),
+                server: None,
+            }),
+        ) {
+            infos.push(info);
+        }
+    }
+
+    for tool in mcp_tools.into_iter().flatten() {
+        if let Some(info) = tool_info_to_search_info(tool, /*deferred*/ false) {
+            infos.push(info);
+        }
+    }
+
+    for tool in deferred_mcp_tools.into_iter().flatten() {
+        if let Some(info) = tool_info_to_search_info(tool, /*deferred*/ true) {
+            infos.push(info);
+        }
+    }
+
+    infos
+}
+
+fn dynamic_tool_to_spec(tool: &protocol::dynamic_tools::DynamicToolSpec) -> Option<ToolSpec> {
+    let output_tool = dynamic_tool_to_responses_api_tool(tool).ok()?;
+    Some(match tool.namespace.as_ref() {
+        Some(namespace) => ToolSpec::Namespace(ResponsesApiNamespace {
+            name: namespace.clone(),
+            description: crate::planning::default_namespace_description(namespace),
+            tools: vec![ResponsesApiNamespaceTool::Function(output_tool)],
+        }),
+        None => ToolSpec::Function(output_tool),
+    })
+}
+
+fn build_dynamic_search_text(tool: &protocol::dynamic_tools::DynamicToolSpec) -> String {
+    match tool.namespace.as_deref() {
+        Some(namespace) => format!("{namespace} {} {}", tool.name, tool.description),
+        None => format!("{} {}", tool.name, tool.description),
+    }
+}
+
+fn tool_info_to_search_info(tool: &ToolInfo, deferred: bool) -> Option<ToolSearchInfo> {
+    let spec = crate::planning::tool_info_to_spec(
+        tool,
+        deferred,
+        "skipping discoverable MCP tool with an invalid input schema",
+    )?;
+    let source_name = tool
+        .connector_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name: &&str| !name.is_empty())
+        .unwrap_or_else(|| tool.server_name.trim());
+    let source_info = (!source_name.is_empty()).then(|| ToolSearchSourceInfo {
+        name: source_name.to_string(),
+        description: tool
+            .namespace_description
+            .as_deref()
+            .map(str::trim)
+            .filter(|description: &&str| !description.is_empty())
+            .map(str::to_string),
+        // Deferred MCP tools are loadable by server name; direct tools are only
+        // reachable through query search, so they are not server-loadable.
+        server: deferred.then(|| tool.server_name.trim().to_string()),
+    });
+
+    ToolSearchInfo::from_spec(build_mcp_search_text(tool), spec, source_info)
+}
+
+fn build_mcp_search_text(info: &ToolInfo) -> String {
+    let description = info.tool.description.as_deref().unwrap_or_default();
+    format!(
+        "{} {}{} {} {}",
+        info.server_name,
+        info.callable_namespace,
+        info.callable_name,
+        info.tool.name,
+        description
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

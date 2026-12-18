@@ -402,7 +402,6 @@ impl SpawnPhases {
             turn_refresh_agent_roles_ms = ms(self.session_init.turn_refresh_agent_roles),
             turn_model_info_ms = ms(self.session_init.turn_model_info),
             turn_list_models_ms = ms(self.session_init.turn_list_models),
-            turn_merge_agent_roles_ms = ms(self.session_init.turn_merge_agent_roles),
             turn_role_instructions_ms = ms(self.session_init.turn_role_instructions),
             turn_skills_ms = ms(self.session_init.turn_skills),
             turn_make_context_ms = ms(self.session_init.turn_make_context),
@@ -1465,7 +1464,6 @@ mod spawn_phase_tests {
         assert!(enabled.turn_refresh_agent_roles.is_none());
         assert!(enabled.turn_model_info.is_none());
         assert!(enabled.turn_list_models.is_none());
-        assert!(enabled.turn_merge_agent_roles.is_none());
         assert!(enabled.turn_role_instructions.is_none());
         assert!(enabled.turn_skills.is_none());
         assert!(enabled.turn_make_context.is_none());

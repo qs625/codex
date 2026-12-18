@@ -2522,7 +2522,6 @@ async fn spawn_timings_reach_the_caller_sink_for_deep_turn_sub_laps() {
         ("turn_refresh_agent_roles", timings.turn_refresh_agent_roles),
         ("turn_model_info", timings.turn_model_info),
         ("turn_list_models", timings.turn_list_models),
-        ("turn_merge_agent_roles", timings.turn_merge_agent_roles),
         ("turn_skills", timings.turn_skills),
         ("turn_make_context", timings.turn_make_context),
         ("turn_tools_config", timings.turn_tools_config),
@@ -3091,7 +3090,6 @@ pub(crate) fn test_tool_inputs(
         session_capability: Arc::downgrade(&session_capability),
         mcp_tools: Vec::new(),
         deferred_mcp_tools: Vec::new(),
-        discoverable_tools: Vec::new(),
         default_agent_type_description,
         expose_model_visible_tools: true,
     };
@@ -6909,7 +6907,6 @@ async fn compact_turn_hides_model_visible_tools_without_affecting_regular_turns(
         session_capability: Arc::downgrade(&compact_session_capability),
         mcp_tools: Vec::new(),
         deferred_mcp_tools: Vec::new(),
-        discoverable_tools: Vec::new(),
         default_agent_type_description: String::new(),
         expose_model_visible_tools: false,
     };

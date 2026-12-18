@@ -1971,7 +1971,7 @@ pub(crate) async fn skill_roots_from_layer_stack(
 ) -> Vec<SkillRoot> {
     let config_layer_stack =
         config_service::skill_config_layer_stack_from_config_layer_stack(config_layer_stack);
-    skill_roots_with_home_dir(Some(fs), &config_layer_stack, cwd, home_dir, Vec::new(), true).await
+    skill_roots_with_home_dir(Some(fs), &config_layer_stack, cwd, home_dir, true).await
 }
 
 #[cfg(test)]
