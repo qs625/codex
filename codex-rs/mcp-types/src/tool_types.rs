@@ -78,7 +78,6 @@ pub struct ToolInfo {
     pub tool: McpTool,
     pub connector_id: Option<String>,
     pub connector_name: Option<String>,
-    #[serde(default)]
 }
 
 impl ToolInfo {
