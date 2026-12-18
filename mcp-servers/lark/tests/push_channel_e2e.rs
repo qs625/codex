@@ -35,9 +35,11 @@ use rmcp::transport::streamable_http_server::tower::StreamableHttpService;
 use tokio_util::sync::CancellationToken;
 
 /// Captures `notifications/mcp-input` pushes and their `_meta.threadId`.
+type RecordedPushes = Arc<Mutex<Vec<(Option<String>, String)>>>;
+
 #[derive(Clone, Default)]
 struct PushRecorder {
-    pushes: Arc<Mutex<Vec<(Option<String>, String)>>>,
+    pushes: RecordedPushes,
 }
 
 impl ClientHandler for PushRecorder {
@@ -60,7 +62,9 @@ impl ClientHandler for PushRecorder {
                 .and_then(|value| value.as_str())
                 .unwrap_or_default()
                 .to_string();
-            self.pushes.lock().unwrap().push((thread_id, text));
+            if let Ok(mut pushes) = self.pushes.lock() {
+                pushes.push((thread_id, text));
+            }
         }
         std::future::ready(())
     }
