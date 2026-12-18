@@ -52,7 +52,6 @@ pub(super) async fn handle_apply_patch_approval_request(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_exec_approval_request(
     conversation_id: ThreadId,
     event_turn_id: String,

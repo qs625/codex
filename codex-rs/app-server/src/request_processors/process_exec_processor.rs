@@ -34,6 +34,7 @@ use tokio::sync::oneshot;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use crate::command_exec::decode_delta_base64;
 use crate::command_exec::handle_process_resize;
 use crate::command_exec::handle_process_write;
 use crate::error_code::internal_error;
@@ -429,12 +430,7 @@ impl ProcessExecManager {
             ));
         }
 
-        let delta = match params.delta_base64 {
-            Some(delta_base64) => STANDARD
-                .decode(delta_base64)
-                .map_err(|err| invalid_params(format!("invalid deltaBase64: {err}")))?,
-            None => Vec::new(),
-        };
+        let delta = decode_delta_base64(params.delta_base64.as_deref())?;
 
         self.send_control(
             request_id.connection_id,

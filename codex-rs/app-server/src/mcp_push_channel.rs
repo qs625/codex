@@ -86,20 +86,12 @@ impl McpPushChannelSink for PushChannelInputSink {
                     attachments: payload.attachments,
                     content: payload.content,
                     source,
-                    created_at_ms: Some(now_unix_timestamp_ms()),
+                    created_at_ms: Some(crate::now_unix_timestamp_ms()),
                 },
             };
             deliver.deliver(thread_id, response_item).await
         })
     }
-}
-
-fn now_unix_timestamp_ms() -> i64 {
-    use std::time::SystemTime;
-    SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]
