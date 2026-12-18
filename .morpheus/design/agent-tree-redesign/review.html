@@ -137,8 +137,8 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <h2><span class="n">S</span>交互 storyboard（方向 A）</h2>
 <p class="sub">以下状态以方向 A 的视觉语言为准；图中节点为真实数据形态（self → 后代；1 活跃 + 10 已完成）。</p>
 <div class="grid2">
-<figure><p class="label">S1 · 默认展开</p><button type="button" class="shot" data-morpheus-review-image="assets/direction-a-grouped-tree.png" data-caption="S1 默认展开：self 根展开，「进行中 1」置顶显示 ui_design，「已完成 10」在下方；role 右对齐。" data-source="image_gen 概念稿 · 1024×1536"><img src="assets/direction-a-grouped-tree.png" alt="方向 A 默认态：进行中分组置顶，已完成分组在下方"></button><figcaption><span>S1 默认展开</span></figcaption></figure>
-<figure><p class="label">S2 · 折叠已完成分组</p><button type="button" class="shot" data-morpheus-review-image="assets/storyboard-s2-collapsed.png" data-caption="S2 折叠「已完成 10」后：只剩进行中的 ui_design；折叠状态本地记忆，不影响选中与主区。" data-source="image_gen 概念稿 · 1024×1536"><img src="assets/storyboard-s2-collapsed.png" alt="方向 A 折叠态：已完成分组折叠后只保留进行中项"></button><figcaption><span>S2 折叠已完成</span></figcaption></figure>
+<figure><p class="label">S1 · 默认展开</p><button type="button" class="shot" data-morpheus-review-image="assets/direction-a-grouped-tree.png" data-caption="S1 默认展开：self 根展开，「进行中 1」与「已完成 10」都带 chevron；进行中置顶显示 ui_design，已完成项在下方单行列出，role 右对齐。" data-source="image_gen 概念稿 · 1024×1536"><img src="assets/direction-a-grouped-tree.png" alt="方向 A 默认态：进行中分组置顶，已完成分组在下方"></button><figcaption><span>S1 默认展开</span></figcaption></figure>
+<figure><p class="label">S2 · 折叠已完成分组</p><button type="button" class="shot" data-morpheus-review-image="assets/storyboard-s2-collapsed.png" data-caption="S2 折叠「已完成 10」后：只剩进行中的 ui_design；折叠行 chevron 朝右，左侧连接线止于该行；折叠状态本地记忆，不影响选中与主区。" data-source="image_gen 概念稿 · 1024×1536"><img src="assets/storyboard-s2-collapsed.png" alt="方向 A 折叠态：已完成分组折叠后只保留进行中项"></button><figcaption><span>S2 折叠已完成</span></figcaption></figure>
 </div>
 <p class="stepmeta"><b>交互：</b>点分组标题整行折叠 / 展开；折叠只影响该分组，不改变选中与主区。点节点行 → 选中并打开该 Agent 的现有 conversation tab（主区对话沿用现有 ConversationPanel / Composer，不重新设计）。点根行左侧箭头 → 折叠整个 tree。</p>
 </section>
