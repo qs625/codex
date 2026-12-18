@@ -613,10 +613,10 @@ impl Drop for LarkMcpServer {
         // If this session was the global push channel, clear exactly its slot so
         // a newer reconnected channel (registered under a different Arc) is not
         // removed.
-        if let Ok(mut guard) = self.push_registration.lock() {
-            if let Some(delivery) = guard.take() {
-                self.router.clear_push_peer_if(&delivery);
-            }
+        if let Ok(mut guard) = self.push_registration.lock()
+            && let Some(delivery) = guard.take()
+        {
+            self.router.clear_push_peer_if(&delivery);
         }
     }
 }

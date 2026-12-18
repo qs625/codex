@@ -552,7 +552,7 @@ pub fn decode_addons(encoded: &str) -> Result<Value, String> {
     let gz = URL_SAFE_NO_PAD
         .decode(encoded)
         .map_err(|err| format!("addons is not base64url: {err}"))?;
-    if gz.len() < 18 || &gz[..3] != [0x1f, 0x8b, 0x08] {
+    if gz.len() < 18 || gz[..3] != [0x1f, 0x8b, 0x08] {
         return Err("addons is not a gzip stream".to_string());
     }
     let body = &gz[10..gz.len() - 8];

@@ -262,13 +262,12 @@ impl InboundRouter {
     /// Clear the global push channel if it is still `delivery` (so a stale
     /// sender never removes a newer reconnected channel).
     pub fn clear_push_peer_if(&self, delivery: &Arc<dyn Delivery>) {
-        if let Ok(mut guard) = self.push_peer.lock() {
-            if guard
+        if let Ok(mut guard) = self.push_peer.lock()
+            && guard
                 .as_ref()
                 .is_some_and(|current| Arc::ptr_eq(current, delivery))
-            {
-                *guard = None;
-            }
+        {
+            *guard = None;
         }
     }
 
