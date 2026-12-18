@@ -440,12 +440,11 @@ impl FileSystemSandboxPolicy {
         append_default_read_only_project_root_subpath_if_no_explicit_rule(&mut entries, ".agents");
         append_default_read_only_project_root_subpath_if_no_explicit_rule(&mut entries, ".morpheus");
         for writable_root in writable_roots {
-            for protected_path in default_read_only_subpaths_for_writable_root(
+            append_default_read_only_subpaths_for_writable_root(
+                &mut entries,
                 writable_root,
                 /*protect_missing_dot_codex*/ false,
-            ) {
-                append_default_read_only_path_if_no_explicit_rule(&mut entries, protected_path);
-            }
+            );
         }
 
         FileSystemSandboxPolicy::restricted(entries)
@@ -462,25 +461,17 @@ impl FileSystemSandboxPolicy {
         let mut file_system_policy = Self::from(sandbox_policy);
         if let SandboxPolicy::WorkspaceWrite { writable_roots, .. } = sandbox_policy {
             if let Ok(cwd_root) = AbsolutePathBuf::from_absolute_path(cwd) {
-                for protected_path in default_read_only_subpaths_for_writable_root(
+                append_default_read_only_subpaths_for_writable_root(
+                    &mut file_system_policy.entries,
                     &cwd_root, /*protect_missing_dot_codex*/ true,
-                ) {
-                    append_default_read_only_path_if_no_explicit_rule(
-                        &mut file_system_policy.entries,
-                        protected_path,
-                    );
-                }
+                );
             }
             for writable_root in writable_roots {
-                for protected_path in default_read_only_subpaths_for_writable_root(
+                append_default_read_only_subpaths_for_writable_root(
+                    &mut file_system_policy.entries,
                     writable_root,
                     /*protect_missing_dot_codex*/ false,
-                ) {
-                    append_default_read_only_path_if_no_explicit_rule(
-                        &mut file_system_policy.entries,
-                        protected_path,
-                    );
-                }
+                );
             }
         }
 
@@ -753,14 +744,10 @@ impl FileSystemSandboxPolicy {
                 });
             }
 
-            for protected_path in default_read_only_subpaths_for_writable_root(
+            append_default_read_only_subpaths_for_writable_root(
+                &mut self.entries,
                 path, /*protect_missing_dot_codex*/ false,
-            ) {
-                append_default_read_only_path_if_no_explicit_rule(
-                    &mut self.entries,
-                    protected_path,
-                );
-            }
+            );
         }
 
         self
@@ -1479,19 +1466,17 @@ fn legacy_runtime_file_system_policy_for_cwd(
     );
 
     if let Ok(cwd_root) = AbsolutePathBuf::from_absolute_path(cwd) {
-        for protected_path in default_read_only_subpaths_for_writable_root(
+        append_default_read_only_subpaths_for_writable_root(
+            &mut entries,
             &cwd_root, /*protect_missing_dot_codex*/ true,
-        ) {
-            append_default_read_only_path_if_no_explicit_rule(&mut entries, protected_path);
-        }
+        );
     }
     for writable_root in writable_roots {
-        for protected_path in default_read_only_subpaths_for_writable_root(
+        append_default_read_only_subpaths_for_writable_root(
+            &mut entries,
             writable_root,
             /*protect_missing_dot_codex*/ false,
-        ) {
-            append_default_read_only_path_if_no_explicit_rule(&mut entries, protected_path);
-        }
+        );
     }
 
     FileSystemSandboxPolicy::restricted(entries)
@@ -1514,6 +1499,18 @@ fn append_default_read_only_path_if_no_explicit_rule(
     path: AbsolutePathBuf,
 ) {
     append_default_read_only_entry_if_no_explicit_rule(entries, FileSystemPath::Path { path });
+}
+
+fn append_default_read_only_subpaths_for_writable_root(
+    entries: &mut Vec<FileSystemSandboxEntry>,
+    writable_root: &AbsolutePathBuf,
+    protect_missing_dot_codex: bool,
+) {
+    for protected_path in
+        default_read_only_subpaths_for_writable_root(writable_root, protect_missing_dot_codex)
+    {
+        append_default_read_only_path_if_no_explicit_rule(entries, protected_path);
+    }
 }
 
 fn append_default_read_only_entry_if_no_explicit_rule(

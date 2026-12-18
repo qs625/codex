@@ -18,6 +18,53 @@ use crate::outgoing_message::OutgoingMessageSender;
 const MATCH_LIMIT: usize = 50;
 const MAX_THREADS: usize = 12;
 
+fn fuzzy_search_options() -> file_search_lib::FileSearchOptions {
+    #[expect(clippy::expect_used)]
+    let limit = NonZero::new(MATCH_LIMIT).expect("MATCH_LIMIT should be a valid non-zero usize");
+    let cores = std::thread::available_parallelism()
+        .map(std::num::NonZero::get)
+        .unwrap_or(1);
+    let threads = cores.min(MAX_THREADS);
+    #[expect(clippy::expect_used)]
+    let threads = NonZero::new(threads.max(1)).expect("threads should be non-zero");
+    file_search_lib::FileSearchOptions {
+        limit,
+        threads,
+        compute_indices: true,
+        ..Default::default()
+    }
+}
+
+fn fuzzy_search_dirs(roots: &[String]) -> Vec<PathBuf> {
+    roots.iter().map(PathBuf::from).collect()
+}
+
+fn fuzzy_file_search_result(
+    m: &file_search_lib::FileMatch,
+    indices: Option<Vec<u32>>,
+) -> FuzzyFileSearchResult {
+    let file_name = m.path.file_name().unwrap_or_default();
+    FuzzyFileSearchResult {
+        root: m.root.to_string_lossy().to_string(),
+        path: m.path.to_string_lossy().to_string(),
+        match_type: match m.match_type {
+            file_search_lib::MatchType::File => FuzzyFileSearchMatchType::File,
+            file_search_lib::MatchType::Directory => FuzzyFileSearchMatchType::Directory,
+        },
+        file_name: file_name.to_string_lossy().to_string(),
+        score: m.score,
+        indices,
+    }
+}
+
+fn sort_fuzzy_results(files: &mut [FuzzyFileSearchResult]) {
+    files.sort_by(file_search_lib::cmp_by_score_desc_then_path_asc::<
+        FuzzyFileSearchResult,
+        _,
+        _,
+    >(|f| f.score, |f| f.path.as_str()));
+}
+
 pub(crate) async fn run_fuzzy_file_search(
     query: String,
     roots: Vec<String>,
@@ -27,27 +74,14 @@ pub(crate) async fn run_fuzzy_file_search(
         return Vec::new();
     }
 
-    #[expect(clippy::expect_used)]
-    let limit = NonZero::new(MATCH_LIMIT).expect("MATCH_LIMIT should be a valid non-zero usize");
-
-    let cores = std::thread::available_parallelism()
-        .map(std::num::NonZero::get)
-        .unwrap_or(1);
-    let threads = cores.min(MAX_THREADS);
-    #[expect(clippy::expect_used)]
-    let threads = NonZero::new(threads.max(1)).expect("threads should be non-zero");
-    let search_dirs: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
+    let search_dirs = fuzzy_search_dirs(&roots);
+    let options = fuzzy_search_options();
 
     let mut files = match tokio::task::spawn_blocking(move || {
         file_search_lib::run(
             query.as_str(),
             search_dirs,
-            file_search_lib::FileSearchOptions {
-                limit,
-                threads,
-                compute_indices: true,
-                ..Default::default()
-            },
+            options,
             Some(cancellation_flag),
         )
     })
@@ -56,19 +90,9 @@ pub(crate) async fn run_fuzzy_file_search(
         Ok(Ok(res)) => res
             .matches
             .into_iter()
-            .map(|m| {
-                let file_name = m.path.file_name().unwrap_or_default();
-                FuzzyFileSearchResult {
-                    root: m.root.to_string_lossy().to_string(),
-                    path: m.path.to_string_lossy().to_string(),
-                    match_type: match m.match_type {
-                        file_search_lib::MatchType::File => FuzzyFileSearchMatchType::File,
-                        file_search_lib::MatchType::Directory => FuzzyFileSearchMatchType::Directory,
-                    },
-                    file_name: file_name.to_string_lossy().to_string(),
-                    score: m.score,
-                    indices: m.indices,
-                }
+            .map(|mut m| {
+                let indices = m.indices.take();
+                fuzzy_file_search_result(&m, indices)
             })
             .collect::<Vec<_>>(),
         Ok(Err(err)) => {
@@ -81,11 +105,7 @@ pub(crate) async fn run_fuzzy_file_search(
         }
     };
 
-    files.sort_by(file_search_lib::cmp_by_score_desc_then_path_asc::<
-        FuzzyFileSearchResult,
-        _,
-        _,
-    >(|f| f.score, |f| f.path.as_str()));
+    sort_fuzzy_results(&mut files);
 
     files
 }
@@ -120,15 +140,8 @@ pub(crate) fn start_fuzzy_file_search_session(
     roots: Vec<String>,
     outgoing: Arc<OutgoingMessageSender>,
 ) -> anyhow::Result<FuzzyFileSearchSession> {
-    #[expect(clippy::expect_used)]
-    let limit = NonZero::new(MATCH_LIMIT).expect("MATCH_LIMIT should be a valid non-zero usize");
-    let cores = std::thread::available_parallelism()
-        .map(std::num::NonZero::get)
-        .unwrap_or(1);
-    let threads = cores.min(MAX_THREADS);
-    #[expect(clippy::expect_used)]
-    let threads = NonZero::new(threads.max(1)).expect("threads should be non-zero");
-    let search_dirs: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
+    let options = fuzzy_search_options();
+    let search_dirs = fuzzy_search_dirs(&roots);
     let canceled = Arc::new(AtomicBool::new(false));
 
     let shared = Arc::new(SessionShared {
@@ -144,12 +157,7 @@ pub(crate) fn start_fuzzy_file_search_session(
     });
     let session = file_search_lib::create_session(
         search_dirs,
-        file_search_lib::FileSearchOptions {
-            limit,
-            threads,
-            compute_indices: true,
-            ..Default::default()
-        },
+        options,
         reporter,
         Some(canceled),
     )?;
@@ -231,26 +239,9 @@ fn collect_files(snapshot: &file_search_lib::FileSearchSnapshot) -> Vec<FuzzyFil
     let mut files = snapshot
         .matches
         .iter()
-        .map(|m| {
-            let file_name = m.path.file_name().unwrap_or_default();
-            FuzzyFileSearchResult {
-                root: m.root.to_string_lossy().to_string(),
-                path: m.path.to_string_lossy().to_string(),
-                match_type: match m.match_type {
-                    file_search_lib::MatchType::File => FuzzyFileSearchMatchType::File,
-                    file_search_lib::MatchType::Directory => FuzzyFileSearchMatchType::Directory,
-                },
-                file_name: file_name.to_string_lossy().to_string(),
-                score: m.score,
-                indices: m.indices.clone(),
-            }
-        })
+        .map(|m| fuzzy_file_search_result(m, m.indices.clone()))
         .collect::<Vec<_>>();
 
-    files.sort_by(file_search_lib::cmp_by_score_desc_then_path_asc::<
-        FuzzyFileSearchResult,
-        _,
-        _,
-    >(|f| f.score, |f| f.path.as_str()));
+    sort_fuzzy_results(&mut files);
     files
 }

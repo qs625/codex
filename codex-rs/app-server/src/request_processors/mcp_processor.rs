@@ -35,6 +35,13 @@ fn codex_apps_auth_context(
     })
 }
 
+struct McpRuntimeRequestContext {
+    config: Config,
+    mcp_config: mcp_types::McpConfig,
+    auth: Option<AuthMethod>,
+    runtime_environment: McpRuntimeEnvironment,
+}
+
 pub(crate) trait McpProcessorRuntime: McpRefreshRuntime + Send + Sync {
     fn queue_strict_mcp_refresh(
         self: Arc<Self>,
@@ -191,6 +198,28 @@ impl McpRequestProcessor {
         Ok(McpServerRefreshResponse {})
     }
 
+    async fn load_mcp_runtime_context(
+        &self,
+    ) -> Result<McpRuntimeRequestContext, JSONRPCErrorError> {
+        let config =
+            load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None).await?;
+        let mcp_config = self.runtime.mcp_config(&config).await;
+        let auth = self.auth_manager.auth().await;
+        let environment_manager = Arc::clone(&self.environment_manager);
+        let environment = environment_manager
+            .default_environment()
+            .unwrap_or_else(|| environment_manager.local_environment());
+        // Requests without a thread have no turn cwd. This fallback is used
+        // only by executor-backed stdio MCPs whose config omits `cwd`.
+        let runtime_environment = mcp_runtime_environment(environment, config.cwd.to_path_buf());
+        Ok(McpRuntimeRequestContext {
+            config,
+            mcp_config,
+            auth,
+            runtime_environment,
+        })
+    }
+
     async fn mcp_server_oauth_login_response(
         &self,
         params: McpServerOauthLoginParams,
@@ -278,22 +307,12 @@ impl McpRequestProcessor {
         let request = request_id.clone();
 
         let outgoing = Arc::clone(&self.outgoing);
-        let config =
-            load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None).await?;
-        let mcp_config = self.runtime.mcp_config(&config).await;
-        let auth = self.auth_manager.auth().await;
-        let environment_manager = Arc::clone(&self.environment_manager);
-        let runtime_environment = match environment_manager.default_environment() {
-            Some(environment) => {
-                // Status listing has no turn cwd. This fallback is used only
-                // by executor-backed stdio MCPs whose config omits `cwd`.
-                mcp_runtime_environment(environment, config.cwd.to_path_buf())
-            }
-            None => mcp_runtime_environment(
-                environment_manager.local_environment(),
-                config.cwd.to_path_buf(),
-            ),
-        };
+        let McpRuntimeRequestContext {
+            config,
+            mcp_config,
+            auth,
+            runtime_environment,
+        } = self.load_mcp_runtime_context().await?;
 
         tokio::spawn(async move {
             Self::list_mcp_server_status_task(
@@ -385,19 +404,12 @@ impl McpRequestProcessor {
             return Ok(());
         }
 
-        let config =
-            load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None).await?;
-        let mcp_config = self.runtime.mcp_config(&config).await;
-        let auth = self.auth_manager.auth().await;
-        let runtime_environment = {
-            let environment_manager = Arc::clone(&self.environment_manager);
-            let environment = environment_manager
-                .default_environment()
-                .unwrap_or_else(|| environment_manager.local_environment());
-            // Resource reads without a thread have no turn cwd. This fallback
-            // is used only by executor-backed stdio MCPs whose config omits `cwd`.
-            mcp_runtime_environment(environment, config.cwd.to_path_buf())
-        };
+        let McpRuntimeRequestContext {
+            mcp_config,
+            auth,
+            runtime_environment,
+            ..
+        } = self.load_mcp_runtime_context().await?;
         let request_id = request_id.clone();
         let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
         let auth_context = codex_apps_auth_context(auth_snapshot.as_ref());
