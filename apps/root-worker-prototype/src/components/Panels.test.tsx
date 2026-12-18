@@ -139,7 +139,6 @@ function renderSidebar(
       localSidebar={sidebar}
       onArchiveRootThread={() => {}}
       onArchiveChatThread={() => {}}
-      onArchiveThread={() => {}}
       onCreateChatThread={() => {}}
       onOpenMenu={() => {}}
       onSelectSidebarTab={() => {}}
@@ -1498,7 +1497,6 @@ test("SidebarPanel tab buttons and new-thread button invoke their callbacks", ()
       localSidebar: makeLocalSidebar([root]),
       onArchiveRootThread: () => {},
       onArchiveChatThread: () => {},
-      onArchiveThread: () => {},
       onCreateChatThread: () => {},
       onOpenMenu: () => {},
       onSelectSidebarTab: (tab) => selectedTabs.push(tab),

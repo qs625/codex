@@ -4450,7 +4450,6 @@ function App() {
   const sidebarHandlersRef = useRef({
     archiveRootThread,
     archiveChatThread,
-    archiveThread,
     createBlankChatThread,
     setTreeMenu,
     selectThread,
@@ -4462,7 +4461,6 @@ function App() {
   sidebarHandlersRef.current = {
     archiveRootThread,
     archiveChatThread,
-    archiveThread,
     createBlankChatThread,
     setTreeMenu,
     selectThread,
@@ -4476,9 +4474,6 @@ function App() {
   }, []);
   const sidebarOnArchiveChatThread = useCallback((threadId: string) => {
     void sidebarHandlersRef.current.archiveChatThread(threadId);
-  }, []);
-  const sidebarOnArchiveThread = useCallback((threadId: string) => {
-    void sidebarHandlersRef.current.archiveThread(threadId);
   }, []);
   const sidebarOnCreateChatThread = useCallback(() => {
     void sidebarHandlersRef.current.createBlankChatThread();
@@ -4807,7 +4802,6 @@ function App() {
           localSidebar={localSidebar}
           onArchiveRootThread={sidebarOnArchiveRootThread}
           onArchiveChatThread={sidebarOnArchiveChatThread}
-          onArchiveThread={sidebarOnArchiveThread}
           onCreateChatThread={sidebarOnCreateChatThread}
           onOpenMenu={sidebarOnOpenMenu}
           onSelectSidebarTab={setSidebarTab}
