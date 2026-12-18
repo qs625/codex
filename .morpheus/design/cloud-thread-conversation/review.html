@@ -140,7 +140,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 
 <section id="step-04" data-review-step="4" data-review-status="self-checked">
 <h2><span class="n">04</span>已登录：账号条显示用户名；选中行直接进入对话</h2>
-<p class="sub">登录成功后左侧账号条显示用户名与「退出登录」；无需经过任何列表页，点击云端 agent tree 行即直接打开该 Agent 的 conversation tab，并立即调用 <code>connectCloudThread(threadId)</code> 开始连接：顶部显示「连接中」、主区是加载骨架、Composer 禁用。连接成功前不显示错误卡，也不伪造消息。</p>
+<p class="sub">登录成功后左侧账号条显示用户名与「退出登录」；无需经过任何列表页，点击云端 agent tree 行即直接打开该 Agent 的 conversation tab，并立即调用 <code>connectCloudThread(threadId)</code> 开始连接：顶部显示「连接中」、主区是加载骨架、Composer 禁用。连接成功前不显示错误卡，也不伪造消息。登录本身只在左侧账号条完成，主区不出现登录引导 / 等待 / 错误页面。</p>
 <div class="pair">
 <figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-04-logged-in-opened.png" data-caption="已登录并选中行：左侧账号条显示「马诗麒 / 已登录云端 / 退出登录」；云端 tree 行被选中，主区直接打开客服助手 conversation tab，顶部「连接中」，主区加载骨架，Composer 禁用。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-04-logged-in-opened.png" alt="已登录云端对话设计状态图：左侧账号条显示用户名，云端树选中客服助手，主区直接进入对话并显示连接中"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
 <div class="refbox"><h3>参考 · GitHub 只读文件页（采用 tree 选择）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 仓库页：左侧文件树负责定位对象，右侧内容区直接展示所选对象；采用「tree 选择 → 主区内容」关系。" data-source="真实参考截图 · 原归档 analysis-running-command-inspect/assets/reference-github-readonly.png"><img src="assets/ref-github-readonly.png" alt="GitHub 代码阅读页截图：左侧文件树，右侧代码内容"></button><p class="stepmeta"><b>采用：</b>左侧 tree 是云端 Agent 的唯一导航，点击即切换主区。<br><b>拒绝：</b>不把 tree 变成重复的中央表格或卡片网格。</p></div>
