@@ -376,7 +376,6 @@ pub(crate) fn build_guardian_review_session_config(
         Feature::SpawnCsv,
         Feature::MultiAgentV2,
         Feature::CodexHooks,
-        Feature::Plugins,
         Feature::WebSearchRequest,
         Feature::WebSearchCached,
     ] {

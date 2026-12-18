@@ -1,6 +1,5 @@
 pub use config_service::AgentCapabilityAllowlist;
 pub use config_service::AgentRoleConfig;
-pub use config_service::AgentRoleSource;
 pub use config_service::CONFIG_TOML_FILE;
 pub use config_service::Config;
 pub use config_service::ConfigBuilder;
@@ -35,7 +34,6 @@ pub use config_service::load_config_as_toml_with_cli_and_load_options_and_layer_
 pub use config_service::load_config_as_toml_with_cli_and_loader_overrides;
 pub use config_service::load_config_as_toml_with_cli_overrides;
 pub use config_service::log_dir;
-pub use config_service::plugin_config_layer_stack_from_config_layer_stack;
 pub use config_service::resolve_oss_provider;
 pub use config_service::resolve_profile_v2_config_path;
 pub use config_service::resolve_web_search_mode_for_turn;

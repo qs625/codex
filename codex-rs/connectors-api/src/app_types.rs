@@ -83,30 +83,5 @@ pub struct AppInfo {
     /// ```
     #[serde(default = "default_enabled")]
     pub is_enabled: bool,
-    #[serde(default)]
-    pub plugin_display_names: Vec<String>,
 }
 
-/// Connector app metadata summary for plugin responses.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct AppSummary {
-    pub id: String,
-    pub name: String,
-    pub description: Option<String>,
-    pub install_url: Option<String>,
-    pub needs_auth: bool,
-}
-
-impl From<AppInfo> for AppSummary {
-    fn from(value: AppInfo) -> Self {
-        Self {
-            id: value.id,
-            name: value.name,
-            description: value.description,
-            install_url: value.install_url,
-            needs_auth: false,
-        }
-    }
-}

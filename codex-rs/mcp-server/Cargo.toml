@@ -21,7 +21,6 @@ approval-service = { workspace = true }
 anyhow = { workspace = true }
 arg0 = { workspace = true }
 code-mode = { workspace = true }
-plugin-service = { workspace = true }
 skill-service = { workspace = true }
 exec-server = { workspace = true }
 permissions-service = { workspace = true }

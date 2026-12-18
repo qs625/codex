@@ -249,7 +249,7 @@ mod tests {
                 text: "<permissions instructions>body</permissions instructions>".to_string(),
             },
             ContentItem::InputText {
-                text: "persistent plugin instructions".to_string(),
+                text: "persistent developer instructions".to_string(),
             },
         ];
 

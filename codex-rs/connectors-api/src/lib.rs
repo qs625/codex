@@ -17,7 +17,6 @@ pub use app_types::AppInfo;
 pub use app_types::AppMetadata;
 pub use app_types::AppReview;
 pub use app_types::AppScreenshot;
-pub use app_types::AppSummary;
 pub use directory_cache::ConnectorDirectoryCacheContext;
 
 pub const CONNECTORS_CACHE_TTL: Duration = Duration::from_secs(3600);

@@ -26,12 +26,9 @@ use crate::request_processors::ExternalAgentConfigRequestProcessor;
 use crate::request_processors::FeedbackRequestProcessor;
 use crate::request_processors::FsRequestProcessor;
 use crate::request_processors::InitializeRequestProcessor;
-use crate::request_processors::MarketplaceRequestProcessor;
 use crate::request_processors::McpRequestProcessor;
-use crate::request_processors::PluginRequestProcessor;
 use crate::request_processors::ProcessExecRequestProcessor;
 use crate::request_processors::RemoteControlRequestProcessor;
-use crate::request_processors::remote_plugin_auth_from_codex_auth;
 use crate::request_processors::SearchRequestProcessor;
 use crate::request_processors::ThreadGoalRequestProcessor;
 use crate::request_processors::ThreadRequestProcessor;
@@ -69,7 +66,6 @@ use analytics::AnalyticsEventsClient;
 use analytics::AppServerRpcTransport;
 use arg0::Arg0DispatchPaths;
 use auth_types::AuthMode as LoginAuthMode;
-use chatgpt::workspace_settings;
 use exec_server::EnvironmentManager;
 use feedback::Feedback;
 use login::AuthManager;
@@ -81,11 +77,6 @@ use login::auth::ExternalAuthTokens;
 use login::model_provider_auth_manager;
 use terminal_detection::user_agent;
 use exec_server_api::ExecEnvironmentProvider;
-use plugin_service::PluginAnalyticsEventSink;
-use plugin_service::PluginsManager;
-use plugin_service::RemotePluginAuthFuture;
-use plugin_service::RemotePluginAuthProvider;
-use plugin_service_api::PluginTelemetryMetadata;
 use protocol::ThreadId;
 use protocol::protocol::SessionSource;
 use protocol::protocol::W3cTraceContext;
@@ -115,20 +106,6 @@ pub(crate) fn is_host_lifecycle_connection(
 
 const EXTERNAL_AUTH_REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
 
-struct LoginRemotePluginAuthProvider {
-    auth_manager: Arc<AuthManager>,
-}
-
-impl RemotePluginAuthProvider for LoginRemotePluginAuthProvider {
-    fn remote_plugin_auth(&self) -> RemotePluginAuthFuture {
-        let auth_manager = Arc::clone(&self.auth_manager);
-        Box::pin(async move {
-            let auth = auth_manager.auth().await;
-            remote_plugin_auth_from_codex_auth(auth.as_ref())
-        })
-    }
-}
-
 #[derive(Clone)]
 struct ExternalAuthRefreshBridge {
     outgoing: Arc<OutgoingMessageSender>,
@@ -140,21 +117,6 @@ fn external_auth_refresh_transport_error(message: String) -> ExternalAuthRefresh
 
 fn external_auth_refresh_protocol_error(message: String) -> ExternalAuthRefreshError {
     ExternalAuthRefreshError::permanent(message)
-}
-
-struct AppServerPluginAnalyticsEventSink {
-    analytics_events_client: AnalyticsEventsClient,
-}
-
-impl PluginAnalyticsEventSink for AppServerPluginAnalyticsEventSink {
-    fn track_plugin_installed(&self, plugin: PluginTelemetryMetadata) {
-        self.analytics_events_client.track_plugin_installed(plugin);
-    }
-
-    fn track_plugin_uninstalled(&self, plugin: PluginTelemetryMetadata) {
-        self.analytics_events_client
-            .track_plugin_uninstalled(plugin);
-    }
 }
 
 #[async_trait]
@@ -232,9 +194,7 @@ pub(crate) struct MessageProcessor {
     feedback_processor: FeedbackRequestProcessor,
     fs_processor: FsRequestProcessor,
     initialize_processor: InitializeRequestProcessor,
-    marketplace_processor: MarketplaceRequestProcessor,
     mcp_processor: McpRequestProcessor,
-    plugin_processor: PluginRequestProcessor,
     remote_control_processor: RemoteControlRequestProcessor,
     search_processor: SearchRequestProcessor,
     thread_goal_processor: ThreadGoalRequestProcessor,
@@ -589,7 +549,6 @@ pub(crate) struct MessageProcessorArgs {
     pub(crate) installation_id: String,
     pub(crate) rpc_transport: AppServerRpcTransport,
     pub(crate) remote_control_handle: Option<RemoteControlHandle>,
-    pub(crate) plugin_startup_tasks: crate::PluginStartupTasks,
 }
 
 impl MessageProcessor {
@@ -612,7 +571,6 @@ impl MessageProcessor {
             installation_id,
             rpc_transport,
             remote_control_handle,
-            plugin_startup_tasks,
         } = args;
         auth_manager.set_external_auth(Arc::new(ExternalAuthRefreshBridge {
             outgoing: outgoing.clone(),
@@ -629,12 +587,6 @@ impl MessageProcessor {
                 outgoing.clone(),
                 state_db.clone(),
             );
-        let plugins_manager = Arc::new(PluginsManager::new_with_restriction_product(
-            config.codex_home.to_path_buf(),
-            session_source.restriction_product(),
-        ));
-        let thread_service_plugin_runtime: plugin_service_api::SharedPluginRuntime =
-            plugins_manager.clone();
         let thread_service: Arc<ThreadService> =
             Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
                 let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
@@ -699,7 +651,6 @@ impl MessageProcessor {
                         config.bundled_skills_enabled(),
                         session_source.restriction_product(),
                     )),
-                    thread_service_plugin_runtime.clone(),
                     tool_service,
                     mcp_service,
                 )
@@ -721,25 +672,15 @@ impl MessageProcessor {
         if let Some(delay) = delay {
             thread_service.start_native_registry_count_diagnostic(delay);
         }
-        plugins_manager.set_plugin_analytics_event_sink(Arc::new(
-            AppServerPluginAnalyticsEventSink {
-                analytics_events_client: analytics_events_client.clone(),
-            },
-        ));
         let skill_service = thread_service.skill_service();
         let model_service = thread_service.model_service();
         let skills_watcher = SkillsWatcher::new(Arc::clone(&skill_service), outgoing.clone());
 
         let pending_thread_unloads = Arc::new(Mutex::new(HashSet::new()));
         let thread_lifecycle_locks = crate::thread_lifecycle_locks::ThreadLifecycleLocks::new();
-        let workspace_settings_cache =
-            Arc::new(workspace_settings::WorkspaceSettingsCache::default());
         let account_processor = AccountRequestProcessor::new(
             auth_manager.clone(),
             Arc::clone(&thread_service),
-            Arc::clone(&model_service),
-            Arc::clone(&skill_service),
-            Arc::clone(&plugins_manager),
             outgoing.clone(),
             Arc::clone(&config),
             config_manager.clone(),
@@ -748,11 +689,9 @@ impl MessageProcessor {
             auth_manager.clone(),
             Arc::clone(&thread_service),
             Arc::clone(&skill_service),
-            Arc::clone(&plugins_manager),
             Arc::clone(&config),
             config_manager.clone(),
             Arc::clone(&environment_manager),
-            Arc::clone(&workspace_settings_cache),
         );
         let command_exec_processor = CommandExecRequestProcessor::new(
             arg0_paths.clone(),
@@ -778,29 +717,12 @@ impl MessageProcessor {
             config_warnings,
             rpc_transport,
         );
-        let marketplace_processor = MarketplaceRequestProcessor::new(
-            Arc::clone(&config),
-            config_manager.clone(),
-            Arc::clone(&plugins_manager),
-        );
         let mcp_processor = McpRequestProcessor::new(
             auth_manager.clone(),
             Arc::clone(&thread_service),
             outgoing.clone(),
             config_manager.clone(),
             Arc::clone(&environment_manager),
-        );
-        let plugin_processor = PluginRequestProcessor::new(
-            auth_manager.clone(),
-            Arc::clone(&thread_service),
-            Arc::clone(&model_service),
-            Arc::clone(&skill_service),
-            Arc::clone(&plugins_manager),
-            outgoing.clone(),
-            analytics_events_client.clone(),
-            config_manager.clone(),
-            Arc::clone(&environment_manager),
-            Arc::clone(&workspace_settings_cache),
         );
         let remote_control_processor = RemoteControlRequestProcessor::new(remote_control_handle);
         let search_processor = SearchRequestProcessor::new(outgoing.clone());
@@ -851,35 +773,17 @@ impl MessageProcessor {
             state_db.clone(),
             Arc::clone(&skills_watcher),
         );
-        if matches!(plugin_startup_tasks, crate::PluginStartupTasks::Start) {
-            // Keep plugin startup warmups aligned at app-server startup.
-            let on_effective_plugins_changed =
-                plugin_processor.effective_plugins_changed_callback();
-            plugin_service::maybe_start_plugin_startup_tasks_for_config(
-                Arc::clone(&plugins_manager),
-                Arc::clone(&model_service),
-                &config.plugins_config_input(),
-                Arc::new(LoginRemotePluginAuthProvider {
-                    auth_manager: auth_manager.clone(),
-                }),
-                Some(on_effective_plugins_changed),
-            );
-        }
         let config_processor = ConfigRequestProcessor::new(
             outgoing.clone(),
             config_manager.clone(),
             auth_manager,
             thread_service.clone(),
             Arc::clone(&skill_service),
-            Arc::clone(&plugins_manager),
-            Arc::clone(&workspace_settings_cache),
-            analytics_events_client,
         );
         let external_agent_config_processor = ExternalAgentConfigRequestProcessor::new(
             outgoing.clone(),
             Arc::clone(&thread_service),
             Arc::clone(&skill_service),
-            Arc::clone(&plugins_manager),
             config_manager.clone(),
             config_processor.clone(),
             arg0_paths,
@@ -920,9 +824,7 @@ impl MessageProcessor {
             feedback_processor,
             fs_processor,
             initialize_processor,
-            marketplace_processor,
             mcp_processor,
-            plugin_processor,
             remote_control_processor,
             search_processor,
             thread_goal_processor,
@@ -1796,41 +1698,6 @@ impl MessageProcessor {
             ClientRequest::HooksList { params, .. } => {
                 self.catalog_processor.hooks_list(params).await
             }
-            ClientRequest::MarketplaceAdd { params, .. } => {
-                self.marketplace_processor.marketplace_add(params).await
-            }
-            ClientRequest::MarketplaceRemove { params, .. } => {
-                self.marketplace_processor.marketplace_remove(params).await
-            }
-            ClientRequest::MarketplaceUpgrade { params, .. } => {
-                self.marketplace_processor.marketplace_upgrade(params).await
-            }
-            ClientRequest::PluginList { params, .. } => {
-                self.plugin_processor.plugin_list(params).await
-            }
-            ClientRequest::PluginRead { params, .. } => {
-                self.plugin_processor.plugin_read(params).await
-            }
-            ClientRequest::PluginSkillRead { params, .. } => {
-                self.plugin_processor.plugin_skill_read(params).await
-            }
-            ClientRequest::PluginShareSave { params, .. } => {
-                self.plugin_processor.plugin_share_save(params).await
-            }
-            ClientRequest::PluginShareUpdateTargets { params, .. } => {
-                self.plugin_processor
-                    .plugin_share_update_targets(params)
-                    .await
-            }
-            ClientRequest::PluginShareList { params, .. } => {
-                self.plugin_processor.plugin_share_list(params).await
-            }
-            ClientRequest::PluginShareCheckout { params, .. } => {
-                self.plugin_processor.plugin_share_checkout(params).await
-            }
-            ClientRequest::PluginShareDelete { params, .. } => {
-                self.plugin_processor.plugin_share_delete(params).await
-            }
             ClientRequest::AppsList { params, .. } => {
                 // The host-owned `codex_apps` MCP server was removed (62b5e939),
                 // so no apps/connectors are ever available. Keep the RPC for
@@ -1846,12 +1713,6 @@ impl MessageProcessor {
             }
             ClientRequest::SkillsConfigWrite { params, .. } => {
                 self.catalog_processor.skills_config_write(params).await
-            }
-            ClientRequest::PluginInstall { params, .. } => {
-                self.plugin_processor.plugin_install(params).await
-            }
-            ClientRequest::PluginUninstall { params, .. } => {
-                self.plugin_processor.plugin_uninstall(params).await
             }
             ClientRequest::ModelList { params, .. } => {
                 self.catalog_processor.model_list(params).await

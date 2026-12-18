@@ -705,7 +705,6 @@ test("resource overview derives global project and effective resource config", (
             version: "user-v1",
             config: {
               skills: { enabled: ["ui-design"] },
-              plugins: { github: { enabled: true } },
             },
             disabledReason: null,
           },

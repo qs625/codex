@@ -50,7 +50,6 @@ function makeItem(itemId: string): ContextItem {
               description: "Create images",
               path: "/skills/imagegen/SKILL.md",
               scope: "system",
-              pluginId: null,
             },
           ],
           rootAliases: ["r3"],
@@ -65,9 +64,6 @@ function makeItem(itemId: string): ContextItem {
       } },
       { id: "agents", label: "Agents", text: "exact agents", structured: {
         type: "agents", agents: [{ name: "reviewer", description: "Independent review", source: null }], omittedCount: 1,
-      } },
-      { id: "plugins", label: "Plugins", text: "exact plugins", structured: {
-        type: "plugins", plugins: [{ displayName: "GitHub", description: "Repository access" }],
       } },
       { id: "role", label: "Agent Role", text: "Full captured role document", structured: {
         type: "agentRole", name: "owner", source: null,

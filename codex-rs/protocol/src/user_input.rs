@@ -103,7 +103,7 @@ pub enum UserInput {
     /// Explicit structured mention selected by the user.
     ///
     /// `path` identifies the exact mention target, for example
-    /// `app://<connector-id>` or `plugin://<plugin-name>@<marketplace-name>`.
+    /// `app://<connector-id>`.
     Mention { name: String, path: String },
     /// A structured annotation authored against a live Browser or App DOM surface.
     ConversationAnnotation {

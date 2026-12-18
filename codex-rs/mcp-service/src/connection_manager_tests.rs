@@ -51,8 +51,7 @@ fn create_test_tool(server_name: &str, tool_name: &str) -> ToolInfo {
         ),
         connector_id: None,
         connector_name: None,
-        plugin_display_names: Vec::new(),
-    }
+        }
 }
 
 fn create_test_tool_with_connector(
@@ -671,7 +670,6 @@ async fn list_all_tools_uses_startup_snapshot_while_client_is_pending() {
             startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
@@ -710,7 +708,6 @@ async fn list_all_tools_defers_a_cold_child_without_startup_snapshot() {
             startup_snapshot: None,
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
@@ -748,8 +745,7 @@ async fn list_all_tools_gathers_servers_concurrently_within_one_grace() {
                 startup_snapshot: None,
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
-                cancel_token: CancellationToken::new(),
+                    cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             },
         );
@@ -790,7 +786,6 @@ async fn list_all_tools_does_not_block_when_startup_snapshot_cache_hit_is_empty(
             startup_snapshot: Some(std::sync::Arc::new(Vec::new())),
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
@@ -827,7 +822,6 @@ async fn list_all_tools_uses_startup_snapshot_when_client_startup_fails() {
             startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
             startup_complete,
             startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
@@ -873,7 +867,6 @@ async fn list_all_tools_adds_server_metadata_to_cached_tools() {
             startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
@@ -920,8 +913,7 @@ async fn list_tools_for_server_matches_list_all_tools_filtered_to_that_server() 
                 startup_snapshot: Some(std::sync::Arc::new(tools)),
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
-                cancel_token: CancellationToken::new(),
+                    cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             },
         );
@@ -984,8 +976,7 @@ async fn list_tools_for_server_keeps_apps_connectors_under_cross_server_name_col
                 startup_snapshot: Some(std::sync::Arc::new(tools)),
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
-                cancel_token: CancellationToken::new(),
+                    cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             },
         );
@@ -1761,8 +1752,7 @@ async fn begin_shutdown_emits_one_event_per_server_and_is_idempotent() {
                 startup_snapshot: None,
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
-                cancel_token: CancellationToken::new(),
+                    cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             },
         );
@@ -1811,8 +1801,7 @@ fn idle_fixture_manager() -> McpConnectionManager {
                 startup_snapshot: None,
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
-                cancel_token: CancellationToken::new(),
+                    cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             },
         );
@@ -2458,7 +2447,6 @@ fn failing_client(error: String) -> AsyncManagedClient {
         startup_snapshot: None,
         startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
         cancel_token: CancellationToken::new(),
         child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
     }
@@ -2486,7 +2474,6 @@ impl ServerStarter for CancellingStarter {
             startup_snapshot: None,
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         }
@@ -2518,7 +2505,6 @@ fn scripted_client(tools: Vec<ToolInfo>) -> AsyncManagedClient {
         startup_snapshot: None,
         startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
         cancel_token: CancellationToken::new(),
         child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
     }
@@ -2585,7 +2571,6 @@ impl ServerStarter for TokenAwareStarter {
             startup_snapshot: None,
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token,
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         }
@@ -3164,7 +3149,6 @@ async fn failed_release_does_not_block_next_request_or_leak_in_flight() {
         startup_snapshot: None,
         startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
         cancel_token: CancellationToken::new(),
         child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
     };
@@ -3255,7 +3239,6 @@ fn ready_client_with_instructions(instructions: Option<&str>) -> AsyncManagedCli
         startup_snapshot: None,
         startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
         cancel_token: CancellationToken::new(),
         child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
     }
@@ -3322,7 +3305,6 @@ async fn ready_server_instructions_skips_still_initializing_servers() {
             startup_snapshot: None,
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },

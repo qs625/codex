@@ -56,7 +56,7 @@ fn session_flags_layer_count(config: &Config) -> usize {
 async fn role_derived_layers_do_not_relabel_explicit_caller_origin() {
     let (home, mut config) = test_config_with_cli_overrides(vec![
         ("skills.include_instructions".into(), TomlValue::Boolean(false)),
-        ("features.plugins".into(), TomlValue::Boolean(false)),
+        ("features.tool_search".into(), TomlValue::Boolean(false)),
     ]).await;
     let path = write_role_config(&home, "origin-role.toml",
         "developer_instructions = \"role origin fixture\"").await;
@@ -81,7 +81,7 @@ async fn role_derived_layers_do_not_relabel_explicit_caller_origin() {
     assert!(layers.iter().any(|layer| layer.is_role_derived()));
     assert!(!config.include_skill_instructions);
     assert_eq!(config.config_layer_stack.effective_config()
-        .get("features").and_then(|features| features.get("plugins"))
+        .get("features").and_then(|features| features.get("tool_search"))
         .and_then(TomlValue::as_bool), Some(false));
 }
 

@@ -25,7 +25,6 @@ fn service_and_input(
     ));
     let input = SkillsLoadInput::new(
         cwd.path().abs(),
-        Vec::new(),
         skill_stack(&config_layer_stack),
         bundled_skills_enabled_from_config_stack(&config_layer_stack),
     )
@@ -95,7 +94,6 @@ async fn different_allowlists_share_a_concurrent_load() {
         let config_layer_stack = config_stack(&codex_home, "");
         SkillsLoadInput::new(
             cwd.path().abs(),
-            Vec::new(),
             skill_stack(&config_layer_stack),
             bundled_skills_enabled_from_config_stack(&config_layer_stack),
         )
@@ -169,7 +167,6 @@ async fn different_roots_load_independently() {
     let input_for = |project: &TempDir| {
         SkillsLoadInput::new(
             project.path().abs(),
-            Vec::new(),
             skill_stack(&config_layer_stack),
             bundled_skills_enabled_from_config_stack(&config_layer_stack),
         )
@@ -269,7 +266,7 @@ async fn cancelled_root_scan_leader_does_not_wedge_waiters() {
         let service = Arc::clone(&service);
         let stack = config_layer_stack.clone();
         tokio::spawn(async move {
-            skills_for_config_with_stack(&service, &project_a, &stack, &[]).await
+            skills_for_config_with_stack(&service, &project_a, &stack).await
         })
     };
     // Wait deterministically for the leader to register and park on the gate.
@@ -283,7 +280,7 @@ async fn cancelled_root_scan_leader_does_not_wedge_waiters() {
     let _ = gate.send(true);
     let outcome = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        skills_for_config_with_stack(&service, &project_b, &config_layer_stack, &[]),
+        skills_for_config_with_stack(&service, &project_b, &config_layer_stack),
     )
     .await
     .expect("a fresh load must not hang after the leader was cancelled");

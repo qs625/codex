@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::path::Component;
 use std::path::Path;
 
 use crate::model::SkillLoadOutcome;
@@ -18,8 +17,8 @@ const DEFAULT_SKILL_METADATA_CHAR_BUDGET: usize = 8_000;
 const SKILL_METADATA_CONTEXT_WINDOW_PERCENT: usize = 2;
 const SKILL_DESCRIPTION_TRUNCATION_WARNING_THRESHOLD_CHARS: usize = 100;
 const APPROX_BYTES_PER_TOKEN: usize = 4;
-pub const SKILL_DESCRIPTION_TRUNCATED_WARNING: &str = "Skill descriptions were shortened to fit the skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills or plugins to leave more room for the rest.";
-pub const SKILL_DESCRIPTION_TRUNCATED_WARNING_WITH_PERCENT: &str = "Skill descriptions were shortened to fit the 2% skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills or plugins to leave more room for the rest.";
+pub const SKILL_DESCRIPTION_TRUNCATED_WARNING: &str = "Skill descriptions were shortened to fit the skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills to leave more room for the rest.";
+pub const SKILL_DESCRIPTION_TRUNCATED_WARNING_WITH_PERCENT: &str = "Skill descriptions were shortened to fit the 2% skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills to leave more room for the rest.";
 pub const SKILL_DESCRIPTIONS_REMOVED_WARNING_PREFIX: &str =
     "Exceeded skills context budget. All skill descriptions were removed and";
 pub const SKILLS_INTRO_WITH_ABSOLUTE_PATHS: &str = "A skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name, description, and file path so you can open the source for full instructions when using a specific skill.";
@@ -147,7 +146,6 @@ pub struct AvailableSkillFact {
     pub description: String,
     pub path: String,
     pub scope: SkillScope,
-    pub plugin_id: Option<String>,
 }
 
 impl AvailableSkills {
@@ -161,7 +159,6 @@ impl AvailableSkills {
                     description: skill.description.clone(),
                     path: skill.path.clone(),
                     scope: format!("{:?}", skill.scope).to_lowercase(),
-                    plugin_id: skill.plugin_id.clone(),
                 })
                 .collect(),
             root_aliases: self.skill_root_lines.clone(),
@@ -491,7 +488,6 @@ struct SkillLine<'a> {
     description: &'a str,
     path: String,
     scope: SkillScope,
-    plugin_id: Option<String>,
 }
 
 struct RenderedSkillLine {
@@ -535,7 +531,6 @@ impl<'a> SkillLine<'a> {
             description: skill.description.as_str(),
             path,
             scope: skill.scope,
-            plugin_id: skill.plugin_id.clone(),
         }
     }
 
@@ -545,7 +540,6 @@ impl<'a> SkillLine<'a> {
             description: description.to_string(),
             path: self.path.clone(),
             scope: self.scope,
-            plugin_id: self.plugin_id.clone(),
         }
     }
 
@@ -761,16 +755,9 @@ fn build_alias_plan(
         return None;
     }
 
-    let plugin_version_skill_counts =
-        plugin_version_skill_counts_for_skill_roots(skill_root_by_path.values());
     let alias_root_by_skill_root = used_roots
         .iter()
-        .map(|root| {
-            (
-                root.clone(),
-                alias_root_for_skill_root(root, &plugin_version_skill_counts),
-            )
-        })
+        .map(|root| (root.clone(), root.clone()))
         .collect::<HashMap<_, _>>();
     let alias_roots = ordered_alias_roots(&used_roots, &alias_root_by_skill_root)?;
     let root_aliases = alias_roots
@@ -812,37 +799,6 @@ fn ordered_alias_roots(
     Some(alias_roots)
 }
 
-fn alias_root_for_skill_root(
-    root: &AbsolutePathBuf,
-    plugin_version_skill_counts: &HashMap<AbsolutePathBuf, usize>,
-) -> AbsolutePathBuf {
-    let Some(plugin_version_base) = plugin_version_base(root.as_path()) else {
-        return root.clone();
-    };
-    let skill_count = plugin_version_skill_counts
-        .get(&plugin_version_base)
-        .copied()
-        .unwrap_or_default();
-    if skill_count > 1 {
-        root.clone()
-    } else {
-        plugin_marketplace_base(root.as_path()).unwrap_or_else(|| root.clone())
-    }
-}
-
-fn plugin_version_skill_counts_for_skill_roots<'a>(
-    skill_roots: impl Iterator<Item = &'a AbsolutePathBuf>,
-) -> HashMap<AbsolutePathBuf, usize> {
-    let mut counts = HashMap::new();
-    for root in skill_roots {
-        if let Some(plugin_version_base) = plugin_version_base(root.as_path()) {
-            let count = counts.entry(plugin_version_base).or_insert(0usize);
-            *count = count.saturating_add(1);
-        }
-    }
-    counts
-}
-
 fn aliased_metadata_overhead_cost(
     budget: SkillMetadataBudget,
     skill_root_lines: &[String],
@@ -864,36 +820,6 @@ fn build_skill_root_lines(roots: &[AbsolutePathBuf]) -> Vec<String> {
             format!("- `r{index}` = `{root_str}`")
         })
         .collect()
-}
-
-fn plugin_marketplace_base(path: &Path) -> Option<AbsolutePathBuf> {
-    let mut candidate = path;
-    while let Some(parent) = candidate.parent() {
-        if parent.file_name()?.to_str()? == "cache"
-            && parent.parent()?.file_name()?.to_str()? == "plugins"
-        {
-            return AbsolutePathBuf::from_absolute_path(candidate).ok();
-        }
-        candidate = parent;
-    }
-    None
-}
-
-fn plugin_version_base(path: &Path) -> Option<AbsolutePathBuf> {
-    let marketplace_base = plugin_marketplace_base(path)?;
-    let mut relative_components = path
-        .strip_prefix(marketplace_base.as_path())
-        .ok()?
-        .components();
-    let plugin = match relative_components.next()? {
-        Component::Normal(plugin) => plugin,
-        _ => return None,
-    };
-    let version = match relative_components.next()? {
-        Component::Normal(version) => version,
-        _ => return None,
-    };
-    AbsolutePathBuf::from_absolute_path(marketplace_base.join(plugin).join(version)).ok()
 }
 
 fn render_skill_path_with_aliases(skill: &SkillMetadata, plan: &AliasPlan) -> String {
@@ -984,7 +910,6 @@ mod tests {
             policy: None,
             path_to_skills_md: test_path_buf(&format!("/tmp/{name}/SKILL.md")).abs(),
             scope,
-            plugin_id: None,
         }
     }
 
@@ -1052,8 +977,7 @@ mod tests {
             products: Vec::new(),
         });
         let disabled = make_skill("disabled", SkillScope::System);
-        let mut alpha = make_skill_with_description("alpha", SkillScope::Repo, "é💡");
-        alpha.plugin_id = Some("plugin-id".to_string());
+        let alpha = make_skill_with_description("alpha", SkillScope::Repo, "é💡");
         let mut beta = make_skill_with_description("beta", SkillScope::User, "beta description");
         beta.short_description = Some("unused short description".to_string());
         let outcome = SkillLoadOutcome {
@@ -1089,14 +1013,12 @@ mod tests {
                         description: "é💡".to_string(),
                         path: alpha_path.to_string(),
                         scope: SkillScope::Repo,
-                        plugin_id: Some("plugin-id".to_string()),
                     },
                     AvailableSkillFact {
                         name: "beta".to_string(),
                         description: "beta description".to_string(),
                         path: beta_path.to_string(),
                         scope: SkillScope::User,
-                        plugin_id: None,
                     },
                 ],
                 report: SkillRenderReport {
@@ -1204,7 +1126,7 @@ mod tests {
         assert_eq!(
             rendered.warning_message,
             Some(
-                "Skill descriptions were shortened to fit the skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills or plugins to leave more room for the rest."
+                "Skill descriptions were shortened to fit the skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills to leave more room for the rest."
                     .to_string()
             )
         );
@@ -1337,7 +1259,7 @@ mod tests {
     #[test]
     fn outcome_rendering_uses_aliases_when_they_allow_more_skills_to_fit() {
         let root = test_path_buf(
-            "/Users/xl/.morpheus/plugins/cache/openai-curated/example/hash1234567890/skills-with-a-very-long-shared-prefix",
+            "/Users/xl/.morpheus/skills/example/hash1234567890/skills-with-a-very-long-shared-prefix",
         )
         .abs();
         let skills = (0..12)
@@ -1384,7 +1306,7 @@ mod tests {
                 "- `r0` = `{}`",
                 normalized_path(
                     &test_path_buf(
-                        "/Users/xl/.morpheus/plugins/cache/openai-curated/example/hash1234567890/skills-with-a-very-long-shared-prefix"
+                        "/Users/xl/.morpheus/skills/example/hash1234567890/skills-with-a-very-long-shared-prefix"
                     )
                     .abs()
                 )
@@ -1395,265 +1317,29 @@ mod tests {
         assert!(rendered_text.contains("r0/skill-11/SKILL.md"));
     }
 
-    #[test]
-    fn outcome_rendering_uses_marketplace_root_for_single_skill_plugin_versions() {
-        let github_root =
-            test_path_buf("/Users/xl/.morpheus/plugins/cache/openai-curated/github/hash123/skills")
-                .abs();
-        let marketplace_root = test_path_buf("/Users/xl/.morpheus/plugins/cache/openai-curated").abs();
-        let github = skill_with_path("github:gh-fix-ci", &github_root.join("gh-fix-ci/SKILL.md"));
-        let outcome = outcome_with_roots(vec![github.clone()], vec![github_root.clone()]);
-        let plan = build_alias_plan(
-            &outcome,
-            &[&github],
-            SkillMetadataBudget::Characters(usize::MAX),
-        )
-        .expect("alias plan should build");
 
-        assert_eq!(
-            plan.aliases.skill_root_lines,
-            vec![format!("- `r0` = `{}`", normalized_path(&marketplace_root))]
-        );
-        assert_eq!(
-            render_skill_path_with_aliases(
-                &skill_with_path("github:gh-fix-ci", &github_root.join("gh-fix-ci/SKILL.md")),
-                &plan
-            ),
-            "r0/github/hash123/skills/gh-fix-ci/SKILL.md"
-        );
-    }
+
+
+
+
 
     #[test]
-    fn outcome_rendering_uses_skill_root_for_multiple_skills_in_one_plugin_version() {
-        let github_root =
-            test_path_buf("/Users/xl/.morpheus/plugins/cache/openai-curated/github/hash123/skills")
-                .abs();
-        let fix_ci = skill_with_path("github:gh-fix-ci", &github_root.join("gh-fix-ci/SKILL.md"));
-        let yeet = skill_with_path("github:yeet", &github_root.join("yeet/SKILL.md"));
-        let outcome = outcome_with_roots(
-            vec![fix_ci.clone(), yeet.clone()],
-            vec![github_root.clone()],
-        );
-        let plan = build_alias_plan(
-            &outcome,
-            &[&fix_ci, &yeet],
-            SkillMetadataBudget::Characters(usize::MAX),
-        )
-        .expect("alias plan should build");
-
-        assert_eq!(
-            plan.aliases.skill_root_lines,
-            vec![format!("- `r0` = `{}`", normalized_path(&github_root))]
-        );
-        assert_eq!(
-            render_skill_path_with_aliases(
-                &skill_with_path("github:gh-fix-ci", &github_root.join("gh-fix-ci/SKILL.md")),
-                &plan
-            ),
-            "r0/gh-fix-ci/SKILL.md"
-        );
-        assert_eq!(
-            render_skill_path_with_aliases(
-                &skill_with_path("github:yeet", &github_root.join("yeet/SKILL.md")),
-                &plan
-            ),
-            "r0/yeet/SKILL.md"
-        );
-    }
-
-    #[test]
-    fn outcome_rendering_counts_plugin_version_skills_before_budget_omission() {
-        let root = test_path_buf(
-            "/Users/xl/.morpheus/plugins/cache/openai-curated/example/hash1234567890/skills-with-a-very-long-shared-prefix",
-        )
-        .abs();
-        let alpha = skill_with_path("alpha-skill", &root.join("alpha/SKILL.md"));
-        let beta = skill_with_path("beta-skill", &root.join("beta/SKILL.md"));
-        let outcome = outcome_with_roots(vec![alpha.clone(), beta.clone()], vec![root.clone()]);
-        let plan = build_alias_plan(
-            &outcome,
-            &[&alpha, &beta],
-            SkillMetadataBudget::Characters(usize::MAX),
-        )
-        .expect("alias plan should build");
-        let alpha_cost = SkillMetadataBudget::Characters(usize::MAX).cost(&format!(
-            "{}\n",
-            SkillLine::with_path(&alpha, render_skill_path_with_aliases(&alpha, &plan))
-                .render_minimum()
-        ));
-        let rendered = build_aliased_available_skills(
-            &outcome,
-            &[&alpha, &beta],
-            SkillMetadataBudget::Characters(plan.table_cost + alpha_cost),
-        )
-        .expect("skills should render");
-
-        assert_eq!(rendered.report.included_count, 1);
-        assert_eq!(
-            rendered.skill_root_lines,
-            vec![format!("- `r0` = `{}`", normalized_path(&root))]
-        );
-        assert_eq!(
-            rendered.skill_lines,
-            vec!["- alpha-skill: (file: r0/alpha/SKILL.md)"]
-        );
-    }
-
-    #[test]
-    fn outcome_rendering_uses_each_skill_root_for_multiple_roots_in_one_plugin_version() {
-        let skills_root =
-            test_path_buf("/Users/xl/.morpheus/plugins/cache/openai-curated/github/hash123/skills")
-                .abs();
-        let extra_root = test_path_buf(
-            "/Users/xl/.morpheus/plugins/cache/openai-curated/github/hash123/extra-skills",
-        )
-        .abs();
-        let fix_ci = skill_with_path("github:gh-fix-ci", &skills_root.join("gh-fix-ci/SKILL.md"));
-        let yeet = skill_with_path("github:yeet", &extra_root.join("yeet/SKILL.md"));
-        let outcome = outcome_with_roots(
-            vec![fix_ci.clone(), yeet.clone()],
-            vec![skills_root.clone(), extra_root.clone()],
-        );
-        let plan = build_alias_plan(
-            &outcome,
-            &[&fix_ci, &yeet],
-            SkillMetadataBudget::Characters(usize::MAX),
-        )
-        .expect("alias plan should build");
-
-        assert_eq!(
-            plan.aliases.skill_root_lines,
-            vec![
-                format!("- `r0` = `{}`", normalized_path(&skills_root)),
-                format!("- `r1` = `{}`", normalized_path(&extra_root)),
-            ]
-        );
-        assert_eq!(
-            render_skill_path_with_aliases(
-                &skill_with_path("github:gh-fix-ci", &skills_root.join("gh-fix-ci/SKILL.md")),
-                &plan
-            ),
-            "r0/gh-fix-ci/SKILL.md"
-        );
-        assert_eq!(
-            render_skill_path_with_aliases(
-                &skill_with_path("github:yeet", &extra_root.join("yeet/SKILL.md")),
-                &plan
-            ),
-            "r1/yeet/SKILL.md"
-        );
-    }
-
-    #[test]
-    fn outcome_rendering_extracts_plugin_marketplace_root_for_multiple_plugins() {
-        let github_root =
-            test_path_buf("/Users/xl/.morpheus/plugins/cache/openai-curated/github/hash123/skills")
-                .abs();
-        let slack_root =
-            test_path_buf("/Users/xl/.morpheus/plugins/cache/openai-curated/slack/hash456/skills")
-                .abs();
-        let marketplace_root = test_path_buf("/Users/xl/.morpheus/plugins/cache/openai-curated").abs();
-        let github = skill_with_path("github:gh-fix-ci", &github_root.join("gh-fix-ci/SKILL.md"));
-        let slack = skill_with_path(
-            "slack:daily-digest",
-            &slack_root.join("daily-digest/SKILL.md"),
-        );
-        let outcome = outcome_with_roots(
-            vec![github.clone(), slack.clone()],
-            vec![github_root.clone(), slack_root.clone()],
-        );
-        let plan = build_alias_plan(
-            &outcome,
-            &[&github, &slack],
-            SkillMetadataBudget::Characters(usize::MAX),
-        )
-        .expect("alias plan should build");
-
-        assert_eq!(
-            plan.aliases.skill_root_lines,
-            vec![format!("- `r0` = `{}`", normalized_path(&marketplace_root))]
-        );
-        assert_eq!(
-            render_skill_path_with_aliases(
-                &skill_with_path("github:gh-fix-ci", &github_root.join("gh-fix-ci/SKILL.md")),
-                &plan
-            ),
-            "r0/github/hash123/skills/gh-fix-ci/SKILL.md"
-        );
-        assert_eq!(
-            render_skill_path_with_aliases(
-                &skill_with_path(
-                    "slack:daily-digest",
-                    &slack_root.join("daily-digest/SKILL.md")
-                ),
-                &plan
-            ),
-            "r0/slack/hash456/skills/daily-digest/SKILL.md"
-        );
-    }
-
-    #[test]
-    fn outcome_rendering_uses_one_marketplace_root_for_multiple_plugin_versions() {
-        let skills_root =
-            test_path_buf("/Users/xl/.morpheus/plugins/cache/openai-curated/github/hash123/skills")
-                .abs();
-        let extra_root = test_path_buf(
-            "/Users/xl/.morpheus/plugins/cache/openai-curated/github/hash456/extra-skills",
-        )
-        .abs();
-        let marketplace_root = test_path_buf("/Users/xl/.morpheus/plugins/cache/openai-curated").abs();
-        let fix_ci = skill_with_path("github:gh-fix-ci", &skills_root.join("gh-fix-ci/SKILL.md"));
-        let yeet = skill_with_path("github:yeet", &extra_root.join("yeet/SKILL.md"));
-        let outcome = outcome_with_roots(
-            vec![fix_ci.clone(), yeet.clone()],
-            vec![skills_root.clone(), extra_root.clone()],
-        );
-        let plan = build_alias_plan(
-            &outcome,
-            &[&fix_ci, &yeet],
-            SkillMetadataBudget::Characters(usize::MAX),
-        )
-        .expect("alias plan should build");
-
-        assert_eq!(
-            plan.aliases.skill_root_lines,
-            vec![format!("- `r0` = `{}`", normalized_path(&marketplace_root))]
-        );
-        assert_eq!(
-            render_skill_path_with_aliases(
-                &skill_with_path("github:gh-fix-ci", &skills_root.join("gh-fix-ci/SKILL.md")),
-                &plan
-            ),
-            "r0/github/hash123/skills/gh-fix-ci/SKILL.md"
-        );
-        assert_eq!(
-            render_skill_path_with_aliases(
-                &skill_with_path("github:yeet", &extra_root.join("yeet/SKILL.md")),
-                &plan
-            ),
-            "r0/github/hash456/extra-skills/yeet/SKILL.md"
-        );
-    }
-
-    #[test]
-    fn structured_skills_share_selected_path_description_scope_and_plugin_id() {
-        let mut skill = make_skill_with_description("plugin:skill", SkillScope::Repo, "abcdef");
-        skill.plugin_id = Some("plugin-id".to_string());
+    fn structured_skills_share_selected_path_description_scope() {
+        let skill = make_skill_with_description("skill", SkillScope::Repo, "abcdef");
         let rendered = build_available_skills_from_lines(
             vec![SkillLine::with_path(&skill, "r0/skill/SKILL.md".to_string())],
             1,
             SkillMetadataBudget::Characters(usize::MAX),
             SkillPathAliases {
-                skill_root_lines: vec!["- `r0` = `/plugins/plugin`".to_string()],
+                skill_root_lines: vec!["- `r0` = `/skills/example`".to_string()],
             },
         )
         .expect("rendered skills");
         let fact = rendered.structured_fact();
-        assert_eq!(fact.root_aliases, vec!["- `r0` = `/plugins/plugin`"]);
+        assert_eq!(fact.root_aliases, vec!["- `r0` = `/skills/example`"]);
         assert_eq!(fact.skills[0].path, "r0/skill/SKILL.md");
         assert_eq!(fact.skills[0].description, "abcdef");
         assert_eq!(fact.skills[0].scope, "repo");
-        assert_eq!(fact.skills[0].plugin_id.as_deref(), Some("plugin-id"));
         assert_eq!(fact.omitted_count, 0);
     }
 

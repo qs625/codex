@@ -28,7 +28,6 @@ use app_server_protocol::NetworkRequirements;
 use app_server_protocol::NetworkUnixSocketPermission;
 use app_server_protocol::SandboxMode;
 use analytics::AnalyticsEventsClient;
-use chatgpt::workspace_settings;
 use config_types::HookEventsToml;
 use config_types::HookHandlerConfig as CoreHookHandlerConfig;
 use config_types::ManagedHooksRequirementsToml;
@@ -46,8 +45,6 @@ use config_service::NetworkUnixSocketPermissionsToml;
 use config_service::SandboxModeRequirement as CoreSandboxModeRequirement;
 use futures::future::BoxFuture;
 use model_service::create_model_provider_for_id;
-use plugin_service::PluginsManager;
-use plugin_service_api::PluginId;
 use protocol::config_types::WebSearchMode;
 use serde_json::json;
 use skill_service_api::SharedSkillServiceApi;
@@ -60,9 +57,7 @@ const SUPPORTED_EXPERIMENTAL_FEATURE_ENABLEMENT: &[&str] = &[
     "apps",
     "memories",
     "mentions_v2",
-    "plugins",
     "tool_search",
-    "tool_suggest",
     "tool_call_mcp_elicitation",
 ];
 
@@ -155,9 +150,6 @@ pub(crate) struct ConfigRequestProcessor {
     auth_manager: Arc<AuthManager>,
     reload_runtime: Arc<dyn ConfigReloadRuntime>,
     skill_service: SharedSkillServiceApi,
-    plugins_manager: Arc<PluginsManager>,
-    workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
-    analytics_events_client: AnalyticsEventsClient,
 }
 
 impl ConfigRequestProcessor {
@@ -168,9 +160,6 @@ impl ConfigRequestProcessor {
         auth_manager: Arc<AuthManager>,
         thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,
-        plugins_manager: Arc<PluginsManager>,
-        workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
-        analytics_events_client: AnalyticsEventsClient,
     ) -> Self {
         let reload_runtime: Arc<dyn ConfigReloadRuntime> = thread_service;
         Self {
@@ -179,9 +168,6 @@ impl ConfigRequestProcessor {
             auth_manager,
             reload_runtime,
             skill_service,
-            plugins_manager,
-            workspace_settings_cache,
-            analytics_events_client,
         }
     }
 
@@ -290,7 +276,6 @@ impl ConfigRequestProcessor {
     }
 
     pub(crate) async fn handle_config_mutation(&self) {
-        self.plugins_manager.clear_cache();
         self.skill_service.clear_cache();
     }
 
@@ -321,15 +306,11 @@ impl ConfigRequestProcessor {
         &self,
         params: ConfigValueWriteParams,
     ) -> Result<ConfigWriteResponse, JSONRPCErrorError> {
-        let pending_changes = plugin_service::toggles::collect_plugin_enabled_candidates(
-            [(&params.key_path, &params.value)].into_iter(),
-        );
         let response = self
             .config_manager
             .write_value(params)
             .await
             .map_err(map_error)?;
-        self.emit_plugin_toggle_events(pending_changes).await;
         Ok(response)
     }
 
@@ -338,18 +319,11 @@ impl ConfigRequestProcessor {
         params: ConfigBatchWriteParams,
     ) -> Result<ConfigWriteResponse, JSONRPCErrorError> {
         let reload_user_config = params.reload_user_config;
-        let pending_changes = plugin_service::toggles::collect_plugin_enabled_candidates(
-            params
-                .edits
-                .iter()
-                .map(|edit| (&edit.key_path, &edit.value)),
-        );
         let response = self
             .config_manager
             .batch_write(params)
             .await
             .map_err(map_error)?;
-        self.emit_plugin_toggle_events(pending_changes).await;
         if reload_user_config {
             self.reload_user_config().await;
         }
@@ -426,26 +400,6 @@ impl ConfigRequestProcessor {
             .await;
     }
 
-    async fn emit_plugin_toggle_events(
-        &self,
-        pending_changes: std::collections::BTreeMap<String, bool>,
-    ) {
-        for (plugin_id, enabled) in pending_changes {
-            let Ok(plugin_id) = PluginId::parse(&plugin_id) else {
-                continue;
-            };
-            let metadata = plugin_service::loader::installed_plugin_telemetry_metadata(
-                self.config_manager.codex_home(),
-                &plugin_id,
-            )
-            .await;
-            if enabled {
-                self.analytics_events_client.track_plugin_enabled(metadata);
-            } else {
-                self.analytics_events_client.track_plugin_disabled(metadata);
-            }
-        }
-    }
 }
 
 fn map_requirements_toml_to_api(requirements: ConfigRequirementsToml) -> ConfigRequirements {
@@ -799,19 +753,12 @@ mod tests {
             /* bundled_skills_enabled */ false,
             Some(Product::Codex),
         ));
-        let plugins_manager = Arc::new(PluginsManager::new_with_restriction_product(
-            temp_dir.path().to_path_buf(),
-            Some(Product::Codex),
-        ));
         let processor = ConfigRequestProcessor {
             outgoing,
             config_manager,
             auth_manager,
             reload_runtime: reload_runtime.clone(),
             skill_service,
-            plugins_manager,
-            workspace_settings_cache: Arc::default(),
-            analytics_events_client: AnalyticsEventsClient::disabled(),
         };
         Ok((processor, reload_runtime))
     }
@@ -835,7 +782,7 @@ mod tests {
         std::fs::write(&configured, "Configured User disk instructions")?;
         std::fs::write(&project_file, "Project instructions")?;
         std::fs::write(home.join("config.toml"), format!(
-            "instruction_files=[{}]\n[features]\nplugins=false\n[projects.{}]\ntrust_level='trusted'\n",
+            "instruction_files=[{}]\n[projects.{}]\ntrust_level='trusted'\n",
             serde_json::to_string(&configured.to_string_lossy())?,
             serde_json::to_string(&cwd.to_string_lossy())?,
         ))?;

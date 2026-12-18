@@ -23,7 +23,6 @@ async-utils = { workspace = true }
 skill-service-api = { workspace = true }
 config-types = { workspace = true }
 file-system = { workspace = true }
-plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 skills = { workspace = true }
 utils-absolute-path = { workspace = true }

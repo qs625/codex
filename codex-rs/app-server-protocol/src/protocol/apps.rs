@@ -3,7 +3,6 @@ pub use connectors_api::AppInfo;
 pub use connectors_api::AppMetadata;
 pub use connectors_api::AppReview;
 pub use connectors_api::AppScreenshot;
-pub use connectors_api::AppSummary;
 #[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use schemars::JsonSchema;

@@ -543,109 +543,6 @@ fn filter_mcp_servers_by_allowlist_blocks_all_when_empty() {
     );
 }
 
-#[test]
-fn filter_plugin_mcp_servers_by_allowlist_enforces_plugin_and_identity_rules() {
-    const MATCHED_SERVER: &str = "matched-should-allow";
-    const MISMATCHED_SERVER: &str = "mismatched-should-disable";
-    const UNLISTED_SERVER: &str = "unlisted-should-disable";
-    const GOOD_CMD: &str = "good-cmd";
-
-    let mut servers = HashMap::from([
-        (MATCHED_SERVER.to_string(), stdio_mcp(GOOD_CMD)),
-        (MISMATCHED_SERVER.to_string(), stdio_mcp("bad-cmd")),
-        (
-            UNLISTED_SERVER.to_string(),
-            http_mcp("https://example.com/mcp"),
-        ),
-    ]);
-    let source = RequirementSource::CloudRequirements;
-    let requirements = Sourced::new(
-        BTreeMap::from([(
-            "sample@test".to_string(),
-            config_service::PluginRequirementsToml {
-                mcp_servers: Some(BTreeMap::from([
-                    (
-                        MATCHED_SERVER.to_string(),
-                        McpServerRequirement {
-                            identity: McpServerIdentity::Command {
-                                command: GOOD_CMD.to_string(),
-                            },
-                        },
-                    ),
-                    (
-                        MISMATCHED_SERVER.to_string(),
-                        McpServerRequirement {
-                            identity: McpServerIdentity::Command {
-                                command: GOOD_CMD.to_string(),
-                            },
-                        },
-                    ),
-                ])),
-            },
-        )]),
-        source.clone(),
-    );
-
-    filter_plugin_mcp_servers_by_requirements("sample@test", &mut servers, Some(&requirements));
-
-    let reason = Some(McpServerDisabledReason::Requirements { source });
-    assert_eq!(
-        servers
-            .iter()
-            .map(|(name, server)| (
-                name.clone(),
-                (server.enabled, server.disabled_reason.clone())
-            ))
-            .collect::<HashMap<String, (bool, Option<McpServerDisabledReason>)>>(),
-        HashMap::from([
-            (MATCHED_SERVER.to_string(), (true, None)),
-            (MISMATCHED_SERVER.to_string(), (false, reason.clone())),
-            (UNLISTED_SERVER.to_string(), (false, reason)),
-        ])
-    );
-}
-
-#[test]
-fn filter_plugin_mcp_servers_by_allowlist_blocks_unlisted_plugin() {
-    let mut servers = HashMap::from([("server-a".to_string(), stdio_mcp("cmd-a"))]);
-    let source = RequirementSource::CloudRequirements;
-    let requirements = Sourced::new(
-        BTreeMap::from([(
-            "other@test".to_string(),
-            config_service::PluginRequirementsToml {
-                mcp_servers: Some(BTreeMap::from([(
-                    "server-a".to_string(),
-                    McpServerRequirement {
-                        identity: McpServerIdentity::Command {
-                            command: "cmd-a".to_string(),
-                        },
-                    },
-                )])),
-            },
-        )]),
-        source.clone(),
-    );
-
-    filter_plugin_mcp_servers_by_requirements("sample@test", &mut servers, Some(&requirements));
-
-    assert_eq!(
-        servers
-            .iter()
-            .map(|(name, server)| (
-                name.clone(),
-                (server.enabled, server.disabled_reason.clone())
-            ))
-            .collect::<HashMap<String, (bool, Option<McpServerDisabledReason>)>>(),
-        HashMap::from([(
-            "server-a".to_string(),
-            (
-                false,
-                Some(McpServerDisabledReason::Requirements { source })
-            )
-        )])
-    );
-}
-
 #[tokio::test]
 async fn rebuild_preserving_session_layers_refreshes_requirements() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
@@ -856,156 +753,26 @@ async fn rebuild_preserving_session_layers_refreshes_requirements() -> std::io::
 }
 
 #[tokio::test]
-async fn rebuild_preserving_session_layers_refreshes_plugin_derived_mcp_config()
--> anyhow::Result<()> {
+async fn to_mcp_config_applies_mcp_cloud_requirements() -> anyhow::Result<()> {
     let codex_home = TempDir::new()?;
-    let plugin_root = codex_home
-        .path()
-        .join("plugins/cache")
-        .join("test/sample/local");
-    std::fs::create_dir_all(plugin_root.join(".codex-plugin"))?;
-    std::fs::write(
-        plugin_root.join(".codex-plugin/plugin.json"),
-        r#"{"name":"sample"}"#,
-    )?;
-    std::fs::write(
-        plugin_root.join(".mcp.json"),
-        r#"{
-  "mcpServers": {
-    "sample": {
-      "type": "http",
-      "url": "https://sample.example/mcp"
-    }
-  }
-}"#,
-    )?;
-
-    let user_file = AbsolutePathBuf::resolve_path_against_base(CONFIG_TOML_FILE, codex_home.path());
-    let refreshed_layer_stack = ConfigLayerStack::new(
-        vec![ConfigLayerEntry::new(
-            config_types::ConfigLayerSource::User {
-                file: user_file.clone(),
-                profile: None,
-            },
-            toml::toml! {
-                [features]
-                plugins = true
-
-                [plugins."sample@test"]
-                enabled = true
-            }
-            .into(),
-        )],
-        Default::default(),
-        Default::default(),
-    )?;
-    let refreshed_config = Config::load_config_with_layer_stack(
-        LOCAL_FS.as_ref(),
-        refreshed_layer_stack.effective_config().try_into()?,
-        ConfigOverrides {
-            cwd: Some(codex_home.path().to_path_buf()),
-            ..Default::default()
-        },
-        codex_home.abs(),
-        refreshed_layer_stack,
-    )
-    .await?;
-    let thread_layer_stack = ConfigLayerStack::new(
-        vec![ConfigLayerEntry::new(
-            config_types::ConfigLayerSource::User {
-                file: user_file,
-                profile: None,
-            },
-            toml::toml! {
-                [features]
-                plugins = false
-
-                [plugins."sample@test"]
-                enabled = true
-            }
-            .into(),
-        )],
-        Default::default(),
-        Default::default(),
-    )?;
-    let thread_config = Config::load_config_with_layer_stack(
-        LOCAL_FS.as_ref(),
-        thread_layer_stack.effective_config().try_into()?,
-        ConfigOverrides {
-            cwd: Some(codex_home.path().to_path_buf()),
-            ..Default::default()
-        },
-        codex_home.abs(),
-        thread_layer_stack,
-    )
-    .await?;
-    let config = thread_config
-        .rebuild_preserving_session_layers(&refreshed_config)
-        .await?;
-    let plugin_runtime = TestPluginRuntime::with_mcp_servers([(
-        "sample".to_string(),
-        http_mcp("https://sample.example/mcp"),
-    )]);
-    let mcp_config = config.to_mcp_config(&plugin_runtime).await;
-
-    assert_eq!(
-        mcp_config.configured_mcp_servers.get("sample"),
-        Some(&http_mcp("https://sample.example/mcp"))
-    );
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn to_mcp_config_applies_plugin_mcp_cloud_requirements() -> anyhow::Result<()> {
-    let codex_home = TempDir::new()?;
-    let plugin_root = codex_home
-        .path()
-        .join("plugins/cache")
-        .join("test/sample/local");
-    std::fs::create_dir_all(plugin_root.join(".codex-plugin"))?;
-    std::fs::write(
-        plugin_root.join(".codex-plugin/plugin.json"),
-        r#"{"name":"sample"}"#,
-    )?;
-    std::fs::write(
-        plugin_root.join(".mcp.json"),
-        r#"{
-  "mcpServers": {
-    "sample": {
-      "type": "http",
-      "url": "https://sample.example/mcp"
-    },
-    "unlisted": {
-      "type": "http",
-      "url": "https://unlisted.example/mcp"
-    }
-  }
-}"#,
-    )?;
     std::fs::write(
         codex_home.path().join(CONFIG_TOML_FILE),
         r#"
-[features]
-plugins = true
+[mcp_servers.sample]
+url = "https://sample.example/mcp"
 
-[plugins."sample@test"]
-enabled = true
+[mcp_servers.unlisted]
+url = "https://unlisted.example/mcp"
 "#,
     )?;
 
     let requirements = config_service::ConfigRequirementsToml {
-        plugins: Some(BTreeMap::from([(
-            "sample@test".to_string(),
-            config_service::PluginRequirementsToml {
-                mcp_servers: Some(BTreeMap::from([(
-                    "sample".to_string(),
-                    McpServerRequirement {
-                        identity: McpServerIdentity::Url {
-                            url: "https://sample.example/mcp".to_string(),
-                        },
-                    },
-                )])),
+        mcp_servers: Some(BTreeMap::from([(
+            "sample".to_string(),
+            McpServerRequirement {
+                identity: McpServerIdentity::Url {
+                    url: "https://sample.example/mcp".to_string(),
+                },
             },
         )])),
         ..Default::default()
@@ -1017,14 +784,7 @@ enabled = true
         }))
         .build()
         .await?;
-    let plugin_runtime = TestPluginRuntime::with_mcp_servers([
-        ("sample".to_string(), http_mcp("https://sample.example/mcp")),
-        (
-            "unlisted".to_string(),
-            http_mcp("https://unlisted.example/mcp"),
-        ),
-    ]);
-    let mcp_config = config.to_mcp_config(&plugin_runtime).await;
+    let mcp_config = config.to_mcp_config().await;
 
     assert_eq!(
         mcp_config
@@ -1049,36 +809,13 @@ enabled = true
 }
 
 #[tokio::test]
-async fn to_mcp_config_empty_mcp_requirements_disable_plugin_mcps() -> anyhow::Result<()> {
+async fn to_mcp_config_empty_mcp_requirements_disable_configured_mcps() -> anyhow::Result<()> {
     let codex_home = TempDir::new()?;
-    let plugin_root = codex_home
-        .path()
-        .join("plugins/cache")
-        .join("test/sample/local");
-    std::fs::create_dir_all(plugin_root.join(".codex-plugin"))?;
-    std::fs::write(
-        plugin_root.join(".codex-plugin/plugin.json"),
-        r#"{"name":"sample"}"#,
-    )?;
-    std::fs::write(
-        plugin_root.join(".mcp.json"),
-        r#"{
-  "mcpServers": {
-    "sample": {
-      "type": "http",
-      "url": "https://sample.example/mcp"
-    }
-  }
-}"#,
-    )?;
     std::fs::write(
         codex_home.path().join(CONFIG_TOML_FILE),
         r#"
-[features]
-plugins = true
-
-[plugins."sample@test"]
-enabled = true
+[mcp_servers.sample]
+url = "https://sample.example/mcp"
 "#,
     )?;
 
@@ -1093,11 +830,7 @@ enabled = true
         }))
         .build()
         .await?;
-    let plugin_runtime = TestPluginRuntime::with_mcp_servers([(
-        "sample".to_string(),
-        http_mcp("https://sample.example/mcp"),
-    )]);
-    let mcp_config = config.to_mcp_config(&plugin_runtime).await;
+    let mcp_config = config.to_mcp_config().await;
 
     assert_eq!(
         mcp_config

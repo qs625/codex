@@ -627,43 +627,10 @@ impl ConfigRequestProcessor {
         instructions.sources = paths.into_iter().map(|path| ConfigWorkspaceResource {
             name: path.as_path().file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), path, enabled: true,
         }).collect();
-        let mut plugin_roots = vec![];
-        match Config::plugin_discovery_input(&resource_stack) {
-            Ok(input) => {
-                if let Ok(cfg) = resource_cfg {
-                    let chatgpt = chatgpt::ChatGptConfig {
-                        codex_home: home.as_path().to_path_buf(),
-                        cli_auth_credentials_store_mode: Config::discovery_auth_credentials_store_mode(
-                            cfg.cli_auth_credentials_store.unwrap_or_default(),
-                        ),
-                        forced_chatgpt_workspace_id: cfg.forced_chatgpt_workspace_id.map(auth_types::ForcedChatgptWorkspaceIds::into_vec),
-                        chatgpt_base_url: input.chatgpt_base_url.clone(),
-                        apps_feature_enabled: false,
-                        plugins_config_input: input.clone(),
-                    };
-                    let auth = self.auth_manager.auth().await;
-                    let enabled = workspace_settings::codex_plugins_enabled_for_workspace(
-                        &chatgpt, auth.as_ref(), Some(&self.workspace_settings_cache),
-                    ).await;
-                    match enabled {
-                        Ok(true) => {
-                            plugin_roots = self.plugins_manager.effective_skill_roots_for_layer_stack(
-                                &input.config_layer_stack, &input,
-                            ).await;
-                        }
-                        Ok(false) => skills.omissions.push("Plugin skills are disabled by workspace policy.".into()),
-                        Err(_) => skills.omissions.push("Plugin workspace policy could not be verified; plugin roots are unavailable in this preview.".into()),
-                    }
-                } else {
-                    skills.omissions.push("Plugin configuration could not be resolved.".into());
-                }
-            }
-            Err(_) => skills.omissions.push("Plugin configuration could not be resolved.".into()),
-        }
         let stack = thread_service::config::skill_config_layer_stack_from_config_layer_stack(&resource_stack);
         let bundled = skill_service_api::bundled_skills_enabled_from_stack(&stack);
         let mut input = skill_service_api::SkillsLoadInput::new(
-            cwd.cloned().unwrap_or_else(|| home.clone()), plugin_roots, stack, bundled,
+            cwd.cloned().unwrap_or_else(|| home.clone()), stack, bundled,
         );
         input.include_project_sources = project;
         skills.omissions.push("Disk discovery is best effort; inaccessible roots may be omitted. This does not prove which skills a running thread loaded.".into());

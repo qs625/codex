@@ -21,7 +21,6 @@ use mcp_types::McpAuthStatusEntry;
 use mcp_types::McpClientElicitationSupport;
 use mcp_types::McpOAuthLoginSupport;
 use mcp_types::ResolvedMcpOAuthScopes;
-use mcp_types::ToolPluginProvenance;
 use protocol::mcp::CallToolResult;
 use protocol::mcp::ListResourceTemplatesResult;
 use protocol::mcp::ListResourcesResult;
@@ -329,7 +328,6 @@ pub struct McpConnectionRuntimeStartRequest {
     pub runtime_environment: McpRuntimeEnvironment,
     pub codex_home: PathBuf,
     pub client_elicitation_support: McpClientElicitationSupport,
-    pub tool_plugin_provenance: ToolPluginProvenance,
     pub elicitation_reviewer: Option<ElicitationReviewerHandle>,
     /// Sink that admits server-pushed `mcp-input` inputs into the
     /// owning thread's context. `None` for callers that do not accept pushes.

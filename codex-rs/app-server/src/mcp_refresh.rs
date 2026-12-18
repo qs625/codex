@@ -35,9 +35,7 @@ impl McpRefreshRuntime for ThreadService {
         config: &'a Config,
     ) -> BoxFuture<'a, HashMap<String, McpServerConfig>> {
         Box::pin(async move {
-            self.mcp_service()
-                .configured_servers(self.plugin_runtime().as_ref(), config)
-                .await
+            self.mcp_service().configured_servers(config).await
         })
     }
 }
@@ -793,12 +791,6 @@ pub(crate) mod tests {
                             ),
                         ),
                     },
-                    Arc::new(
-                        plugin_service::PluginsManager::new_with_restriction_product(
-                            good_config.codex_home.to_path_buf(),
-                            SessionSource::Exec.restriction_product(),
-                        ),
-                    ),
                     tool_service,
                     mcp_service,
                 )

@@ -49,7 +49,6 @@
         "AGENTS_MD",
         "CONFIG",
         "SKILLS",
-        "PLUGINS",
         "MCP_SERVER_CONFIG",
         "SUBAGENTS",
         "HOOKS",
@@ -103,13 +102,6 @@
           },
           "type": "array"
         },
-        "plugins": {
-          "default": [],
-          "items": {
-            "$ref": "#/definitions/PluginsMigration"
-          },
-          "type": "array"
-        },
         "sessions": {
           "default": [],
           "items": {
@@ -125,24 +117,6 @@
           "type": "array"
         }
       },
-      "type": "object"
-    },
-    "PluginsMigration": {
-      "properties": {
-        "marketplaceName": {
-          "type": "string"
-        },
-        "pluginNames": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "marketplaceName",
-        "pluginNames"
-      ],
       "type": "object"
     },
     "SessionMigration": {

@@ -15,11 +15,9 @@ pub(crate) struct CatalogRequestProcessor {
     pub(super) thread_provider_catalog:
         Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>,
     pub(super) skill_service: SharedSkillServiceApi,
-    pub(super) plugins_manager: Arc<PluginsManager>,
     pub(super) config: Arc<Config>,
     pub(super) config_manager: ConfigManager,
     pub(super) environment_manager: Arc<EnvironmentManager>,
-    pub(super) workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
 }
 
 const SKILLS_LIST_CWD_CONCURRENCY: usize = 5;
@@ -126,20 +124,16 @@ struct FeatureCatalogSnapshot {
 }
 
 impl FeatureCatalogSnapshot {
-    fn from_config(config: &Config, workspace_codex_plugins_enabled: bool) -> Self {
+    fn from_config(config: &Config) -> Self {
         let features = FEATURES
             .iter()
-            .map(|spec| feature_to_api(spec, config, workspace_codex_plugins_enabled))
+            .map(|spec| feature_to_api(spec, config))
             .collect();
         Self { features }
     }
 }
 
-fn feature_to_api(
-    spec: &features::FeatureSpec,
-    config: &Config,
-    workspace_codex_plugins_enabled: bool,
-) -> ApiExperimentalFeature {
+fn feature_to_api(spec: &features::FeatureSpec, config: &Config) -> ApiExperimentalFeature {
     let (stage, display_name, description, announcement) = match spec.stage {
         Stage::Experimental {
             name,
@@ -168,14 +162,9 @@ fn feature_to_api(
         display_name,
         description,
         announcement,
-        enabled: config.features.enabled(spec.id)
-            && workspace_allows_feature(spec.id, workspace_codex_plugins_enabled),
+        enabled: config.features.enabled(spec.id),
         default_enabled: spec.default_enabled,
     }
-}
-
-fn workspace_allows_feature(feature: Feature, workspace_codex_plugins_enabled: bool) -> bool {
-    workspace_codex_plugins_enabled || !matches!(feature, Feature::Plugins)
 }
 
 struct ThreadProviderCatalogSnapshot {
@@ -272,7 +261,6 @@ fn hooks_to_info(hooks: &[hooks::HookListEntry]) -> Vec<HookMetadata> {
             status_message: hook.status_message.clone(),
             source_path: hook.source_path.clone(),
             source: hook.source.into(),
-            plugin_id: hook.plugin_id.clone(),
             display_order: hook.display_order,
             enabled: hook.enabled,
             is_managed: hook.is_managed,
@@ -362,11 +350,9 @@ impl CatalogRequestProcessor {
         auth_manager: Arc<AuthManager>,
         thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,
-        plugins_manager: Arc<PluginsManager>,
         config: Arc<Config>,
         config_manager: ConfigManager,
         environment_manager: Arc<EnvironmentManager>,
-        workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
     ) -> Self {
         let thread_provider_catalog = Arc::clone(&thread_service)
             as Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>;
@@ -375,11 +361,9 @@ impl CatalogRequestProcessor {
             thread_service,
             thread_provider_catalog,
             skill_service,
-            plugins_manager,
             config,
             config_manager,
             environment_manager,
-            workspace_settings_cache,
         }
     }
 
@@ -563,13 +547,7 @@ impl CatalogRequestProcessor {
     ) -> Result<ExperimentalFeatureListResponse, JSONRPCErrorError> {
         let config =
             load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None).await?;
-        let auth = self.auth_manager.auth().await;
-        let workspace_codex_plugins_enabled =
-            workspace_codex_plugins_enabled(&config, auth.as_ref(), &self.workspace_settings_cache)
-                .await;
-
-        let feature_catalog =
-            FeatureCatalogSnapshot::from_config(&config, workspace_codex_plugins_enabled);
+        let feature_catalog = FeatureCatalogSnapshot::from_config(&config);
         let CatalogPage { data, next_cursor } =
             CatalogPagination::feature_flags(params, feature_catalog.features.len())
                 .page(&feature_catalog.features)?;
@@ -595,12 +573,7 @@ impl CatalogRequestProcessor {
 
         let config =
             load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None).await?;
-        let auth = self.auth_manager.auth().await;
-        let workspace_codex_plugins_enabled =
-            workspace_codex_plugins_enabled(&config, auth.as_ref(), &self.workspace_settings_cache)
-                .await;
         let skill_service = Arc::clone(&self.skill_service);
-        let plugins_manager = Arc::clone(&self.plugins_manager);
         let fs = Some(
             self.environment_manager
                 .default_environment()
@@ -611,7 +584,6 @@ impl CatalogRequestProcessor {
             .map(|(index, cwd)| {
                 let config = &config;
                 let fs = fs.clone();
-                let plugins_manager = &plugins_manager;
                 let skill_service = &skill_service;
                 async move {
                     let (cwd_abs, config_layer_stack) = match self.resolve_cwd_config(&cwd).await {
@@ -631,24 +603,8 @@ impl CatalogRequestProcessor {
                             );
                         }
                     };
-                    let effective_skill_roots = if workspace_codex_plugins_enabled {
-                        let plugins_input = config.plugins_config_input();
-                        let plugin_config_layer_stack =
-                            thread_service::config::plugin_config_layer_stack_from_config_layer_stack(
-                                &config_layer_stack,
-                            );
-                        plugins_manager
-                            .effective_skill_roots_for_layer_stack(
-                                &plugin_config_layer_stack,
-                                &plugins_input,
-                            )
-                            .await
-                    } else {
-                        Vec::new()
-                    };
                     let skills_input = SkillsLoadInput::new(
                         cwd_abs.clone(),
-                        effective_skill_roots,
                         thread_service::config::skill_config_layer_stack_from_config_layer_stack(
                             &config_layer_stack,
                         ),
@@ -685,8 +641,6 @@ impl CatalogRequestProcessor {
         let HooksListParams { cwds } = params;
         let cwds = CatalogCwdTargets::from_requested(cwds, self.config.cwd.as_path()).into_vec();
 
-        let auth = self.auth_manager.auth().await;
-        let plugins_manager = Arc::clone(&self.plugins_manager);
         let mut data = Vec::new();
         for cwd in cwds {
             let config = match self
@@ -713,31 +667,6 @@ impl CatalogRequestProcessor {
                     continue;
                 }
             };
-            let workspace_codex_plugins_enabled = workspace_codex_plugins_enabled(
-                &config,
-                auth.as_ref(),
-                &self.workspace_settings_cache,
-            )
-            .await;
-            let plugins_enabled =
-                config.features.enabled(Feature::Plugins) && workspace_codex_plugins_enabled;
-            let plugin_outcome = if plugins_enabled && config.features.enabled(Feature::PluginHooks)
-            {
-                let plugins_input = config.plugins_config_input();
-                let plugin_config_layer_stack =
-                    thread_service::config::plugin_config_layer_stack_from_config_layer_stack(
-                        &config.config_layer_stack,
-                    );
-                plugins_manager
-                    .plugins_for_layer_stack(
-                        &plugin_config_layer_stack,
-                        &plugins_input,
-                        /*plugin_hooks_feature_enabled*/ true,
-                    )
-                    .await
-            } else {
-                PluginLoadOutcome::default()
-            };
             let hooks = hooks::list_hooks(hooks::HooksConfig {
                 feature_enabled: config.features.enabled(Feature::CodexHooks),
                 bypass_hook_trust: config.bypass_hook_trust,
@@ -746,8 +675,6 @@ impl CatalogRequestProcessor {
                         &config.config_layer_stack,
                     ),
                 ),
-                plugin_hook_sources: plugin_outcome.effective_plugin_hook_sources(),
-                plugin_hook_load_warnings: plugin_outcome.effective_plugin_hook_warnings(),
                 ..Default::default()
             });
             data.push(app_server_protocol::HooksListEntry {
@@ -789,7 +716,6 @@ impl CatalogRequestProcessor {
             .apply()
             .await
             .map(|()| {
-                self.plugins_manager.clear_cache();
                 self.skill_service.clear_cache();
                 SkillsConfigWriteResponse {
                     effective_enabled: enabled,
@@ -856,7 +782,6 @@ mod tests {
                 path_to_skills_md: AbsolutePathBuf::try_from(std::env::temp_dir().join("SKILL.md"))
                     .unwrap(),
                 scope: protocol::protocol::SkillScope::User,
-                plugin_id: None,
             };
             let projected = skills_to_info(&[skill], &HashSet::new());
             assert_eq!(projected.len(), 1);
@@ -897,7 +822,6 @@ mod tests {
                 policy: None,
                 path_to_skills_md: path.clone(),
                 scope: protocol::protocol::SkillScope::User,
-                plugin_id: None,
             };
             let projected = skills_to_info(&[skill], &HashSet::new());
             assert_eq!(projected.len(), 1);
@@ -996,47 +920,6 @@ mod tests {
         .expect_err("cursor beyond total is rejected");
         assert_eq!(err.code, crate::error_code::INVALID_REQUEST_ERROR_CODE);
         assert_eq!(err.message, "cursor 3 exceeds total feature flags 2");
-    }
-
-    #[tokio::test]
-    async fn feature_catalog_snapshot_preserves_workspace_plugin_policy() -> anyhow::Result<()> {
-        let codex_home = tempfile::TempDir::new()?;
-        let config = ConfigBuilder::default()
-            .codex_home(codex_home.path().to_path_buf())
-            .fallback_cwd(Some(codex_home.path().to_path_buf()))
-            .build()
-            .await?;
-
-        let enabled_snapshot = FeatureCatalogSnapshot::from_config(&config, true);
-        let disabled_snapshot = FeatureCatalogSnapshot::from_config(&config, false);
-
-        // `Feature::Apps` was removed with the host-owned codex_apps surface
-        // (`7e8c56a4b2`); `plugins` is the remaining workspace-gated feature.
-        let plugins_when_enabled = enabled_snapshot
-            .features
-            .iter()
-            .find(|feature| feature.name == "plugins")
-            .expect("plugins feature exists");
-        let plugins_when_disabled = disabled_snapshot
-            .features
-            .iter()
-            .find(|feature| feature.name == "plugins")
-            .expect("plugins feature exists");
-        let shell_when_disabled = disabled_snapshot
-            .features
-            .iter()
-            .find(|feature| feature.name == "shell_tool")
-            .expect("shell_tool feature exists");
-
-        assert!(plugins_when_enabled.default_enabled);
-        assert!(plugins_when_enabled.enabled);
-        assert!(!plugins_when_disabled.enabled);
-        assert!(shell_when_disabled.enabled);
-        assert_eq!(
-            plugins_when_disabled.stage,
-            ApiExperimentalFeatureStage::Stable
-        );
-        Ok(())
     }
 
     #[test]

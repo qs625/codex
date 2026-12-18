@@ -47,8 +47,6 @@ members = [
     "skills",
     "state-cli",
     "state-api",
-    "plugin-service",
-    "plugin-service-api",
     "skill-service-api",
     "skill-service",
     "hooks-api",
@@ -191,8 +189,6 @@ context-manager = { path = "context-manager" }
 context-usage = { path = "context-usage" }
 connectors = { path = "connectors" }
 connectors-api = { path = "connectors-api" }
-plugin-service = { path = "plugin-service" }
-plugin-service-api = { path = "plugin-service-api" }
 skill-service-api = { path = "skill-service-api" }
 skill-service = { path = "skill-service" }
 file-system = { path = "file-system" }

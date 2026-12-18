@@ -9,7 +9,6 @@ use crate::facts::CompactionStrategy;
 use crate::facts::CompactionTrigger;
 use crate::facts::HookRunFact;
 use crate::facts::InvocationType;
-use crate::facts::PluginState;
 use crate::facts::SubAgentThreadStartedInput;
 use crate::facts::ThreadInitializationMode;
 use crate::facts::TrackEventsContext;
@@ -19,7 +18,6 @@ use analytics_api::GuardianReviewEventParams;
 use app_server_protocol::ErrorInfo;
 use app_server_protocol::CommandExecutionSource;
 use login::default_client::originator;
-use plugin_service_api::PluginTelemetryMetadata;
 use protocol::protocol::HookRunStatus;
 use protocol::protocol::HookSource;
 use protocol::protocol::SubAgentSource;
@@ -59,11 +57,6 @@ pub(crate) enum TrackEventRequest {
     ImageGeneration(ImageGenerationEventRequest),
     AcceptedLineFingerprints(Box<AcceptedLineFingerprintsEventRequest>),
     ReviewEvent(ReviewEventRequest),
-    PluginUsed(PluginUsedEventRequest),
-    PluginInstalled(PluginEventRequest),
-    PluginUninstalled(PluginEventRequest),
-    PluginEnabled(PluginEventRequest),
-    PluginDisabled(PluginEventRequest),
 }
 
 impl TrackEventRequest {
@@ -104,7 +97,6 @@ pub(crate) struct SkillInvocationEventRequest {
 pub(crate) struct SkillInvocationEventParams {
     pub(crate) product_client_id: Option<String>,
     pub(crate) skill_scope: Option<String>,
-    pub(crate) plugin_id: Option<String>,
     pub(crate) repo_url: Option<String>,
     pub(crate) thread_id: Option<String>,
     pub(crate) turn_id: Option<String>,
@@ -541,47 +533,6 @@ pub(crate) struct TurnEventRequest {
 }
 
 
-#[derive(Serialize)]
-pub(crate) struct PluginMetadata {
-    pub(crate) plugin_id: Option<String>,
-    pub(crate) plugin_name: Option<String>,
-    pub(crate) marketplace_name: Option<String>,
-    pub(crate) has_skills: Option<bool>,
-    pub(crate) mcp_server_count: Option<usize>,
-    pub(crate) connector_ids: Option<Vec<String>>,
-    pub(crate) product_client_id: Option<String>,
-}
-
-#[derive(Serialize)]
-pub(crate) struct PluginUsedMetadata {
-    #[serde(flatten)]
-    pub(crate) plugin: PluginMetadata,
-    pub(crate) thread_id: Option<String>,
-    pub(crate) turn_id: Option<String>,
-    pub(crate) model_slug: Option<String>,
-}
-
-#[derive(Serialize)]
-pub(crate) struct PluginEventRequest {
-    pub(crate) event_type: &'static str,
-    pub(crate) event_params: PluginMetadata,
-}
-
-#[derive(Serialize)]
-pub(crate) struct PluginUsedEventRequest {
-    pub(crate) event_type: &'static str,
-    pub(crate) event_params: PluginUsedMetadata,
-}
-
-pub(crate) fn plugin_state_event_type(state: PluginState) -> &'static str {
-    match state {
-        PluginState::Installed => "codex_plugin_installed",
-        PluginState::Uninstalled => "codex_plugin_uninstalled",
-        PluginState::Enabled => "codex_plugin_enabled",
-        PluginState::Disabled => "codex_plugin_disabled",
-    }
-}
-
 pub(crate) fn codex_app_metadata(
     tracking: &TrackEventsContext,
     app: AppInvocation,
@@ -594,34 +545,6 @@ pub(crate) fn codex_app_metadata(
         product_client_id: Some(originator().value),
         invoke_type: app.invocation_type,
         model_slug: Some(tracking.model_slug.clone()),
-    }
-}
-
-pub(crate) fn codex_plugin_metadata(plugin: PluginTelemetryMetadata) -> PluginMetadata {
-    let PluginTelemetryMetadata {
-        plugin_id,
-        remote_plugin_id,
-        capability_summary,
-    } = plugin;
-    let event_plugin_id = remote_plugin_id.unwrap_or_else(|| plugin_id.as_key());
-    PluginMetadata {
-        plugin_id: Some(event_plugin_id),
-        plugin_name: Some(plugin_id.plugin_name),
-        marketplace_name: Some(plugin_id.marketplace_name),
-        has_skills: capability_summary
-            .as_ref()
-            .map(|summary| summary.has_skills),
-        mcp_server_count: capability_summary
-            .as_ref()
-            .map(|summary| summary.mcp_server_names.len()),
-        connector_ids: capability_summary.map(|summary| {
-            summary
-                .app_connector_ids
-                .into_iter()
-                .map(|connector_id| connector_id.0)
-                .collect()
-        }),
-        product_client_id: Some(originator().value),
     }
 }
 
@@ -656,18 +579,6 @@ pub(crate) fn codex_compaction_event_params(
     }
 }
 
-pub(crate) fn codex_plugin_used_metadata(
-    tracking: &TrackEventsContext,
-    plugin: PluginTelemetryMetadata,
-) -> PluginUsedMetadata {
-    PluginUsedMetadata {
-        plugin: codex_plugin_metadata(plugin),
-        thread_id: Some(tracking.thread_id.clone()),
-        turn_id: Some(tracking.turn_id.clone()),
-        model_slug: Some(tracking.model_slug.clone()),
-    }
-}
-
 pub(crate) fn codex_hook_run_metadata(
     tracking: &TrackEventsContext,
     hook: HookRunFact,
@@ -689,7 +600,6 @@ fn analytics_hook_source(source: HookSource) -> &'static str {
         HookSource::Project => "project",
         HookSource::Mdm => "mdm",
         HookSource::SessionFlags => "session_flags",
-        HookSource::Plugin => "plugin",
         HookSource::CloudRequirements => "cloud_requirements",
         HookSource::LegacyManagedConfigFile => "legacy_managed_config_file",
         HookSource::LegacyManagedConfigMdm => "legacy_managed_config_mdm",

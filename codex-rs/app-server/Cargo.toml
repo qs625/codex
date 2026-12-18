@@ -43,8 +43,6 @@ config-types = { workspace = true }
 command-service = { workspace = true }
 command-service-api = { workspace = true }
 thread-service = { workspace = true }
-plugin-service = { workspace = true }
-plugin-service-api = { workspace = true }
 skill-service-api = { workspace = true }
 skill-service = { workspace = true }
 exec-server = { workspace = true }

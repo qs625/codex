@@ -25,35 +25,6 @@ pub(super) fn filter_mcp_servers_by_requirements(
     }
 }
 
-pub(super) fn filter_plugin_mcp_servers_by_requirements(
-    plugin_config_name: &str,
-    mcp_servers: &mut HashMap<String, McpServerConfig>,
-    plugin_requirements: Option<&Sourced<BTreeMap<String, PluginRequirementsToml>>>,
-) {
-    let Some(requirements) = plugin_requirements else {
-        return;
-    };
-    let source = requirements.source.clone();
-    let plugin_mcp_requirements = requirements
-        .value
-        .get(plugin_config_name)
-        .and_then(|plugin| plugin.mcp_servers.as_ref());
-
-    for (name, server) in mcp_servers.iter_mut() {
-        let allowed = plugin_mcp_requirements
-            .and_then(|mcp_requirements| mcp_requirements.get(name))
-            .is_some_and(|requirement| mcp_server_matches_requirement(requirement, server));
-        if allowed {
-            server.disabled_reason = None;
-        } else {
-            server.enabled = false;
-            server.disabled_reason = Some(McpServerDisabledReason::Requirements {
-                source: source.clone(),
-            });
-        }
-    }
-}
-
 pub(super) fn constrain_mcp_servers(
     mcp_servers: HashMap<String, McpServerConfig>,
     mcp_requirements: Option<&Sourced<BTreeMap<String, McpServerRequirement>>>,

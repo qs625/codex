@@ -54,13 +54,6 @@ pub struct AgentRoleConfig {
     pub model_reasoning_effort: Option<String>,
     /// Source path for startup context and diagnostics.
     pub source_path: Option<PathBuf>,
-    /// Source metadata for startup context and diagnostics.
-    pub source: Option<AgentRoleSource>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AgentRoleSource {
-    Plugin { plugin_id: String },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -222,52 +215,6 @@ pub async fn merge_agent_roles_from_dirs(
     merge_agent_roles_from_dirs_with_precedence(fs, roles, agent_dirs, startup_warnings).await
 }
 
-pub async fn merge_missing_agent_roles_from_plugin_dirs(
-    fs: &dyn ExecutorFileSystem,
-    roles: &mut BTreeMap<String, AgentRoleConfig>,
-    plugin_agent_dirs: &[(String, AbsolutePathBuf)],
-    startup_warnings: &mut Vec<String>,
-) -> std::io::Result<()> {
-    let mut plugin_roles = BTreeMap::new();
-    for (plugin_id, agents_dir) in plugin_agent_dirs {
-        for (role_name, role) in discover_agent_roles_in_dir_with_source(
-            fs,
-            agents_dir,
-            &BTreeSet::new(),
-            startup_warnings,
-            Some(AgentRoleSource::Plugin {
-                plugin_id: plugin_id.clone(),
-            }),
-        )
-        .await?
-        {
-            if let Err(err) =
-                validate_required_agent_role_description(&role_name, role.description.as_deref())
-            {
-                push_agent_role_warning(startup_warnings, err);
-                continue;
-            }
-            if plugin_roles.contains_key(&role_name) {
-                push_duplicate_agent_role_warning(
-                    startup_warnings,
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!("duplicate plugin agent role name `{role_name}`"),
-                    ),
-                );
-                continue;
-            }
-            plugin_roles.insert(role_name, role);
-        }
-    }
-
-    for (role_name, role) in plugin_roles {
-        roles.entry(role_name).or_insert(role);
-    }
-
-    Ok(())
-}
-
 async fn merge_agent_roles_from_dirs_with_precedence(
     fs: &dyn ExecutorFileSystem,
     roles: &mut BTreeMap<String, AgentRoleConfig>,
@@ -401,9 +348,6 @@ fn merge_missing_role_fields(role: &mut AgentRoleConfig, fallback: &AgentRoleCon
     }
     if role.source_path.is_none() {
         role.source_path = fallback.source_path.clone();
-    }
-    if role.source.is_none() {
-        role.source = fallback.source.clone();
     }
 }
 
@@ -1198,23 +1142,6 @@ async fn discover_agent_roles_in_dir(
     declared_role_files: &BTreeSet<PathBuf>,
     startup_warnings: &mut Vec<String>,
 ) -> std::io::Result<BTreeMap<String, AgentRoleConfig>> {
-    discover_agent_roles_in_dir_with_source(
-        fs,
-        agents_dir,
-        declared_role_files,
-        startup_warnings,
-        None,
-    )
-    .await
-}
-
-async fn discover_agent_roles_in_dir_with_source(
-    fs: &dyn ExecutorFileSystem,
-    agents_dir: &AbsolutePathBuf,
-    declared_role_files: &BTreeSet<PathBuf>,
-    startup_warnings: &mut Vec<String>,
-    source: Option<AgentRoleSource>,
-) -> std::io::Result<BTreeMap<String, AgentRoleConfig>> {
     let mut roles = BTreeMap::new();
 
     for agent_file in collect_agent_role_files(fs, agents_dir).await? {
@@ -1254,7 +1181,6 @@ async fn discover_agent_roles_in_dir_with_source(
                 model: parsed_file.model,
                 model_reasoning_effort: parsed_file.model_reasoning_effort,
                 source_path: Some(agent_file.to_path_buf()),
-                source: source.clone(),
             },
         );
     }
@@ -1318,9 +1244,6 @@ mod tests {
             model: Some("current-model".into()),
             model_reasoning_effort: Some("high".into()),
             source_path: Some("current.md".into()),
-            source: Some(AgentRoleSource::Plugin {
-                plugin_id: "current-plugin".into(),
-            }),
         };
         let fallback = AgentRoleConfig {
             description: Some("fallback description".into()),
@@ -1331,9 +1254,6 @@ mod tests {
             model: Some("fallback-model".into()),
             model_reasoning_effort: Some("low".into()),
             source_path: Some("fallback.md".into()),
-            source: Some(AgentRoleSource::Plugin {
-                plugin_id: "fallback-plugin".into(),
-            }),
         };
         let absent = AgentRoleConfig {
             description: None,
@@ -1344,7 +1264,6 @@ mod tests {
             model: None,
             model_reasoning_effort: None,
             source_path: None,
-            source: None,
         };
         let empty = AgentRoleConfig {
             description: Some(String::new()),
@@ -1355,11 +1274,7 @@ mod tests {
             model: Some(String::new()),
             model_reasoning_effort: Some(String::new()),
             source_path: Some(PathBuf::new()),
-            source: Some(AgentRoleSource::Plugin {
-                plugin_id: String::new(),
-            }),
         };
-        // Plugin sources here exercise the typed boundary, not loader reachability.
         let cases = [
             (
                 "some/some",
@@ -1374,9 +1289,6 @@ mod tests {
                     model: Some("current-model".into()),
                     model_reasoning_effort: Some("high".into()),
                     source_path: Some("current.md".into()),
-                    source: Some(AgentRoleSource::Plugin {
-                        plugin_id: "current-plugin".into(),
-                    }),
                 },
             ),
             (
@@ -1392,9 +1304,6 @@ mod tests {
                     model: Some("current-model".into()),
                     model_reasoning_effort: Some("high".into()),
                     source_path: Some("current.md".into()),
-                    source: Some(AgentRoleSource::Plugin {
-                        plugin_id: "current-plugin".into(),
-                    }),
                 },
             ),
             (
@@ -1414,9 +1323,6 @@ mod tests {
                     model: Some("fallback-model".into()),
                     model_reasoning_effort: Some("low".into()),
                     source_path: Some("fallback.md".into()),
-                    source: Some(AgentRoleSource::Plugin {
-                        plugin_id: "fallback-plugin".into(),
-                    }),
                 },
             ),
             (
@@ -1432,7 +1338,6 @@ mod tests {
                     model: None,
                     model_reasoning_effort: None,
                     source_path: None,
-                    source: None,
                 },
             ),
             (
@@ -1452,9 +1357,6 @@ mod tests {
                     model: Some(String::new()),
                     model_reasoning_effort: Some(String::new()),
                     source_path: Some(PathBuf::new()),
-                    source: Some(AgentRoleSource::Plugin {
-                        plugin_id: String::new(),
-                    }),
                 },
             ),
         ];

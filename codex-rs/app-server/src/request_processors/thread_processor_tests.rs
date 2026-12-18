@@ -435,7 +435,7 @@ mod thread_processor_behavior_tests {
         let initial = manager
             .load_for_cwd(
                 Some(HashMap::from([(
-                    "features.plugins".to_string(),
+                    "features.tool_search".to_string(),
                     serde_json::json!(false),
                 )])),
                 ConfigOverrides::default(),
@@ -482,7 +482,7 @@ mod thread_processor_behavior_tests {
 
         assert_eq!(config.model_provider_id, "openai");
         assert!(
-            !config.features.enabled(features::Feature::Plugins),
+            !config.features.enabled(features::Feature::ToolSearch),
             "the fallback reload must still retain caller live layers"
         );
         assert!(
@@ -1171,7 +1171,7 @@ mod thread_processor_behavior_tests {
             .await?;
         let requirements = fresh.config_layer_stack.requirements().clone();
         let requirements_toml = fresh.config_layer_stack.requirements_toml().clone();
-        let raw = "model = 'discarded'\n[skills]\ninclude_instructions = false\n[features]\nplugins = false\n";
+        let raw = "model = 'discarded'\n[skills]\ninclude_instructions = false\n[features]\ntool_search = false\n";
         let hooks = AbsolutePathBuf::from_absolute_path(home.path())?;
         let caller = config_service::ConfigLayerEntry::new_with_raw_toml(
             config_types::ConfigLayerSource::SessionFlags,
@@ -1237,7 +1237,7 @@ mod thread_processor_behavior_tests {
                         "skills.include_instructions".into(),
                         serde_json::json!(false),
                     ),
-                    ("features.plugins".into(), serde_json::json!(false)),
+                    ("features.tool_search".into(), serde_json::json!(false)),
                     ("model".into(), serde_json::json!("stale-caller-model")),
                     ("model_reasoning_effort".into(), serde_json::json!("high")),
                     ("service_tier".into(), serde_json::json!("flex")),
@@ -1292,7 +1292,7 @@ mod thread_processor_behavior_tests {
         .await
         .map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(!refreshed.include_skill_instructions);
-        assert!(!refreshed.features.enabled(features::Feature::Plugins));
+        assert!(!refreshed.features.enabled(features::Feature::ToolSearch));
         assert!(
             !refreshed.include_environment_context,
             "fresh unoverridden home field"
@@ -1319,10 +1319,10 @@ mod thread_processor_behavior_tests {
         .await
         .map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(default.include_skill_instructions);
-        assert!(default.features.enabled(features::Feature::Plugins));
+        assert!(default.features.enabled(features::Feature::ToolSearch));
         tokio::fs::write(
             &role_path,
-            "[skills]\ninclude_instructions = true\n[features]\nplugins = true\n",
+            "[skills]\ninclude_instructions = true\n[features]\ntool_search = true\n",
         )
         .await?;
         let role_enabled = load_resume_config_for_agent_role_with_live_layers(
@@ -1340,7 +1340,7 @@ mod thread_processor_behavior_tests {
         .await
         .map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(role_enabled.include_skill_instructions);
-        assert!(role_enabled.features.enabled(features::Feature::Plugins));
+        assert!(role_enabled.features.enabled(features::Feature::ToolSearch));
         Ok(())
     }
 
@@ -4334,7 +4334,7 @@ mod thread_processor_behavior_tests {
                         "session".to_string(),
                         session_provider.clone(),
                     )]),
-                    features: BTreeMap::from([("plugins".to_string(), false)]),
+                    features: BTreeMap::from([("tool_search".to_string(), false)]),
                 }),
             ])),
         );
@@ -4342,7 +4342,7 @@ mod thread_processor_behavior_tests {
             .load_with_overrides(
                 Some(HashMap::from([
                     ("model_provider".to_string(), json!("request")),
-                    ("features.plugins".to_string(), json!(true)),
+                    ("features.tool_search".to_string(), json!(true)),
                     (
                         "model_providers.session".to_string(),
                         json!({
@@ -4358,7 +4358,7 @@ mod thread_processor_behavior_tests {
 
         assert_eq!(config.model_provider_id, "session");
         assert_eq!(config.model_provider, session_provider);
-        assert!(!config.features.enabled(Feature::Plugins));
+        assert!(!config.features.enabled(Feature::ToolSearch));
         Ok(())
     }
 

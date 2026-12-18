@@ -15,8 +15,6 @@ pub use crate::metrics::config::MetricsExporter;
 pub use crate::metrics::error::MetricsError;
 pub use crate::metrics::error::Result;
 pub use crate::metrics::process::record_process_start_once;
-pub use metrics_api::CURATED_PLUGINS_STARTUP_SYNC_FINAL_METRIC;
-pub use metrics_api::CURATED_PLUGINS_STARTUP_SYNC_METRIC;
 pub use metrics_api::MULTI_AGENT_NICKNAME_POOL_RESET_METRIC;
 pub use metrics_api::THREAD_SKILLS_DESCRIPTION_TRUNCATED_CHARS_METRIC;
 pub use metrics_api::THREAD_SKILLS_ENABLED_TOTAL_METRIC;

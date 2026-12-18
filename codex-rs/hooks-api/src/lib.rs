@@ -4,7 +4,6 @@
 //! that do not need the hook command execution runtime.
 
 mod config_layers;
-mod declarations;
 mod event_projection;
 pub mod events;
 mod list;
@@ -16,9 +15,6 @@ use protocol::protocol::HookEventName;
 pub use config_layers::HookConfigLayerEntry;
 pub use config_layers::HookConfigLayerStack;
 pub use config_layers::HookManagedHooksRequirement;
-pub use declarations::PluginHookDeclaration;
-pub use declarations::plugin_hook_declarations;
-pub use declarations::plugin_hook_key_source;
 pub use event_projection::hook_events_into_matcher_groups;
 pub use events::compact::PostCompactRequest;
 pub use events::compact::PreCompactOutcome;

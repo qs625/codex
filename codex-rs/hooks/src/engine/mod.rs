@@ -23,7 +23,6 @@ use crate::events::user_prompt_submit::UserPromptSubmitRequest;
 use crate::output_spill::HookOutputSpiller;
 use utils_absolute_path::AbsolutePathBuf;
 use hooks_api::HookConfigLayerStack;
-use plugin_service_api::PluginHookSource;
 use protocol::ThreadId;
 use protocol::protocol::HookRunSummary;
 use protocol::protocol::HookSource;
@@ -85,8 +84,6 @@ impl ClaudeHooksEngine {
         enabled: bool,
         bypass_hook_trust: bool,
         config_layer_stack: Option<&HookConfigLayerStack>,
-        plugin_hook_sources: Vec<PluginHookSource>,
-        plugin_hook_load_warnings: Vec<String>,
         shell: CommandShell,
     ) -> Self {
         if !enabled {
@@ -99,12 +96,7 @@ impl ClaudeHooksEngine {
         }
 
         let _ = schema_loader::generated_hook_schemas();
-        let discovered = discovery::discover_handlers(
-            config_layer_stack,
-            plugin_hook_sources,
-            plugin_hook_load_warnings,
-            bypass_hook_trust,
-        );
+        let discovered = discovery::discover_handlers(config_layer_stack, bypass_hook_trust);
         Self {
             handlers: discovered.handlers,
             warnings: discovered.warnings,

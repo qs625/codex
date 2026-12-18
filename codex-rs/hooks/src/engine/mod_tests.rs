@@ -17,8 +17,6 @@ use config_service::MatcherGroup;
 use config_service::RequirementSource;
 use config_service::Sourced;
 use config_service::TomlValue;
-use plugin_service_api::PluginHookSource;
-use plugin_service_api::PluginId;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;
 use protocol::protocol::HookOutputEntry;
@@ -199,8 +197,6 @@ with Path(r"{log_path}").open("a", encoding="utf-8") as handle:
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -215,8 +211,6 @@ with Path(r"{log_path}").open("a", encoding="utf-8") as handle:
         feature_enabled: true,
         bypass_hook_trust: false,
         config_layer_stack: Some(config_layer_stack.clone()),
-        plugin_hook_sources: Vec::new(),
-        plugin_hook_load_warnings: Vec::new(),
         shell_program: None,
         shell_args: Vec::new(),
     });
@@ -301,8 +295,6 @@ async fn requirements_managed_hooks_execute_windows_command_override() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -380,8 +372,6 @@ fn unknown_requirement_source_hooks_stay_managed() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -392,8 +382,6 @@ fn unknown_requirement_source_hooks_stay_managed() {
     assert_eq!(engine.handlers[0].source, HookSource::Unknown);
     let discovered = super::discovery::discover_handlers(
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         /*bypass_hook_trust*/ false,
     );
     assert_eq!(discovered.hook_entries.len(), 1);
@@ -463,8 +451,6 @@ fn user_disablement_filters_non_managed_hooks_but_not_managed_hooks() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -475,8 +461,6 @@ fn user_disablement_filters_non_managed_hooks_but_not_managed_hooks() {
     assert_eq!(engine.handlers[0].source, HookSource::CloudRequirements);
     let discovered = super::discovery::discover_handlers(
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         /*bypass_hook_trust*/ false,
     );
     assert_eq!(discovered.hook_entries.len(), 2);
@@ -527,8 +511,6 @@ fn user_disablement_does_not_filter_managed_layer_hooks() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -542,8 +524,6 @@ fn user_disablement_does_not_filter_managed_layer_hooks() {
     );
     let discovered = super::discovery::discover_handlers(
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         /*bypass_hook_trust*/ false,
     );
     assert_eq!(discovered.hook_entries.len(), 1);
@@ -604,51 +584,6 @@ fn config_with_pre_tool_use_hook(command: &str) -> TomlValue {
     }))
     .expect("config TOML should deserialize")
 }
-
-fn trusted_plugin_hook_stack(
-    config_path: AbsolutePathBuf,
-    plugin_hook_sources: &[PluginHookSource],
-) -> crate::HookConfigLayerStack {
-    let discovered = super::discovery::discover_handlers(
-        /*config_layer_stack*/ None,
-        plugin_hook_sources.to_vec(),
-        Vec::new(),
-        /*bypass_hook_trust*/ false,
-    );
-    let state = discovered
-        .hook_entries
-        .into_iter()
-        .map(|entry| {
-            (
-                entry.key,
-                serde_json::json!({
-                    "trusted_hash": entry.current_hash,
-                }),
-            )
-        })
-        .collect::<serde_json::Map<_, _>>();
-    let config = serde_json::from_value(serde_json::json!({
-        "hooks": {
-            "state": state,
-        },
-    }))
-    .expect("config TOML should deserialize");
-
-    ConfigLayerStack::new(
-        vec![ConfigLayerEntry::new(
-            ConfigLayerSource::User {
-                file: config_path,
-                profile: None,
-            },
-            config,
-        )],
-        ConfigRequirements::default(),
-        ConfigRequirementsToml::default(),
-    )
-    .map(|stack| config_service::hook_config_layer_stack_from_config_layer_stack(&stack))
-    .expect("config layer stack")
-}
-
 #[test]
 fn requirements_managed_hooks_load_when_managed_dir_is_missing() {
     let temp = tempdir().expect("create temp dir");
@@ -690,8 +625,6 @@ fn requirements_managed_hooks_load_when_managed_dir_is_missing() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -746,8 +679,6 @@ fn allow_managed_hooks_only_false_keeps_unmanaged_hooks() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -758,8 +689,6 @@ fn allow_managed_hooks_only_false_keeps_unmanaged_hooks() {
     assert!(engine.handlers.is_empty());
     let discovered = super::discovery::discover_handlers(
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         /*bypass_hook_trust*/ false,
     );
     assert_eq!(discovered.hook_entries.len(), 1);
@@ -801,8 +730,6 @@ fn allow_managed_hooks_only_in_config_toml_does_not_enable_policy() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -813,8 +740,6 @@ fn allow_managed_hooks_only_in_config_toml_does_not_enable_policy() {
     assert!(engine.handlers.is_empty());
     let discovered = super::discovery::discover_handlers(
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         /*bypass_hook_trust*/ false,
     );
     assert_eq!(discovered.hook_entries.len(), 1);
@@ -872,48 +797,6 @@ fn allow_managed_hooks_only_skips_unmanaged_json_and_toml_hooks() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
-        CommandShell {
-            program: String::new(),
-            args: Vec::new(),
-        },
-    );
-
-    assert!(engine.handlers.is_empty());
-    assert!(engine.warnings().is_empty());
-}
-
-#[test]
-fn allow_managed_hooks_only_skips_unmanaged_plugin_hooks() {
-    let temp = tempdir().expect("create temp dir");
-    let plugin_root =
-        AbsolutePathBuf::try_from(temp.path().join("demo-plugin")).expect("plugin root");
-    let plugin_data_root =
-        AbsolutePathBuf::try_from(temp.path().join("plugin-data")).expect("plugin data root");
-    let source_path = plugin_root.join("hooks/hooks.json");
-    let plugin_id = PluginId::parse("demo-plugin@test-marketplace").expect("plugin id");
-    let plugin_hook_sources = vec![PluginHookSource {
-        plugin_id,
-        plugin_root,
-        plugin_data_root,
-        source_path,
-        source_relative_path: "hooks/hooks.json".to_string(),
-        hooks: pre_tool_use_hook_events("python3 /tmp/plugin-hook.py"),
-    }];
-    let (requirements, requirements_toml) = requirements_with_managed_hooks_only(
-        /*allow_managed_hooks_only*/ true, /*managed_hooks*/ None,
-    );
-    let config_layer_stack = ConfigLayerStack::new(Vec::new(), requirements, requirements_toml)
-        .map(|stack| config_service::hook_config_layer_stack_from_config_layer_stack(&stack))
-        .expect("config layer stack");
-
-    let engine = ClaudeHooksEngine::new(
-        /*enabled*/ true,
-        /*bypass_hook_trust*/ false,
-        Some(&config_layer_stack),
-        plugin_hook_sources,
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -985,8 +868,6 @@ fn allow_managed_hooks_only_keeps_managed_requirement_and_config_layer_hooks() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -1010,8 +891,6 @@ fn allow_managed_hooks_only_keeps_managed_requirement_and_config_layer_hooks() {
     );
     let discovered = super::discovery::discover_handlers(
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         /*bypass_hook_trust*/ false,
     );
     assert!(discovered.hook_entries.iter().all(|entry| entry.is_managed));
@@ -1096,8 +975,6 @@ fn discovers_hooks_from_json_and_toml_in_the_same_layer() {
         /*enabled*/ true,
         /*bypass_hook_trust*/ false,
         Some(&config_layer_stack),
-        Vec::new(),
-        Vec::new(),
         CommandShell {
             program: String::new(),
             args: Vec::new(),
@@ -1136,221 +1013,3 @@ fn discovers_hooks_from_json_and_toml_in_the_same_layer() {
     assert_eq!(preview[1].source_path, config_path);
 }
 
-#[tokio::test]
-async fn plugin_hook_sources_run_with_plugin_env_and_plugin_source() {
-    let temp = tempdir().expect("create temp dir");
-    let plugin_root =
-        AbsolutePathBuf::try_from(temp.path().join("demo-plugin")).expect("plugin root");
-    let plugin_data_root =
-        AbsolutePathBuf::try_from(temp.path().join("plugin-data")).expect("plugin data root");
-    fs::create_dir_all(plugin_root.join("hooks")).expect("create hooks dir");
-    let source_path = plugin_root.join("hooks/hooks.json");
-    let script_path = plugin_root.join("hooks/write_env.py");
-    fs::write(
-        script_path.as_path(),
-        r#"import json
-import os
-print(json.dumps({
-    "systemMessage": json.dumps({
-        "plugin": os.environ.get("PLUGIN_ROOT"),
-        "claude": os.environ.get("CLAUDE_PLUGIN_ROOT"),
-    })
-}))
-"#,
-    )
-    .expect("write hook script");
-    let plugin_id = PluginId::parse("demo-plugin@test-marketplace").expect("plugin id");
-    let plugin_hook_sources = vec![PluginHookSource {
-        plugin_id,
-        plugin_root: plugin_root.clone(),
-        plugin_data_root: plugin_data_root.clone(),
-        source_path: source_path.clone(),
-        source_relative_path: "hooks/hooks.json".to_string(),
-        hooks: HookEventsToml {
-            pre_tool_use: vec![MatcherGroup {
-                matcher: Some("Bash".to_string()),
-                hooks: vec![HookHandlerConfig::Command {
-                    command: format!("python3 {}", script_path.display()),
-                    command_windows: None,
-                    timeout_sec: Some(10),
-                    r#async: false,
-                    status_message: None,
-                }],
-            }],
-            ..Default::default()
-        },
-    }];
-    let config_layer_stack = trusted_plugin_hook_stack(
-        AbsolutePathBuf::try_from(temp.path().join("config.toml")).expect("absolute config path"),
-        &plugin_hook_sources,
-    );
-    let engine = ClaudeHooksEngine::new(
-        /*enabled*/ true,
-        /*bypass_hook_trust*/ false,
-        Some(&config_layer_stack),
-        plugin_hook_sources.clone(),
-        Vec::new(),
-        CommandShell {
-            program: String::new(),
-            args: Vec::new(),
-        },
-    );
-
-    let preview = engine.preview_pre_tool_use(&PreToolUseRequest {
-        session_id: ThreadId::new(),
-        turn_id: "turn-1".to_string(),
-        cwd: cwd(),
-        transcript_path: None,
-        model: "gpt-test".to_string(),
-        permission_mode: "default".to_string(),
-        tool_name: "Bash".to_string(),
-        matcher_aliases: Vec::new(),
-        tool_use_id: "tool-1".to_string(),
-        tool_input: serde_json::json!({ "command": "echo hello" }),
-    });
-    assert_eq!(preview.len(), 1);
-    assert_eq!(preview[0].source, HookSource::Plugin);
-    assert_eq!(preview[0].source_path, source_path);
-    let listed = crate::list_hooks(crate::HooksConfig {
-        legacy_notify_argv: None,
-        feature_enabled: true,
-        bypass_hook_trust: false,
-        config_layer_stack: None,
-        plugin_hook_sources,
-        plugin_hook_load_warnings: Vec::new(),
-        shell_program: None,
-        shell_args: Vec::new(),
-    });
-    assert_eq!(
-        listed.hooks[0].plugin_id.as_deref(),
-        Some("demo-plugin@test-marketplace")
-    );
-
-    let outcome = engine
-        .run_pre_tool_use(PreToolUseRequest {
-            session_id: ThreadId::new(),
-            turn_id: "turn-1".to_string(),
-            cwd: cwd(),
-            transcript_path: None,
-            model: "gpt-test".to_string(),
-            permission_mode: "default".to_string(),
-            tool_name: "Bash".to_string(),
-            matcher_aliases: Vec::new(),
-            tool_use_id: "tool-1".to_string(),
-            tool_input: serde_json::json!({ "command": "echo hello" }),
-        })
-        .await;
-
-    assert_eq!(outcome.hook_events.len(), 1);
-    assert_eq!(outcome.hook_events[0].run.source, HookSource::Plugin);
-    assert_eq!(outcome.hook_events[0].run.status, HookRunStatus::Completed);
-    assert_eq!(outcome.hook_events[0].run.entries.len(), 1);
-    assert_eq!(
-        outcome.hook_events[0].run.entries[0].kind,
-        HookOutputEntryKind::Warning
-    );
-    let logged: serde_json::Value =
-        serde_json::from_str(&outcome.hook_events[0].run.entries[0].text)
-            .expect("parse env payload");
-    assert_eq!(
-        logged,
-        serde_json::json!({
-            "plugin": plugin_root.display().to_string(),
-            "claude": plugin_root.display().to_string(),
-        })
-    );
-}
-
-#[test]
-fn plugin_hook_sources_expand_plugin_placeholders() {
-    let temp = tempdir().expect("create temp dir");
-    let plugin_root =
-        AbsolutePathBuf::try_from(temp.path().join("demo-plugin")).expect("plugin root");
-    let plugin_data_root =
-        AbsolutePathBuf::try_from(temp.path().join("plugin-data")).expect("plugin data root");
-    let source_path = plugin_root.join("hooks/hooks.json");
-    let plugin_id = PluginId::parse("demo-plugin@test-marketplace").expect("plugin id");
-    let plugin_hook_sources = vec![PluginHookSource {
-        plugin_id,
-        plugin_root: plugin_root.clone(),
-        plugin_data_root: plugin_data_root.clone(),
-        source_path,
-        source_relative_path: "hooks/hooks.json".to_string(),
-        hooks: HookEventsToml {
-            pre_tool_use: vec![MatcherGroup {
-                matcher: Some("Bash".to_string()),
-                hooks: vec![HookHandlerConfig::Command {
-                    command:
-                        "run ${PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT} ${PLUGIN_DATA} ${CLAUDE_PLUGIN_DATA}"
-                            .to_string(),
-                    command_windows: None,
-                    timeout_sec: Some(5),
-                    r#async: false,
-                    status_message: None,
-                }],
-            }],
-            ..Default::default()
-        },
-    }];
-    let config_layer_stack = trusted_plugin_hook_stack(
-        AbsolutePathBuf::try_from(temp.path().join("config.toml")).expect("absolute config path"),
-        &plugin_hook_sources,
-    );
-    let engine = ClaudeHooksEngine::new(
-        /*enabled*/ true,
-        /*bypass_hook_trust*/ false,
-        Some(&config_layer_stack),
-        plugin_hook_sources,
-        Vec::new(),
-        CommandShell {
-            program: String::new(),
-            args: Vec::new(),
-        },
-    );
-
-    assert_eq!(
-        engine.handlers[0].command,
-        format!(
-            "run {} {} {} {}",
-            plugin_root.display(),
-            plugin_root.display(),
-            plugin_data_root.display(),
-            plugin_data_root.display()
-        )
-    );
-    assert_eq!(
-        engine.handlers[0].env,
-        HashMap::from([
-            ("PLUGIN_ROOT".to_string(), plugin_root.display().to_string()),
-            (
-                "CLAUDE_PLUGIN_ROOT".to_string(),
-                plugin_root.display().to_string()
-            ),
-            (
-                "PLUGIN_DATA".to_string(),
-                plugin_data_root.display().to_string()
-            ),
-            (
-                "CLAUDE_PLUGIN_DATA".to_string(),
-                plugin_data_root.display().to_string()
-            ),
-        ])
-    );
-}
-
-#[test]
-fn plugin_hook_load_warnings_are_startup_warnings() {
-    let engine = ClaudeHooksEngine::new(
-        /*enabled*/ true,
-        /*bypass_hook_trust*/ false,
-        /*config_layer_stack*/ None,
-        Vec::new(),
-        vec!["failed plugin hook".to_string()],
-        CommandShell {
-            program: String::new(),
-            args: Vec::new(),
-        },
-    );
-
-    assert_eq!(engine.warnings(), &["failed plugin hook".to_string()]);
-}

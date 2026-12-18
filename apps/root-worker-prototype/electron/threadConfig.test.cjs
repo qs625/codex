@@ -27,7 +27,7 @@ test("withDefaultThreadFeatures preserves existing config entries", () => {
       config: {
         model: "gpt-5",
         features: {
-          plugins: true,
+          hooks: true,
         },
       },
     }),
@@ -37,7 +37,7 @@ test("withDefaultThreadFeatures preserves existing config entries", () => {
         model: "gpt-5",
         features: {
           goals: true,
-          plugins: true,
+          hooks: true,
           unified_exec: true,
         },
       },

@@ -145,14 +145,14 @@ pub struct SkillService {
     cache_by_cwd: RwLock<HashMap<AbsolutePathBuf, CachedCwdOutcome>>,
     cache_by_config: RwLock<HashMap<ConfigSkillsCacheKey, SkillLoadOutcome>>,
     // Per-root raw discovery results. A different full key (a new cwd, or a
-    // different plugin root set) still reuses the walk for every root it shares
+    // different cwd) still reuses the walk for every root it shares
     // with an earlier load, instead of re-walking the whole directory tree.
     root_scans: RwLock<HashMap<RootScanCacheKey, Arc<RootSkillScan>>>,
     // Coalesces concurrent cold config-keyed loads so parallel first-time
     // readers run the full skill scan once instead of each scanning the roots.
     in_flight_config_loads: SingleFlight<ConfigSkillsCacheKey, SkillLoadOutcome, ()>,
     // Coalesces concurrent walks of the same root across *different* full cache
-    // keys (for example distinct cwds that share the user/system/plugin roots).
+    // keys (for example distinct cwds that share the user/system roots).
     // Without this, N cold loads that miss the per-root cache each walk every
     // shared root, so a shared root is traversed up to N times at once.
     in_flight_root_scans: SingleFlight<RootScanCacheKey, RootSkillScan, ()>,
@@ -422,7 +422,6 @@ impl SkillService {
                 fs,
                 &stack,
                 &input.cwd,
-                input.effective_skill_roots.clone(),
                 input.include_project_sources,
             )
             .await;
@@ -446,7 +445,6 @@ impl SkillService {
         fs: Option<Arc<dyn ExecutorFileSystem>>,
         stack: &skill_service_api::SkillConfigLayerStack,
         cwd: &AbsolutePathBuf,
-        effective_skill_roots: Vec<plugin_service_api::PluginSkillRoot>,
         include_project_sources: bool,
     ) -> Vec<SkillRoot> {
         #[cfg(test)]
@@ -462,7 +460,6 @@ impl SkillService {
                 stack,
                 cwd,
                 Some(&home),
-                effective_skill_roots,
                 include_project_sources,
             )
             .await;
@@ -471,7 +468,6 @@ impl SkillService {
             fs,
             stack,
             cwd,
-            effective_skill_roots,
             include_project_sources,
         )
         .await
@@ -498,7 +494,6 @@ impl SkillService {
             fs.clone(),
             &stack,
             &input.cwd,
-            input.effective_skill_roots.clone(),
             input.include_project_sources,
         )
         .await;
@@ -546,7 +541,7 @@ impl SkillService {
         refresh_roots: bool,
     ) -> SkillLoadOutcome {
         // Scan each root at most once per process for a given identity, so a
-        // load whose full key differs only by cwd or plugin roots still reuses
+        // load whose full key differs only by cwd still reuses
         // the walk of every root it shares with an earlier load. Assembly below
         // runs over the same ordered roots, so the outcome is identical to
         // walking every root fresh.
@@ -555,13 +550,13 @@ impl SkillService {
         // `buffered` yields in input order, so assembly still sees the exact
         // serial root order and the outcome is byte-identical to walking one
         // root at a time. On a cold load this turns a sum of per-root walks into
-        // roughly the slowest root; the user-level and plugin roots are
+        // roughly the slowest root; the user-level roots are
         // unrelated directory trees, so their walks overlap instead of queueing.
         //
         // Two bounds sit behind `buffered`:
         // - A per-root single-flight coalesces concurrent walks of the *same*
         //   root across different loads. Distinct cold loads share the
-        //   user/system/plugin roots, so without it each would walk those roots
+        //   user/system roots, so without it each would walk those roots
         //   again, N times over.
         // - A process-wide semaphore caps the total number of directory walks
         //   in flight across every load, so N concurrent cold loads cannot
@@ -678,9 +673,7 @@ impl SkillService {
     /// Walk one root while holding a process-wide scan permit.
     ///
     /// This bounds the config-keyed cold-load walk path; the permit is released
-    /// as soon as the walk returns, before any assembly work runs. (The separate
-    /// plugin-skill loader path is not routed through this permit; it is serial
-    /// and out of scope here.)
+    /// as soon as the walk returns, before any assembly work runs.
     async fn scan_root_bounded(&self, root: &SkillRoot) -> Arc<RootSkillScan> {
         // Test-only gate: block *before* taking a permit so a parked test never
         // holds a global permit and cannot starve other tests sharing the pool.
@@ -789,7 +782,7 @@ impl SkillService {
             })
         });
         let cleared_config = self.retain_config_entries(|key| {
-            !key.roots.iter().any(|(path, _, _)| {
+            !key.roots.iter().any(|(path, _)| {
                 paths
                     .iter()
                     .any(|candidate| paths_overlap(path.as_path(), candidate))
@@ -984,21 +977,20 @@ impl Drop for RootScanInFlightGuard<'_> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ConfigSkillsCacheKey {
-    roots: Vec<(AbsolutePathBuf, u8, Option<String>)>,
+    roots: Vec<(AbsolutePathBuf, u8)>,
     skill_config_rules: SkillConfigRules,
 }
 
 /// Identity of a single root's raw scan.
 ///
 /// Only local-filesystem roots are cached (see [`Self::cacheable`]); the key is
-/// therefore just the path, scope and plugin id, with no filesystem identity to
+/// therefore just the path and scope, with no filesystem identity to
 /// conflate. Two such roots share the same discovered skills, so a raw scan can
 /// be reused across full cache keys.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct RootScanCacheKey {
     path: AbsolutePathBuf,
     scope_rank: u8,
-    plugin_id: Option<String>,
 }
 
 impl RootScanCacheKey {
@@ -1006,7 +998,7 @@ impl RootScanCacheKey {
     ///
     /// A per-root result depends on the filesystem that produced it, and the
     /// local filesystem is the single process-wide `LOCAL_FS` handle, so a
-    /// path/scope/plugin key identifies it uniquely. Remote or test
+    /// path/scope key identifies it uniquely. Remote or test
     /// filesystems are scanned directly every time rather than keyed by an
     /// `Arc` address that could be reused after a drop.
     ///
@@ -1021,7 +1013,6 @@ impl RootScanCacheKey {
         Some(Self {
             path: root.path.clone(),
             scope_rank: scope_rank(root.scope),
-            plugin_id: root.plugin_id.clone(),
         })
     }
 }
@@ -1043,11 +1034,7 @@ fn config_skills_cache_key(
         roots: roots
             .iter()
             .map(|root| {
-                (
-                    root.path.clone(),
-                    scope_rank(root.scope),
-                    root.plugin_id.clone(),
-                )
+                (root.path.clone(), scope_rank(root.scope))
             })
             .collect(),
         skill_config_rules: skill_config_rules.clone(),
@@ -1072,17 +1059,10 @@ fn skill_matches_pattern(skill: &crate::SkillMetadata, pattern: &str) -> bool {
     if pattern == "*" {
         return true;
     }
-    let namespaced_name = skill
-        .plugin_id
-        .as_ref()
-        .map(|plugin_id| format!("{plugin_id}:{}", skill.name));
     if let Some(prefix) = pattern.strip_suffix('*') {
         skill.name.starts_with(prefix)
-            || namespaced_name
-                .as_deref()
-                .is_some_and(|name| name.starts_with(prefix))
     } else {
-        skill.name == pattern || namespaced_name.as_deref() == Some(pattern)
+        skill.name == pattern
     }
 }
 

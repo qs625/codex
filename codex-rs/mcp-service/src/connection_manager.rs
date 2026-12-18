@@ -50,7 +50,6 @@ use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewerHandle;
 use mcp_types::McpClientElicitationSupport;
 use mcp_types::ToolInfo;
-use mcp_types::ToolPluginProvenance;
 use protocol::mcp::CallToolResult;
 use protocol::mcp::ListResourceTemplatesResult;
 use protocol::mcp::ListResourcesResult;
@@ -697,7 +696,6 @@ impl McpConnectionRuntimeFactory for DefaultMcpConnectionRuntimeFactory {
                 runtime_environment,
                 codex_home,
                 client_elicitation_support,
-                tool_plugin_provenance,
                 elicitation_reviewer,
                 mcp_input_sink,
             } = request;
@@ -713,7 +711,6 @@ impl McpConnectionRuntimeFactory for DefaultMcpConnectionRuntimeFactory {
                 runtime_environment,
                 codex_home,
                 client_elicitation_support,
-                tool_plugin_provenance,
                 elicitation_reviewer,
                 mcp_input_sink,
             )
@@ -1127,7 +1124,6 @@ impl McpConnectionManager {
         runtime_environment: McpRuntimeEnvironment,
         codex_home: PathBuf,
         client_elicitation_support: McpClientElicitationSupport,
-        tool_plugin_provenance: ToolPluginProvenance,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
         mcp_input_sink: Option<mcp_types::McpInputSinkHandle>,
     ) -> (Self, CancellationToken) {
@@ -1139,7 +1135,6 @@ impl McpConnectionManager {
             initial_permission_profile,
             elicitation_reviewer,
         );
-        let tool_plugin_provenance = Arc::new(tool_plugin_provenance);
         let client_elicitation_capability =
             client_elicitation_capability(client_elicitation_support);
         let mcp_servers = mcp_servers.clone();
@@ -1164,7 +1159,6 @@ impl McpConnectionManager {
                 store_mode,
                 elicitation_requests: elicitation_requests.clone(),
                 tools_cache,
-                tool_plugin_provenance: Arc::clone(&tool_plugin_provenance),
                 runtime_environment: runtime_environment.clone(),
                 client_elicitation_capability: client_elicitation_capability.clone(),
                 thread_id: thread_id.clone(),
@@ -1494,8 +1488,8 @@ impl McpConnectionManager {
     /// filters it back down to one server. On the new-thread cold path that
     /// clone dominated `initial_context_build`. This variant clones only the
     /// requested server. The apps section reads only connector metadata
-    /// (`connector_id`, `connector_name`, `namespace_description`,
-    /// `plugin_display_names`), never `callable_name` or `callable_namespace`,
+    /// (`connector_id`, `connector_name`, `namespace_description`),
+    /// never `callable_name` or `callable_namespace`,
     /// so the rendered section is unchanged. The returned tools are not
     /// necessarily byte-identical to the filtered `list_all_tools` subset:
     /// `normalize_tools_for_model` hashes names that collide across servers, so

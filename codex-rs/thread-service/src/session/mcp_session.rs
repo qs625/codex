@@ -259,14 +259,7 @@ impl Session {
             None => None,
         };
         let config = self.get_config().await;
-        let mcp_config = config
-            .to_mcp_config(self.services.plugins_manager.as_ref())
-            .await;
-        let tool_plugin_provenance = self
-            .services
-            .mcp_service
-            .tool_plugin_provenance(self.services.plugins_manager.as_ref(), config.as_ref())
-            .await;
+        let mcp_config = config.to_mcp_config().await;
         let auth_context = self
             .services
             .mcp_service
@@ -327,7 +320,6 @@ impl Session {
                     runtime_environment: mcp_runtime_environment,
                     codex_home: config.codex_home.to_path_buf(),
                     client_elicitation_support: mcp_config.client_elicitation_support,
-                    tool_plugin_provenance,
                     elicitation_reviewer,
                     mcp_input_sink: Some(self.mcp_input_sink()),
                 },

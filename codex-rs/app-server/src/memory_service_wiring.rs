@@ -328,7 +328,6 @@ impl ConsolidationThreadConfig {
         config.permissions.approval_policy = Constrained::allow_only(AskForApproval::Never);
         let _ = config.features.disable(Feature::SpawnCsv);
         let _ = config.features.disable(Feature::MemoryTool);
-        let _ = config.features.disable(Feature::Plugins);
         let _ = config.features.disable(Feature::SkillMcpDependencyInstall);
         let sandbox_policy = SandboxPolicy::WorkspaceWrite {
             writable_roots: vec![root],

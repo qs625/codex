@@ -63,7 +63,6 @@ impl Session {
         mut initial_history: InitialHistory,
         session_source: SessionSource,
         skill_service: skill_service_api::SharedSkillServiceApi,
-        plugins_manager: SharedPluginRuntime,
         mcp_service: Arc<dyn McpServiceApi>,
         mcp_auth_runtime: Arc<dyn McpAuthRuntime>,
         mcp_connection_runtime_factory: Arc<dyn McpConnectionRuntimeFactory>,
@@ -228,7 +227,6 @@ impl Session {
             Arc::clone(&shared_auth_runtime),
             Arc::clone(&config),
             Arc::clone(&mcp_service),
-            Arc::clone(&plugins_manager),
             Arc::clone(&mcp_auth_runtime),
         )
         .instrument(info_span!(
@@ -575,7 +573,6 @@ impl Session {
             let setup_hooks_started = sink.as_ref().map(|_| std::time::Instant::now());
             let hooks = build_hooks_for_config(
                 &config,
-                plugins_manager.as_ref(),
                 &default_shell,
                 hook_runtime_factory.as_ref(),
             )
@@ -705,7 +702,6 @@ impl Session {
                 guardian_rejection_circuit_breaker: Mutex::new(Default::default()),
                 runtime_handle: tokio::runtime::Handle::current(),
                 skill_service,
-                plugins_manager: Arc::clone(&plugins_manager),
                 extensions,
                 session_extension_data,
                 thread_extension_data,
@@ -915,7 +911,6 @@ impl Session {
                 services,
                 next_internal_sub_id: AtomicU64::new(0),
                 thread_wait: ThreadWaitState::default(),
-                plugin_cache_config_version: std::sync::Mutex::new(None),
                 skill_cache_config_version: std::sync::Mutex::new(None),
             });
             let _ = sess.self_weak.set(Arc::downgrade(&sess));

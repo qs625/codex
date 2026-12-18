@@ -853,10 +853,6 @@ fn injected_context_labels_use_specific_source_categories() {
         ),
         context_message(
             "developer",
-            "<plugins_instructions>\n## Plugins\nbody\n</plugins_instructions>",
-        ),
-        context_message(
-            "developer",
             "<mcp_servers_instructions>\n## MCP Servers\nbody\n</mcp_servers_instructions>",
         ),
         context_message(
@@ -899,7 +895,6 @@ fn injected_context_labels_use_specific_source_categories() {
             "Apps",
             "Workflows",
             "Agents",
-            "Plugins",
             "MCP Servers",
             "Permissions",
             "Personality",

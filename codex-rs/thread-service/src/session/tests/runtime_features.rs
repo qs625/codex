@@ -1815,7 +1815,7 @@ async fn new_default_turn_uses_config_aware_skills_for_role_overrides() {
         .services
         .skill_service
         .skills_for_cwd(
-            &crate::build_skill_service_input_from_config(&parent_config, Vec::new()),
+            &crate::build_skill_service_input_from_config(&parent_config),
             /*force_reload*/ true,
             Some(Arc::clone(&skill_fs)),
         )
@@ -2185,7 +2185,6 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
 
     let (tx_event, _rx_event) = async_channel::unbounded();
     let (agent_status_tx, _agent_status_rx) = watch::channel(AgentStatus::PendingInit);
-    let plugins_manager = Arc::new(PluginsManager::new(config.codex_home.to_path_buf()));
     let mcp_service: Arc<dyn mcp_service::McpServiceApi> = Arc::new(
         mcp_service::McpService::new(Arc::new(approval_service::ApprovalService)),
     );
@@ -2220,7 +2219,6 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         InitialHistory::New,
         SessionSource::Exec,
         skill_service,
-        plugins_manager,
         mcp_service,
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
@@ -3142,7 +3140,6 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
     )) as session_telemetry_api::SharedSessionTelemetry;
 
     let state = SessionState::new(session_configuration.clone());
-    let plugins_manager = Arc::new(PluginsManager::new(config.codex_home.to_path_buf()));
     let skill_service = Arc::new(SkillService::new(
         config.codex_home.clone(),
         /*bundled_skills_enabled*/ true,
@@ -3275,7 +3272,6 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         guardian_rejection_circuit_breaker: Mutex::new(Default::default()),
         runtime_handle: tokio::runtime::Handle::current(),
         skill_service,
-        plugins_manager,
         mcp_service: Arc::new(mcp_service::McpService::new(Arc::new(
             approval_service::ApprovalService,
         ))),
@@ -3304,12 +3300,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         environment_manager: Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     };
 
-    let effective_skill_roots = services
-        .plugins_manager
-        .effective_skill_roots_for_config(&per_turn_config.plugins_config_input())
-        .await;
-    let skills_input =
-        crate::build_skill_service_input_from_config(&per_turn_config, effective_skill_roots);
+    let skills_input = crate::build_skill_service_input_from_config(&per_turn_config);
     let skill_fs = environment.get_filesystem();
     let skills_outcome = Arc::new(
         services
@@ -3397,7 +3388,6 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         services,
         next_internal_sub_id: AtomicU64::new(0),
         thread_wait: crate::session::thread_wait::ThreadWaitState::default(),
-        plugin_cache_config_version: std::sync::Mutex::new(None),
         skill_cache_config_version: std::sync::Mutex::new(None),
     };
 
@@ -3438,22 +3428,13 @@ async fn make_session_with_config_home_and_agent_control_and_rx(
     agent_control: AgentControl,
     mutator: impl FnOnce(&mut Config),
 ) -> anyhow::Result<(Arc<Session>, async_channel::Receiver<Event>)> {
-    make_session_with_shared_plugin_runtime(
-        codex_home,
-        agent_control,
-        mutator,
-        /*plugin_runtime*/ None,
-    )
-    .await
+    make_session_with_config_home_and_agent_control_inner(codex_home, agent_control, mutator).await
 }
 
-/// Same fixture, but lets a test inject the shared plugin runtime so two
-/// sessions can prove they see one process-wide cache.
-async fn make_session_with_shared_plugin_runtime(
+async fn make_session_with_config_home_and_agent_control_inner(
     codex_home: &Path,
     agent_control: AgentControl,
     mutator: impl FnOnce(&mut Config),
-    plugin_runtime: Option<plugin_service_api::SharedPluginRuntime>,
 ) -> anyhow::Result<(Arc<Session>, async_channel::Receiver<Event>)> {
     let mut config = build_test_config(codex_home).await;
     mutator(&mut config);
@@ -3520,10 +3501,6 @@ async fn make_session_with_shared_plugin_runtime(
 
     let (tx_event, rx_event) = async_channel::unbounded();
     let (agent_status_tx, _agent_status_rx) = watch::channel(AgentStatus::PendingInit);
-    let plugins_manager = plugin_runtime.unwrap_or_else(|| {
-        Arc::new(PluginsManager::new(config.codex_home.to_path_buf()))
-            as plugin_service_api::SharedPluginRuntime
-    });
     let skill_service = Arc::new(SkillService::new(
         config.codex_home.clone(),
         /*bundled_skills_enabled*/ true,
@@ -3558,7 +3535,6 @@ async fn make_session_with_shared_plugin_runtime(
         InitialHistory::New,
         SessionSource::Exec,
         skill_service,
-        plugins_manager,
         mcp_service,
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
@@ -3724,7 +3700,6 @@ async fn make_session_with_history_source_agent_control_and_timings(
 
     let (tx_event, rx_event) = async_channel::unbounded();
     let (agent_status_tx, _agent_status_rx) = watch::channel(AgentStatus::PendingInit);
-    let plugins_manager = Arc::new(PluginsManager::new(config.codex_home.to_path_buf()));
     let skill_service = Arc::new(SkillService::new(
         config.codex_home.clone(),
         /*bundled_skills_enabled*/ true,
@@ -3764,7 +3739,6 @@ async fn make_session_with_history_source_agent_control_and_timings(
         initial_history,
         session_source,
         skill_service,
-        plugins_manager,
         mcp_service,
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
@@ -4161,98 +4135,6 @@ async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn plugin_config_version_skips_cache_clear_only_when_unchanged() {
-    let codex_home = tempfile::tempdir().expect("codex home");
-    let config_path = codex_home.path().join(crate::config::CONFIG_TOML_FILE);
-
-    std::fs::write(
-        &config_path,
-        "[plugins.\"sample@test\"]\nenabled = true\n",
-    )
-    .expect("write config");
-    let first_config = build_test_config(codex_home.path()).await;
-    let first_input = first_config.plugins_config_input();
-    let last_version = std::sync::Mutex::new(None);
-
-    assert!(
-        !crate::session::plugin_config_changed_since_last_load(&last_version, &first_input),
-        "the first observation must record the baseline without clearing: the \
-         shared cache may already hold a valid outcome for this version"
-    );
-    assert!(
-        !crate::session::plugin_config_changed_since_last_load(&last_version, &first_input),
-        "an unchanged plugin config version must keep the cache"
-    );
-
-    // A real config-layer change (plugin enablement) yields a new version.
-    std::fs::write(
-        &config_path,
-        "[plugins.\"sample@test\"]\nenabled = false\n",
-    )
-    .expect("rewrite config");
-    let changed_config = build_test_config(codex_home.path()).await;
-    let changed_input = changed_config.plugins_config_input();
-    assert!(
-        crate::session::plugin_config_changed_since_last_load(&last_version, &changed_input),
-        "a changed plugin config version must invalidate the cache"
-    );
-    assert!(
-        !crate::session::plugin_config_changed_since_last_load(&last_version, &changed_input),
-        "the new version is recorded, so a repeat of it keeps the cache"
-    );
-
-    // Toggling `plugin_hooks` today changes the raw config layer, so it both
-    // flips the parsed boolean and changes the version the helper compares.
-    std::fs::write(
-        &config_path,
-        "[features]\nplugin_hooks = false\n\n[plugins.\"sample@test\"]\nenabled = false\n",
-    )
-    .expect("rewrite config with hooks disabled");
-    let hooks_disabled_config = build_test_config(codex_home.path()).await;
-    let hooks_disabled_input = hooks_disabled_config.plugins_config_input();
-    assert!(
-        !hooks_disabled_input.plugin_hooks_enabled,
-        "sanity: `plugin_hooks = false` must reach the parsed flag"
-    );
-    assert!(
-        crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_disabled_input),
-        "toggling plugin_hooks must change the plugin config version"
-    );
-}
-
-/// The helper compares the config version only, matching what it can observe.
-///
-/// `plugins_for_config` keys its cache on `(config_version, plugin_hooks_enabled)`
-/// and `plugin_hook_sources_for_config` returns empty when hooks are disabled,
-/// so a differing flag alone can never serve stale hooks. This test pins that
-/// the helper intentionally ignores the flag instead of pretending to cover it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn plugin_cache_clear_is_keyed_on_the_config_version_only() {
-    let codex_home = tempfile::tempdir().expect("codex home");
-    std::fs::write(
-        codex_home.path().join(crate::config::CONFIG_TOML_FILE),
-        "[plugins.\"sample@test\"]\nenabled = true\n",
-    )
-    .expect("write config");
-    let config = build_test_config(codex_home.path()).await;
-    let mut hooks_enabled = config.plugins_config_input();
-    hooks_enabled.plugin_hooks_enabled = true;
-    let mut hooks_disabled = hooks_enabled.clone();
-    hooks_disabled.plugin_hooks_enabled = false;
-
-    let last_version = std::sync::Mutex::new(None);
-    assert!(
-        !crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_enabled),
-        "first observation records the baseline without clearing the shared cache"
-    );
-    assert!(
-        !crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_disabled),
-        "an identical config layer is not invalidated by the flag alone; \
-         plugins_for_config still filters on the flag itself"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn skill_config_version_skips_cache_clear_only_when_unchanged() {
     let codex_home = tempfile::tempdir().expect("codex home");
     let config_path = codex_home.path().join(crate::config::CONFIG_TOML_FILE);
@@ -4324,10 +4206,10 @@ async fn skill_config_version_skips_cache_clear_only_when_unchanged() {
 /// later admissions keep the cache and the stale body stays until an explicit
 /// invalidation (or a config change) clears it.
 ///
-/// The load input uses an isolated skill stack plus one explicit plugin root so
-/// the cache key is deterministic and independent of other tests' shared skill
-/// roots (the config-derived roots can churn under parallel execution, which
-/// would legitimately change the key and mask a real clear).
+/// The load input uses an isolated skill stack so the cache key is
+/// deterministic and independent of other tests' shared skill roots (the
+/// config-derived roots can churn under parallel execution, which would
+/// legitimately change the key and mask a real clear).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
     let codex_home = tempfile::tempdir().expect("codex home");
@@ -4352,18 +4234,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
     .expect("build session");
     let config = (*session.get_config().await).clone();
 
-    let skills_input = skill_service_api::SkillsLoadInput::new(
-        config.cwd.clone(),
-        vec![plugin_service_api::PluginSkillRoot {
-            path: codex_home
-                .path()
-                .join("skills")
-                .abs(),
-            plugin_id: "cached@test".to_string(),
-        }],
-        skill_service_api::SkillConfigLayerStack::new(Vec::new()),
-        /*bundled_skills_enabled*/ false,
-    );
+    let skills_input = crate::build_skill_service_input_from_config(&config);
     // The loader canonicalizes skill paths (on macOS `/var/...` resolves to
     // `/private/var/...`), so compare against the canonical path.
     let canonical_skill_path = utils_absolute_path::AbsolutePathBuf::try_from(
@@ -4482,9 +4353,7 @@ fn resume_apply_phase_fields_report_every_measured_phase() {
         emit: Duration::from_micros(4_500),
         shell: Duration::from_micros(5_500),
         skill_clear: Duration::from_micros(6_500),
-        plugin_clear: Duration::from_micros(7_500),
         build_hooks: Duration::from_millis(8),
-        build_hooks_plugin_sources: Duration::from_micros(7_000),
         build_hooks_runtime_create: Duration::from_micros(1_000),
         final_state_lock_wait: Duration::from_micros(8_500),
         sync_mcp: Duration::from_millis(9),
@@ -4502,9 +4371,7 @@ fn resume_apply_phase_fields_report_every_measured_phase() {
             ("emit_ms", 4.5),
             ("shell_ms", 5.5),
             ("skill_clear_ms", 6.5),
-            ("plugin_clear_ms", 7.5),
             ("build_hooks_ms", 8.0),
-            ("build_hooks_plugin_sources_ms", 7.0),
             ("build_hooks_runtime_create_ms", 1.0),
             ("final_state_lock_ms", 8.5),
             ("sync_mcp_ms", 9.0),
@@ -4516,7 +4383,7 @@ fn resume_apply_phase_fields_report_every_measured_phase() {
     // waits, so the derived remainder must not double-count the nested waits.
     assert_eq!(
         crate::session::resume_apply_other(timings),
-        Duration::from_micros(32_000),
+        Duration::from_micros(39_500),
         "other must be total minus the sequential sibling phases only"
     );
 }
@@ -4577,421 +4444,6 @@ async fn resume_metadata_rebuild_hooks_policy_republishes_hook_runtime() {
         let state = session.state.lock().await;
         assert_eq!(state.settings_commit_revision, state.settings_revision);
     }
-}
-
-/// Shared, counting plugin runtime used by the cache-scope tests below.
-///
-/// It mirrors `PluginsManager` on the surface the warm path uses:
-/// `plugin_hook_sources_for_config` returns the cached sources for the current
-/// `(config_version, plugin_hooks_enabled)` key and counts a real load on a
-/// miss, while `clear_cache()` drops the cache and is counted.
-struct CountingPluginRuntime {
-    root: utils_absolute_path::AbsolutePathBuf,
-    loads: std::sync::atomic::AtomicUsize,
-    clears: std::sync::atomic::AtomicUsize,
-    cached: std::sync::Mutex<Option<String>>,
-}
-
-impl CountingPluginRuntime {
-    fn new(root: std::path::PathBuf) -> Self {
-        Self {
-            root: utils_absolute_path::AbsolutePathBuf::try_from(root)
-                .expect("absolute plugin root"),
-            loads: std::sync::atomic::AtomicUsize::new(0),
-            clears: std::sync::atomic::AtomicUsize::new(0),
-            cached: std::sync::Mutex::new(None),
-        }
-    }
-
-    fn loads(&self) -> usize {
-        self.loads.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    fn clears(&self) -> usize {
-        self.clears.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    fn key(config: &plugin_service_api::PluginsConfigInput) -> String {
-        format!(
-            "{}:{}",
-            config_service::version_for_toml(&config.config_layer_stack.effective_config()),
-            config.plugin_hooks_enabled
-        )
-    }
-}
-
-impl plugin_service_api::PluginRuntime for CountingPluginRuntime {
-    fn plugins_for_config<'a>(
-        &'a self,
-        _config: &'a plugin_service_api::PluginsConfigInput,
-    ) -> plugin_service_api::PluginRuntimeFuture<'a, plugin_service_api::PluginLoadOutcome> {
-        Box::pin(async { plugin_service_api::PluginLoadOutcome::default() })
-    }
-
-    fn is_configured_plugin_installed(
-        &self,
-        _config: &plugin_service_api::PluginsConfigInput,
-        _plugin_id: &str,
-    ) -> bool {
-        true
-    }
-
-    fn list_tool_suggest_discoverable_plugins<'a>(
-        &'a self,
-        _config: &'a plugin_service_api::PluginsConfigInput,
-        _configured_plugin_ids: &'a std::collections::HashSet<String>,
-        _disabled_plugin_ids: &'a std::collections::HashSet<String>,
-    ) -> plugin_service_api::PluginRuntimeFuture<
-        'a,
-        Result<Vec<plugin_service_api::ToolSuggestDiscoverablePlugin>, String>,
-    > {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-
-    fn clear_cache(&self) {
-        self.clears.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        *self
-            .cached
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    }
-
-    /// Cache keyed exactly like `PluginsManager`: `(config_version,
-    /// plugin_hooks_enabled)`. A hit is free; a miss is a counted cold load.
-    fn plugin_hook_sources_for_config<'a>(
-        &'a self,
-        config: &'a plugin_service_api::PluginsConfigInput,
-        plugin_hooks_enabled: bool,
-    ) -> plugin_service_api::PluginRuntimeFuture<
-        'a,
-        (
-            Vec<plugin_service_api::PluginHookSource>,
-            Vec<String>,
-        ),
-    > {
-        let key = Self::key(config);
-        let mut cached = self
-            .cached
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if cached.as_deref() != Some(key.as_str()) {
-            self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            *cached = Some(key);
-        }
-        if !plugin_hooks_enabled {
-            return Box::pin(async { (Vec::new(), Vec::new()) });
-        }
-        let root = self.root.clone();
-        Box::pin(async move {
-            let source = plugin_service_api::PluginHookSource {
-                plugin_id: plugin_service_api::PluginId::parse("sample@test")
-                    .expect("valid plugin id"),
-                plugin_root: root.clone(),
-                plugin_data_root: root.clone(),
-                source_path: root,
-                source_relative_path: "hooks.json".to_string(),
-                hooks: Default::default(),
-            };
-            (vec![source], Vec::new())
-        })
-    }
-}
-
-/// The regression: `plugin_cache_config_version` is per session, but the plugin
-/// cache is shared process-wide, so a fresh session's first warm turn used to
-/// treat "no previous version" as a change and wipe another session's cache.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn first_warm_turn_does_not_clear_a_shared_plugin_cache() -> anyhow::Result<()> {
-    let codex_home = tempfile::tempdir().expect("codex home");
-    let runtime = Arc::new(CountingPluginRuntime::new(codex_home.path().to_path_buf()));
-    let shared: plugin_service_api::SharedPluginRuntime = runtime.clone();
-
-    let (session, _rx) = make_session_with_shared_plugin_runtime(
-        codex_home.path(),
-        AgentControl::default(),
-        |_config| {},
-        Some(shared.clone()),
-    )
-    .await?;
-    let config = (*session.get_config().await).clone();
-    let plugins_input = config.plugins_config_input();
-
-    // Warm the shared cache as a prior session in this process would.
-    let (warm_sources, _) = runtime
-        .plugin_hook_sources_for_config(&plugins_input, true)
-        .await;
-    assert_eq!(runtime.loads(), 1, "warm-up performs exactly one cold load");
-    assert!(!warm_sources.is_empty());
-
-    // The fresh session's first warm turn must record the baseline only.
-    session
-        .apply_persisted_resume_metadata(
-            config.clone(),
-            config.cwd.clone(),
-            None,
-            None,
-            None,
-            thread_service_api::LiveThreadHooksPolicy::Rebuild,
-        )
-        .await
-        .expect("first admission applies");
-
-    assert_eq!(runtime.clears(), 0, "first observation must not clear the shared cache");
-    let (after_sources, _) = runtime
-        .plugin_hook_sources_for_config(&plugins_input, true)
-        .await;
-    assert_eq!(runtime.loads(), 1, "hook sources must still come from the warm cache");
-    assert_eq!(after_sources, warm_sources, "hook sources stay correct");
-    Ok(())
-}
-
-/// A real version change must still invalidate.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_changed_plugin_config_version_still_clears_the_cache() -> anyhow::Result<()> {
-    let codex_home = tempfile::tempdir().expect("codex home");
-    let runtime = Arc::new(CountingPluginRuntime::new(codex_home.path().to_path_buf()));
-    let shared: plugin_service_api::SharedPluginRuntime = runtime.clone();
-
-    let (session, _rx) = make_session_with_shared_plugin_runtime(
-        codex_home.path(),
-        AgentControl::default(),
-        |_config| {},
-        Some(shared),
-    )
-    .await?;
-    let config = (*session.get_config().await).clone();
-    let plugins_input = config.plugins_config_input();
-
-    session
-        .apply_persisted_resume_metadata(
-            config.clone(),
-            config.cwd.clone(),
-            None,
-            None,
-            None,
-            thread_service_api::LiveThreadHooksPolicy::Rebuild,
-        )
-        .await
-        .expect("first admission applies");
-    let (_, _) = runtime
-        .plugin_hook_sources_for_config(&plugins_input, true)
-        .await;
-    let loads_before = runtime.loads();
-
-    // Change the effective plugin config on disk, then admit again.
-    std::fs::write(
-        codex_home.path().join(crate::config::CONFIG_TOML_FILE),
-        "[plugins.\"changed@test\"]\nenabled = true\n",
-    )
-    .expect("rewrite config");
-    let changed = build_test_config(codex_home.path()).await;
-    assert_ne!(
-        CountingPluginRuntime::key(&changed.plugins_config_input()),
-        CountingPluginRuntime::key(&plugins_input),
-        "sanity: the rewrite must yield a different plugin config version"
-    );
-
-    session
-        .apply_persisted_resume_metadata(
-            changed.clone(),
-            changed.cwd.clone(),
-            None,
-            None,
-            None,
-            thread_service_api::LiveThreadHooksPolicy::Rebuild,
-        )
-        .await
-        .expect("second admission applies");
-
-    assert_eq!(runtime.clears(), 1, "a real version change must clear the cache");
-    let _ = runtime
-        .plugin_hook_sources_for_config(&changed.plugins_config_input(), true)
-        .await;
-    assert_eq!(
-        runtime.loads(),
-        loads_before + 1,
-        "the changed version must be loaded again"
-    );
-    Ok(())
-}
-
-/// First observation records the baseline, so the next change is detected.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn first_observation_records_the_plugin_baseline() {
-    let codex_home = tempfile::tempdir().expect("codex home");
-    std::fs::write(
-        codex_home.path().join(crate::config::CONFIG_TOML_FILE),
-        "[plugins.\"sample@test\"]\nenabled = true\n",
-    )
-    .expect("write config");
-    let first = build_test_config(codex_home.path()).await.plugins_config_input();
-    let last_version = std::sync::Mutex::new(None);
-
-    assert!(
-        !crate::session::plugin_config_changed_since_last_load(&last_version, &first),
-        "first observation must not clear"
-    );
-    let recorded = last_version.lock().unwrap().clone();
-    assert_eq!(
-        recorded.as_deref(),
-        Some(
-            config_service::version_for_toml(&first.config_layer_stack.effective_config())
-                .as_str()
-        ),
-        "first observation must still record the baseline"
-    );
-
-    std::fs::write(
-        codex_home.path().join(crate::config::CONFIG_TOML_FILE),
-        "[plugins.\"sample@test\"]\nenabled = false\n",
-    )
-    .expect("rewrite config");
-    let changed = build_test_config(codex_home.path())
-        .await
-        .plugins_config_input();
-    assert!(
-        crate::session::plugin_config_changed_since_last_load(&last_version, &changed),
-        "the next real change must be detected, not misread as a first observation"
-    );
-}
-
-/// Two sessions alternate on one shared runtime: A warms, B's first turn keeps
-/// the cache, and A's second turn still hits it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn two_sessions_share_one_plugin_cache_across_first_turns() -> anyhow::Result<()> {
-    let codex_home = tempfile::tempdir().expect("codex home");
-    let runtime = Arc::new(CountingPluginRuntime::new(codex_home.path().to_path_buf()));
-    let shared: plugin_service_api::SharedPluginRuntime = runtime.clone();
-
-    let (session_a, _rx_a) = make_session_with_shared_plugin_runtime(
-        codex_home.path(),
-        AgentControl::default(),
-        |_config| {},
-        Some(shared.clone()),
-    )
-    .await?;
-    let (session_b, _rx_b) = make_session_with_shared_plugin_runtime(
-        codex_home.path(),
-        AgentControl::default(),
-        |_config| {},
-        Some(shared),
-    )
-    .await?;
-
-    let config = (*session_a.get_config().await).clone();
-    let plugins_input = config.plugins_config_input();
-
-    // A warms the cache and consumes it on its first turn.
-    session_a
-        .apply_persisted_resume_metadata(
-            config.clone(),
-            config.cwd.clone(),
-            None,
-            None,
-            None,
-            thread_service_api::LiveThreadHooksPolicy::Rebuild,
-        )
-        .await
-        .expect("A first admission applies");
-    let (_, _) = runtime
-        .plugin_hook_sources_for_config(&plugins_input, true)
-        .await;
-    let loads_after_a = runtime.loads();
-
-    // B's first turn must not clear what A filled.
-    session_b
-        .apply_persisted_resume_metadata(
-            config.clone(),
-            config.cwd.clone(),
-            None,
-            None,
-            None,
-            thread_service_api::LiveThreadHooksPolicy::Rebuild,
-        )
-        .await
-        .expect("B first admission applies");
-    assert_eq!(runtime.clears(), 0, "B's first turn must not clear the shared cache");
-
-    // A's second turn still hits the cache.
-    session_a
-        .apply_persisted_resume_metadata(
-            config.clone(),
-            config.cwd.clone(),
-            None,
-            None,
-            None,
-            thread_service_api::LiveThreadHooksPolicy::Rebuild,
-        )
-        .await
-        .expect("A second admission applies");
-    let (_, _) = runtime
-        .plugin_hook_sources_for_config(&plugins_input, true)
-        .await;
-    assert_eq!(
-        runtime.loads(),
-        loads_after_a,
-        "A's second turn must still be served from the warm cache"
-    );
-    Ok(())
-}
-
-/// An explicit `clear_cache()` already invalidated the shared cache, so the
-/// next warm admission at the same version must not clear again. The baseline
-/// is only advanced by admissions, and explicit invalidation does not rely on
-/// it (see `plugin_cache_config_version`'s doc comment).
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_explicit_clear_is_not_repeated_by_the_next_admission() -> anyhow::Result<()> {
-    let codex_home = tempfile::tempdir().expect("codex home");
-    let runtime = Arc::new(CountingPluginRuntime::new(codex_home.path().to_path_buf()));
-    let shared: plugin_service_api::SharedPluginRuntime = runtime.clone();
-
-    let (session, _rx) = make_session_with_shared_plugin_runtime(
-        codex_home.path(),
-        AgentControl::default(),
-        |_config| {},
-        Some(shared),
-    )
-    .await?;
-    let config = (*session.get_config().await).clone();
-
-    session
-        .apply_persisted_resume_metadata(
-            config.clone(),
-            config.cwd.clone(),
-            None,
-            None,
-            None,
-            thread_service_api::LiveThreadHooksPolicy::Rebuild,
-        )
-        .await
-        .expect("first admission applies");
-    assert_eq!(runtime.clears(), 0, "first observation must not clear");
-
-    // An explicit invalidation (install/config handler path) clears directly.
-    shared_clear(&runtime);
-    assert_eq!(runtime.clears(), 1, "sanity: the explicit clear ran");
-
-    session
-        .apply_persisted_resume_metadata(
-            config.clone(),
-            config.cwd.clone(),
-            None,
-            None,
-            None,
-            thread_service_api::LiveThreadHooksPolicy::Rebuild,
-        )
-        .await
-        .expect("second admission applies");
-    assert_eq!(
-        runtime.clears(),
-        1,
-        "an already-cleared cache must not be cleared again for an unchanged version"
-    );
-    Ok(())
-}
-
-fn shared_clear(runtime: &CountingPluginRuntime) {
-    plugin_service_api::PluginRuntime::clear_cache(runtime);
 }
 
 /// Guards the `initial_context` decomposition: the six sub-laps recorded in

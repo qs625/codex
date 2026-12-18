@@ -49,19 +49,11 @@ use app_server_protocol::JSONRPCRequest;
 use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::ListMcpServerStatusParams;
 use app_server_protocol::LoginAccountParams;
-use app_server_protocol::MarketplaceAddParams;
-use app_server_protocol::MarketplaceRemoveParams;
-use app_server_protocol::MarketplaceUpgradeParams;
 use app_server_protocol::McpResourceReadParams;
 use app_server_protocol::McpServerToolCallParams;
 use app_server_protocol::MockExperimentalMethodParams;
 use app_server_protocol::ModelListParams;
 use app_server_protocol::ModelProviderCapabilitiesReadParams;
-use app_server_protocol::PluginInstallParams;
-use app_server_protocol::PluginListParams;
-use app_server_protocol::PluginReadParams;
-use app_server_protocol::PluginSkillReadParams;
-use app_server_protocol::PluginUninstallParams;
 use app_server_protocol::ProcessKillParams;
 use app_server_protocol::ProcessResizePtyParams;
 use app_server_protocol::ProcessSpawnParams;
@@ -113,7 +105,6 @@ pub struct McpProcess {
 }
 
 pub const DEFAULT_CLIENT_NAME: &str = "codex-app-server-tests";
-pub const DISABLE_PLUGIN_STARTUP_TASKS_ARG: &str = "--disable-plugin-startup-tasks-for-tests";
 const DISABLE_MANAGED_CONFIG_ENV_VAR: &str = "CODEX_APP_SERVER_DISABLE_MANAGED_CONFIG";
 static APP_SERVER_BINARY_PREWARMED: OnceCell<()> = OnceCell::const_new();
 
@@ -156,7 +147,7 @@ impl McpProcess {
     }
 
     pub async fn new(codex_home: &Path) -> anyhow::Result<Self> {
-        Self::new_with_env_and_args(codex_home, &[], &[DISABLE_PLUGIN_STARTUP_TASKS_ARG]).await
+        Self::new_with_env_and_args(codex_home, &[], &[]).await
     }
 
     pub async fn new_without_managed_config(codex_home: &Path) -> anyhow::Result<Self> {
@@ -172,21 +163,8 @@ impl McpProcess {
         Self::new_with_env(codex_home, &all_env_overrides).await
     }
 
-    pub async fn new_with_plugin_startup_tasks(codex_home: &Path) -> anyhow::Result<Self> {
-        Self::new_with_env_and_args(codex_home, &[], &[]).await
-    }
-
-    pub async fn new_with_env_and_plugin_startup_tasks(
-        codex_home: &Path,
-        env_overrides: &[(&str, Option<&str>)],
-    ) -> anyhow::Result<Self> {
-        Self::new_with_env_and_args(codex_home, env_overrides, &[]).await
-    }
-
     pub async fn new_with_args(codex_home: &Path, args: &[&str]) -> anyhow::Result<Self> {
-        let mut all_args = vec![DISABLE_PLUGIN_STARTUP_TASKS_ARG];
-        all_args.extend_from_slice(args);
-        Self::new_with_env_and_args(codex_home, &[], &all_args).await
+        Self::new_with_env_and_args(codex_home, &[], args).await
     }
 
     /// Creates a new MCP process, allowing tests to override or remove
@@ -198,12 +176,7 @@ impl McpProcess {
         codex_home: &Path,
         env_overrides: &[(&str, Option<&str>)],
     ) -> anyhow::Result<Self> {
-        Self::new_with_env_and_args(
-            codex_home,
-            env_overrides,
-            &[DISABLE_PLUGIN_STARTUP_TASKS_ARG],
-        )
-        .await
+        Self::new_with_env_and_args(codex_home, env_overrides, &[]).await
     }
 
     async fn new_with_env_and_args(
@@ -647,71 +620,6 @@ impl McpProcess {
         params: HooksListParams,
     ) -> anyhow::Result<i64> {
         self.send_params_request("hooks/list", params).await
-    }
-
-    /// Send a `marketplace/add` JSON-RPC request.
-    pub async fn send_marketplace_add_request(
-        &mut self,
-        params: MarketplaceAddParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("marketplace/add", params).await
-    }
-
-    /// Send a `marketplace/remove` JSON-RPC request.
-    pub async fn send_marketplace_remove_request(
-        &mut self,
-        params: MarketplaceRemoveParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("marketplace/remove", params).await
-    }
-
-    /// Send a `marketplace/upgrade` JSON-RPC request.
-    pub async fn send_marketplace_upgrade_request(
-        &mut self,
-        params: MarketplaceUpgradeParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("marketplace/upgrade", params)
-            .await
-    }
-
-    /// Send a `plugin/install` JSON-RPC request.
-    pub async fn send_plugin_install_request(
-        &mut self,
-        params: PluginInstallParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("plugin/install", params).await
-    }
-
-    /// Send a `plugin/uninstall` JSON-RPC request.
-    pub async fn send_plugin_uninstall_request(
-        &mut self,
-        params: PluginUninstallParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("plugin/uninstall", params).await
-    }
-
-    /// Send a `plugin/list` JSON-RPC request.
-    pub async fn send_plugin_list_request(
-        &mut self,
-        params: PluginListParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("plugin/list", params).await
-    }
-
-    /// Send a `plugin/read` JSON-RPC request.
-    pub async fn send_plugin_read_request(
-        &mut self,
-        params: PluginReadParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("plugin/read", params).await
-    }
-
-    /// Send a `plugin/skill/read` JSON-RPC request.
-    pub async fn send_plugin_skill_read_request(
-        &mut self,
-        params: PluginSkillReadParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("plugin/skill/read", params).await
     }
 
     /// Send an `mcpServerStatus/list` JSON-RPC request.

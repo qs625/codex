@@ -15,7 +15,6 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 config-types = { workspace = true }
-plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 utils-output-truncation = { workspace = true }
 http = { workspace = true }

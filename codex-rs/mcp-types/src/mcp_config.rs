@@ -7,14 +7,12 @@ use config_types::Constrained;
 use config_types::McpServerConfig;
 use config_types::McpServerTransportConfig;
 use config_types::OAuthCredentialsStoreMode;
-use plugin_service_api::PluginCapabilitySummary;
 use protocol::protocol::AskForApproval;
 use url::Url;
 
 use crate::AppsAuthContext;
 use crate::EffectiveMcpServer;
 use crate::McpClientElicitationSupport;
-use crate::ToolPluginProvenance;
 
 pub const COMPUTER_USE_MCP_SERVER_NAME: &str = "computer_use";
 pub const BROWSER_MCP_SERVER_NAME: &str = "morpheus_browser";
@@ -55,10 +53,6 @@ pub struct McpConfig {
     /// Runtime-only additions (computer_use / browser) are merged later by
     /// [`effective_mcp_servers`]. `codex_apps` is no longer one of them.
     pub configured_mcp_servers: HashMap<String, McpServerConfig>,
-    /// Non-authorizing, point-in-time Runtime Capsule observations. These are
-    /// intentionally inert and never merged into configured/effective servers.
-    /// Plugin metadata used to attribute MCP tools/connectors to plugin display names.
-    pub plugin_capability_summaries: Vec<PluginCapabilitySummary>,
 }
 
 pub fn configured_mcp_servers(config: &McpConfig) -> HashMap<String, McpServerConfig> {
@@ -208,33 +202,10 @@ fn host_computer_use_http_server_from_values(
     })
 }
 
-pub fn tool_plugin_provenance(config: &McpConfig) -> ToolPluginProvenance {
-    tool_plugin_provenance_from_capability_summaries(&config.plugin_capability_summaries)
-}
-
-fn tool_plugin_provenance_from_capability_summaries(
-    capability_summaries: &[PluginCapabilitySummary],
-) -> ToolPluginProvenance {
-    let connector_sources = capability_summaries.iter().flat_map(|plugin| {
-        plugin
-            .app_connector_ids
-            .iter()
-            .map(|connector_id| (connector_id.0.clone(), plugin.display_name.clone()))
-    });
-    let mcp_server_sources = capability_summaries.iter().flat_map(|plugin| {
-        plugin
-            .mcp_server_names
-            .iter()
-            .map(|server_name| (server_name.clone(), plugin.display_name.clone()))
-    });
-    ToolPluginProvenance::from_plugin_sources(connector_sources, mcp_server_sources)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use config_types::Constrained;
-    use plugin_service_api::AppConnectorId;
 
     #[test]
     fn desktop_browser_endpoint_is_runtime_only_loopback_http() {
@@ -267,46 +238,7 @@ mod tests {
             use_legacy_landlock: false,
             client_elicitation_support: McpClientElicitationSupport::Disabled,
             configured_mcp_servers: HashMap::new(),
-            plugin_capability_summaries: Vec::new(),
         }
-    }
-
-    #[test]
-    fn tool_plugin_provenance_collects_app_and_mcp_sources() {
-        let provenance = tool_plugin_provenance_from_capability_summaries(&[
-            PluginCapabilitySummary {
-                display_name: "alpha-plugin".to_string(),
-                app_connector_ids: vec![AppConnectorId("connector_example".to_string())],
-                mcp_server_names: vec!["alpha".to_string()],
-                ..PluginCapabilitySummary::default()
-            },
-            PluginCapabilitySummary {
-                display_name: "beta-plugin".to_string(),
-                app_connector_ids: vec![
-                    AppConnectorId("connector_example".to_string()),
-                    AppConnectorId("connector_gmail".to_string()),
-                ],
-                mcp_server_names: vec!["beta".to_string()],
-                ..PluginCapabilitySummary::default()
-            },
-        ]);
-
-        assert_eq!(
-            provenance.plugin_display_names_for_connector_id("connector_example"),
-            &["alpha-plugin".to_string(), "beta-plugin".to_string()]
-        );
-        assert_eq!(
-            provenance.plugin_display_names_for_connector_id("connector_gmail"),
-            &["beta-plugin".to_string()]
-        );
-        assert_eq!(
-            provenance.plugin_display_names_for_mcp_server_name("alpha"),
-            &["alpha-plugin".to_string()]
-        );
-        assert_eq!(
-            provenance.plugin_display_names_for_mcp_server_name("beta"),
-            &["beta-plugin".to_string()]
-        );
     }
 
     #[test]

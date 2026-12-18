@@ -378,7 +378,6 @@ fn test_thread_service_manager_with_startup_factory(
         Arc::new(DisabledHookRuntimeFactory),
         Arc::new(DisabledMemoryToolDeveloperInstructionsProvider),
         Arc::new(DisabledSkillService),
-        Arc::new(DisabledPluginRuntime),
         Arc::new(crate::test_support::DisabledToolServiceForTests),
         mcp_service,
     )

@@ -1,111 +1,6 @@
 use super::*;
 
 #[tokio::test]
-async fn merging_missing_agent_role_dirs_does_not_override_existing_roles() -> std::io::Result<()> {
-    let temp = TempDir::new()?;
-    let plugin_agents = temp.path().join("plugin").join("agents");
-    let other_plugin_agents = temp.path().join("other-plugin").join("agents");
-    std::fs::create_dir_all(&plugin_agents)?;
-    std::fs::create_dir_all(&other_plugin_agents)?;
-    std::fs::write(
-        plugin_agents.join("reviewer.md"),
-        r#"---
-name: reviewer
-description: From plugin.
----
-
-Plugin review instructions.
-"#,
-    )?;
-    std::fs::write(
-        plugin_agents.join("writer.md"),
-        r#"---
-name: writer
-description: From plugin writer.
----
-
-Plugin writing instructions.
-"#,
-    )?;
-    std::fs::write(
-        plugin_agents.join("hidden.md"),
-        r#"---
-name: hidden
----
-
-Plugin hidden instructions.
-"#,
-    )?;
-    std::fs::write(
-        other_plugin_agents.join("writer.md"),
-        r#"---
-name: writer
-description: From other plugin writer.
----
-
-Other plugin writing instructions.
-"#,
-    )?;
-
-    let mut roles = BTreeMap::from([(
-        "reviewer".to_string(),
-        AgentRoleConfig {
-            description: Some("From project.".to_string()),
-            ..Default::default()
-        },
-    )]);
-    let mut warnings = Vec::new();
-    crate::config::agent_roles::merge_missing_agent_roles_from_plugin_dirs(
-        LOCAL_FS.as_ref(),
-        &mut roles,
-        &[
-            (
-                "code-review".to_string(),
-                AbsolutePathBuf::try_from(plugin_agents)?,
-            ),
-            (
-                "other-review".to_string(),
-                AbsolutePathBuf::try_from(other_plugin_agents)?,
-            ),
-        ],
-        &mut warnings,
-    )
-    .await?;
-
-    assert_eq!(
-        roles
-            .get("reviewer")
-            .and_then(|role| role.description.as_deref()),
-        Some("From project.")
-    );
-    assert_eq!(
-        roles
-            .get("writer")
-            .and_then(|role| role.description.as_deref()),
-        Some("From plugin writer.")
-    );
-    assert_eq!(
-        roles.get("writer").and_then(|role| role.source.as_ref()),
-        Some(&AgentRoleSource::Plugin {
-            plugin_id: "code-review".to_string()
-        })
-    );
-    assert!(!roles.contains_key("hidden"));
-    assert!(
-        warnings
-            .iter()
-            .any(|warning| warning.contains("agent role `hidden` must define a description"))
-    );
-    assert!(
-        warnings
-            .iter()
-            .any(|warning| warning.contains("duplicate plugin agent role name `writer`"))
-    );
-
-    Ok(())
-}
-
-#[tokio::test]
 async fn mixed_legacy_and_standalone_agent_role_sources_merge_with_precedence()
 -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
@@ -833,7 +728,6 @@ async fn test_precedence_fixture_with_o3_profile() -> std::io::Result<()> {
             terminal_resize_reflow: TerminalResizeReflowConfig::default(),
             analytics_enabled: Some(true),
             feedback_enabled: true,
-            tool_suggest: ToolSuggestConfig::default(),
             tui_alternate_screen: AltScreenMode::Auto,
             tui_status_line: None,
             tui_status_line_use_colors: true,
@@ -1285,7 +1179,6 @@ async fn test_precedence_fixture_with_gpt3_profile() -> std::io::Result<()> {
         terminal_resize_reflow: TerminalResizeReflowConfig::default(),
         analytics_enabled: Some(true),
         feedback_enabled: true,
-        tool_suggest: ToolSuggestConfig::default(),
         tui_alternate_screen: AltScreenMode::Auto,
         tui_status_line: None,
         tui_status_line_use_colors: true,
@@ -1451,7 +1344,6 @@ async fn test_precedence_fixture_with_zdr_profile() -> std::io::Result<()> {
         terminal_resize_reflow: TerminalResizeReflowConfig::default(),
         analytics_enabled: Some(false),
         feedback_enabled: true,
-        tool_suggest: ToolSuggestConfig::default(),
         tui_alternate_screen: AltScreenMode::Auto,
         tui_status_line: None,
         tui_status_line_use_colors: true,

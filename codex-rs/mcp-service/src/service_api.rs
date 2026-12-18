@@ -21,9 +21,7 @@ use mcp_types::ElicitationReviewRequest;
 use mcp_types::ElicitationReviewerHandle;
 use mcp_types::McpServerElicitationRequestParams;
 use mcp_types::McpToolApprovalMetadata;
-use mcp_types::ToolPluginProvenance;
 use openai_files_api::OpenAiFileUploader;
-use plugin_service_api::PluginRuntime;
 use protocol::mcp::ListResourceTemplatesResult;
 use protocol::mcp::ListResourcesResult;
 use protocol::mcp::PaginatedRequestParams;
@@ -39,7 +37,6 @@ use thread_service_api::ThreadRuntimeCapability;
 use thread_service_api::ThreadTurnCapability;
 use tokio_util::sync::CancellationToken;
 use tool_config::ToolsConfig;
-use tool_service_api::DiscoverableTool;
 
 /// Global MCP service API consumed by tool-service.
 pub trait McpServiceApi: Send + Sync + 'static {
@@ -48,22 +45,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         all_mcp_tools: &[mcp_types::ToolInfo],
         config: &Config,
     ) -> Vec<AppInfo>;
-
-    fn list_available_connectors<'a>(
-        &self,
-        plugin_runtime: &'a dyn PluginRuntime,
-        all_mcp_tools: &'a [mcp_types::ToolInfo],
-        config: &'a Config,
-    ) -> McpRuntimeFuture<'a, Vec<AppInfo>>;
-
-    fn list_discoverable_tools<'a>(
-        &self,
-        turn: &'a dyn ThreadTurnCapability,
-        plugin_runtime: &'a dyn PluginRuntime,
-        accessible_connectors: &'a [AppInfo],
-        config: &'a Config,
-        tool_suggest_enabled: bool,
-    ) -> McpRuntimeFuture<'a, Result<Vec<DiscoverableTool>, String>>;
 
     fn build_tool_exposure(
         &self,
@@ -93,22 +74,14 @@ pub trait McpServiceApi: Send + Sync + 'static {
 
     fn configured_servers<'a>(
         &self,
-        plugin_runtime: &'a dyn PluginRuntime,
         config: &'a Config,
     ) -> McpRuntimeFuture<'a, HashMap<String, config_service::McpServerConfig>>;
 
     fn effective_servers<'a>(
         &self,
-        plugin_runtime: &'a dyn PluginRuntime,
         config: &'a Config,
         auth_context: Option<&'a mcp_types::AppsAuthContext>,
     ) -> McpRuntimeFuture<'a, HashMap<String, EffectiveMcpServer>>;
-
-    fn tool_plugin_provenance<'a>(
-        &self,
-        plugin_runtime: &'a dyn PluginRuntime,
-        config: &'a Config,
-    ) -> McpRuntimeFuture<'a, ToolPluginProvenance>;
 
     fn list_accessible_and_enabled_connectors(
         &self,
@@ -118,7 +91,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
 
     fn fetch_accessible_connectors<'a>(
         &self,
-        plugin_runtime: &'a dyn PluginRuntime,
         config: &'a Config,
         auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
         environment_provider: &'a dyn exec_server_api::ExecEnvironmentProvider,
@@ -183,7 +155,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
 
     fn custom_tool_approval_mode<'a>(
         &self,
-        plugin_runtime: &'a dyn PluginRuntime,
         config: &'a Config,
         server: &'a str,
         tool_name: &'a str,
@@ -198,7 +169,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
 
     fn persist_non_app_mcp_tool_approval<'a>(
         &self,
-        plugin_runtime: &'a dyn PluginRuntime,
         config: &'a Config,
         server: &'a str,
         tool_name: &'a str,

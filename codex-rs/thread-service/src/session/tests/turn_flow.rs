@@ -2522,7 +2522,6 @@ async fn spawn_timings_reach_the_caller_sink_for_deep_turn_sub_laps() {
         ("turn_refresh_agent_roles", timings.turn_refresh_agent_roles),
         ("turn_model_info", timings.turn_model_info),
         ("turn_list_models", timings.turn_list_models),
-        ("turn_merge_agent_roles", timings.turn_merge_agent_roles),
         ("turn_skills", timings.turn_skills),
         ("turn_make_context", timings.turn_make_context),
         ("turn_tools_config", timings.turn_tools_config),
@@ -3091,7 +3090,6 @@ pub(crate) fn test_tool_inputs(
         session_capability: Arc::downgrade(&session_capability),
         mcp_tools: Vec::new(),
         deferred_mcp_tools: Vec::new(),
-        discoverable_tools: Vec::new(),
         default_agent_type_description,
         expose_model_visible_tools: true,
     };
@@ -6909,7 +6907,6 @@ async fn compact_turn_hides_model_visible_tools_without_affecting_regular_turns(
         session_capability: Arc::downgrade(&compact_session_capability),
         mcp_tools: Vec::new(),
         deferred_mcp_tools: Vec::new(),
-        discoverable_tools: Vec::new(),
         default_agent_type_description: String::new(),
         expose_model_visible_tools: false,
     };
@@ -7665,35 +7662,6 @@ async fn refresh_runtime_config_refreshes_hooks() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn reload_user_config_layer_updates_effective_tool_suggest_config() {
-    let (session, _turn_context) = make_session_and_context().await;
-    let codex_home = session.codex_home().await;
-    std::fs::create_dir_all(&codex_home).expect("create codex home");
-    let config_toml_path = codex_home.join(CONFIG_TOML_FILE);
-    std::fs::write(
-        &config_toml_path,
-        r#"[tool_suggest]
-disabled_tools = [
-  { type = "connector", id = " calendar " },
-  { type = "plugin", id = "slack@openai-curated" },
-]
-"#,
-    )
-    .expect("write user config");
-
-    session.reload_user_config_layer().await;
-
-    let config = session.get_config().await;
-    assert_eq!(
-        config.tool_suggest.disabled_tools,
-        vec![
-            ToolSuggestDisabledTool::connector("calendar"),
-            ToolSuggestDisabledTool::plugin("slack@openai-curated"),
-        ]
-    );
-}
-
-#[tokio::test]
 async fn refresh_runtime_config_updates_runtime_refreshable_fields_and_keeps_session_static_settings()
  {
     let (session, _turn_context) = make_session_and_context().await;
@@ -7705,11 +7673,6 @@ async fn refresh_runtime_config_updates_runtime_refreshable_fields_and_keeps_ses
 enabled = false
 destructive_enabled = false
 
-[tool_suggest]
-disabled_tools = [
-  { type = "connector", id = " calendar " },
-  { type = "plugin", id = "slack@openai-curated" },
-]
 "#,
     )
     .expect("write user config");
@@ -7761,13 +7724,6 @@ disabled_tools = [
     assert_eq!(config.model_providers, original.model_providers);
     assert_eq!(config.model_options, original.model_options);
     assert_eq!(config.notify, original.notify);
-    assert_eq!(
-        config.tool_suggest.disabled_tools,
-        vec![
-            ToolSuggestDisabledTool::connector("calendar"),
-            ToolSuggestDisabledTool::plugin("slack@openai-curated"),
-        ]
-    );
 }
 
 #[tokio::test]
@@ -9102,7 +9058,6 @@ async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() 
         policy: None,
         path_to_skills_md: test_path_buf("/tmp/fresh-skill/SKILL.md").abs(),
         scope: protocol::protocol::SkillScope::Repo,
-        plugin_id: None,
     });
     turn_context.turn_skills = TurnSkillsContext::new(Arc::new(skills));
     attach_thread_persistence(&mut session).await;
@@ -10181,8 +10136,6 @@ async fn config_change_contributor_observes_effective_config_changes() {
     struct RecordedConfigChange {
         previous_model: Option<String>,
         new_model: Option<String>,
-        previous_disabled_tools: Vec<ToolSuggestDisabledTool>,
-        new_disabled_tools: Vec<ToolSuggestDisabledTool>,
         saw_session_store: bool,
         saw_thread_store: bool,
     }
@@ -10205,8 +10158,6 @@ async fn config_change_contributor_observes_effective_config_changes() {
                 .push(RecordedConfigChange {
                     previous_model: previous_config.model.clone(),
                     new_model: new_config.model.clone(),
-                    previous_disabled_tools: previous_config.tool_suggest.disabled_tools.clone(),
-                    new_disabled_tools: new_config.tool_suggest.disabled_tools.clone(),
                     saw_session_store: session_store.get::<SessionConfigMarker>().is_some(),
                     saw_thread_store: thread_store.get::<ThreadConfigMarker>().is_some(),
                 });
@@ -10230,12 +10181,6 @@ async fn config_change_contributor_observes_effective_config_changes() {
         .insert(ThreadConfigMarker);
 
     let original_model = session.collaboration_mode().await.model().to_string();
-    let original_disabled_tools = session
-        .get_config()
-        .await
-        .tool_suggest
-        .disabled_tools
-        .clone();
     let next_model = if original_model == "gpt-5.4" {
         "gpt-5.2"
     } else {
@@ -10258,39 +10203,21 @@ async fn config_change_contributor_observes_effective_config_changes() {
     std::fs::create_dir_all(&codex_home).expect("create codex home");
     std::fs::write(
         codex_home.join(CONFIG_TOML_FILE),
-        r#"[tool_suggest]
-disabled_tools = [
-  { type = "connector", id = " calendar " },
-  { type = "plugin", id = "slack@openai-curated" },
-]
-"#,
+        r#""#,
     )
     .expect("write user config");
     let next_config = load_latest_config_for_session(&session).await;
     session.refresh_runtime_config(next_config).await;
 
-    let expected_disabled_tools = vec![
-        ToolSuggestDisabledTool::connector("calendar"),
-        ToolSuggestDisabledTool::plugin("slack@openai-curated"),
-    ];
-    let expected = vec![
-        RecordedConfigChange {
-            previous_model: Some(original_model),
-            new_model: Some(next_model.to_string()),
-            previous_disabled_tools: original_disabled_tools.clone(),
-            new_disabled_tools: original_disabled_tools.clone(),
-            saw_session_store: true,
-            saw_thread_store: true,
-        },
-        RecordedConfigChange {
-            previous_model: Some(next_model.to_string()),
-            new_model: Some(next_model.to_string()),
-            previous_disabled_tools: original_disabled_tools,
-            new_disabled_tools: expected_disabled_tools,
-            saw_session_store: true,
-            saw_thread_store: true,
-        },
-    ];
+    // `refresh_runtime_config` only refreshes user-layer-backed settings and
+    // keeps the session-static model unchanged, so it emits no additional
+    // contributor notification. The single record comes from `update_settings`.
+    let expected = vec![RecordedConfigChange {
+        previous_model: Some(original_model),
+        new_model: Some(next_model.to_string()),
+        saw_session_store: true,
+        saw_thread_store: true,
+    }];
     let actual = records
         .lock()
         .expect("config change records lock")

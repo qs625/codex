@@ -6,10 +6,9 @@ import type { InitContextAgentsFact } from "./InitContextAgentsFact";
 import type { InitContextAppsFact } from "./InitContextAppsFact";
 import type { InitContextEnvironmentFact } from "./InitContextEnvironmentFact";
 import type { InitContextPermissionsFact } from "./InitContextPermissionsFact";
-import type { InitContextPluginFact } from "./InitContextPluginFact";
 import type { InitContextRuntimeActivityFact } from "./InitContextRuntimeActivityFact";
 import type { InitContextSkillsFact } from "./InitContextSkillsFact";
 import type { InitContextToolFact } from "./InitContextToolFact";
 import type { InitContextWorkflowsFact } from "./InitContextWorkflowsFact";
 
-export type InitContextStructured = { "type": "tools", tools: Array<InitContextToolFact>, } | { "type": "permissions" } & InitContextPermissionsFact | { "type": "apps" } & InitContextAppsFact | { "type": "skills" } & InitContextSkillsFact | { "type": "workflows" } & InitContextWorkflowsFact | { "type": "agents" } & InitContextAgentsFact | { "type": "plugins", plugins: Array<InitContextPluginFact>, } | { "type": "agentRole" } & InitContextAgentRoleFact | { "type": "environment" } & InitContextEnvironmentFact | { "type": "runtimeActivity" } & InitContextRuntimeActivityFact;
+export type InitContextStructured = { "type": "tools", tools: Array<InitContextToolFact>, } | { "type": "permissions" } & InitContextPermissionsFact | { "type": "apps" } & InitContextAppsFact | { "type": "skills" } & InitContextSkillsFact | { "type": "workflows" } & InitContextWorkflowsFact | { "type": "agents" } & InitContextAgentsFact | { "type": "agentRole" } & InitContextAgentRoleFact | { "type": "environment" } & InitContextEnvironmentFact | { "type": "runtimeActivity" } & InitContextRuntimeActivityFact;

@@ -48,7 +48,6 @@ mod tests {
             install_url: None,
             is_accessible: true,
             is_enabled: true,
-            plugin_display_names: Vec::new(),
         }
     }
 

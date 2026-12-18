@@ -895,7 +895,7 @@ fn live_caller_flags_survive_read_and_turn_repairs() -> Result<()> {
                 let base = 40_000 + index as i64 * 10;
                 let config = (!enabled).then(|| std::collections::HashMap::from([
                     ("skills.include_instructions".to_string(), serde_json::json!(false)),
-                    ("features.plugins".to_string(), serde_json::json!(false)),
+                    ("features.tool_search".to_string(), serde_json::json!(false)),
                 ]));
                 let started: ThreadStartResponse = harness.request(
                     ClientRequest::ThreadStart {
@@ -1105,7 +1105,6 @@ async fn build_test_processor_with_state_db(
         installation_id: "11111111-1111-4111-8111-111111111111".to_string(),
         rpc_transport: AppServerRpcTransport::Stdio,
         remote_control_handle: None,
-        plugin_startup_tasks: crate::PluginStartupTasks::Start,
     }));
     (processor, outgoing_rx)
 }

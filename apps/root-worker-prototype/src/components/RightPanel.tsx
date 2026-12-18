@@ -1440,7 +1440,6 @@ function StructuredContextFacts({
                   [t("description"), skill.description, true],
                   [t("location"), skill.path],
                   [t("scope"), skill.scope],
-                  [t("plugin"), skill.pluginId ?? t("none")],
                 ]}
               />
             ),
@@ -1514,29 +1513,6 @@ function StructuredContextFacts({
           expandedKeys={expandedKeys}
           onToggle={onToggle}
           footer={<span>{t("omittedCount", { count: structured.omittedCount })}</span>}
-        />
-      );
-    case "plugins":
-      return (
-        <CollectionRenderer
-          emptyCopy={t("noPlugins")}
-          items={structured.plugins.map((plugin, itemIndex) => ({
-            key: `${itemIndex}`,
-            title: plugin.displayName,
-            summary: plugin.description ?? t("noDescription"),
-            detail: (
-              <ContextFactList
-                facts={[
-                  [t("description"), plugin.description ?? t("notRecorded"), true],
-                ]}
-              />
-            ),
-          }))}
-          sectionKey={sectionKey}
-          rendererKind="plugins"
-          expandedKeys={expandedKeys}
-          onToggle={onToggle}
-          footer={<span>{t("unknownAvailability")}</span>}
         />
       );
     case "agentRole":

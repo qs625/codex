@@ -21,7 +21,6 @@ pub use config_permissions::NetworkDomainPermissionsToml;
 pub use config_permissions::NetworkUnixSocketPermissionToml;
 pub use config_permissions::NetworkUnixSocketPermissionsToml;
 pub use config_permissions::PermissionsRequirementsToml;
-pub use config_requirements::PluginRequirementsToml;
 pub use permissions_service_api::NetworkConstraints;
 pub use permissions_service_api::NetworkRequirementsToml;
 pub use permissions_service_api::RemoteSandboxConfigToml;

@@ -21,7 +21,6 @@ use config_types::Notice;
 use config_types::OAuthCredentialsStoreMode;
 use config_types::OtelConfig;
 use config_types::SessionPickerViewMode;
-use config_types::ToolSuggestConfig;
 use config_types::TuiKeymap;
 use config_types::TuiNotificationSettings;
 use config_types::TuiPetAnchor;
@@ -328,7 +327,6 @@ fn new_config(model: Option<String>, arg0_paths: Arg0DispatchPaths) -> anyhow::R
         disable_paste_burst: false,
         analytics_enabled: Some(false),
         feedback_enabled: false,
-        tool_suggest: ToolSuggestConfig::default(),
         otel: OtelConfig::default(),
     };
     config

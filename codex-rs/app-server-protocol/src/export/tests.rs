@@ -73,7 +73,6 @@ fn generated_ts_optional_nullable_fields_only_in_params() -> Result<()> {
                             | "InitContextEnvironmentEntryFact"
                             | "InitContextEnvironmentFact"
                             | "InitContextPermissionsFact"
-                            | "InitContextPluginFact"
                             | "InitContextRunningCommandFact"
                             | "InitContextSkillFact"
                             | "RuntimeRestartHistoryEvent"

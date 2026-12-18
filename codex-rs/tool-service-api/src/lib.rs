@@ -29,10 +29,6 @@ pub use extension_tools::ExtensionToolExecutor;
 pub use extension_tools::ExtensionToolOutput;
 pub use protocol::ToolName;
 pub use tool_types::AdditionalProperties;
-pub use tool_types::DiscoverablePluginInfo;
-pub use tool_types::DiscoverableTool;
-pub use tool_types::DiscoverableToolAction;
-pub use tool_types::DiscoverableToolType;
 pub use tool_types::FreeformTool;
 pub use tool_types::FreeformToolFormat;
 pub use tool_types::FunctionCallError;
@@ -41,17 +37,6 @@ pub use tool_types::JsonSchemaPrimitiveType;
 pub use tool_types::JsonSchemaType;
 pub use tool_types::JsonToolOutput;
 pub use tool_types::LoadableToolSpec;
-pub use tool_types::REQUEST_PLUGIN_INSTALL_APPROVAL_KIND_VALUE;
-pub use tool_types::REQUEST_PLUGIN_INSTALL_PERSIST_ALWAYS_VALUE;
-pub use tool_types::REQUEST_PLUGIN_INSTALL_PERSIST_KEY;
-pub use tool_types::REQUEST_PLUGIN_INSTALL_TOOL_NAME;
-pub use tool_types::RequestPluginInstallArgs;
-pub use tool_types::RequestPluginInstallElicitationForm;
-pub use tool_types::RequestPluginInstallElicitationRequest;
-pub use tool_types::RequestPluginInstallElicitationSchema;
-pub use tool_types::RequestPluginInstallEntry;
-pub use tool_types::RequestPluginInstallMeta;
-pub use tool_types::RequestPluginInstallResult;
 pub use tool_types::ResponsesApiNamespace;
 pub use tool_types::ResponsesApiNamespaceTool;
 pub use tool_types::ResponsesApiTool;
@@ -72,14 +57,10 @@ pub use tool_types::ToolSearchOutput;
 pub use tool_types::ToolSearchSourceInfo;
 pub use tool_types::ToolSpec;
 pub use tool_types::UPDATE_GOAL_TOOL_NAME;
-pub use tool_types::all_requested_connectors_picked_up;
-pub use tool_types::build_request_plugin_install_elicitation_request;
 pub use tool_types::coalesce_loadable_tool_specs;
-pub use tool_types::collect_request_plugin_install_entries;
 pub use tool_types::create_tools_json_for_responses_api;
 pub use tool_types::default_namespace_description;
 pub use tool_types::parse_tool_input_schema;
-pub use tool_types::verified_connector_install_completed;
 
 /// Extension contribution that exposes native tools owned by a feature.
 pub trait ToolContributor: Send + Sync {
@@ -107,7 +88,6 @@ pub struct ExtensionToolBuildParams<'a> {
 pub struct ToolServiceParams<'a> {
     pub mcp_tools: Option<&'a [ToolInfo]>,
     pub deferred_mcp_tools: Option<&'a [ToolInfo]>,
-    pub discoverable_tools: Option<&'a [DiscoverableTool]>,
     pub extension_tools: Option<ExtensionToolBuildParams<'a>>,
     pub dynamic_tools: &'a [DynamicToolSpec],
     pub default_agent_type_description: &'a str,

@@ -1,7 +1,6 @@
 use anyhow::Context;
 use config_types::McpServerConfig;
 use config_types::SessionPickerViewMode;
-use config_types::ToolSuggestDisabledTool;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_absolute_path::resolve_symlink_write_paths;
 use utils_absolute_path::write_atomically;
@@ -53,8 +52,6 @@ pub enum ConfigEdit {
     SetNoticeExternalConfigMigrationPromptProjectLastPromptedAt(String, i64),
     /// Replace the entire `[mcp_servers]` table.
     ReplaceMcpServers(BTreeMap<String, McpServerConfig>),
-    /// Add a disabled tool suggestion under `[tool_suggest].disabled_tools`.
-    AddToolSuggestDisabledTool(ToolSuggestDisabledTool),
     /// Set or clear a skill config entry under `[[skills.config]]` by path.
     SetSkillConfig { path: PathBuf, enabled: bool },
     /// Set or clear a skill config entry under `[[skills.config]]` by name.
@@ -211,8 +208,6 @@ mod document_helpers {
     use config_types::McpServerEnvVar;
     use config_types::McpServerToolConfig;
     use config_types::McpServerTransportConfig;
-    use config_types::ToolSuggestDisabledTool;
-    use config_types::ToolSuggestDiscoverableType;
     use toml_edit::Array as TomlArray;
     use toml_edit::InlineTable;
     use toml_edit::Item as TomlItem;
@@ -422,56 +417,6 @@ mod document_helpers {
         table
     }
 
-    pub(super) fn parse_tool_suggest_disabled_tool(
-        value: &TomlValue,
-    ) -> Option<ToolSuggestDisabledTool> {
-        let table = value.as_inline_table()?;
-        let kind = match table.get("type").and_then(TomlValue::as_str) {
-            Some("connector") => ToolSuggestDiscoverableType::Connector,
-            Some("plugin") => ToolSuggestDiscoverableType::Plugin,
-            _ => return None,
-        };
-        let id = table.get("id").and_then(TomlValue::as_str)?;
-        Some(ToolSuggestDisabledTool {
-            kind,
-            id: id.to_string(),
-        })
-    }
-
-    pub(super) fn parse_tool_suggest_disabled_tool_table(
-        table: &TomlTable,
-    ) -> Option<ToolSuggestDisabledTool> {
-        let kind = match table.get("type").and_then(TomlItem::as_str) {
-            Some("connector") => ToolSuggestDiscoverableType::Connector,
-            Some("plugin") => ToolSuggestDiscoverableType::Plugin,
-            _ => return None,
-        };
-        let id = table.get("id").and_then(TomlItem::as_str)?;
-        Some(ToolSuggestDisabledTool {
-            kind,
-            id: id.to_string(),
-        })
-    }
-
-    pub(super) fn tool_suggest_disabled_tools_value(
-        disabled_tools: &[ToolSuggestDisabledTool],
-    ) -> TomlItem {
-        let mut array = TomlArray::new();
-        for disabled_tool in disabled_tools {
-            let mut table = InlineTable::new();
-            table.insert(
-                "type",
-                match disabled_tool.kind {
-                    ToolSuggestDiscoverableType::Connector => "connector",
-                    ToolSuggestDiscoverableType::Plugin => "plugin",
-                }
-                .into(),
-            );
-            table.insert("id", disabled_tool.id.clone().into());
-            array.push(table);
-        }
-        TomlItem::Value(array.into())
-    }
 
     fn array_from_iter<I>(iter: I) -> TomlItem
     where
@@ -646,9 +591,6 @@ impl ConfigDocument {
                 value(*timestamp),
             )),
             ConfigEdit::ReplaceMcpServers(servers) => Ok(self.replace_mcp_servers(servers)),
-            ConfigEdit::AddToolSuggestDisabledTool(disabled_tool) => {
-                Ok(self.add_tool_suggest_disabled_tool(disabled_tool))
-            }
             ConfigEdit::SetSkillConfig { path, enabled } => {
                 Ok(self.set_skill_config(SkillConfigSelector::Path(path.clone()), *enabled))
             }
@@ -679,41 +621,6 @@ impl ConfigDocument {
     fn clear(&mut self, scope: Scope, segments: &[&str]) -> bool {
         let resolved = self.scoped_segments(scope, segments);
         self.remove(&resolved)
-    }
-
-    fn add_tool_suggest_disabled_tool(&mut self, disabled_tool: &ToolSuggestDisabledTool) -> bool {
-        let disabled_tools_item = self
-            .doc
-            .get("tool_suggest")
-            .and_then(|item| item.as_table_like())
-            .and_then(|table| table.get("disabled_tools"));
-        let existing_from_array = disabled_tools_item
-            .and_then(|item| item.as_value())
-            .and_then(|value| value.as_array())
-            .into_iter()
-            .flat_map(|array| array.iter())
-            .filter_map(document_helpers::parse_tool_suggest_disabled_tool);
-        let existing_from_tables = disabled_tools_item
-            .and_then(|item| match item {
-                TomlItem::ArrayOfTables(array) => Some(array),
-                _ => None,
-            })
-            .into_iter()
-            .flat_map(|array| array.iter())
-            .filter_map(document_helpers::parse_tool_suggest_disabled_tool_table);
-
-        let mut seen = HashSet::new();
-        let disabled_tools = existing_from_array
-            .chain(existing_from_tables)
-            .chain(std::iter::once(disabled_tool.clone()))
-            .filter_map(|disabled_tool| disabled_tool.normalized())
-            .filter(|disabled_tool| seen.insert(disabled_tool.clone()))
-            .collect::<Vec<_>>();
-        self.write_value(
-            Scope::Global,
-            &["tool_suggest", "disabled_tools"],
-            document_helpers::tool_suggest_disabled_tools_value(&disabled_tools),
-        )
     }
 
     fn clear_owned(&mut self, segments: &[String]) -> bool {

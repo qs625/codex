@@ -810,9 +810,6 @@ pub enum ExternalAgentConfigMigrationItemType {
     #[serde(rename = "SKILLS")]
     #[cfg_attr(feature = "schema-export", ts(rename = "SKILLS"))]
     Skills,
-    #[serde(rename = "PLUGINS")]
-    #[cfg_attr(feature = "schema-export", ts(rename = "PLUGINS"))]
-    Plugins,
     #[serde(rename = "MCP_SERVER_CONFIG")]
     #[cfg_attr(feature = "schema-export", ts(rename = "MCP_SERVER_CONFIG"))]
     McpServerConfig,
@@ -828,19 +825,6 @@ pub enum ExternalAgentConfigMigrationItemType {
     #[serde(rename = "SESSIONS")]
     #[cfg_attr(feature = "schema-export", ts(rename = "SESSIONS"))]
     Sessions,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct PluginsMigration {
-    #[serde(rename = "marketplaceName")]
-    #[cfg_attr(feature = "schema-export", ts(rename = "marketplaceName"))]
-    pub marketplace_name: String,
-    #[serde(rename = "pluginNames")]
-    #[cfg_attr(feature = "schema-export", ts(rename = "pluginNames"))]
-    pub plugin_names: Vec<String>,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -890,8 +874,6 @@ pub struct CommandMigration {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct MigrationDetails {
-    #[serde(default)]
-    pub plugins: Vec<PluginsMigration>,
     #[serde(default)]
     pub sessions: Vec<SessionMigration>,
     #[serde(default)]

@@ -10,6 +10,9 @@ pub mod phase_trace;
 pub mod model;
 pub mod render;
 
+/// Default plaintext sigil for tools and skills.
+pub const TOOL_MENTION_SIGIL: char = '$';
+
 pub use app_mentions::CollectedToolMentions;
 pub use app_mentions::collect_explicit_app_ids_from_messages;
 pub use app_mentions::collect_tool_mentions_from_messages_with_sigil;
@@ -32,6 +35,7 @@ pub use manager::bundled_skills_enabled_from_stack;
 pub use mention_counts::build_skill_name_counts;
 pub use model::SkillError;
 pub use model::SkillLoadOutcome;
+pub use model::SkillInterface;
 pub use model::SkillMetadata;
 pub use model::SkillPolicy;
 pub use model::SkillWatchPath;

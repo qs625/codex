@@ -17,7 +17,6 @@ use mcp_types::McpToolApprovalKey;
 use mcp_types::McpToolApprovalMetadata;
 use mcp_types::mcp_permission_prompt_is_auto_approved;
 use mcp_types::requires_mcp_tool_approval;
-use plugin_service_api::PluginRuntime;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::models::PermissionProfile;
 use protocol::protocol::AskForApproval;
@@ -380,7 +379,6 @@ pub async fn maybe_request_mcp_tool_approval(
 
 pub async fn custom_mcp_tool_approval_mode(
     config: &Config,
-    plugins_runtime: &dyn PluginRuntime,
     server: &str,
     tool_name: &str,
 ) -> AppToolApproval {
@@ -402,25 +400,7 @@ pub async fn custom_mcp_tool_approval_mode(
                     .unwrap_or_default(),
             )
         });
-    if let Some(user_configured_mode) = user_configured_mode {
-        return user_configured_mode;
-    }
-
-    plugins_runtime
-        .plugins_for_config(&config.plugins_config_input())
-        .await
-        .plugins()
-        .iter()
-        .filter(|plugin| plugin.is_active())
-        .find_map(|plugin| {
-            let server_config = plugin.mcp_servers.get(server)?;
-            server_config
-                .tools
-                .get(tool_name)
-                .and_then(|tool| tool.approval_mode)
-                .or(server_config.default_tools_approval_mode)
-        })
-        .unwrap_or_default()
+    user_configured_mode.unwrap_or_default()
 }
 
 pub fn build_mcp_tool_call_request_meta(
@@ -548,7 +528,6 @@ pub async fn persist_codex_app_tool_approval(
 
 pub async fn persist_non_app_mcp_tool_approval(
     config: &Config,
-    plugins_runtime: &dyn PluginRuntime,
     server: &str,
     tool_name: &str,
 ) -> anyhow::Result<()> {
@@ -557,34 +536,7 @@ pub async fn persist_non_app_mcp_tool_approval(
             .await;
     }
 
-    let plugin_config_name = plugins_runtime
-        .plugins_for_config(&config.plugins_config_input())
-        .await
-        .plugins()
-        .iter()
-        .filter(|plugin| plugin.is_active())
-        .find(|plugin| plugin.mcp_servers.contains_key(server))
-        .map(|plugin| plugin.config_name.clone());
-
-    if let Some(plugin_config_name) = plugin_config_name {
-        return ConfigEditsBuilder::for_config(config)
-            .with_edits([ConfigEdit::set_string_path(
-                vec![
-                    "plugins".to_string(),
-                    plugin_config_name,
-                    "mcp_servers".to_string(),
-                    server.to_string(),
-                    "tools".to_string(),
-                    tool_name.to_string(),
-                    "approval_mode".to_string(),
-                ],
-                "approve",
-            )])
-            .apply()
-            .await;
-    }
-
-    anyhow::bail!("MCP server `{server}` is not configured in config.toml or an enabled plugin")
+    anyhow::bail!("MCP server `{server}` is not configured in config.toml")
 }
 
 pub async fn apply_mcp_tool_approval_decision(
@@ -734,12 +686,6 @@ mod tests {
     use config_service::types::AppsConfigToml;
     use config_service::types::McpServerToolConfig;
     use mcp_types::ToolAnnotations;
-    use plugin_service_api::LoadedPlugin;
-    use plugin_service_api::PluginLoadOutcome;
-    use plugin_service_api::PluginRuntime;
-    use plugin_service_api::PluginRuntimeFuture;
-    use plugin_service_api::PluginsConfigInput;
-    use plugin_service_api::ToolSuggestDiscoverablePlugin;
     use protocol::models::ManagedFileSystemPermissions;
     use protocol::permissions::NetworkSandboxPolicy;
     use serde::Deserialize;
@@ -1247,66 +1193,6 @@ mod tests {
         assert_eq!(*host.user_prompt_calls.lock().unwrap(), 0);
     }
 
-    #[derive(Clone, Default)]
-    struct FakePluginRuntime {
-        outcome: PluginLoadOutcome,
-    }
-
-    impl FakePluginRuntime {
-        fn with_plugin_mcp_config(
-            config_name: &str,
-            server_name: &str,
-            server_config: McpServerConfig,
-        ) -> Self {
-            Self {
-                outcome: PluginLoadOutcome::from_plugins(vec![LoadedPlugin {
-                    config_name: config_name.to_string(),
-                    manifest_name: None,
-                    manifest_description: None,
-                    root: AbsolutePathBuf::from_absolute_path(std::env::temp_dir())
-                        .expect("temp dir should be absolute"),
-                    enabled: true,
-                    skill_roots: Vec::new(),
-                    disabled_skill_paths: HashSet::new(),
-                    has_enabled_skills: false,
-                    mcp_servers: HashMap::from([(server_name.to_string(), server_config)]),
-                    apps: Vec::new(),
-                    hook_sources: Vec::new(),
-                    hook_load_warnings: Vec::new(),
-                    error: None,
-                }]),
-            }
-        }
-    }
-
-    impl PluginRuntime for FakePluginRuntime {
-        fn plugins_for_config<'a>(
-            &'a self,
-            _config: &'a PluginsConfigInput,
-        ) -> PluginRuntimeFuture<'a, PluginLoadOutcome> {
-            Box::pin(async { self.outcome.clone() })
-        }
-
-        fn is_configured_plugin_installed(
-            &self,
-            _config: &PluginsConfigInput,
-            _plugin_id: &str,
-        ) -> bool {
-            false
-        }
-
-        fn list_tool_suggest_discoverable_plugins<'a>(
-            &'a self,
-            _config: &'a PluginsConfigInput,
-            _configured_plugin_ids: &'a HashSet<String>,
-            _disabled_plugin_ids: &'a HashSet<String>,
-        ) -> PluginRuntimeFuture<'a, Result<Vec<ToolSuggestDiscoverablePlugin>, String>> {
-            Box::pin(async { Ok(Vec::new()) })
-        }
-
-        fn clear_cache(&self) {}
-    }
-
     #[derive(Default)]
     struct FakeApprovalPersistenceHost {
         remembered: Mutex<Vec<McpToolApprovalKey>>,
@@ -1552,12 +1438,7 @@ mod tests {
             .await
             .expect("load config");
 
-        persist_non_app_mcp_tool_approval(
-            &config,
-            &plugin_service_api::DisabledPluginRuntime,
-            "docs",
-            "search",
-        )
+        persist_non_app_mcp_tool_approval(&config, "docs", "search")
         .await
         .expect("persist approval");
 
@@ -1601,131 +1482,23 @@ approval_mode = "prompt"
             .expect("load config");
 
         assert_eq!(
-            custom_mcp_tool_approval_mode(
-                &config,
-                &plugin_service_api::DisabledPluginRuntime,
-                "docs",
-                "read",
-            )
+            custom_mcp_tool_approval_mode(&config, "docs", "read")
             .await,
             AppToolApproval::Approve
         );
         assert_eq!(
-            custom_mcp_tool_approval_mode(
-                &config,
-                &plugin_service_api::DisabledPluginRuntime,
-                "docs",
-                "search",
-            )
+            custom_mcp_tool_approval_mode(&config, "docs", "search")
             .await,
             AppToolApproval::Prompt
         );
         assert_eq!(
-            custom_mcp_tool_approval_mode(
-                &config,
-                &plugin_service_api::DisabledPluginRuntime,
-                "unknown",
-                "search",
-            )
+            custom_mcp_tool_approval_mode(&config, "unknown", "search")
             .await,
             AppToolApproval::Auto
         );
     }
 
-    #[tokio::test]
-    async fn custom_mcp_tool_approval_mode_uses_plugin_mcp_policy() {
-        let tmp = tempdir().expect("tempdir");
-        std::fs::write(
-            tmp.path().join(CONFIG_TOML_FILE),
-            r#"
-[features]
-plugins = true
 
-[plugins."sample@test"]
-enabled = true
-"#,
-        )
-        .expect("seed config");
-        let config = ConfigBuilder::default()
-            .codex_home(tmp.path().to_path_buf())
-            .build()
-            .await
-            .expect("load config");
-        let server_config = mcp_server_config_from_toml(
-            r#"
-[mcp_servers.sample]
-url = "https://sample.example/mcp"
-default_tools_approval_mode = "prompt"
-
-[mcp_servers.sample.tools.search]
-approval_mode = "approve"
-"#,
-            "sample",
-        );
-        let plugins_runtime =
-            FakePluginRuntime::with_plugin_mcp_config("sample@test", "sample", server_config);
-
-        assert_eq!(
-            custom_mcp_tool_approval_mode(&config, &plugins_runtime, "sample", "read").await,
-            AppToolApproval::Prompt
-        );
-        assert_eq!(
-            custom_mcp_tool_approval_mode(&config, &plugins_runtime, "sample", "search").await,
-            AppToolApproval::Approve
-        );
-    }
-
-    #[tokio::test]
-    async fn persist_non_app_mcp_tool_approval_writes_plugin_mcp_policy() {
-        let tmp = tempdir().expect("tempdir");
-        std::fs::write(
-            tmp.path().join(CONFIG_TOML_FILE),
-            r#"
-[features]
-plugins = true
-
-[plugins."sample@test"]
-enabled = true
-"#,
-        )
-        .expect("seed config");
-        let config = ConfigBuilder::default()
-            .codex_home(tmp.path().to_path_buf())
-            .build()
-            .await
-            .expect("load config");
-        let server_config = mcp_server_config_from_toml(
-            r#"
-[mcp_servers.sample]
-url = "https://sample.example/mcp"
-"#,
-            "sample",
-        );
-        let plugins_runtime =
-            FakePluginRuntime::with_plugin_mcp_config("sample@test", "sample", server_config);
-
-        persist_non_app_mcp_tool_approval(&config, &plugins_runtime, "sample", "search")
-            .await
-            .expect("persist approval");
-
-        let contents =
-            std::fs::read_to_string(tmp.path().join(CONFIG_TOML_FILE)).expect("read config");
-        let parsed: ConfigToml = toml::from_str(&contents).expect("parse config");
-        let tool = parsed
-            .plugins
-            .get("sample@test")
-            .and_then(|plugin| plugin.mcp_servers.get("sample"))
-            .and_then(|server| server.tools.get("search"))
-            .expect("sample/search tool config exists");
-
-        assert_eq!(
-            tool,
-            &McpServerToolConfig {
-                approval_mode: Some(AppToolApproval::Approve),
-            }
-        );
-        assert!(contents.contains(r#"[plugins."sample@test".mcp_servers.sample.tools.search]"#));
-    }
 
     #[test]
     fn approval_requirement_skips_when_global_policy_auto_approves() {

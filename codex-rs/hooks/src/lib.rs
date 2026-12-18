@@ -26,13 +26,10 @@ pub use hooks_api::HookResult;
 pub use hooks_api::HookRuntime;
 pub use hooks_api::HookRuntimeFactory;
 pub use hooks_api::HooksConfig;
-pub use hooks_api::PluginHookDeclaration;
 pub use hooks_api::SharedHookRuntime;
 pub use hooks_api::SharedHookRuntimeFactory;
 pub use hooks_api::hook_event_key_label;
 pub use hooks_api::hook_key;
-pub use hooks_api::plugin_hook_declarations;
-pub use hooks_api::plugin_hook_key_source;
 /// Hook event names as they appear in hooks JSON and config files.
 pub const HOOK_EVENT_NAMES: [&str; 8] = [
     "PreToolUse",

@@ -33,7 +33,7 @@ fn test_user_config_path(temp_dir: &TempDir, file_name: &str) -> AbsolutePathBuf
 
 #[test]
 fn caller_capability_projection_retains_entry_facts_and_only_top_level_flags() {
-    let raw = "profile = 'caller'\nmodel = 'old'\n[skills]\ninclude_instructions = false\n[features]\nplugins = false\n[profiles.caller]\nmodel = 'profile-model'\n";
+    let raw = "profile = 'caller'\nmodel = 'old'\n[skills]\ninclude_instructions = false\n[features]\ntool_search = false\n[profiles.caller]\nmodel = 'profile-model'\n";
     let folder = TempDir::new().unwrap();
     let hooks = AbsolutePathBuf::from_absolute_path(folder.path()).unwrap();
     let layer = ConfigLayerEntry::new_with_raw_toml(
@@ -48,7 +48,7 @@ fn caller_capability_projection_retains_entry_facts_and_only_top_level_flags() {
         assert_eq!(projected.hooks_config_folder(), original.hooks_config_folder());
         assert_eq!(projected.config.as_table().unwrap().len(), 2);
         assert_eq!(projected.config["skills"]["include_instructions"].as_bool(), Some(false));
-        assert_eq!(projected.config["features"]["plugins"].as_bool(), Some(false));
+        assert_eq!(projected.config["features"]["tool_search"].as_bool(), Some(false));
         assert_eq!(toml::from_str::<TomlValue>(projected.raw_toml().unwrap()).unwrap(), projected.config);
         assert_eq!(projected.version, version_for_toml(&projected.config));
         assert!(original.with_role_derived_origin().caller_capability_flags().unwrap().is_none());

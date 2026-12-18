@@ -6,7 +6,6 @@ use std::sync::Arc;
 use config_types::SkillsConfig;
 use file_system::ExecutorFileSystem;
 use utils_absolute_path::AbsolutePathBuf;
-use plugin_service_api::PluginSkillRoot;
 
 use crate::SkillConfigLayerStack;
 use crate::SkillLoadOutcome;
@@ -16,7 +15,6 @@ pub type SkillServiceApiFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 
 #[derive(Debug, Clone)]
 pub struct SkillsLoadInput {
     pub cwd: AbsolutePathBuf,
-    pub effective_skill_roots: Vec<PluginSkillRoot>,
     pub config_layer_stack: SkillConfigLayerStack,
     pub bundled_skills_enabled: bool,
     pub allowlist_patterns: Option<Vec<String>>,
@@ -38,13 +36,11 @@ impl SkillsLoadInput {
 
     pub fn new(
         cwd: AbsolutePathBuf,
-        effective_skill_roots: Vec<PluginSkillRoot>,
         config_layer_stack: SkillConfigLayerStack,
         bundled_skills_enabled: bool,
     ) -> Self {
         Self {
             cwd,
-            effective_skill_roots,
             config_layer_stack,
             bundled_skills_enabled,
             allowlist_patterns: None,

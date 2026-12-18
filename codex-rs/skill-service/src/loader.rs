@@ -15,8 +15,6 @@ use utils_absolute_path::AbsolutePathBuf;
 use utils_absolute_path::AbsolutePathBufGuard;
 use utils_absolute_path::home_dir;
 use futures::StreamExt;
-use plugin_service_api::PluginSkillRoot;
-use plugin_service_api::plugin_namespace_for_skill_path;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;
 use serde::Deserialize;
@@ -174,7 +172,6 @@ pub struct SkillRoot {
     pub path: AbsolutePathBuf,
     pub scope: SkillScope,
     pub file_system: Arc<dyn ExecutorFileSystem>,
-    pub plugin_id: Option<String>,
 }
 
 /// Skills and errors discovered under a single [`SkillRoot`].
@@ -191,7 +188,7 @@ pub(crate) struct RootSkillScan {
 /// Discover the skills under a single root, in the exact serial order the
 /// whole-scan loader uses.
 ///
-/// The result depends only on the root's filesystem, path, scope and plugin id,
+/// The result depends only on the root's filesystem, path, and scope,
 /// so a caller may cache it per root and still get an identical outcome.
 pub(crate) async fn scan_skill_root(root: &SkillRoot) -> RootSkillScan {
     let mut outcome = SkillLoadOutcome::default();
@@ -199,7 +196,6 @@ pub(crate) async fn scan_skill_root(root: &SkillRoot) -> RootSkillScan {
         root.file_system.as_ref(),
         &root.path,
         root.scope,
-        root.plugin_id.as_deref(),
         &mut outcome,
     )
     .await;
@@ -317,7 +313,6 @@ where
             fs.as_ref(),
             &root_path,
             root.scope,
-            root.plugin_id.as_deref(),
             &mut outcome,
         )
         .await;
@@ -373,9 +368,8 @@ pub(crate) async fn skill_roots(
     fs: Option<Arc<dyn ExecutorFileSystem>>,
     config_layer_stack: &SkillConfigLayerStack,
     cwd: &AbsolutePathBuf,
-    plugin_skill_roots: Vec<PluginSkillRoot>,
 ) -> Vec<SkillRoot> {
-    skill_roots_for_scope(fs, config_layer_stack, cwd, plugin_skill_roots, true).await
+    skill_roots_for_scope(fs, config_layer_stack, cwd, true).await
 }
 
 /// Resolve skill roots with an explicit `$HOME`.
@@ -388,7 +382,6 @@ pub(crate) async fn skill_roots_for_scope_with_home(
     config_layer_stack: &SkillConfigLayerStack,
     cwd: &AbsolutePathBuf,
     home_dir: Option<&AbsolutePathBuf>,
-    plugin_skill_roots: Vec<PluginSkillRoot>,
     include_project_sources: bool,
 ) -> Vec<SkillRoot> {
     skill_roots_with_home_dir(
@@ -396,7 +389,6 @@ pub(crate) async fn skill_roots_for_scope_with_home(
         config_layer_stack,
         cwd,
         home_dir,
-        plugin_skill_roots,
         include_project_sources,
     )
     .await
@@ -406,7 +398,6 @@ pub(crate) async fn skill_roots_for_scope(
     fs: Option<Arc<dyn ExecutorFileSystem>>,
     config_layer_stack: &SkillConfigLayerStack,
     cwd: &AbsolutePathBuf,
-    plugin_skill_roots: Vec<PluginSkillRoot>,
     include_project_sources: bool,
 ) -> Vec<SkillRoot> {
     let home_dir =
@@ -416,7 +407,6 @@ pub(crate) async fn skill_roots_for_scope(
         config_layer_stack,
         cwd,
         home_dir.as_ref(),
-        plugin_skill_roots,
         include_project_sources,
     )
     .await
@@ -427,18 +417,11 @@ async fn skill_roots_with_home_dir(
     config_layer_stack: &SkillConfigLayerStack,
     cwd: &AbsolutePathBuf,
     home_dir: Option<&AbsolutePathBuf>,
-    plugin_skill_roots: Vec<PluginSkillRoot>,
     include_project_sources: bool,
 ) -> Vec<SkillRoot> {
     let repo_fs = fs.unwrap_or_else(|| Arc::clone(&LOCAL_FS));
     let mut roots =
         skill_roots_from_layer_stack_inner(config_layer_stack, home_dir, Arc::clone(&repo_fs));
-    roots.extend(plugin_skill_roots.into_iter().map(|root| SkillRoot {
-        path: root.path,
-        scope: SkillScope::User,
-        file_system: Arc::clone(&LOCAL_FS),
-        plugin_id: Some(root.plugin_id),
-    }));
     if include_project_sources {
         roots.extend(repo_dot_codex_skill_roots(Arc::clone(&repo_fs), config_layer_stack, cwd).await);
         roots.extend(repo_agents_skill_roots(repo_fs, config_layer_stack, cwd).await);
@@ -468,8 +451,7 @@ fn skill_roots_from_layer_stack_inner(
                     path: config_folder.join(SKILLS_DIR_NAME),
                     scope: SkillScope::Repo,
                     file_system: Arc::clone(&repo_fs),
-                    plugin_id: None,
-                });
+                                });
             }
             ConfigLayerSource::User { .. } => {
                 // Deprecated user skills location (`$MORPHEUS_HOME/skills`), kept for backward
@@ -478,8 +460,7 @@ fn skill_roots_from_layer_stack_inner(
                     path: config_folder.join(SKILLS_DIR_NAME),
                     scope: SkillScope::User,
                     file_system: Arc::clone(&LOCAL_FS),
-                    plugin_id: None,
-                });
+                                });
 
                 // `$HOME/.agents/skills` (user-installed skills).
                 if let Some(home_dir) = home_dir {
@@ -487,8 +468,7 @@ fn skill_roots_from_layer_stack_inner(
                         path: home_dir.join(AGENTS_DIR_NAME).join(SKILLS_DIR_NAME),
                         scope: SkillScope::User,
                         file_system: Arc::clone(&LOCAL_FS),
-                        plugin_id: None,
-                    });
+                                        });
                 }
 
                 // Embedded system skills are cached under `$MORPHEUS_HOME/skills/.system` and are a
@@ -497,8 +477,7 @@ fn skill_roots_from_layer_stack_inner(
                     path: system_cache_root_dir(&config_folder),
                     scope: SkillScope::System,
                     file_system: Arc::clone(&LOCAL_FS),
-                    plugin_id: None,
-                });
+                                });
             }
             ConfigLayerSource::System { .. } => {
                 // The system config layer lives under `/etc/codex/` on Unix, so treat
@@ -507,8 +486,7 @@ fn skill_roots_from_layer_stack_inner(
                     path: config_folder.join(SKILLS_DIR_NAME),
                     scope: SkillScope::Admin,
                     file_system: Arc::clone(&LOCAL_FS),
-                    plugin_id: None,
-                });
+                                });
             }
             ConfigLayerSource::Mdm { .. }
             | ConfigLayerSource::SessionFlags
@@ -553,8 +531,7 @@ async fn repo_skills_roots_for_dirname(
                 path: repo_skills,
                 scope: SkillScope::Repo,
                 file_system: Arc::clone(&fs),
-                plugin_id: None,
-            }),
+                        }),
             Ok(_) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Err(err) => {
@@ -672,7 +649,6 @@ async fn discover_skills_under_root(
     fs: &dyn ExecutorFileSystem,
     root: &AbsolutePathBuf,
     scope: SkillScope,
-    plugin_id: Option<&str>,
     outcome: &mut SkillLoadOutcome,
 ) {
     let root = canonicalize_for_skill_identity(root);
@@ -851,7 +827,7 @@ async fn discover_skills_under_root(
     let parsed: Vec<(AbsolutePathBuf, Result<SkillMetadata, SkillParseError>)> =
         futures::stream::iter(skill_paths)
             .map(|path| async move {
-                let parsed = parse_skill_file(fs, &path, scope, plugin_id).await;
+                let parsed = parse_skill_file(fs, &path, scope).await;
                 (path, parsed)
             })
             .buffered(SKILL_PARSE_CONCURRENCY)
@@ -901,7 +877,6 @@ async fn parse_skill_file(
     fs: &dyn ExecutorFileSystem,
     path: &AbsolutePathBuf,
     scope: SkillScope,
-    plugin_id: Option<&str>,
 ) -> Result<SkillMetadata, SkillParseError> {
     let contents = fs
         .read_file_text(path, /*sandbox*/ None)
@@ -918,7 +893,7 @@ async fn parse_skill_file(
         .map(sanitize_single_line)
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| default_skill_name(path));
-    let name = namespaced_skill_name(fs, path, &base_name).await;
+    let name = base_name;
     let description = parsed
         .description
         .as_deref()
@@ -957,7 +932,6 @@ async fn parse_skill_file(
         policy,
         path_to_skills_md: resolved_path,
         scope,
-        plugin_id: plugin_id.map(str::to_string),
     })
 }
 
@@ -971,17 +945,6 @@ fn default_skill_name(path: &AbsolutePathBuf) -> String {
         })
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "skill".to_string())
-}
-
-async fn namespaced_skill_name(
-    fs: &dyn ExecutorFileSystem,
-    path: &AbsolutePathBuf,
-    base_name: &str,
-) -> String {
-    plugin_namespace_for_skill_path(fs, path)
-        .await
-        .map(|namespace| format!("{namespace}:{base_name}"))
-        .unwrap_or_else(|| base_name.to_string())
 }
 
 async fn load_skill_metadata(
@@ -2008,7 +1971,7 @@ pub(crate) async fn skill_roots_from_layer_stack(
 ) -> Vec<SkillRoot> {
     let config_layer_stack =
         config_service::skill_config_layer_stack_from_config_layer_stack(config_layer_stack);
-    skill_roots_with_home_dir(Some(fs), &config_layer_stack, cwd, home_dir, Vec::new(), true).await
+    skill_roots_with_home_dir(Some(fs), &config_layer_stack, cwd, home_dir, true).await
 }
 
 #[cfg(test)]

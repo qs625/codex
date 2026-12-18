@@ -12,8 +12,6 @@ use protocol::protocol::APPS_INSTRUCTIONS_CLOSE_TAG;
 use protocol::protocol::APPS_INSTRUCTIONS_OPEN_TAG;
 use protocol::protocol::COLLABORATION_MODE_CLOSE_TAG;
 use protocol::protocol::COLLABORATION_MODE_OPEN_TAG;
-use protocol::protocol::PLUGINS_INSTRUCTIONS_CLOSE_TAG;
-use protocol::protocol::PLUGINS_INSTRUCTIONS_OPEN_TAG;
 use protocol::protocol::SKILLS_INSTRUCTIONS_CLOSE_TAG;
 use protocol::protocol::SKILLS_INSTRUCTIONS_OPEN_TAG;
 use protocol::protocol::ThreadContextUsage;
@@ -762,10 +760,6 @@ fn is_tagged_developer_tools_metadata(text: &str) -> bool {
         text,
         APPS_INSTRUCTIONS_OPEN_TAG,
         APPS_INSTRUCTIONS_CLOSE_TAG,
-    ) || is_tagged_fragment(
-        text,
-        PLUGINS_INSTRUCTIONS_OPEN_TAG,
-        PLUGINS_INSTRUCTIONS_CLOSE_TAG,
     ) || is_tagged_fragment(
         text,
         COLLABORATION_MODE_OPEN_TAG,

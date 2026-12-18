@@ -4,7 +4,6 @@ use std::future::Future;
 pub use connectors_api::AppBranding;
 pub use connectors_api::AppInfo;
 pub use connectors_api::AppMetadata;
-pub use connectors_api::AppSummary;
 pub use connectors_api::CONNECTORS_CACHE_TTL;
 pub use connectors_api::ConnectorDirectoryCacheContext;
 pub use connectors_api::ConnectorDirectoryCacheKey;
@@ -308,7 +307,6 @@ fn directory_app_to_app_info(app: DirectoryApp) -> AppInfo {
         install_url: None,
         is_accessible: false,
         is_enabled: true,
-        plugin_display_names: Vec::new(),
     }
 }
 

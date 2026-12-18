@@ -110,7 +110,6 @@ pub struct ToolsConfig {
     pub unsupported_hosted_web_search_mode: Option<WebSearchMode>,
     pub image_gen_tool: bool,
     pub namespace_tools: bool,
-    pub tool_suggest: bool,
     pub exec_permission_approvals_enabled: bool,
     pub request_permissions_tool_enabled: bool,
     pub code_mode_enabled: bool,
@@ -183,8 +182,6 @@ impl ToolsConfig {
         let include_code_mode_only = include_code_mode && features.enabled(Feature::CodeModeOnly);
         let include_goal_tools = features.enabled(Feature::Goals);
         let include_agent_jobs = features.enabled(Feature::SpawnCsv);
-        let include_tool_suggest = features.enabled(Feature::ToolSuggest)
-            && features.enabled(Feature::Plugins);
         let include_original_image_detail = can_request_original_image_detail(model_info);
         let include_image_gen_tool = provider_capabilities.standalone_image_generation
             && features.enabled(Feature::ImageGeneration)
@@ -262,7 +259,6 @@ impl ToolsConfig {
             unsupported_hosted_web_search_mode,
             image_gen_tool: include_image_gen_tool,
             namespace_tools: provider_capabilities.namespace_tools,
-            tool_suggest: include_tool_suggest,
             exec_permission_approvals_enabled,
             request_permissions_tool_enabled,
             code_mode_enabled: include_code_mode,

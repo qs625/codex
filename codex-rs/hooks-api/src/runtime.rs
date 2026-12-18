@@ -2,7 +2,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use plugin_service_api::PluginHookSource;
 use protocol::protocol::HookRunSummary;
 
 use crate::HookConfigLayerStack;
@@ -33,8 +32,6 @@ pub struct HooksConfig {
     pub feature_enabled: bool,
     pub bypass_hook_trust: bool,
     pub config_layer_stack: Option<HookConfigLayerStack>,
-    pub plugin_hook_sources: Vec<PluginHookSource>,
-    pub plugin_hook_load_warnings: Vec<String>,
     pub shell_program: Option<String>,
     pub shell_args: Vec<String>,
 }

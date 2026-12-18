@@ -1084,23 +1084,6 @@
       ],
       "type": "object"
     },
-    "InitContextPluginFact": {
-      "properties": {
-        "description": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "displayName": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "displayName"
-      ],
-      "type": "object"
-    },
     "InitContextRunningCommandFact": {
       "properties": {
         "callId": {
@@ -1149,12 +1132,6 @@
         },
         "path": {
           "type": "string"
-        },
-        "pluginId": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "scope": {
           "type": "string"
@@ -1372,29 +1349,6 @@
             "type"
           ],
           "title": "AgentsInitContextStructured",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "plugins": {
-              "items": {
-                "$ref": "#/definitions/InitContextPluginFact"
-              },
-              "type": "array"
-            },
-            "type": {
-              "enum": [
-                "plugins"
-              ],
-              "title": "PluginsInitContextStructuredType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "plugins",
-            "type"
-          ],
-          "title": "PluginsInitContextStructured",
           "type": "object"
         },
         {

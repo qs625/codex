@@ -701,7 +701,6 @@ where
         "skills",
         "workflows",
         "agents",
-        "plugins",
         "agentRole",
         "environment",
         "runtimeActivity",

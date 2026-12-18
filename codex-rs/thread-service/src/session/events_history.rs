@@ -1285,7 +1285,6 @@ struct InitialContextBuildLaps {
     mcp_lock: Option<std::time::Duration>,
     mcp_list: Option<std::time::Duration>,
     mcp_tools: Option<std::time::Duration>,
-    plugins: Option<std::time::Duration>,
     contributors: Option<std::time::Duration>,
     runtime_activity: Option<std::time::Duration>,
 }
@@ -1303,7 +1302,6 @@ impl InitialContextBuildLaps {
             mcp_lock: None,
             mcp_list: None,
             mcp_tools: None,
-            plugins: None,
             contributors: None,
             runtime_activity: None,
         }
@@ -3788,27 +3786,6 @@ impl Session {
                 Some(InitContextStructured::Agents(structured)),
             );
         }
-        let plugin_capability_summaries = self
-            .services
-            .plugins_manager
-            .capability_summaries_for_config(&turn_context.config.plugins_config_input())
-            .await;
-        if let Some(plugin_instructions) =
-            AvailablePluginsInstructions::from_plugins(&plugin_capability_summaries)
-        {
-            let structured = plugin_instructions.structured_facts();
-            push_init_context_section(
-                &mut developer_sections,
-                &mut display_section_drafts,
-                "developer",
-                "plugins",
-                plugin_instructions.render(),
-                Some(InitContextStructured::Plugins {
-                    plugins: structured,
-                }),
-            );
-        }
-        laps.plugins = laps.lap();
         let context_contributors = self.services.extensions.context_contributors().to_vec();
         for contributor in context_contributors {
             for fragment in contributor
@@ -4073,7 +4050,6 @@ impl Session {
                 mcp_lock_ms = ms(laps.mcp_lock),
                 mcp_list_ms = ms(laps.mcp_list),
                 mcp_tools_ms = ms(laps.mcp_tools),
-                plugins_ms = ms(laps.plugins),
                 contributors_ms = ms(laps.contributors),
                 runtime_activity_ms = ms(laps.runtime_activity),
                 "initial context build segment timing"

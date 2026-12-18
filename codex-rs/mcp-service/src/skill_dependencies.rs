@@ -561,7 +561,6 @@ mod tests {
                 .try_into()
                 .expect("absolute skill path"),
             scope: SkillScope::User,
-            plugin_id: None,
         }
     }
 

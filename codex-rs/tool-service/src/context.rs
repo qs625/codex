@@ -28,7 +28,6 @@ impl Clone for TypedToolSpecRequest<'_> {
             params: tool_service_api::ToolServiceParams {
                 mcp_tools: self.params.mcp_tools,
                 deferred_mcp_tools: self.params.deferred_mcp_tools,
-                discoverable_tools: self.params.discoverable_tools,
                 extension_tools: self.params.extension_tools,
                 dynamic_tools: self.params.dynamic_tools,
                 default_agent_type_description: self.params.default_agent_type_description,

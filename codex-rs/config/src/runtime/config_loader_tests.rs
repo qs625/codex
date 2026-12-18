@@ -776,11 +776,11 @@ async fn includes_thread_config_layers_in_stack() -> anyhow::Result<()> {
         LOCAL_FS.as_ref(),
         tmp.path(),
         Some(cwd),
-        &[("features.plugins".to_string(), TomlValue::Boolean(true))],
+        &[("features.tool_search".to_string(), TomlValue::Boolean(true))],
         overrides,
         CloudRequirementsLoader::default(),
         &StaticThreadConfigLoader::new(vec![ThreadConfigSource::Session(SessionThreadConfig {
-            features: BTreeMap::from([("plugins".to_string(), false)]),
+            features: BTreeMap::from([("tool_search".to_string(), false)]),
             ..Default::default()
         })]),
     )
@@ -810,7 +810,7 @@ async fn includes_thread_config_layers_in_stack() -> anyhow::Result<()> {
             .effective_config()
             .get("features")
             .and_then(TomlValue::as_table)
-            .and_then(|features| features.get("plugins")),
+            .and_then(|features| features.get("tool_search")),
         Some(&TomlValue::Boolean(false))
     );
 
@@ -1180,7 +1180,6 @@ allowed_approval_policies = ["on-request"]
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -1238,7 +1237,6 @@ allowed_approval_policies = ["on-request"]
             feature_requirements: None,
             hooks: None,
             mcp_servers: None,
-            plugins: None,
             apps: None,
             rules: None,
             enforce_residency: None,
@@ -1447,7 +1445,6 @@ async fn load_config_layers_includes_cloud_requirements() -> anyhow::Result<()> 
         feature_requirements: None,
         hooks: None,
         mcp_servers: None,
-        plugins: None,
         apps: None,
         rules: None,
         enforce_residency: None,

@@ -463,7 +463,7 @@ impl TurnRequestProcessor {
                         .and_then(|metadata| metadata.agent_role_instructions.clone())
                         .or_else(|| stored_role_instructions.clone()),
                     // Turn admission consumes the hook runtime, so it must
-                    // rebuild hooks and refresh plugin/skill caches here.
+                    // rebuild hooks and refresh skill caches here.
                     thread_service_api::LiveThreadHooksPolicy::Rebuild,
                 )
                 .await;

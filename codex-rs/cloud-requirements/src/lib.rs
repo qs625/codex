@@ -1214,7 +1214,6 @@ mod tests {
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -1297,7 +1296,6 @@ mod tests {
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -1331,7 +1329,6 @@ mod tests {
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -1382,7 +1379,6 @@ mod tests {
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -1451,35 +1447,6 @@ approval_mode = "approve"
         );
     }
 
-    #[tokio::test]
-    async fn fetch_cloud_requirements_parses_plugin_mcp_requirements_toml() {
-        let result = parse_for_fetch(Some(
-            r#"
-[plugins."sample@test".mcp_servers.sample.identity]
-command = "sample-mcp"
-"#,
-        ));
-
-        assert_eq!(
-            result,
-            Some(ConfigRequirementsToml {
-                plugins: Some(BTreeMap::from([(
-                    "sample@test".to_string(),
-                    config_service::PluginRequirementsToml {
-                        mcp_servers: Some(BTreeMap::from([(
-                            "sample".to_string(),
-                            config_service::McpServerRequirement {
-                                identity: config_service::McpServerIdentity::Command {
-                                    command: "sample-mcp".to_string(),
-                                },
-                            },
-                        )])),
-                    },
-                )])),
-                ..Default::default()
-            })
-        );
-    }
 
     #[tokio::test(start_paused = true)]
     async fn fetch_cloud_requirements_times_out() {
@@ -1533,7 +1500,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -1614,7 +1580,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -1693,7 +1658,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -1900,7 +1864,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -1941,7 +1904,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -2002,7 +1964,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -2059,7 +2020,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -2118,7 +2078,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -2178,7 +2137,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -2238,7 +2196,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -2328,7 +2285,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,
@@ -2360,7 +2316,6 @@ command = "sample-mcp"
                 feature_requirements: None,
                 hooks: None,
                 mcp_servers: None,
-                plugins: None,
                 apps: None,
                 rules: None,
                 enforce_residency: None,

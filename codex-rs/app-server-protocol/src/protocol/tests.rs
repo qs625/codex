@@ -25,7 +25,7 @@ use std::path::PathBuf;
 
 mod mcp_and_guardian;
 mod permissions_and_sandbox;
-mod plugin_and_dynamic_tools;
+mod dynamic_tools_and_skills;
 mod process_and_command;
 mod thread_and_turn;
 

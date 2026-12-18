@@ -73,7 +73,6 @@ use command_service_api::WriteStdinOutput;
 use command_service_api::WriteStdinRequest;
 use config_service::ManagedFeatures;
 use config_service::hook_config_layer_stack_from_config_layer_stack;
-use config_service::resolve_tool_suggest_config_from_layer_stack;
 use config_service::skill_config_layer_stack_from_config_layer_stack;
 use exec_server_api::ExecEnvironmentProvider;
 use futures::future::BoxFuture;
@@ -336,7 +335,6 @@ use approval_service_api::routes_approval_to_guardian;
 use auth_types::TelemetryAuthMode;
 use context_manager::ApprovedCommandPrefixSaved;
 use context_manager::AvailableAgentsInstructions;
-use context_manager::AvailablePluginsInstructions;
 use context_manager::AvailableSkillsInstructions;
 use context_manager::CollaborationModeInstructions;
 use context_manager::ContextualUserFragment;
@@ -357,8 +355,6 @@ use utils_absolute_path::AbsolutePathBuf;
 use memory_service_api::SharedMemoryToolDeveloperInstructionsProvider;
 use metrics_api::THREAD_STARTED_METRIC;
 use permissions_service::ExecPolicyUpdateError;
-use plugin_service_api::PluginRuntime;
-use plugin_service_api::SharedPluginRuntime;
 use protocol::config_types::CollaborationMode;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;
@@ -443,13 +439,8 @@ struct ResumeApplyTimings {
     /// `skill_service.clear_cache()` (only when the skill config version
     /// changed).
     skill_clear: Duration,
-    /// `plugins_manager.clear_cache()`.
-    plugin_clear: Duration,
-    /// `build_hooks_for_config` (plugin hook sources plus runtime creation).
+    /// `build_hooks_for_config` (hook runtime construction).
     build_hooks: Duration,
-    /// Inside `build_hooks`: `plugin_hook_sources_for_config`, which loads the
-    /// plugin outcome and walks hook sources.
-    build_hooks_plugin_sources: Duration,
     /// Inside `build_hooks`: `hook_runtime_factory.create`, which discovers
     /// handlers and constructs the runtime.
     build_hooks_runtime_create: Duration,
@@ -473,48 +464,6 @@ struct McpPolicySyncWaits {
     mcp_read_wait: Duration,
 }
 
-/// Record the plugin config version and report whether it differs from the last
-/// recorded one, so the caller can decide whether to clear the cache.
-///
-/// The plugin cache is already keyed by this exact version, so an unchanged
-/// version means the cache is still valid and clearing it would only force a
-/// full reload.
-///
-/// The first observation records the baseline and reports "unchanged". The
-/// recorded version is per session, but `plugins_manager` (and therefore its
-/// `(config_version, plugin_hooks_enabled)` cache) is shared across sessions, so
-/// a fresh session's first turn may find a cache another session already warmed
-/// for this exact version. Treating that first observation as a change would
-/// clear the shared cache and force a full plugin reload on the warm path.
-/// Recording the baseline is still required, otherwise the next real version
-/// change would be misread as a first observation and never clear.
-fn plugin_config_changed_since_last_load(
-    last_version: &std::sync::Mutex<Option<String>>,
-    plugins_input: &plugin_service_api::PluginsConfigInput,
-) -> bool {
-    let version = config_service::version_for_toml(
-        &plugins_input.config_layer_stack.effective_config(),
-    );
-    let mut last_version = last_version
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    match last_version.as_deref() {
-        // Same version as last time: nothing to clear.
-        Some(previous) if previous == version => false,
-        // A real change (previous version existed and differs): clear.
-        Some(_) => {
-            *last_version = Some(version);
-            true
-        }
-        // First observation: record the baseline but do not clear. The shared
-        // cache may already hold a valid outcome for this version.
-        None => {
-            *last_version = Some(version);
-            false
-        }
-    }
-}
-
 /// Record the skill-relevant config version and report whether it changed since
 /// the last recorded one, so the caller can decide whether to clear the cache.
 ///
@@ -536,7 +485,7 @@ fn plugin_config_changed_since_last_load(
 /// moves when unrelated config changes; that only over-clears (a safe, bounded
 /// cost paid when config actually changed) and never serves stale skills. Roots
 /// are recomputed by `skills_for_config` on every call and feed the cache key,
-/// so a cwd or plugin-root change already produces a different key without help
+/// so a cwd change already produces a different key without help
 /// from this version.
 fn skill_config_changed_since_last_load(
     last_version: &std::sync::Mutex<Option<String>>,
@@ -563,20 +512,11 @@ fn skill_config_changed_since_last_load(
     }
 }
 
-/// Split of `build_hooks_for_config` for diagnostics only.
-#[derive(Clone, Copy, Debug, Default)]
-struct BuildHooksTimings {
-    /// `plugin_hook_sources_for_config` (plugin load + hook source walk).
-    plugin_sources: Duration,
-    /// `hook_runtime_factory.create` (discovery + runtime construction).
-    runtime_create: Duration,
-}
-
 /// Named phase durations in emit order. `total` is emitted separately and
-/// `other` is derived, so both are excluded here. The two `build_hooks_*`
+/// `other` is derived, so both are excluded here. The `build_hooks_*`
 /// fields are nested inside `build_hooks_ms`, so they are reported but not
 /// added to the named total again.
-fn resume_apply_phase_fields(timings: ResumeApplyTimings) -> [(&'static str, f64); 14] {
+fn resume_apply_phase_fields(timings: ResumeApplyTimings) -> [(&'static str, f64); 12] {
     let ms = |value: Duration| value.as_secs_f64() * 1000.0;
     [
         ("instr_ms", ms(timings.instr)),
@@ -586,12 +526,7 @@ fn resume_apply_phase_fields(timings: ResumeApplyTimings) -> [(&'static str, f64
         ("emit_ms", ms(timings.emit)),
         ("shell_ms", ms(timings.shell)),
         ("skill_clear_ms", ms(timings.skill_clear)),
-        ("plugin_clear_ms", ms(timings.plugin_clear)),
         ("build_hooks_ms", ms(timings.build_hooks)),
-        (
-            "build_hooks_plugin_sources_ms",
-            ms(timings.build_hooks_plugin_sources),
-        ),
         (
             "build_hooks_runtime_create_ms",
             ms(timings.build_hooks_runtime_create),
@@ -614,7 +549,6 @@ fn resume_apply_named_total(timings: ResumeApplyTimings) -> Duration {
         + timings.emit
         + timings.shell
         + timings.skill_clear
-        + timings.plugin_clear
         + timings.build_hooks
         + timings.final_state_lock_wait
         + timings.sync_mcp
@@ -643,13 +577,11 @@ fn emit_resume_apply_waits(thread_id: ThreadId, timings: ResumeApplyTimings) {
         emit_ms = fields[4].1,
         shell_ms = fields[5].1,
         skill_clear_ms = fields[6].1,
-        plugin_clear_ms = fields[7].1,
-        build_hooks_ms = fields[8].1,
-        build_hooks_plugin_sources_ms = fields[9].1,
-        build_hooks_runtime_create_ms = fields[10].1,
-        final_state_lock_ms = fields[11].1,
-        sync_mcp_ms = fields[12].1,
-        bump_ms = fields[13].1,
+        build_hooks_ms = fields[7].1,
+        build_hooks_runtime_create_ms = fields[8].1,
+        final_state_lock_ms = fields[9].1,
+        sync_mcp_ms = fields[10].1,
+        bump_ms = fields[11].1,
         mcp_state_lock_ms = ms(timings.mcp_state_lock_wait),
         mcp_read_wait_ms = ms(timings.mcp_read_wait),
         other_ms = ms(resume_apply_other(timings)),
@@ -970,10 +902,6 @@ impl Session {
         store.put(key, ReviewDecision::ApprovedForSession);
     }
 
-    pub(crate) fn plugins_manager(&self) -> &dyn plugin_service_api::PluginRuntime {
-        self.services.plugins_manager.as_ref()
-    }
-
     pub async fn custom_mcp_tool_approval_mode(
         &self,
         turn: &TurnContext,
@@ -983,7 +911,6 @@ impl Session {
         self.services
             .mcp_service
             .custom_tool_approval_mode(
-                self.services.plugins_manager.as_ref(),
                 turn.config.as_ref(),
                 server,
                 tool_name,
@@ -999,7 +926,6 @@ impl Session {
         self.services
             .mcp_service
             .fetch_accessible_connectors(
-                self.services.plugins_manager.as_ref(),
                 turn.config.as_ref(),
                 auth_snapshot,
                 self.services.environment_manager.as_ref(),
@@ -1030,7 +956,6 @@ impl Session {
         self.services
             .mcp_service
             .persist_non_app_mcp_tool_approval(
-                self.services.plugins_manager.as_ref(),
                 turn.config.as_ref(),
                 server,
                 tool_name,
@@ -1044,7 +969,7 @@ impl Session {
     ) -> HashMap<String, config_types::McpServerConfig> {
         self.services
             .mcp_service
-            .configured_servers(self.services.plugins_manager.as_ref(), config)
+            .configured_servers(config)
             .await
     }
 
@@ -1076,13 +1001,6 @@ impl Session {
         self.services
             .mcp_auth_runtime
             .should_retry_without_scopes(scopes, error)
-    }
-
-    pub(crate) async fn configured_plugin_installed(&self, tool_id: &str) -> bool {
-        let config = self.get_config().await;
-        let plugins_input = config.plugins_config_input();
-        self.plugins_manager()
-            .is_configured_plugin_installed(&plugins_input, tool_id)
     }
 
     #[expect(
@@ -1556,7 +1474,7 @@ impl Session {
     /// `New`/`Cleared` feed that context to `build_initial_context`, which
     /// renders the available-skills, agent-role and spawn-tool sections, so the
     /// full `Interactive` build (skill scan + `load_agent_roles` + `list_models`
-    /// + plugin agent-role merge) is required. `Resumed` and `Forked` only feed
+    /// ) is required. `Resumed` and `Forked` only feed
     /// it to `apply_rollout_reconstruction`, which reads `truncation_policy` and
     /// (for a warning) the model slug; the skill outcome, agent roles and spawn
     /// tool spec are discarded, so the `Reconstruction` build skips those cold
@@ -2234,12 +2152,10 @@ impl Session {
         let shell = shell_started.elapsed();
         // A read-only refresh publishes the same session settings, but only turn
         // admission consumes the hook runtime. Skipping the hook rebuild here
-        // keeps plugin, skill, and hook freshness unchanged: the next turn
+        // keeps skill and hook freshness unchanged: the next turn
         // admission still rebuilds them from the authoritative config.
         let mut skill_clear = Duration::ZERO;
-        let mut plugin_clear = Duration::ZERO;
         let mut build_hooks = Duration::ZERO;
-        let mut build_hooks_plugin_sources = Duration::ZERO;
         let mut build_hooks_runtime_create = Duration::ZERO;
         let rebuilt_hooks = match hooks_policy {
             thread_service_api::LiveThreadHooksPolicy::Rebuild => {
@@ -2251,9 +2167,8 @@ impl Session {
                 // skill scan on every turn. Local
                 // app-server threads observe disk edits through `SkillsWatcher`
                 // (remote environments keep the per-turn clear in the turn
-                // build, since they register no watch paths), and plugin
-                // install/uninstall and config handlers clear the cache
-                // explicitly.
+                // build, since they register no watch paths), and config
+                // handlers clear the cache explicitly.
                 let skill_stack =
                     skill_config_layer_stack_from_config_layer_stack(&config.config_layer_stack);
                 if skill_config_changed_since_last_load(
@@ -2263,41 +2178,19 @@ impl Session {
                     self.services.skill_service.clear_cache();
                 }
                 skill_clear = started.elapsed();
-                let started = Instant::now();
-                // The plugin cache is keyed by the effective plugin config
-                // version, so clearing it when that version is unchanged only
-                // throws away a valid cache and forces a full plugin reload on
-                // every turn. Explicit invalidation paths (install, uninstall,
-                // upgrade, config handlers, `reload_user_config_layer`) still
-                // clear the cache directly.
-                //
-                // Plugin directories are managed state: editing files under the
-                // plugin cache directory by hand is not observed here. Use an
-                // explicit plugin refresh (or reload the user config) to pick
-                // such an edit up.
-                let plugin_config_changed = plugin_config_changed_since_last_load(
-                    &self.plugin_cache_config_version,
-                    &config.plugins_config_input(),
-                );
-                if plugin_config_changed {
-                    self.services.plugins_manager.clear_cache();
-                }
-                plugin_clear = started.elapsed();
                 if permission_profile_changed {
                     self.refresh_managed_network_proxy_for_current_permission_profile()
                         .await;
                 }
                 let started = Instant::now();
-                let (hooks, hooks_timings) = build_hooks_for_config_timed(
+                let (hooks, runtime_create) = build_hooks_for_config_timed(
                     config.as_ref(),
-                    self.services.plugins_manager.as_ref(),
                     self.services.user_shell.as_ref(),
                     self.services.hook_runtime_factory.as_ref(),
                 )
                 .await;
                 build_hooks = started.elapsed();
-                build_hooks_plugin_sources = hooks_timings.plugin_sources;
-                build_hooks_runtime_create = hooks_timings.runtime_create;
+                build_hooks_runtime_create = runtime_create;
                 Some(hooks)
             }
             thread_service_api::LiveThreadHooksPolicy::Skip => {
@@ -2339,9 +2232,7 @@ impl Session {
                 emit,
                 shell,
                 skill_clear,
-                plugin_clear,
                 build_hooks,
-                build_hooks_plugin_sources,
                 build_hooks_runtime_create,
                 final_state_lock_wait,
                 sync_mcp,
@@ -2366,9 +2257,7 @@ impl Session {
                 emit,
                 shell,
                 skill_clear,
-                plugin_clear,
                 build_hooks,
-                build_hooks_plugin_sources,
                 build_hooks_runtime_create,
                 final_state_lock_wait,
                 sync_mcp: Duration::ZERO,
@@ -2499,10 +2388,8 @@ impl Session {
         };
         self.emit_config_changed_contributors(previous_config.as_ref(), new_config.as_ref());
         self.services.skill_service.clear_cache();
-        self.services.plugins_manager.clear_cache();
         let hooks = build_hooks_for_config(
             config.as_ref(),
-            self.services.plugins_manager.as_ref(),
             self.services.user_shell.as_ref(),
             self.services.hook_runtime_factory.as_ref(),
         )
@@ -2680,7 +2567,6 @@ impl Session {
         };
         self.emit_config_changed_contributors(Some(&previous_config), Some(&new_config));
         self.services.skill_service.clear_cache();
-        self.services.plugins_manager.clear_cache();
         self.bump_settings_revision_after_commit().await;
 
         Ok(thread_service_api::ThreadUpdateRoleResult {
@@ -2813,8 +2699,8 @@ impl Session {
     }
 
     pub async fn reload_user_config_layer(&self) {
-        // Refresh layer-backed runtime state for an existing session, including enabled plugin,
-        // skill, and hook state. Derived config fields such as feature gates and legacy notify
+        // Refresh layer-backed runtime state for an existing session, including skill and hook
+        // state. Derived config fields such as feature gates and legacy notify
         // settings remain session-static.
         //
         // Prefer `refresh_runtime_config()` when the host can already provide a materialized
@@ -2875,8 +2761,6 @@ impl Session {
                     .config_layer_stack
                     .with_user_config(&config_toml_path, user_config);
             }
-            config.tool_suggest =
-                resolve_tool_suggest_config_from_layer_stack(&config.config_layer_stack);
             config
         };
         self.refresh_runtime_config(next_config).await;
@@ -3020,41 +2904,30 @@ pub(crate) fn emit_subagent_session_started(
     });
 }
 
-/// Builds the hook engine for one config snapshot, including any enabled plugin hooks.
+/// Builds the hook engine for one config snapshot.
 async fn build_hooks_for_config(
     config: &Config,
-    plugins_manager: &dyn PluginRuntime,
     user_shell: &crate::runtime_shell_model::Shell,
     hook_runtime_factory: &dyn hooks_api::HookRuntimeFactory,
 ) -> SharedHookRuntime {
-    build_hooks_for_config_timed(config, plugins_manager, user_shell, hook_runtime_factory)
+    build_hooks_for_config_timed(config, user_shell, hook_runtime_factory)
         .await
         .0
 }
 
-/// Same as [`build_hooks_for_config`], but also reports how the time split
-/// between loading plugin hook sources and constructing the runtime.
+/// Same as [`build_hooks_for_config`], but also reports how long runtime
+/// construction took.
 ///
-/// Diagnostic-only: both timers are plain `Instant` pairs around the existing
-/// calls, so behavior is identical.
+/// Diagnostic-only: the timer is a plain `Instant` pair around the existing
+/// call, so behavior is identical.
 async fn build_hooks_for_config_timed(
     config: &Config,
-    plugins_manager: &dyn PluginRuntime,
     user_shell: &crate::runtime_shell_model::Shell,
     hook_runtime_factory: &dyn hooks_api::HookRuntimeFactory,
-) -> (SharedHookRuntime, BuildHooksTimings) {
+) -> (SharedHookRuntime, Duration) {
     let mut hook_shell_argv = user_shell.derive_exec_args("", /*use_login_shell*/ false);
     let hook_shell_program = hook_shell_argv.remove(0);
     let _ = hook_shell_argv.pop();
-    let plugins_input = config.plugins_config_input();
-    let sources_started = Instant::now();
-    let (plugin_hook_sources, plugin_hook_load_warnings) = plugins_manager
-        .plugin_hook_sources_for_config(
-            &plugins_input,
-            config.features.enabled(Feature::PluginHooks),
-        )
-        .await;
-    let plugin_sources = sources_started.elapsed();
 
     let create_started = Instant::now();
     let hooks = hook_runtime_factory.create(HooksConfig {
@@ -3064,50 +2937,11 @@ async fn build_hooks_for_config_timed(
         config_layer_stack: Some(hook_config_layer_stack_from_config_layer_stack(
             &config.config_layer_stack,
         )),
-        plugin_hook_sources,
-        plugin_hook_load_warnings,
         shell_program: Some(hook_shell_program),
         shell_args: hook_shell_argv,
     });
     let runtime_create = create_started.elapsed();
-    (
-        hooks,
-        BuildHooksTimings {
-            plugin_sources,
-            runtime_create,
-        },
-    )
-}
-
-async fn merge_plugin_agent_roles_for_config(
-    plugins_manager: &dyn PluginRuntime,
-    plugins_input: &plugin_service_api::PluginsConfigInput,
-    agent_roles: &mut std::collections::BTreeMap<String, crate::config::AgentRoleConfig>,
-    startup_warnings: &mut Vec<String>,
-) {
-    let plugin_agent_dirs = plugins_manager
-        .plugin_agent_dirs_for_config(plugins_input)
-        .await;
-    if plugin_agent_dirs.is_empty() {
-        return;
-    }
-
-    let plugin_agent_dirs = plugin_agent_dirs
-        .into_iter()
-        .map(|agent_dir| (agent_dir.plugin_id, agent_dir.path))
-        .collect::<Vec<_>>();
-    let mut warnings = Vec::new();
-    if let Err(err) = config_service::agent_roles::merge_missing_agent_roles_from_plugin_dirs(
-        file_system::LOCAL_FS.as_ref(),
-        agent_roles,
-        &plugin_agent_dirs,
-        &mut warnings,
-    )
-    .await
-    {
-        warn!("failed to load plugin agent definitions: {err}");
-    }
-    startup_warnings.extend(warnings);
+    (hooks, runtime_create)
 }
 
 #[cfg(test)]

@@ -11,7 +11,6 @@ use analytics_api::InvocationType;
 use analytics_api::SkillInvocation;
 use analytics_api::build_track_events_context;
 use utils_absolute_path::AbsolutePathBuf;
-use plugin_service_api::PluginSkillRoot;
 use protocol::protocol::EventMsg;
 use protocol::protocol::SkillScope;
 use protocol::protocol::ThreadSkill;
@@ -25,13 +24,9 @@ use skill_service_api::SkillsLoadInput;
 use skill_service_api::detect_implicit_skill_invocation_for_command;
 use tracing::warn;
 
-pub(crate) fn build_skill_service_input_from_config(
-    config: &Config,
-    effective_skill_roots: Vec<PluginSkillRoot>,
-) -> SkillsLoadInput {
+pub(crate) fn build_skill_service_input_from_config(config: &Config) -> SkillsLoadInput {
     SkillsLoadInput::new(
         config.cwd.clone(),
-        effective_skill_roots,
         skill_config_layer_stack_from_config_layer_stack(&config.config_layer_stack),
         config.bundled_skills_enabled(),
     )
@@ -180,7 +175,6 @@ pub(crate) async fn maybe_emit_bound_implicit_skill_invocation(
         skill_name: candidate.name,
         skill_scope: candidate.scope,
         skill_path: candidate.path_to_skills_md.to_path_buf(),
-        plugin_id: candidate.plugin_id,
         invocation_type: InvocationType::Implicit,
     };
     let skill_scope = match invocation.skill_scope {

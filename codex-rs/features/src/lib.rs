@@ -49,6 +49,11 @@ pub const REMOVED_FEATURE_KEYS: &[&str] = &[
     "workspace_owner_usage_nudge",
     "responses_websockets",
     "responses_websockets_v2",
+    "plugins",
+    "plugin_hooks",
+    "remote_plugin",
+    "plugin_sharing",
+    "tool_suggest",
 ];
 
 /// High-level lifecycle stage for a feature.
@@ -152,12 +157,6 @@ pub enum Feature {
     SpawnCsv,
     /// Enable the tool_search tool for apps.
     ToolSearch,
-    /// Enable discoverable tool suggestions for apps.
-    ToolSuggest,
-    /// Enable plugins.
-    Plugins,
-    /// Enable plugin-bundled lifecycle hooks.
-    PluginHooks,
     /// Allow the in-app browser pane in desktop apps.
     ///
     /// Requirements-only gate: this should be set from requirements, not user config.
@@ -166,10 +165,6 @@ pub enum Feature {
     ///
     /// Requirements-only gate: this should be set from requirements, not user config.
     BrowserUse,
-    /// Temporary internal-only flag for PS-backed remote plugin catalog development.
-    RemotePlugin,
-    /// Enable remote plugin sharing flows.
-    PluginSharing,
     /// Show the startup prompt for migrating external agent config into Codex.
     ExternalMigration,
     /// Allow the model to invoke the built-in image generation tool.
@@ -764,24 +759,6 @@ pub const FEATURES: &[FeatureSpec] = &[
         default_enabled: true,
     },
     FeatureSpec {
-        id: Feature::ToolSuggest,
-        key: "tool_suggest",
-        stage: Stage::Stable,
-        default_enabled: true,
-    },
-    FeatureSpec {
-        id: Feature::Plugins,
-        key: "plugins",
-        stage: Stage::Stable,
-        default_enabled: true,
-    },
-    FeatureSpec {
-        id: Feature::PluginHooks,
-        key: "plugin_hooks",
-        stage: Stage::Stable,
-        default_enabled: true,
-    },
-    FeatureSpec {
         id: Feature::InAppBrowser,
         key: "in_app_browser",
         stage: Stage::Stable,
@@ -790,18 +767,6 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: Feature::BrowserUse,
         key: "browser_use",
-        stage: Stage::Stable,
-        default_enabled: true,
-    },
-    FeatureSpec {
-        id: Feature::RemotePlugin,
-        key: "remote_plugin",
-        stage: Stage::UnderDevelopment,
-        default_enabled: false,
-    },
-    FeatureSpec {
-        id: Feature::PluginSharing,
-        key: "plugin_sharing",
         stage: Stage::Stable,
         default_enabled: true,
     },
@@ -838,7 +803,7 @@ pub const FEATURES: &[FeatureSpec] = &[
         key: "mentions_v2",
         stage: Stage::Experimental {
             name: "Mentions v2",
-            menu_description: "Use a unified @ mention popup for files, folders, apps, plugins, and skills.",
+            menu_description: "Use a unified @ mention popup for files, folders, apps, and skills.",
             announcement: "",
         },
         default_enabled: false,
