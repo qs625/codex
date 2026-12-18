@@ -1480,7 +1480,7 @@ test("SidebarPanel keeps chat conversations in a separate Chat section below the
   assert.match(chatMarkup, /aria-label="Chat conversations"/);
   assert.match(chatMarkup, /aria-label="New chat"/);
   assert.match(chatMarkup, /class="chat-list-row"[^>]*data-thread-id="chat-1"/);
-  assert.match(chatMarkup, /aria-label="Delete chat General Q&A"/);
+  assert.match(chatMarkup, /aria-label="Delete chat General Q&amp;A"/);
   assert.doesNotMatch(chatMarkup, /class="tree-node /);
 });
 

@@ -1434,8 +1434,6 @@ body.macos-window-chrome
 }
 
 .tree-node {
-
-.tree-node {
   position: relative;
   --tree-depth-step: 18px;
   --tree-depth-offset: calc(var(--depth) * var(--tree-depth-step));
