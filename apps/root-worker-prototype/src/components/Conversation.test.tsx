@@ -419,6 +419,118 @@ test("mcp input cluster shows direct-message chip for p2p", () => {
   assert.doesNotMatch(markup, /Thread/);
 });
 
+test("mcp input cluster renders a compact quote block for a lark quoted message", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-quoted",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "这条在回复上面那条",
+          timestamp: "10:02",
+          attachments: [],
+          mcpInput: {
+            serverName: "lark",
+            source: { kind: "external_app", label: "飞书" },
+            lark: {
+              chatId: "oc_group",
+              chatType: "group",
+              threadId: "omt_1",
+              senderType: "user",
+              quoted: {
+                messageId: "om_parent",
+                senderName: "Bob",
+                msgType: "text",
+                createTime: "1700000000000",
+                content: "被引用的原始消息",
+              },
+            },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /data-conversation-quoted="lark"/);
+  assert.match(markup, /class="lark-quoted"/);
+  assert.match(markup, /<strong>Bob<\/strong>/);
+  assert.match(markup, /被引用的原始消息/);
+  assert.match(markup, /这条在回复上面那条/);
+  // The short quote is not clamped and has no expand control.
+  assert.doesNotMatch(markup, /lark-quoted-content is-clamped/);
+  assert.doesNotMatch(markup, /lark-quoted-toggle/);
+  // Message id stays out of the visible markup.
+  assert.doesNotMatch(markup, />om_parent</);
+});
+
+test("mcp input cluster clamps a long lark quote to three lines and exposes full text", () => {
+  const longContent = Array.from({ length: 8 }, (_, index) => `第 ${index + 1} 行引用内容`).join("\n");
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-quoted-long",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "收到",
+          timestamp: "10:03",
+          attachments: [],
+          mcpInput: {
+            serverName: "lark",
+            source: { kind: "external_app", label: "飞书" },
+            lark: {
+              chatId: "oc_group",
+              chatType: "group",
+              threadId: null,
+              senderType: "user",
+              quoted: {
+                messageId: "om_long",
+                senderName: "Carol",
+                msgType: "text",
+                createTime: null,
+                content: longContent,
+              },
+            },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /lark-quoted-content is-clamped/);
+  assert.match(markup, /title="第 1 行引用内容/);
+  assert.match(markup, /class="lark-quoted-toggle"/);
+  assert.match(markup, /Show full message/);
+  assert.match(markup, /Carol/);
+});
+
+test("mcp input cluster without quoted keeps no quote block", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-plain-lark",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "普通消息",
+          timestamp: "10:04",
+          attachments: [],
+          mcpInput: {
+            serverName: "lark",
+            source: { kind: "external_app", label: "飞书" },
+            lark: { chatId: "oc_group", chatType: "group", threadId: null, senderType: "user" },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.doesNotMatch(markup, /data-conversation-quoted/);
+  assert.doesNotMatch(markup, /lark-quoted/);
+  assert.match(markup, /普通消息/);
+});
+
 test("activity fold renders a collapsed header with count and in-progress state", () => {
   const entries = [
     {
