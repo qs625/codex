@@ -216,8 +216,6 @@ function validateStructuredContext(
         isArrayOf(structured.agents, isAgentFact) &&
         isFiniteNumber(structured.omittedCount)
       );
-    case "plugins":
-      return isArrayOf(structured.plugins, isPluginFact);
     case "agentRole":
       return (
         isString(structured.name) &&
@@ -411,8 +409,7 @@ function isSkillFact(value: unknown): boolean {
     isString(value.name) &&
     isString(value.description) &&
     isString(value.path) &&
-    isString(value.scope) &&
-    isOptionalNullable(value.pluginId, isString)
+    isString(value.scope)
   );
 }
 
@@ -433,14 +430,6 @@ function isAgentFact(value: unknown): boolean {
     isString(value.name) &&
     isString(value.description) &&
     isOptionalNullable(value.source, isString)
-  );
-}
-
-function isPluginFact(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    isString(value.displayName) &&
-    isOptionalNullable(value.description, isString)
   );
 }
 
@@ -530,8 +519,6 @@ function presentationCopy(
       return { eyebrow: t("tools"), summaryLabel: t("toolsSummary") };
     case "skills":
       return { eyebrow: t("skills"), summaryLabel: t("skillsSummary") };
-    case "plugins":
-      return { eyebrow: t("plugins"), summaryLabel: t("pluginsSummary") };
     case "apps":
       return { eyebrow: t("apps"), summaryLabel: t("appsSummary") };
     case "agents":

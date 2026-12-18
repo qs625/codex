@@ -123,13 +123,11 @@ const RESOURCE_KEY_PATHS = [
   "agents",
   "agent_types",
   "skills",
-  "plugins",
   "mcp_servers",
   "memory",
   "memory_consolidation",
   "memory_consolidation_thread",
   "tools.skills",
-  "tools.plugins",
 ];
 const RUNTIME_REFRESHABLE_CONFIG_KEY_PREFIXES = [
   "approval_policy",
@@ -138,7 +136,6 @@ const RUNTIME_REFRESHABLE_CONFIG_KEY_PREFIXES = [
   "default_permissions",
   "permissions",
   "apps",
-  "tool_suggest",
   "tools",
   "hooks",
 ];
@@ -765,7 +762,7 @@ function emptyResourceRow(sourceLabel: string): ResourceOverviewRow {
     keyPath: "",
     label: configT("noResourceConfig"),
     summary:
-      configT("noAgentsSkillsPluginsOrMemoryConfigFoundInThisLayer"),
+      configT("noAgentsSkillsMemoryConfigFoundInThisLayer"),
     detail: null,
     sourceLabel,
     isEmpty: true,
@@ -789,9 +786,6 @@ function resourceLabel(keyPath: string) {
     case "skills":
     case "tools.skills":
       return configT("skills");
-    case "plugins":
-    case "tools.plugins":
-      return configT("plugins");
     case "memory":
     case "memory_consolidation":
     case "memory_consolidation_thread":

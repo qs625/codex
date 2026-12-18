@@ -149,7 +149,6 @@ test("context inspector renders structured facts and exact model-visible text", 
               description: "Create images",
               path: "/skills/imagegen",
               scope: "system",
-              pluginId: "visuals",
             },
           ],
           rootAliases: ["r3"],
@@ -492,11 +491,6 @@ test("context inspector renders every structured variant without deriving Markdo
       expected: ["reviewer", "Reviews code"],
     },
     {
-      type: "plugins" as const,
-      plugins: [{ displayName: "GitHub", description: "Repository access" }],
-      expected: ["GitHub", "Repository access"],
-    },
-    {
       type: "agentRole" as const,
       name: "feature-owner",
       source: "/agents/feature-owner.md",
@@ -742,15 +736,13 @@ test("empty captured collections retain omission and availability facts", () => 
   for (const structured of [
     { type: "workflows", workflows: [], omittedCount: 2 },
     { type: "agents", agents: [], omittedCount: 2 },
-    { type: "plugins", plugins: [] },
     { type: "skills", skills: [], totalCount: 8, omittedCount: 2, rootAliases: [], truncatedDescriptionCount: 1, truncatedDescriptionChars: 12 },
   ] satisfies InitContextStructured[]) {
     const markup = renderToStaticMarkup(<ContextInspector item={{
       type: "injectedContext", id: "empty-summary", title: "Captured", preview: "",
       sections: [{ label: structured.type, text: "", structured }],
     }} selectedSectionIndex={0} />);
-    if (structured.type === "plugins") assert.match(markup, /Availability not recorded · Status Unknown/);
-    else if (structured.type === "skills") {
+    if (structured.type === "skills") {
       assert.match(markup, /<dt>Total<\/dt><dd>8/);
       assert.match(markup, /<dt>Omitted<\/dt><dd>2/);
       assert.match(markup, /1 \(12 chars\)/);
@@ -783,7 +775,6 @@ test("context inspector keeps large skill collections collapsed with accessible 
     description: `Description ${index + 1}`,
     path: `/skills/${index + 1}/SKILL.md`,
     scope: "system",
-    pluginId: null,
   }));
   const markup = renderToStaticMarkup(
     <ContextInspector
