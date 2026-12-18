@@ -1012,7 +1012,6 @@ function App() {
         }
       }
     },
-    reportGlobalError: setError,
     selectedThreadId,
   });
 
@@ -5023,7 +5022,6 @@ function App() {
                   onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
                   onOpenFile={(path) => void openFilePathInWorkspace(path)}
                   onShowThread={selectThread}
-                  onBusyChange={() => {}}
                 />
               </Suspense>
             </div>}

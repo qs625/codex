@@ -304,7 +304,7 @@ function Harness() {
       modelsLoading={catalogState === "loading"}
       modelsError={catalogState === "error" ? "RAW_MODEL_DIRECTORY_ERROR" : null}
       ref={ref} selectedThreadId={thread} isActive onCloseApproved={() => setClosed(true)}
-      onOpenFile={setOpened} onShowThread={setThread} onBusyChange={() => {}}
+      onOpenFile={setOpened} onShowThread={setThread}
     />}</div>
   </>;
 }
@@ -336,7 +336,7 @@ function CatalogRefreshHarness() {
     /></section>}
     <ConfigWorkspace models={catalog.models} modelsLoading={catalog.modelsLoading} modelsError={catalog.modelsError}
       selectedThreadId={null} isActive onSaved={catalog.refreshModels}
-      onCloseApproved={() => {}} onOpenFile={() => {}} onShowThread={() => {}} onBusyChange={() => {}}
+      onCloseApproved={() => {}} onOpenFile={() => {}} onShowThread={() => {}}
     />
   </>;
 }

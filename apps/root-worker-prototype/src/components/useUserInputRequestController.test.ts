@@ -32,7 +32,6 @@ function createHarness({ respond, cancel }: {
     clearGlobalError: () => calls.push({ type: "clearGlobalError" }),
     formatError: (error) => (error instanceof Error ? error.message : String(error)),
     getRequests: () => requests,
-    reportGlobalError: (message) => calls.push({ type: "globalError", message }),
     respondUserInput: async (request) => {
       calls.push({ type: "respond", request });
       if (respond) return respond(request);
