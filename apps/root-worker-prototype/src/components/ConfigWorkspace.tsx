@@ -39,7 +39,6 @@ type Props = {
   onCloseApproved: () => void;
   onOpenFile: (path: string) => void;
   onShowThread: (threadId: string) => void;
-  onBusyChange: (busy: boolean) => void;
   onSaved?: () => void;
 };
 
@@ -354,9 +353,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       setSnapshot(merged);
     }).catch(() => {});
   }, [props.models, phase, pending]);
-  useEffect(() => {
-    props.onBusyChange(phase === "saving" || phase === "loading" || phase === "savedNeedsRead");
-  }, [phase, props.onBusyChange]);
   useEffect(() => { if (pending) cancelButton.current?.focus(); }, [pending]);
   useEffect(() => {
     if (!props.isActive) return;

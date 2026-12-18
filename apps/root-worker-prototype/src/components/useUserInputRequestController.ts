@@ -29,7 +29,6 @@ export function createUserInputRequestController({
   clearGlobalError,
   formatError,
   getRequests,
-  reportGlobalError,
   respondUserInput,
   cancelUserInput,
   setRequests,
@@ -37,7 +36,6 @@ export function createUserInputRequestController({
   clearGlobalError: () => void;
   formatError: (error: unknown) => string;
   getRequests: () => UserInputRequestState;
-  reportGlobalError: (message: string) => void;
   respondUserInput: (request: {
     requestId: string;
     answers: Record<string, { answers: string[] }>;
@@ -202,12 +200,10 @@ export function createUserInputRequestController({
 export function useUserInputRequestController({
   clearGlobalError,
   onRequestsCommitted,
-  reportGlobalError,
   selectedThreadId,
 }: {
   clearGlobalError: () => void;
   onRequestsCommitted: (hasPendingForThread: HasPendingRequest) => void;
-  reportGlobalError: (message: string) => void;
   selectedThreadId: string | null;
 }) {
   const { locale } = useLocale();
@@ -215,20 +211,17 @@ export function useUserInputRequestController({
   const requestsByIdRef = useRef<UserInputRequestState>({});
   const clearGlobalErrorRef = useRef(clearGlobalError);
   const onRequestsCommittedRef = useRef(onRequestsCommitted);
-  const reportGlobalErrorRef = useRef(reportGlobalError);
 
   useLayoutEffect(() => {
     clearGlobalErrorRef.current = clearGlobalError;
     onRequestsCommittedRef.current = onRequestsCommitted;
-    reportGlobalErrorRef.current = reportGlobalError;
-  }, [clearGlobalError, onRequestsCommitted, reportGlobalError]);
+  }, [clearGlobalError, onRequestsCommitted]);
 
   const [controller] = useState(() =>
     createUserInputRequestController({
       clearGlobalError: () => clearGlobalErrorRef.current(),
       formatError: toErrorMessage,
       getRequests: () => requestsByIdRef.current,
-      reportGlobalError: (message) => reportGlobalErrorRef.current(message),
       respondUserInput: (request) =>
         window.codexDesktop.respondUserInputRequest(request),
       cancelUserInput: (request) =>
