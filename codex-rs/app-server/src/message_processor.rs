@@ -686,7 +686,6 @@ impl MessageProcessor {
             config_manager.clone(),
         );
         let catalog_processor = CatalogRequestProcessor::new(
-            auth_manager.clone(),
             Arc::clone(&thread_service),
             Arc::clone(&skill_service),
             Arc::clone(&config),
@@ -783,7 +782,6 @@ impl MessageProcessor {
         let external_agent_config_processor = ExternalAgentConfigRequestProcessor::new(
             outgoing.clone(),
             Arc::clone(&thread_service),
-            Arc::clone(&skill_service),
             config_manager.clone(),
             config_processor.clone(),
             arg0_paths,

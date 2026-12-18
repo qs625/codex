@@ -32,7 +32,6 @@ use external_agent_sessions::record_imported_session;
 use protocol::ThreadId;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::RolloutItem;
-use skill_service_api::SharedSkillServiceApi;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use thread_service::StartThreadOptions;
@@ -52,7 +51,6 @@ pub(crate) struct ExternalAgentConfigRequestProcessor {
     migration_service: ExternalAgentConfigService,
     session_import_permits: Arc<Semaphore>,
     thread_service: Arc<ThreadService>,
-    skill_service: SharedSkillServiceApi,
     config_manager: ConfigManager,
     config_processor: ConfigRequestProcessor,
     arg0_paths: Arg0DispatchPaths,
@@ -63,7 +61,6 @@ impl ExternalAgentConfigRequestProcessor {
     pub(crate) fn new(
         outgoing: Arc<OutgoingMessageSender>,
         thread_service: Arc<ThreadService>,
-        skill_service: SharedSkillServiceApi,
         config_manager: ConfigManager,
         config_processor: ConfigRequestProcessor,
         arg0_paths: Arg0DispatchPaths,
@@ -75,7 +72,6 @@ impl ExternalAgentConfigRequestProcessor {
             codex_home,
             session_import_permits: Arc::new(Semaphore::new(1)),
             thread_service,
-            skill_service,
             config_manager,
             config_processor,
             arg0_paths,

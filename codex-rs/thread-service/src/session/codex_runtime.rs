@@ -627,7 +627,7 @@ impl Codex {
 
     async fn spawn_internal(args: SpawnArgs) -> ProtocolResult<SpawnOk> {
         let SpawnArgs {
-            mut config,
+            config,
             installation_id,
             terminal_type,
             auth_runtime,

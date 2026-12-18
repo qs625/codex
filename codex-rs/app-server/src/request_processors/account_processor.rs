@@ -1,6 +1,5 @@
 use super::*;
 use login::default_client::get_codex_user_agent;
-use futures::future::BoxFuture;
 
 // Duration before a browser ChatGPT login attempt is abandoned.
 const LOGIN_CHATGPT_TIMEOUT: Duration = Duration::from_secs(10 * 60);

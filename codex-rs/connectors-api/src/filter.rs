@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::AppInfo;
 
 const DISALLOWED_CONNECTOR_IDS: &[&str] = &[
