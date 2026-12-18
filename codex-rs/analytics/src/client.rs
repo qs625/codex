@@ -93,7 +93,7 @@ impl AnalyticsEventsQueue {
         }
         emitted.insert((tracking.turn_id.clone(), connector_id.clone()))
     }
-
+}
 
 impl AnalyticsEventsClient {
     pub fn new(
