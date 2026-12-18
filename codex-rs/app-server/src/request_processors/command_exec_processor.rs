@@ -143,9 +143,7 @@ impl CommandExecRequestProcessor {
         request_id: ConnectionRequestId,
         params: TerminalSessionWriteParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let delta = base64::engine::general_purpose::STANDARD
-            .decode(params.delta_base64)
-            .map_err(|err| invalid_params(format!("invalid deltaBase64: {err}")))?;
+        let delta = crate::command_exec::decode_delta_base64(Some(params.delta_base64.as_str()))?;
         self.dispatch_terminal_control(
             request_id.connection_id,
             params.target,

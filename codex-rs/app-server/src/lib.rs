@@ -164,6 +164,14 @@ fn configured_thread_config_loader(config: &Config) -> Arc<dyn ThreadConfigLoade
     }
 }
 
+/// Wall-clock milliseconds since the Unix epoch, used for display timestamps.
+pub(crate) fn now_unix_timestamp_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or_default()
+}
+
 /// Control-plane messages from the processor/transport side to the outbound router task.
 ///
 /// `run_main_with_transport_options` uses two loops/tasks:

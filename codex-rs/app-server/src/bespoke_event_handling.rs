@@ -1,6 +1,7 @@
 use crate::error_code::internal_error;
 
 use crate::error_code::invalid_request;
+use crate::now_unix_timestamp_ms;
 use crate::outgoing_message::ClientRequestResult;
 use crate::outgoing_message::ThreadScopedOutgoingMessageSender;
 use crate::request_processors::context_usage_replay::best_effort_live_usage_snapshot;
@@ -91,8 +92,6 @@ use protocol::request_permissions::PermissionGrantScope as CorePermissionGrantSc
 use protocol::request_permissions::RequestPermissionProfile as CoreRequestPermissionProfile;
 use protocol::request_permissions::RequestPermissionsResponse as CoreRequestPermissionsResponse;
 use std::sync::Arc;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 use thread_history::build_item_from_guardian_event;
 use thread_service::review_format::render_review_output_text;
 use thread_service::review_prompts;

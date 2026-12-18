@@ -1,5 +1,5 @@
-use crate::models::ContentItem;
 use crate::models::ResponseItem;
+use crate::models::user_message_response_item;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -62,14 +62,7 @@ impl EventCommandEvent {
     }
 
     pub fn to_response_item(&self) -> ResponseItem {
-        ResponseItem::Message {
-            id: None,
-            role: "user".to_string(),
-            content: vec![ContentItem::InputText {
-                text: self.render_message_text(),
-            }],
-            phase: None,
-        }
+        user_message_response_item(self.render_message_text())
     }
 }
 

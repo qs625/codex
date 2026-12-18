@@ -428,12 +428,7 @@ impl CommandExecManager {
             ));
         }
 
-        let delta = match params.delta_base64 {
-            Some(delta_base64) => STANDARD
-                .decode(delta_base64)
-                .map_err(|err| invalid_params(format!("invalid deltaBase64: {err}")))?,
-            None => Vec::new(),
-        };
+        let delta = decode_delta_base64(params.delta_base64.as_deref())?;
 
         let target_process_id = ConnectionProcessId {
             connection_id: request_id.connection_id,
@@ -1012,6 +1007,15 @@ pub(crate) fn terminal_size_from_protocol(
     })
 }
 
+pub(crate) fn decode_delta_base64(delta: Option<&str>) -> Result<Vec<u8>, JSONRPCErrorError> {
+    match delta {
+        Some(delta_base64) => STANDARD
+            .decode(delta_base64)
+            .map_err(|err| invalid_params(format!("invalid deltaBase64: {err}"))),
+        None => Ok(Vec::new()),
+    }
+}
+
 fn command_no_longer_running_error(process_id: &InternalProcessId) -> JSONRPCErrorError {
     invalid_request(format!(
         "command/exec {} is no longer running",
@@ -1092,6 +1096,16 @@ mod tests {
         let env = effective_spawn_env(HashMap::new(), false);
 
         assert!(!env.contains_key("TERM"));
+    }
+
+    #[test]
+    fn decode_delta_base64_handles_absent_valid_and_invalid_input() {
+        assert_eq!(decode_delta_base64(None), Ok(Vec::new()));
+        assert_eq!(decode_delta_base64(Some("aGVsbG8=")), Ok(b"hello".to_vec()));
+
+        let err = decode_delta_base64(Some("not base64!")).expect_err("invalid base64 must fail");
+        assert_eq!(err.code, crate::error_code::INVALID_PARAMS_ERROR_CODE);
+        assert!(err.message.starts_with("invalid deltaBase64: "));
     }
 
     #[tokio::test]

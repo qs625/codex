@@ -152,7 +152,6 @@ pub(crate) struct ConfigRequestProcessor {
 }
 
 impl ConfigRequestProcessor {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         outgoing: Arc<OutgoingMessageSender>,
         config_manager: ConfigManager,

@@ -298,7 +298,6 @@ fn provider_capabilities_to_api(
 }
 
 impl CatalogRequestProcessor {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,

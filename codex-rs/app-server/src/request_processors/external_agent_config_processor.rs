@@ -57,7 +57,6 @@ pub(crate) struct ExternalAgentConfigRequestProcessor {
 }
 
 impl ExternalAgentConfigRequestProcessor {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         outgoing: Arc<OutgoingMessageSender>,
         thread_service: Arc<ThreadService>,

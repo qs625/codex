@@ -559,7 +559,6 @@ pub(super) fn map_file_change_approval_decision(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn on_file_change_request_approval_response(
     conversation_id: ThreadId,
     item_id: String,
@@ -736,11 +735,4 @@ pub(super) async fn on_command_execution_request_approval_response(
     {
         error!("failed to submit ExecApproval: {err}");
     }
-}
-
-pub(super) fn now_unix_timestamp_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or_default()
 }

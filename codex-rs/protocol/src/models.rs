@@ -756,6 +756,16 @@ pub fn code_mode_cell_notification_message(item: ResponseItem) -> ResponseItem {
     }
 }
 
+/// Builds the provider-facing user message item for a rendered event payload.
+pub(crate) fn user_message_response_item(text: String) -> ResponseItem {
+    ResponseItem::Message {
+        id: None,
+        role: "user".to_string(),
+        content: vec![ContentItem::InputText { text }],
+        phase: None,
+    }
+}
+
 /// Joins non-empty input and output text in order with newlines.
 ///
 /// Images are ignored, whitespace is preserved, and no text yields `None`.

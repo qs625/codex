@@ -94,7 +94,6 @@ pub(crate) struct AccountRequestProcessor {
 }
 
 impl AccountRequestProcessor {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
         thread_service: Arc<ThreadService>,
