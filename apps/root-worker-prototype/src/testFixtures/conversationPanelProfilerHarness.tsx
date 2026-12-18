@@ -157,7 +157,6 @@ function Harness() {
   const commonProps = {
     modelContextWindowOverride: null,
     availableSkills: emptyArray,
-    availableWorkflows: emptyArray,
     approvalRequests: emptyArray,
     userInputRequests: emptyArray,
     conversationCells,

@@ -6,11 +6,11 @@ import {
   buildComposerSlashSuggestions,
   getActiveComposerSlashQuery,
 } from "./slashMenu";
-import type { ThreadSkill, WorkflowSummary } from "../types";
+import type { ThreadSkill } from "../types";
 
 test("slash descriptions retranslate while tokens, command order and model draft prompts remain raw", () => {
   const previousLocale = localeStore.getSnapshot().preference;
-  const input = { availableSkills: [makeSkill()], availableWorkflows: [makeWorkflow()],
+  const input = { availableSkills: [makeSkill()],
     commandsEnabled: true, draftSkills: [], query: "" };
   try {
     localeStore.setPreference("en");
@@ -44,32 +44,6 @@ function makeSkill(overrides: Partial<ThreadSkill> = {}): ThreadSkill {
   };
 }
 
-function makeWorkflow(
-  overrides: Partial<WorkflowSummary> = {},
-): WorkflowSummary {
-  return {
-    id: "feature-dev",
-    name: "Feature Development",
-    description: "Develop a feature with review and verification",
-    source: "project",
-    path: "/repo/.morpheus/workflows/feature-dev",
-    entry: "workflow.ts",
-    version: null,
-    whenToUse: ["new feature development"],
-    inputs: {
-      objective: {
-        type: "string",
-        description: "Development objective",
-      },
-      cwd: {
-        type: "string",
-        description: "Worktree path",
-      },
-    },
-    ...overrides,
-  };
-}
-
 test("detects active composer slash query at the start of the draft", () => {
   assert.equal(getActiveComposerSlashQuery("/"), "");
   assert.equal(getActiveComposerSlashQuery("  /cle"), "cle");
@@ -88,7 +62,6 @@ test("detects goal subcommand slash query before complete commands", () => {
 test("shows built-in commands and skills for an empty slash query", () => {
   const suggestions = buildComposerSlashSuggestions({
     availableSkills: [makeSkill()],
-    availableWorkflows: [makeWorkflow()],
     draftSkills: [],
     query: "",
   });
@@ -97,9 +70,7 @@ test("shows built-in commands and skills for an empty slash query", () => {
     suggestions.map((suggestion) =>
       suggestion.type === "command"
         ? `${suggestion.type}:${suggestion.commandId}`
-        : suggestion.type === "workflow"
-          ? `${suggestion.type}:${suggestion.workflow.id}`
-          : `${suggestion.type}:${suggestion.skill.name}`,
+        : `${suggestion.type}:${suggestion.skill.name}`,
     ),
     [
       "command:clear",
@@ -107,7 +78,6 @@ test("shows built-in commands and skills for an empty slash query", () => {
       "command:goalPause",
       "command:goalResume",
       "command:goalCancel",
-      "workflow:feature-dev",
       "skill:review",
     ],
   );
@@ -175,38 +145,26 @@ test("filters commands and skills from the same query", () => {
       makeSkill({ name: "review" }),
       makeSkill({ name: "openai-docs", path: "/skills/openai-docs/SKILL.md" }),
     ],
-    availableWorkflows: [
-      makeWorkflow(),
-      makeWorkflow({
-        id: "release-triage",
-        name: "Release Triage",
-        path: "/repo/.morpheus/workflows/release-triage",
-        whenToUse: ["release stabilization"],
-      }),
-    ],
     draftSkills: [],
-    query: "release",
+    query: "openai",
   });
 
   assert.deepEqual(
     suggestions.map((suggestion) =>
       suggestion.type === "command"
         ? `${suggestion.type}:${suggestion.commandId}`
-        : suggestion.type === "workflow"
-          ? `${suggestion.type}:${suggestion.workflow.id}`
-          : `${suggestion.type}:${suggestion.skill.name}`,
+        : `${suggestion.type}:${suggestion.skill.name}`,
     ),
-    ["workflow:release-triage"],
+    ["skill:openai-docs"],
   );
 });
 
-test("filters skills from the same query when no workflow matches", () => {
+test("filters skills from the same query", () => {
   const suggestions = buildComposerSlashSuggestions({
     availableSkills: [
       makeSkill({ name: "review" }),
       makeSkill({ name: "openai-docs", path: "/skills/openai-docs/SKILL.md" }),
     ],
-    availableWorkflows: [makeWorkflow()],
     draftSkills: [],
     query: "doc",
   });
@@ -215,45 +173,15 @@ test("filters skills from the same query when no workflow matches", () => {
     suggestions.map((suggestion) =>
       suggestion.type === "command"
         ? `${suggestion.type}:${suggestion.commandId}`
-        : suggestion.type === "workflow"
-          ? `${suggestion.type}:${suggestion.workflow.id}`
-          : `${suggestion.type}:${suggestion.skill.name}`,
+        : `${suggestion.type}:${suggestion.skill.name}`,
     ),
     ["skill:openai-docs"],
   );
 });
 
-test("builds workflow suggestions from discovered workflows", () => {
-  const [suggestion] = buildComposerSlashSuggestions({
-    availableSkills: [],
-    availableWorkflows: [makeWorkflow()],
-    draftSkills: [],
-    query: "feature",
-  });
-
-  assert.deepEqual(suggestion, {
-    type: "workflow",
-    workflow: makeWorkflow(),
-    draftText: "Use the feature-dev workflow with objective: , cwd: ",
-  });
-});
-
-test("does not show workflow suggestions when no workflows are discovered", () => {
-  const suggestions = buildComposerSlashSuggestions({
-    availableSkills: [],
-    availableWorkflows: [],
-    commandsEnabled: false,
-    draftSkills: [],
-    query: "workflow",
-  });
-
-  assert.deepEqual(suggestions, []);
-});
-
 test("returns no suggestions when the slash query is inactive", () => {
   const suggestions = buildComposerSlashSuggestions({
     availableSkills: [makeSkill()],
-    availableWorkflows: [makeWorkflow()],
     draftSkills: [],
     query: null,
   });
@@ -261,26 +189,16 @@ test("returns no suggestions when the slash query is inactive", () => {
   assert.deepEqual(suggestions, []);
 });
 
-test("keeps workflow and skill section order when commands are suppressed", () => {
-  const workflow = makeWorkflow({
-    id: "quick-check",
-    inputs: {},
-  });
+test("keeps skill suggestions when commands are suppressed", () => {
   const skill = makeSkill({ name: "quick-check-skill" });
   const suggestions = buildComposerSlashSuggestions({
     availableSkills: [skill],
-    availableWorkflows: [workflow],
     commandsEnabled: false,
     draftSkills: [],
     query: "quick",
   });
 
   assert.deepEqual(suggestions, [
-    {
-      type: "workflow",
-      workflow,
-      draftText: "Use the quick-check workflow.",
-    },
     {
       type: "skill",
       skill,
@@ -302,9 +220,7 @@ test("does not suggest skills already attached to the draft", () => {
     suggestions.map((suggestion) =>
       suggestion.type === "command"
         ? `${suggestion.type}:${suggestion.commandId}`
-        : suggestion.type === "workflow"
-          ? `${suggestion.type}:${suggestion.workflow.id}`
-          : `${suggestion.type}:${suggestion.skill.name}`,
+        : `${suggestion.type}:${suggestion.skill.name}`,
     ),
     [
       "command:clear",
@@ -331,9 +247,7 @@ test("can suppress built-in commands when draft attachments would block executio
     suggestions.map((suggestion) =>
       suggestion.type === "command"
         ? `${suggestion.type}:${suggestion.commandId}`
-        : suggestion.type === "workflow"
-          ? `${suggestion.type}:${suggestion.workflow.id}`
-          : `${suggestion.type}:${suggestion.skill.name}`,
+        : `${suggestion.type}:${suggestion.skill.name}`,
     ),
     ["skill:test"],
   );
@@ -378,9 +292,7 @@ test("goal family commands are displayed as subcommands", () => {
     suggestions.map((suggestion) =>
       suggestion.type === "command"
         ? suggestion.label
-        : suggestion.type === "skill"
-          ? suggestion.skill.name
-          : suggestion.workflow.name,
+        : suggestion.skill.name,
     ),
     ["/goal <objective>", "/goal pause", "/goal resume", "/goal cancel"],
   );
@@ -397,9 +309,7 @@ test("filters goal subcommands from a secondary query", () => {
     suggestions.map((suggestion) =>
       suggestion.type === "command"
         ? suggestion.label
-        : suggestion.type === "skill"
-          ? suggestion.skill.name
-          : suggestion.workflow.name,
+        : suggestion.skill.name,
     ),
     ["/goal pause"],
   );

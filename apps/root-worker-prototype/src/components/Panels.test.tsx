@@ -193,7 +193,6 @@ function renderConversationPanel(
   return renderToStaticMarkup(
     <ConversationPanel
       availableSkills={[]}
-      availableWorkflows={[]}
       approvalRequests={[]}
       userInputRequests={[]}
       conversationCells={[]}

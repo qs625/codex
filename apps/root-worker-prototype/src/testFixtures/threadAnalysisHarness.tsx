@@ -91,7 +91,7 @@ function Harness() {
         <div className="context-skill-row"><div className="context-skill-copy"><strong>A_very_long_unbroken_skill_name_which_must_remain_readable</strong></div><SkillLoadBadge skill={{ kind: "implicit", loadCount: 1000000 }} /></div>
         <div className="context-skill-row"><strong>Missing count</strong><SkillLoadBadge skill={{ kind: "explicit" }} /></div>
         <ScheduleAgendaLayout groups={longGroups} collapsed={false} onToggleCollapsed={noop} locale="en-US" timeZone="Asia/Shanghai" />
-      </div> : <RightPanel activeView="skills" isCollapsed={false} availableSkillCount={103} availableWorkflows={[]}
+      </div> : <RightPanel activeView="skills" isCollapsed={false} availableSkillCount={103}
         fileTreeEntriesByPath={{}} fileTreeErrorsByPath={{}} fileTreeLoadingPath={null} expandedTreeDirectories={[]}
         onNavigateToSymbol={noop} onOpenPreviewExternally={noop} onOpenPreviewInBrowser={noop} onOpenTreeFile={noop}
         onPreviewUpdated={noop} onSetActiveView={noop} onSetCollapsed={noop} onSetFilePanelView={noop} onToggleTreeDirectory={noop}

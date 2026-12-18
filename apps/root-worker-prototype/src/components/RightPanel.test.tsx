@@ -17,7 +17,6 @@ import type {
   Thread,
   ThreadLifecycleStatus,
   ThreadWorkflowRunProgressKind,
-  WorkflowSummary,
 } from "../types";
 import { CHAT_COMPAT_CWD_BASENAME } from "../lib/chatCompat";
 import type { RuntimeRestartProgress } from "../lib/runtimeRestartProgress";
@@ -118,18 +117,6 @@ test("Browser state revisions reject stale state and deferred command errors", a
   await handledCommand;
   assert.equal(localError, null);
 });
-
-const FEATURE_DEV_WORKFLOW: WorkflowSummary = {
-  id: "feature-dev",
-  name: "Feature Development",
-  description: "Research, implement, review, and verify.",
-  source: "project",
-  path: "/repo/.morpheus/workflows/feature-dev",
-  entry: "workflow.ts",
-  version: "0.1.0",
-  whenToUse: [],
-  inputs: {},
-};
 
 test("context inspector renders structured facts and exact model-visible text", () => {
   const item = {
@@ -1234,7 +1221,6 @@ function renderRightPanel(
     <RightPanel
       activeView={activeView}
       availableSkillCount={0}
-      availableWorkflows={[FEATURE_DEV_WORKFLOW]}
       workspaceTabsEnabled={options?.workspaceTabsEnabled ?? false}
       isCollapsed={options?.isCollapsed ?? false}
       expandedTreeDirectories={options?.expandedTreeDirectories ?? []}
@@ -3609,7 +3595,6 @@ test("renders thread goal details in thread analysis", () => {
     <RightPanel
       activeView="skills"
       availableSkillCount={0}
-      availableWorkflows={[FEATURE_DEV_WORKFLOW]}
       isCollapsed={false}
       expandedTreeDirectories={[]}
       fileTreeEntriesByPath={{}}

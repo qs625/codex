@@ -767,7 +767,6 @@ function App() {
   }, [selectedThreadId, threads]);
   const {
     availableSkills,
-    availableWorkflows,
     refreshSkills: refreshAvailableSkills,
   } = useProjectResourcesController({
     cwd: selectedThread?.cwd ?? null,
@@ -5038,7 +5037,6 @@ function App() {
                 onOpenRecordedPatch={onOpenRecordedPatchStable}
                 modelContextWindowOverride={selectedModelContextWindow}
                 availableSkills={availableSkills}
-                availableWorkflows={availableWorkflows}
                 approvalRequests={selectedApprovalRequests}
                 userInputRequests={selectedUserInputRequests}
                 conversationCells={conversationCells}
@@ -5278,7 +5276,6 @@ function App() {
             onGitDiffPreviewChange={handleGitDiffPreviewChange}
             onFocusCommandMonitor={handleThreadAnalysisCommandFocus}
             availableSkillCount={availableSkills.length}
-            availableWorkflows={availableWorkflows}
             isCollapsed={isRightPanelCollapsed}
             expandedTreeDirectories={expandedTreeDirectories}
             fileTreeEntriesByPath={fileTreeEntriesByPath}

@@ -130,7 +130,7 @@ test("background refresh updates skills on success and retains them on failure",
   assert.deepEqual(harness.errors, []);
 });
 
-test("App delegates only skills and no longer lists workflows", () => {
+test("App delegates only skills and no longer exposes workflows", () => {
   const appSource = readFileSync(
     new URL("../App.tsx", import.meta.url),
     "utf8",
@@ -141,7 +141,7 @@ test("App delegates only skills and no longer lists workflows", () => {
   );
   const skillsChangedCase = appSource.slice(
     appSource.indexOf('case "skills/changed": {'),
-    appSource.indexOf('case "workflow/run/updated": {'),
+    appSource.indexOf('case "thread/identity/updated": {'),
   );
 
   assert.equal(
@@ -153,11 +153,11 @@ test("App delegates only skills and no longer lists workflows", () => {
     /useProjectResourcesController\(\{[\s\S]*cwd: selectedThread\?\.cwd \?\? null,[\s\S]*selectionKey: selectedThreadId/,
   );
   assert.match(skillsChangedCase, /refreshAvailableSkills\(\)/);
-  assert.doesNotMatch(skillsChangedCase, /workflow|listWorkflows|setError/);
-  assert.doesNotMatch(appSource, /setAvailableSkills|setAvailableWorkflows/);
+  assert.doesNotMatch(skillsChangedCase, /listWorkflows|setError/);
+  assert.doesNotMatch(appSource, /setAvailableSkills|setAvailableWorkflows|availableWorkflows/);
   assert.doesNotMatch(appSource, /listSkills\(|listWorkflows\(/);
   // Workflows are retired: the controller no longer requests them at all.
-  assert.doesNotMatch(controllerSource, /listWorkflows/);
+  assert.doesNotMatch(controllerSource, /listWorkflows|availableWorkflows|NO_WORKFLOWS/);
   assert.match(
     controllerSource,
     /Promise\.allSettled\([\s\S]*listSkills\(requestIdentity\.cwd\)/,
