@@ -1,5 +1,4 @@
 mod approved_command_prefix_saved;
-mod available_agents_instructions;
 mod available_skills_instructions;
 mod collaboration_mode_instructions;
 mod environment_context;
@@ -17,7 +16,6 @@ mod user_shell_command;
 
 pub use crate::ContextualUserFragment;
 pub use approved_command_prefix_saved::ApprovedCommandPrefixSaved;
-pub use available_agents_instructions::AvailableAgentsInstructions;
 pub use available_skills_instructions::AvailableSkillsInstructions;
 pub use collaboration_mode_instructions::CollaborationModeInstructions;
 pub use environment_context::EnvironmentContext;

@@ -332,17 +332,6 @@ impl TurnRequestProcessor {
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role_instructions.clone())
         });
-        let durable_role_present = durable_role_instructions.is_some()
-            || stored_role_description.is_some()
-            || persisted_metadata
-                .as_ref()
-                .and_then(|metadata| metadata.agent_role_description.clone())
-                .is_some();
-        let resume_agent_role = if durable_role_present {
-            None
-        } else {
-            native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref())
-        };
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         let mut persisted_model_provider_override = false;
@@ -416,14 +405,13 @@ impl TurnRequestProcessor {
         let mut load_config_buckets = phases
             .enabled
             .then(crate::request_processors::thread_processor::ResumeConfigTimings::default);
-        let config = load_resume_config_for_agent_role_with_live_layers_timed(
+        let config = load_resume_config_with_live_layers_timed(
             &self.config_manager,
             request_overrides,
             typesafe_overrides,
             &thread_history,
             persisted_metadata.as_ref(),
             Some(stored_thread.cwd.clone()),
-            resume_agent_role,
             /*prefer_persisted_cwd*/ true,
             persisted_model_provider_override,
             live_snapshot

@@ -6,12 +6,6 @@ use crate::session::emit_subagent_session_started;
 #[cfg(test)]
 use crate::thread::ResumeThreadWithHistoryOptions;
 use crate::thread::ThreadServiceState;
-#[cfg(test)]
-use agent_roles::AgentRoleConfig;
-#[cfg(test)]
-use agent_roles::DEFAULT_ROLE_NAME;
-#[cfg(test)]
-use agent_roles::resolve_role_config;
 use agent_runtime::AgentMetadata;
 #[cfg(test)]
 use agent_runtime::AgentMode;
@@ -217,7 +211,6 @@ impl AgentControl {
             Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_role, .. })) => {
                 let (session_source, agent_metadata) = self.prepare_thread_spawn(
                     &mut reservation,
-                    &config,
                     agent_role,
                     options.agent_mode,
                     /*preferred_agent_nickname*/ None,
@@ -378,7 +371,6 @@ impl AgentControl {
                 } else {
                     self.prepare_thread_spawn(
                         reservation.as_mut().expect("new registration reservation"),
-                        &config,
                         resumed_agent_role,
                         AgentMode::Normal,
                         resumed_agent_nickname,
@@ -1173,38 +1165,16 @@ impl AgentControl {
     fn prepare_thread_spawn(
         &self,
         reservation: &mut SpawnReservation,
-        config: &config_service::Config,
         agent_role: Option<String>,
         agent_mode: AgentMode,
         preferred_agent_nickname: Option<String>,
     ) -> ProtocolResult<(SessionSource, AgentMetadata)> {
-        self.prepare_thread_spawn_with_roles(
-            reservation,
-            &config.agent_roles,
-            agent_role,
-            agent_mode,
-            preferred_agent_nickname,
-        )
-    }
-
-    #[cfg(test)]
-    fn prepare_thread_spawn_with_roles(
-        &self,
-        reservation: &mut SpawnReservation,
-        agent_roles: &std::collections::BTreeMap<String, AgentRoleConfig>,
-        agent_role: Option<String>,
-        agent_mode: AgentMode,
-        preferred_agent_nickname: Option<String>,
-    ) -> ProtocolResult<(SessionSource, AgentMetadata)> {
-        let role_name = agent_role.as_deref().unwrap_or(DEFAULT_ROLE_NAME);
-        let configured_candidates = resolve_role_config(agent_roles, role_name)
-            .and_then(|role| role.nickname_candidates.as_deref());
         prepare_thread_spawn_plan(
             reservation,
             ThreadSpawnPlanInput {
                 agent_role,
                 agent_mode,
-                configured_nickname_candidates: configured_candidates,
+                configured_nickname_candidates: None,
                 preferred_agent_nickname: preferred_agent_nickname.as_deref(),
             },
         )

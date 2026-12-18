@@ -2519,7 +2519,6 @@ async fn spawn_timings_reach_the_caller_sink_for_deep_turn_sub_laps() {
         ("turn_resolve_environments", timings.turn_resolve_environments),
         ("turn_sync_mcp_policy", timings.turn_sync_mcp_policy),
         ("turn_build_config", timings.turn_build_config),
-        ("turn_refresh_agent_roles", timings.turn_refresh_agent_roles),
         ("turn_model_info", timings.turn_model_info),
         ("turn_list_models", timings.turn_list_models),
         ("turn_skills", timings.turn_skills),
@@ -3084,13 +3083,10 @@ pub(crate) fn test_tool_inputs(
 ) -> Arc<crate::session::turn::TurnToolInputs> {
     let session_capability: Arc<dyn thread_service_api::ThreadContextCapability> =
         Arc::clone(&session) as Arc<dyn thread_service_api::ThreadContextCapability>;
-    let default_agent_type_description =
-        agent_roles::spawn_tool_spec::build(&turn_context.config.agent_roles);
     let result = crate::session::turn::TurnToolInputs {
         session_capability: Arc::downgrade(&session_capability),
         mcp_tools: Vec::new(),
         deferred_mcp_tools: Vec::new(),
-        default_agent_type_description,
         expose_model_visible_tools: true,
     };
     let _ = (session, turn_context);
@@ -6835,45 +6831,6 @@ async fn isolated_compact_does_not_replay_after_partial_business_output() {
 }
 
 #[tokio::test]
-async fn built_tools_include_custom_agent_roles_in_default_agent_type_description() {
-    let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        AuthMethod::from_api_key("Test API Key"),
-        Vec::new(),
-        |config| {
-            config.agent_roles.insert(
-                "custom".to_string(),
-                agent_roles::AgentRoleConfig {
-                    description: Some("Custom agent role.".to_string()),
-                    ..Default::default()
-                },
-            );
-        },
-    )
-    .await;
-
-    let session_capability: Arc<dyn thread_service_api::ThreadContextCapability> =
-        Arc::clone(&session) as Arc<dyn thread_service_api::ThreadContextCapability>;
-    let tool_inputs = crate::session::turn::built_tools(
-        Arc::clone(&session),
-        Arc::clone(&turn_context),
-        Arc::downgrade(&session_capability),
-        &[],
-        &std::collections::HashSet::new(),
-        None,
-        None,
-        &CancellationToken::new(),
-    )
-    .await
-    .expect("build tool inputs");
-
-    assert!(
-        tool_inputs
-            .default_agent_type_description
-            .contains("custom: {\nCustom agent role.\n}")
-    );
-}
-
-#[tokio::test]
 async fn compact_turn_hides_model_visible_tools_without_affecting_regular_turns() {
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         AuthMethod::from_api_key("Test API Key"),
@@ -6907,7 +6864,6 @@ async fn compact_turn_hides_model_visible_tools_without_affecting_regular_turns(
         session_capability: Arc::downgrade(&compact_session_capability),
         mcp_tools: Vec::new(),
         deferred_mcp_tools: Vec::new(),
-        default_agent_type_description: String::new(),
         expose_model_visible_tools: false,
     };
     assert!(

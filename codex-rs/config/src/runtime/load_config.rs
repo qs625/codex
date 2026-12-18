@@ -680,16 +680,6 @@ impl Config {
         let mut multi_agent_v2 = resolve_multi_agent_v2_config(&cfg, &config_profile);
         let terminal_resize_reflow = resolve_terminal_resize_reflow_config(&cfg);
 
-        let agent_roles = agent_roles::load_agent_roles(
-            fs,
-            &cfg,
-            &config_layer_stack,
-            &codex_home,
-            &resolved_cwd,
-            &mut startup_warnings,
-        )
-        .await?;
-
         let openai_base_url = cfg
             .openai_base_url
             .clone()
@@ -1237,7 +1227,6 @@ impl Config {
             mcp_idle_scan_sec,
             mcp_idle_release_sec_by_server,
             agent_max_depth,
-            agent_roles,
             agent_tool_patterns: None,
             agent_skill_patterns: None,
             memories: MemoriesConfig::from(cfg.memories.unwrap_or_default()),

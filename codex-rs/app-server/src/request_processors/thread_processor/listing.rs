@@ -11,7 +11,6 @@ use futures::FutureExt;
 use futures::StreamExt;
 use git_info::collect_git_info;
 use git_info::get_git_repo_root;
-use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::future::Future;
 
@@ -30,18 +29,6 @@ const THREAD_LIST_READ_CONCURRENCY: usize = 8;
 /// parallel waves on a cold first `thread/list`.
 const RESTART_RECOVERY_SCAN_CONCURRENCY: usize = 4;
 
-/// Bounded fan-out for the per-cwd config load that feeds the restart-recovery
-/// agent-role gate.
-///
-/// Each distinct cwd costs one `load_latest_config`, which re-reads that cwd's
-/// config layer stack (file IO plus, when configured, a thread-config fetch).
-/// The loads are independent: every cwd reads its own layer stack, and the
-/// shared pieces (`CloudRequirementsLoader`, the `ThreadConfigLoader` handle)
-/// are read-only or internally synchronized, so there is no shared mutable
-/// state to serialize on. With ~59 distinct cwds on a large install, eight
-/// in flight turns a ~59 × 10ms serial prefix into a handful of waves without
-/// opening a wide fan-out against the config loader.
-const RESTART_RECOVERY_AGENT_ROLE_CONFIG_CONCURRENCY: usize = 8;
 
 struct ThreadListFilters {
     model_providers: Option<Vec<String>>,
@@ -97,9 +84,8 @@ struct ListedThreadProjection {
 /// Outcome of evaluating one listed thread for restart recovery.
 struct RestartRecoveryVerdict {
     /// One of the existing decision labels (`ephemeral`, `lifecycle`,
-    /// `invalid_id`, `unknown_agent_role`, `active_turn`, `owner_busy`,
-    /// `provenance`, `provenance_busy`, `watch_mismatch`,
-    /// `admission_changed`, `eligible`).
+    /// `invalid_id`, `active_turn`, `owner_busy`, `provenance`,
+    /// `provenance_busy`, `watch_mismatch`, `admission_changed`, `eligible`).
     decision: &'static str,
     /// Whether this row actually issued the durable boundary scan. A timed-out
     /// scan still counts (the work was started); a vetoed row does not. This
@@ -353,9 +339,6 @@ impl ThreadRequestProcessor {
         timings.project = project_started.map(|started| started.elapsed());
         let restart_recovery_thread_ids = if include_restart_recovery == Some(true) {
             let restart_recovery_started = timings.trace_enabled.then(std::time::Instant::now);
-            let agent_role_known = std::sync::Arc::new(
-                restart_recovery_agent_role_known(&self.config_manager, &data).await,
-            );
             // Rows are independent of each other: each holds only its own
             // status-transition lock, and the per-thread runtime snapshots are
             // read-only. The durable boundary scan dominates the cost, so fan
@@ -365,12 +348,9 @@ impl ThreadRequestProcessor {
                 data.iter().cloned(),
                 RESTART_RECOVERY_SCAN_CONCURRENCY,
                 |thread| {
-                    let agent_role_known = std::sync::Arc::clone(&agent_role_known);
                     async move {
-                        let agent_role_known = agent_role_known.get(&thread.id).copied();
                         restart_recovery_row_verdict(
                             &thread,
-                            agent_role_known,
                             &self.thread_watch_manager,
                             self.live_thread_inspection.as_ref(),
                             |thread_id| self.thread_store.interrupted_turn_probe(thread_id),
@@ -474,7 +454,6 @@ impl ThreadRequestProcessor {
 
         let thread_uuid = parse_thread_id(&thread_id)?;
 
-        let mut auto_resume_skipped_for_unknown_agent_role = false;
         let phase_started = std::time::Instant::now();
         // `thread/read` auto-resumes a cold thread, and it may be issued
         // concurrently (several connections or a burst of reads). Every read
@@ -512,15 +491,6 @@ impl ThreadRequestProcessor {
                 resumed_restart_history = refresh.restart_history;
                 refresh.run_config
             }
-            Err(err) if is_unknown_agent_type_resume_error(&err) => {
-                auto_resume_skipped_for_unknown_agent_role = true;
-                tracing::warn!(
-                    thread_id = %thread_uuid,
-                    error = %err.message,
-                    "thread/read could not auto-resume stored agent role; returning persisted read-only view"
-                );
-                None
-            }
             Err(err) => return Err(err),
         };
         let phase_started = std::time::Instant::now();
@@ -549,31 +519,12 @@ impl ThreadRequestProcessor {
             persisted_items,
             effective_init_context,
         } = view_result.map_err(thread_read_view_error)?;
-        if auto_resume_skipped_for_unknown_agent_role && thread.active_command_items.is_none() {
-            thread.active_command_items = Some(Vec::new());
-        }
         // The unknown-role path derives `run_config` from the persisted items,
         // so it must keep reading them. Every other live read needs only the
         // restart history, which is a durable projection of the rollout and is
         // therefore served from the stat-keyed cache when nothing changed.
         let (persisted_items, runtime_restart_history) =
-            if auto_resume_skipped_for_unknown_agent_role {
-                let items = match persisted_items {
-                    Some(items) => items,
-                    None => {
-                        let phase_started = std::time::Instant::now();
-                        let history_result = self.read_persisted_history(thread_uuid).await;
-                        timings.persisted_history = Some(phase_started.elapsed());
-                        history_result.map_err(|err| {
-                            internal_error(format!(
-                                "failed to read persisted history for thread {thread_uuid}: {err}"
-                            ))
-                        })?
-                    }
-                };
-                let runtime_restart_history = runtime_restart_history(&items);
-                (Some(items), runtime_restart_history)
-            } else if include_turns {
+            if include_turns {
                 match persisted_items {
                     Some(items) => {
                         let runtime_restart_history = runtime_restart_history(&items);
@@ -606,11 +557,7 @@ impl ThreadRequestProcessor {
             } else {
                 (None, Vec::new())
             };
-        let run_config = if auto_resume_skipped_for_unknown_agent_role {
-            latest_thread_run_config(persisted_items.as_deref().unwrap_or_default())
-        } else {
-            persisted_run_config
-        };
+        let run_config = persisted_run_config;
         // The inspector never renders MCP image blocks, so shipping their base64
         // data only costs serialization and transfer. Bound it here, at the one
         // response boundary, so no other caller's projection changes.
@@ -2042,11 +1989,6 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     thread
 }
 
-fn is_unknown_agent_type_resume_error(err: &JSONRPCErrorError) -> bool {
-    err.code == crate::error_code::INVALID_REQUEST_ERROR_CODE
-        && err.message.starts_with("unknown agent_type ")
-}
-
 async fn collect_bounded_ordered<I, F, Fut, T>(items: I, limit: usize, collect: F) -> Vec<T>
 where
     I: IntoIterator,
@@ -2061,99 +2003,6 @@ where
         .await
 }
 
-/// Resolves, for every listed thread that stores an `agent_role`, whether that
-/// role exists in the config for the thread's own cwd. `thread/read` already
-/// refuses to auto-resume an unresolvable stored role (it falls back to a
-/// persisted read-only view), so restart recovery must not treat such a thread
-/// as a candidate: `turn/start` would fail with `unknown agent_type` on every
-/// startup until the role definition is fixed.
-///
-/// Only threads with a stored role trigger a config load, and configs are
-/// loaded once per distinct cwd. The distinct-cwd loads run with bounded
-/// concurrency: each one reads only its own cwd's layer stack, and the shared
-/// loader state is read-only or internally synchronized, so distinct cwds are
-/// independent. Results are re-assembled in input order, so the map contents
-/// (and therefore every `agent_role_known` verdict) are identical to the
-/// previous serial loop. A load failure degrades to "unknown" (absent from the
-/// map) rather than gating recovery, matching the existing conservative
-/// behavior for rows whose config cannot be read.
-///
-/// This checks only `thread.cwd`. `turn/start` additionally retries the
-/// persisted-metadata and history cwds when a role does not resolve, so in the
-/// rare case where those diverge and the role is defined only in one of them,
-/// this gate can skip a resume that would otherwise succeed on a later
-/// candidate. In practice `thread.cwd` is derived from the stored thread cwd
-/// and they agree.
-async fn restart_recovery_agent_role_known(
-    config_manager: &ConfigManager,
-    threads: &[Thread],
-) -> HashMap<String, bool> {
-    // Group `(thread_id, role)` by cwd, preserving first-seen cwd order. Only
-    // threads that store a role contribute, so a cwd with no roled thread is
-    // never loaded.
-    let mut known = HashMap::new();
-    let mut roles_by_cwd: Vec<(PathBuf, Vec<(String, String)>)> = Vec::new();
-    let mut cwd_index: HashMap<PathBuf, usize> = HashMap::new();
-    for thread in threads {
-        let Some(role) = thread.agent_role.as_deref() else {
-            continue;
-        };
-        // A thread that carries a durable role snapshot no longer depends on
-        // the role name resolving: resume applies the snapshot instead of
-        // re-reading the role file, so it can always be recovered.
-        if thread.role_description.is_some() {
-            known.insert(thread.id.clone(), true);
-            continue;
-        }
-        let cwd = thread.cwd.to_path_buf();
-        let index = match cwd_index.get(&cwd).copied() {
-            Some(index) => index,
-            None => {
-                let index = roles_by_cwd.len();
-                cwd_index.insert(cwd.clone(), index);
-                roles_by_cwd.push((cwd, Vec::new()));
-                index
-            }
-        };
-        roles_by_cwd[index]
-            .1
-            .push((thread.id.clone(), role.to_string()));
-    }
-
-    // One config load per distinct cwd, bounded and in input order.
-    let loaded_by_cwd = collect_bounded_ordered(
-        roles_by_cwd,
-        RESTART_RECOVERY_AGENT_ROLE_CONFIG_CONCURRENCY,
-        |(cwd, roled_threads)| async move {
-            let role_names =
-                config_manager
-                    .load_latest_config(Some(cwd))
-                    .await
-                    .ok()
-                    .map(|config| {
-                        config
-                            .agent_roles
-                            .keys()
-                            .cloned()
-                            .chain(agent_roles::built_in_configs().keys().cloned())
-                            .collect::<BTreeSet<_>>()
-                    });
-            (roled_threads, role_names)
-        },
-    )
-    .await;
-
-    for (roled_threads, role_names) in loaded_by_cwd {
-        let Some(role_names) = role_names.as_ref() else {
-            continue;
-        };
-        for (thread_id, role) in roled_threads {
-            known.insert(thread_id, role_names.contains(&role));
-        }
-    }
-    known
-}
-
 /// Evaluates one listed thread for restart recovery and returns its decision
 /// label plus whether it issued the durable boundary scan.
 ///
@@ -2165,12 +2014,6 @@ async fn restart_recovery_agent_role_known(
 /// drive it with fakes.
 async fn restart_recovery_row_verdict<'a>(
     thread: &Thread,
-    // `None` means "do not gate on the role": either the thread has no stored
-    // role, or the role set for its cwd could not be loaded. `Some(false)`
-    // means the stored role is present but absent from the current config's
-    // `agent_roles`, so `turn/start` would deterministically fail with
-    // `unknown agent_type`.
-    agent_role_known: Option<bool>,
     thread_watch_manager: &ThreadWatchManager,
     live_thread_inspection: &dyn LiveThreadInspectionRuntime,
     scan_durable_boundary: impl Fn(
@@ -2213,14 +2056,6 @@ async fn restart_recovery_row_verdict<'a>(
         } => true,
         _ => return verdict("lifecycle", false, false),
     };
-    // `thread/read` already degrades an unresolvable stored agent role to a
-    // persisted read-only view instead of auto-resuming. Restart recovery must
-    // not offer such a thread as a candidate: `turn/start` would fail with
-    // `unknown agent_type` on every startup and can never succeed until the
-    // role definition itself is fixed.
-    if agent_role_known == Some(false) {
-        return verdict("unknown_agent_role", false, false);
-    }
     // The transition guard serializes watch publication, lifecycle persistence
     // and watch removal for this row. Distinct rows take distinct locks, so
     // concurrent evaluation never holds two at once.
@@ -2328,20 +2163,6 @@ fn apply_restart_recovery_verdicts(
         }
         if verdict.decision == "eligible" {
             ids.push(thread.id.clone());
-        }
-        if verdict.decision == "unknown_agent_role" {
-            // Distinguish this from the ordinary lifecycle/provenance skips: the
-            // thread is durable and would otherwise be recovered, but its
-            // stored role no longer resolves, so every `turn/start` would fail
-            // with `unknown agent_type`. Emitting the role makes the fix
-            // (repair or remove the role definition) actionable from logs.
-            tracing::warn!(
-                target: "app_server.restart_recovery",
-                thread_id = %thread.id,
-                agent_role = thread.agent_role.as_deref().unwrap_or_default(),
-                decision = verdict.decision,
-                "skipping restart recovery candidate with unresolvable stored agent role"
-            );
         }
         if self_marker_ids.len() == 1 && self_marker_ids.contains(&thread.id) {
             tracing::info!(target: "app_server.restart_recovery", marker_count = self_marker_ids.len(), decision = verdict.decision, "self_marker");
@@ -2654,10 +2475,6 @@ mod tests {
     /// thread plus how the fake runtime/store should answer for its id.
     struct RestartRecoveryCase {
         thread: Thread,
-        /// Mirrors the production role gate: `None` = no stored role / unknown
-        /// config, `Some(true)` = role resolves, `Some(false)` = stored role
-        /// does not resolve in the current config.
-        agent_role_known: Option<bool>,
         live_veto: LiveVeto,
         store_scan: StoreScan,
         goal_status: Option<state::ThreadGoalStatus>,
@@ -2834,10 +2651,6 @@ mod tests {
                 ))
             })
             .collect();
-        let agent_role_known: HashMap<String, bool> = cases
-            .iter()
-            .filter_map(|case| Some((case.thread.id.clone(), case.agent_role_known?)))
-            .collect();
         let threads: Vec<Thread> = cases.iter().map(|case| case.thread.clone()).collect();
         let verdicts = collect_bounded_ordered(
             threads.clone(),
@@ -2847,12 +2660,10 @@ mod tests {
                 let inspection = &inspection;
                 let scans = &scans;
                 let goals = &goals;
-                let agent_role_known = &agent_role_known;
                 let thread_state_manager = &thread_state_manager;
                 async move {
                     restart_recovery_row_verdict(
                         &thread,
-                        agent_role_known.get(&thread.id).copied(),
                         watch_manager,
                         inspection,
                         |thread_id| {
@@ -2916,28 +2727,24 @@ mod tests {
         let cases = vec![
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
                 goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), true),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
                 goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
-                agent_role_known: None,
                 live_veto: LiveVeto::LiveWork,
                 store_scan: StoreScan::Interrupted,
                 goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::NotInterrupted,
                 goal_status: None,
@@ -2948,7 +2755,6 @@ mod tests {
                     ThreadLifecycleStatus::completed(None),
                     false,
                 ),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
                 goal_status: None,
@@ -3022,114 +2828,9 @@ mod tests {
         );
     }
 
-    /// A lifecycle-admitted thread whose stored `agent_role` no longer resolves
-    /// in the current config must be excluded as `unknown_agent_role` before the
-    /// durable-boundary work, because `turn/start` would deterministically fail
-    /// with `unknown agent_type` on every startup. This mirrors the
-    /// `thread/read` fallback to a persisted read-only view.
-    #[tokio::test]
-    async fn unknown_agent_role_is_not_a_recovery_candidate() {
-        let mut thread = recovery_thread(ThreadId::new(), interrupted(), false);
-        thread.agent_role = Some("perf-owner".to_string());
-        let cases = vec![RestartRecoveryCase {
-            thread,
-            agent_role_known: Some(false),
-            live_veto: LiveVeto::NoLiveWork,
-            store_scan: StoreScan::Interrupted,
-            goal_status: None,
-        }];
 
-        let (verdicts, ids, scanned) = evaluate_cases(&cases).await;
-        assert_eq!(
-            verdicts,
-            vec![("unknown_agent_role".to_string(), false)],
-            "an unresolvable stored role must be labelled unknown_agent_role"
-        );
-        assert!(
-            ids.is_empty(),
-            "an unknown-agent-role thread must not be offered as a recovery candidate"
-        );
-        assert_eq!(scanned, 0, "the role gate rejects before the durable probe");
-    }
 
-    /// A stored `agent_role` that still resolves in the current config keeps
-    /// the original lifecycle/provenance verdicts: the role gate must not
-    /// perturb legitimate recovery.
-    #[tokio::test]
-    async fn known_agent_role_stays_eligible() {
-        let mut thread = recovery_thread(ThreadId::new(), interrupted(), false);
-        thread.agent_role = Some("perf-owner".to_string());
-        let cases = vec![RestartRecoveryCase {
-            thread,
-            agent_role_known: Some(true),
-            live_veto: LiveVeto::NoLiveWork,
-            store_scan: StoreScan::Interrupted,
-            goal_status: None,
-        }];
 
-        let (verdicts, ids, scanned) = evaluate_cases(&cases).await;
-        assert_eq!(
-            verdicts,
-            vec![("eligible".to_string(), true)],
-            "a resolvable stored role must not be filtered"
-        );
-        assert_eq!(ids, vec![cases[0].thread.id.clone()]);
-        assert_eq!(scanned, 1);
-    }
-
-    /// Built-in roles are not part of `Config::agent_roles` (only user-defined
-    /// roles are loaded there), but `resolve_role_config` falls back to
-    /// `built_in_configs()`. A stored built-in role such as `default` must
-    /// therefore count as resolvable; otherwise the role gate would silently
-    /// drop legitimate recovery of default-role threads.
-    #[test]
-    fn built_in_roles_resolve_against_built_in_configs() {
-        let mut roles: BTreeSet<String> = BTreeSet::new();
-        roles.extend(agent_roles::built_in_configs().keys().cloned());
-        assert!(
-            roles.contains(agent_roles::DEFAULT_ROLE_NAME),
-            "the default role must resolve through built_in_configs()"
-        );
-        assert!(
-            agent_roles::resolve_role_config(&Default::default(), agent_roles::DEFAULT_ROLE_NAME)
-                .is_some(),
-            "resolve_role_config must agree that `default` is a known role"
-        );
-    }
-
-    /// A thread with no stored role is unaffected: the lifecycle gate still
-    /// decides, and a role-gate result of `None` is not a rejection.
-    #[tokio::test]
-    async fn missing_agent_role_keeps_lifecycle_verdict() {
-        let cases = vec![
-            RestartRecoveryCase {
-                thread: recovery_thread(ThreadId::new(), interrupted(), false),
-                agent_role_known: None,
-                live_veto: LiveVeto::NoLiveWork,
-                store_scan: StoreScan::Interrupted,
-                goal_status: None,
-            },
-            RestartRecoveryCase {
-                thread: recovery_thread(ThreadId::new(), ThreadLifecycleStatus::NotLoaded, false),
-                agent_role_known: None,
-                live_veto: LiveVeto::NoLiveWork,
-                store_scan: StoreScan::NotInterrupted,
-                goal_status: None,
-            },
-        ];
-
-        let (verdicts, ids, scanned) = evaluate_cases(&cases).await;
-        assert_eq!(
-            verdicts,
-            vec![
-                ("eligible".to_string(), true),
-                ("lifecycle".to_string(), false),
-            ],
-            "no stored role must fall through to the original lifecycle gate"
-        );
-        assert_eq!(ids, vec![cases[0].thread.id.clone()]);
-        assert_eq!(scanned, 1);
-    }
 
     /// (a) A goal-gap thread — `Final{Completed}` with an Active goal and no
     /// active turn — is admitted by the widened lifecycle gate and becomes
@@ -3142,7 +2843,6 @@ mod tests {
                 ThreadLifecycleStatus::completed(None),
                 false,
             ),
-            agent_role_known: None,
             live_veto: LiveVeto::NoLiveWork,
             store_scan: StoreScan::NotInterrupted,
             goal_status: Some(state::ThreadGoalStatus::Active),
@@ -3170,7 +2870,6 @@ mod tests {
                     ThreadLifecycleStatus::completed(None),
                     false,
                 ),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::NotInterrupted,
                 goal_status: None,
@@ -3181,7 +2880,6 @@ mod tests {
                     ThreadLifecycleStatus::completed(None),
                     false,
                 ),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::NotInterrupted,
                 goal_status: Some(state::ThreadGoalStatus::Paused),
@@ -3217,7 +2915,6 @@ mod tests {
                 ThreadLifecycleStatus::completed(None),
                 false,
             ),
-            agent_role_known: None,
             live_veto: LiveVeto::LiveWork,
             store_scan: StoreScan::NotInterrupted,
             goal_status: Some(state::ThreadGoalStatus::Active),
@@ -3242,14 +2939,12 @@ mod tests {
         let cases = vec![
             RestartRecoveryCase {
                 thread: slow.clone(),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Hang,
                 goal_status: None,
             },
             RestartRecoveryCase {
                 thread: fast.clone(),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
                 goal_status: None,
@@ -3276,28 +2971,24 @@ mod tests {
         let cases = vec![
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
                 goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), true),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
                 goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
-                agent_role_known: None,
                 live_veto: LiveVeto::LiveWork,
                 store_scan: StoreScan::Interrupted,
                 goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
-                agent_role_known: None,
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Hang,
                 goal_status: None,
@@ -3501,81 +3192,6 @@ mod tests {
         assert_eq!(cache_hits, 1, "one of those probes was a cache hit");
     }
 
-    /// A skipped unknown-role thread must be distinguishable from an ordinary
-    /// lifecycle skip in the diagnostics: the log carries the thread id, the
-    /// stored role, and the `unknown_agent_role` decision.
-    #[test]
-    fn unknown_agent_role_skip_emits_actionable_warn() {
-        use std::sync::Mutex as StdMutex;
-        use tracing::field::Field;
-        use tracing::field::Visit;
-        use tracing_subscriber::layer::SubscriberExt;
-
-        #[derive(Clone, Default)]
-        struct Captured {
-            events: Arc<StdMutex<Vec<(tracing::Level, Vec<(String, String)>)>>>,
-        }
-        #[derive(Default)]
-        struct Fields(Vec<(String, String)>);
-        impl Visit for Fields {
-            fn record_str(&mut self, field: &Field, value: &str) {
-                self.0.push((field.name().to_string(), value.to_string()));
-            }
-            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-                self.0
-                    .push((field.name().to_string(), format!("{value:?}")));
-            }
-        }
-        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Captured {
-            fn on_event(
-                &self,
-                event: &tracing::Event<'_>,
-                _ctx: tracing_subscriber::layer::Context<'_, S>,
-            ) {
-                if event.metadata().target() != "app_server.restart_recovery" {
-                    return;
-                }
-                let mut fields = Fields::default();
-                event.record(&mut fields);
-                self.events
-                    .lock()
-                    .unwrap()
-                    .push((*event.metadata().level(), fields.0));
-            }
-        }
-
-        let mut thread = recovery_thread(ThreadId::new(), interrupted(), false);
-        thread.agent_role = Some("perf-owner".to_string());
-        let thread_id = thread.id.clone();
-        let data = vec![thread];
-        let verdicts = vec![RestartRecoveryVerdict {
-            decision: "unknown_agent_role",
-            scanned: false,
-            cache_hit: false,
-        }];
-
-        let captured = Captured::default();
-        let subscriber = tracing_subscriber::registry().with(captured.clone());
-        let (ids, scanned, _) = tracing::subscriber::with_default(subscriber, || {
-            apply_restart_recovery_verdicts(&data, &verdicts, &HashSet::new())
-        });
-        assert!(ids.is_empty());
-        assert_eq!(scanned, 0);
-
-        let events = captured.events.lock().unwrap().clone();
-        assert_eq!(events.len(), 1, "exactly one diagnostic event");
-        let (level, fields) = &events[0];
-        assert_eq!(*level, tracing::Level::WARN);
-        let field = |name: &str| {
-            fields
-                .iter()
-                .find(|(field, _)| field == name)
-                .map(|(_, value)| value.as_str())
-        };
-        assert_eq!(field("thread_id"), Some(thread_id.as_str()));
-        assert_eq!(field("agent_role"), Some("perf-owner"));
-        assert_eq!(field("decision"), Some("unknown_agent_role"));
-    }
 
     /// Reverse guard for the fan-out: the bounded collection must both cap
     /// concurrency at the named constant and preserve input order. A regression
@@ -4457,226 +4073,6 @@ mod tests {
         .await;
 
         assert_eq!(rows, vec![Ok(0), Ok(1), Err("unavailable"), Ok(3)]);
-    }
-
-    /// Loader double for the per-cwd agent-role config loads. It counts loads
-    /// per cwd, tracks the peak number of concurrent loads, and can fail a
-    /// designated cwd. A two-party barrier proves at least two loads overlap:
-    /// with the old serial loop the first load would time out instead.
-    struct AgentRoleConfigLoader {
-        barrier: Option<Arc<Barrier>>,
-        failing_cwd: Option<PathBuf>,
-        loads_by_cwd: std::sync::Mutex<HashMap<PathBuf, usize>>,
-        in_flight: AtomicUsize,
-        max_in_flight: AtomicUsize,
-        total_loads: AtomicUsize,
-    }
-
-    impl AgentRoleConfigLoader {
-        fn new(barrier: Option<Arc<Barrier>>, failing_cwd: Option<PathBuf>) -> Arc<Self> {
-            Arc::new(Self {
-                barrier,
-                failing_cwd,
-                loads_by_cwd: std::sync::Mutex::new(HashMap::new()),
-                in_flight: AtomicUsize::new(0),
-                max_in_flight: AtomicUsize::new(0),
-                total_loads: AtomicUsize::new(0),
-            })
-        }
-
-        fn loads_for(&self, cwd: &Path) -> usize {
-            self.loads_by_cwd
-                .lock()
-                .expect("loads_by_cwd")
-                .get(cwd)
-                .copied()
-                .unwrap_or_default()
-        }
-    }
-
-    impl config_service::ThreadConfigLoader for AgentRoleConfigLoader {
-        fn load(
-            &self,
-            context: config_service::ThreadConfigContext,
-        ) -> std::pin::Pin<
-            Box<
-                dyn std::future::Future<
-                        Output = Result<
-                            Vec<config_service::ThreadConfigSource>,
-                            config_service::ThreadConfigLoadError,
-                        >,
-                    > + Send
-                    + '_,
-            >,
-        > {
-            Box::pin(async move {
-                let cwd = context
-                    .cwd
-                    .as_ref()
-                    .map(|cwd| cwd.to_path_buf())
-                    .expect("thread config load always carries a cwd");
-                self.total_loads.fetch_add(1, Ordering::SeqCst);
-                *self
-                    .loads_by_cwd
-                    .lock()
-                    .expect("loads_by_cwd")
-                    .entry(cwd.clone())
-                    .or_default() += 1;
-                let current = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-                self.max_in_flight.fetch_max(current, Ordering::SeqCst);
-                if let Some(barrier) = self.barrier.as_ref() {
-                    tokio::time::timeout(std::time::Duration::from_secs(5), barrier.wait())
-                        .await
-                        .expect("per-cwd config loads must overlap, not run serially");
-                }
-                self.in_flight.fetch_sub(1, Ordering::SeqCst);
-                if self.failing_cwd.as_deref() == Some(cwd.as_path()) {
-                    return Err(config_service::ThreadConfigLoadError::new(
-                        config_service::ThreadConfigLoadErrorCode::Internal,
-                        /*status_code*/ None,
-                        "thread config unavailable",
-                    ));
-                }
-                Ok(Vec::new())
-            })
-        }
-    }
-
-    fn role_thread(id: ThreadId, cwd: &Path, role: Option<&str>) -> Thread {
-        let mut thread = recovery_thread(
-            id,
-            ThreadLifecycleStatus::completed(None),
-            /*ephemeral*/ false,
-        );
-        thread.cwd = cwd.abs();
-        thread.agent_role = role.map(str::to_string);
-        thread
-    }
-
-    fn config_manager_with_loader(
-        codex_home: &Path,
-        loader: Arc<AgentRoleConfigLoader>,
-    ) -> ConfigManager {
-        ConfigManager::new(
-            codex_home.to_path_buf(),
-            Vec::new(),
-            config_service::LoaderOverrides::without_managed_config_for_tests(),
-            /*strict_config*/ false,
-            config_service::CloudRequirementsLoader::default(),
-            Arg0DispatchPaths::default(),
-            loader,
-        )
-    }
-
-    /// Acceptance A: distinct cwds load once each, and the loads overlap. The
-    /// barrier makes a serial regression time out instead of silently passing,
-    /// and the per-cwd counters make a "one load per thread" regression fail.
-    #[tokio::test]
-    async fn restart_recovery_agent_roles_load_per_cwd_concurrently_and_once() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let cwds = (0..6)
-            .map(|index| {
-                let cwd = temp_dir.path().join(format!("cwd-{index}"));
-                std::fs::create_dir_all(&cwd).expect("cwd");
-                cwd
-            })
-            .collect::<Vec<_>>();
-        let loader = AgentRoleConfigLoader::new(Some(Arc::new(Barrier::new(2))), None);
-        let config_manager = config_manager_with_loader(temp_dir.path(), Arc::clone(&loader));
-        let thread_ids = (0..cwds.len()).map(|_| ThreadId::new()).collect::<Vec<_>>();
-        let threads = thread_ids
-            .iter()
-            .zip(cwds.iter())
-            .map(|(id, cwd)| role_thread(*id, cwd, Some("default")))
-            .collect::<Vec<_>>();
-
-        let known = restart_recovery_agent_role_known(&config_manager, &threads).await;
-
-        assert!(
-            loader.max_in_flight.load(Ordering::SeqCst) >= 2,
-            "distinct cwds must load concurrently, saw peak {}",
-            loader.max_in_flight.load(Ordering::SeqCst)
-        );
-        assert_eq!(loader.total_loads.load(Ordering::SeqCst), cwds.len());
-        for (id, cwd) in thread_ids.iter().zip(cwds.iter()) {
-            assert_eq!(loader.loads_for(cwd), 1, "cwd {cwd:?} must load once");
-            // `default` is a built-in role, so it resolves for every cwd.
-            assert_eq!(known.get(&id.to_string()), Some(&true));
-        }
-    }
-
-    /// Dedup under concurrency: several threads sharing one cwd still load
-    /// that cwd exactly once.
-    #[tokio::test]
-    async fn restart_recovery_agent_roles_loads_shared_cwd_once() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let shared_cwd = temp_dir.path().join("shared");
-        std::fs::create_dir_all(&shared_cwd).expect("cwd");
-        let loader = AgentRoleConfigLoader::new(None, None);
-        let config_manager = config_manager_with_loader(temp_dir.path(), Arc::clone(&loader));
-        let thread_ids = (0..5).map(|_| ThreadId::new()).collect::<Vec<_>>();
-        let threads = thread_ids
-            .iter()
-            .map(|id| role_thread(*id, &shared_cwd, Some("default")))
-            .collect::<Vec<_>>();
-
-        let known = restart_recovery_agent_role_known(&config_manager, &threads).await;
-
-        assert_eq!(loader.total_loads.load(Ordering::SeqCst), 1);
-        assert_eq!(loader.loads_for(&shared_cwd), 1);
-        for id in &thread_ids {
-            assert_eq!(known.get(&id.to_string()), Some(&true));
-        }
-    }
-
-    /// Acceptance B: a cwd whose config fails degrades to "unknown" (absent
-    /// from the map) without fail-fast or affecting other cwds.
-    #[tokio::test]
-    async fn restart_recovery_agent_roles_failed_cwd_is_not_gated() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let good_cwd = temp_dir.path().join("good");
-        let bad_cwd = temp_dir.path().join("bad");
-        std::fs::create_dir_all(&good_cwd).expect("good cwd");
-        std::fs::create_dir_all(&bad_cwd).expect("bad cwd");
-        let loader = AgentRoleConfigLoader::new(None, Some(bad_cwd.clone()));
-        let config_manager = config_manager_with_loader(temp_dir.path(), Arc::clone(&loader));
-        let good_id = ThreadId::new();
-        let bad_id = ThreadId::new();
-        let unroled_id = ThreadId::new();
-        let threads = vec![
-            role_thread(good_id, &good_cwd, Some("default")),
-            role_thread(bad_id, &bad_cwd, Some("default")),
-            role_thread(unroled_id, &bad_cwd, None),
-        ];
-
-        let known = restart_recovery_agent_role_known(&config_manager, &threads).await;
-
-        assert_eq!(known.get(&good_id.to_string()), Some(&true));
-        assert_eq!(
-            known.get(&bad_id.to_string()),
-            None,
-            "a failed cwd load must not gate its threads"
-        );
-        assert_eq!(known.get(&unroled_id.to_string()), None);
-    }
-
-    /// Acceptance C: threads without an `agent_role` trigger no config load.
-    #[tokio::test]
-    async fn restart_recovery_agent_roles_skips_loads_without_stored_roles() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let cwd = temp_dir.path().join("cwd");
-        std::fs::create_dir_all(&cwd).expect("cwd");
-        let loader = AgentRoleConfigLoader::new(None, None);
-        let config_manager = config_manager_with_loader(temp_dir.path(), Arc::clone(&loader));
-        let threads = vec![
-            role_thread(ThreadId::new(), &cwd, None),
-            role_thread(ThreadId::new(), &cwd, None),
-        ];
-
-        let known = restart_recovery_agent_role_known(&config_manager, &threads).await;
-
-        assert!(known.is_empty());
-        assert_eq!(loader.total_loads.load(Ordering::SeqCst), 0);
     }
 
     #[test]

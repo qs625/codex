@@ -984,8 +984,25 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
             .iter()
             .any(|section| section.label == "Agent Role"
                 && section.text.contains("# Agent Role: Project PM role.")
-                && section.text.contains(agent_file_instructions)),
+                && section.text.contains(agent_file_instructions)
+                && section.kind == "agentRole"
+                && matches!(
+                    section.structured,
+                    Some(protocol::protocol::InitContextStructured::AgentRole(
+                        protocol::protocol::InitContextAgentRoleFact {
+                            name: Some(ref name),
+                            description: Some(ref description),
+                        }
+                    )) if name == "project-pm" && description == "Project PM role."
+                )),
         "expected injected context to expose the durable agent role as a visible Agent Role section, got {injected_context:?}"
+    );
+    assert!(
+        !injected_context
+            .sections
+            .iter()
+            .any(|section| section.kind == "agents"),
+        "init context must not emit an available-agents section, got {injected_context:?}"
     );
 
     let reference_context_item = session
@@ -998,6 +1015,159 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
     assert!(
         reference_developer_instructions.contains(agent_file_instructions),
         "expected reference context to persist agent role instructions, got {reference_developer_instructions:?}"
+    );
+}
+
+/// A thread whose role was set only through `update_role` (durable
+/// description + instructions, no role name) must still produce an Agent Role
+/// section with the durable description, and resume/compact must read only the
+/// durable facts (never any role file on disk).
+#[tokio::test]
+async fn durable_only_update_role_exposes_agent_role_and_ignores_role_files() {
+    let root = tempfile::tempdir().expect("role tempdir");
+    let agents_dir = root.path().join("agents");
+    std::fs::create_dir_all(&agents_dir).expect("agents dir");
+    // A role file that would match the durable instructions if role files were
+    // still consulted; the durable description differs so the test can prove
+    // the file was not loaded.
+    std::fs::write(
+        agents_dir.join("durable-role.agent.md"),
+        "---\nname: durable-role\ndescription: File description must not win.\n---\nDurable role body.\n",
+    )
+    .expect("write role file");
+    let (mut session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
+        AuthMethod::from_api_key("test-api-key"),
+        Vec::new(),
+        |_config| {},
+    )
+    .await;
+    attach_thread_persistence(&mut session).await;
+    session
+        .update_role_for_next_turn(
+            "Durable description from update_role.".to_string(),
+            "Durable role body.".to_string(),
+        )
+        .await
+        .expect("update role");
+
+    session
+        .record_initial_context_and_set_reference_context_item(turn_context.as_ref())
+        .await;
+
+    let mut injected_context = None;
+    for _ in 0..10 {
+        let event = tokio::time::timeout(StdDuration::from_secs(1), rx.recv())
+            .await
+            .expect("timeout waiting for injected context event")
+            .expect("event");
+        if let EventMsg::ItemCompleted(ItemCompletedEvent {
+            item: TurnItem::InjectedContext(item),
+            ..
+        }) = event.msg
+        {
+            injected_context = Some(item);
+            break;
+        }
+    }
+    let injected_context = injected_context.expect("expected injected context display item");
+    let agent_role = injected_context
+        .sections
+        .iter()
+        .find(|section| section.kind == "agentRole")
+        .expect("expected an agentRole section for a durable-only role");
+    assert_eq!(agent_role.label, "Agent Role");
+    assert!(
+        agent_role
+            .text
+            .contains("# Agent Role: Durable description from update_role.")
+            && agent_role.text.contains("Durable role body."),
+        "expected the durable description heading and role body, got {agent_role:?}"
+    );
+    assert_eq!(
+        agent_role.structured,
+        Some(protocol::protocol::InitContextStructured::AgentRole(
+            protocol::protocol::InitContextAgentRoleFact {
+                name: None,
+                description: Some("Durable description from update_role.".to_string()),
+            }
+        ))
+    );
+    assert!(
+        !injected_context
+            .sections
+            .iter()
+            .any(|section| section.kind == "agents"),
+        "init context must not emit an available-agents section, got {injected_context:?}"
+    );
+
+    // Compact re-reads the same durable facts and never the role file.
+    let fresh = session
+        .build_fresh_compact_initial_context(turn_context.as_ref())
+        .await
+        .expect("fresh compact initial context");
+    let compact_role = fresh
+        .initialization_display_item
+        .sections
+        .iter()
+        .find(|section| section.kind == "agentRole")
+        .expect("expected an agentRole section after compact");
+    assert!(
+        compact_role
+            .text
+            .contains("# Agent Role: Durable description from update_role.")
+            && !compact_role.text.contains("File description must not win."),
+        "compact must use durable role facts only, got {compact_role:?}"
+    );
+}
+
+/// Plain developer instructions that do not match any durable agent role stay
+/// classified as `other`, not as an Agent Role.
+#[tokio::test]
+async fn init_context_keeps_plain_developer_instructions_as_other() {
+    let developer_policy = "Plain developer policy that is not an agent role.";
+    let (session, mut turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
+        AuthMethod::from_api_key("test-api-key"),
+        Vec::new(),
+        |_config| {},
+    )
+    .await;
+    Arc::get_mut(&mut turn_context)
+        .expect("turn context should not be shared")
+        .developer_instructions = Some(developer_policy.to_string());
+
+    session
+        .record_initial_context_and_set_reference_context_item(turn_context.as_ref())
+        .await;
+
+    let mut injected_context = None;
+    for _ in 0..10 {
+        let event = tokio::time::timeout(StdDuration::from_secs(1), rx.recv())
+            .await
+            .expect("timeout waiting for injected context event")
+            .expect("event");
+        if let EventMsg::ItemCompleted(ItemCompletedEvent {
+            item: TurnItem::InjectedContext(item),
+            ..
+        }) = event.msg
+        {
+            injected_context = Some(item);
+            break;
+        }
+    }
+    let injected_context = injected_context.expect("expected injected context display item");
+    assert!(
+        injected_context
+            .sections
+            .iter()
+            .any(|section| section.kind == "other" && section.text == developer_policy),
+        "expected plain developer instructions as an `other` section, got {injected_context:?}"
+    );
+    assert!(
+        !injected_context
+            .sections
+            .iter()
+            .any(|section| section.kind == "agentRole"),
+        "plain developer instructions must not be labeled as an agent role, got {injected_context:?}"
     );
 }
 
@@ -2539,27 +2709,14 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("project-understanding.md");
     let preferences = root.path().join("user-preferences.md");
-    let role = root.path().join("file-role.agent.md");
     std::fs::write(&project, "project v1").unwrap();
     std::fs::write(&preferences, "unchanged preference").unwrap();
-    std::fs::write(
-        &role,
-        "---\nname: file-role\ndescription: role\n---\nrole v1\n",
-    )
-    .unwrap();
     let (mut session, mut context) = make_session_and_context().await;
     let config = Arc::make_mut(&mut context.config);
     config.instruction_files = vec![
         AbsolutePathBuf::try_from(project.clone()).unwrap(),
         AbsolutePathBuf::try_from(preferences.clone()).unwrap(),
     ];
-    config.agent_roles.insert(
-        "file-role".into(),
-        crate::config::AgentRoleConfig {
-            source_path: Some(role.clone()),
-            ..Default::default()
-        },
-    );
     let mut outcome = SkillLoadOutcome::default();
     outcome.skills.push(SkillMetadata {
         name: "file-test-skill".into(),
@@ -2588,8 +2745,8 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
                 agent_role_instructions: Some("role v1".into()),
                 ..Default::default()
             });
-        // The durable role snapshot is authoritative; the role file on disk is
-        // never consulted after the snapshot is taken.
+        // The durable role snapshot is the single source of truth for the
+        // thread's role.
         state.session_configuration.agent_role_description = Some("Role one.".into());
         state.session_configuration.agent_role_instructions = Some("role v1".into());
         state.session_configuration.developer_instructions = Some("role v1".into());
@@ -2929,26 +3086,10 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
 
 #[tokio::test]
 async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ordinary_diff() {
-    let role_dir = tempfile::tempdir().expect("agent role tempdir");
-    let role_path = role_dir.path().join("resume-role.agent.md");
-    std::fs::write(
-        &role_path,
-        "---\nname: resume-role\ndescription: Resume role.\n---\nresume role instructions\n",
-    )
-    .expect("write role file");
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
-        |config| {
-            config.agent_roles.insert(
-                "resume-role".to_string(),
-                crate::config::AgentRoleConfig {
-                    description: Some("Resume role.".to_string()),
-                    source_path: Some(role_path.clone()),
-                    ..Default::default()
-                },
-            );
-        },
+        |_config| {},
     )
     .await;
     let previous_context_item = session

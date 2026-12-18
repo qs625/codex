@@ -634,11 +634,6 @@ client_request_definitions! {
         serialization: None,
         response: v2::ModelListResponse,
     },
-    AgentTypeList => "agentType/list" {
-        params: v2::AgentTypeListParams,
-        serialization: None,
-        response: v2::AgentTypeListResponse,
-    },
     ThreadProviderList => "threadProvider/list" {
         params: v2::ThreadProviderListParams,
         serialization: None,

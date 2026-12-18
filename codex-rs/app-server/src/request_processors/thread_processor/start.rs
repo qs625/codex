@@ -1,6 +1,5 @@
 use super::listing::project_thread_from_runtime_snapshots;
 use super::*;
-use crate::request_processors::thread_processor::ops::parse_thread_start_agent;
 use futures::StreamExt;
 use std::future::Future;
 
@@ -305,7 +304,6 @@ impl ThreadRequestProcessor {
             reasoning_effort,
             service_tier,
             cwd,
-            agent_type,
             runtime_workspace_roots,
             approval_policy,
             approvals_reviewer,
@@ -351,7 +349,6 @@ impl ThreadRequestProcessor {
         }
         let environment_selections =
             parse_environment_selections(environments, self.environment_runtime.as_ref())?;
-        let thread_start_agent = parse_thread_start_agent(agent_type)?;
         if let Some(reasoning_effort) = reasoning_effort {
             request_overrides
                 .get_or_insert_with(std::collections::HashMap::new)
@@ -421,7 +418,6 @@ impl ThreadRequestProcessor {
                 dynamic_tools,
                 thread_mode,
                 system_thread,
-                thread_start_agent,
                 session_start_source,
                 thread_source.map(Into::into),
                 environment_selections,
@@ -657,23 +653,6 @@ impl ThreadRequestProcessor {
                     .as_ref()
                     .and_then(|metadata| metadata.agent_role_instructions.clone())
             });
-        let durable_role_present = durable_role_instructions.is_some()
-            || resume_source_thread
-                .as_ref()
-                .and_then(|thread| thread.agent_role_description.clone())
-                .is_some()
-            || persisted_metadata
-                .as_ref()
-                .and_then(|metadata| metadata.agent_role_description.clone())
-                .is_some();
-        let resume_agent_role = if durable_role_present {
-            None
-        } else {
-            native_agent_role_for_resume(
-                resume_session_source.as_ref(),
-                resume_agent_metadata.as_ref(),
-            )
-        };
         let resume_root_thread_mode = persisted_metadata
             .as_ref()
             .and_then(|metadata| metadata.root_thread_mode)
@@ -689,7 +668,7 @@ impl ThreadRequestProcessor {
         // only when the caller did not pick one itself.
         let persisted_model_provider_override =
             !caller_selected_provider && typesafe_overrides.model_provider.is_some();
-        let config = match load_resume_config_for_agent_role(
+        let config = match load_resume_config(
             &self.config_manager,
             request_overrides,
             typesafe_overrides,
@@ -698,7 +677,6 @@ impl ThreadRequestProcessor {
             resume_source_thread
                 .as_ref()
                 .map(|thread| thread.cwd.clone()),
-            resume_agent_role,
             /*prefer_persisted_cwd*/ false,
             persisted_model_provider_override,
         )
@@ -1481,17 +1459,6 @@ impl ThreadRequestProcessor {
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role_instructions.clone())
         });
-        let durable_role_present = durable_role_instructions.is_some()
-            || stored_role_description.is_some()
-            || persisted_metadata
-                .as_ref()
-                .and_then(|metadata| metadata.agent_role_description.clone())
-                .is_some();
-        let resume_agent_role = if durable_role_present {
-            None
-        } else {
-            native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref())
-        };
         let mut request_overrides = None;
         let mut typesafe_overrides = self.build_thread_config_overrides(
             /*model*/ None, /*model_provider*/ None, /*service_tier*/ None,
@@ -1585,14 +1552,13 @@ impl ThreadRequestProcessor {
             }
         }
         let config_load_started = timings.as_ref().map(|_| std::time::Instant::now());
-        let config = load_resume_config_for_agent_role_with_live_layers(
+        let config = load_resume_config_with_live_layers(
             &self.config_manager,
             request_overrides,
             typesafe_overrides,
             &thread_history,
             persisted_metadata.as_ref(),
             Some(stored_thread.cwd.clone()),
-            resume_agent_role,
             /*prefer_persisted_cwd*/ true,
             persisted_model_provider_override,
             live_snapshot.as_ref().map(|snapshot| snapshot.session_layers.as_slice()),

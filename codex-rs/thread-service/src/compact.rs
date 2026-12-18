@@ -464,7 +464,6 @@ async fn run_compact_task_inner_impl(
         session_capability: Arc::downgrade(&session_capability),
         mcp_tools: Vec::new(),
         deferred_mcp_tools: Vec::new(),
-        default_agent_type_description: String::new(),
         expose_model_visible_tools: false,
     });
     let skills_outcome = Some(turn_context.turn_skills.outcome.as_ref());

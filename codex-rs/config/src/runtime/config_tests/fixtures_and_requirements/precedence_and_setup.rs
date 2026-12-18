@@ -63,7 +63,6 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         mcp_idle_release_sec_by_server: BTreeMap::new(),
         mcp_idle_scan_sec: 60,
         agent_max_depth: DEFAULT_AGENT_MAX_DEPTH,
-        agent_roles: BTreeMap::new(),
         agent_tool_patterns: None,
         agent_skill_patterns: None,
         memories: MemoriesConfig::default(),

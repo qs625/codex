@@ -343,13 +343,7 @@ mod thread_processor_behavior_tests {
         tokio::fs::write(
             home.path().join("config.toml"),
             "model_provider = \"openai\"\n\
-             [model_providers.custom]\nname = \"custom\"\nbase_url = \"https://custom.test/v1\"\n\
-             [agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n",
-        )
-        .await?;
-        tokio::fs::write(
-            home.path().join("live-role.toml"),
-            "developer_instructions = \"role instructions\"\n",
+             [model_providers.custom]\nname = \"custom\"\nbase_url = \"https://custom.test/v1\"\n",
         )
         .await?;
         let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
@@ -369,14 +363,13 @@ mod thread_processor_behavior_tests {
         let mut typesafe_overrides = ConfigOverrides::default();
         merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
         let cwd = Some(home.path().to_path_buf());
-        let actual = load_resume_config_for_agent_role_with_live_layers(
+        let actual = load_resume_config_with_live_layers(
             &manager,
             request_overrides.clone(),
             typesafe_overrides.clone(),
             &InitialHistory::New,
             Some(&metadata),
             cwd.clone(),
-            Some("live_role"),
             /*prefer_persisted_cwd*/ true,
             /*persisted_model_provider_override*/ true,
             /*live_layers*/ None,
@@ -384,25 +377,22 @@ mod thread_processor_behavior_tests {
         .await
         .map_err(|error| anyhow::anyhow!("{}", error.message))?;
 
-        // Reference: the pre-optimization shape minus the redundant probe —
-        // one load, live-layer retention, then the role rebuild — using the
-        // cwd the resume actually resolved so both see the same project layer.
+        // Reference: one direct load using the cwd the resume actually resolved
+        // so both see the same project layer. Resume no longer reads role
+        // files, so no role rebuild happens on top.
         let mut reference_overrides = typesafe_overrides;
         reference_overrides.cwd = Some(actual.cwd.to_path_buf());
-        let mut expected = manager
+        let expected = manager
             .load_for_cwd(
                 request_overrides,
                 reference_overrides,
                 Some(actual.cwd.to_path_buf()),
             )
             .await?;
-        agent_runtime::apply_role_to_config(&mut expected, Some("live_role"))
-            .await
-            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(
             actual, expected,
-            "resume config must stay field-for-field identical to a direct load + role apply"
+            "resume config must stay field-for-field identical to a direct load"
         );
         assert!(
             actual.startup_warnings.is_empty(),
@@ -464,14 +454,13 @@ mod thread_processor_behavior_tests {
         let mut typesafe_overrides = ConfigOverrides::default();
         merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
 
-        let config = load_resume_config_for_agent_role_with_live_layers(
+        let config = load_resume_config_with_live_layers(
             &manager,
             request_overrides,
             typesafe_overrides,
             &InitialHistory::New,
             Some(&metadata),
             Some(home.path().to_path_buf()),
-            /*resume_agent_role*/ None,
             /*prefer_persisted_cwd*/ true,
             /*persisted_model_provider_override*/ true,
             Some(live_layers.as_slice()),
@@ -520,14 +509,13 @@ mod thread_processor_behavior_tests {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
-        let config = load_resume_config_for_agent_role_with_live_layers(
+        let config = load_resume_config_with_live_layers(
             &manager,
             request_overrides,
             typesafe_overrides,
             &InitialHistory::New,
             Some(&metadata),
             Some(home.path().to_path_buf()),
-            /*resume_agent_role*/ None,
             /*prefer_persisted_cwd*/ true,
             /*persisted_model_provider_override*/ true,
             /*live_layers*/ None,
@@ -571,14 +559,13 @@ mod thread_processor_behavior_tests {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
-        let config = load_resume_config_for_agent_role_with_live_layers(
+        let config = load_resume_config_with_live_layers(
             &manager,
             request_overrides,
             typesafe_overrides,
             &InitialHistory::New,
             Some(&metadata),
             Some(home.path().to_path_buf()),
-            /*resume_agent_role*/ None,
             /*prefer_persisted_cwd*/ true,
             /*persisted_model_provider_override*/ true,
             /*live_layers*/ None,
@@ -611,7 +598,7 @@ mod thread_processor_behavior_tests {
         );
         // The caller explicitly asks for a provider that does not exist; this is
         // not a persisted resume, so it must keep failing.
-        let result = load_resume_config_for_agent_role_with_live_layers(
+        let result = load_resume_config_with_live_layers(
             &manager,
             None,
             ConfigOverrides {
@@ -621,7 +608,6 @@ mod thread_processor_behavior_tests {
             &InitialHistory::New,
             None,
             Some(home.path().to_path_buf()),
-            /*resume_agent_role*/ None,
             /*prefer_persisted_cwd*/ true,
             /*persisted_model_provider_override*/ false,
             /*live_layers*/ None,
@@ -659,14 +645,13 @@ mod thread_processor_behavior_tests {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
-        let result = load_resume_config_for_agent_role_with_live_layers(
+        let result = load_resume_config_with_live_layers(
             &manager,
             request_overrides,
             typesafe_overrides,
             &InitialHistory::New,
             Some(&metadata),
             Some(home.path().to_path_buf()),
-            /*resume_agent_role*/ None,
             /*prefer_persisted_cwd*/ true,
             /*persisted_model_provider_override*/ true,
             /*live_layers*/ None,
@@ -707,7 +692,7 @@ mod thread_processor_behavior_tests {
         merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
         // Reference error: the same load without the resume wrapper, so any
         // rewriting by the deferred provider probe would show up as a mismatch.
-        // Mirror `load_resume_config_for_agent_role_with_live_layers`: the same
+        // Mirror `load_resume_config_with_live_layers`: the same
         // overrides, including the null-reasoning-effort cleanup it performs.
         let mut reference_overrides = request_overrides.clone();
         if let Some(overrides) = reference_overrides.as_mut() {
@@ -721,14 +706,13 @@ mod thread_processor_behavior_tests {
             )
             .await
             .expect_err("the direct load must fail the same way");
-        let result = load_resume_config_for_agent_role_with_live_layers(
+        let result = load_resume_config_with_live_layers(
             &manager,
             request_overrides,
             typesafe_overrides,
             &InitialHistory::New,
             Some(&metadata),
             Some(home.path().to_path_buf()),
-            /*resume_agent_role*/ None,
             /*prefer_persisted_cwd*/ true,
             /*persisted_model_provider_override*/ true,
             /*live_layers*/ None,
@@ -752,93 +736,6 @@ mod thread_processor_behavior_tests {
         Ok(())
     }
 
-    /// Regression guard: a persisted provider that vanished before the role
-    /// retry loop must still produce its startup warning after the role
-    /// rebuild, even when the role only resolves in a later cwd candidate.
-    #[test]
-    fn vanished_provider_warning_survives_role_cwd_retry() -> Result<()> {
-        run_resume_config_test_with_stack(
-            "vanished_provider_warning_survives_role_cwd_retry",
-            async move { vanished_provider_warning_survives_role_cwd_retry_body().await },
-        )
-    }
-
-    async fn vanished_provider_warning_survives_role_cwd_retry_body() -> Result<()> {
-        let home = tempfile::TempDir::new()?;
-        let first_cwd = tempfile::TempDir::new()?;
-        let role_cwd = tempfile::TempDir::new()?;
-        for cwd in [first_cwd.path(), role_cwd.path()] {
-            tokio::fs::create_dir_all(cwd.join(".git")).await?;
-            tokio::fs::create_dir_all(cwd.join(".morpheus")).await?;
-        }
-        tokio::fs::write(
-            home.path().join("config.toml"),
-            format!(
-                "model_provider = \"openai\"\n\
-                 [projects.\"{}\"]\ntrust_level = \"trusted\"\n\
-                 [projects.\"{}\"]\ntrust_level = \"trusted\"\n",
-                toml_project_key(first_cwd.path()),
-                toml_project_key(role_cwd.path()),
-            ),
-        )
-        .await?;
-        // The role only exists in the second cwd candidate's project layer.
-        tokio::fs::write(
-            role_cwd.path().join(".morpheus/worker.toml"),
-            "developer_instructions = \"retry role\"\n",
-        )
-        .await?;
-        tokio::fs::write(
-            role_cwd.path().join(".morpheus/config.toml"),
-            "[agents.worker]\ndescription = \"worker\"\nconfig_file = \"worker.toml\"\n",
-        )
-        .await?;
-
-        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
-            home.path().to_path_buf(),
-        );
-        // `modelhub` is absent everywhere: the persisted provider has vanished.
-        let mut metadata = metadata_with_run_config(
-            ThreadId::new(),
-            ThreadRunConfig {
-                model: "modelhub-gpt-5".into(),
-                model_provider: "modelhub".into(),
-                reasoning_effort: None,
-                service_tier: None,
-            },
-        );
-        metadata.cwd = first_cwd.path().to_path_buf();
-        let mut request_overrides = None;
-        let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
-
-        let config = load_resume_config_for_agent_role_with_live_layers(
-            &manager,
-            request_overrides,
-            typesafe_overrides,
-            &InitialHistory::New,
-            Some(&metadata),
-            Some(role_cwd.path().to_path_buf()),
-            /*resume_agent_role*/ Some("worker"),
-            /*prefer_persisted_cwd*/ true,
-            /*persisted_model_provider_override*/ true,
-            /*live_layers*/ None,
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
-
-        assert_eq!(config.model_provider_id, "openai");
-        assert_eq!(config.developer_instructions.as_deref(), Some("retry role"));
-        assert!(
-            config
-                .startup_warnings
-                .iter()
-                .any(|warning| warning.contains("modelhub")),
-            "the fallback warning must survive the role cwd retry, got {:?}",
-            config.startup_warnings
-        );
-        Ok(())
-    }
 
     /// Both the main resume load and the role-cwd retry load go through this
     /// helper, so its fallback contract is what keeps the two paths identical.
@@ -939,14 +836,13 @@ mod thread_processor_behavior_tests {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
-        let config = load_resume_config_for_agent_role_with_live_layers(
+        let config = load_resume_config_with_live_layers(
             &manager,
             request_overrides,
             typesafe_overrides,
             &InitialHistory::New,
             Some(&metadata),
             Some(home.path().to_path_buf()),
-            /*resume_agent_role*/ None,
             /*prefer_persisted_cwd*/ true,
             /*persisted_model_provider_override*/ true,
             /*live_layers*/ None,
@@ -965,63 +861,6 @@ mod thread_processor_behavior_tests {
         Ok(())
     }
 
-    /// Applying a non-empty agent role rebuilds `Config` from a fresh layer
-    /// stack, which drops startup warnings; the fallback warning must survive.
-    #[tokio::test]
-    async fn vanished_provider_warning_survives_agent_role_rebuild() -> Result<()> {
-        let home = tempfile::TempDir::new()?;
-        tokio::fs::write(
-            home.path().join("role.toml"),
-            "developer_instructions = \"role\"\n",
-        )
-        .await?;
-        tokio::fs::write(
-            home.path().join("config.toml"),
-            "model_provider = \"openai\"\n\
-             [agents.worker]\ndescription = \"worker\"\nconfig_file = \"role.toml\"\n",
-        )
-        .await?;
-        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
-            home.path().to_path_buf(),
-        );
-        let metadata = metadata_with_run_config(
-            ThreadId::new(),
-            ThreadRunConfig {
-                model: "modelhub-gpt-5".into(),
-                model_provider: "modelhub".into(),
-                reasoning_effort: None,
-                service_tier: None,
-            },
-        );
-        let mut request_overrides = None;
-        let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
-        let config = load_resume_config_for_agent_role_with_live_layers(
-            &manager,
-            request_overrides,
-            typesafe_overrides,
-            &InitialHistory::New,
-            Some(&metadata),
-            Some(home.path().to_path_buf()),
-            /*resume_agent_role*/ Some("worker"),
-            /*prefer_persisted_cwd*/ true,
-            /*persisted_model_provider_override*/ true,
-            /*live_layers*/ None,
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
-        assert_eq!(config.model_provider_id, "openai");
-        assert_eq!(config.developer_instructions.as_deref(), Some("role"));
-        assert!(
-            config
-                .startup_warnings
-                .iter()
-                .any(|warning| warning.contains("modelhub")),
-            "warning must survive the agent-role rebuild, got {:?}",
-            config.startup_warnings
-        );
-        Ok(())
-    }
 
     #[test]
     fn merge_persisted_resume_metadata_restores_approval_and_sandbox() {
@@ -1219,17 +1058,14 @@ mod thread_processor_behavior_tests {
     }
 
     #[tokio::test]
-    async fn live_resume_retains_caller_flags_without_pinning_home_or_role() -> Result<()> {
+    async fn live_resume_retains_caller_flags_without_pinning_home() -> Result<()> {
         let home = tempfile::TempDir::new()?;
         let config_path = home.path().join("config.toml");
-        let role_path = home.path().join("live-role.toml");
-        tokio::fs::write(&config_path,
-            "include_environment_context = true\n[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n").await?;
-        tokio::fs::write(&role_path, "developer_instructions = \"old role\"\n").await?;
+        tokio::fs::write(&config_path, "include_environment_context = true\n").await?;
         let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
             home.path().to_path_buf(),
         );
-        let mut initial = manager
+        let initial = manager
             .load_for_cwd(
                 Some(HashMap::from([
                     (
@@ -1245,9 +1081,6 @@ mod thread_processor_behavior_tests {
                 Some(home.path().to_path_buf()),
             )
             .await?;
-        agent_runtime::apply_role_to_config(&mut initial, Some("live_role"))
-            .await
-            .map_err(anyhow::Error::msg)?;
         let layers = initial
             .config_layer_stack
             .get_layers(
@@ -1258,9 +1091,7 @@ mod thread_processor_behavior_tests {
             .filter(|layer| matches!(layer.name, config_types::ConfigLayerSource::SessionFlags))
             .cloned()
             .collect::<Vec<_>>();
-        tokio::fs::write(&config_path,
-            "include_environment_context = false\n[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n").await?;
-        tokio::fs::write(&role_path, "developer_instructions = \"fresh role\"\n").await?;
+        tokio::fs::write(&config_path, "include_environment_context = false\n").await?;
         let run_config = ThreadRunConfig {
             model: "durable-model".into(),
             model_provider: "openai".into(),
@@ -1276,14 +1107,13 @@ mod thread_processor_behavior_tests {
             &mut metadata,
             &InitialHistory::New,
         );
-        let refreshed = load_resume_config_for_agent_role_with_live_layers(
+        let refreshed = load_resume_config_with_live_layers(
             &manager,
             request,
             typed,
             &InitialHistory::New,
             Some(&metadata),
             Some(home.path().to_path_buf()),
-            Some("live_role"),
             true,
             /*persisted_model_provider_override*/ false,
             Some(&layers),
@@ -1297,20 +1127,19 @@ mod thread_processor_behavior_tests {
             "fresh unoverridden home field"
         );
         assert_eq!(
-            refreshed.developer_instructions.as_deref(),
-            Some("fresh role")
+            refreshed.developer_instructions, None,
+            "resume never reads a role file for developer instructions"
         );
         assert_eq!(refreshed.model.as_deref(), Some("durable-model"));
         assert_eq!(refreshed.model_reasoning_effort, Some(ReasoningEffort::LOW));
         assert_eq!(refreshed.service_tier.as_deref(), Some("priority"));
-        let default = load_resume_config_for_agent_role_with_live_layers(
+        let default = load_resume_config_with_live_layers(
             &manager,
             None,
             ConfigOverrides::default(),
             &InitialHistory::New,
             None,
             Some(home.path().to_path_buf()),
-            None,
             true,
             /*persisted_model_provider_override*/ false,
             None,
@@ -1319,107 +1148,6 @@ mod thread_processor_behavior_tests {
         .map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(default.include_skill_instructions);
         assert!(default.features.enabled(features::Feature::ToolSearch));
-        tokio::fs::write(
-            &role_path,
-            "[skills]\ninclude_instructions = true\n[features]\ntool_search = true\n",
-        )
-        .await?;
-        let role_enabled = load_resume_config_for_agent_role_with_live_layers(
-            &manager,
-            None,
-            ConfigOverrides::default(),
-            &InitialHistory::New,
-            None,
-            Some(home.path().to_path_buf()),
-            Some("live_role"),
-            true,
-            /*persisted_model_provider_override*/ false,
-            Some(&layers),
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
-        assert!(role_enabled.include_skill_instructions);
-        assert!(role_enabled.features.enabled(features::Feature::ToolSearch));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn live_resume_keeps_fresh_role_profile_model_precedence() -> Result<()> {
-        let home = tempfile::TempDir::new()?;
-        let config_path = home.path().join("config.toml");
-        let home_config = |model: &str| {
-            format!(
-                "[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n\
-             [profiles.role_profile]\nmodel = \"{model}\"\nmodel_reasoning_effort = \"high\"\n"
-            )
-        };
-        tokio::fs::write(&config_path, home_config("old-profile-model")).await?;
-        tokio::fs::write(
-            home.path().join("live-role.toml"),
-            "profile = \"role_profile\"\n",
-        )
-        .await?;
-        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
-            home.path().to_path_buf(),
-        );
-        let mut initial = manager
-            .load_for_cwd(
-                Some(HashMap::from([
-                    (
-                        "skills.include_instructions".into(),
-                        serde_json::json!(false),
-                    ),
-                    ("profile".into(), serde_json::json!("caller_profile")),
-                    (
-                        "profiles.caller_profile.model".into(),
-                        serde_json::json!("caller-profile-model"),
-                    ),
-                ])),
-                ConfigOverrides::default(),
-                Some(home.path().to_path_buf()),
-            )
-            .await?;
-        agent_runtime::apply_role_to_config(&mut initial, Some("live_role"))
-            .await
-            .map_err(anyhow::Error::msg)?;
-        let layers = initial
-            .config_layer_stack
-            .get_layers(
-                config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
-                true,
-            )
-            .into_iter()
-            .filter(|layer| matches!(layer.name, config_types::ConfigLayerSource::SessionFlags))
-            .cloned()
-            .collect::<Vec<_>>();
-        tokio::fs::write(&config_path, home_config("fresh-profile-model")).await?;
-        let refreshed = load_resume_config_for_agent_role_with_live_layers(
-            &manager,
-            None,
-            ConfigOverrides {
-                model: Some("durable-model".into()),
-                ..Default::default()
-            },
-            &InitialHistory::New,
-            None,
-            Some(home.path().to_path_buf()),
-            Some("live_role"),
-            true,
-            /*persisted_model_provider_override*/ false,
-            Some(&layers),
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
-        assert_eq!(
-            refreshed.model.as_deref(),
-            Some("fresh-profile-model"),
-            "retain existing durable-then-role order; not a durable-last policy change"
-        );
-        assert_eq!(
-            refreshed.model_reasoning_effort,
-            Some(ReasoningEffort::HIGH)
-        );
-        assert!(!refreshed.include_skill_instructions);
         Ok(())
     }
 
@@ -2234,40 +1962,6 @@ mod thread_processor_behavior_tests {
         );
     }
 
-    #[test]
-    fn resume_agent_role_cwd_prefers_persisted_metadata_over_history_cwd() {
-        let thread_id =
-            ThreadId::from_string("019e62fa-2c20-77c3-b942-858ef2a52137").expect("thread id");
-        let history_cwd = test_path_buf("/tmp/history-project").abs().to_path_buf();
-        let persisted_cwd = test_path_buf("/tmp/persisted-project").abs().to_path_buf();
-        let mut metadata = ThreadMetadataBuilder::new(
-            thread_id,
-            test_path_buf("/tmp/rollout.jsonl"),
-            Utc::now(),
-            SessionSource::Cli,
-        )
-        .build("openai");
-        metadata.cwd = persisted_cwd.clone();
-        let history = InitialHistory::Resumed(protocol::protocol::ResumedHistory {
-            conversation_id: thread_id,
-            history: vec![RolloutItem::SessionMeta(
-                protocol::protocol::SessionMetaLine {
-                    meta: SessionMeta {
-                        id: thread_id,
-                        cwd: history_cwd,
-                        ..SessionMeta::default()
-                    },
-                    git: None,
-                },
-            )],
-            rollout_path: Some(test_path_buf("/tmp/rollout.jsonl")),
-        });
-
-        assert_eq!(
-            resume_agent_role_cwd(&history, Some(&metadata), None),
-            Some(persisted_cwd)
-        );
-    }
 
     #[test]
     fn merge_persisted_resume_metadata_preserves_explicit_permission_overrides() {
@@ -4428,80 +4122,6 @@ mod thread_processor_behavior_tests {
         Ok(metadata)
     }
 
-    fn thread_spawn_source(
-        agent_nickname: Option<&str>,
-        agent_role: Option<&str>,
-    ) -> protocol::protocol::SessionSource {
-        protocol::protocol::SessionSource::SubAgent(
-            protocol::protocol::SubAgentSource::ThreadSpawn { agent_nickname: agent_nickname.map(ToString::to_string), agent_role: agent_role.map(ToString::to_string) },
-        )
-    }
-
-    #[test]
-    fn native_agent_role_for_resume_keeps_native_role() {
-        let source = thread_spawn_source(Some("worker"), Some("feature-owner"));
-
-        assert_eq!(
-            native_agent_role_for_resume(Some(&source), None),
-            Some("feature-owner")
-        );
-    }
-
-    #[test]
-    fn native_agent_role_for_resume_keeps_unknown_native_role_for_validation() {
-        let source = thread_spawn_source(Some("custom-task"), Some("missing-role"));
-
-        assert_eq!(
-            native_agent_role_for_resume(Some(&source), None),
-            Some("missing-role")
-        );
-    }
-
-    #[test]
-    fn native_agent_role_for_resume_uses_root_agent_metadata() {
-        let metadata = agent_runtime::AgentMetadata {
-            agent_role: Some("role-only".to_string()),
-            ..Default::default()
-        };
-
-        assert_eq!(
-            native_agent_role_for_resume(None, Some(&metadata)),
-            Some("role-only")
-        );
-    }
-
-    #[test]
-    fn native_agent_role_for_resume_skips_external_codex_provider_metadata() {
-        let source = thread_spawn_source(Some("codex_cli"), Some("codex_cli"));
-
-        // `17d39815b6` deleted external-agent routing and the
-        // `is_external_agent_provider_label` filter, so a stored role is now
-        // returned verbatim regardless of its label.
-        assert_eq!(
-            native_agent_role_for_resume(Some(&source), None),
-            Some("codex_cli")
-        );
-    }
-
-    #[test]
-    fn native_agent_role_for_resume_skips_external_provider_metadata_without_nickname() {
-        let source = thread_spawn_source(None, Some("opencode"));
-
-        assert_eq!(
-            native_agent_role_for_resume(Some(&source), None),
-            Some("opencode")
-        );
-    }
-
-    #[test]
-    fn native_agent_role_for_resume_skips_external_provider_metadata_with_generated_nickname() {
-        let source = thread_spawn_source(Some("worker"), Some("claude_cli"));
-
-        assert_eq!(
-            native_agent_role_for_resume(Some(&source), None),
-            Some("claude_cli")
-        );
-    }
 
     #[test]
     fn merge_persisted_resume_metadata_prefers_persisted_model_and_reasoning_effort() -> Result<()>

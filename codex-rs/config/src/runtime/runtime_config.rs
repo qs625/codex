@@ -34,7 +34,6 @@ use protocol::config_types::WebSearchMode;
 use protocol::openai_models::ModelsResponse;
 use protocol::openai_models::ReasoningEffort;
 
-use super::AgentRoleConfig;
 use super::DEFAULT_MULTI_AGENT_V2_DEFAULT_WAIT_TIMEOUT_MS;
 use super::DEFAULT_MULTI_AGENT_V2_MAX_CONCURRENT_THREADS_PER_SESSION;
 use super::DEFAULT_MULTI_AGENT_V2_MAX_WAIT_TIMEOUT_MS;
@@ -323,8 +322,6 @@ pub struct Config {
     /// Maximum nesting depth allowed for spawned agent threads.
     pub agent_max_depth: i32,
 
-    /// User-defined role declarations keyed by role name.
-    pub agent_roles: BTreeMap<String, AgentRoleConfig>,
     /// Tool allowlist patterns inherited from the active Markdown agent role.
     pub agent_tool_patterns: Option<Vec<String>>,
     /// Skill allowlist patterns inherited from the active Markdown agent role.

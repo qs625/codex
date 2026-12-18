@@ -26,10 +26,7 @@ threadMode?: ThreadMode | null, /**
  * Narrow system-owned root identity. The canonical `/self` identity is
  * maintained by the client.
  */
-systemThread?: SystemThreadKind | null, model?: string | null, modelProvider?: string | null, reasoningEffort?: ReasoningEffort | null, serviceTier?: string | null | null, cwd?: string | null, /**
- * Optional agent role configuration for this thread.
- */
-agentType?: string | null, approvalPolicy?: AskForApproval | null, /**
+systemThread?: SystemThreadKind | null, model?: string | null, modelProvider?: string | null, reasoningEffort?: ReasoningEffort | null, serviceTier?: string | null | null, cwd?: string | null, approvalPolicy?: AskForApproval | null, /**
  * Override where approval requests are routed for review on this thread
  * and subsequent turns.
  */

@@ -8,7 +8,6 @@ members = [
     "agent-identity",
     "agent-identity-api",
     "agent-runtime",
-    "agent-roles",
     "openai-backend-client",
     "bwrap",
     "async-utils",
@@ -158,7 +157,6 @@ approval-service-api = { path = "approval-service-api" }
 agent-identity = { path = "agent-identity" }
 agent-identity-api = { path = "agent-identity-api" }
 agent-runtime = { path = "agent-runtime" }
-agent-roles = { path = "agent-roles" }
 aws-auth = { path = "aws-auth" }
 app-server = { path = "app-server" }
 app-server-transport = { path = "app-server-transport" }

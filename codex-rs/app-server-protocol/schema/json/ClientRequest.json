@@ -97,18 +97,6 @@
         }
       ]
     },
-    "AgentTypeListParams": {
-      "properties": {
-        "cwd": {
-          "description": "Workspace path whose config should be used for agent role discovery.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
     "AppDomAnnotationDescriptor": {
       "properties": {
         "ancestryHints": {
@@ -5765,13 +5753,6 @@
     },
     "ThreadStartParams": {
       "properties": {
-        "agentType": {
-          "description": "Optional agent role configuration for this thread.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "approvalPolicy": {
           "anyOf": [
             {
@@ -7312,30 +7293,6 @@
         "params"
       ],
       "title": "Model/listRequest",
-      "type": "object"
-    },
-    {
-      "properties": {
-        "id": {
-          "$ref": "#/definitions/RequestId"
-        },
-        "method": {
-          "enum": [
-            "agentType/list"
-          ],
-          "title": "AgentType/listRequestMethod",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/definitions/AgentTypeListParams"
-        }
-      },
-      "required": [
-        "id",
-        "method",
-        "params"
-      ],
-      "title": "AgentType/listRequest",
       "type": "object"
     },
     {

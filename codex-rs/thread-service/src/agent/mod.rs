@@ -1,6 +1,5 @@
 pub(crate) mod control;
 
-pub(crate) mod role;
 
 #[cfg(test)]
 pub(crate) mod registry {

@@ -102,7 +102,6 @@ use permissions::network_proxy_config_for_profile_selection;
 use permissions::validate_user_permission_profile_names;
 use toml::Value as TomlValue;
 
-pub mod agent_roles;
 mod builder;
 pub mod edit;
 mod feature_resolvers;
@@ -132,8 +131,6 @@ pub use builder::load_config_as_toml_with_cli_and_load_options_and_layer_loader;
 pub use builder::load_config_as_toml_with_cli_and_loader_overrides;
 pub use builder::load_config_as_toml_with_cli_overrides;
 pub use builder::resolve_profile_v2_config_path;
-pub use ::agent_roles::AgentCapabilityAllowlist;
-pub use ::agent_roles::AgentRoleConfig;
 pub use config_types::CONFIG_TOML_FILE;
 pub use config_types::Constrained;
 pub use config_types::ConstraintError;

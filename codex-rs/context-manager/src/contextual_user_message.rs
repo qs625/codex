@@ -6,7 +6,6 @@ use protocol::protocol::ENVIRONMENT_CONTEXT_CLOSE_TAG;
 use protocol::protocol::ENVIRONMENT_CONTEXT_OPEN_TAG;
 
 const CONTEXTUAL_USER_MARKERS: &[(&str, &str)] = &[
-    ("<agents_instructions>", "</agents_instructions>"),
     (ENVIRONMENT_CONTEXT_OPEN_TAG, ENVIRONMENT_CONTEXT_CLOSE_TAG),
     ("<runtime_activity>", "</runtime_activity>"),
     ("<skill>", "</skill>"),
@@ -196,13 +195,6 @@ mod tests {
     fn marker_like_user_text_is_not_contextual() {
         assert!(!is_contextual_user_fragment(&ContentItem::InputText {
             text: "# Instructions for contributors\nPlease add tests.</INSTRUCTIONS>".to_string(),
-        }));
-    }
-
-    #[test]
-    fn detects_available_agents_instructions_fragment() {
-        assert!(is_contextual_user_fragment(&ContentItem::InputText {
-            text: "<agents_instructions>\n## Agents\n</agents_instructions>".to_string(),
         }));
     }
 

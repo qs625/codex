@@ -152,13 +152,6 @@
     }
   },
   "properties": {
-    "agentType": {
-      "description": "Optional agent role configuration for this thread.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "approvalPolicy": {
       "anyOf": [
         {

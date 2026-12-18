@@ -6,7 +6,6 @@ use crate::ThreadService;
 use crate::TurnContext;
 use crate::agent::AgentMode;
 use crate::agent::agent_status_from_event;
-use crate::config::AgentRoleConfig;
 use crate::config::Config;
 use crate::config::ConfigBuilder;
 use crate::state_db_bridge::init_state_db;
@@ -3114,45 +3113,6 @@ async fn spawn_thread_subagent_gets_random_nickname_in_session_source() {
     };
     assert!(agent_nickname.is_some());
     assert_eq!(agent_role, Some("explorer".to_string()));
-}
-
-#[tokio::test]
-async fn spawn_thread_subagent_uses_role_specific_nickname_candidates() {
-    let mut harness = AgentControlHarness::new().await;
-    harness.config.agent_roles.insert(
-        "researcher".to_string(),
-        AgentRoleConfig {
-            description: Some("Research role".to_string()),
-            config_file: None,
-            nickname_candidates: Some(vec!["Atlas".to_string()]),
-            ..Default::default()
-        },
-    );
-    let (_parent_thread_id, _parent_thread) = harness.start_thread().await;
-
-    let child_thread_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("researcher".to_string()) })),
-        )
-        .await
-        .expect("child spawn should succeed");
-
-    let child_thread = harness
-        .manager
-        .get_thread(child_thread_id)
-        .await
-        .expect("child thread should be registered");
-    let snapshot = child_thread.config_snapshot().await;
-
-    let SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname, .. }) =
-        snapshot.session_source
-    else {
-        panic!("expected thread-spawn sub-agent source");
-    };
-    assert_eq!(agent_nickname, Some("Atlas".to_string()));
 }
 
 #[tokio::test]

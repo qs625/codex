@@ -112,10 +112,6 @@ mod exec_policy {
     }
 }
 
-pub mod agent_roles {
-    pub use crate::runtime::agent_roles::*;
-}
-
 pub mod edit {
     pub use crate::runtime::edit::*;
 }
@@ -218,8 +214,6 @@ pub use permissions_service_api::RequirementsExecPolicyParseError;
 pub use permissions_service_api::RequirementsExecPolicyPatternTokenToml;
 pub use permissions_service_api::RequirementsExecPolicyPrefixRuleToml;
 pub use permissions_service_api::RequirementsExecPolicyToml;
-pub use runtime::AgentCapabilityAllowlist;
-pub use runtime::AgentRoleConfig;
 pub use runtime::Config;
 pub use runtime::CompactPromptSource;
 pub use runtime::GoalPromptSource;

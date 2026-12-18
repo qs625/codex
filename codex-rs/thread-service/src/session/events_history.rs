@@ -1317,8 +1317,7 @@ impl InitialContextBuildLaps {
 
 #[derive(Clone, Debug)]
 pub(super) struct AgentRoleDeveloperInstructions {
-    role_name: String,
-    source: Option<String>,
+    role_name: Option<String>,
     pub(super) instructions: String,
     /// One-line role description for display-only facts (empty when the role
     /// only carries instructions).
@@ -1878,7 +1877,8 @@ fn format_agent_role_init_context_section(role: &AgentRoleDeveloperInstructions)
         .as_deref()
         .map(str::trim)
         .filter(|description| !description.is_empty())
-        .unwrap_or(role.role_name.trim());
+        .or_else(|| role.role_name.as_deref().map(str::trim).filter(|name| !name.is_empty()))
+        .unwrap_or("Agent Role");
     format!("# Agent Role: {heading}\n\n{}", role.instructions.trim())
 }
 
@@ -2115,9 +2115,10 @@ impl Session {
 
     /// The thread's durable agent role, read from its persisted session facts.
     ///
-    /// The role is stored on the thread (description + instructions) and is
-    /// never re-resolved from role files: compact, resume and ordinary turns all
-    /// read the same snapshot.
+    /// The role is a thread-persisted fact (description + instructions written
+    /// by `update_role`). It is never resolved from role files, so compact,
+    /// resume and ordinary turns all read the same snapshot. A thread that has
+    /// not had a role assigned returns `None`.
     async fn current_agent_role_developer_instructions(
         &self,
         _turn_context: &TurnContext,
@@ -2131,8 +2132,7 @@ impl Session {
                 .root_agent_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role.clone())
-                .or_else(|| configuration.session_source.get_agent_role())
-                .unwrap_or_else(|| "role".to_string());
+                .or_else(|| configuration.session_source.get_agent_role());
             (
                 instructions,
                 configuration.agent_role_description.clone(),
@@ -2145,7 +2145,6 @@ impl Session {
         }
         Some(AgentRoleDeveloperInstructions {
             role_name,
-            source: None,
             instructions: instructions.to_string(),
             description,
         })
@@ -3582,7 +3581,7 @@ impl Session {
                         Some(InitContextStructured::AgentRole(
                             protocol::protocol::InitContextAgentRoleFact {
                                 name: role.role_name.clone(),
-                                source: role.source.clone(),
+                                description: role.description.clone(),
                             },
                         )),
                     );
@@ -3613,7 +3612,7 @@ impl Session {
                 Some(InitContextStructured::AgentRole(
                     protocol::protocol::InitContextAgentRoleFact {
                         name: agent_role_instructions.role_name.clone(),
-                        source: agent_role_instructions.source.clone(),
+                        description: agent_role_instructions.description.clone(),
                     },
                 )),
             );
@@ -3704,19 +3703,6 @@ impl Session {
                     Some(InitContextStructured::Skills(structured)),
                 );
             }
-        }
-        if let Some(agent_instructions) =
-            AvailableAgentsInstructions::from_agent_roles(&turn_context.config.agent_roles)
-        {
-            let structured = agent_instructions.structured_fact();
-            push_init_context_section(
-                &mut developer_sections,
-                &mut display_section_drafts,
-                "developer",
-                "agents",
-                agent_instructions.render(),
-                Some(InitContextStructured::Agents(structured)),
-            );
         }
         let context_contributors = self.services.extensions.context_contributors().to_vec();
         for contributor in context_contributors {
@@ -3901,7 +3887,7 @@ impl Session {
                         .expect("exact role match requires resolved role");
                     InitContextStructured::AgentRole(protocol::protocol::InitContextAgentRoleFact {
                         name: role.role_name.clone(),
-                        source: role.source.clone(),
+                        description: role.description.clone(),
                     })
                 }),
             });

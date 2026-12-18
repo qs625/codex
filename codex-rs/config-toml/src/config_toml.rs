@@ -28,7 +28,7 @@ use config_types::WindowsSandboxModeToml;
 use toml::Value as TomlValue;
 pub use config_types::ProjectConfig;
 pub use config_types::ThreadStoreToml;
-pub use config_types::{AgentRoleToml, AgentsToml};
+pub use config_types::AgentsToml;
 pub type ConfigLockfileToml = config_types::ConfigLockfileToml<ConfigToml>;
 use features::Feature;
 use features::FeaturesToml;

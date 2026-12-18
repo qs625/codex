@@ -32,7 +32,6 @@ axum = { workspace = true, default-features = false, features = [
     "ws",
 ] }
 agent-runtime = { workspace = true }
-agent-roles = { workspace = true }
 analytics = { workspace = true }
 arg0 = { workspace = true }
 cloud-requirements = { workspace = true }
