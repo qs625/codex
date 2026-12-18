@@ -330,6 +330,21 @@ export function draftProviderChoices(snapshot: ConfigWorkspaceReadResponse, draf
   return choices;
 }
 
+export function isValidProviderBaseUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function validateWorkspaceDraft(
   snapshot: ConfigWorkspaceReadResponse,
   draft: ConfigDraft,
@@ -374,11 +389,8 @@ export function validateWorkspaceDraft(
         if (value === null) continue;
         if (typeof value !== "string") { errors.push(configT("readonly")); continue; }
         if (key === "name" && !value.trim()) errors.push(configT("providerDisplayNameIsRequired"));
-        if (key === "baseUrl") {
-          try {
-            const url = new URL(value);
-            if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error();
-          } catch { errors.push(configT("providerBaseUrlMustBeHttpsWithoutCredentialsOrQueryParameters")); }
+        if (key === "baseUrl" && !isValidProviderBaseUrl(value)) {
+          errors.push(configT("providerBaseUrlMustBeHttpsWithoutCredentialsOrQueryParameters"));
         }
       }
       if (!change.value) continue;
@@ -389,10 +401,7 @@ export function validateWorkspaceDraft(
     if (editedIds.has(value.id) || (ownIds.get(value.id) ?? 0) > (change.originalId ? 1 : 0)) errors.push(configT("providerIdMustBeUnique"));
     editedIds.add(value.id);
     if (!value.name.trim()) errors.push(configT("providerDisplayNameIsRequired"));
-    try {
-      const url = new URL(value.baseUrl);
-      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error();
-    } catch { errors.push(configT("providerBaseUrlMustBeHttpsWithoutCredentialsOrQueryParameters")); }
+    if (!isValidProviderBaseUrl(value.baseUrl)) errors.push(configT("providerBaseUrlMustBeHttpsWithoutCredentialsOrQueryParameters"));
     if (value.envKey && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.envKey)) errors.push(configT("environmentKeyMustBeAVariableName"));
   }
   const selectedProvider = Object.hasOwn(draft.fields, "model_provider")

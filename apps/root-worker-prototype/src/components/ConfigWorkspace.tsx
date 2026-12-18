@@ -8,7 +8,7 @@ import type {
 } from "../types";
 import {
   buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, fieldDraftValue,
-  isCatalogRow, isOwnedProvider, mergeCatalogRefresh, modelCatalogSignature, modelRowDraft, newModelKey, providerFields, snapshotModelKey,
+  isCatalogRow, isOwnedProvider, isValidProviderBaseUrl, mergeCatalogRefresh, modelCatalogSignature, modelRowDraft, newModelKey, providerFields, snapshotModelKey,
   sourceFile, sourceLabel, validateWorkspaceDraft,
   workspaceReferenceErrors, type ConfigDraft,
   workspaceModelChoices,
@@ -546,13 +546,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     const capability = (key: ConfigWorkspaceProviderPatchField) =>
       !editorOriginal || Boolean(editorOriginal.editableFields?.includes(key));
     const builtinOpenAi = editorOriginal?.id === "openai" && !editorOriginal.origin;
-    let invalidUrl = false;
-    if (editorValue.baseUrl) {
-      try {
-        const url = new URL(editorValue.baseUrl);
-        invalidUrl = !["http:", "https:"].includes(url.protocol) || Boolean(url.username || url.password || url.search || url.hash);
-      } catch { invalidUrl = true; }
-    }
+    const invalidUrl = Boolean(editorValue.baseUrl) && !isValidProviderBaseUrl(editorValue.baseUrl);
     return <div className="config-workspace-provider-editor">
       <h3 className="config-provider-title">{editorValue.name || editorValue.id}</h3>
       <div className="config-provider-source"><span>{editorOriginal ? sourceLabel(editorOriginal.origin) : configT("newProvider")}

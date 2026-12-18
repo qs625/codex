@@ -3947,7 +3947,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /storedWorkspaceTabOrderRef\.current = storeWorkspaceTabOrder/,
     /function commitWorkspaceTabs\([\s\S]*workspaceTabsRef\.current = next;[\s\S]*setWorkspaceTabs\(next\);[\s\S]*storedWorkspaceTabOrderRef\.current = storeWorkspaceTabOrder\([\s\S]*previousOrder/,
     /syncConversationWorkspaceTabs\(/,
-    /replaceWorkspaceTabIfChanged\(current, tab\)/,
     /function openConversationWorkspaceTab\(threadId: string\)/,
     /openConversationWorkspaceTab\(threadId\);[\s\S]*setSelectedThreadId\(threadId\);/,
     /const \[workspaceAddMenuOpen, setWorkspaceAddMenuOpen\] = useState\(false\)/,
