@@ -94,6 +94,9 @@ pub struct ConfigToml {
     /// Provider to use from the model_providers map.
     pub model_provider: Option<String>,
 
+    /// Provider to use from the model_providers map for image generation.
+    pub image_provider: Option<String>,
+
     /// User-visible model picker entries backed by configured providers.
     #[serde(default)]
     pub model_options: Vec<ModelOptionToml>,

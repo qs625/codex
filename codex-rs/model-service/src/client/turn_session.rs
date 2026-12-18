@@ -121,6 +121,19 @@ impl Drop for ModelClientSession {
 }
 
 impl ModelClientSession {
+    pub(super) fn attempt_invocation_context(
+        &self,
+        backend: AttemptInvocationBackend,
+        visible_images: model_service_api::ModelVisibleImageIndex,
+    ) -> Arc<AttemptInvocationContext> {
+        Arc::new(AttemptInvocationContext {
+            api_runtime_factory: Arc::clone(&self.client.state.api_runtime_factory),
+            backend,
+            image_provider: self.client.state.image_provider.clone(),
+            visible_images,
+        })
+    }
+
     pub fn begin_logical_request(&mut self) -> Box<dyn model_service_api::LogicalRequestScope> {
         let id = next_logical_request_id();
         let mut state = self.logical_request.lock().expect("logical request state");
@@ -611,14 +624,13 @@ impl ModelClientSession {
                         );
                         self.ark_response = Some(ark.hint);
                     }
-                    let attempt_context = Arc::new(AttemptInvocationContext {
-                        backend: AttemptInvocationBackend::Bound {
-                            api_runtime_factory: Arc::clone(&self.client.state.api_runtime_factory),
+                    let attempt_context = self.attempt_invocation_context(
+                        AttemptInvocationBackend::Bound {
                             api_provider: client_setup.api_provider.clone(),
                             api_auth: Arc::clone(&client_setup.api_auth),
                         },
                         visible_images,
-                    });
+                    );
                     return Ok((stream, attempt_context));
                 }
                 Err(ref err) if !ark_predecessor_rebuilt
@@ -919,14 +931,13 @@ impl ModelClientSession {
                 usage_attempt,
             );
             self.websocket_session.last_response_rx = Some(last_request_rx);
-            let attempt_context = Arc::new(AttemptInvocationContext {
-                backend: AttemptInvocationBackend::Bound {
-                    api_runtime_factory: Arc::clone(&self.client.state.api_runtime_factory),
+            let attempt_context = self.attempt_invocation_context(
+                AttemptInvocationBackend::Bound {
                     api_provider: client_setup.api_provider.clone(),
                     api_auth: Arc::clone(&client_setup.api_auth),
                 },
                 visible_images,
-            });
+            );
             return Ok(WebsocketStreamOutcome::Stream {
                 stream,
                 attempt_context,
@@ -1204,10 +1215,10 @@ impl ModelClientSession {
                     .await?;
                 Ok((
                     stream,
-                    Arc::new(AttemptInvocationContext {
-                        backend: AttemptInvocationBackend::Unavailable,
-                        visible_images: model_service_api::ModelVisibleImageIndex::default(),
-                    }),
+                    self.attempt_invocation_context(
+                        AttemptInvocationBackend::Unavailable,
+                        model_service_api::ModelVisibleImageIndex::default(),
+                    ),
                 ))
             }
             WireApi::AzureChatCompletions => {
@@ -1230,10 +1241,10 @@ impl ModelClientSession {
                     .await?;
                 Ok((
                     stream,
-                    Arc::new(AttemptInvocationContext {
-                        backend: AttemptInvocationBackend::Unavailable,
-                        visible_images: model_service_api::ModelVisibleImageIndex::default(),
-                    }),
+                    self.attempt_invocation_context(
+                        AttemptInvocationBackend::Unavailable,
+                        model_service_api::ModelVisibleImageIndex::default(),
+                    ),
                 ))
             }
         }
@@ -1432,6 +1443,7 @@ mod probe_lease_tests {
             Arc::new(model_service_api::DisabledApiRuntimeFactory),
             Arc::new(crate::DefaultModelProviderFactory),
             ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".into())),
+            None,
             SessionSource::Exec, None, HashMap::new(), false, false, None, None,
             Arc::new(ModelTransportStateRegistry::default()),
             model_service_api::OPENAI_PROVIDER_ID.into(),
@@ -1617,6 +1629,7 @@ mod probe_lease_tests {
             Arc::new(model_service_api::DisabledApiRuntimeFactory),
             Arc::new(crate::DefaultModelProviderFactory),
             ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string())),
+            /*image_provider*/ None,
             SessionSource::Exec,
             None,
             HashMap::new(),

@@ -419,6 +419,11 @@ pub struct ResolveDefaultModelRequest {
 pub struct CreateModelClientRequest {
     /// Model selection policy used before a client is created.
     pub selection: ModelSelectionPolicy,
+    /// Optional provider id from the configured provider map used for
+    /// standalone image generation. When unset, image generation reuses the
+    /// selected model provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_provider: Option<String>,
     /// Stable installation identifier propagated to outbound requests.
     pub installation_id: String,
     /// Optional turn/session-scoped session identifier propagated to requests.
@@ -474,6 +479,9 @@ pub struct ModelClientDescriptor {
     pub model: String,
     /// Optional provider selected for this client.
     pub provider: Option<String>,
+    /// Optional dedicated image generation provider bound to this client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_provider: Option<String>,
     /// Effective default reasoning effort bound to this client.
     pub default_reasoning_effort: Option<ReasoningEffort>,
     /// Effective default service tier bound to this client.

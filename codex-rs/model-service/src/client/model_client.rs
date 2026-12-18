@@ -86,6 +86,7 @@ impl ModelClient {
             api_runtime_factory,
             model_provider_factory,
             provider_info,
+            /*image_provider*/ None,
             session_source,
             model_verbosity,
             chat_completions_max_tokens_by_model,
@@ -107,6 +108,7 @@ impl ModelClient {
         api_runtime_factory: SharedApiRuntimeFactory,
         model_provider_factory: SharedModelProviderFactory,
         provider_info: ModelProviderInfo,
+        image_provider_info: Option<ModelProviderInfo>,
         session_source: SessionSource,
         model_verbosity: Option<VerbosityConfig>,
         chat_completions_max_tokens_by_model: HashMap<String, u64>,
@@ -120,8 +122,14 @@ impl ModelClient {
         let model_provider = model_provider_factory.create_model_provider_for_id(
             &provider_identity,
             provider_info,
-            provider_auth_manager,
+            provider_auth_manager.clone(),
         );
+        let image_provider = image_provider_info.map(|image_provider_info| {
+            model_provider_factory.create_model_provider(
+                image_provider_info,
+                provider_auth_manager.clone(),
+            )
+        });
         let codex_api_key_env_enabled = model_provider
             .auth_manager()
             .as_ref()
@@ -140,6 +148,7 @@ impl ModelClient {
                 api_runtime_factory,
                 model_provider_factory,
                 provider: model_provider,
+                image_provider,
                 provider_identity,
                 auth_env_telemetry,
                 session_source,
@@ -252,6 +261,7 @@ impl ModelClient {
                 api_runtime_factory: Arc::clone(&self.state.api_runtime_factory),
                 model_provider_factory: Arc::clone(&self.state.model_provider_factory),
                 provider: model_provider,
+                image_provider: self.state.image_provider.clone(),
                 provider_identity,
                 auth_env_telemetry,
                 session_source: self.state.session_source.clone(),
@@ -824,6 +834,7 @@ mod tests {
             Arc::new(DisabledApiRuntimeFactory),
             Arc::new(DefaultModelProviderFactory),
             ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string())),
+            /*image_provider*/ None,
             SessionSource::Exec,
             None,
             HashMap::new(),

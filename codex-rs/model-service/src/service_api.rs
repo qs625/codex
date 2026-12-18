@@ -132,6 +132,20 @@ impl ModelServiceApi for ModelService {
                 .provider_hint
                 .clone()
                 .unwrap_or_else(|| provider_info.name.clone());
+            let image_provider_info = match request.image_provider.as_deref() {
+                Some(image_provider_id) => Some(
+                    this.deps
+                        .providers_by_id
+                        .get(image_provider_id)
+                        .cloned()
+                        .ok_or_else(|| {
+                            ModelServiceError::new(format!(
+                                "unknown image provider `{image_provider_id}`"
+                            ))
+                        })?,
+                ),
+                None => None,
+            };
             let telemetry_factory = DisabledSessionTelemetryFactory;
             let session_telemetry = telemetry_factory.create(SessionTelemetryCreateParams {
                 conversation_id: request.thread_id,
@@ -155,6 +169,7 @@ impl ModelServiceApi for ModelService {
                         .as_ref()
                         .map(|provider| provider.name.clone())
                 }),
+                image_provider: request.image_provider.clone(),
                 default_reasoning_effort: request.reasoning_effort,
                 default_service_tier: request.service_tier,
                 default_verbosity: request.verbosity,
@@ -167,6 +182,7 @@ impl ModelServiceApi for ModelService {
                 Arc::clone(&this.deps.api_runtime_factory),
                 Arc::clone(&this.deps.model_provider_factory),
                 provider_info,
+                image_provider_info,
                 request.session_source,
                 request.verbosity,
                 request.chat_completions_max_tokens_by_model,

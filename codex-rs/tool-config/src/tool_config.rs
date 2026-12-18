@@ -139,6 +139,11 @@ pub struct ToolsConfigParams<'a> {
     pub available_models: &'a [ModelPreset],
     pub features: &'a Features,
     pub provider_capabilities: ProviderCapabilities,
+    /// Whether a standalone image generation provider is available. This is
+    /// independent from the LLM provider's capabilities: an explicitly
+    /// configured image provider enables the tool even when the LLM provider
+    /// does not support standalone image generation.
+    pub image_generation_available: bool,
     pub web_search_mode: Option<WebSearchMode>,
     pub web_search_mode_explicitly_configured: bool,
     pub session_source: SessionSource,
@@ -174,6 +179,7 @@ impl ToolsConfig {
             available_models,
             features,
             provider_capabilities,
+            image_generation_available,
             web_search_mode,
             web_search_mode_explicitly_configured,
             session_source,
@@ -186,7 +192,7 @@ impl ToolsConfig {
         let include_tool_suggest = features.enabled(Feature::ToolSuggest)
             && features.enabled(Feature::Plugins);
         let include_original_image_detail = can_request_original_image_detail(model_info);
-        let include_image_gen_tool = provider_capabilities.standalone_image_generation
+        let include_image_gen_tool = *image_generation_available
             && features.enabled(Feature::ImageGeneration)
             && supports_image_generation(model_info);
         let exec_permission_approvals_enabled = features.enabled(Feature::ExecPermissionApprovals);

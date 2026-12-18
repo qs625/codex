@@ -207,6 +207,9 @@ struct ModelClientState {
     api_runtime_factory: SharedApiRuntimeFactory,
     model_provider_factory: SharedModelProviderFactory,
     provider: SharedModelProvider,
+    /// Optional dedicated provider for standalone image generation. When
+    /// unset, image requests reuse the model provider.
+    image_provider: Option<SharedModelProvider>,
     provider_identity: String,
     auth_env_telemetry: AuthEnvTelemetry,
     session_source: SessionSource,
@@ -267,13 +270,14 @@ struct CurrentClientSetup {
 }
 
 struct AttemptInvocationContext {
+    api_runtime_factory: model_service_api::SharedApiRuntimeFactory,
     backend: AttemptInvocationBackend,
+    image_provider: Option<SharedModelProvider>,
     visible_images: model_service_api::ModelVisibleImageIndex,
 }
 
 enum AttemptInvocationBackend {
     Bound {
-        api_runtime_factory: model_service_api::SharedApiRuntimeFactory,
         api_provider: ApiProvider,
         api_auth: SharedAuthProvider,
     },
@@ -296,21 +300,35 @@ impl model_service_api::ModelAttemptInvocationContext for AttemptInvocationConte
             model_service_api::ModelRequestError,
         >,
     > {
-        let AttemptInvocationBackend::Bound {
-            api_runtime_factory,
-            api_provider,
-            api_auth,
-        } = &self.backend
-        else {
-            return Box::pin(async {
-                Err(model_service_api::ModelRequestError::new(
-                    "image generation is unavailable for this model transport",
-                ))
-            });
+        let api_runtime_factory = Arc::clone(&self.api_runtime_factory);
+        let image_provider = self.image_provider.clone();
+        let bound = match &self.backend {
+            AttemptInvocationBackend::Bound {
+                api_provider,
+                api_auth,
+            } => Some((api_provider.clone(), Arc::clone(api_auth))),
+            AttemptInvocationBackend::Unavailable => None,
         };
-        let client =
-            api_runtime_factory.image_generation_client(api_provider.clone(), Arc::clone(api_auth));
         Box::pin(async move {
+            let (api_provider, api_auth) = if let Some(image_provider) = image_provider {
+                let setup = image_provider
+                    .request_setup()
+                    .await
+                    .map_err(|err| {
+                        model_service_api::ModelRequestError::new(format!(
+                            "failed to prepare image generation provider: {err}"
+                        ))
+                    })?;
+                (setup.api_provider, setup.api_auth)
+            } else if let Some((api_provider, api_auth)) = bound {
+                (api_provider, api_auth)
+            } else {
+                return Err(model_service_api::ModelRequestError::new(
+                    "image generation is unavailable for this model transport",
+                ));
+            };
+            let client =
+                api_runtime_factory.image_generation_client(api_provider, api_auth);
             client
                 .generate(request, turn_id)
                 .await

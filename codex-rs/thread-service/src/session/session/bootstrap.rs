@@ -613,6 +613,7 @@ impl Session {
                         allow_default_fallback: true,
                         refresh: ModelCatalogRefresh::OnlineIfUncached,
                     },
+                    image_provider: config.image_provider_id.clone(),
                     installation_id: installation_id.clone(),
                     session_id,
                     thread_id: init.thread_id,

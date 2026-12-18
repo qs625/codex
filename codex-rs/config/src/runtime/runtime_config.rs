@@ -86,6 +86,14 @@ pub struct Config {
     /// Info needed to make an API request to the model.
     pub model_provider: ModelProviderInfo,
 
+    /// Optional key into the model_providers map for standalone image generation.
+    ///
+    /// When unset, standalone image generation falls back to the LLM provider.
+    pub image_provider_id: Option<String>,
+
+    /// Resolved provider metadata for standalone image generation.
+    pub image_provider: Option<ModelProviderInfo>,
+
     /// User-visible model picker entries backed by configured providers.
     pub model_options: Vec<ModelOptionToml>,
 

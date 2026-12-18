@@ -29,6 +29,7 @@ fn hosted_model_tool_specs_exclude_native_image_generation() {
         available_models: &available_models,
         features: &features,
         provider_capabilities: ProviderCapabilities::default(),
+        image_generation_available: false,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: false,
         session_source: SessionSource::Cli,
@@ -62,6 +63,7 @@ fn unavailable_image_generation_does_not_remove_hosted_web_search() {
             image_generation: false,
             ..ProviderCapabilities::default()
         },
+        image_generation_available: false,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: false,
         session_source: SessionSource::Cli,
@@ -175,6 +177,7 @@ fn unavailable_hosted_web_search_does_not_remove_non_hosted_search_tool() {
             web_search_content: WebSearchContentCapability::Text,
             ..ProviderCapabilities::default()
         },
+        image_generation_available: false,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: false,
         session_source: SessionSource::Cli,
@@ -199,6 +202,7 @@ fn explicit_unavailable_hosted_web_search_is_recorded_for_local_rejection() {
             web_search_content: WebSearchContentCapability::Text,
             ..ProviderCapabilities::default()
         },
+        image_generation_available: false,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: true,
         session_source: SessionSource::Cli,
@@ -318,6 +322,7 @@ fn web_search_tools_config(
             web_search_content: provider_capability,
             ..ProviderCapabilities::default()
         },
+        image_generation_available: false,
         web_search_mode,
         web_search_mode_explicitly_configured: false,
         session_source: SessionSource::Cli,

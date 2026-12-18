@@ -177,6 +177,91 @@ async fn api_key_backend_keeps_supported_hosted_tools() {
 }
 
 #[tokio::test]
+async fn explicit_image_provider_enables_image_generation_for_non_openai_llm_provider() {
+    let (session, _turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
+        AuthMethod::from_api_key("test-api-key"),
+        Vec::new(),
+        |config| {
+            let image_provider = ModelProviderInfo {
+                name: "Images".to_string(),
+                base_url: Some("https://images.example.test/v1".to_string()),
+                env_key: Some("IMAGES_API_KEY".to_string()),
+                ..ModelProviderInfo::default()
+            };
+            config
+                .model_providers
+                .insert("images".to_string(), image_provider.clone());
+            config.image_provider_id = Some("images".to_string());
+            config.image_provider = Some(image_provider);
+
+            // An LLM provider without standalone image generation support.
+            let llm_provider = ModelProviderInfo {
+                name: "Chat LLM".to_string(),
+                base_url: Some("https://chat.example.test/v1".to_string()),
+                env_key: Some("CHAT_API_KEY".to_string()),
+                ..ModelProviderInfo::default()
+            };
+            config
+                .model_providers
+                .insert("chat-llm".to_string(), llm_provider.clone());
+            config.model_provider_id = "chat-llm".to_string();
+            config.model_provider = llm_provider;
+        },
+    )
+    .await;
+
+    let turn_context = session
+        .new_turn_with_sub_id(
+            "explicit-image-provider".to_string(),
+            SessionSettingsUpdate::default(),
+        )
+        .await
+        .expect("turn rebuild should succeed");
+
+    assert!(
+        turn_context.tools_config.image_gen_tool,
+        "an explicit image provider must expose image generation even when the LLM provider does not support it"
+    );
+}
+
+#[tokio::test]
+async fn non_openai_llm_provider_without_image_provider_hides_image_generation() {
+    let (session, _turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
+        AuthMethod::from_api_key("test-api-key"),
+        Vec::new(),
+        |config| {
+            let llm_provider = ModelProviderInfo {
+                name: "Chat LLM".to_string(),
+                base_url: Some("https://chat.example.test/v1".to_string()),
+                env_key: Some("CHAT_API_KEY".to_string()),
+                ..ModelProviderInfo::default()
+            };
+            config
+                .model_providers
+                .insert("chat-llm".to_string(), llm_provider.clone());
+            config.model_provider_id = "chat-llm".to_string();
+            config.model_provider = llm_provider;
+            config.image_provider_id = None;
+            config.image_provider = None;
+        },
+    )
+    .await;
+
+    let turn_context = session
+        .new_turn_with_sub_id(
+            "no-image-provider".to_string(),
+            SessionSettingsUpdate::default(),
+        )
+        .await
+        .expect("turn rebuild should succeed");
+
+    assert!(
+        !turn_context.tools_config.image_gen_tool,
+        "without an image provider, non-OpenAI LLM providers must not expose image generation"
+    );
+}
+
+#[tokio::test]
 async fn update_role_persists_durable_role_and_applies_on_next_turn() {
     let (mut session, _turn_context) = make_session_and_context().await;
     // The local thread store only persists metadata updates when it is backed by
@@ -2038,6 +2123,7 @@ where
                 allow_default_fallback: true,
                 refresh: ModelCatalogRefresh::OnlineIfUncached,
             },
+            image_provider: config.image_provider_id.clone(),
             installation_id: "11111111-1111-4111-8111-111111111111".to_string(),
             session_id: thread_id.into(),
             thread_id,

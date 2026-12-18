@@ -1496,7 +1496,11 @@ pub(crate) async fn model_client_api_for_turn(
     turn_context: &TurnContext,
 ) -> Result<SharedModelClientApi, model_service_api::ModelServiceError> {
     let requested_provider = turn_context.config.model_provider_id.clone();
-    if sess.services.model_client_api.descriptor().provider == Some(requested_provider.clone()) {
+    let requested_image_provider = turn_context.config.image_provider_id.clone();
+    let existing = sess.services.model_client_api.descriptor();
+    if existing.provider == Some(requested_provider.clone())
+        && existing.image_provider == requested_image_provider
+    {
         return Ok(Arc::clone(&sess.services.model_client_api));
     }
 
@@ -1509,6 +1513,7 @@ pub(crate) async fn model_client_api_for_turn(
                 allow_default_fallback: true,
                 refresh: ModelCatalogRefresh::OnlineIfUncached,
             },
+            image_provider: requested_image_provider,
             installation_id: sess.installation_id.clone(),
             session_id: sess.session_id(),
             thread_id: sess.conversation_id,
