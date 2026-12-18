@@ -113,7 +113,9 @@ const counters = {
 const noop = () => {};
 const STABLE_SIDEBAR_HANDLERS = {
   onArchiveRootThread: noop,
+  onArchiveChatThread: noop,
   onArchiveThread: noop,
+  onCreateChatThread: noop,
   onOpenMenu: noop,
   onSelectSidebarTab: noop,
   onSelectThread: noop,
@@ -347,6 +349,7 @@ function AppLike() {
         globalAction={appAnnotation.action}
         collapsedSet={emptyStringSet}
         deletingThreadIds={emptyStringSet}
+        isCreatingChatThread={false}
         localSidebar={localSidebar}
         {...STABLE_SIDEBAR_HANDLERS}
         settingsAction={sidebarSettingsAction}

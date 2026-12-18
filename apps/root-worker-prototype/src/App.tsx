@@ -2792,6 +2792,29 @@ function App() {
     }
   }
 
+  async function archiveChatThread(threadId: string) {
+    setError(null);
+    setTreeMenu(null);
+    try {
+      const chatThreadIds = new Set(
+        localSidebar.chats.map((node) => node.threadId),
+      );
+      if (!chatThreadIds.has(threadId)) {
+        setError({ messageKey: "chatDelete" });
+        return;
+      }
+      const archive = window.codexDesktop.archiveThread;
+      if (typeof archive !== "function") {
+        setError({ messageKey: "archiveUnavailable" });
+        return;
+      }
+      await archive(threadId);
+      removeThreadLocally(getThreadSubtreeIds(threads, threadId));
+    } catch (archiveError) {
+      setError(toErrorMessage(archiveError));
+    }
+  }
+
   function toggleTreeNode(threadId: string) {
     const shouldExpand = collapsedSet.has(threadId);
     setThreadTreeSelectionReveal((current) =>
@@ -4385,7 +4408,9 @@ function App() {
   // changed.
   const sidebarHandlersRef = useRef({
     archiveRootThread,
+    archiveChatThread,
     archiveThread,
+    createBlankChatThread,
     setTreeMenu,
     selectThread,
     toggleTreeNode,
@@ -4395,7 +4420,9 @@ function App() {
   });
   sidebarHandlersRef.current = {
     archiveRootThread,
+    archiveChatThread,
     archiveThread,
+    createBlankChatThread,
     setTreeMenu,
     selectThread,
     toggleTreeNode,
@@ -4406,8 +4433,14 @@ function App() {
   const sidebarOnArchiveRootThread = useCallback((threadId: string) => {
     void sidebarHandlersRef.current.archiveRootThread(threadId);
   }, []);
+  const sidebarOnArchiveChatThread = useCallback((threadId: string) => {
+    void sidebarHandlersRef.current.archiveChatThread(threadId);
+  }, []);
   const sidebarOnArchiveThread = useCallback((threadId: string) => {
     void sidebarHandlersRef.current.archiveThread(threadId);
+  }, []);
+  const sidebarOnCreateChatThread = useCallback(() => {
+    void sidebarHandlersRef.current.createBlankChatThread();
   }, []);
   const sidebarOnOpenMenu = useCallback(
     (menu: TreeMenuState | null) => sidebarHandlersRef.current.setTreeMenu(menu),
@@ -4711,9 +4744,12 @@ function App() {
           }
           collapsedSet={collapsedSet}
           deletingThreadIds={deletingThreadIds}
+          isCreatingChatThread={isCreatingChatThread}
           localSidebar={localSidebar}
           onArchiveRootThread={sidebarOnArchiveRootThread}
+          onArchiveChatThread={sidebarOnArchiveChatThread}
           onArchiveThread={sidebarOnArchiveThread}
+          onCreateChatThread={sidebarOnCreateChatThread}
           onOpenMenu={sidebarOnOpenMenu}
           onSelectSidebarTab={setSidebarTab}
           onSelectThread={sidebarOnSelectThread}

@@ -61,6 +61,7 @@ import {
   SearchIcon,
   SendIcon,
   StopIcon,
+  TrashIcon,
 } from "./icons";
 import {
   getThreadSubtreeIds,
@@ -68,6 +69,8 @@ import {
   isRootThread,
   isThreadThinking,
   getInterruptibleTurn,
+  treeThreadLifecycleStatusClass,
+  treeThreadLifecycleStatusLabel,
   trimPath,
 } from "../lib/thread";
 import {
@@ -147,9 +150,12 @@ function SidebarPanelImpl({
   cloudAgentGroup,
   collapsedSet,
   deletingThreadIds,
+  isCreatingChatThread,
   localSidebar,
   onArchiveRootThread,
+  onArchiveChatThread,
   onArchiveThread,
+  onCreateChatThread,
   onOpenMenu,
   onSelectSidebarTab,
   onSelectThread,
@@ -168,9 +174,12 @@ function SidebarPanelImpl({
   cloudAgentGroup?: ReactNode;
   collapsedSet: Set<string>;
   deletingThreadIds: Set<string>;
+  isCreatingChatThread: boolean;
   localSidebar: LocalAgentSidebar;
   onArchiveRootThread: (threadId: string) => void;
+  onArchiveChatThread: (threadId: string) => void;
   onArchiveThread: (threadId: string) => void;
+  onCreateChatThread: () => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
   onSelectSidebarTab: (tab: SidebarTab) => void;
   onSelectThread: (threadId: string) => void;
@@ -277,8 +286,11 @@ function SidebarPanelImpl({
             localSidebar={localSidebar}
             collapsedSet={collapsedSet}
             deletingThreadIds={deletingThreadIds}
+            isCreatingChatThread={isCreatingChatThread}
             onArchiveRootThread={onArchiveRootThread}
+            onArchiveChatThread={onArchiveChatThread}
             onArchiveThread={onArchiveThread}
+            onCreateChatThread={onCreateChatThread}
             onOpenMenu={onOpenMenu}
             onSelectThread={onSelectThread}
             onToggleTreeNode={onToggleTreeNode}
@@ -358,8 +370,11 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   localSidebar,
   collapsedSet,
   deletingThreadIds,
+  isCreatingChatThread,
   onArchiveRootThread,
+  onArchiveChatThread,
   onArchiveThread,
+  onCreateChatThread,
   onOpenMenu,
   onSelectThread,
   onToggleTreeNode,
@@ -368,8 +383,11 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   localSidebar: LocalAgentSidebar;
   collapsedSet: Set<string>;
   deletingThreadIds: Set<string>;
+  isCreatingChatThread: boolean;
   onArchiveRootThread: (threadId: string) => void;
+  onArchiveChatThread: (threadId: string) => void;
   onArchiveThread: (threadId: string) => void;
+  onCreateChatThread: () => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
   onSelectThread: (threadId: string) => void;
   onToggleTreeNode: (threadId: string) => void;
@@ -377,31 +395,133 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
 }) {
   const { t: tComposer } = useI18n("composer");
   return (
-    <section className="local-agent-tree" aria-label={tComposer("localTab")}>
-      <VirtualRootRow label={tComposer("localTab")} />
-      {localSidebar.roots.length > 0 ? (
-        localSidebar.roots.map((root) => (
-          <AgentTreeNode
-            key={root.key}
-            collapsedSet={collapsedSet}
-            deletingThreadIds={deletingThreadIds}
-            depth={1}
-            node={root}
-            onArchive={onArchiveRootThread}
-            onSelect={onSelectThread}
-            onToggle={onToggleTreeNode}
-            onOpenMenu={onOpenMenu}
-            selectedThreadId={selectedThreadId}
-          />
-        ))
-      ) : (
-        <div className="empty-card">
-          <p>{tComposer("noThreads")}</p>
-        </div>
-      )}
-    </section>
+    <>
+      <section className="local-agent-tree" aria-label={tComposer("localTab")}>
+        <VirtualRootRow label={tComposer("localTab")} />
+        {localSidebar.roots.length > 0 ? (
+          localSidebar.roots.map((root) => (
+            <AgentTreeNode
+              key={root.key}
+              collapsedSet={collapsedSet}
+              deletingThreadIds={deletingThreadIds}
+              depth={1}
+              node={root}
+              onArchive={onArchiveRootThread}
+              onSelect={onSelectThread}
+              onToggle={onToggleTreeNode}
+              onOpenMenu={onOpenMenu}
+              selectedThreadId={selectedThreadId}
+            />
+          ))
+        ) : (
+          <div className="empty-card">
+            <p>{tComposer("noThreads")}</p>
+          </div>
+        )}
+      </section>
+      <ChatSection
+        chatNodes={localSidebar.chats}
+        isCreatingChatThread={isCreatingChatThread}
+        onArchiveChatThread={onArchiveChatThread}
+        onCreateChatThread={onCreateChatThread}
+        onOpenMenu={onOpenMenu}
+        onSelectThread={onSelectThread}
+        selectedThreadId={selectedThreadId}
+      />
+    </>
   );
 });
+
+/// Plain chat conversations, kept in a separate section below the agent tree
+/// (never mixed into the virtual-root tree as root rows).
+function ChatSection({
+  chatNodes,
+  isCreatingChatThread = false,
+  onArchiveChatThread,
+  onCreateChatThread,
+  onOpenMenu,
+  onSelectThread,
+  selectedThreadId,
+}: {
+  chatNodes: TreeNode[];
+  isCreatingChatThread?: boolean;
+  onArchiveChatThread: (threadId: string) => void;
+  onCreateChatThread: () => void;
+  onOpenMenu: (menu: TreeMenuState | null) => void;
+  onSelectThread: (threadId: string) => void;
+  selectedThreadId: string | null;
+}) {
+  const { t: tComposer } = useI18n("composer");
+  return (
+    <section className="chat-section" aria-label={tComposer("chatConversations")}>
+      <div className="chat-list-header">
+        <div className="chat-list-title">
+          <span>{tComposer("chat")}</span>
+        </div>
+        <button
+          type="button"
+          className="chat-create-button"
+          aria-label={tComposer("newChat")}
+          disabled={isCreatingChatThread}
+          onClick={onCreateChatThread}
+        >
+          <PlusIcon />
+        </button>
+      </div>
+      <div className="chat-list">
+        {chatNodes.length > 0 ? (
+          chatNodes.map((node) => {
+            const statusClass = treeThreadLifecycleStatusClass(node);
+            const statusLabel = treeThreadLifecycleStatusLabel(statusClass);
+            return (
+              <div
+                key={node.key}
+                className={`chat-list-row-shell${node.threadId === selectedThreadId ? " selected" : ""}`}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onOpenMenu({
+                    threadId: node.threadId,
+                    x: event.clientX,
+                    y: event.clientY,
+                  });
+                }}
+              >
+                <button
+                  type="button"
+                  className="chat-list-row"
+                  data-thread-id={node.threadId}
+                  onClick={() => onSelectThread(node.threadId)}
+                  title={node.label}
+                >
+                  <span
+                    className={`tree-inline-status chat-inline-status ${statusClass}`}
+                    title={statusLabel}
+                    aria-label={statusLabel}
+                  />
+                  <span className="chat-row-label">{node.label}</span>
+                </button>
+                <button
+                  type="button"
+                  className="chat-delete-button"
+                  aria-label={tComposer("deleteNamedChat", { name: node.label })}
+                  title={tComposer("deleteNamedChat", { name: node.label })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onArchiveChatThread(node.threadId);
+                  }}
+                >
+                  <TrashIcon />
+                </button>
+              </div>
+            );
+          })
+        ) : (
+          <div className="chat-empty">{tComposer("noChats")}</div>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export function NewThreadDialog({
   existingProjectPaths,

@@ -99,10 +99,13 @@ export function buildAgentTree(
     .map(buildNode);
 }
 
-/// Builds the local Agent tree: every parentless root agent (project root or
-/// chat root) becomes a child of the sidebar's virtual root, and subagents
-/// nest under their client-owned parent edge. There is no project grouping:
-/// the cwd folder name is only a root-row subtitle (cwdLabel).
+/// Builds the local sidebar data in two separate sections:
+/// - `roots`: the agent tree. Every parentless project root agent becomes a
+///   child of the sidebar's virtual root, and subagents nest under their
+///   client-owned parent edge. There is no project grouping: the cwd folder
+///   name is only a root-row subtitle (cwdLabel).
+/// - `chats`: plain chat conversations (no project cwd / chat-compat cwd),
+///   kept apart from the agent tree and ordered by most recent activity.
 export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {
   const threadById = new Map<string, Thread>();
   for (const thread of threads) {
@@ -114,6 +117,7 @@ export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {
   const { parentIdForThread } = buildThreadTreeParentIndex(threads);
   const childIdsByParent = new Map<string, string[]>();
   const rootThreadsById = new Map<string, Thread>();
+  const chatRootThreadsById = new Map<string, Thread>();
 
   for (const thread of threads) {
     const parentId = parentIdForThread(thread);
@@ -133,7 +137,11 @@ export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {
     if (isSubagentThread(thread) && !thread.agentPath) {
       continue;
     }
-    rootThreadsById.set(thread.id, thread);
+    if (isChatRootThread(thread)) {
+      chatRootThreadsById.set(thread.id, thread);
+    } else {
+      rootThreadsById.set(thread.id, thread);
+    }
   }
 
   const buildNode = (threadId: string): TreeNode => {
@@ -173,7 +181,25 @@ export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {
       };
     });
 
-  return { roots };
+  const chats = [...chatRootThreadsById.values()]
+    .sort((left, right) => right.updatedAt - left.updatedAt)
+    .map((thread) => {
+      const node = buildNode(thread.id);
+      return {
+        ...node,
+        label: getChatThreadLabel(thread),
+        path: thread.preview || getThreadPresenceLabel(thread),
+      };
+    });
+
+  return { roots, chats };
+}
+
+/// Chat conversations have no project workspace: either no cwd at all or the
+/// chat-compat placeholder cwd. Everything else is a project/agent root.
+function isChatRootThread(thread: Thread): boolean {
+  const cwd = normalizeProjectCwd(thread.cwd);
+  return !cwd || isChatCompatCwd(cwd);
 }
 
 function compareLocalRootThreads(left: Thread, right: Thread): number {
@@ -743,32 +769,41 @@ export function buildSidebarNavigationIndex(
   const expandableThreadIds: string[] = [];
   const parentThreadIdByThreadId = new Map<string, string | null>();
 
-  const pending = localSidebar.roots
-    .slice()
-    .reverse()
-    .map((node) => ({ node, parentThreadId: null as string | null }));
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (!current) {
-      continue;
-    }
-    const { node, parentThreadId } = current;
-    if (
-      sourceThreadIds.has(node.threadId) &&
-      !parentThreadIdByThreadId.has(node.threadId)
-    ) {
-      parentThreadIdByThreadId.set(node.threadId, parentThreadId);
-      if (node.children.length > 0) {
-        expandableThreadIds.push(node.threadId);
+  const indexTree = (
+    treeRoots: readonly TreeNode[],
+    collectExpandableIds: boolean,
+  ) => {
+    const pending = treeRoots
+      .slice()
+      .reverse()
+      .map((node) => ({ node, parentThreadId: null as string | null }));
+    while (pending.length > 0) {
+      const current = pending.pop();
+      if (!current) {
+        continue;
+      }
+      const { node, parentThreadId } = current;
+      if (
+        sourceThreadIds.has(node.threadId) &&
+        !parentThreadIdByThreadId.has(node.threadId)
+      ) {
+        parentThreadIdByThreadId.set(node.threadId, parentThreadId);
+        if (collectExpandableIds && node.children.length > 0) {
+          expandableThreadIds.push(node.threadId);
+        }
+      }
+      for (let index = node.children.length - 1; index >= 0; index -= 1) {
+        pending.push({
+          node: node.children[index]!,
+          parentThreadId: node.threadId,
+        });
       }
     }
-    for (let index = node.children.length - 1; index >= 0; index -= 1) {
-      pending.push({
-        node: node.children[index]!,
-        parentThreadId: node.threadId,
-      });
-    }
-  }
+  };
+
+  indexTree(localSidebar.roots, true);
+  // Chat conversations are a flat list: they never become expandable.
+  indexTree(localSidebar.chats, false);
 
   return {
     expandableThreadIds,

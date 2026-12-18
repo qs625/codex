@@ -10,6 +10,7 @@ export const en = {
   historicalContext: "This historical Init Context is no longer current. Open the current context from the right panel.",
   eventError: "Failed to render app-server event: {{error}}",
   rootDelete: "A root thread cannot be deleted from the subagent menu.",
+  chatDelete: "Only chat conversations can be deleted from the Chat section.",
   deleteUnavailable: "This build does not expose deleteAgent. Please reload Electron.",
   archiveUnavailable: "This build does not expose archiveThread. Please reload Electron.",
   relatedThread: "Related thread is unavailable.", configUpdating: "Thread configuration is still updating.",
@@ -32,6 +33,7 @@ export const zhCN = {
   historicalContext: "此历史 Init 上下文已不是当前上下文。请从右侧面板打开当前上下文。",
   eventError: "渲染 app-server 事件失败：{{error}}",
   rootDelete: "无法从子 Agent 菜单删除根 Thread。",
+  chatDelete: "只能从「对话」区域删除对话。",
   deleteUnavailable: "此构建未提供 deleteAgent。请重新加载 Electron。",
   archiveUnavailable: "此构建未提供 archiveThread。请重新加载 Electron。",
   relatedThread: "关联的 Thread 不可用。", configUpdating: "Thread 配置仍在更新。",
@@ -49,7 +51,7 @@ registerCatalog("app", en, zhCN);
 export const appText = () => getTranslator("app");
 export type AppProductError =
   | { messageKey: "refreshConflict" | "workspaceRequired" | "turnChanged" | "historicalContext"
-      | "rootDelete" | "deleteUnavailable" | "archiveUnavailable"
+      | "rootDelete" | "chatDelete" | "deleteUnavailable" | "archiveUnavailable"
       | "browserUnavailable" | "runtimeFailed" }
   | { messageKey: "eventError"; error: string };
 

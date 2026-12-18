@@ -930,7 +930,7 @@ test("buildSidebarStructureKey ignores turn content but tracks structure", () =>
   );
 });
 
-test("buildLocalAgentSidebar puts every parentless root under one flat virtual root", () => {
+test("buildLocalAgentSidebar keeps chat conversations out of the agent tree", () => {
   const projectA = makeSidebarThread({
     id: "project-a",
     name: "Alpha chat",
@@ -960,7 +960,7 @@ test("buildLocalAgentSidebar puts every parentless root under one flat virtual r
 
   assert.deepEqual(
     sidebar.roots.map((root) => root.threadId),
-    ["project-a", "project-b", "chat"],
+    ["project-a", "project-b"],
   );
   const alpha = sidebar.roots.find((root) => root.threadId === "project-a");
   assert.equal(alpha?.label, "Alpha chat");
@@ -968,10 +968,15 @@ test("buildLocalAgentSidebar puts every parentless root under one flat virtual r
   assert.equal(alpha?.children[0]?.threadId, "owner-a");
   assert.equal(alpha?.descendantCount, 1);
   assert.equal(sidebar.roots[1]?.path, "beta");
-  assert.equal(sidebar.roots[2]?.path, "Chat");
+  // Chat roots live in the separate flat Chat section, ordered by updatedAt.
+  assert.deepEqual(
+    sidebar.chats.map((node) => node.threadId),
+    ["chat"],
+  );
+  assert.equal(sidebar.chats[0]?.label, "General Q&A");
 });
 
-test("buildLocalAgentSidebar shows cwd folder name as root subtitle and keeps chat roots ungrouped", () => {
+test("buildLocalAgentSidebar shows cwd folder name as root subtitle and puts chat-compat roots in chats", () => {
   const project = makeSidebarThread({
     id: "project",
     name: "Project chat",
@@ -986,11 +991,34 @@ test("buildLocalAgentSidebar shows cwd folder name as root subtitle and keeps ch
   const sidebar = buildLocalAgentSidebar([project, compatChat]);
 
   const projectRoot = sidebar.roots.find((root) => root.threadId === "project");
-  const chatRoot = sidebar.roots.find((root) => root.threadId === "compat-chat");
+  const chatRoot = sidebar.chats.find((root) => root.threadId === "compat-chat");
   assert.equal(projectRoot?.path, "repo");
   assert.equal(projectRoot?.label, "Project chat");
-  assert.equal(chatRoot?.path, "Chat");
+  assert.equal(sidebar.roots.length, 1);
   assert.equal(chatRoot?.label, "查看 Claude tools");
+});
+
+test("buildLocalAgentSidebar orders chat conversations by updatedAt without nesting", () => {
+  const olderChat = makeSidebarThread({
+    id: "chat-old",
+    name: "Older chat",
+    cwd: "",
+    updatedAt: 5,
+  });
+  const newerChat = makeSidebarThread({
+    id: "chat-new",
+    name: "Newer chat",
+    cwd: "/tmp/root-worker/.my-codex-root-worker-chat-cwd",
+    updatedAt: 50,
+  });
+
+  const sidebar = buildLocalAgentSidebar([olderChat, newerChat]);
+
+  assert.deepEqual(
+    sidebar.chats.map((node) => node.threadId),
+    ["chat-new", "chat-old"],
+  );
+  assert.ok(sidebar.chats.every((node) => node.children.length === 0));
 });
 
 test("buildLocalAgentSidebar keeps self command roots first and subagents nested", () => {
@@ -1125,7 +1153,8 @@ test("buildSidebarNavigationIndex exposes only expandable parents and ancestor r
     "/root/child/grandchild",
   );
   const sibling = makeSubagentThread("sibling", "root", "/root/sibling");
-  const threads = [grandchild, sibling, root, child];
+  const chat = makeSidebarThread({ id: "chat", cwd: "", updatedAt: 99 });
+  const threads = [grandchild, sibling, root, child, chat];
   const navigationIndex = buildSidebarNavigationIndex(
     buildLocalAgentSidebar(threads),
     threads,
@@ -1136,6 +1165,8 @@ test("buildSidebarNavigationIndex exposes only expandable parents and ancestor r
     navigationIndex.parentThreadIdByThreadId.get(root.id),
     null,
   );
+  // Chat conversations are flat: present in the index but never expandable.
+  assert.equal(navigationIndex.parentThreadIdByThreadId.get(chat.id), null);
   assert.deepEqual(
     threadSidebarSelectionReveal({ navigationIndex, threadId: "grandchild" }),
     { threadIds: ["child", "root"] },

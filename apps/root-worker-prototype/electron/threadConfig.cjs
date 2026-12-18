@@ -58,9 +58,9 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
         ? payloadObject.serviceTier
         : undefined,
     approvalPolicy: "never",
-    ...(isChatThread
-      ? { permissions: ":read-only" }
-      : { sandbox: "danger-full-access" }),
+    // Chat threads get the same permissions/sandbox profile as project
+    // threads: no read-only `permissions` restriction, full sandbox access.
+    sandbox: "danger-full-access",
     threadSource: "user",
     // Client-owned tools (artifacts, reply, project tasks, schedules) ship
     // through the in-process `morpheus_browser` MCP server, whose `tools/list`
