@@ -1139,56 +1139,6 @@
       ],
       "description": "One action binding value in config.\n\nThis accepts either:\n\n1. A single key spec string (`\"ctrl-a\"`). 2. A list of key spec strings (`[\"ctrl-a\", \"alt-a\"]`).\n\nAn empty list explicitly unbinds the action in that scope. Because an explicit empty list is still a configured value, runtime resolution must not fall through to global or built-in defaults for that action."
     },
-    "MarketplaceConfig": {
-      "additionalProperties": false,
-      "properties": {
-        "last_revision": {
-          "default": null,
-          "description": "Git revision Codex last successfully activated for this marketplace.",
-          "type": "string"
-        },
-        "last_updated": {
-          "default": null,
-          "description": "Last time Codex successfully added or refreshed this marketplace.",
-          "type": "string"
-        },
-        "ref": {
-          "default": null,
-          "description": "Git ref to check out when `source_type` is `git`.",
-          "type": "string"
-        },
-        "source": {
-          "default": null,
-          "description": "Source location used when the marketplace was added.",
-          "type": "string"
-        },
-        "source_type": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/MarketplaceSourceType"
-            }
-          ],
-          "default": null,
-          "description": "Source kind used to install this marketplace."
-        },
-        "sparse_paths": {
-          "default": null,
-          "description": "Sparse checkout paths used when `source_type` is `git`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
-    "MarketplaceSourceType": {
-      "enum": [
-        "git",
-        "local"
-      ],
-      "type": "string"
-    },
     "MatcherGroup": {
       "properties": {
         "hooks": {
@@ -2149,64 +2099,6 @@
       ],
       "type": "string"
     },
-    "PluginConfig": {
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "default": true,
-          "type": "boolean"
-        },
-        "mcp_servers": {
-          "additionalProperties": {
-            "$ref": "#/definitions/PluginMcpServerConfig"
-          },
-          "description": "Per-MCP-server policy overlays for MCP servers contributed by this plugin.",
-          "type": "object"
-        }
-      },
-      "type": "object"
-    },
-    "PluginMcpServerConfig": {
-      "additionalProperties": false,
-      "description": "Policy settings for a plugin-provided MCP server.\n\nThis intentionally excludes transport settings: plugin manifests own how the MCP server is launched, while user config owns enablement and tool policy.",
-      "properties": {
-        "default_tools_approval_mode": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/AppToolApproval"
-            }
-          ],
-          "description": "Approval mode for tools in this server unless a tool override exists."
-        },
-        "disabled_tools": {
-          "description": "Explicit deny-list of tools. These tools are removed after applying `enabled_tools`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "enabled": {
-          "default": true,
-          "description": "When `false`, Codex skips initializing this plugin MCP server.",
-          "type": "boolean"
-        },
-        "enabled_tools": {
-          "description": "Explicit allow-list of tools exposed from this server.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "tools": {
-          "additionalProperties": {
-            "$ref": "#/definitions/McpServerToolConfig"
-          },
-          "description": "Per-tool approval settings keyed by tool name.",
-          "type": "object"
-        }
-      },
-      "type": "object"
-    },
     "ProfileTui": {
       "additionalProperties": false,
       "description": "TUI settings supported inside a named profile.",
@@ -2581,65 +2473,6 @@
           "type": "object"
         }
       ]
-    },
-    "ToolSuggestConfig": {
-      "additionalProperties": false,
-      "properties": {
-        "disabled_tools": {
-          "default": [],
-          "items": {
-            "$ref": "#/definitions/ToolSuggestDisabledTool"
-          },
-          "type": "array"
-        },
-        "discoverables": {
-          "default": [],
-          "items": {
-            "$ref": "#/definitions/ToolSuggestDiscoverable"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
-    "ToolSuggestDisabledTool": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "type": {
-          "$ref": "#/definitions/ToolSuggestDiscoverableType"
-        }
-      },
-      "required": [
-        "id",
-        "type"
-      ],
-      "type": "object"
-    },
-    "ToolSuggestDiscoverable": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "type": {
-          "$ref": "#/definitions/ToolSuggestDiscoverableType"
-        }
-      },
-      "required": [
-        "id",
-        "type"
-      ],
-      "type": "object"
-    },
-    "ToolSuggestDiscoverableType": {
-      "enum": [
-        "connector",
-        "plugin"
-      ],
-      "type": "string"
     },
     "ToolsToml": {
       "additionalProperties": false,
@@ -4554,14 +4387,6 @@
       ],
       "description": "Directory where Codex writes log files, for example `codex-tui.log`. Defaults to `$MORPHEUS_HOME/log`."
     },
-    "marketplaces": {
-      "additionalProperties": {
-        "$ref": "#/definitions/MarketplaceConfig"
-      },
-      "default": {},
-      "description": "User-level marketplace entries keyed by marketplace name.",
-      "type": "object"
-    },
     "mcp_oauth_callback_port": {
       "description": "Optional fixed port for the local HTTP callback server used during MCP OAuth login. When unset, Codex will bind to an ephemeral port chosen by the OS.",
       "format": "uint16",
@@ -4717,14 +4542,6 @@
     "plan_mode_reasoning_effort": {
       "type": "string"
     },
-    "plugins": {
-      "additionalProperties": {
-        "$ref": "#/definitions/PluginConfig"
-      },
-      "default": {},
-      "description": "User-level plugin config entries keyed by plugin name.",
-      "type": "object"
-    },
     "profile": {
       "description": "Profile to use from the `profiles` map.",
       "type": "string"
@@ -4834,14 +4651,6 @@
       "format": "uint",
       "minimum": 0.0,
       "type": "integer"
-    },
-    "tool_suggest": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/ToolSuggestConfig"
-        }
-      ],
-      "description": "Additional discoverable tools that can be suggested for installation."
     },
     "tools": {
       "allOf": [

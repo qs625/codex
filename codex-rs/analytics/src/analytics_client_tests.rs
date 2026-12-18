@@ -10,8 +10,6 @@ use crate::events::CommandExecutionEventRequest;
 use crate::events::CompactionEventRequest;
 use crate::events::FinalApprovalOutcome;
 use crate::events::HookRunEventRequest;
-use crate::events::PluginEventRequest;
-use crate::events::PluginUsedEventRequest;
 use crate::events::ReviewEventParams;
 use crate::events::ReviewEventRequest;
 use crate::events::ReviewResolution;
@@ -28,8 +26,6 @@ use crate::events::TrackEventRequest;
 use crate::events::TurnEventRequest;
 use crate::events::codex_app_metadata;
 use crate::events::codex_hook_run_metadata;
-use crate::events::codex_plugin_metadata;
-use crate::events::codex_plugin_used_metadata;
 use crate::events::subagent_thread_started_event_request;
 use crate::facts::AnalyticsFact;
 use crate::facts::AnalyticsJsonRpcError;
@@ -47,9 +43,6 @@ use crate::facts::CustomAnalyticsFact;
 use crate::facts::HookRunFact;
 use crate::facts::HookRunInput;
 use crate::facts::InvocationType;
-use crate::facts::PluginState;
-use crate::facts::PluginStateChangedInput;
-use crate::facts::PluginUsedInput;
 use crate::facts::SkillInvocation;
 use crate::facts::SkillInvokedInput;
 use crate::facts::SubAgentThreadStartedInput;
@@ -121,10 +114,6 @@ use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::UserInput;
 use login::default_client::DEFAULT_ORIGINATOR;
 use login::default_client::originator;
-use plugin_service_api::AppConnectorId;
-use plugin_service_api::PluginCapabilitySummary;
-use plugin_service_api::PluginId;
-use plugin_service_api::PluginTelemetryMetadata;
 use protocol::approvals::NetworkApprovalProtocol;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::ModeKind;
@@ -795,21 +784,3 @@ mod lifecycle_and_reviews;
 mod path_and_lines;
 mod subagents_skills_plugins;
 mod turn_metrics;
-
-fn sample_plugin_metadata() -> PluginTelemetryMetadata {
-    PluginTelemetryMetadata {
-        plugin_id: PluginId::parse("sample@test").expect("valid plugin id"),
-        remote_plugin_id: None,
-        capability_summary: Some(PluginCapabilitySummary {
-            config_name: "sample@test".to_string(),
-            display_name: "sample".to_string(),
-            description: None,
-            has_skills: true,
-            mcp_server_names: vec!["mcp-1".to_string(), "mcp-2".to_string()],
-            app_connector_ids: vec![
-                AppConnectorId("calendar".to_string()),
-                AppConnectorId("drive".to_string()),
-            ],
-        }),
-    }
-}

@@ -23,8 +23,6 @@ use crate::events::ImageGenerationEventParams;
 use crate::events::ImageGenerationEventRequest;
 use crate::events::McpToolCallEventParams;
 use crate::events::McpToolCallEventRequest;
-use crate::events::PluginEventRequest;
-use crate::events::PluginUsedEventRequest;
 use crate::events::ReviewEventParams;
 use crate::events::ReviewEventRequest;
 use crate::events::ReviewResolution;
@@ -49,9 +47,6 @@ use crate::events::WebSearchEventRequest;
 use crate::events::codex_app_metadata;
 use crate::events::codex_compaction_event_params;
 use crate::events::codex_hook_run_metadata;
-use crate::events::codex_plugin_metadata;
-use crate::events::codex_plugin_used_metadata;
-use crate::events::plugin_state_event_type;
 use crate::events::subagent_parent_thread_id;
 use crate::events::subagent_source_name;
 use crate::events::subagent_thread_started_event_request;
@@ -62,9 +57,6 @@ use crate::facts::AppUsedInput;
 use crate::facts::CompactionEvent;
 use crate::facts::CustomAnalyticsFact;
 use crate::facts::HookRunInput;
-use crate::facts::PluginState;
-use crate::facts::PluginStateChangedInput;
-use crate::facts::PluginUsedInput;
 use crate::facts::SkillInvokedInput;
 use crate::facts::SubAgentThreadStartedInput;
 use crate::facts::ThreadInitializationMode;
@@ -467,12 +459,6 @@ impl AnalyticsReducer {
                 CustomAnalyticsFact::HookRun(input) => {
                     self.ingest_hook_run(input, out);
                 }
-                CustomAnalyticsFact::PluginUsed(input) => {
-                    self.ingest_plugin_used(input, out);
-                }
-                CustomAnalyticsFact::PluginStateChanged(input) => {
-                    self.ingest_plugin_state_changed(input, out);
-                }
             },
         }
     }
@@ -664,7 +650,6 @@ impl AnalyticsReducer {
                         product_client_id: Some(originator().value),
                         repo_url,
                         skill_scope: Some(skill_scope.to_string()),
-                        plugin_id: invocation.plugin_id,
                     },
                 },
             ));
@@ -697,32 +682,6 @@ impl AnalyticsReducer {
             event_type: "codex_hook_run",
             event_params: codex_hook_run_metadata(&tracking, hook),
         }));
-    }
-
-    fn ingest_plugin_used(&mut self, input: PluginUsedInput, out: &mut Vec<TrackEventRequest>) {
-        let PluginUsedInput { tracking, plugin } = input;
-        out.push(TrackEventRequest::PluginUsed(PluginUsedEventRequest {
-            event_type: "codex_plugin_used",
-            event_params: codex_plugin_used_metadata(&tracking, plugin),
-        }));
-    }
-
-    fn ingest_plugin_state_changed(
-        &mut self,
-        input: PluginStateChangedInput,
-        out: &mut Vec<TrackEventRequest>,
-    ) {
-        let PluginStateChangedInput { plugin, state } = input;
-        let event = PluginEventRequest {
-            event_type: plugin_state_event_type(state),
-            event_params: codex_plugin_metadata(plugin),
-        };
-        out.push(match state {
-            PluginState::Installed => TrackEventRequest::PluginInstalled(event),
-            PluginState::Uninstalled => TrackEventRequest::PluginUninstalled(event),
-            PluginState::Enabled => TrackEventRequest::PluginEnabled(event),
-            PluginState::Disabled => TrackEventRequest::PluginDisabled(event),
-        });
     }
 
     async fn ingest_response(

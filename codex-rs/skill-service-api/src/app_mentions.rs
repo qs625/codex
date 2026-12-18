@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use connectors_api::AppInfo;
 use connectors_api::metadata::connector_mention_slug;
-use plugin_service_api::TOOL_MENTION_SIGIL;
+use crate::TOOL_MENTION_SIGIL;
 
 use crate::injection::ToolMentionKind;
 use crate::injection::app_id_from_path;

@@ -53,14 +53,6 @@ impl AnalyticsEventsSink for AnalyticsEventsClient {
         self.track_hook_run(tracking, hook);
     }
 
-    fn track_plugin_used(
-        &self,
-        tracking: api::TrackEventsContext,
-        plugin: plugin_service_api::PluginTelemetryMetadata,
-    ) {
-        self.track_plugin_used(tracking, plugin);
-    }
-
     fn track_compaction(&self, event: api::CompactionEvent) {
         self.track_compaction(event);
     }

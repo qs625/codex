@@ -2,7 +2,7 @@
 //!
 //! Reproduces the production shape behind the 50-360ms config-keyed cold loads:
 //! N concurrent `skills_for_config` calls with *different* cwds (different cache
-//! keys) but the *same* user/system/plugin roots.
+//! keys) but the *same* user/system roots.
 //!
 //! It prints a breakdown table and asserts only structural facts (no wall-clock
 //! thresholds), so it is safe on a loaded CI box.
@@ -30,7 +30,6 @@ use super::skill_stack;
 use crate::manager::ROOT_SCAN_GLOBAL_CONCURRENCY;
 use crate::manager::SkillService;
 use file_system::LOCAL_FS;
-use plugin_service_api::PluginSkillRoot;
 use skill_service_api::SkillsLoadInput;
 use config_service::ConfigLayerStack;
 use std::fs;
@@ -45,11 +44,7 @@ const PROJECTS: usize = 16;
 const PROJECT_SKILLS: usize = 6;
 const USER_SKILLS: usize = 40;
 // Sized to the real install: `~/.agents/skills` is ~770 dirs / 39 SKILL.md,
-// `.morpheus/skills` ~33 dirs, `.morpheus/plugins/cache` ~330 dirs / 54
-// SKILL.md across ~10 plugin roots.
 const AGENTS_SKILLS: usize = 39;
-const PLUGIN_ROOTS: usize = 10;
-const PLUGIN_SKILLS_PER_ROOT: usize = 5;
 const FILLER_DIRS_PER_ROOT: usize = 18;
 /// Real `~/.agents/skills` holds ~776 directories, so the walk is dominated by
 /// directory descent rather than by SKILL.md parsing. Fill the agents root with
@@ -129,7 +124,6 @@ struct Fixture {
     codex_home: TempDir,
     home: TempDir,
     projects: Vec<TempDir>,
-    plugin_roots: Vec<AbsolutePathBuf>,
     config_layer_stack: ConfigLayerStack,
 }
 
@@ -145,20 +139,6 @@ fn fixture() -> Fixture {
         "agents",
         AGENTS_SKILLS,
     );
-
-    let plugin_roots: Vec<AbsolutePathBuf> = (0..PLUGIN_ROOTS)
-        .map(|index| {
-            let root = codex_home
-                .path()
-                .join("plugins/cache")
-                .join(format!("market-{index}"))
-                .join(format!("plugin-{index}"))
-                .join("local")
-                .join("skills");
-            populate_root(&root, &format!("plugin{index}"), PLUGIN_SKILLS_PER_ROOT);
-            root.abs()
-        })
-        .collect();
 
     let projects: Vec<TempDir> = (0..PROJECTS)
         .map(|index| {
@@ -177,7 +157,6 @@ fn fixture() -> Fixture {
         codex_home,
         home,
         projects,
-        plugin_roots,
         config_layer_stack,
     }
 }
@@ -185,15 +164,6 @@ fn fixture() -> Fixture {
 fn input_for(fixture: &Fixture, project: &TempDir) -> SkillsLoadInput {
     SkillsLoadInput::new(
         project.path().abs(),
-        fixture
-            .plugin_roots
-            .iter()
-            .cloned()
-            .map(|path| PluginSkillRoot {
-                path,
-                plugin_id: "bench-plugin@bench-market".to_string(),
-            })
-            .collect(),
         skill_stack(&fixture.config_layer_stack),
         bundled_skills_enabled_from_config_stack(&fixture.config_layer_stack),
     )
@@ -348,10 +318,10 @@ async fn cold_load_bench_shared_roots() {
         "each distinct cwd must be one cold config load"
     );
 
-    // Shared roots (legacy user, $HOME/.agents, system, plugin roots) must be
+    // Shared roots (legacy user, $HOME/.agents, system) must be
     // walked once total, not once per project: that is what the per-root
     // single-flight plus the per-root cache are supposed to guarantee.
-    let shared_roots = 1 + 1 + 1 + PLUGIN_ROOTS;
+    let shared_roots = 1 + 1 + 1;
     assert_eq!(
         first.walks,
         shared_roots + PROJECTS,
@@ -609,7 +579,7 @@ async fn cold_load_bench_per_session_services() {
     // This is the production shape: with no cross-instance sharing, every
     // session walks every shared root again. That is the cold-load cost we must
     // explain (and, if it dominates, remove).
-    let shared_roots = 1 + 1 + 1 + PLUGIN_ROOTS;
+    let shared_roots = 1 + 1 + 1;
     assert_eq!(
         walks,
         PROJECTS * (shared_roots + 1),

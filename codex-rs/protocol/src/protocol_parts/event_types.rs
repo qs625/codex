@@ -389,7 +389,6 @@ pub enum HookSource {
     Project,
     Mdm,
     SessionFlags,
-    Plugin,
     CloudRequirements,
     LegacyManagedConfigFile,
     LegacyManagedConfigMdm,

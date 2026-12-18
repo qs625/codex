@@ -555,61 +555,6 @@ client_request_definitions! {
         serialization: global("config"),
         response: v2::HooksListResponse,
     },
-    MarketplaceAdd => "marketplace/add" {
-        params: v2::MarketplaceAddParams,
-        serialization: global("config"),
-        response: v2::MarketplaceAddResponse,
-    },
-    MarketplaceRemove => "marketplace/remove" {
-        params: v2::MarketplaceRemoveParams,
-        serialization: global("config"),
-        response: v2::MarketplaceRemoveResponse,
-    },
-    MarketplaceUpgrade => "marketplace/upgrade" {
-        params: v2::MarketplaceUpgradeParams,
-        serialization: global("config"),
-        response: v2::MarketplaceUpgradeResponse,
-    },
-    PluginList => "plugin/list" {
-        params: v2::PluginListParams,
-        serialization: None,
-        response: v2::PluginListResponse,
-    },
-    PluginRead => "plugin/read" {
-        params: v2::PluginReadParams,
-        serialization: None,
-        response: v2::PluginReadResponse,
-    },
-    PluginSkillRead => "plugin/skill/read" {
-        params: v2::PluginSkillReadParams,
-        serialization: global("config"),
-        response: v2::PluginSkillReadResponse,
-    },
-    PluginShareSave => "plugin/share/save" {
-        params: v2::PluginShareSaveParams,
-        serialization: global("config"),
-        response: v2::PluginShareSaveResponse,
-    },
-    PluginShareUpdateTargets => "plugin/share/updateTargets" {
-        params: v2::PluginShareUpdateTargetsParams,
-        serialization: global("config"),
-        response: v2::PluginShareUpdateTargetsResponse,
-    },
-    PluginShareList => "plugin/share/list" {
-        params: v2::PluginShareListParams,
-        serialization: global("config"),
-        response: v2::PluginShareListResponse,
-    },
-    PluginShareCheckout => "plugin/share/checkout" {
-        params: v2::PluginShareCheckoutParams,
-        serialization: global("config"),
-        response: v2::PluginShareCheckoutResponse,
-    },
-    PluginShareDelete => "plugin/share/delete" {
-        params: v2::PluginShareDeleteParams,
-        serialization: global("config"),
-        response: v2::PluginShareDeleteResponse,
-    },
     AppsList => "app/list" {
         params: v2::AppsListParams,
         serialization: None,
@@ -666,16 +611,6 @@ client_request_definitions! {
         params: v2::SkillsConfigWriteParams,
         serialization: global("config"),
         response: v2::SkillsConfigWriteResponse,
-    },
-    PluginInstall => "plugin/install" {
-        params: v2::PluginInstallParams,
-        serialization: global("config"),
-        response: v2::PluginInstallResponse,
-    },
-    PluginUninstall => "plugin/uninstall" {
-        params: v2::PluginUninstallParams,
-        serialization: global("config"),
-        response: v2::PluginUninstallResponse,
     },
     ThreadInput => "thread/input" {
         params: v2::ThreadInputParams,

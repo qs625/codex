@@ -20,7 +20,6 @@ pub struct SkillMetadata {
     /// Path to the SKILLS.md file that declares this skill.
     pub path_to_skills_md: AbsolutePathBuf,
     pub scope: SkillScope,
-    pub plugin_id: Option<String>,
 }
 
 impl SkillMetadata {
@@ -55,31 +54,22 @@ pub struct SkillPolicy {
     pub products: Vec<Product>,
 }
 
-pub use plugin_service_api::SkillInterface;
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillInterface {
+    pub display_name: Option<String>,
+    pub short_description: Option<String>,
+    pub icon_small: Option<AbsolutePathBuf>,
+    pub icon_large: Option<AbsolutePathBuf>,
+    pub brand_color: Option<String>,
+    pub default_prompt: Option<String>,
+}
 
 #[cfg(test)]
 mod skill_interface_tests {
     use super::SkillInterface;
     use utils_absolute_path::AbsolutePathBuf;
     use serde_json::json;
-
-    #[test]
-    fn skill_interface_old_path_preserves_shared_identity_and_eq() {
-        fn require_eq<T: Eq>(value: T) -> T {
-            value
-        }
-        let shared = plugin_service_api::SkillInterface {
-            display_name: Some("Display".to_string()),
-            short_description: Some("Short".to_string()),
-            icon_small: None,
-            icon_large: None,
-            brand_color: None,
-            default_prompt: None,
-        };
-        let old_path: SkillInterface = require_eq(shared.clone());
-        let shared_again: plugin_service_api::SkillInterface = old_path;
-        assert_eq!(shared_again, shared);
-    }
 
     #[test]
     fn skill_interface_preserves_literal_camel_case_contract() {

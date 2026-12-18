@@ -19,7 +19,6 @@ use file_system::LOCAL_FS;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_absolute_path::test_support::PathBufExt;
 use utils_absolute_path::test_support::PathExt;
-use plugin_service_api::PluginSkillRoot;
 use pretty_assertions::assert_eq;
 use skill_service_api::SkillConfigLayerStack;
 use std::collections::HashSet;
@@ -55,34 +54,6 @@ fn write_repo_skill(cwd: &TempDir, name: &str) -> PathBuf {
     root
 }
 
-fn write_plugin_skill(
-    codex_home: &TempDir,
-    marketplace: &str,
-    plugin_name: &str,
-    dir: &str,
-    name: &str,
-    description: &str,
-) -> PathBuf {
-    let plugin_root = codex_home
-        .path()
-        .join("plugins/cache")
-        .join(marketplace)
-        .join(plugin_name)
-        .join("local");
-    let skill_dir = plugin_root.join("skills").join(dir);
-    fs::create_dir_all(plugin_root.join(".codex-plugin")).unwrap();
-    fs::create_dir_all(&skill_dir).unwrap();
-    fs::write(
-        plugin_root.join(".codex-plugin/plugin.json"),
-        format!(r#"{{"name":"{plugin_name}"}}"#),
-    )
-    .unwrap();
-    let content = format!("---\nname: {name}\ndescription: {description}\n---\n\n# Body\n");
-    let skill_path = skill_dir.join("SKILL.md");
-    fs::write(&skill_path, content).unwrap();
-    skill_path
-}
-
 fn test_skill(name: &str, path: PathBuf) -> SkillMetadata {
     SkillMetadata {
         name: name.to_string(),
@@ -96,7 +67,6 @@ fn test_skill(name: &str, path: PathBuf) -> SkillMetadata {
             .canonicalize()
             .expect("skill path should canonicalize"),
         scope: SkillScope::User,
-        plugin_id: None,
     }
 }
 
@@ -175,35 +145,18 @@ async fn skills_for_config_with_stack(
     skill_service: &SkillService,
     cwd: &TempDir,
     config_layer_stack: &ConfigLayerStack,
-    effective_skill_roots: &[AbsolutePathBuf],
 ) -> SkillLoadOutcome {
-    skills_for_config_with_allowlist(
-        skill_service,
-        cwd,
-        config_layer_stack,
-        effective_skill_roots,
-        None,
-    )
-    .await
+    skills_for_config_with_allowlist(skill_service, cwd, config_layer_stack, None).await
 }
 
 async fn skills_for_config_with_allowlist(
     skill_service: &SkillService,
     cwd: &TempDir,
     config_layer_stack: &ConfigLayerStack,
-    effective_skill_roots: &[AbsolutePathBuf],
     allowlist_patterns: Option<Vec<String>>,
 ) -> SkillLoadOutcome {
     let skills_input = SkillsLoadInput::new(
         cwd.path().abs(),
-        effective_skill_roots
-            .iter()
-            .cloned()
-            .map(|path| PluginSkillRoot {
-                path,
-                plugin_id: "test-plugin@test".to_string(),
-            })
-            .collect(),
         skill_stack(config_layer_stack),
         bundled_skills_enabled_from_config_stack(config_layer_stack),
     )
@@ -244,7 +197,7 @@ async fn skills_for_config_reuses_cache_for_same_effective_config() {
 
     write_user_skill(&codex_home, "a", "skill-a", "from a");
     let outcome1 =
-        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack).await;
     assert!(
         outcome1.skills.iter().any(|s| s.name == "skill-a"),
         "expected skill-a to be discovered"
@@ -254,7 +207,7 @@ async fn skills_for_config_reuses_cache_for_same_effective_config() {
     // entry because the effective skill config is unchanged.
     write_user_skill(&codex_home, "b", "skill-b", "from b");
     let outcome2 =
-        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack).await;
     assert_eq!(outcome2.errors, outcome1.errors);
     assert_eq!(outcome2.skills, outcome1.skills);
 }
@@ -278,7 +231,7 @@ async fn skills_for_config_reflects_edited_skill_body_after_cache_clear() {
 
     write_user_skill(&codex_home, "a", "skill-a", "first description");
     let before =
-        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack).await;
     let before_description = before
         .skills
         .iter()
@@ -292,7 +245,7 @@ async fn skills_for_config_reflects_edited_skill_body_after_cache_clear() {
     skill_service.clear_cache();
 
     let after =
-        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack).await;
     let after_description = after
         .skills
         .iter()
@@ -305,57 +258,6 @@ async fn skills_for_config_reflects_edited_skill_body_after_cache_clear() {
     );
 }
 
-#[tokio::test]
-async fn skills_for_config_disables_plugin_skills_by_name() {
-    let codex_home = tempfile::tempdir().expect("tempdir");
-    let cwd = tempfile::tempdir().expect("tempdir");
-    let skill_path = write_plugin_skill(
-        &codex_home,
-        "test",
-        "sample",
-        "sample-search",
-        "sample-search",
-        "search sample data",
-    );
-    let config_layer_stack = config_stack(
-        &codex_home,
-        &name_toggle_config("sample:sample-search", /*enabled*/ false),
-    );
-    let plugin_skill_root = skill_path
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("plugin skill should live under a skills root")
-        .abs();
-    let skill_service = SkillService::new(
-        codex_home.path().abs(),
-        /*bundled_skills_enabled*/ true,
-    );
-
-    let outcome = skills_for_config_with_stack(
-        &skill_service,
-        &cwd,
-        &config_layer_stack,
-        &[plugin_skill_root],
-    )
-    .await;
-    let skill = outcome
-        .skills
-        .iter()
-        .find(|skill| skill.name == "sample:sample-search")
-        .expect("plugin skill should load");
-    let skill_path = dunce::canonicalize(skill_path)
-        .expect("skill path should canonicalize")
-        .abs();
-
-    assert_eq!(skill.path_to_skills_md, skill_path);
-    assert!(outcome.disabled_paths.contains(&skill.path_to_skills_md));
-    assert!(
-        !outcome
-            .allowed_skills_for_implicit_invocation()
-            .iter()
-            .any(|allowed_skill| allowed_skill.path_to_skills_md == skill.path_to_skills_md)
-    );
-}
 
 #[tokio::test]
 async fn skills_for_config_applies_allowlist_patterns() {
@@ -376,7 +278,6 @@ async fn skills_for_config_applies_allowlist_patterns() {
     write_user_skill(&codex_home, "code-review", "code-review", "review code");
     let skills_input = SkillsLoadInput::new(
         cwd.path().abs(),
-        Vec::new(),
         skill_stack(&config_layer_stack),
         bundled_skills_enabled_from_config_stack(&config_layer_stack),
     )
@@ -430,7 +331,6 @@ async fn different_allowlists_share_one_scan_but_keep_their_own_filter() {
         &skill_service,
         &cwd,
         &config_layer_stack,
-        &[],
         Some(vec!["alpha-*".to_string()]),
     )
     .await;
@@ -444,7 +344,6 @@ async fn different_allowlists_share_one_scan_but_keep_their_own_filter() {
         &skill_service,
         &cwd,
         &config_layer_stack,
-        &[],
         Some(vec!["beta-*".to_string()]),
     )
     .await;
@@ -513,7 +412,6 @@ async fn same_allowlist_hits_the_cache_on_the_second_call() {
         &skill_service,
         &cwd,
         &config_layer_stack,
-        &[],
         allowlist.clone(),
     )
     .await;
@@ -521,7 +419,6 @@ async fn same_allowlist_hits_the_cache_on_the_second_call() {
         &skill_service,
         &cwd,
         &config_layer_stack,
-        &[],
         allowlist,
     )
     .await;
@@ -555,7 +452,6 @@ async fn changed_skill_config_rules_still_miss() {
         &skill_service,
         &cwd,
         &enabled_stack,
-        &[],
         Some(vec!["alpha-*".to_string()]),
     )
     .await;
@@ -569,7 +465,6 @@ async fn changed_skill_config_rules_still_miss() {
         &skill_service,
         &cwd,
         &disabled_stack,
-        &[],
         Some(vec!["alpha-*".to_string()]),
     )
     .await;
@@ -610,7 +505,6 @@ async fn changed_roots_still_miss() {
         &skill_service,
         &project_a,
         &config_layer_stack,
-        &[],
         allowlist.clone(),
     )
     .await;
@@ -618,7 +512,6 @@ async fn changed_roots_still_miss() {
         &skill_service,
         &project_b,
         &config_layer_stack,
-        &[],
         allowlist,
     )
     .await;
@@ -653,7 +546,6 @@ async fn unfiltered_and_filtered_callers_do_not_leak_through_the_cache() {
         &skill_service,
         &cwd,
         &config_layer_stack,
-        &[],
         None,
     )
     .await;
@@ -665,7 +557,6 @@ async fn unfiltered_and_filtered_callers_do_not_leak_through_the_cache() {
         &skill_service,
         &cwd,
         &config_layer_stack,
-        &[],
         Some(vec!["alpha-*".to_string()]),
     )
     .await;
@@ -709,7 +600,6 @@ async fn unfiltered_and_filtered_callers_do_not_leak_through_the_cache() {
         &service2,
         &cwd2,
         &stack2,
-        &[],
         Some(vec!["alpha-*".to_string()]),
     )
     .await;
@@ -720,7 +610,6 @@ async fn unfiltered_and_filtered_callers_do_not_leak_through_the_cache() {
         &service2,
         &cwd2,
         &stack2,
-        &[],
         None,
     )
     .await;
@@ -758,7 +647,6 @@ async fn empty_allowlist_disables_all_skills() {
         &skill_service,
         &cwd,
         &config_layer_stack,
-        &[],
         Some(Vec::new()),
     )
     .await;
@@ -804,7 +692,6 @@ async fn skills_for_cwd_loads_repo_and_user_roots_with_local_fs() {
     .expect("valid config layer stack");
     let skills_input = SkillsLoadInput::new(
         cwd.path().abs(),
-        Vec::new(),
         skill_stack(&config_layer_stack),
         bundled_skills_enabled_from_config_stack(&config_layer_stack),
     );
@@ -874,7 +761,6 @@ async fn skills_for_cwd_without_fs_falls_back_to_local_repo_roots() {
     .expect("valid config layer stack");
     let skills_input = SkillsLoadInput::new(
         cwd.path().abs(),
-        Vec::new(),
         skill_stack(&config_layer_stack),
         bundled_skills_enabled_from_config_stack(&config_layer_stack),
     );
@@ -929,7 +815,7 @@ async fn skills_for_config_excludes_bundled_skills_when_disabled_in_config() {
     .expect("rewrite bundled skill");
 
     let outcome =
-        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack).await;
     assert!(
         outcome
             .skills
@@ -962,7 +848,7 @@ async fn user_only_discovery_excludes_project_roots_and_project_disable_rules() 
         Some(project_folder.abs()), false,
     ));
     let mut input = SkillsLoadInput::new(
-        cwd.path().abs(), vec![], SkillConfigLayerStack::new(entries), true,
+        cwd.path().abs(), SkillConfigLayerStack::new(entries), true,
     );
     input.include_project_sources = false;
     let service = SkillService::new(home.path().abs(), false);
@@ -977,33 +863,6 @@ async fn user_only_discovery_excludes_project_roots_and_project_disable_rules() 
     assert!(configured.is_skill_enabled(user));
 }
 
-#[tokio::test]
-async fn local_disk_preview_does_not_replace_shared_plugin_cwd_cache() {
-    let home = tempfile::tempdir().unwrap();
-    let cwd = tempfile::tempdir().unwrap();
-    let stack = config_stack(&home, "");
-    let service = SkillService::new(home.path().abs(), false);
-    let plugin_path = write_plugin_skill(&home, "market", "plugin", "demo", "plugin-skill", "plugin");
-    let plugin_root = plugin_path.parent().unwrap().parent().unwrap().abs();
-    let normal = SkillsLoadInput::new(
-        cwd.path().abs(),
-        vec![PluginSkillRoot { path: plugin_root, plugin_id: "plugin@market".into() }],
-        skill_stack(&stack), false,
-    );
-    let before = service.skills_for_cwd(&normal, false, Some(Arc::clone(&LOCAL_FS))).await;
-    assert!(before.skills.iter().any(|skill| skill.name == "plugin:plugin-skill"));
-    let preview = SkillsLoadInput::new(cwd.path().abs(), vec![], skill_stack(&stack), false);
-    let preview_result = service.skills_for_cwd(&preview, true, None).await;
-    assert!(preview_result.skills.iter().all(|skill| skill.name != "plugin:plugin-skill"));
-    let after = service.skills_for_cwd(&normal, false, Some(Arc::clone(&LOCAL_FS))).await;
-    assert!(after.skills.iter().any(|skill| skill.name == "plugin:plugin-skill"));
-    // The fresh local preview also bypasses reads of the old cwd cache.
-    write_user_skill(&home, "new", "fresh-user-skill", "fresh");
-    let fresh = service.skills_for_cwd(&preview, true, None).await;
-    assert!(fresh.skills.iter().any(|skill| skill.name == "fresh-user-skill"));
-    let still_cached = service.skills_for_cwd(&normal, false, Some(Arc::clone(&LOCAL_FS))).await;
-    assert!(still_cached.skills.iter().all(|skill| skill.name != "fresh-user-skill"));
-}
 
 #[tokio::test]
 async fn skills_for_cwd_uses_cached_result_until_force_reload() {
@@ -1014,10 +873,9 @@ async fn skills_for_cwd_uses_cached_result_until_force_reload() {
         codex_home.path().abs(),
         /*bundled_skills_enabled*/ true,
     );
-    let _ = skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack, &[]).await;
+    let _ = skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack).await;
     let base_input = SkillsLoadInput::new(
         cwd.path().abs(),
-        Vec::new(),
         skill_stack(&config_layer_stack),
         bundled_skills_enabled_from_config_stack(&config_layer_stack),
     );
@@ -1231,7 +1089,6 @@ async fn skills_for_config_ignores_cwd_cache_when_session_flags_reenable_skill()
     );
     let parent_input = SkillsLoadInput::new(
         cwd.path().abs(),
-        Vec::new(),
         skill_stack(&parent_stack),
         bundled_skills_enabled_from_config_stack(&parent_stack),
     );
@@ -1250,7 +1107,7 @@ async fn skills_for_config_ignores_cwd_cache_when_session_flags_reenable_skill()
         .expect("demo skill should be discovered");
     assert_eq!(parent_outcome.is_skill_enabled(parent_skill), false);
 
-    let child_outcome = skills_for_config_with_stack(&skill_service, &cwd, &child_stack, &[]).await;
+    let child_outcome = skills_for_config_with_stack(&skill_service, &cwd, &child_stack).await;
     let child_skill = child_outcome
         .skills
         .iter()
@@ -1277,13 +1134,13 @@ async fn distinct_cwds_reuse_shared_root_scans_and_keep_repo_skills() {
     write_repo_skill(&project_b, "project-b");
 
     let first_a =
-        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack).await;
     assert!(first_a.skills.iter().any(|skill| skill.name == "project-a"));
     assert!(first_a.skills.iter().any(|skill| skill.name == "shared-user-skill"));
     let scans_after_a = skill_service.root_scan_count();
 
     let first_b =
-        skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack).await;
     assert!(first_b.skills.iter().any(|skill| skill.name == "project-b"));
     assert!(first_b.skills.iter().any(|skill| skill.name == "shared-user-skill"));
     let scans_after_b = skill_service.root_scan_count();
@@ -1311,31 +1168,15 @@ async fn cached_root_scans_assemble_the_same_outcome_as_a_fresh_scan() {
     let codex_home = tempfile::tempdir().expect("tempdir");
     let project = tempfile::tempdir().expect("tempdir");
     write_user_skill(&codex_home, "shared", "shared-user-skill", "shared");
-    let plugin_skill = write_plugin_skill(
-        &codex_home,
-        "market",
-        "probe",
-        "probe-dir",
-        "probe-plugin-skill",
-        "from plugin",
-    );
-    let plugin_root = plugin_skill.parent().unwrap().parent().unwrap().to_path_buf();
     let config_layer_stack = config_stack(&codex_home, "");
     let skill_service = SkillService::new(codex_home.path().abs(), /*bundled_skills_enabled*/ true);
     write_repo_skill(&project, "project-a");
-    let plugin_roots = vec![AbsolutePathBuf::try_from(plugin_root).unwrap()];
 
-    let warm =
-        skills_for_config_with_stack(&skill_service, &project, &config_layer_stack, &plugin_roots)
-            .await;
-    let cached =
-        skills_for_config_with_stack(&skill_service, &project, &config_layer_stack, &plugin_roots)
-            .await;
+    let warm = skills_for_config_with_stack(&skill_service, &project, &config_layer_stack).await;
+    let cached = skills_for_config_with_stack(&skill_service, &project, &config_layer_stack).await;
     let fresh_service =
         SkillService::new(codex_home.path().abs(), /*bundled_skills_enabled*/ true);
-    let fresh =
-        skills_for_config_with_stack(&fresh_service, &project, &config_layer_stack, &plugin_roots)
-            .await;
+    let fresh = skills_for_config_with_stack(&fresh_service, &project, &config_layer_stack).await;
 
     let names = |outcome: &SkillLoadOutcome| {
         outcome
@@ -1351,18 +1192,8 @@ async fn cached_root_scans_assemble_the_same_outcome_as_a_fresh_scan() {
 
     // Independent reference: walk the same roots with the legacy whole-scan
     // entry point (no per-root cache) and compare element by element.
-    // Use the same plugin id as the cached path so a `plugin_id`/`scope`
-    // divergence would also be caught.
     let input = SkillsLoadInput::new(
         project.path().abs(),
-        plugin_roots
-            .iter()
-            .cloned()
-            .map(|path| PluginSkillRoot {
-                path,
-                plugin_id: "test-plugin@test".to_string(),
-            })
-            .collect(),
         skill_stack(&config_layer_stack),
         bundled_skills_enabled_from_config_stack(&config_layer_stack),
     );
@@ -1370,7 +1201,7 @@ async fn cached_root_scans_assemble_the_same_outcome_as_a_fresh_scan() {
         .skill_roots_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
         .await;
     let reference = crate::loader::load_skills_from_roots_whole_scan_for_tests(roots).await;
-    // Full structural equality: name, description, scope, plugin id, path,
+    // Full structural equality: name, description, scope, path,
     // dependencies and policy all have to match the independent reference.
     assert_eq!(cached.skills, reference.skills);
     assert_eq!(cached.errors, reference.errors);
@@ -1396,12 +1227,12 @@ async fn invalidating_a_shared_root_forces_it_to_be_rescanned() {
     let shared_root = codex_home.path().join("skills");
 
     let _ =
-        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack).await;
     let scans_before = skill_service.root_scan_count();
 
     skill_service.invalidate_cache_for_paths(&[repo_root_b]);
     let _ =
-        skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack).await;
     let scans_after_unrelated = skill_service.root_scan_count();
     assert_eq!(
         scans_after_unrelated - scans_before,
@@ -1411,7 +1242,7 @@ async fn invalidating_a_shared_root_forces_it_to_be_rescanned() {
 
     skill_service.invalidate_cache_for_paths(&[shared_root.clone()]);
     let reloaded =
-        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack).await;
     assert!(
         reloaded
             .skills
@@ -1435,7 +1266,7 @@ async fn invalidating_a_shared_root_forces_it_to_be_rescanned() {
     .unwrap();
     skill_service.invalidate_cache_for_paths(&[skill_md]);
     let refreshed =
-        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack).await;
     assert!(
         refreshed.skills.iter().any(|skill| {
             skill.name == "shared-user-skill" && skill.description == "edited description"
@@ -1463,17 +1294,17 @@ async fn invalidating_paths_keeps_unrelated_cwd_cached() {
     let repo_root_b = write_repo_skill(&project_b, "project-b");
 
     let first_a =
-        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack).await;
     assert!(first_a.skills.iter().any(|skill| skill.name == "project-a"));
     let first_b =
-        skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack).await;
     assert!(first_b.skills.iter().any(|skill| skill.name == "project-b"));
     assert_eq!(skill_service.config_load_count(), 2, "distinct roots miss");
 
     // Project B attaches its watcher; project A's entry must survive.
     skill_service.invalidate_cache_for_paths(&[repo_root_b]);
     let _ =
-        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack).await;
     assert_eq!(
         skill_service.config_load_count(),
         2,
@@ -1483,7 +1314,7 @@ async fn invalidating_paths_keeps_unrelated_cwd_cached() {
     // Project A's own root is invalidated, so its next load is a real miss.
     skill_service.invalidate_cache_for_paths(&[repo_root_a]);
     let _ =
-        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack).await;
     assert_eq!(
         skill_service.config_load_count(),
         3,
@@ -1504,13 +1335,13 @@ async fn invalidating_nested_changed_file_matches_its_skill_root() {
     );
     let repo_root = write_repo_skill(&project, "project-skill");
 
-    let _ = skills_for_config_with_stack(&skill_service, &project, &config_layer_stack, &[]).await;
+    let _ = skills_for_config_with_stack(&skill_service, &project, &config_layer_stack).await;
     assert_eq!(skill_service.config_load_count(), 1);
 
     let changed = repo_root.join("project-skill").join("SKILL.md");
     skill_service.invalidate_cache_for_paths(&[changed]);
     let reloaded =
-        skills_for_config_with_stack(&skill_service, &project, &config_layer_stack, &[]).await;
+        skills_for_config_with_stack(&skill_service, &project, &config_layer_stack).await;
     assert_eq!(
         skill_service.config_load_count(),
         2,
@@ -1524,7 +1355,7 @@ async fn invalidating_nested_changed_file_matches_its_skill_root() {
     );
 }
 
-/// The full clear stays available for explicit invalidation paths (plugin
+/// The full clear stays available for explicit invalidation paths (cwd
 /// install, config reload), which must keep dropping every entry.
 ///
 /// A cwd cache entry must also be invalidated when a root it scanned was
@@ -1543,7 +1374,6 @@ async fn invalidating_a_root_with_no_skills_still_evicts_the_cwd_entry() {
     fs::create_dir_all(&repo_root).expect("create empty repo skills root");
     let input = SkillsLoadInput::new(
         project.path().abs(),
-        Vec::new(),
         skill_stack(&config_layer_stack),
         bundled_skills_enabled_from_config_stack(&config_layer_stack),
     );
@@ -1584,13 +1414,13 @@ async fn full_clear_still_drops_all_entries() {
     write_repo_skill(&project_a, "project-a");
     write_repo_skill(&project_b, "project-b");
 
-    let _ = skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
-    let _ = skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+    let _ = skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack).await;
+    let _ = skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack).await;
     assert_eq!(skill_service.config_load_count(), 2);
 
     skill_service.clear_cache();
-    let _ = skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
-    let _ = skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+    let _ = skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack).await;
+    let _ = skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack).await;
     assert_eq!(
         skill_service.config_load_count(),
         4,
@@ -1613,35 +1443,13 @@ async fn concurrent_root_scan_matches_serial_reference() {
     write_user_skill(&codex_home, "zeta", "zeta-user-skill", "zeta");
     write_repo_skill(&project, "project-a");
     write_repo_skill(&project, "project-b");
-    let plugin_skill = write_plugin_skill(
-        &codex_home,
-        "test-marketplace",
-        "test-plugin",
-        "plugin-dir",
-        "plugin-skill",
-        "from plugin",
-    );
-    let plugin_root = plugin_skill
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("plugin skill has a root")
-        .to_path_buf();
     let config_layer_stack = config_stack(&codex_home, "");
     let skill_service = SkillService::new(
         codex_home.path().abs(),
         /*bundled_skills_enabled*/ true,
     );
-    let plugin_roots = vec![AbsolutePathBuf::try_from(plugin_root).unwrap()];
     let input = SkillsLoadInput::new(
         project.path().abs(),
-        plugin_roots
-            .iter()
-            .cloned()
-            .map(|path| PluginSkillRoot {
-                path,
-                plugin_id: "test-plugin@test".to_string(),
-            })
-            .collect(),
         skill_stack(&config_layer_stack),
         bundled_skills_enabled_from_config_stack(&config_layer_stack),
     );
@@ -1658,7 +1466,7 @@ async fn concurrent_root_scan_matches_serial_reference() {
         scopes.contains(&SkillScope::Repo)
             && scopes.contains(&SkillScope::User)
             && scopes.contains(&SkillScope::System),
-        "fixture must span repo, user and system roots so scope/plugin ordering is exercised: {scopes:?}"
+        "fixture must span repo, user and system roots so scope ordering is exercised: {scopes:?}"
     );
 
     // Serial reference: the same per-root scans, folded one root at a time with
@@ -1691,11 +1499,11 @@ async fn concurrent_root_scan_matches_serial_reference() {
     assert_eq!(
         concurrent_roots
             .iter()
-            .map(|root| (root.path.clone(), root.scope, root.plugin_id.clone()))
+            .map(|root| (root.path.clone(), root.scope))
             .collect::<Vec<_>>(),
         roots
             .iter()
-            .map(|root| (root.path.clone(), root.scope, root.plugin_id.clone()))
+            .map(|root| (root.path.clone(), root.scope))
             .collect::<Vec<_>>(),
         "root discovery must be deterministic between the reference and concurrent load"
     );
@@ -1703,16 +1511,9 @@ async fn concurrent_root_scan_matches_serial_reference() {
     let concurrent = skill_service
         .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
         .await;
-    assert!(
-        concurrent
-            .skills
-            .iter()
-            .any(|skill| skill.plugin_id.is_some()),
-        "fixture must discover a plugin-scoped skill so plugin_id ordering is exercised"
-    );
     let scans = skill_service.root_scan_count() - scans_before;
 
-    // Full structural equality: order, name, description, scope, plugin id,
+    // Full structural equality: order, name, description, scope,
     // source path, errors and load context all have to match.
     assert_eq!(
         concurrent.skills, serial.skills,
@@ -1768,7 +1569,6 @@ async fn concurrent_distinct_keys_share_root_single_flight() {
         .skill_roots_for_config(
             &SkillsLoadInput::new(
                 project_a.path().abs(),
-                Vec::new(),
                 skill_stack(&config_layer_stack),
                 bundled_skills_enabled_from_config_stack(&config_layer_stack),
             ),
@@ -1779,7 +1579,6 @@ async fn concurrent_distinct_keys_share_root_single_flight() {
         .skill_roots_for_config(
             &SkillsLoadInput::new(
                 project_b.path().abs(),
-                Vec::new(),
                 skill_stack(&config_layer_stack),
                 bundled_skills_enabled_from_config_stack(&config_layer_stack),
             ),
@@ -1787,17 +1586,13 @@ async fn concurrent_distinct_keys_share_root_single_flight() {
         )
         .await;
     // Identify roots by the same identity `RootScanCacheKey` uses (path +
-    // scope rank + plugin id), so the expectation tracks the real key rather
+    // scope rank), so the expectation tracks the real key rather
     // than assuming a path is unique across scopes.
     let distinct: HashSet<_> = roots_a
         .iter()
         .chain(roots_b.iter())
         .map(|root| {
-            (
-                root.path.clone(),
-                scope_rank(root.scope),
-                root.plugin_id.clone(),
-            )
+            (root.path.clone(), scope_rank(root.scope))
         })
         .collect();
 
@@ -1805,14 +1600,14 @@ async fn concurrent_distinct_keys_share_root_single_flight() {
         let service = Arc::clone(&service);
         let stack = config_layer_stack.clone();
         tokio::spawn(async move {
-            skills_for_config_with_stack(&service, &project_a, &stack, &[]).await
+            skills_for_config_with_stack(&service, &project_a, &stack).await
         })
     };
     let b = {
         let service = Arc::clone(&service);
         let stack = config_layer_stack.clone();
         tokio::spawn(async move {
-            skills_for_config_with_stack(&service, &project_b, &stack, &[]).await
+            skills_for_config_with_stack(&service, &project_b, &stack).await
         })
     };
 
@@ -1884,7 +1679,6 @@ async fn concurrent_loads_respect_global_root_scan_bound() {
         handles.push(tokio::spawn(async move {
             let input = SkillsLoadInput::new(
                 cwd,
-                Vec::new(),
                 skill_stack(&stack),
                 bundled_skills_enabled_from_config_stack(&stack),
             );

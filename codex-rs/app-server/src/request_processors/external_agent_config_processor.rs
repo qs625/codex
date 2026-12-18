@@ -5,7 +5,6 @@ use crate::config::external_agent_config::ExternalAgentConfigMigrationItem as Co
 use crate::config::external_agent_config::ExternalAgentConfigMigrationItemType as CoreMigrationItemType;
 use crate::config::external_agent_config::ExternalAgentConfigService;
 use crate::config::external_agent_config::NamedMigration as CoreNamedMigration;
-use crate::config::external_agent_config::PendingPluginImport;
 use crate::config_manager::ConfigManager;
 use crate::error_code::internal_error;
 use crate::error_code::invalid_params;
@@ -23,7 +22,6 @@ use app_server_protocol::HookMigration;
 use app_server_protocol::JSONRPCErrorError;
 use app_server_protocol::McpServerMigration;
 use app_server_protocol::MigrationDetails;
-use app_server_protocol::PluginsMigration;
 use app_server_protocol::ServerNotification;
 use arg0::Arg0DispatchPaths;
 use external_agent_sessions::ExternalAgentSessionMigration as CoreSessionMigration;
@@ -31,7 +29,6 @@ use external_agent_sessions::ImportedExternalAgentSession;
 use external_agent_sessions::PendingSessionImport;
 use external_agent_sessions::prepare_validated_session_imports;
 use external_agent_sessions::record_imported_session;
-use plugin_service::PluginsManager;
 use protocol::ThreadId;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::RolloutItem;
@@ -56,7 +53,6 @@ pub(crate) struct ExternalAgentConfigRequestProcessor {
     session_import_permits: Arc<Semaphore>,
     thread_service: Arc<ThreadService>,
     skill_service: SharedSkillServiceApi,
-    plugins_manager: Arc<PluginsManager>,
     config_manager: ConfigManager,
     config_processor: ConfigRequestProcessor,
     arg0_paths: Arg0DispatchPaths,
@@ -68,7 +64,6 @@ impl ExternalAgentConfigRequestProcessor {
         outgoing: Arc<OutgoingMessageSender>,
         thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,
-        plugins_manager: Arc<PluginsManager>,
         config_manager: ConfigManager,
         config_processor: ConfigRequestProcessor,
         arg0_paths: Arg0DispatchPaths,
@@ -81,7 +76,6 @@ impl ExternalAgentConfigRequestProcessor {
             session_import_permits: Arc::new(Semaphore::new(1)),
             thread_service,
             skill_service,
-            plugins_manager,
             config_manager,
             config_processor,
             arg0_paths,
@@ -115,9 +109,6 @@ impl ExternalAgentConfigRequestProcessor {
                         CoreMigrationItemType::AgentsMd => {
                             ExternalAgentConfigMigrationItemType::AgentsMd
                         }
-                        CoreMigrationItemType::Plugins => {
-                            ExternalAgentConfigMigrationItemType::Plugins
-                        }
                         CoreMigrationItemType::McpServerConfig => {
                             ExternalAgentConfigMigrationItemType::McpServerConfig
                         }
@@ -135,14 +126,6 @@ impl ExternalAgentConfigRequestProcessor {
                     description: migration_item.description,
                     cwd: migration_item.cwd,
                     details: migration_item.details.map(|details| MigrationDetails {
-                        plugins: details
-                            .plugins
-                            .into_iter()
-                            .map(|plugin| PluginsMigration {
-                                marketplace_name: plugin.marketplace_name,
-                                plugin_names: plugin.plugin_names,
-                            })
-                            .collect(),
                         sessions: details
                             .sessions
                             .into_iter()
@@ -189,14 +172,8 @@ impl ExternalAgentConfigRequestProcessor {
     ) -> Result<(), JSONRPCErrorError> {
         let needs_runtime_refresh = migration_items_need_runtime_refresh(&params.migration_items);
         let has_migration_items = !params.migration_items.is_empty();
-        let has_plugin_imports = params.migration_items.iter().any(|item| {
-            matches!(
-                item.item_type,
-                ExternalAgentConfigMigrationItemType::Plugins
-            )
-        });
         let pending_session_imports = self.validate_pending_session_imports(&params)?;
-        let pending_plugin_imports = self.import_external_agent_config(params).await?;
+        self.import_external_agent_config(params).await?;
         if needs_runtime_refresh {
             self.config_processor.handle_config_mutation().await;
         }
@@ -208,9 +185,7 @@ impl ExternalAgentConfigRequestProcessor {
             return Ok(());
         }
 
-        let has_background_imports =
-            !pending_plugin_imports.is_empty() || !pending_session_imports.is_empty();
-        if !has_background_imports {
+        if pending_session_imports.is_empty() {
             self.outgoing
                 .send_server_notification(ServerNotification::ExternalAgentConfigImportCompleted(
                     ExternalAgentConfigImportCompletedNotification {},
@@ -221,10 +196,7 @@ impl ExternalAgentConfigRequestProcessor {
 
         let session_import_permits = Arc::clone(&self.session_import_permits);
         let session_processor = self.clone();
-        let plugin_processor = self.clone();
-        let skill_service = Arc::clone(&self.skill_service);
         let outgoing = Arc::clone(&self.outgoing);
-        let plugins_manager = Arc::clone(&self.plugins_manager);
         tokio::spawn(async move {
             let session_imports = async move {
                 if !pending_session_imports.is_empty() {
@@ -256,27 +228,7 @@ impl ExternalAgentConfigRequestProcessor {
                     }
                 }
             };
-            let plugin_imports = async move {
-                for pending_plugin_import in pending_plugin_imports {
-                    match plugin_processor
-                        .complete_pending_plugin_import(pending_plugin_import)
-                        .await
-                    {
-                        Ok(()) => {}
-                        Err(error) => {
-                            tracing::warn!(
-                                error = %error.message,
-                                "external agent config plugin import failed"
-                            );
-                        }
-                    }
-                }
-            };
-            tokio::join!(session_imports, plugin_imports);
-            if has_plugin_imports {
-                plugins_manager.clear_cache();
-                skill_service.clear_cache();
-            }
+            session_imports.await;
             outgoing
                 .send_server_notification(ServerNotification::ExternalAgentConfigImportCompleted(
                     ExternalAgentConfigImportCompletedNotification {},
@@ -419,7 +371,7 @@ impl ExternalAgentConfigRequestProcessor {
     async fn import_external_agent_config(
         &self,
         params: ExternalAgentConfigImportParams,
-    ) -> Result<Vec<PendingPluginImport>, JSONRPCErrorError> {
+    ) -> Result<(), JSONRPCErrorError> {
         self.migration_service
             .import(
                 params
@@ -435,9 +387,6 @@ impl ExternalAgentConfigRequestProcessor {
                             }
                             ExternalAgentConfigMigrationItemType::AgentsMd => {
                                 CoreMigrationItemType::AgentsMd
-                            }
-                            ExternalAgentConfigMigrationItemType::Plugins => {
-                                CoreMigrationItemType::Plugins
                             }
                             ExternalAgentConfigMigrationItemType::McpServerConfig => {
                                 CoreMigrationItemType::McpServerConfig
@@ -459,16 +408,6 @@ impl ExternalAgentConfigRequestProcessor {
                         cwd: migration_item.cwd,
                         details: migration_item.details.map(|details| {
                             crate::config::external_agent_config::MigrationDetails {
-                                plugins: details
-                                    .plugins
-                                    .into_iter()
-                                    .map(|plugin| {
-                                        crate::config::external_agent_config::PluginsMigration {
-                                            marketplace_name: plugin.marketplace_name,
-                                            plugin_names: plugin.plugin_names,
-                                        }
-                                    })
-                                    .collect(),
                                 sessions: details
                                     .sessions
                                     .into_iter()
@@ -511,19 +450,6 @@ impl ExternalAgentConfigRequestProcessor {
             .map_err(|err| internal_error(err.to_string()))
     }
 
-    async fn complete_pending_plugin_import(
-        &self,
-        pending_plugin_import: PendingPluginImport,
-    ) -> Result<(), JSONRPCErrorError> {
-        self.migration_service
-            .import_plugins(
-                pending_plugin_import.cwd.as_deref(),
-                Some(pending_plugin_import.details),
-            )
-            .await
-            .map(|_| ())
-            .map_err(|err| internal_error(err.to_string()))
-    }
 }
 
 fn migration_items_need_runtime_refresh(items: &[ExternalAgentConfigMigrationItem]) -> bool {
@@ -535,7 +461,6 @@ fn migration_items_need_runtime_refresh(items: &[ExternalAgentConfigMigrationIte
                 | ExternalAgentConfigMigrationItemType::McpServerConfig
                 | ExternalAgentConfigMigrationItemType::Hooks
                 | ExternalAgentConfigMigrationItemType::Commands
-                | ExternalAgentConfigMigrationItemType::Plugins
         )
     })
 }

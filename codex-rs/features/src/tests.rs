@@ -141,12 +141,6 @@ fn terminal_resize_reflow_is_experimental_and_enabled_by_default() {
 }
 
 #[test]
-fn tool_suggest_is_stable_and_enabled_by_default() {
-    assert_eq!(Feature::ToolSuggest.stage(), Stage::Stable);
-    assert_eq!(Feature::ToolSuggest.default_enabled(), true);
-}
-
-#[test]
 fn network_proxy_is_experimental_and_disabled_by_default() {
     assert_eq!(
         feature_for_key("network_proxy"),
@@ -163,12 +157,6 @@ fn network_proxy_is_experimental_and_disabled_by_default() {
 fn tool_search_is_stable_and_enabled_by_default() {
     assert_eq!(Feature::ToolSearch.stage(), Stage::Stable);
     assert_eq!(Feature::ToolSearch.default_enabled(), true);
-}
-
-#[test]
-fn plugin_hooks_are_stable_and_enabled_by_default() {
-    assert_eq!(Feature::PluginHooks.stage(), Stage::Stable);
-    assert_eq!(Feature::PluginHooks.default_enabled(), true);
 }
 
 #[test]
@@ -283,7 +271,7 @@ fn legacy_config_with_every_removed_feature_key_still_parses() {
     );
 
     let mut expected = Features::with_defaults();
-    expected.enable(Feature::Plugins);
+    expected.enable(Feature::ToolSearch);
     assert_eq!(resolved, expected);
 }
 
@@ -310,7 +298,7 @@ fn enable_fanout_is_under_development() {
 #[test]
 fn from_sources_applies_base_profile_and_overrides() {
     let mut base_entries = BTreeMap::new();
-    base_entries.insert("plugins".to_string(), true);
+    base_entries.insert("tool_search".to_string(), true);
     let base_features = FeaturesToml {
         entries: base_entries,
         ..Default::default()
@@ -337,7 +325,7 @@ fn from_sources_applies_base_profile_and_overrides() {
         },
     );
 
-    assert_eq!(features.enabled(Feature::Plugins), true);
+    assert_eq!(features.enabled(Feature::ToolSearch), true);
     assert_eq!(features.enabled(Feature::CodeModeOnly), true);
     assert_eq!(features.enabled(Feature::CodeMode), true);
     assert_eq!(features.enabled(Feature::MemoryTool), false);

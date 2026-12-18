@@ -12,22 +12,20 @@ use crate::types::AppsConfigToml;
 use crate::types::AuthCredentialsStoreMode;
 use crate::types::FeedbackConfigToml;
 use crate::types::History;
-use crate::types::MarketplaceConfig;
 use crate::types::McpServerConfig;
 use crate::types::MemoriesToml;
 use crate::types::Notice;
 use crate::types::OAuthCredentialsStoreMode;
 use crate::types::OtelConfigToml;
-use crate::types::PluginConfig;
 use crate::types::SandboxWorkspaceWrite;
 use crate::types::ShellEnvironmentPolicyToml;
 use crate::types::SkillsConfig;
-use crate::types::ToolSuggestConfig;
 use crate::types::Tui;
 use crate::types::UriBasedFileOpener;
 use crate::types::WindowsToml;
 pub use auth_types::ForcedChatgptWorkspaceIds;
 use config_types::WindowsSandboxModeToml;
+use toml::Value as TomlValue;
 pub use config_types::ProjectConfig;
 pub use config_types::ThreadStoreToml;
 pub use config_types::{AgentRoleToml, AgentsToml};
@@ -334,8 +332,10 @@ pub struct ConfigToml {
     /// Nested tools section for feature toggles
     pub tools: Option<ToolsToml>,
 
-    /// Additional discoverable tools that can be suggested for installation.
-    pub tool_suggest: Option<ToolSuggestConfig>,
+    /// Deprecated: plugin tool suggestions were removed; kept so legacy config
+    /// files still parse. The value is ignored.
+    #[schemars(skip)]
+    pub tool_suggest: Option<TomlValue>,
 
     /// Agent-related settings (thread limits, etc.).
     pub agents: Option<AgentsToml>,
@@ -349,13 +349,17 @@ pub struct ConfigToml {
     /// Lifecycle hooks configured inline in TOML plus user-level overrides.
     pub hooks: Option<HooksToml>,
 
-    /// User-level plugin config entries keyed by plugin name.
+    /// Deprecated: plugins were removed; kept so legacy config files still
+    /// parse. The value is ignored.
     #[serde(default)]
-    pub plugins: HashMap<String, PluginConfig>,
+    #[schemars(skip)]
+    pub plugins: HashMap<String, TomlValue>,
 
-    /// User-level marketplace entries keyed by marketplace name.
+    /// Deprecated: plugin marketplaces were removed; kept so legacy config
+    /// files still parse. The value is ignored.
     #[serde(default)]
-    pub marketplaces: HashMap<String, MarketplaceConfig>,
+    #[schemars(skip)]
+    pub marketplaces: HashMap<String, TomlValue>,
 
     /// Centralized feature flags (new). Prefer this over individual toggles.
     #[serde(default)]

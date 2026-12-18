@@ -80,7 +80,6 @@ pub enum InitContextStructured {
     Skills(InitContextSkillsFact),
     Workflows(InitContextWorkflowsFact),
     Agents(InitContextAgentsFact),
-    Plugins { plugins: Vec<InitContextPluginFact> },
     AgentRole(InitContextAgentRoleFact),
     Environment(InitContextEnvironmentFact),
     RuntimeActivity(InitContextRuntimeActivityFact),
@@ -123,8 +122,6 @@ pub struct InitContextSkillFact {
     pub description: String,
     pub path: String,
     pub scope: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plugin_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
@@ -158,14 +155,6 @@ pub struct InitContextAgentFact {
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct InitContextPluginFact {
-    pub display_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
@@ -312,8 +301,8 @@ where
         return Ok(None);
     };
     const KNOWN: &[&str] = &[
-        "tools", "permissions", "apps", "skills", "workflows", "agents", "plugins",
-        "agentRole", "environment", "runtimeActivity",
+        "tools", "permissions", "apps", "skills", "workflows", "agents", "agentRole",
+        "environment", "runtimeActivity",
     ];
     if !KNOWN.contains(&tag) {
         return Ok(None);

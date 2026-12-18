@@ -25,7 +25,6 @@ use app_server_protocol::RequestId;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::ServerResponse;
-use plugin_service_api::PluginTelemetryMetadata;
 use protocol::request_permissions::RequestPermissionsResponse;
 use serde::Serialize;
 
@@ -141,8 +140,6 @@ pub(crate) enum CustomAnalyticsFact {
     AppMentioned(AppMentionedInput),
     AppUsed(AppUsedInput),
     HookRun(HookRunInput),
-    PluginUsed(PluginUsedInput),
-    PluginStateChanged(PluginStateChangedInput),
 }
 
 pub(crate) struct SkillInvokedInput {
@@ -163,22 +160,4 @@ pub(crate) struct AppUsedInput {
 pub(crate) struct HookRunInput {
     pub tracking: TrackEventsContext,
     pub hook: HookRunFact,
-}
-
-pub(crate) struct PluginUsedInput {
-    pub tracking: TrackEventsContext,
-    pub plugin: PluginTelemetryMetadata,
-}
-
-pub(crate) struct PluginStateChangedInput {
-    pub plugin: PluginTelemetryMetadata,
-    pub state: PluginState,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum PluginState {
-    Installed,
-    Uninstalled,
-    Enabled,
-    Disabled,
 }

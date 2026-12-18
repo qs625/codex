@@ -1,4 +1,3 @@
-use plugin_service_api::PluginTelemetryMetadata;
 use protocol::approvals::NetworkApprovalProtocol;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::ModeKind;
@@ -105,7 +104,6 @@ pub struct SkillInvocation {
     pub skill_name: String,
     pub skill_scope: SkillScope,
     pub skill_path: PathBuf,
-    pub plugin_id: Option<String>,
     pub invocation_type: InvocationType,
 }
 
@@ -477,8 +475,6 @@ pub trait AnalyticsEventsSink: Send + Sync {
 
     fn track_hook_run(&self, _tracking: TrackEventsContext, _hook: HookRunFact) {}
 
-    fn track_plugin_used(&self, _tracking: TrackEventsContext, _plugin: PluginTelemetryMetadata) {}
-
     fn track_compaction(&self, _event: CompactionEvent) {}
 
     fn track_turn_resolved_config(&self, _fact: TurnResolvedConfigFact) {}
@@ -534,10 +530,6 @@ impl AnalyticsEventsClient {
 
     pub fn track_hook_run(&self, tracking: TrackEventsContext, hook: HookRunFact) {
         self.sink.track_hook_run(tracking, hook);
-    }
-
-    pub fn track_plugin_used(&self, tracking: TrackEventsContext, plugin: PluginTelemetryMetadata) {
-        self.sink.track_plugin_used(tracking, plugin);
     }
 
     pub fn track_compaction(&self, event: CompactionEvent) {

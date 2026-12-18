@@ -11,8 +11,8 @@ where
         return Ok(None);
     };
     const KNOWN: &[&str] = &[
-        "tools", "permissions", "apps", "skills", "workflows", "agents", "plugins",
-        "agentRole", "environment", "runtimeActivity",
+        "tools", "permissions", "apps", "skills", "workflows", "agents", "agentRole",
+        "environment", "runtimeActivity",
     ];
     if !KNOWN.contains(&tag) {
         return Ok(None);
@@ -95,8 +95,8 @@ fn tools_payload_matches_prechange_helper() {
     cases.push(r#"{"label":"Fixture","text":"exact","structured":null,"structured":{"type":"tools","tools":[]}}"#.into());
     cases.push(r#"{"label":"Fixture","text":"exact","structured":{"type":"tools","tools":[]},"structured":null}"#.into());
     for tag in [
-        "permissions", "apps", "skills", "workflows", "agents", "plugins",
-        "agentRole", "environment", "runtimeActivity",
+        "permissions", "apps", "skills", "workflows", "agents", "agentRole",
+        "environment", "runtimeActivity",
     ] {
         cases.push(format!(r#"{{"label":"Fixture","text":"exact","structured":{{"type":"{tag}"}}}}"#));
     }
