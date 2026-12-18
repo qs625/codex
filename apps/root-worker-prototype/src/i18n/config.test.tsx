@@ -21,6 +21,7 @@ test("Config catalog has exact key, interpolation and plural parity", () => {
   for (const t of [english, chinese]) {
     assert.ok(t("savedTarget", { path: "/tmp/中文 workspace/config.toml" }).includes("/tmp/中文 workspace/config.toml"));
     assert.ok(t("missingModelProvider", { model: "raw-model", provider: "raw-provider" }).includes("raw-provider"));
+    assert.ok(t("missingImageProvider", { provider: "raw-image" }).includes("raw-image"));
   }
 });
 
