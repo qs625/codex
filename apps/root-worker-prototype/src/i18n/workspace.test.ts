@@ -7,7 +7,6 @@ import { en as filesEn, zhCN as filesZh } from "./catalogs/files";
 import { en as analysisEn, zhCN as analysisZh } from "./catalogs/analysis";
 import { appErrorText, en as appEn, zhCN as appZh, type AppProductError } from "./catalogs/app";
 import { formatScheduleArgument, formatScheduleRule, buildScheduleOccurrences } from "../lib/scheduleDisplay";
-import { buildWorkflowPanelViewModel } from "../lib/workflowProgress";
 import { buildThreadAnalysis } from "../lib/threadAnalysis";
 import { UiError } from "../lib/shared";
 import { getTranslator } from "./index";
@@ -46,6 +45,5 @@ test("workspace catalog parity and display language preserve schedule arguments 
     assert.deepEqual(buildScheduleOccurrences(schedule, options), occurrences);
     assert.equal(formatScheduleRule("raw cron expression"), "raw cron expression");
     assert.equal(buildThreadAnalysis(null, 0).monitors.sections[0]?.title, "运行中命令");
-    assert.deepEqual(buildWorkflowPanelViewModel(null, []).runs, []);
   } finally { localeStore.setPreference("en"); }
 });

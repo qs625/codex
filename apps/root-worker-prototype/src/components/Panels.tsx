@@ -154,7 +154,6 @@ function SidebarPanelImpl({
   localSidebar,
   onArchiveRootThread,
   onArchiveChatThread,
-  onArchiveThread,
   onCreateChatThread,
   onOpenMenu,
   onSelectSidebarTab,
@@ -178,7 +177,6 @@ function SidebarPanelImpl({
   localSidebar: LocalAgentSidebar;
   onArchiveRootThread: (threadId: string) => void;
   onArchiveChatThread: (threadId: string) => void;
-  onArchiveThread: (threadId: string) => void;
   onCreateChatThread: () => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
   onSelectSidebarTab: (tab: SidebarTab) => void;
@@ -289,7 +287,6 @@ function SidebarPanelImpl({
             isCreatingChatThread={isCreatingChatThread}
             onArchiveRootThread={onArchiveRootThread}
             onArchiveChatThread={onArchiveChatThread}
-            onArchiveThread={onArchiveThread}
             onCreateChatThread={onCreateChatThread}
             onOpenMenu={onOpenMenu}
             onSelectThread={onSelectThread}
@@ -373,7 +370,6 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   isCreatingChatThread,
   onArchiveRootThread,
   onArchiveChatThread,
-  onArchiveThread,
   onCreateChatThread,
   onOpenMenu,
   onSelectThread,
@@ -386,7 +382,6 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   isCreatingChatThread: boolean;
   onArchiveRootThread: (threadId: string) => void;
   onArchiveChatThread: (threadId: string) => void;
-  onArchiveThread: (threadId: string) => void;
   onCreateChatThread: () => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
   onSelectThread: (threadId: string) => void;
