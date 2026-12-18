@@ -2343,11 +2343,9 @@ impl Session {
             config.model = current_config.model.clone();
             config.model_provider_id = current_config.model_provider_id.clone();
             config.model_provider = current_config.model_provider.clone();
-            // Provider selection is snapshotted per session; keep the image
-            // provider aligned with the LLM provider snapshot across user-layer
-            // refreshes.
-            config.image_provider_id = current_config.image_provider_id.clone();
-            config.image_provider = current_config.image_provider.clone();
+            // `image_provider` is a user-layer default, not a per-session
+            // snapshot: keep the refreshed value so saving it in Config takes
+            // effect on the next turn (including clearing it to `None`).
             config.model_options = current_config.model_options.clone();
             config.model_providers = current_config.model_providers.clone();
             config.model_context_window = current_config.model_context_window;

@@ -1453,6 +1453,7 @@ pub(crate) async fn model_client_api_for_turn(
                 refresh: ModelCatalogRefresh::OnlineIfUncached,
             },
             image_provider: requested_image_provider,
+            image_provider_info: turn_context.config.image_provider.clone(),
             installation_id: sess.installation_id.clone(),
             session_id: sess.session_id(),
             thread_id: sess.conversation_id,
