@@ -289,9 +289,22 @@ impl ConfigRequestProcessor {
         &self,
         params: app_server_protocol::ConfigWorkspaceWriteParams,
     ) -> Result<ConfigWriteResponse, JSONRPCErrorError> {
-        // Saving defaults does not refresh or mutate an existing thread.
-        self.config_manager.workspace_write(params, self.reload_runtime.clone()).await
-            .map_err(map_error).map_err(safe_workspace_error)
+        // User defaults apply to every live thread, so a successful User-scope
+        // save refreshes running threads (and MCP servers) the same way a
+        // config/batchWrite does. Thread-scope saves only touch that thread's
+        // project layer and are picked up on the next load.
+        let is_user_scope = params.scope == ConfigWorkspaceScope::User;
+        let response = self
+            .config_manager
+            .workspace_write(params, self.reload_runtime.clone())
+            .await
+            .map_err(map_error)
+            .map_err(safe_workspace_error)?;
+        if is_user_scope {
+            self.reload_user_config().await;
+            self.handle_config_mutation().await;
+        }
+        Ok(response)
     }
 
     pub(crate) async fn workspace_read(

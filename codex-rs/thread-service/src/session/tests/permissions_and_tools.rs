@@ -2080,6 +2080,7 @@ where
                 refresh: ModelCatalogRefresh::OnlineIfUncached,
             },
             image_provider: config.image_provider_id.clone(),
+            image_provider_info: config.image_provider.clone(),
             installation_id: "11111111-1111-4111-8111-111111111111".to_string(),
             session_id: thread_id.into(),
             thread_id,

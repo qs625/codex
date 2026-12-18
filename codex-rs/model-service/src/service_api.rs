@@ -134,10 +134,10 @@ impl ModelServiceApi for ModelService {
                 .unwrap_or_else(|| provider_info.name.clone());
             let image_provider_info = match request.image_provider.as_deref() {
                 Some(image_provider_id) => Some(
-                    this.deps
-                        .providers_by_id
-                        .get(image_provider_id)
-                        .cloned()
+                    request
+                        .image_provider_info
+                        .clone()
+                        .or_else(|| this.deps.providers_by_id.get(image_provider_id).cloned())
                         .ok_or_else(|| {
                             ModelServiceError::new(format!(
                                 "unknown image provider `{image_provider_id}`"

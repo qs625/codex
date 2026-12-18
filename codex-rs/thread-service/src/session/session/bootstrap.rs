@@ -611,6 +611,7 @@ impl Session {
                         refresh: ModelCatalogRefresh::OnlineIfUncached,
                     },
                     image_provider: config.image_provider_id.clone(),
+                    image_provider_info: config.image_provider.clone(),
                     installation_id: installation_id.clone(),
                     session_id,
                     thread_id: init.thread_id,

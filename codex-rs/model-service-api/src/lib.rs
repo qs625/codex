@@ -415,7 +415,7 @@ pub struct ResolveDefaultModelRequest {
 }
 
 /// Request for constructing a resolved model client.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CreateModelClientRequest {
     /// Model selection policy used before a client is created.
     pub selection: ModelSelectionPolicy,
@@ -424,6 +424,12 @@ pub struct CreateModelClientRequest {
     /// selected model provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_provider: Option<String>,
+    /// Resolved image provider definition carried by the caller. This lets a
+    /// live session pick up an image provider (or an edited definition) loaded
+    /// after the model service was constructed; when absent, `image_provider`
+    /// is looked up in the startup provider map instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_provider_info: Option<ModelProviderInfo>,
     /// Stable installation identifier propagated to outbound requests.
     pub installation_id: String,
     /// Optional turn/session-scoped session identifier propagated to requests.

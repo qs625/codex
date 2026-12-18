@@ -7683,6 +7683,94 @@ destructive_enabled = false
 }
 
 #[tokio::test]
+async fn refresh_runtime_config_applies_image_provider_from_user_config() -> anyhow::Result<()> {
+    let (session, _turn_context) = make_session_and_context().await;
+    let original = session.get_config().await;
+    let codex_home = session.codex_home().await;
+    std::fs::create_dir_all(&codex_home)?;
+    let config_path = codex_home.join(CONFIG_TOML_FILE);
+
+    std::fs::write(&config_path, "image_provider = \"openai\"\n")?;
+    let next_config = load_latest_config_for_session(&session).await;
+    assert_eq!(next_config.image_provider_id.as_deref(), Some("openai"));
+    assert!(next_config.image_provider.is_some());
+    session.refresh_runtime_config(next_config).await;
+
+    let config = session.get_config().await;
+    assert_eq!(config.image_provider_id.as_deref(), Some("openai"));
+    assert!(config.image_provider.is_some());
+    // Per-session snapshots still pin the LLM model/provider selection.
+    assert_eq!(config.model, original.model);
+    assert_eq!(config.model_provider_id, original.model_provider_id);
+    assert_eq!(config.model_provider, original.model_provider);
+    assert_eq!(config.model_providers, original.model_providers);
+    assert_eq!(config.model_options, original.model_options);
+
+    // The refreshed image provider reaches the next turn and rebuilds the
+    // turn model client that owns the standalone image provider.
+    let turn_context = session
+        .new_turn_with_sub_id(
+            "refresh-image-provider".to_string(),
+            SessionSettingsUpdate::default(),
+        )
+        .await
+        .expect("turn rebuild should succeed");
+    assert_eq!(
+        turn_context.config.image_provider_id.as_deref(),
+        Some("openai")
+    );
+    let model_client_api =
+        crate::session::turn::model_client_api_for_turn(&session, &turn_context)
+            .await
+            .expect("model client should rebuild for the refreshed image provider");
+    assert_eq!(
+        model_client_api.descriptor().image_provider.as_deref(),
+        Some("openai")
+    );
+
+    // Clearing the user default also reaches live sessions.
+    std::fs::write(&config_path, "model = \"gpt-5.4\"\n")?;
+    let next_config = load_latest_config_for_session(&session).await;
+    assert_eq!(next_config.image_provider_id, None);
+    session.refresh_runtime_config(next_config).await;
+    let config = session.get_config().await;
+    assert_eq!(config.image_provider_id, None);
+    assert!(config.image_provider.is_none());
+    assert_eq!(config.model, original.model);
+
+    // A custom image provider added after startup is resolved from the
+    // refreshed config, not from the startup provider snapshot.
+    std::fs::write(
+        &config_path,
+        r#"
+image_provider = "images"
+[model_providers.images]
+name = "Images"
+base_url = "https://images.example.test/v1"
+"#,
+    )?;
+    let next_config = load_latest_config_for_session(&session).await;
+    assert_eq!(next_config.image_provider_id.as_deref(), Some("images"));
+    session.refresh_runtime_config(next_config).await;
+    let turn_context = session
+        .new_turn_with_sub_id(
+            "refresh-custom-image-provider".to_string(),
+            SessionSettingsUpdate::default(),
+        )
+        .await
+        .expect("turn rebuild should succeed");
+    let model_client_api =
+        crate::session::turn::model_client_api_for_turn(&session, &turn_context)
+            .await
+            .expect("model client should resolve the custom image provider");
+    assert_eq!(
+        model_client_api.descriptor().image_provider.as_deref(),
+        Some("images")
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn refresh_runtime_config_updates_default_approval_and_sandbox() {
     let (session, _turn_context) = make_session_and_context().await;
     let codex_home = session.codex_home().await;

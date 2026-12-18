@@ -1280,6 +1280,160 @@ base_url = "https://images.example.test/v1"
         Ok(())
     }
 
+    #[tokio::test]
+    async fn workspace_user_write_refreshes_live_threads() -> anyhow::Result<()> {
+        use app_server_protocol::{
+            ConfigWorkspaceReadParams, ConfigWorkspaceScope, ConfigWorkspaceWriteParams,
+        };
+        let temp = tempfile::tempdir()?;
+        std::fs::write(config_path(&temp), "model='base'\n")?;
+        let (processor, runtime) = test_processor(&temp)?;
+        let response = processor
+            .workspace_read(ConfigWorkspaceReadParams {
+                thread_id: None,
+                scope: ConfigWorkspaceScope::User,
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+
+        let written = processor
+            .workspace_write(ConfigWorkspaceWriteParams {
+                scope: ConfigWorkspaceScope::User,
+                context: response.context,
+                target: response.target.unwrap(),
+                fields: BTreeMap::from([(
+                    "image_provider".into(),
+                    serde_json::json!("openai"),
+                )]),
+                providers: vec![],
+                models: vec![],
+                catalog_models: vec![],
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+
+        assert_eq!(written.status, WriteStatus::Ok);
+        assert_eq!(runtime.runtime_config_refreshes(), 1);
+        assert_eq!(runtime.mcp_refreshes(), 1);
+        let saved: toml::Value =
+            toml::from_str(&std::fs::read_to_string(config_path(&temp))?)?;
+        assert_eq!(saved["image_provider"].as_str(), Some("openai"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_failed_user_write_does_not_refresh_live_threads() -> anyhow::Result<()> {
+        use app_server_protocol::{
+            ConfigWorkspaceReadParams, ConfigWorkspaceScope, ConfigWorkspaceWriteParams,
+        };
+        let temp = tempfile::tempdir()?;
+        std::fs::write(config_path(&temp), "model='base'\n")?;
+        let (processor, runtime) = test_processor(&temp)?;
+        let response = processor
+            .workspace_read(ConfigWorkspaceReadParams {
+                thread_id: None,
+                scope: ConfigWorkspaceScope::User,
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+        let mut target = response.target.unwrap();
+        target.version = "sha256:stale".to_string();
+
+        let error = processor
+            .workspace_write(ConfigWorkspaceWriteParams {
+                scope: ConfigWorkspaceScope::User,
+                context: response.context,
+                target,
+                fields: BTreeMap::from([(
+                    "image_provider".into(),
+                    serde_json::json!("openai"),
+                )]),
+                providers: vec![],
+                models: vec![],
+                catalog_models: vec![],
+            })
+            .await
+            .expect_err("stale workspace write should fail");
+
+        assert_eq!(
+            error
+                .data
+                .as_ref()
+                .and_then(|data| data.get("config_write_error_code"))
+                .and_then(serde_json::Value::as_str),
+            Some("configVersionConflict"),
+        );
+        assert_eq!(runtime.runtime_config_refreshes(), 0);
+        assert_eq!(runtime.mcp_refreshes(), 0);
+        assert_eq!(
+            std::fs::read_to_string(config_path(&temp))?,
+            "model='base'\n"
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn workspace_thread_write_does_not_refresh_live_threads() -> anyhow::Result<()> {
+        use app_server_protocol::{
+            ConfigWorkspaceContext, ConfigWorkspaceReadParams, ConfigWorkspaceScope,
+            ConfigWorkspaceWriteParams,
+        };
+        use std::os::unix::fs::MetadataExt;
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().canonicalize()?;
+        let cwd = home.join("project");
+        let folder = cwd.join(".morpheus");
+        std::fs::create_dir_all(&folder)?;
+        std::fs::create_dir(cwd.join(".git"))?;
+        std::fs::write(
+            home.join("config.toml"),
+            format!(
+                "[projects.{}]\ntrust_level='trusted'\n",
+                serde_json::to_string(&cwd.to_string_lossy())?
+            ),
+        )?;
+        let path = folder.join("config.toml");
+        std::fs::write(&path, "model='original'\n")?;
+        let (mut processor, runtime) = test_processor(&temp)?;
+        processor.config_manager = ConfigManager::without_managed_config_for_tests(home.clone());
+        let metadata = std::fs::metadata(&cwd)?;
+        *runtime.workspace_context.lock().unwrap() = Some(ConfigWorkspaceContext {
+            thread_id: Some("test-thread".into()),
+            cwd: Some(AbsolutePathBuf::from_absolute_path(&cwd)?),
+            cwd_identity: Some(format!("{}:{}", metadata.dev(), metadata.ino())),
+            filesystem: Some("local".into()),
+            unavailable_reason: None,
+        });
+        let response = processor
+            .workspace_read(ConfigWorkspaceReadParams {
+                thread_id: Some("test-thread".into()),
+                scope: ConfigWorkspaceScope::Thread,
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+
+        let written = processor
+            .workspace_write(ConfigWorkspaceWriteParams {
+                scope: ConfigWorkspaceScope::Thread,
+                context: response.context,
+                target: response.target.unwrap(),
+                fields: BTreeMap::from([("model".into(), serde_json::json!("saved"))]),
+                providers: vec![],
+                models: vec![],
+                catalog_models: vec![],
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+
+        assert_eq!(written.status, WriteStatus::Ok);
+        assert_eq!(runtime.runtime_config_refreshes(), 0);
+        assert_eq!(runtime.mcp_refreshes(), 0);
+        let saved: toml::Value = toml::from_str(&std::fs::read_to_string(path)?)?;
+        assert_eq!(saved["model"].as_str(), Some("saved"));
+        Ok(())
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn workspace_thread_read_never_pairs_old_values_with_new_version() -> anyhow::Result<()> {
