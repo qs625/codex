@@ -56,7 +56,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <li><a href="#step-02"><span class="n">02</span>登录中</a></li>
 <li><a href="#step-03"><span class="n">03</span>登录失败/重试</a></li>
 <li><a href="#step-04"><span class="n">04</span>已登录：选中行进入对话</a></li>
-<li><a href="#step-05"><span class="n">05</span>连接中</a></li>
+<li><a href="#step-05"><span class="n">05</span>连接成功 · 远端历史</a></li>
 <li><a href="#step-06"><span class="n">06</span>已连接运行中</a></li>
 <li><a href="#step-07"><span class="n">07</span>已连接空闲/实例信息</a></li>
 <li><a href="#step-08"><span class="n">08</span>断开重试</a></li>
@@ -139,18 +139,18 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 
 <section id="step-04" data-review-step="4" data-review-status="self-checked">
 <h2><span class="n">04</span>已登录：账号条显示用户名；选中行直接进入对话</h2>
-<p class="sub">登录成功后左侧账号条显示用户名与「退出登录」；无需经过任何列表页，点击云端 agent tree 行即直接打开该 Agent 的 conversation tab。连接尚未建立时，对话内显示「未连接」并提供「重试连接」，点击后进入连接中。</p>
+<p class="sub">登录成功后左侧账号条显示用户名与「退出登录」；无需经过任何列表页，点击云端 agent tree 行即直接打开该 Agent 的 conversation tab，并立即调用 <code>connectCloudThread(threadId)</code> 开始连接：顶部显示「连接中」、主区是加载骨架、Composer 禁用。连接成功前不显示错误卡，也不伪造消息。</p>
 <div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-04-logged-in-opened.png" data-caption="已登录并选中行：左侧账号条显示「马诗麒 / 已登录云端 / 退出登录」；云端 tree 行被选中，主区直接打开客服助手 conversation tab，状态「未连接」并显示重试连接。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-04-logged-in-opened.png" alt="已登录云端对话设计状态图：左侧账号条显示用户名，云端树选中客服助手，主区直接进入对话并显示未连接"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-04-logged-in-opened.png" data-caption="已登录并选中行：左侧账号条显示「马诗麒 / 已登录云端 / 退出登录」；云端 tree 行被选中，主区直接打开客服助手 conversation tab，顶部「连接中」，主区加载骨架，Composer 禁用。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-04-logged-in-opened.png" alt="已登录云端对话设计状态图：左侧账号条显示用户名，云端树选中客服助手，主区直接进入对话并显示连接中"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
 <div class="refbox"><h3>参考 · GitHub 只读文件页（采用 tree 选择）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-readonly.png" data-caption="GitHub 仓库页：左侧文件树负责定位对象，右侧内容区直接展示所选对象；采用「tree 选择 → 主区内容」关系。" data-source="真实参考截图 · 原归档 analysis-running-command-inspect/assets/reference-github-readonly.png"><img src="assets/ref-github-readonly.png" alt="GitHub 代码阅读页截图：左侧文件树，右侧代码内容"></button><p class="stepmeta"><b>采用：</b>左侧 tree 是云端 Agent 的唯一导航，点击即切换主区。<br><b>拒绝：</b>不把 tree 变成重复的中央表格或卡片网格。</p></div>
 </div>
 </section>
 
 <section id="step-05" data-review-step="5" data-review-status="self-checked">
-<h2><span class="n">05</span>连接中：对话 tab 先加载远端历史</h2>
-<p class="sub">点击「重试连接」后调用 <code>connectCloudThread(threadId)</code>；主区保持在同一 conversation tab，顶部切换为「连接中」，中间是加载骨架，Composer 显示「正在读取远端 thread 历史…」。连接完成前不伪造消息。</p>
+<h2><span class="n">05</span>连接成功：远端历史加载完成，Composer 可用</h2>
+<p class="sub">连接成功后顶部变为「已连接」，主区用远端 <code>thread/read</code> 返回的历史替换加载骨架，右侧实例信息 rail 同步为「运行中 · 已连接」。Composer 此时才可用；若实例处于运行中，发送与停止走远端 <code>thread/input</code> / <code>turn/interrupt</code>。</p>
 <div class="pair">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-05-connecting.png" data-caption="连接中：conversation tab 显示客服助手与「连接中」状态，主区加载骨架，右侧实例信息 rail 可见，Composer 禁用。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-05-connecting.png" alt="连接中设计状态图：云端对话标签、连接中状态条、加载骨架、实例信息栏与禁用 Composer"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-05-connected-loaded.png" data-caption="已连接：conversation tab 显示客服助手与「已连接」状态，主区显示远端 thread 历史，右侧实例信息 rail 显示运行中·已连接，Composer 可用。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-05-connected-loaded.png" alt="连接成功设计状态图：云端对话标签、已连接状态、远端历史消息、实例信息栏与可用 Composer"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
 <div class="refbox"><h3>参考 · GitHub Status（采用状态条）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ghstatus.png" data-caption="GitHub Status：用图标 + 一句状态文字表达当前状态，不新增独立监控页。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-ghstatus.png"><img src="assets/ref-ghstatus.png" alt="GitHub Status 页面截图：绿色对勾徽标和系统状态条"></button><p class="stepmeta"><b>采用：</b>状态条放在对话上方，不遮挡既有上下文。<br><b>拒绝：</b>不把连接中写成绿色成功，也不展示连接票据。</p></div>
 </div>
 </section>
@@ -184,7 +184,7 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 
 <section id="step-09" data-review-step="9" data-review-status="self-checked">
 <h2><span class="n">09</span>未连接：连接失败后明确重试</h2>
-<p class="sub">从未成功连接，或 <code>connectCloudThread</code> 返回 <code>unreachable / timeout / login_required</code> 等错误时，在对话主区显示未连接卡；Composer 保持禁用。若原因是登录失效，同时提升登录入口。</p>
+<p class="sub">选中行后先进入「连接中」；只有当 <code>connectCloudThread</code> 返回 <code>unreachable / timeout / login_required</code> 等错误时，才切换为「未连接」并在对话主区显示错误卡与「重试连接」；Composer 保持禁用。若原因是登录失效，同时提升登录入口。点击「重试连接」回到步骤 04 的连接中状态。</p>
 <div class="pair">
 <figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/shot-09-unconnected.png" data-caption="连接超时：顶部「未连接」，主区提示「连接超时，尚未连接到实例」并说明远端 app-server 未在预期时间内响应，提供重试连接；Composer 禁用。" data-source="真实 baseline + 参考截图局部合成 · 设计状态图（非运行截图）"><img src="assets/shot-09-unconnected.png" alt="连接超时设计状态图：云端对话主区连接超时提示卡、重试连接按钮与禁用 Composer"></button><figcaption><span>动作后状态</span><span class="src">设计状态图 · 3040×1960</span></figcaption></figure>
 <div class="refbox"><h3>参考 · GitHub Issue 详情（采用错误卡层级）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-gh-issue.png" data-caption="GitHub Issue 详情：错误/阻塞信息用卡片内标题、说明和动作收口；采用此层级组织未连接提示。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-gh-issue.png"><img src="assets/ref-gh-issue.png" alt="GitHub Issue 详情页截图，用作错误卡结构参考"></button><p class="stepmeta"><b>采用：</b>错误卡不抢走当前 tab 与实例上下文。<br><b>拒绝：</b>不自动重试有副作用的连接请求，不展示 wsUrl / ticket。</p></div>
@@ -333,10 +333,10 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <tr><td>2</td><td>选中云端行直接打开统一 conversation tab，复用 ConversationPanel / Composer / 停止语义</td><td>代码 review + 安装态</td><td>步骤 04–07 / B.2</td></tr>
 <tr><td>3</td><td>未登录左侧账号条有登录入口；点行/Composer 只进入对话内引导，点登录才调用 <code>cloudLogin()</code></td><td>安装态 + IPC 日志</td><td>步骤 01–03</td></tr>
 <tr><td>4</td><td>登录中显示等待卡；成功后刷新用户名并回到当前对话；失败可重试/返回且不泄露凭据</td><td>安装态 + typed error 注入</td><td>步骤 02–03</td></tr>
-<tr><td>5</td><td>连接中 / 已连接 / 已断开 / 未连接四态清晰；断开保留历史且不自动重连</td><td>安装态 + 断网/停止远端模拟</td><td>步骤 05–09</td></tr>
+<tr><td>5</td><td>选中行立即进入连接中（非错误卡）；连接成功才显示历史与可用 Composer；连接失败才显示未连接 + 重试；断开保留历史且不自动重连</td><td>安装态 + 断网/停止远端模拟</td><td>步骤 04、05、08、09</td></tr>
 <tr><td>6</td><td>运行中发送走 <code>thread/input</code>、停止走 <code>turn/interrupt</code>；运行反馈与停止语义复用现有 conversation</td><td>IPC 日志 + 安装态</td><td>步骤 06</td></tr>
 <tr><td>7</td><td>stopped / failed 为只读，Composer 禁用并说明原因，提供刷新/新建下一步</td><td>状态 fixture + 安装态</td><td>步骤 10–11</td></tr>
-<tr><td>8</td><td>云端 conversation 隐藏本地右面板，仅显示实例信息（名称/状态/Session/Identity）</td><td>安装态 DOM + 截图</td><td>步骤 05–11</td></tr>
+<tr><td>8</td><td>云端 conversation 隐藏本地右面板，仅显示实例信息（名称/状态/Session/Identity）</td><td>安装态 DOM + 截图</td><td>步骤 04–11</td></tr>
 <tr><td>9</td><td>只有一个「新建 Thread」入口与页面壳；本地分支保留现有本地字段，云端分支展示云端专用字段</td><td>安装态 + 代码 review</td><td>步骤 12–14 / B.4</td></tr>
 <tr><td>10</td><td>云端 tab「+」打开同一新建页面并预选云端 Agent；不再打开独立云端创建页面</td><td>安装态 + 代码 review</td><td>步骤 12–14</td></tr>
 <tr><td>11</td><td>创建成功后新云端 Agent 出现在左侧 tree 并直接进入其对话（workspace 即对话）</td><td>安装态 + 创建流程</td><td>步骤 15</td></tr>
