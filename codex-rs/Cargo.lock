@@ -273,26 +273,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "agent-roles"
-version = "0.0.0"
-dependencies = [
- "config-state",
- "config-toml",
- "config-types",
- "file-system",
- "serde",
- "serde_json",
- "tempfile",
- "toml 0.9.11+spec-1.1.0",
- "tracing",
- "utils-absolute-path",
-]
-
-[[package]]
 name = "agent-runtime"
 version = "0.0.0"
 dependencies = [
- "agent-roles",
  "anyhow",
  "chrono",
  "config-service",
@@ -472,7 +455,6 @@ checksum = "5f0e0fee31ef5ed1ba1316088939cea399010ed7731dba877ed44aeb407a75ea"
 name = "app-server"
 version = "0.0.0"
 dependencies = [
- "agent-roles",
  "agent-runtime",
  "analytics",
  "anyhow",
@@ -2229,7 +2211,6 @@ dependencies = [
 name = "config-service"
 version = "0.0.0"
 dependencies = [
- "agent-roles",
  "anyhow",
  "assert_matches",
  "auth-types",
@@ -2430,7 +2411,6 @@ checksum = "7c74b8349d32d297c9134b8c88677813a227df8f779daa29bfc29c183fe3dca6"
 name = "context-manager"
 version = "0.0.0"
 dependencies = [
- "agent-roles",
  "base64 0.22.1",
  "connectors-api",
  "image",
@@ -11359,7 +11339,6 @@ dependencies = [
 name = "thread-service"
 version = "0.0.0"
 dependencies = [
- "agent-roles",
  "agent-runtime",
  "analytics-api",
  "anyhow",

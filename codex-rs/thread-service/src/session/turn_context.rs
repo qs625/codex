@@ -733,9 +733,6 @@ impl TurnContext {
         .with_max_concurrent_threads_per_session(Some(
             config.multi_agent_v2.max_concurrent_threads_per_session,
         ))
-        .with_agent_type_description(agent_roles::spawn_tool_spec::build(
-            &config.agent_roles,
-        ))
         .with_agent_tool_patterns(config.agent_tool_patterns.clone());
 
         Self {
@@ -924,47 +921,6 @@ impl Session {
         )
     }
 
-    pub(crate) async fn build_fresh_per_turn_config(
-        session_configuration: &SessionConfiguration,
-        cwd: AbsolutePathBuf,
-        timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
-    ) -> Config {
-        let mut per_turn_config = Self::build_per_turn_config(session_configuration, cwd);
-        let refresh_started = timings.as_ref().map(|_| std::time::Instant::now());
-        if let Err(err) = Box::pin(Self::refresh_agent_roles_for_turn_config(
-            &mut per_turn_config,
-        ))
-        .await
-        {
-            warn!("failed to refresh agent role files for turn context: {err}");
-        }
-        if let (Some(timings), Some(started)) = (timings, refresh_started) {
-            timings.turn_refresh_agent_roles = Some(started.elapsed());
-        }
-        per_turn_config
-    }
-
-    async fn refresh_agent_roles_for_turn_config(config: &mut Config) -> std::io::Result<()> {
-        let cfg: ConfigToml = config
-            .config_layer_stack
-            .effective_config()
-            .try_into()
-            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-        let mut startup_warnings = Vec::new();
-        let agent_roles = agent_roles::load_agent_roles(
-            LOCAL_FS.as_ref(),
-            &cfg,
-            &config.config_layer_stack,
-            &config.codex_home,
-            &config.cwd,
-            &mut startup_warnings,
-        )
-        .await?;
-        config.agent_roles = agent_roles;
-        config.startup_warnings.extend(startup_warnings);
-        Ok(())
-    }
-
     pub(crate) fn build_effective_session_config(
         session_configuration: &SessionConfiguration,
     ) -> Config {
@@ -1077,9 +1033,6 @@ impl Session {
             per_turn_config
                 .multi_agent_v2
                 .max_concurrent_threads_per_session,
-        ))
-        .with_agent_type_description(agent_roles::spawn_tool_spec::build(
-            &per_turn_config.agent_roles,
         ))
         .with_agent_tool_patterns(per_turn_config.agent_tool_patterns.clone());
         if let (Some(timings), Some(started)) = (timings, tools_started) {
@@ -1489,8 +1442,8 @@ impl Session {
         // The throwaway reconstruction context built while restoring a
         // resumed/forked thread passes `Reconstruction`: it is consumed solely
         // for `truncation_policy` and the recorded model slug (plus `sub_id` for
-        // events), so the cold skill scan, the `load_agent_roles` refresh, the
-        // `list_models` catalog — all of which
+        // events), so the cold skill scan and the `list_models` catalog — both
+        // of which
         // only feed values this context never reads — are skipped. Real turns
         // and the startup prewarm always pass `Interactive`.
         purpose: TurnContextPurpose,
@@ -1501,18 +1454,7 @@ impl Session {
             .map(|turn_environment| turn_environment.cwd.clone())
             .unwrap_or_else(|| session_configuration.cwd.clone());
         let config_started = timings.as_ref().map(|_| std::time::Instant::now());
-        let mut per_turn_config = if interactive {
-            Box::pin(Self::build_fresh_per_turn_config(
-                &session_configuration,
-                cwd.clone(),
-                timings.as_deref_mut(),
-            ))
-            .await
-        } else {
-            // Reconstruction skips the `load_agent_roles` scan; the base
-            // config's agent roles are left in place and never read.
-            Self::build_per_turn_config(&session_configuration, cwd.clone())
-        };
+        let per_turn_config = Self::build_per_turn_config(&session_configuration, cwd.clone());
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_started) {
             timings.turn_build_config = Some(started.elapsed());
         }
@@ -1539,8 +1481,7 @@ impl Session {
             timings.turn_model_info = Some(started.elapsed());
         }
         // Reconstruction discards `available_models` (only read by `ToolsConfig`),
-        // the merged agent roles and the derived developer instructions, so skip
-        // all three. Real turns keep the full path unchanged.
+        // so skip the catalog scan. Real turns keep the full path unchanged.
         let available_models = if interactive {
             let list_models_started = timings.as_ref().map(|_| std::time::Instant::now());
             let available_models = self

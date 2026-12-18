@@ -4626,6 +4626,36 @@ test("renders one selectable context entry for an injected context item", () => 
   );
 });
 
+test("legacy agents init-context sections are hidden from the conversation projection", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "injectedContext",
+        id: "ctx-legacy-agents",
+        kind: "compactionBoundary",
+        injectionReason: "compaction",
+        title: "Init Context",
+        preview: "Init",
+        sections: [
+          {
+            id: "agents",
+            kind: "agents",
+            label: "Agent types",
+            text: "legacy agents",
+            structured: { type: "agents", agents: [], omittedCount: 0 } as never,
+          },
+          { id: "role", kind: "agentRole", label: "Agent Role", text: "role doc" },
+        ],
+      },
+    ]),
+  );
+  assert.equal(entries.length, 1);
+  assert.deepEqual(
+    entries[0]?.injectedContext?.sections.map((section) => section.label),
+    ["Agent Role"],
+  );
+});
+
 test("renders injected init context without sections as one fallback context entry", () => {
   const entries = buildConversationEntries(
     makeThread([

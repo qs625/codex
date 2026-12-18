@@ -1716,7 +1716,7 @@ instruction_files = [
 }
 
 #[tokio::test]
-async fn thread_start_preserves_role_only_agent_type_metadata() -> Result<()> {
+async fn thread_start_without_agent_type_has_no_role_and_starts_cleanly() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
@@ -1724,6 +1724,7 @@ async fn thread_start_preserves_role_only_agent_type_metadata() -> Result<()> {
     let workspace = TempDir::new()?;
     let agents_dir = workspace.path().join(".morpheus").join("agents");
     std::fs::create_dir_all(&agents_dir)?;
+    // A role file on disk must not be discovered or applied at thread start.
     std::fs::write(
         agents_dir.join("role-only.agent.md"),
         r#"---
@@ -1741,7 +1742,6 @@ Role-only developer instructions.
     let request_id = mcp
         .send_thread_start_request(ThreadStartParams {
             cwd: Some(workspace.path().display().to_string()),
-            agent_type: Some("role-only".to_string()),
             environments: Some(Vec::new()),
             ..Default::default()
         })
@@ -1752,7 +1752,10 @@ Role-only developer instructions.
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
-    assert_eq!(thread.agent_role.as_deref(), Some("role-only"));
+    assert_eq!(
+        thread.agent_role, None,
+        "a new thread starts without a role; roles are set later via update_role"
+    );
 
     let read_id = mcp
         .send_thread_read_request(ThreadReadParams {
@@ -1766,7 +1769,7 @@ Role-only developer instructions.
     )
     .await??;
     let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_response)?;
-    assert_eq!(thread.agent_role.as_deref(), Some("role-only"));
+    assert_eq!(thread.agent_role, None);
 
     Ok(())
 }

@@ -222,6 +222,10 @@ test("packaged preload exposes bootstrap without the legacy thread-list bridge",
   assert.doesNotMatch(mainSource, /["']codex:health["']/);
   assert.doesNotMatch(mainSource, /codex:listThreads/);
   assert.doesNotMatch(mainSource, /["']codex:relaunchApp["']/);
+  // agentType/list was retired with agent types; neither bridge nor IPC remains.
+  assert.equal(exposedApi.listAgentTypes, undefined);
+  assert.doesNotMatch(mainSource, /codex:listAgentTypes/);
+  assert.doesNotMatch(mainSource, /agentType\/list/);
 });
 
 test("Main scopes Runtime-fatal exits to the main renderer recovery path", () => {

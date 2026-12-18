@@ -29,8 +29,6 @@ const {
   defaultNewThreadStartParams,
   isValidAgentPathSegment,
   isValidNewThreadAgentPath,
-  resolveNewThreadAgentTypeSelection,
-  resolveNewThreadProjectScopedOptions,
   resolveNewThreadProviderControls,
   resolveNewThreadStartParamsForProject,
   restoreAnnotationEditButtonFocus,
@@ -46,7 +44,6 @@ const BLANK_THREAD_DRAFT: NewThreadDraft = {
   projectPath: "",
   taskName: "",
   threadProvider: null,
-  agentType: null,
   model: null,
   modelProvider: null,
   reasoningEffort: null,
@@ -1192,7 +1189,8 @@ test("NewThreadPopover renders thread/start parameter fields without project/cha
   assert.match(markup, /Agent name/);
   assert.match(markup, /Path preview/);
   assert.match(markup, /threadProvider/);
-  assert.match(markup, /agentType/);
+  assert.doesNotMatch(markup, /agentType/);
+  assert.doesNotMatch(markup, /Agent types/);
   assert.match(markup, /modelProvider/);
   assert.match(markup, /<select>/);
   assert.match(markup, /Use default/);
@@ -1222,7 +1220,6 @@ test("buildNewThreadDraft trims thread start params", () => {
     buildNewThreadDraft("  /work/new  ", {
       taskName: "  owner_dev  ",
       threadProvider: "  native  ",
-      agentType: "  feature-owner  ",
       model: "  gpt-5.4  ",
       modelProvider: "  openai  ",
       reasoningEffort: "  high  ",
@@ -1233,7 +1230,6 @@ test("buildNewThreadDraft trims thread start params", () => {
       projectPath: "/work/new",
       taskName: "owner_dev",
       threadProvider: "native",
-      agentType: "feature-owner",
       model: "gpt-5.4",
       modelProvider: "openai",
       reasoningEffort: "high",
@@ -1258,26 +1254,20 @@ test("buildNewThreadDraft trims thread start params", () => {
   );
 });
 
-test("new thread provider controls gate provider-default model and role fields", () => {
+test("new thread provider controls gate provider-default model fields", () => {
   const nativeControls = resolveNewThreadProviderControls({
-    fallbackAgentTypes: [{ name: "feature-owner", builtIn: false }],
     selectedThreadProvider: null,
   });
   assert.equal(nativeControls.effectiveThreadProvider, "native");
   assert.equal(nativeControls.canSelectModel, true);
   assert.equal(nativeControls.canStartThread, true);
-  assert.deepEqual(nativeControls.agentTypes, [
-    { name: "feature-owner", builtIn: false },
-  ]);
 
   const externalControls = resolveNewThreadProviderControls({
-    fallbackAgentTypes: [{ name: "feature-owner", builtIn: false }],
     selectedThreadProvider: {
       id: "claude_cli",
       displayName: "Claude Code",
       kind: "native",
       description: "External Claude CLI",
-      agentTypes: [],
       modelSelection: {
         mode: "providerDefault",
         modelProviders: [],
@@ -1303,67 +1293,10 @@ test("new thread provider controls gate provider-default model and role fields",
   assert.equal(externalControls.effectiveThreadProvider, "claude_cli");
   assert.equal(externalControls.canSelectModel, false);
   assert.equal(externalControls.canStartThread, false);
-  assert.deepEqual(externalControls.agentTypes, []);
   assert.deepEqual(externalControls.modelProviders, []);
 });
 
-test("new thread agent type selection is scoped to the selected project cwd", () => {
-  const sourceWorkspaceAgentTypes = [
-    { name: "code-review", builtIn: false },
-    { name: "project-pm", builtIn: false },
-  ];
-
-  assert.deepEqual(
-    resolveNewThreadProjectScopedOptions({
-      options: sourceWorkspaceAgentTypes,
-      optionsProjectPath: "/Users/bytedance/.morpheus/source_workspace",
-      projectPath: "/telebot",
-    }),
-    [],
-  );
-  assert.deepEqual(
-    resolveNewThreadProjectScopedOptions({
-      options: [{ name: "telebot-owner", builtIn: false }],
-      optionsProjectPath: "/telebot",
-      projectPath: " /telebot ",
-    }),
-    [{ name: "telebot-owner", builtIn: false }],
-  );
-  assert.equal(
-    resolveNewThreadAgentTypeSelection({
-      agentType: "project-pm",
-      effectiveThreadProvider: "native",
-      providerAgentTypes: sourceWorkspaceAgentTypes,
-    }),
-    "project-pm",
-  );
-  assert.equal(
-    resolveNewThreadAgentTypeSelection({
-      agentType: "shared-owner",
-      effectiveThreadProvider: "native",
-      providerAgentTypes: [{ name: "shared-owner", builtIn: false }],
-    }),
-    "shared-owner",
-  );
-  assert.equal(
-    resolveNewThreadAgentTypeSelection({
-      agentType: "project-pm",
-      effectiveThreadProvider: "native",
-      providerAgentTypes: [{ name: "telebot-owner", builtIn: false }],
-    }),
-    "",
-  );
-  assert.equal(
-    resolveNewThreadAgentTypeSelection({
-      agentType: "telebot-owner",
-      effectiveThreadProvider: "codex_cli",
-      providerAgentTypes: [{ name: "telebot-owner", builtIn: false }],
-    }),
-    "",
-  );
-});
-
-test("new thread project path changes clear cwd-scoped provider and role option lists before reloading", () => {
+test("new thread project path changes clear cwd-scoped provider option lists before reloading", () => {
   const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
   const effectStart = source.indexOf(
     "  useEffect(() => {\n    setThreadProviders([]);",
@@ -1383,16 +1316,10 @@ test("new thread project path changes clear cwd-scoped provider and role option 
     'setThreadProvidersProjectPath("");',
     ".listThreadProviders(trimmedProjectPath)",
   );
-  assertSourceOrder(
-    effectSource,
-    "setAgentTypes([]);",
-    ".listAgentTypes(trimmedProjectPath)",
-  );
-  assertSourceOrder(
-    effectSource,
-    'setAgentTypesProjectPath("");',
-    ".listAgentTypes(trimmedProjectPath)",
-  );
+  // Agent types are gone: the new-thread form never loads or selects them.
+  assert.doesNotMatch(effectSource, /listAgentTypes/);
+  assert.doesNotMatch(source, /agentType/);
+  assert.doesNotMatch(source, /resolveNewThreadAgentTypeSelection/);
 });
 
 test("new thread agent path validation matches backend path rules", () => {

@@ -25,7 +25,6 @@ mod ui;
 pub const CONFIG_TOML_FILE: &str = "config.toml";
 pub const PROJECT_CONFIG_DIR_NAME: &str = ".morpheus";
 
-pub use agents::AgentRoleToml;
 pub use agents::AgentsToml;
 pub use apps::AppConfig;
 pub use apps::AppToolConfig;

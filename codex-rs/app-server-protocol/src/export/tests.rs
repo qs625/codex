@@ -68,7 +68,6 @@ fn generated_ts_optional_nullable_fields_only_in_params() -> Result<()> {
                             | "CollabResumeBeginEvent"
                             | "CollabResumeEndEvent"
                             | "CommandExecutionOutputDeltaNotification"
-                            | "InitContextAgentFact"
                             | "InitContextAgentRoleFact"
                             | "InitContextEnvironmentEntryFact"
                             | "InitContextEnvironmentFact"

@@ -9,7 +9,6 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-agent-roles = { workspace = true }
 config-service = { workspace = true }
 config-toml = { workspace = true }
 config-types = { workspace = true }

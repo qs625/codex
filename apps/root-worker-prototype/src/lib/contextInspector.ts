@@ -55,7 +55,7 @@ export function collectInitContextSnapshots(
         continue;
       }
       snapshots.push({
-        item,
+        item: withVisibleInitContextSections(item),
         ordinal: snapshots.length + 1,
         timestampMs:
           item.startedAtMs ??
@@ -159,6 +159,58 @@ export function buildContextSectionPresentation(
   };
 }
 
+/// Sections the server no longer emits but old rollouts may still carry. The
+/// "agents" (Agent types) section is removed: the client neither renders nor
+/// validates it, and drops it from the Init Context view so historical threads
+/// look the same as new ones.
+export function isRemovedInitContextSection(section: {
+  kind?: string;
+  structured?: unknown;
+}): boolean {
+  if (section.kind === "agents") {
+    return true;
+  }
+  return (
+    isRecord(section.structured) && section.structured.type === "agents"
+  );
+}
+
+/// Drops removed sections from an injected-context item while keeping the item
+/// identity. Returns the same item object when nothing needs filtering.
+export function withVisibleInitContextSections<
+  T extends { sections: Array<{ kind?: string; structured?: unknown }> },
+>(item: T): T {
+  const sections = item.sections.filter(
+    (section) => !isRemovedInitContextSection(section),
+  );
+  if (sections.length === item.sections.length) {
+    return item;
+  }
+  return { ...item, sections };
+}
+
+/// Persisted agent-role facts (`InitContextAgentRoleFact`). `name` and
+/// `description` are both optional now that the role is a durable thread fact;
+/// legacy rollouts also carry `source`, which is ignored on purpose.
+export type InitContextAgentRoleFields = {
+  name: string | null;
+  description: string | null;
+};
+
+export function initContextAgentRoleFields(
+  structured: unknown,
+): InitContextAgentRoleFields {
+  if (!isRecord(structured)) {
+    return { name: null, description: null };
+  }
+  return {
+    name: isString(structured.name) ? structured.name : null,
+    description: isString(structured.description)
+      ? structured.description
+      : null,
+  };
+}
+
 type StructuredValidation =
   | {
       availability: "structured";
@@ -211,15 +263,15 @@ function validateStructuredContext(
         isArrayOf(structured.workflows, isWorkflowFact) &&
         isFiniteNumber(structured.omittedCount)
       );
-    case "agents":
-      return (
-        isArrayOf(structured.agents, isAgentFact) &&
-        isFiniteNumber(structured.omittedCount)
-      );
     case "agentRole":
+      // `name` and `description` are optional durable facts; a legacy rollout
+      // may also carry `source`, which is ignored rather than rejected.
       return (
-        isString(structured.name) &&
-        isOptionalNullable(structured.source, isString)
+        isOptionalNullable(structured.name, isString) &&
+        isOptionalNullable(
+          (structured as { description?: unknown }).description,
+          isString,
+        )
       );
     case "environment":
       return (
@@ -424,15 +476,6 @@ function isWorkflowFact(value: unknown): boolean {
   );
 }
 
-function isAgentFact(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    isString(value.name) &&
-    isString(value.description) &&
-    isOptionalNullable(value.source, isString)
-  );
-}
-
 function isEnvironmentFact(value: unknown): boolean {
   return (
     isRecord(value) &&
@@ -521,8 +564,6 @@ function presentationCopy(
       return { eyebrow: t("skills"), summaryLabel: t("skillsSummary") };
     case "apps":
       return { eyebrow: t("apps"), summaryLabel: t("appsSummary") };
-    case "agents":
-      return { eyebrow: t("agentsEyebrow"), summaryLabel: t("agentsSummary") };
     case "workflows":
       return {
         eyebrow: t("workflows"),

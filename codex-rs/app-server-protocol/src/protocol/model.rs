@@ -63,34 +63,6 @@ pub struct ModelListParams {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
-pub struct AgentTypeListParams {
-    /// Workspace path whose config should be used for agent role discovery.
-    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
-    pub cwd: Option<PathBuf>,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct AgentType {
-    pub name: String,
-    pub description: Option<String>,
-    pub built_in: bool,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct AgentTypeListResponse {
-    pub data: Vec<AgentType>,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ThreadProviderListParams {
     /// Workspace path whose config should be used for native role and model discovery.
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
@@ -114,7 +86,6 @@ pub struct ThreadProviderDescriptor {
     pub display_name: String,
     pub kind: ThreadProviderKind,
     pub description: String,
-    pub agent_types: Vec<AgentType>,
     pub model_selection: ThreadProviderModelSelection,
     pub capabilities: ThreadProviderCapabilities,
 }

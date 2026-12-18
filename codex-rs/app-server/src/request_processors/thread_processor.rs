@@ -475,22 +475,6 @@ fn collect_resume_override_mismatches(
     mismatch_details
 }
 
-pub(super) fn native_agent_role_for_resume<'a>(
-    session_source: Option<&'a protocol::protocol::SessionSource>,
-    agent_metadata: Option<&'a agent_runtime::AgentMetadata>,
-) -> Option<&'a str> {
-    let role = if let Some(protocol::protocol::SessionSource::SubAgent(
-        protocol::protocol::SubAgentSource::ThreadSpawn { agent_role: Some(agent_role), .. },
-    )) = session_source
-    {
-        Some(agent_role.as_str())
-    } else {
-        agent_metadata.and_then(|metadata| metadata.agent_role.as_deref())
-    }?;
-
-    Some(role)
-}
-
 #[cfg(test)]
 mod thread_read_timings_tests {
     use super::ThreadReadTimings;
@@ -728,36 +712,23 @@ pub(super) fn resume_config_cwd(
         .next()
 }
 
-#[cfg(test)]
-pub(super) fn resume_agent_role_cwd(
-    thread_history: &InitialHistory,
-    persisted_metadata: Option<&ThreadMetadata>,
-    stored_thread_cwd: Option<&PathBuf>,
-) -> Option<PathBuf> {
-    resume_agent_role_cwd_candidates(thread_history, persisted_metadata, stored_thread_cwd)
-        .into_iter()
-        .next()
-}
-
-pub(super) async fn load_resume_config_for_agent_role(
+pub(super) async fn load_resume_config(
     config_manager: &ConfigManager,
     request_overrides: Option<HashMap<String, serde_json::Value>>,
     typesafe_overrides: ConfigOverrides,
     thread_history: &InitialHistory,
     persisted_metadata: Option<&ThreadMetadata>,
     stored_thread_cwd: Option<PathBuf>,
-    resume_agent_role: Option<&str>,
     prefer_persisted_cwd: bool,
     persisted_model_provider_override: bool,
 ) -> Result<Config, JSONRPCErrorError> {
-    load_resume_config_for_agent_role_with_live_layers(
+    load_resume_config_with_live_layers(
         config_manager,
         request_overrides,
         typesafe_overrides,
         thread_history,
         persisted_metadata,
         stored_thread_cwd,
-        resume_agent_role,
         prefer_persisted_cwd,
         persisted_model_provider_override,
         None,
@@ -775,26 +746,24 @@ pub(super) async fn load_resume_config_for_agent_role(
 /// (checked separately) so a misconfigured default still reports the original
 /// error rather than silently switching.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
+pub(super) async fn load_resume_config_with_live_layers(
     config_manager: &ConfigManager,
     request_overrides: Option<HashMap<String, serde_json::Value>>,
     typesafe_overrides: ConfigOverrides,
     thread_history: &InitialHistory,
     persisted_metadata: Option<&ThreadMetadata>,
     stored_thread_cwd: Option<PathBuf>,
-    resume_agent_role: Option<&str>,
     prefer_persisted_cwd: bool,
     persisted_model_provider_override: bool,
     live_layers: Option<&[config_service::ConfigLayerEntry]>,
 ) -> Result<Config, JSONRPCErrorError> {
-    load_resume_config_for_agent_role_with_live_layers_timed(
+    load_resume_config_with_live_layers_timed(
         config_manager,
         request_overrides,
         typesafe_overrides,
         thread_history,
         persisted_metadata,
         stored_thread_cwd,
-        resume_agent_role,
         prefer_persisted_cwd,
         persisted_model_provider_override,
         live_layers,
@@ -811,20 +780,17 @@ pub(super) struct ResumeConfigTimings {
     pub(super) fallback_reload: Option<std::time::Duration>,
     pub(super) load_for_cwd: Option<std::time::Duration>,
     pub(super) retain_live_flags: Option<std::time::Duration>,
-    pub(super) apply_role: Option<std::time::Duration>,
-    pub(super) role: Option<agent_runtime::RoleConfigTimings>,
     pub(super) total: Option<std::time::Duration>,
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn load_resume_config_for_agent_role_with_live_layers_timed(
+pub(super) async fn load_resume_config_with_live_layers_timed(
     config_manager: &ConfigManager,
     mut request_overrides: Option<HashMap<String, serde_json::Value>>,
     mut typesafe_overrides: ConfigOverrides,
     thread_history: &InitialHistory,
     persisted_metadata: Option<&ThreadMetadata>,
     stored_thread_cwd: Option<PathBuf>,
-    resume_agent_role: Option<&str>,
     prefer_persisted_cwd: bool,
     persisted_model_provider_override: bool,
     live_layers: Option<&[config_service::ConfigLayerEntry]>,
@@ -838,14 +804,8 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers_timed(
     if clear_reasoning_effort && let Some(overrides) = request_overrides.as_mut() {
         overrides.remove("model_reasoning_effort");
     }
-    let cwd_candidates = if resume_agent_role.is_some() {
-        resume_agent_role_cwd_candidates(
-            thread_history,
-            persisted_metadata,
-            stored_thread_cwd.as_ref(),
-        )
-    } else if prefer_persisted_cwd {
-        resume_agent_role_cwd_candidates(
+    let cwd_candidates = if prefer_persisted_cwd {
+        resume_persisted_cwd_candidates(
             thread_history,
             persisted_metadata,
             stored_thread_cwd.as_ref(),
@@ -879,104 +839,17 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers_timed(
         timings.retain_live_flags = Some(started.elapsed());
     }
     // Apply after the optional live-layer rebuild: that path constructs a fresh
-    // `Config` and would otherwise drop the fallback warning. The agent-role
-    // rebuild below does the same, so the no-role path returns here and the
-    // role paths push again after their own rebuild.
-    let push_fallback_warning = |config: &mut Config| {
-        if let Some(warning) = fallback_warning.as_ref() {
-            config.startup_warnings.push(warning.clone());
-        }
-    };
-    push_fallback_warning(&mut config);
+    // `Config` and would otherwise drop the fallback warning.
+    if let Some(warning) = fallback_warning.as_ref() {
+        config.startup_warnings.push(warning.clone());
+    }
     if clear_reasoning_effort {
         config.model_reasoning_effort = None;
     }
-
-    let Some(agent_role) = resume_agent_role else {
-        if let (Some(timings), Some(started)) = (timings, total_started) {
-            timings.total = Some(started.elapsed());
-        }
-        return Ok(config);
-    };
-    let role_started = timings.as_ref().map(|_| std::time::Instant::now());
-    let mut role_timings = timings
-        .as_ref()
-        .map(|_| agent_runtime::RoleConfigTimings::default());
-    let role_result = agent_runtime::apply_role_to_config_with_timings(
-        &mut config,
-        Some(agent_role),
-        role_timings.as_mut(),
-    )
-    .await;
-    if let (Some(timings), Some(started)) = (timings.as_deref_mut(), role_started) {
-        timings.apply_role = Some(started.elapsed());
-        timings.role = role_timings.take();
+    if let (Some(timings), Some(started)) = (timings, total_started) {
+        timings.total = Some(started.elapsed());
     }
-    match role_result {
-        Ok(()) => {
-            // `apply_role_to_config` rebuilds `Config` from a fresh layer stack,
-            // dropping startup warnings, so re-apply the fallback warning.
-            push_fallback_warning(&mut config);
-            if let (Some(timings), Some(started)) = (timings, total_started) {
-                timings.total = Some(started.elapsed());
-            }
-            Ok(config)
-        }
-        Err(err) if is_unknown_agent_type_error(&err) => {
-            let mut last_err = err;
-            for cwd in cwd_candidates.into_iter().skip(1) {
-                let (mut config, retry_fallback_warning) =
-                    load_resume_config_with_vanished_provider_fallback(
-                        config_manager,
-                        &mut request_overrides,
-                        &mut typesafe_overrides,
-                        persisted_model_provider_override,
-                        Some(cwd),
-                        /*timings*/ None,
-                    )
-                    .await?;
-                if let Some(layers) = live_layers {
-                    config = config_manager
-                        .retain_live_caller_capability_flags(
-                            config,
-                            layers,
-                            typesafe_overrides.clone(),
-                        )
-                        .await
-                        .map_err(|err| config_load_error(&err))?;
-                }
-                if clear_reasoning_effort {
-                    config.model_reasoning_effort = None;
-                }
-                match agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await
-                {
-                    Ok(()) => {
-                        // `apply_role_to_config` rebuilds `Config` and drops
-                        // startup warnings. The main path may already have
-                        // recorded a vanished-provider warning before this cwd
-                        // retry ran, and this retry may add its own; both must
-                        // survive the rebuild. They cannot both be set: once the
-                        // main path falls back it clears the persisted provider,
-                        // so the retry cannot observe it again.
-                        push_fallback_warning(&mut config);
-                        if let Some(warning) = retry_fallback_warning {
-                            config.startup_warnings.push(warning);
-                        }
-                        if let (Some(timings), Some(started)) = (timings, total_started) {
-                            timings.total = Some(started.elapsed());
-                        }
-                        return Ok(config);
-                    }
-                    Err(err) if is_unknown_agent_type_error(&err) => {
-                        last_err = err;
-                    }
-                    Err(err) => return Err(invalid_request(err)),
-                }
-            }
-            Err(invalid_request(last_err))
-        }
-        Err(err) => Err(invalid_request(err)),
-    }
+    Ok(config)
 }
 
 /// Loads the resume config, falling back only when a *persisted* provider has
@@ -1172,6 +1045,27 @@ async fn persisted_provider_fallback_warning(
     ))
 }
 
+fn resume_persisted_cwd_candidates(
+    thread_history: &InitialHistory,
+    persisted_metadata: Option<&ThreadMetadata>,
+    stored_thread_cwd: Option<&PathBuf>,
+) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for cwd in [
+        persisted_metadata.map(|metadata| metadata.cwd.clone()),
+        stored_thread_cwd.cloned(),
+        thread_history.session_cwd(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !candidates.iter().any(|candidate| candidate == &cwd) {
+            candidates.push(cwd);
+        }
+    }
+    candidates
+}
+
 fn resume_config_cwd_candidates(
     thread_history: &InitialHistory,
     persisted_metadata: Option<&ThreadMetadata>,
@@ -1191,31 +1085,6 @@ fn resume_config_cwd_candidates(
         }
     }
     candidates
-}
-
-fn resume_agent_role_cwd_candidates(
-    thread_history: &InitialHistory,
-    persisted_metadata: Option<&ThreadMetadata>,
-    stored_thread_cwd: Option<&PathBuf>,
-) -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    for cwd in [
-        persisted_metadata.map(|metadata| metadata.cwd.clone()),
-        stored_thread_cwd.cloned(),
-        thread_history.session_cwd(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if !candidates.iter().any(|candidate| candidate == &cwd) {
-            candidates.push(cwd);
-        }
-    }
-    candidates
-}
-
-fn is_unknown_agent_type_error(err: &str) -> bool {
-    err.starts_with("unknown agent_type ")
 }
 
 pub(super) fn merge_persisted_resume_metadata(

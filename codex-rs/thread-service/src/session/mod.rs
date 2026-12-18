@@ -332,7 +332,6 @@ use approval_service_api::is_guardian_reviewer_source;
 use approval_service_api::routes_approval_to_guardian;
 use auth_types::TelemetryAuthMode;
 use context_manager::ApprovedCommandPrefixSaved;
-use context_manager::AvailableAgentsInstructions;
 use context_manager::AvailableSkillsInstructions;
 use context_manager::CollaborationModeInstructions;
 use context_manager::ContextualUserFragment;
@@ -1469,14 +1468,13 @@ impl Session {
     /// Purpose of the default turn context built by `record_initial_history`.
     ///
     /// `New`/`Cleared` feed that context to `build_initial_context`, which
-    /// renders the available-skills, agent-role and spawn-tool sections, so the
-    /// full `Interactive` build (skill scan + `load_agent_roles` + `list_models`
-    /// ) is required. `Resumed` and `Forked` only feed
-    /// it to `apply_rollout_reconstruction`, which reads `truncation_policy` and
-    /// (for a warning) the model slug; the skill outcome, agent roles and spawn
-    /// tool spec are discarded, so the `Reconstruction` build skips those cold
-    /// scans to keep them off the resume critical path. The startup prewarm still
-    /// warms the same config-keyed caches for the real turn.
+    /// renders the available-skills section, so the full `Interactive` build
+    /// (skill scan + `list_models`) is required. `Resumed` and `Forked` only
+    /// feed it to `apply_rollout_reconstruction`, which reads `truncation_policy`
+    /// and (for a warning) the model slug; the skill outcome is discarded, so
+    /// the `Reconstruction` build skips those cold scans to keep them off the
+    /// resume critical path. The startup prewarm still warms the same
+    /// config-keyed caches for the real turn.
     fn initial_history_turn_context_purpose(history: &InitialHistory) -> TurnContextPurpose {
         match history {
             InitialHistory::New | InitialHistory::Cleared => TurnContextPurpose::Interactive,

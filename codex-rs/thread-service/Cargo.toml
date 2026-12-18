@@ -38,7 +38,6 @@ approval-service-api = { workspace = true }
 approval-service = { workspace = true, optional = true }
 analytics-api = { workspace = true }
 agent-runtime = { workspace = true }
-agent-roles = { workspace = true }
 apply-patch = { workspace = true }
 async-utils = { workspace = true }
 auth-types = { workspace = true }

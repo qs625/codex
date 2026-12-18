@@ -1121,11 +1121,12 @@ async fn thread_resume_accepts_personality_override() -> Result<()> {
 }
 
 #[tokio::test]
-async fn thread_resume_reapplies_project_agent_role_to_model_context() -> Result<()> {
+async fn thread_resume_reapplies_durable_agent_role_to_model_context() -> Result<()> {
     skip_if_no_network!(Ok(()));
 
-    const ROLE_BODY: &str = "ROLE_RESUME_AGENT_MD_UNIQUE_INSTRUCTION";
-    const OWNER_ROLE_BODY: &str = "ROLE_RESUME_OWNER_AGENT_MD_UNIQUE_INSTRUCTION";
+    const ROLE_BODY: &str = "ROLE_RESUME_DURABLE_UNIQUE_INSTRUCTION";
+    const ROLE_DESCRIPTION: &str = "Durable project PM role.";
+    const DECOY_ROLE_BODY: &str = "ROLE_FILE_DECOY_MUST_NOT_BE_READ";
 
     let server = responses::start_mock_server().await;
     let first_body = responses::sse(vec![
@@ -1144,6 +1145,7 @@ async fn thread_resume_reapplies_project_agent_role_to_model_context() -> Result
     create_config_toml(codex_home.path(), &server.uri())?;
     let project = TempDir::new()?;
     std::fs::create_dir_all(project.path().join(".git"))?;
+    // A role file on disk must never be read: roles are thread-persisted facts.
     let agents_dir = project.path().join(".morpheus").join("agents");
     std::fs::create_dir_all(&agents_dir)?;
     std::fs::write(
@@ -1151,22 +1153,10 @@ async fn thread_resume_reapplies_project_agent_role_to_model_context() -> Result
         format!(
             r#"---
 name: pm
-description: Project PM role fixture.
+description: Decoy role file.
 ---
 
-{ROLE_BODY}
-"#
-        ),
-    )?;
-    std::fs::write(
-        agents_dir.join("owner.agent.md"),
-        format!(
-            r#"---
-name: owner
-description: Project owner role fixture.
----
-
-{OWNER_ROLE_BODY}
+{DECOY_ROLE_BODY}
 "#
         ),
     )?;
@@ -1177,7 +1167,6 @@ description: Project owner role fixture.
     let start_id = primary
         .send_thread_start_request(ThreadStartParams {
             cwd: Some(project.path().to_string_lossy().to_string()),
-            agent_type: Some("pm".to_string()),
             ..Default::default()
         })
         .await?;
@@ -1187,7 +1176,10 @@ description: Project owner role fixture.
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
-    assert_eq!(thread.agent_role.as_deref(), Some("pm"));
+    assert_eq!(
+        thread.agent_role, None,
+        "new threads start without a role; roles come from update_role"
+    );
 
     let materialize_id = primary
         .send_turn_start_request(ThreadInputParams {
@@ -1209,6 +1201,20 @@ description: Project owner role fixture.
         primary.read_stream_until_notification_message("turn/completed"),
     )
     .await??;
+    drop(primary);
+
+    // Persist the durable role the way update_role does (no role name).
+    let thread_id = ThreadId::from_string(&thread.id)?;
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let mut metadata = state_db
+        .get_thread(thread_id)
+        .await?
+        .expect("thread metadata should be persisted");
+    metadata.agent_role = None;
+    metadata.agent_role_description = Some(ROLE_DESCRIPTION.to_string());
+    metadata.agent_role_instructions = Some(ROLE_BODY.to_string());
+    state_db.upsert_thread(&metadata).await?;
 
     let mut secondary = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, secondary.initialize()).await??;
@@ -1225,7 +1231,6 @@ description: Project owner role fixture.
     )
     .await??;
     let resume: ThreadResumeResponse = to_response::<ThreadResumeResponse>(resume_resp)?;
-    assert_eq!(resume.thread.agent_role.as_deref(), Some("pm"));
 
     let turn_id = secondary
         .send_turn_start_request(ThreadInputParams {
@@ -1254,302 +1259,17 @@ description: Project owner role fixture.
         .expect("expected request for resumed thread turn");
     assert!(
         request.body_contains_text(ROLE_BODY),
-        "expected resumed model context to include agent role body, got {:?}",
+        "expected resumed model context to include the durable role body, got {:?}",
         request.body_json()
     );
     assert!(
-        !request.body_contains_text(OWNER_ROLE_BODY),
-        "expected resumed pm thread to keep its own project role, got {:?}",
-        request.body_json()
-    );
-
-    let owner_start_id = secondary
-        .send_thread_start_request(ThreadStartParams {
-            cwd: Some(project.path().to_string_lossy().to_string()),
-            agent_type: Some("owner".to_string()),
-            ..Default::default()
-        })
-        .await?;
-    let owner_start_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        secondary.read_stream_until_response_message(RequestId::Integer(owner_start_id)),
-    )
-    .await??;
-    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(owner_start_resp)?;
-    assert_eq!(thread.agent_role.as_deref(), Some("owner"));
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn turn_start_lazy_resume_retries_project_agent_role_with_persisted_cwd() -> Result<()> {
-    skip_if_no_network!(Ok(()));
-
-    const ROLE_BODY: &str = "ROLE_LAZY_RESUME_PM_AGENT_MD_UNIQUE_INSTRUCTION";
-
-    let server = responses::start_mock_server().await;
-    let first_body = responses::sse(vec![
-        responses::ev_response_created("resp-1"),
-        responses::ev_assistant_message("msg-1", "Seeded"),
-        responses::ev_completed("resp-1"),
-    ]);
-    let second_body = responses::sse(vec![
-        responses::ev_response_created("resp-2"),
-        responses::ev_assistant_message("msg-2", "Done"),
-        responses::ev_completed("resp-2"),
-    ]);
-    let response_mock = responses::mount_sse_sequence(&server, vec![first_body, second_body]).await;
-
-    let codex_home = TempDir::new()?;
-    create_config_toml(codex_home.path(), &server.uri())?;
-    let project = TempDir::new()?;
-    std::fs::create_dir_all(project.path().join(".git"))?;
-    let agents_dir = project.path().join(".morpheus").join("agents");
-    std::fs::create_dir_all(&agents_dir)?;
-    std::fs::write(
-        agents_dir.join("pm.agent.md"),
-        format!(
-            r#"---
-name: pm
-description: Project PM role fixture.
----
-
-{ROLE_BODY}
-"#
-        ),
-    )?;
-
-    let mut primary = McpProcess::new(codex_home.path()).await?;
-    timeout(DEFAULT_READ_TIMEOUT, primary.initialize()).await??;
-
-    let start_id = primary
-        .send_thread_start_request(ThreadStartParams {
-            cwd: Some(project.path().to_string_lossy().to_string()),
-            agent_type: Some("pm".to_string()),
-            ..Default::default()
-        })
-        .await?;
-    let start_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        primary.read_stream_until_response_message(RequestId::Integer(start_id)),
-    )
-    .await??;
-    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
-    let rollout_path = thread.path.clone().expect("thread path");
-    assert_eq!(thread.agent_role.as_deref(), Some("pm"));
-
-    let materialize_id = primary
-        .send_turn_start_request(ThreadInputParams {
-            thread_id: thread.id.clone(),
-            input: vec![UserInput::Text {
-                text: "seed history".to_string(),
-                text_elements: Vec::new(),
-            }],
-            ..Default::default()
-        })
-        .await?;
-    timeout(
-        DEFAULT_READ_TIMEOUT,
-        primary.read_stream_until_response_message(RequestId::Integer(materialize_id)),
-    )
-    .await??;
-    timeout(
-        DEFAULT_READ_TIMEOUT,
-        primary.read_stream_until_notification_message("turn/completed"),
-    )
-    .await??;
-    drop(primary);
-
-    rewrite_rollout_session_meta_cwd(rollout_path.as_path(), codex_home.path())?;
-
-    let mut secondary = McpProcess::new(codex_home.path()).await?;
-    timeout(DEFAULT_READ_TIMEOUT, secondary.initialize()).await??;
-
-    let turn_id = secondary
-        .send_turn_start_request(ThreadInputParams {
-            thread_id: thread.id.clone(),
-            input: vec![UserInput::Text {
-                text: "after lazy resume".to_string(),
-                text_elements: Vec::new(),
-            }],
-            ..Default::default()
-        })
-        .await?;
-    let turn_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        secondary.read_stream_until_response_message(RequestId::Integer(turn_id)),
-    )
-    .await??;
-    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
-
-    wait_for_response_mock_request_count(&response_mock, 2).await?;
-    let requests = response_mock.requests();
-    let request = &requests[1];
-    assert!(
-        request.body_contains_text(ROLE_BODY),
-        "expected lazy-resumed model context to include project role body, got {:?}",
-        request.body_json()
-    );
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn thread_read_then_turn_start_overrides_keep_project_agent_role_cwd() -> Result<()> {
-    skip_if_no_network!(Ok(()));
-
-    const ROLE_BODY: &str = "ROLE_READ_THEN_SEND_PM_AGENT_MD_UNIQUE_INSTRUCTION";
-    const WRONG_ROLE_BODY: &str = "ROLE_READ_THEN_SEND_WRONG_PM_AGENT_MD_INSTRUCTION";
-
-    let server = responses::start_mock_server().await;
-    let first_body = responses::sse(vec![
-        responses::ev_response_created("resp-1"),
-        responses::ev_assistant_message("msg-1", "Seeded"),
-        responses::ev_completed("resp-1"),
-    ]);
-    let second_body = responses::sse(vec![
-        responses::ev_response_created("resp-2"),
-        responses::ev_assistant_message("msg-2", "Done"),
-        responses::ev_completed("resp-2"),
-    ]);
-    let response_mock = responses::mount_sse_sequence(&server, vec![first_body, second_body]).await;
-
-    let codex_home = TempDir::new()?;
-    create_config_toml(codex_home.path(), &server.uri())?;
-    let project = TempDir::new()?;
-    std::fs::create_dir_all(project.path().join(".git"))?;
-    let agents_dir = project.path().join(".morpheus").join("agents");
-    std::fs::create_dir_all(&agents_dir)?;
-    std::fs::write(
-        agents_dir.join("pm.agent.md"),
-        format!(
-            r#"---
-name: pm
-description: Project PM role fixture.
----
-
-{ROLE_BODY}
-"#
-        ),
-    )?;
-    let wrong_project = TempDir::new()?;
-    std::fs::create_dir_all(wrong_project.path().join(".git"))?;
-    let wrong_agents_dir = wrong_project.path().join(".morpheus").join("agents");
-    std::fs::create_dir_all(&wrong_agents_dir)?;
-    std::fs::write(
-        wrong_agents_dir.join("pm.agent.md"),
-        format!(
-            r#"---
-name: pm
-description: Wrong PM role fixture.
----
-
-{WRONG_ROLE_BODY}
-"#
-        ),
-    )?;
-
-    let mut primary = McpProcess::new(codex_home.path()).await?;
-    timeout(DEFAULT_READ_TIMEOUT, primary.initialize()).await??;
-
-    let start_id = primary
-        .send_thread_start_request(ThreadStartParams {
-            cwd: Some(project.path().to_string_lossy().to_string()),
-            agent_type: Some("pm".to_string()),
-            model: Some("gpt-5.4".to_string()),
-            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::HIGH),
-            ..Default::default()
-        })
-        .await?;
-    let start_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        primary.read_stream_until_response_message(RequestId::Integer(start_id)),
-    )
-    .await??;
-    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
-    let rollout_path = thread.path.clone().expect("thread path");
-    assert_eq!(thread.agent_role.as_deref(), Some("pm"));
-
-    let materialize_id = primary
-        .send_turn_start_request(ThreadInputParams {
-            thread_id: thread.id.clone(),
-            input: vec![UserInput::Text {
-                text: "seed history".to_string(),
-                text_elements: Vec::new(),
-            }],
-            ..Default::default()
-        })
-        .await?;
-    timeout(
-        DEFAULT_READ_TIMEOUT,
-        primary.read_stream_until_response_message(RequestId::Integer(materialize_id)),
-    )
-    .await??;
-    timeout(
-        DEFAULT_READ_TIMEOUT,
-        primary.read_stream_until_notification_message("turn/completed"),
-    )
-    .await??;
-    drop(primary);
-
-    rewrite_rollout_session_meta_cwd(rollout_path.as_path(), wrong_project.path())?;
-
-    let mut secondary = McpProcess::new(codex_home.path()).await?;
-    timeout(DEFAULT_READ_TIMEOUT, secondary.initialize()).await??;
-
-    let read_id = secondary
-        .send_thread_read_request(ThreadReadParams {
-            thread_id: thread.id.clone(),
-            include_turns: false,
-        })
-        .await?;
-    let read_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        secondary.read_stream_until_response_message(RequestId::Integer(read_id)),
-    )
-    .await??;
-    let read: ThreadReadResponse = to_response::<ThreadReadResponse>(read_resp)?;
-    assert_eq!(read.thread.agent_role.as_deref(), Some("pm"));
-    assert_eq!(
-        std::fs::canonicalize(read.thread.cwd.as_path())?,
-        std::fs::canonicalize(project.path())?
-    );
-
-    let turn_start_params = json!({
-        "threadId": read.thread.id,
-        "input": [{
-            "type": "text",
-            "text": "after metadata read",
-            "text_elements": [],
-        }],
-        "model": "gpt-5.4",
-        "effort": "high",
-    });
-    assert!(
-        turn_start_params.get("cwd").is_none(),
-        "Electron sendMessage turn/start params must not include cwd"
-    );
-    let turn_id = secondary
-        .send_turn_start_json_request(turn_start_params)
-        .await?;
-    let turn_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        secondary.read_stream_until_response_message(RequestId::Integer(turn_id)),
-    )
-    .await??;
-    let _turn: ThreadInputResponse = to_response::<ThreadInputResponse>(turn_resp)?;
-
-    wait_for_response_mock_request_count(&response_mock, 2).await?;
-    let requests = response_mock.requests();
-    let request = &requests[1];
-    assert!(
-        request.body_contains_text(ROLE_BODY),
-        "expected read-then-send model context to include project role body, got {:?}",
+        request.body_contains_text(ROLE_DESCRIPTION),
+        "expected resumed model context to include the durable role description, got {:?}",
         request.body_json()
     );
     assert!(
-        !request.body_contains_text(WRONG_ROLE_BODY),
-        "expected stale rollout cwd role body to be ignored, got {:?}",
+        !request.body_contains_text(DECOY_ROLE_BODY),
+        "resume must never read a role file, got {:?}",
         request.body_json()
     );
 
@@ -1709,7 +1429,8 @@ async fn thread_read_then_turn_start_repairs_live_thread_from_compact_state_db_m
 -> Result<()> {
     skip_if_no_network!(Ok(()));
 
-    const ROLE_BODY: &str = "ROLE_COMPACT_DB_PM_AGENT_MD_UNIQUE_INSTRUCTION";
+    const ROLE_BODY: &str = "ROLE_COMPACT_DB_DURABLE_UNIQUE_INSTRUCTION";
+    const DECOY_ROLE_BODY: &str = "ROLE_COMPACT_DB_FILE_DECOY_MUST_NOT_BE_READ";
 
     let server = responses::start_mock_server().await;
     let first_body = responses::sse(vec![
@@ -1730,15 +1451,16 @@ async fn thread_read_then_turn_start_repairs_live_thread_from_compact_state_db_m
     std::fs::create_dir_all(project.path().join(".git"))?;
     let agents_dir = project.path().join(".morpheus").join("agents");
     std::fs::create_dir_all(&agents_dir)?;
+    // A role file on disk must never be read; the role is a durable fact.
     std::fs::write(
         agents_dir.join("pm.agent.md"),
         format!(
             r#"---
 name: pm
-description: Project PM role fixture.
+description: Decoy role file.
 ---
 
-{ROLE_BODY}
+{DECOY_ROLE_BODY}
 "#
         ),
     )?;
@@ -1806,7 +1528,9 @@ description: Project PM role fixture.
         .expect("thread metadata should be persisted");
     metadata.rollout_path = compact_path;
     metadata.cwd = project.path().to_path_buf();
-    metadata.agent_role = Some("pm".to_string());
+    metadata.agent_role = None;
+    metadata.agent_role_description = Some("Durable compact role.".to_string());
+    metadata.agent_role_instructions = Some(ROLE_BODY.to_string());
     metadata.model = Some("gpt-5.4".to_string());
     metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::HIGH);
     state_db.upsert_thread(&metadata).await?;
@@ -1823,7 +1547,7 @@ description: Project PM role fixture.
     )
     .await??;
     let read: ThreadReadResponse = to_response::<ThreadReadResponse>(read_resp)?;
-    assert_eq!(read.thread.agent_role.as_deref(), Some("pm"));
+    assert_eq!(read.thread.agent_role, None);
     assert_eq!(
         std::fs::canonicalize(read.thread.cwd.as_path())?,
         std::fs::canonicalize(project.path())?
@@ -1856,7 +1580,12 @@ description: Project PM role fixture.
     let request = &requests[1];
     assert!(
         request.body_contains_text(ROLE_BODY),
-        "expected repaired live model context to include project role body, got {:?}",
+        "expected repaired live model context to include the durable role body, got {:?}",
+        request.body_json()
+    );
+    assert!(
+        !request.body_contains_text(DECOY_ROLE_BODY),
+        "role files must never be read, got {:?}",
         request.body_json()
     );
 
@@ -1864,10 +1593,10 @@ description: Project PM role fixture.
 }
 
 #[tokio::test]
-async fn turn_start_lazy_resume_keeps_durable_role_after_role_file_removed() -> Result<()> {
+async fn turn_start_lazy_resume_keeps_durable_role_without_role_files() -> Result<()> {
     skip_if_no_network!(Ok(()));
 
-    const ROLE_BODY: &str = "ROLE_REMOVED_PM_AGENT_MD_UNIQUE_INSTRUCTION";
+    const ROLE_BODY: &str = "ROLE_LAZY_RESUME_DURABLE_UNIQUE_INSTRUCTION";
 
     let server = responses::start_mock_server().await;
     let first_body = responses::sse(vec![
@@ -1886,21 +1615,6 @@ async fn turn_start_lazy_resume_keeps_durable_role_after_role_file_removed() -> 
     create_config_toml(codex_home.path(), &server.uri())?;
     let project = TempDir::new()?;
     std::fs::create_dir_all(project.path().join(".git"))?;
-    let agents_dir = project.path().join(".morpheus").join("agents");
-    std::fs::create_dir_all(&agents_dir)?;
-    let agent_path = agents_dir.join("pm.agent.md");
-    std::fs::write(
-        &agent_path,
-        format!(
-            r#"---
-name: pm
-description: Project PM role fixture.
----
-
-{ROLE_BODY}
-"#
-        ),
-    )?;
 
     let mut primary = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, primary.initialize()).await??;
@@ -1908,7 +1622,6 @@ description: Project PM role fixture.
     let start_id = primary
         .send_thread_start_request(ThreadStartParams {
             cwd: Some(project.path().to_string_lossy().to_string()),
-            agent_type: Some("pm".to_string()),
             ..Default::default()
         })
         .await?;
@@ -1919,7 +1632,7 @@ description: Project PM role fixture.
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
     let rollout_path = thread.path.clone().expect("thread path");
-    assert_eq!(thread.agent_role.as_deref(), Some("pm"));
+    assert_eq!(thread.agent_role, None);
 
     let materialize_id = primary
         .send_turn_start_request(ThreadInputParams {
@@ -1943,9 +1656,17 @@ description: Project PM role fixture.
     .await??;
     drop(primary);
 
-    // The thread start snapshot is durable: removing the role file must not
-    // break lazy resume or change the thread's role.
-    std::fs::remove_file(agent_path)?;
+    // Durable role facts live on the thread; there is no role file anywhere.
+    let thread_id = ThreadId::from_string(&thread.id)?;
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let mut metadata = state_db
+        .get_thread(thread_id)
+        .await?
+        .expect("thread metadata should be persisted");
+    metadata.agent_role_description = Some("Lazy resume durable role.".to_string());
+    metadata.agent_role_instructions = Some(ROLE_BODY.to_string());
+    state_db.upsert_thread(&metadata).await?;
     rewrite_rollout_session_meta_cwd(rollout_path.as_path(), codex_home.path())?;
 
     let mut secondary = McpProcess::new(codex_home.path()).await?;
@@ -1956,7 +1677,7 @@ description: Project PM role fixture.
             "threadId": thread.id,
             "input": [{
                 "type": "text",
-                "text": "after role removal",
+                "text": "after lazy resume",
                 "text_elements": [],
             }],
         }))

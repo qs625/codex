@@ -130,9 +130,6 @@ pub struct ThreadStartParams {
     pub service_tier: Option<Option<String>>,
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub cwd: Option<String>,
-    /// Optional agent role configuration for this thread.
-    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
-    pub agent_type: Option<String>,
     /// Replace the thread's runtime workspace roots. Relative paths are
     /// resolved against the effective cwd for the thread.
     #[experimental("thread/start.runtimeWorkspaceRoots")]

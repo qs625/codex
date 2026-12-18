@@ -1,7 +1,5 @@
 use super::*;
 use app_server_protocol::Model;
-use agent_roles::DEFAULT_ROLE_NAME;
-use agent_roles::built_in_configs;
 use futures::StreamExt;
 use skill_service_api::SharedSkillServiceApi;
 use skill_service_api::SkillError;
@@ -169,7 +167,6 @@ fn feature_to_api(spec: &features::FeatureSpec, config: &Config) -> ApiExperimen
 
 struct ThreadProviderCatalogSnapshot {
     runtime_providers: Vec<thread_service_api::ThreadProviderRuntimeDescriptor>,
-    native_agent_types: Vec<AgentType>,
     native_model_providers: Vec<String>,
 }
 
@@ -183,18 +180,11 @@ impl ThreadProviderCatalogSnapshot {
             .runtime_providers
             .into_iter()
             .map(|provider| {
-                let is_native =
-                    provider.kind == thread_service_api::ThreadProviderRuntimeKind::Native;
                 ThreadProviderDescriptor {
                     id: provider.id,
                     display_name: provider.display_name,
                     kind: provider_kind_to_api(provider.kind),
                     description: provider.description,
-                    agent_types: if is_native {
-                        self.native_agent_types.clone()
-                    } else {
-                        Vec::new()
-                    },
                     model_selection: native_model_selection.clone(),
                     capabilities: provider_capabilities_to_api(provider.capabilities),
                 }
@@ -278,42 +268,6 @@ fn errors_to_info(errors: &[SkillError]) -> Vec<app_server_protocol::SkillErrorI
             message: err.message.clone(),
         })
         .collect()
-}
-
-fn native_agent_types(config: &Config) -> Vec<AgentType> {
-    let mut items = built_in_configs()
-        .iter()
-        .map(|(name, role)| AgentType {
-            name: name.clone(),
-            description: role.description.clone(),
-            built_in: true,
-        })
-        .collect::<Vec<_>>();
-
-    for (name, role) in &config.agent_roles {
-        if let Some(item) = items.iter_mut().find(|item| item.name == *name) {
-            item.description = role.description.clone();
-            item.built_in = false;
-        } else {
-            items.push(AgentType {
-                name: name.clone(),
-                description: role.description.clone(),
-                built_in: false,
-            });
-        }
-    }
-
-    items.sort_by(|left, right| {
-        if left.name == DEFAULT_ROLE_NAME && right.name != DEFAULT_ROLE_NAME {
-            return std::cmp::Ordering::Less;
-        }
-        if right.name == DEFAULT_ROLE_NAME && left.name != DEFAULT_ROLE_NAME {
-            return std::cmp::Ordering::Greater;
-        }
-        left.name.cmp(&right.name)
-    });
-
-    items
 }
 
 fn provider_kind_to_api(kind: thread_service_api::ThreadProviderRuntimeKind) -> ThreadProviderKind {
@@ -403,15 +357,6 @@ impl CatalogRequestProcessor {
             .map(|response| Some(response.into()))
     }
 
-    pub(crate) async fn agent_type_list(
-        &self,
-        params: AgentTypeListParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.list_agent_types(params)
-            .await
-            .map(|response| Some(response.into()))
-    }
-
     pub(crate) async fn thread_provider_list(
         &self,
         params: ThreadProviderListParams,
@@ -477,17 +422,6 @@ impl CatalogRequestProcessor {
         Ok(ModelListResponse { data, next_cursor })
     }
 
-    async fn list_agent_types(
-        &self,
-        params: AgentTypeListParams,
-    ) -> Result<AgentTypeListResponse, JSONRPCErrorError> {
-        let AgentTypeListParams { cwd } = params;
-        let config = load_latest_config_for_request(&self.config_manager, cwd).await?;
-        Ok(AgentTypeListResponse {
-            data: native_agent_types(&config),
-        })
-    }
-
     async fn list_thread_providers(
         &self,
         params: ThreadProviderListParams,
@@ -499,7 +433,6 @@ impl CatalogRequestProcessor {
             .await?;
         let snapshot = ThreadProviderCatalogSnapshot {
             runtime_providers: self.thread_provider_catalog.list_thread_providers(),
-            native_agent_types: native_agent_types(&config),
             native_model_providers: model_catalog.model_provider_ids(),
         };
         Ok(snapshot.into_response())
@@ -924,17 +857,11 @@ mod tests {
 
     #[test]
     fn thread_provider_snapshot_projects_native_only() {
-        let native_agent_types = vec![AgentType {
-            name: "default".to_string(),
-            description: Some("Default agent".to_string()),
-            built_in: true,
-        }];
         let snapshot = ThreadProviderCatalogSnapshot {
             runtime_providers: vec![runtime_provider(
                 "native",
                 thread_service_api::ThreadProviderRuntimeKind::Native,
             )],
-            native_agent_types: native_agent_types.clone(),
             native_model_providers: vec!["corp".to_string(), "openai".to_string()],
         };
 
@@ -942,7 +869,6 @@ mod tests {
         assert_eq!(response.data.len(), 1);
         let native = &response.data[0];
         assert_eq!(native.kind, ThreadProviderKind::Native);
-        assert_eq!(native.agent_types, native_agent_types);
         assert_eq!(
             native.model_selection.mode,
             ThreadProviderModelSelectionMode::Catalog

@@ -202,11 +202,7 @@ pub(crate) struct SessionInitTimings {
     /// spawn cost actually lives, so these are the buckets that explain it.
     pub(crate) turn_resolve_environments: Option<std::time::Duration>,
     pub(crate) turn_sync_mcp_policy: Option<std::time::Duration>,
-    /// Whole `build_fresh_per_turn_config`, so it contains
-    /// `turn_refresh_agent_roles` rather than being disjoint from it.
     pub(crate) turn_build_config: Option<std::time::Duration>,
-    /// The `load_agent_roles` refresh inside `build_fresh_per_turn_config`.
-    pub(crate) turn_refresh_agent_roles: Option<std::time::Duration>,
     pub(crate) turn_model_info: Option<std::time::Duration>,
     pub(crate) turn_list_models: Option<std::time::Duration>,
     pub(crate) turn_role_instructions: Option<std::time::Duration>,
@@ -399,7 +395,6 @@ impl SpawnPhases {
             turn_resolve_environments_ms = ms(self.session_init.turn_resolve_environments),
             turn_sync_mcp_policy_ms = ms(self.session_init.turn_sync_mcp_policy),
             turn_build_config_ms = ms(self.session_init.turn_build_config),
-            turn_refresh_agent_roles_ms = ms(self.session_init.turn_refresh_agent_roles),
             turn_model_info_ms = ms(self.session_init.turn_model_info),
             turn_list_models_ms = ms(self.session_init.turn_list_models),
             turn_role_instructions_ms = ms(self.session_init.turn_role_instructions),
@@ -866,19 +861,7 @@ impl Codex {
             developer_instructions: config.developer_instructions.clone(),
             agent_role_description: root_agent_metadata
                 .as_ref()
-                .and_then(|metadata| metadata.agent_role_description.clone())
-                .or_else(|| {
-                    root_agent_metadata
-                        .is_none()
-                        .then(|| {
-                            agent_roles::resolve_role_config(
-                                &std::collections::BTreeMap::new(),
-                                agent_roles::DEFAULT_ROLE_NAME,
-                            )
-                            .and_then(|role| role.description.clone())
-                        })
-                        .flatten()
-                }),
+                .and_then(|metadata| metadata.agent_role_description.clone()),
             agent_role_instructions: root_agent_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role_instructions.clone()),
@@ -1461,7 +1444,6 @@ mod spawn_phase_tests {
         assert!(enabled.turn_resolve_environments.is_none());
         assert!(enabled.turn_sync_mcp_policy.is_none());
         assert!(enabled.turn_build_config.is_none());
-        assert!(enabled.turn_refresh_agent_roles.is_none());
         assert!(enabled.turn_model_info.is_none());
         assert!(enabled.turn_list_models.is_none());
         assert!(enabled.turn_role_instructions.is_none());

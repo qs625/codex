@@ -85,7 +85,9 @@ import {
   buildContextSectionPresentation,
   contextCapturedBytes,
   contextInspectorTitle,
+  initContextAgentRoleFields,
   initialContextInspectorUiState,
+  withVisibleInitContextSections,
   reduceContextInspectorUiState,
   type ContextInspectorMode,
   type InjectedContextItem,
@@ -915,13 +917,24 @@ function ThreadAnalysisPanel({
   );
 }
 
+function initContextSectionTypeLabel(type: string): string {
+  const t = initText();
+  // `agents` (Agent types) was removed from the protocol; legacy rollouts that
+  // still carry it are dropped from the Init Context view, and if one reaches
+  // a label lookup it falls back to the neutral context label.
+  if (type === "agents") {
+    return t("context");
+  }
+  return (t as (key: string) => string)(type);
+}
+
 function contextSectionLabel(
   section: InjectedContextItem["sections"][number],
   index: number,
   structured: ReturnType<typeof buildContextSectionPresentation>["structured"],
 ) {
   const t = initText();
-  return structured ? t(structured.type) : section.label.trim() || t("section", { index: index + 1 });
+  return structured ? initContextSectionTypeLabel(structured.type) : section.label.trim() || t("section", { index: index + 1 });
 }
 
 export function ContextInspector({
@@ -940,6 +953,8 @@ export function ContextInspector({
   onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
   const { t } = useI18n("initContext");
+  // Removed sections (legacy Agent types) never reach the selector or overview.
+  item = withVisibleInitContextSections(item);
   const inspectorRef = useRef<HTMLDivElement | null>(null);
   const previousSectionIndex = useRef(selectedSectionIndex);
   const [uiState, dispatchUi] = useReducer(
@@ -1240,7 +1255,7 @@ function ContextInspectorSection({
       <section ref={sectionRef} className="context-inspector-semantic">
         <div className="context-section-header">
           <div>
-            <h3 className="sr-only" tabIndex={-1}>{presentation.structured ? t(presentation.structured.type) : label.trim() || t("section", { index: index + 1 })}</h3>
+            <h3 className="sr-only" tabIndex={-1}>{presentation.structured ? initContextSectionTypeLabel(presentation.structured.type) : label.trim() || t("section", { index: index + 1 })}</h3>
             {presentation.structured && label ? <span className="context-inline-metric">{t("capturedLabel", { label })}</span> : null}
           </div>
           <div className="context-inspector-header-actions">
@@ -1490,45 +1505,30 @@ function StructuredContextFacts({
           footer={<span>{t("omittedCount", { count: structured.omittedCount })}</span>}
         />
       );
-    case "agents":
-      return (
-        <CollectionRenderer
-          emptyCopy={t("noAgents")}
-          items={structured.agents.map((agent, itemIndex) => ({
-            key: `${itemIndex}`,
-            title: agent.name,
-            summary: agent.description,
-            meta: agent.source ?? t("sourceNotRecorded"),
-            detail: (
-              <ContextFactList
-                facts={[
-                  [t("description"), agent.description, true],
-                  [t("source"), agent.source ?? t("notRecorded")],
-                ]}
-              />
-            ),
-          }))}
-          sectionKey={sectionKey}
-          rendererKind="agents"
-          expandedKeys={expandedKeys}
-          onToggle={onToggle}
-          footer={<span>{t("omittedCount", { count: structured.omittedCount })}</span>}
-        />
-      );
-    case "agentRole":
+    case "agentRole": {
+      // Role is a durable thread fact (update_role): name and description are
+      // both optional, and legacy `source` is intentionally not shown.
+      const role = initContextAgentRoleFields(structured);
+      const facts: Array<[string, ReactNode, boolean?]> = [];
+      if (role.name) {
+        facts.push([t("role"), role.name]);
+      }
+      if (role.description) {
+        facts.push([t("description"), role.description, true]);
+      }
       return (
         <>
-          <ContextFactList
-            facts={[
-              [t("role"), structured.name],
-              [t("source"), structured.source ?? t("notRecorded")],
-            ]}
-          />
+          {facts.length > 0 ? (
+            <ContextFactList facts={facts} />
+          ) : (
+            <TypedEmpty copy={t("noDescription")} />
+          )}
           <p className="context-inspector-note">
             {t("exactRole")}
           </p>
         </>
       );
+    }
     case "environment":
       return (
         <div className="context-inspector-status-groups">

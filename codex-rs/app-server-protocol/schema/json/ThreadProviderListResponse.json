@@ -1,27 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
-    "AgentType": {
-      "properties": {
-        "builtIn": {
-          "type": "boolean"
-        },
-        "description": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "name": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "builtIn",
-        "name"
-      ],
-      "type": "object"
-    },
     "ThreadProviderCapabilities": {
       "properties": {
         "closeThread": {
@@ -93,12 +72,6 @@
     },
     "ThreadProviderDescriptor": {
       "properties": {
-        "agentTypes": {
-          "items": {
-            "$ref": "#/definitions/AgentType"
-          },
-          "type": "array"
-        },
         "capabilities": {
           "$ref": "#/definitions/ThreadProviderCapabilities"
         },
@@ -119,7 +92,6 @@
         }
       },
       "required": [
-        "agentTypes",
         "capabilities",
         "description",
         "displayName",

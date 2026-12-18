@@ -700,7 +700,6 @@ where
         "apps",
         "skills",
         "workflows",
-        "agents",
         "agentRole",
         "environment",
         "runtimeActivity",

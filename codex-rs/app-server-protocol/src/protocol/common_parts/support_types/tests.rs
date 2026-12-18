@@ -798,25 +798,6 @@ fn serialize_list_models() -> Result<()> {
 }
 
 #[test]
-fn serialize_list_agent_types() -> Result<()> {
-    let request = ClientRequest::AgentTypeList {
-        request_id: RequestId::Integer(7),
-        params: v2::AgentTypeListParams::default(),
-    };
-    assert_eq!(
-        json!({
-            "method": "agentType/list",
-            "id": 7,
-            "params": {
-                "cwd": null
-            }
-        }),
-        serde_json::to_value(&request)?,
-    );
-    Ok(())
-}
-
-#[test]
 fn serialize_list_thread_providers() -> Result<()> {
     let request = ClientRequest::ThreadProviderList {
         request_id: RequestId::Integer(8),

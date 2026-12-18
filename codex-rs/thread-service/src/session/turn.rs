@@ -2323,13 +2323,10 @@ pub(crate) async fn built_tools(
         deferred_mcp_tools = remaining;
     }
     let mcp_tools = has_mcp_servers.then_some(direct_tools);
-    let default_agent_type_description =
-        agent_roles::spawn_tool_spec::build(&turn_context.config.agent_roles);
     Ok(TurnToolInputs {
         session_capability,
         mcp_tools: mcp_tools.unwrap_or_default(),
         deferred_mcp_tools,
-        default_agent_type_description,
         expose_model_visible_tools: true,
     })
 }
@@ -2345,7 +2342,6 @@ pub(crate) struct TurnToolInputs {
     pub(crate) session_capability: std::sync::Weak<dyn thread_service_api::ThreadContextCapability>,
     pub(crate) mcp_tools: Vec<mcp_types::ToolInfo>,
     pub(crate) deferred_mcp_tools: Vec<mcp_types::ToolInfo>,
-    pub(crate) default_agent_type_description: String,
     pub(crate) expose_model_visible_tools: bool,
 }
 
@@ -2431,7 +2427,6 @@ pub(crate) fn tool_service_request<'a>(
                 thread_store: &sess.services.thread_extension_data,
             }),
             dynamic_tools: turn_context.dynamic_tools.as_slice(),
-            default_agent_type_description: &tool_inputs.default_agent_type_description,
         },
     }
 }

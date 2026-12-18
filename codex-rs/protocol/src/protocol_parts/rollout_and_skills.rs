@@ -79,7 +79,6 @@ pub enum InitContextStructured {
     Apps(InitContextAppsFact),
     Skills(InitContextSkillsFact),
     Workflows(InitContextWorkflowsFact),
-    Agents(InitContextAgentsFact),
     AgentRole(InitContextAgentRoleFact),
     Environment(InitContextEnvironmentFact),
     RuntimeActivity(InitContextRuntimeActivityFact),
@@ -143,26 +142,15 @@ pub struct InitContextWorkflowsFact {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct InitContextAgentsFact {
-    pub agents: Vec<InitContextAgentFact>,
-    pub omitted_count: usize,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct InitContextAgentFact {
-    pub name: String,
-    pub description: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
 pub struct InitContextAgentRoleFact {
-    pub name: String,
+    /// Role name, when the thread recorded one. Threads whose role was set
+    /// only through `update_role` carry a description and instructions but no
+    /// role name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
+    pub name: Option<String>,
+    /// One-line role description captured on the thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
@@ -301,7 +289,7 @@ where
         return Ok(None);
     };
     const KNOWN: &[&str] = &[
-        "tools", "permissions", "apps", "skills", "workflows", "agents", "agentRole",
+        "tools", "permissions", "apps", "skills", "workflows", "agentRole",
         "environment", "runtimeActivity",
     ];
     if !KNOWN.contains(&tag) {
@@ -519,8 +507,8 @@ mod init_context_assembly_tests {
             text: "# Agent Role: reviewer\n\nDo the review.".to_string(),
             structured: Some(InitContextStructured::AgentRole(
                 InitContextAgentRoleFact {
-                    name: "reviewer".to_string(),
-                    source: Some("/roles/reviewer.agent.md".to_string()),
+                    name: Some("reviewer".to_string()),
+                    description: Some("Reviews changes for correctness.".to_string()),
                 },
             )),
         };
@@ -529,7 +517,61 @@ mod init_context_assembly_tests {
             encoded["structured"]["name"],
             serde_json::Value::String("reviewer".to_string())
         );
+        assert_eq!(
+            encoded["structured"]["description"],
+            serde_json::Value::String("Reviews changes for correctness.".to_string())
+        );
         assert!(encoded["structured"].get("instructions").is_none());
+        let decoded: crate::items::InjectedContextSection =
+            serde_json::from_value(encoded).expect("deserialize agent role");
+        assert_eq!(decoded, section);
+    }
+
+    #[test]
+    fn legacy_agent_role_payload_with_source_and_without_description_deserializes() {
+        // Older rollouts carried a `source` file path and no description.
+        let legacy = serde_json::json!({
+            "kind": "agentRole",
+            "label": "Agent Role",
+            "text": "# Agent Role: reviewer\n\nDo the review.",
+            "structured": {
+                "type": "agentRole",
+                "name": "reviewer",
+                "source": "/roles/reviewer.agent.md",
+            },
+        });
+        let decoded: crate::items::InjectedContextSection =
+            serde_json::from_value(legacy).expect("deserialize legacy agent role");
+        assert_eq!(
+            decoded.structured,
+            Some(InitContextStructured::AgentRole(
+                InitContextAgentRoleFact {
+                    name: Some("reviewer".to_string()),
+                    description: None,
+                }
+            ))
+        );
+    }
+
+    #[test]
+    fn durable_only_agent_role_payload_omits_name() {
+        let section = crate::items::InjectedContextSection {
+            id: None,
+            kind: "agentRole".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("initialContext".to_string()),
+            order: Some(0),
+            label: "Agent Role".to_string(),
+            text: "# Agent Role: Owns the feature.\n\nOwn it.".to_string(),
+            structured: Some(InitContextStructured::AgentRole(
+                InitContextAgentRoleFact {
+                    name: None,
+                    description: Some("Owns the feature.".to_string()),
+                },
+            )),
+        };
+        let encoded = serde_json::to_value(&section).expect("serialize agent role");
+        assert!(encoded["structured"].get("name").is_none());
         let decoded: crate::items::InjectedContextSection =
             serde_json::from_value(encoded).expect("deserialize agent role");
         assert_eq!(decoded, section);

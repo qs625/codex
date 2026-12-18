@@ -407,8 +407,8 @@ async fn update_role_applies_to_live_session_and_keeps_previous_instructions_out
 
 /// The resume/fork reconstruction turn passes `TurnContextPurpose::Reconstruction`
 /// because its `TurnContext` is consumed only for `truncation_policy` and the
-/// recorded model slug; `build_initial_context` (which reads skills and agent
-/// roles) runs only on the New/Cleared arm. Guard both halves of that contract:
+/// recorded model slug; `build_initial_context` (which reads skills) runs only
+/// on the New/Cleared arm. Guard both halves of that contract:
 /// with a real on-disk skill, `Interactive` loads it while `Reconstruction`
 /// returns an empty outcome, yet the fields reconstruction actually reads stay
 /// identical.
@@ -475,20 +475,11 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
         without_skills.turn_skills.outcome.skills.is_empty(),
         "Reconstruction must skip the scan and carry an empty outcome"
     );
-    // The agent-role refresh and `list_models` catalog are both skipped for
-    // Reconstruction: their timing laps must be recorded for Interactive but
-    // stay `None` for Reconstruction.
-    assert!(
-        interactive_timings.turn_refresh_agent_roles.is_some(),
-        "Interactive must run the agent-role refresh"
-    );
+    // The `list_models` catalog is skipped for Reconstruction: its timing lap
+    // must be recorded for Interactive but stay `None` for Reconstruction.
     assert!(
         interactive_timings.turn_list_models.is_some(),
         "Interactive must load the model catalog"
-    );
-    assert!(
-        reconstruction_timings.turn_refresh_agent_roles.is_none(),
-        "Reconstruction must skip the agent-role refresh"
     );
     assert!(
         reconstruction_timings.turn_list_models.is_none(),
@@ -516,12 +507,12 @@ fn reconstruction_turn_context_purpose_is_set_only_for_restored_history() {
     assert!(
         Session::initial_history_turn_context_purpose(&InitialHistory::New)
             == TurnContextPurpose::Interactive,
-        "a new thread's init context renders skills and agent roles, so it must be Interactive"
+        "a new thread's init context renders skills, so it must be Interactive"
     );
     assert!(
         Session::initial_history_turn_context_purpose(&InitialHistory::Cleared)
             == TurnContextPurpose::Interactive,
-        "a cleared thread's init context renders skills and agent roles, so it must be Interactive"
+        "a cleared thread's init context renders skills, so it must be Interactive"
     );
     let resumed = InitialHistory::Resumed(ResumedHistory {
         conversation_id: ThreadId::new(),
@@ -531,32 +522,19 @@ fn reconstruction_turn_context_purpose_is_set_only_for_restored_history() {
     assert!(
         Session::initial_history_turn_context_purpose(&resumed)
             == TurnContextPurpose::Reconstruction,
-        "a resumed thread's reconstruction turn discards skills and agent roles; it must be Reconstruction"
+        "a resumed thread's reconstruction turn discards skills; it must be Reconstruction"
     );
     let forked = InitialHistory::Forked(Vec::new());
     assert!(
         Session::initial_history_turn_context_purpose(&forked)
             == TurnContextPurpose::Reconstruction,
-        "a forked thread's reconstruction turn discards skills and agent roles; it must be Reconstruction"
+        "a forked thread's reconstruction turn discards skills; it must be Reconstruction"
     );
 }
 
 #[tokio::test]
-async fn fresh_turn_context_keeps_durable_agent_role_when_role_file_is_missing() {
+async fn fresh_turn_context_keeps_durable_agent_role_without_role_files() {
     let codex_home = tempfile::tempdir().expect("create temp dir");
-    let agents_dir = codex_home.path().join("agents");
-    std::fs::create_dir_all(&agents_dir).expect("create agents dir");
-    let role_file = agents_dir.join("reload.agent.md");
-    std::fs::write(
-        &role_file,
-        r#"---
-name: reload
-description: Reload role v1
----
-Reload developer instructions v1.
-"#,
-    )
-    .expect("write initial role file");
     let (session, _turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
         AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
@@ -592,19 +570,6 @@ Reload developer instructions v1.
         state.session_configuration.clone()
     };
 
-    std::fs::remove_file(&role_file).expect("remove role file");
-
-    let refreshed_config = Session::build_fresh_per_turn_config(
-        &session_configuration,
-        session_configuration.cwd.clone(),
-        /*timings*/ None,
-    )
-    .await;
-    assert!(
-        !refreshed_config.agent_roles.contains_key("reload"),
-        "missing role file should not remain available in refreshed agent roles"
-    );
-
     let turn_environments = session
         .resolve_turn_environments(&session_configuration.environments)
         .expect("resolve turn environments");
@@ -618,8 +583,8 @@ Reload developer instructions v1.
             TurnContextPurpose::Interactive,
         )
         .await;
-    // The durable role snapshot, not the missing role file, is the source of
-    // truth for the next turn's developer instructions.
+    // The durable role snapshot, not any role file, is the source of truth for
+    // the next turn's developer instructions.
     assert_eq!(
         next_turn.developer_instructions.as_deref(),
         Some("Reload developer instructions v1.")

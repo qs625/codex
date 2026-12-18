@@ -6,6 +6,7 @@ import {
   collectInitContextSnapshots,
   contextCapturedBytes,
   contextInspectorTitle,
+  initContextAgentRoleFields,
   contextSectionPreferenceId,
   findVisibleInjectedContextItem,
   initialContextInspectorUiState,
@@ -155,8 +156,8 @@ test("uses only known structured discriminants for semantic presentation", () =>
 
 test("distinguishes typed empty, missing, malformed, and unknown payloads", () => {
   const typedEmpty = buildContextSectionPresentation({
-    type: "agents",
-    agents: [],
+    type: "workflows",
+    workflows: [],
     omittedCount: 0,
   });
   assert.equal(typedEmpty.availability, "structured");
@@ -248,6 +249,87 @@ test("context title stays current-only across initialization and compaction kind
     }),
     "Current Context",
   );
+});
+
+test("legacy agents sections are dropped from init context snapshots", () => {
+  const thread = {
+    turns: [
+      {
+        id: "turn-1",
+        items: [
+          {
+            type: "injectedContext" as const,
+            id: "context-initial",
+            kind: "initialization" as const,
+            title: "Init Context",
+            preview: "Init",
+            sections: [
+              {
+                id: "agents",
+                kind: "agents",
+                label: "Agent types",
+                text: "legacy agents",
+                structured: { type: "agents", agents: [], omittedCount: 0 },
+              },
+              {
+                id: "role",
+                kind: "agentRole",
+                label: "Agent Role",
+                text: "role doc",
+                structured: { type: "agentRole", name: "owner" },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  } as unknown as Thread;
+  const [snapshot] = collectInitContextSnapshots(thread);
+  assert.deepEqual(
+    snapshot!.item.sections.map((section) => section.id),
+    ["role"],
+  );
+  // The source thread item is not mutated.
+  assert.equal(
+    (thread.turns[0]!.items[0] as { sections: unknown[] }).sections.length,
+    2,
+  );
+});
+
+test("agentRole structured facts accept legacy source and optional name/description", () => {
+  const legacy = buildContextSectionPresentation({
+    type: "agentRole",
+    name: "reviewer",
+    source: "/agents/reviewer.md",
+  } as never);
+  assert.equal(legacy.availability, "structured");
+  assert.deepEqual(
+    legacy.structured?.type === "agentRole"
+      ? initContextAgentRoleFields(legacy.structured)
+      : null,
+    { name: "reviewer", description: null },
+  );
+
+  const descriptionOnly = buildContextSectionPresentation({
+    type: "agentRole",
+    description: "Owns delivery.",
+  } as never);
+  assert.equal(descriptionOnly.availability, "structured");
+  assert.deepEqual(
+    descriptionOnly.structured?.type === "agentRole"
+      ? initContextAgentRoleFields(descriptionOnly.structured)
+      : null,
+    { name: null, description: "Owns delivery." },
+  );
+
+  const empty = buildContextSectionPresentation({ type: "agentRole" } as never);
+  assert.equal(empty.availability, "structured");
+
+  const malformed = buildContextSectionPresentation({
+    type: "agentRole",
+    name: 42,
+  } as never);
+  assert.equal(malformed.availability, "malformed");
 });
 
 test("counts captured context text in UTF-8 bytes", () => {

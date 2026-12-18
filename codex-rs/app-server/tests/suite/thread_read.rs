@@ -889,8 +889,11 @@ async fn thread_read_can_include_turns() -> Result<()> {
     Ok(())
 }
 
+/// An old thread whose stored `agent_role` name has no role file anywhere
+/// still auto-resumes and reads normally: roles are durable thread facts and
+/// resume never consults role files.
 #[tokio::test]
-async fn thread_read_unknown_agent_role_returns_persisted_read_only_view() -> Result<()> {
+async fn thread_read_legacy_agent_role_without_role_file_resumes_normally() -> Result<()> {
     let server = create_mock_responses_server_sequence_unchecked(Vec::new()).await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -916,9 +919,8 @@ async fn thread_read_unknown_agent_role_returns_persisted_read_only_view() -> Re
     assert_eq!(thread.agent_role.as_deref(), Some("missing-reviewer-role"));
     assert!(
         !thread.turns.is_empty(),
-        "thread/read should preserve persisted history when auto-resume cannot load an agent role"
+        "thread/read should auto-resume a legacy thread whose role name has no role file"
     );
-    assert_eq!(thread.active_command_items, Some(Vec::new()));
     Ok(())
 }
 
@@ -2380,7 +2382,6 @@ instruction_files = [
         .send_thread_start_request(ThreadStartParams {
             cwd: Some(workspace.path().display().to_string()),
             environments: Some(Vec::new()),
-            agent_type: Some("compact-role".to_string()),
             ..Default::default()
         })
         .await?;

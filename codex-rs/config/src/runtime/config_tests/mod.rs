@@ -1,6 +1,5 @@
 use crate::agents_md::DEFAULT_AGENTS_MD_FILENAME;
 use crate::agents_md::LOCAL_AGENTS_MD_FILENAME;
-use crate::config::AgentCapabilityAllowlist;
 use crate::config::CONFIG_TOML_FILE;
 use crate::config::ThreadStoreConfig;
 use crate::config::edit::ConfigEdit;
@@ -17,7 +16,6 @@ use file_system::LOCAL_FS;
 use config_service::ConfigLayerEntry;
 use config_service::ProfileV2Name;
 use config_service::RequirementSource;
-use config_service::config_toml::AgentRoleToml;
 use config_service::config_toml::AgentsToml;
 use config_service::config_toml::AutoReviewToml;
 use config_service::config_toml::ConfigToml;

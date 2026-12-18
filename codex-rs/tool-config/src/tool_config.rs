@@ -115,7 +115,6 @@ pub struct ToolsConfig {
     pub experimental_supported_tools: Vec<String>,
     pub agent_jobs_tools: bool,
     pub agent_jobs_worker_tools: bool,
-    pub agent_type_description: String,
     pub agent_tool_patterns: Option<Vec<String>>,
 }
 
@@ -266,14 +265,8 @@ impl ToolsConfig {
             experimental_supported_tools: model_info.experimental_supported_tools.clone(),
             agent_jobs_tools: include_agent_jobs,
             agent_jobs_worker_tools,
-            agent_type_description: String::new(),
             agent_tool_patterns: None,
         }
-    }
-
-    pub fn with_agent_type_description(mut self, agent_type_description: String) -> Self {
-        self.agent_type_description = agent_type_description;
-        self
     }
 
     pub fn with_agent_tool_patterns(mut self, agent_tool_patterns: Option<Vec<String>>) -> Self {

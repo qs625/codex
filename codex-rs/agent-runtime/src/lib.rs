@@ -4,9 +4,6 @@ mod goal_lifecycle;
 mod goal_mutation_plan;
 mod goal_runtime_state;
 mod registry;
-mod role_config;
-#[cfg(test)]
-mod role_config_tests;
 mod status;
 mod thread_post_turn;
 
@@ -39,10 +36,6 @@ pub use registry::AgentMode;
 pub use registry::AgentRegistry;
 pub use registry::AgentSubtreeDeletionAdmission;
 pub use registry::SpawnReservation;
-pub use role_config::RoleConfigTimings;
-pub use role_config::apply_role_to_config;
-pub use role_config::apply_role_to_config_with_timings;
-pub use role_config::load_agent_role_layer;
 pub use status::agent_status_from_event;
 pub use status::is_final;
 pub use thread_post_turn::ThreadIdleReason;

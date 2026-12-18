@@ -54,12 +54,6 @@ async fn thread_provider_list_scopes_native_roles_and_capabilities() -> Result<(
             .iter()
             .any(|provider| provider == "openai")
     );
-    assert!(
-        native
-            .agent_types
-            .iter()
-            .any(|agent_type| agent_type.name == "default")
-    );
     assert!(native.capabilities.start_thread);
     assert!(native.capabilities.compact);
     assert!(!native.capabilities.workflow);

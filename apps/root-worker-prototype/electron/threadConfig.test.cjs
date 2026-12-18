@@ -70,6 +70,18 @@ test("buildChatCompatCwd uses a stable recognizable basename", () => {
   );
 });
 
+test("buildCreateThreadStartParams never forwards agentType", () => {
+  const params = buildCreateThreadStartParams({
+    cwd: "/work/repo",
+    threadMode: "project",
+    agentType: "feature-owner",
+    model: "gpt-5",
+  });
+  assert.equal(params.agentType, undefined);
+  assert.equal("agentType" in params, false);
+  assert.equal(params.model, "gpt-5");
+});
+
 test("buildCreateThreadStartParams gives chat threads the same full-access profile as project threads", () => {
   const params = buildCreateThreadStartParams(
     {

@@ -90,7 +90,6 @@ pub struct ToolServiceParams<'a> {
     pub deferred_mcp_tools: Option<&'a [ToolInfo]>,
     pub extension_tools: Option<ExtensionToolBuildParams<'a>>,
     pub dynamic_tools: &'a [DynamicToolSpec],
-    pub default_agent_type_description: &'a str,
 }
 
 pub type ToolTelemetryTags = Vec<(&'static str, String)>;

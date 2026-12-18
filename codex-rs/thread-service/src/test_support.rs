@@ -769,7 +769,6 @@ pub fn code_mode_tool_spec_request<'a>(
             deferred_mcp_tools: None,
             extension_tools: None,
             dynamic_tools: &[],
-            default_agent_type_description: "",
         },
     }
 }

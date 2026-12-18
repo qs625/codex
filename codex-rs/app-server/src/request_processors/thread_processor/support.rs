@@ -764,29 +764,6 @@ mod persisted_usage_projection_tests {
     }
 }
 
-/// Snapshot a named role's durable facts (description + developer
-/// instructions) at thread/start so the thread no longer depends on the role
-/// file afterwards. A role that resolves but has no developer instructions
-/// (for example the built-in `default` role) snapshots `None` instructions and
-/// only its description.
-pub(super) async fn snapshot_named_role_for_thread_start(
-    config: &config_service::Config,
-    role_name: &str,
-) -> Result<(Option<String>, Option<String>), JSONRPCErrorError> {
-    let description = agent_roles::resolve_role_config(&config.agent_roles, role_name)
-        .and_then(|role| role.description.clone())
-        .map(|description| description.trim().to_string())
-        .filter(|description| !description.is_empty());
-    let instructions = agent_runtime::load_agent_role_layer(config, role_name)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|layer| layer.developer_instructions().map(ToOwned::to_owned))
-        .map(|instructions| instructions.trim().to_string())
-        .filter(|instructions| !instructions.is_empty());
-    Ok((description, instructions))
-}
-
 pub(crate) fn stored_thread_session_source_with_agent_metadata(
     thread: &StoredThread,
 ) -> protocol::protocol::SessionSource {

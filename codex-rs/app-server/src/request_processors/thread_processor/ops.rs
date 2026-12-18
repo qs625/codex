@@ -1,5 +1,4 @@
 use super::*;
-use agent_runtime::AgentMetadata;
 use app_server_protocol::ItemCompletedNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleActiveFlag;
@@ -37,31 +36,6 @@ pub(super) async fn send_thread_snapshot_injected_context_item_notifications(
                 .await;
         }
     }
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct ThreadStartAgent {
-    pub(super) agent_role: Option<String>,
-    /// Durable role description snapshot taken at thread/start (named roles
-    /// carry the role file frontmatter description; the default role carries
-    /// the built-in description).
-    pub(super) role_description: Option<String>,
-    /// Durable role developer instructions snapshot taken at thread/start.
-    pub(super) role_instructions: Option<String>,
-}
-
-pub(super) fn parse_thread_start_agent(
-    agent_type: Option<String>,
-) -> Result<Option<ThreadStartAgent>, JSONRPCErrorError> {
-    let agent_role = agent_type
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-
-    Ok(agent_role.map(|agent_role| ThreadStartAgent {
-        agent_role: Some(agent_role),
-        role_description: None,
-        role_instructions: None,
-    }))
 }
 
 fn core_root_thread_mode(
@@ -459,7 +433,6 @@ impl ThreadRequestProcessor {
         dynamic_tools: Option<Vec<ApiDynamicToolSpec>>,
         thread_mode: Option<app_server_protocol::ThreadMode>,
         system_thread: Option<app_server_protocol::SystemThreadKind>,
-        thread_start_agent: Option<ThreadStartAgent>,
         session_start_source: Option<app_server_protocol::ThreadStartSource>,
         thread_source: Option<protocol::protocol::ThreadSource>,
         environments: Option<Vec<TurnEnvironmentSelection>>,
@@ -537,21 +510,6 @@ impl ThreadRequestProcessor {
                 .await
                 .map_err(|err| config_load_error(&err))?;
         }
-        let mut thread_start_agent = thread_start_agent;
-        if let Some(agent_role) = thread_start_agent
-            .as_ref()
-            .and_then(|agent| agent.agent_role.as_deref())
-        {
-            agent_runtime::apply_role_to_config(&mut config, Some(agent_role))
-                .await
-                .map_err(invalid_request)?;
-            let (role_description, role_instructions) =
-                super::snapshot_named_role_for_thread_start(&config, agent_role).await?;
-            if let Some(agent) = thread_start_agent.as_mut() {
-                agent.role_description = role_description;
-                agent.role_instructions = role_instructions;
-            }
-        }
         let instruction_sources = Self::instruction_sources_from_config(&config).await;
         let environments = environments
             .unwrap_or_else(|| environment_runtime.default_environment_selections(&config.cwd));
@@ -584,15 +542,7 @@ impl ThreadRequestProcessor {
                         app_server_protocol::ThreadStartSource::Clear => InitialHistory::Cleared,
                     },
                     session_source: None,
-                    agent_metadata: thread_start_agent
-                        .clone()
-                        .map(|agent| AgentMetadata {
-                            agent_role: agent.agent_role,
-                            agent_role_description: agent.role_description,
-                            agent_role_instructions: agent.role_instructions,
-                            ..Default::default()
-                        })
-                        .filter(|metadata| metadata.agent_role.is_some()),
+                    agent_metadata: None,
                     thread_source,
                     dynamic_tools: core_dynamic_tools,
                     persist_extended_history: false,
@@ -645,14 +595,6 @@ impl ThreadRequestProcessor {
             &config_snapshot,
             session_configured.rollout_path.clone(),
         );
-        if let Some(agent) = thread_start_agent.as_ref() {
-            if agent.agent_role.is_some() {
-                thread.agent_role = agent.agent_role.clone();
-            }
-            if agent.role_description.is_some() {
-                thread.role_description = agent.role_description.clone();
-            }
-        }
         if let Some(system_thread) = system_thread
             && let Err(err) = thread_store
                 .update_thread_metadata(thread_store_api::UpdateThreadMetadataParams {
@@ -1214,20 +1156,6 @@ mod tests {
     use super::*;
     use app_server_protocol::ThreadLifecycleWaitReason;
 
-    #[test]
-    fn parse_thread_start_agent_keeps_role_only() {
-        let agent = parse_thread_start_agent(Some("feature-owner".to_string()))
-            .expect("valid role")
-            .expect("role should be preserved");
-
-        assert_eq!(agent.agent_role.as_deref(), Some("feature-owner"));
-    }
-
-    #[test]
-    fn parse_thread_start_agent_ignores_blank_role() {
-        assert!(parse_thread_start_agent(Some("   ".to_string())).expect("blank is accepted").is_none());
-        assert!(parse_thread_start_agent(None).expect("missing is accepted").is_none());
-    }
 
     #[test]
     fn duplicate_agent_path_create_error_is_invalid_request() {

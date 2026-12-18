@@ -79,11 +79,6 @@ const SPAWN_AGENT_TOOL = {
         type: "string",
         description: "Initial plain-text task for the new agent.",
       },
-      agent_type: {
-        type: "string",
-        description:
-          "Agent type/role for the new agent. When `cwd` is set, agent types from that cwd or its repository may be used even if they are not listed in your current context.",
-      },
       cwd: {
         type: "string",
         description:
@@ -304,8 +299,9 @@ function findThread(threads, threadId) {
 }
 
 // The role description is a durable fact on the thread (`roleDescription` from
-// thread/list and thread/read). Older threads that predate the field fall back
-// to the stored role name/type so the agent list still tells callers something.
+// thread/list and thread/read, written by update_role). Older threads that
+// predate the field fall back to the legacy stored role name so the agent list
+// still tells callers something; new threads never record an agent type.
 function agentRoleDescription(thread, record) {
   const description = typeof thread?.roleDescription === "string" ? thread.roleDescription.trim() : "";
   if (description) {
@@ -441,7 +437,6 @@ async function spawnAgent(args, deps) {
           ? args.cwd.trim()
           : (deps.callerCwd ?? undefined),
       threadMode: "project",
-      agentType: typeof args?.agent_type === "string" ? args.agent_type : undefined,
       model: typeof args?.model === "string" ? args.model : undefined,
       reasoningEffort:
         typeof args?.reasoning_effort === "string" ? args.reasoning_effort : undefined,
@@ -465,7 +460,6 @@ async function spawnAgent(args, deps) {
     threadId,
     parentThreadId: callerThreadId ?? null,
     nickname,
-    agentRole: typeof args?.agent_type === "string" ? args.agent_type : null,
   });
   if (!attached.ok) {
     // The thread already exists, so the name must stay taken; releasing it

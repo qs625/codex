@@ -2549,27 +2549,6 @@
       ],
       "type": "string"
     },
-    "InitContextAgentFact": {
-      "properties": {
-        "description": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "source": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "description",
-        "name"
-      ],
-      "type": "object"
-    },
     "InitContextEnvironmentEntryFact": {
       "properties": {
         "cwd": {
@@ -2852,39 +2831,15 @@
         },
         {
           "properties": {
-            "agents": {
-              "items": {
-                "$ref": "#/definitions/InitContextAgentFact"
-              },
-              "type": "array"
+            "description": {
+              "description": "One-line role description captured on the thread.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
-            "omittedCount": {
-              "format": "uint",
-              "minimum": 0.0,
-              "type": "integer"
-            },
-            "type": {
-              "enum": [
-                "agents"
-              ],
-              "title": "AgentsInitContextStructuredType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "agents",
-            "omittedCount",
-            "type"
-          ],
-          "title": "AgentsInitContextStructured",
-          "type": "object"
-        },
-        {
-          "properties": {
             "name": {
-              "type": "string"
-            },
-            "source": {
+              "description": "Role name, when the thread recorded one. Threads whose role was set only through `update_role` carry a description and instructions but no role name.",
               "type": [
                 "string",
                 "null"
@@ -2899,7 +2854,6 @@
             }
           },
           "required": [
-            "name",
             "type"
           ],
           "title": "AgentRoleInitContextStructured",
