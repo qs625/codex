@@ -431,6 +431,58 @@ test("ConversationPanel lands queued input after the last transcript cell in tim
   );
 });
 
+test("ConversationPanel places the retry row inside a growing activity fold in time order", () => {
+  const toolEntry = (id: string, turnId: string) => ({
+    id,
+    turnId,
+    kind: "tool" as const,
+    author: "Agent",
+    role: "agent" as const,
+    text: id,
+    timestamp: "17:16",
+    attachments: [],
+    toolStatus: "completed",
+  });
+  const firstToolCell = {
+    id: "tool-a",
+    kind: "tool" as const,
+    entries: [toolEntry("tool-a", "turn-1")],
+  };
+  const secondToolCell = {
+    id: "tool-b",
+    kind: "tool" as const,
+    entries: [toolEntry("tool-b", "turn-1")],
+  };
+  const foldCell = {
+    id: "activity-fold:tool-a",
+    kind: "activityFold" as const,
+    entries: [...firstToolCell.entries, ...secondToolCell.entries],
+    activityFold: { cells: [firstToolCell, secondToolCell], inProgress: false },
+  };
+  const markup = renderConversationPanel({
+    conversationCells: [foldCell],
+    retryRow: {
+      phase: "waiting",
+      attempt: 1,
+      turnId: "turn-1",
+      scope: "request",
+      nextAttemptAtMs: Date.now() + 60_000,
+      anchor: {
+        cellId: foldCell.id,
+        entryId: "tool-a",
+        turnId: "turn-1",
+        compactId: null,
+      },
+    },
+  });
+  const beforeIndex = markup.indexOf('data-conversation-entry-ids="tool-a"');
+  const retryIndex = markup.indexOf('class="retry-inline"');
+  const afterIndex = markup.indexOf('data-conversation-entry-ids="tool-b"');
+  assert.ok(beforeIndex >= 0 && retryIndex >= 0 && afterIndex >= 0);
+  assert.ok(beforeIndex < retryIndex, "retry row follows the pre-retry entry");
+  assert.ok(retryIndex < afterIndex, "later entries stay behind the retry row");
+});
+
 test("ConversationPanel keeps a normal turn stop-only and hides the queue strip", () => {
   const markup = renderConversationPanel({
     selectedThread: {

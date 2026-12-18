@@ -1604,9 +1604,21 @@ function ConversationPanelImpl({
   // the retry began, so it stays between the pre-retry item and any recovered
   // content. The anchor cell can absorb later entries, so the placement splits
   // it at the anchor entry and puts the row between the two halves.
+  const retryAnchor = retryRow?.anchor ?? null;
+  const retryTurnId = retryRow?.turnId ?? null;
   const retryRowPlacement = useMemo(
-    () => placeRetryRowAfterAnchor(conversationCells, retryRow?.anchor),
-    [retryRow?.anchor, conversationCells],
+    () =>
+      placeRetryRowAfterAnchor(
+        conversationCells,
+        // When no anchor was captured (the thread was not selected / had no
+        // projected cells when the retry began) the retrying turn still gives
+        // a verifiable position after that turn's own input.
+        retryAnchor ??
+          (retryRow
+            ? { cellId: "", entryId: "", turnId: retryTurnId }
+            : null),
+      ),
+    [conversationCells, retryAnchor, retryRow, retryTurnId],
   );
   const displayedConversationCells = retryRowPlacement.cells;
   const conversationExtraRows = useMemo(() => {
