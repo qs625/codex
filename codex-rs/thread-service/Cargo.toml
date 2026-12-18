@@ -55,7 +55,6 @@ config-toml = { workspace = true }
 config-types = { workspace = true }
 context-manager = { workspace = true }
 context-usage = { workspace = true }
-plugin-service-api = { workspace = true }
 skill-service-api = { workspace = true }
 skill-service = { workspace = true, optional = true }
 exec-server-protocol = { workspace = true }
@@ -160,8 +159,6 @@ login = { workspace = true, features = ["model-provider-auth"] }
 network-proxy = { workspace = true }
 openai-files = { workspace = true }
 otel = { workspace = true }
-plugin-service = { workspace = true }
-plugin-service-api = { workspace = true }
 rollout-trace = { workspace = true }
 sandboxing = { workspace = true }
 state = { workspace = true }

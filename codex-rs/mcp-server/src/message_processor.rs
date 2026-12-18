@@ -134,12 +134,6 @@ impl MessageProcessor {
                     config.bundled_skills_enabled(),
                     SessionSource::Mcp.restriction_product(),
                 )),
-                Arc::new(
-                    plugin_service::PluginsManager::new_with_restriction_product(
-                        config.codex_home.to_path_buf(),
-                        SessionSource::Mcp.restriction_product(),
-                    ),
-                ),
                 tool_service,
                 mcp_service,
             )

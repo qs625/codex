@@ -172,7 +172,6 @@ mod tests {
             install_url: None,
             is_accessible: true,
             is_enabled: true,
-            plugin_display_names: Vec::new(),
         }
     }
 
@@ -235,7 +234,6 @@ mod tests {
         let connector_ids = collect_explicit_app_ids_from_messages(
             &[
                 "use [$unknown](app://unknown)",
-                "use [@calendar](plugin://calendar@openai-curated)",
             ],
             &connectors,
             &HashMap::new(),
@@ -350,7 +348,6 @@ mod tests {
             "category".to_string(),
             "productivity".repeat(256),
         )]));
-        explicit.plugin_display_names = vec!["Explicit Plugin".repeat(128)];
 
         let mut unselected = make_connector("unselected", "Unselected App");
         unselected.description = Some("u".repeat(4096));
@@ -391,21 +388,6 @@ mod tests {
             ),
             Vec::new()
         );
-    }
-
-    #[test]
-    fn filter_connectors_for_user_messages_skips_plugin_mentions() {
-        let connectors = vec![make_connector("figma", "Figma")];
-        let user_messages = vec!["use [@figma](plugin://figma@openai-curated)"];
-        let explicitly_enabled_connectors = HashSet::new();
-        let selected = filter_connectors_for_user_messages(
-            &connectors,
-            &user_messages,
-            &explicitly_enabled_connectors,
-            &HashMap::new(),
-        );
-
-        assert_eq!(selected, Vec::new());
     }
 
     #[test]

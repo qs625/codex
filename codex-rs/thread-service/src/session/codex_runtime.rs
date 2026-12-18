@@ -103,8 +103,6 @@ pub(crate) struct SubmissionReceiver(pub(crate) Receiver<QueuedSubmission>);
 /// off, every field stays `None` and the clock is never read.
 #[derive(Clone, Copy)]
 enum SpawnPhase {
-    MergePluginAgentRoles,
-    EffectiveSkillRoots,
     /// Time to *dispatch* the background skill prewarm, not to run it.
     /// The real cold scan cost is reported by the skill service's
     /// `skills_for_config_phases` event (`total_ms` + `cache_hit`).
@@ -147,8 +145,8 @@ pub(crate) struct SessionInitTimings {
     pub(crate) setup_display_history: Option<std::time::Duration>,
     /// Inside `session_setup`: sending the initial `SessionConfigured` events.
     pub(crate) setup_events: Option<std::time::Duration>,
-    /// Inside `session_setup`: `build_hooks_for_config` (loads plugin hook
-    /// sources and constructs the hook runtime).
+    /// Inside `session_setup`: `build_hooks_for_config` (constructs the hook
+    /// runtime).
     pub(crate) setup_hooks: Option<std::time::Duration>,
     /// Inside `session_setup`: starting the managed network proxy, if any.
     pub(crate) setup_network_proxy: Option<std::time::Duration>,
@@ -211,13 +209,9 @@ pub(crate) struct SessionInitTimings {
     pub(crate) turn_refresh_agent_roles: Option<std::time::Duration>,
     pub(crate) turn_model_info: Option<std::time::Duration>,
     pub(crate) turn_list_models: Option<std::time::Duration>,
-    /// The `merge_plugin_agent_roles_for_config` call on the turn path. Compare
-    /// against the spawn-stage `merge_plugin_agent_roles_ms` to see whether the
-    /// work is repeated.
-    pub(crate) turn_merge_agent_roles: Option<std::time::Duration>,
     pub(crate) turn_role_instructions: Option<std::time::Duration>,
-    /// Covers `effective_skill_roots_for_config`, the skill input build, the
-    /// optional per-turn cache clear, and the `skills_for_config` await.
+    /// Covers the skill input build, the optional per-turn cache clear, and
+    /// the `skills_for_config` await.
     pub(crate) turn_skills: Option<std::time::Duration>,
     /// Whole `make_turn_context`, plus its two notable serial awaits.
     pub(crate) turn_make_context: Option<std::time::Duration>,
@@ -238,8 +232,6 @@ struct SpawnPhases {
     started: Option<std::time::Instant>,
     lap: Option<std::time::Instant>,
     total: Option<std::time::Duration>,
-    merge_plugin_agent_roles: Option<std::time::Duration>,
-    effective_skill_roots: Option<std::time::Duration>,
     /// Spawn cost of handing the skill load to a background task. It is near
     /// zero by construction; the actual cold scan happens off the critical
     /// path and is measured by `skills_for_config_phases`, not here.
@@ -261,8 +253,6 @@ impl SpawnPhases {
             started,
             lap: started,
             total: None,
-            merge_plugin_agent_roles: None,
-            effective_skill_roots: None,
             skills_prewarm_dispatch: None,
             user_instructions: None,
             exec_policy: None,
@@ -287,8 +277,6 @@ impl SpawnPhases {
         let elapsed = started.elapsed();
         self.lap = Some(std::time::Instant::now());
         match phase {
-            SpawnPhase::MergePluginAgentRoles => self.merge_plugin_agent_roles = Some(elapsed),
-            SpawnPhase::EffectiveSkillRoots => self.effective_skill_roots = Some(elapsed),
             SpawnPhase::SkillsPrewarmDispatch => self.skills_prewarm_dispatch = Some(elapsed),
             SpawnPhase::UserInstructions => self.user_instructions = Some(elapsed),
             SpawnPhase::ExecPolicy => self.exec_policy = Some(elapsed),
@@ -340,8 +328,6 @@ impl SpawnPhases {
             // `session_init` laps are sub-laps of `session_new`, so they are
             // deliberately excluded here to avoid double-counting.
             let named = [
-                self.merge_plugin_agent_roles,
-                self.effective_skill_roots,
                 self.skills_prewarm_dispatch,
                 self.user_instructions,
                 self.exec_policy,
@@ -363,8 +349,6 @@ impl SpawnPhases {
             spawn_id = spawn_id.as_ref(),
             total_ms = ms(self.total),
             unaccounted_ms = ms(unaccounted),
-            merge_plugin_agent_roles_ms = ms(self.merge_plugin_agent_roles),
-            effective_skill_roots_ms = ms(self.effective_skill_roots),
             skills_prewarm_dispatch_ms = ms(self.skills_prewarm_dispatch),
             user_instructions_ms = ms(self.user_instructions),
             exec_policy_ms = ms(self.exec_policy),
@@ -503,7 +487,6 @@ pub(crate) struct SpawnArgs {
     pub(crate) sandbox_runtime: SharedSandboxRuntime,
     pub(crate) environment_manager: Arc<dyn ExecEnvironmentProvider>,
     pub(crate) skill_service: SharedSkillServiceApi,
-    pub(crate) plugins_manager: SharedPluginRuntime,
     pub(crate) mcp_service: Arc<dyn McpServiceApi>,
     pub(crate) mcp_auth_runtime: Arc<dyn McpAuthRuntime>,
     pub(crate) mcp_connection_runtime_factory: Arc<dyn McpConnectionRuntimeFactory>,
@@ -662,7 +645,6 @@ impl Codex {
             environment_manager,
             sandbox_runtime,
             skill_service,
-            plugins_manager,
             mcp_service,
             mcp_auth_runtime,
             mcp_connection_runtime_factory,
@@ -705,22 +687,9 @@ impl Codex {
         let (tx_sub, rx_sub) = async_channel::bounded(SUBMISSION_CHANNEL_CAPACITY);
         let (tx_event, rx_event) = async_channel::unbounded();
         let fs = environment_selections.primary_filesystem();
-        let plugins_input = config.plugins_config_input();
         let mut spawn_phases = SpawnPhases::start();
         spawn_phases.spawn_id = spawn_id;
-        merge_plugin_agent_roles_for_config(
-            plugins_manager.as_ref(),
-            &plugins_input,
-            &mut config.agent_roles,
-            &mut config.startup_warnings,
-        )
-        .await;
-        spawn_phases.mark(SpawnPhase::MergePluginAgentRoles);
-        let effective_skill_roots = plugins_manager
-            .effective_skill_roots_for_config(&plugins_input)
-            .await;
-        spawn_phases.mark(SpawnPhase::EffectiveSkillRoots);
-        let skills_input = build_skill_service_input_from_config(&config, effective_skill_roots);
+        let skills_input = build_skill_service_input_from_config(&config);
         // Prewarm the skill cache off the spawn critical path: the first turn
         // loads the same config-keyed entry in `new_turn_from_configuration`,
         // so awaiting here only delayed the resume ack by a cold scan this
@@ -978,7 +947,6 @@ impl Codex {
             conversation_history,
             session_source_clone,
             skill_service,
-            plugins_manager,
             mcp_service,
             mcp_auth_runtime,
             mcp_connection_runtime_factory,

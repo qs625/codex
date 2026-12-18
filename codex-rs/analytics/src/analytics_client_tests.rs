@@ -782,5 +782,5 @@ fn expected_absolute_path(path: &PathBuf) -> String {
 
 mod lifecycle_and_reviews;
 mod path_and_lines;
-mod subagents_skills_plugins;
+mod subagents_skills;
 mod turn_metrics;

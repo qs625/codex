@@ -224,7 +224,6 @@ impl SkillsWatcher {
 mod tests {
     use super::*;
     use utils_absolute_path::AbsolutePathBuf;
-    use plugin_service_api::PluginSkillRoot;
     use skill_service_api::SkillConfigLayerStack;
     use skill_service_api::SkillsLoadInput;
 
@@ -244,11 +243,6 @@ mod tests {
     ) -> String {
         let input = SkillsLoadInput::new(
             AbsolutePathBuf::try_from(codex_home.to_path_buf()).expect("absolute codex home"),
-            vec![PluginSkillRoot {
-                path: AbsolutePathBuf::try_from(codex_home.join("skills"))
-                    .expect("absolute skills root"),
-                plugin_id: "attach-fixture@test".to_string(),
-            }],
             SkillConfigLayerStack::new(Vec::new()),
             /*bundled_skills_enabled*/ true,
         );
@@ -454,11 +448,6 @@ mod tests {
     ) -> String {
         let input = SkillsLoadInput::new(
             AbsolutePathBuf::try_from(project.to_path_buf()).expect("absolute project"),
-            vec![PluginSkillRoot {
-                path: AbsolutePathBuf::try_from(project.join("skills"))
-                    .expect("absolute skills root"),
-                plugin_id: "project-skill@test".to_string(),
-            }],
             SkillConfigLayerStack::new(Vec::new()),
             /*bundled_skills_enabled*/ true,
         );
@@ -466,7 +455,6 @@ mod tests {
         let mut descriptions: Vec<String> = outcome
             .skills
             .iter()
-            .filter(|skill| skill.plugin_id.is_some())
             .map(|skill| skill.description.clone())
             .collect();
         descriptions.sort();

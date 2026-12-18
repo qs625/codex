@@ -22,7 +22,6 @@ auth-types = { workspace = true }
 code-mode-api = { workspace = true }
 command-service = { workspace = true, features = ["test-support"] }
 thread-service = { workspace = true, features = ["test-support"] }
-plugin-service-api = { workspace = true }
 skill-service-api = { workspace = true }
 extension-api = { workspace = true }
 permissions-service = { workspace = true }

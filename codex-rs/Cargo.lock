@@ -374,7 +374,6 @@ dependencies = [
  "login",
  "model-service-api",
  "os_info",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "serde",
@@ -391,7 +390,6 @@ dependencies = [
 name = "analytics-api"
 version = "0.0.0"
 dependencies = [
- "plugin-service-api",
  "protocol",
  "serde",
 ]
@@ -531,8 +529,6 @@ dependencies = [
  "otel",
  "otel-init",
  "permissions-service",
- "plugin-service",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "reqwest",
@@ -632,7 +628,6 @@ dependencies = [
  "inventory",
  "jsonrpc-types",
  "mcp-types",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "schemars 0.8.22",
@@ -1954,8 +1949,6 @@ dependencies = [
  "connectors-api",
  "login",
  "model-service",
- "plugin-service",
- "plugin-service-api",
  "pretty_assertions",
  "serde",
 ]
@@ -2292,7 +2285,6 @@ dependencies = [
  "network-proxy-api",
  "permissions-service",
  "permissions-service-api",
- "plugin-service-api",
  "pretty_assertions",
  "prost",
  "protocol",
@@ -2470,7 +2462,6 @@ dependencies = [
  "connectors-api",
  "image",
  "permissions-service-api",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "regex-lite",
@@ -2620,7 +2611,6 @@ dependencies = [
  "opentelemetry_sdk",
  "otel",
  "permissions-service",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "regex-lite",
@@ -5507,7 +5497,6 @@ dependencies = [
  "context-manager",
  "futures",
  "hooks-api",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "regex",
@@ -5531,7 +5520,6 @@ version = "0.0.0"
 dependencies = [
  "chrono",
  "config-types",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "serde",
@@ -6826,7 +6814,6 @@ dependencies = [
  "otel",
  "otel-init",
  "permissions-service",
- "plugin-service",
  "pretty_assertions",
  "protocol",
  "rmcp",
@@ -6882,7 +6869,6 @@ dependencies = [
  "model-service-api",
  "openai-files",
  "openai-files-api",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "regex-lite",
@@ -6933,7 +6919,6 @@ dependencies = [
  "anyhow",
  "config-types",
  "http 1.4.0",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "schemars 0.8.22",
@@ -8307,68 +8292,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7edddbd0b52d732b21ad9a5fab5c704c14cd949e5e9a1ec5929a24fded1b904c"
 
 [[package]]
-name = "plugin-service"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-utils",
- "auth-types",
- "chrono",
- "config-service",
- "config-types",
- "dirs",
- "file-system",
- "flate2",
- "futures",
- "git-info",
- "hooks-api",
- "http 1.4.0",
- "libc",
- "login",
- "metrics-api",
- "model-service",
- "model-service-api",
- "plugin-service-api",
- "pretty_assertions",
- "protocol",
- "reqwest",
- "serde",
- "serde_json",
- "skill-service",
- "tar",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "toml 0.9.11+spec-1.1.0",
- "tool-service-api",
- "tracing",
- "tracing-subscriber",
- "tracing-test",
- "transport-client-types",
- "url",
- "utils-absolute-path",
- "wiremock",
- "zip",
-]
-
-[[package]]
-name = "plugin-service-api"
-version = "0.0.0"
-dependencies = [
- "config-types",
- "file-system",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml 0.9.11+spec-1.1.0",
- "tool-types",
- "ts-rs",
- "utils-absolute-path",
-]
-
-[[package]]
 name = "png"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9475,7 +9398,6 @@ dependencies = [
  "mcp-service-api",
  "mcp-types",
  "oauth2",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "reqwest",
@@ -10624,7 +10546,6 @@ dependencies = [
  "dunce",
  "file-system",
  "futures",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "serde",
@@ -10647,7 +10568,6 @@ dependencies = [
  "connectors-api",
  "file-system",
  "metrics-api",
- "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "serde_json",
@@ -11572,8 +11492,6 @@ dependencies = [
  "otel",
  "permissions-service",
  "permissions-service-api",
- "plugin-service",
- "plugin-service-api",
  "predicates",
  "pretty_assertions",
  "protocol",

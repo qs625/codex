@@ -109,7 +109,6 @@ mod analytics_utils;
 mod app_server_tracing;
 mod attestation;
 mod bespoke_event_handling;
-mod chatgpt_config;
 mod command_exec;
 mod config;
 mod config_manager;
@@ -417,21 +416,13 @@ pub async fn run_main(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PluginStartupTasks {
-    Start,
-    Skip,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppServerRuntimeOptions {
-    pub plugin_startup_tasks: PluginStartupTasks,
     pub remote_control_enabled: bool,
 }
 
 impl Default for AppServerRuntimeOptions {
     fn default() -> Self {
         Self {
-            plugin_startup_tasks: PluginStartupTasks::Start,
             remote_control_enabled: false,
         }
     }
@@ -922,7 +913,6 @@ pub async fn run_main_with_transport_options(
             installation_id,
             rpc_transport: analytics_rpc_transport(&transport),
             remote_control_handle: Some(remote_control_handle.clone()),
-            plugin_startup_tasks: runtime_options.plugin_startup_tasks,
         }));
         let mut thread_created_rx = processor.thread_created_receiver();
         let running_turn_count_rx = processor.subscribe_running_assistant_turn_count();

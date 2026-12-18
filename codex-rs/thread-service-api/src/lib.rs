@@ -426,8 +426,8 @@ pub trait LiveThreadListenerRuntime: Send + Sync {
 ///
 /// Only turn admission consumes the session hook runtime; a read-only refresh
 /// publishes the same session settings without paying for a hook rebuild. The
-/// next turn admission still rebuilds hooks, so hook, skill, and plugin
-/// freshness is unchanged.
+/// next turn admission still rebuilds hooks, so hook and skill freshness is
+/// unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LiveThreadHooksPolicy {
     Rebuild,

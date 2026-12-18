@@ -93,7 +93,6 @@ pub(crate) async fn run_codex_thread_interactive(
         sandbox_runtime: Arc::clone(&parent_session.services.sandbox_runtime),
         environment_manager: Arc::clone(&parent_session.services.environment_manager),
         skill_service: Arc::clone(&parent_session.services.skill_service),
-        plugins_manager: Arc::clone(&parent_session.services.plugins_manager),
         mcp_service: Arc::clone(&parent_session.services.mcp_service),
         mcp_auth_runtime: Arc::clone(&parent_session.services.mcp_auth_runtime),
         mcp_connection_runtime_factory: Arc::clone(

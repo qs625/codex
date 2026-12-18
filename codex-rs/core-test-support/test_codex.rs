@@ -521,7 +521,6 @@ impl TestCodexBuilder {
                 Arc::new(hooks::DisabledHookRuntimeFactory),
                 Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
                 Arc::new(skill_service_api::DisabledSkillService),
-                Arc::new(plugin_service_api::DisabledPluginRuntime),
                 tool_service,
                 mcp_service,
             )

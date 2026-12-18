@@ -5,20 +5,6 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 
 #[test]
-fn discoverable_tool_enums_use_expected_wire_names() {
-    assert_eq!(
-        json!({
-            "tool_type": DiscoverableToolType::Connector,
-            "action_type": DiscoverableToolAction::Install,
-        }),
-        json!({
-            "tool_type": "connector",
-            "action_type": "install",
-        })
-    );
-}
-
-#[test]
 fn tool_search_info_from_spec_converts_function_to_loadable_output() {
     let source_info = ToolSearchSourceInfo {
         name: "Calendar".to_string(),

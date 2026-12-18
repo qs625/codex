@@ -129,7 +129,7 @@ pub(crate) fn skill_cache_needs_per_turn_clear(
 pub(crate) enum TurnContextPurpose {
     /// A real turn (turn/start, compact, goal continuation, startup prewarm,
     /// tasks). It is fed to `build_initial_context`, executed, or persisted, so
-    /// it needs the full skill scan, agent-role refresh, `list_models`, plugin
+    /// it needs the full skill scan, agent-role refresh, `list_models`,
     /// agent-role merge and derived developer instructions.
     Interactive,
     /// A throwaway context built only to reconstruct a resumed/forked thread's
@@ -1469,7 +1469,7 @@ impl Session {
         // resumed/forked thread passes `Reconstruction`: it is consumed solely
         // for `truncation_policy` and the recorded model slug (plus `sub_id` for
         // events), so the cold skill scan, the `load_agent_roles` refresh, the
-        // `list_models` catalog and the plugin agent-role merge — all of which
+        // `list_models` catalog — all of which
         // only feed values this context never reads — are skipped. Real turns
         // and the startup prewarm always pass `Interactive`.
         purpose: TurnContextPurpose,
@@ -1534,29 +1534,12 @@ impl Session {
             if let (Some(timings), Some(started)) = (timings.as_deref_mut(), list_models_started) {
                 timings.turn_list_models = Some(started.elapsed());
             }
-            let merge_started = timings.as_ref().map(|_| std::time::Instant::now());
-            crate::session::merge_plugin_agent_roles_for_config(
-                self.services.plugins_manager.as_ref(),
-                &per_turn_config.plugins_config_input(),
-                &mut per_turn_config.agent_roles,
-                &mut per_turn_config.startup_warnings,
-            )
-            .await;
-            if let (Some(timings), Some(started)) = (timings.as_deref_mut(), merge_started) {
-                timings.turn_merge_agent_roles = Some(started.elapsed());
-            }
             available_models
         } else {
             Vec::new()
         };
         let skills_started = timings.as_ref().map(|_| std::time::Instant::now());
-        let effective_skill_roots = self
-            .services
-            .plugins_manager
-            .effective_skill_roots_for_config(&per_turn_config.plugins_config_input())
-            .await;
-        let skills_input =
-            crate::build_skill_service_input_from_config(&per_turn_config, effective_skill_roots);
+        let skills_input = crate::build_skill_service_input_from_config(&per_turn_config);
         let fs = primary_turn_environment
             .map(|turn_environment| turn_environment.environment.get_filesystem());
         // Remote environments register no `SkillsWatcher` paths

@@ -83,7 +83,6 @@ pub(super) async fn load_auth_and_mcp(
     shared_auth_runtime: SharedAuthRuntime,
     config: Arc<Config>,
     mcp_service: Arc<dyn McpServiceApi>,
-    plugins_manager: SharedPluginRuntime,
     mcp_auth_runtime: Arc<dyn McpAuthRuntime>,
 ) -> (
     Option<RequestAuthSnapshot>,
@@ -105,7 +104,7 @@ pub(super) async fn load_auth_and_mcp(
     let lap = enabled.then(std::time::Instant::now);
     let auth_context = mcp_service.codex_apps_auth_context(auth_snapshot.as_ref());
     let mcp_servers = mcp_service
-        .effective_servers(plugins_manager.as_ref(), &config, auth_context.as_ref())
+        .effective_servers(&config, auth_context.as_ref())
         .await;
     if let Some(started) = lap {
         timings.effective_servers = Some(started.elapsed());
@@ -217,11 +216,6 @@ pub(super) async fn start_session_mcp_runtime(
 ) -> anyhow::Result<()> {
     let startup_plan =
         derive_session_mcp_startup_plan(&config.features, &mcp_servers);
-    let tool_plugin_provenance = sess
-        .services
-        .mcp_service
-        .tool_plugin_provenance(sess.services.plugins_manager.as_ref(), config.as_ref())
-        .await;
     {
         let mut cancel_guard = sess.services.mcp_startup_cancellation_token.lock().await;
         cancel_guard.cancel();
@@ -276,7 +270,6 @@ pub(super) async fn start_session_mcp_runtime(
                 runtime_environment: mcp_runtime_environment,
                 codex_home: config.codex_home.to_path_buf(),
                 client_elicitation_support: startup_plan.client_elicitation_support,
-                tool_plugin_provenance,
                 elicitation_reviewer: Some(sess.mcp_elicitation_reviewer()),
                 mcp_input_sink: Some(sess.mcp_input_sink()),
             },

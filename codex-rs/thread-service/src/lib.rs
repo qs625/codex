@@ -58,7 +58,6 @@ mod mailbox;
 mod mention_syntax;
 mod original_image_detail;
 mod utils;
-pub use mention_syntax::PLUGIN_TEXT_MENTION_SIGIL;
 pub use mention_syntax::TOOL_MENTION_SIGIL;
 pub use utils::path_utils;
 pub mod personality_migration;
@@ -68,7 +67,6 @@ mod prompt_debug;
 pub use prompt_debug::build_prompt_input;
 mod mentions {
     pub(crate) use skill_service_api::build_skill_name_counts;
-    pub(crate) use skill_service_api::injection::collect_explicit_plugin_mentions;
 }
 mod runtime_shell_detect;
 mod session_rollout_init_error;
@@ -124,7 +122,6 @@ mod tool_dispatch_trace;
 mod tool_output_utils;
 mod turn_context_item;
 mod turn_metadata;
-mod turn_plugin_injection;
 mod turn_resolved_config;
 mod turn_state;
 mod turn_timing;

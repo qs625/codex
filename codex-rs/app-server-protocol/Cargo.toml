@@ -38,7 +38,6 @@ connectors-api = { workspace = true }
 experimental-api-macros = { workspace = true }
 jsonrpc-types = { workspace = true }
 mcp-types = { workspace = true }
-plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 utils-absolute-path = { workspace = true }
 schemars = { workspace = true }

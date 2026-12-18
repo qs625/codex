@@ -257,7 +257,7 @@ fn legacy_config_with_every_removed_feature_key_still_parses() {
         table.push_str(&format!("{key} = true\n"));
     }
     // Keep a live toggle alongside the removed ones to prove they coexist.
-    table.push_str("plugins = true\n");
+    table.push_str("tool_search = true\n");
 
     let features: FeaturesToml =
         toml::from_str(&table).expect("legacy config with removed keys must parse");

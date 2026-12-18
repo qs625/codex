@@ -55,8 +55,6 @@ impl Hooks {
             config.feature_enabled,
             config.bypass_hook_trust,
             config.config_layer_stack.as_ref(),
-            config.plugin_hook_sources,
-            config.plugin_hook_load_warnings,
             CommandShell {
                 program: config.shell_program.unwrap_or_default(),
                 args: config.shell_args,
@@ -312,8 +310,6 @@ pub fn list_hooks(config: HooksConfig) -> HookListOutcome {
 
     let discovered = crate::engine::discovery::discover_handlers(
         config.config_layer_stack.as_ref(),
-        config.plugin_hook_sources,
-        config.plugin_hook_load_warnings,
         config.bypass_hook_trust,
     );
     HookListOutcome {

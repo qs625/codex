@@ -390,9 +390,9 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
         without_skills.turn_skills.outcome.skills.is_empty(),
         "Reconstruction must skip the scan and carry an empty outcome"
     );
-    // The agent-role refresh, `list_models` catalog and plugin agent-role merge
-    // are all skipped for Reconstruction: their timing laps must be recorded for
-    // Interactive but stay `None` for Reconstruction.
+    // The agent-role refresh and `list_models` catalog are both skipped for
+    // Reconstruction: their timing laps must be recorded for Interactive but
+    // stay `None` for Reconstruction.
     assert!(
         interactive_timings.turn_refresh_agent_roles.is_some(),
         "Interactive must run the agent-role refresh"
@@ -402,20 +402,12 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
         "Interactive must load the model catalog"
     );
     assert!(
-        interactive_timings.turn_merge_agent_roles.is_some(),
-        "Interactive must merge plugin agent roles"
-    );
-    assert!(
         reconstruction_timings.turn_refresh_agent_roles.is_none(),
         "Reconstruction must skip the agent-role refresh"
     );
     assert!(
         reconstruction_timings.turn_list_models.is_none(),
         "Reconstruction must skip the model catalog load"
-    );
-    assert!(
-        reconstruction_timings.turn_merge_agent_roles.is_none(),
-        "Reconstruction must skip the plugin agent-role merge"
     );
     // The two fields the resume reconstruction actually consumes must be
     // identical regardless of whether the skill scan ran.
@@ -1974,7 +1966,6 @@ where
     )) as session_telemetry_api::SharedSessionTelemetry;
 
     let state = SessionState::new(session_configuration.clone());
-    let plugins_manager = Arc::new(PluginsManager::new(config.codex_home.to_path_buf()));
     let skill_service = Arc::new(SkillService::new(
         config.codex_home.clone(),
         /*bundled_skills_enabled*/ true,
@@ -2110,7 +2101,6 @@ where
         guardian_rejection_circuit_breaker: Mutex::new(Default::default()),
         runtime_handle: tokio::runtime::Handle::current(),
         skill_service,
-        plugins_manager,
         mcp_service: Arc::new(mcp_service::McpService::new(Arc::new(
             approval_service::ApprovalService,
         ))),
@@ -2139,12 +2129,7 @@ where
         environment_manager: Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     };
 
-    let effective_skill_roots = services
-        .plugins_manager
-        .effective_skill_roots_for_config(&per_turn_config.plugins_config_input())
-        .await;
-    let skills_input =
-        crate::build_skill_service_input_from_config(&per_turn_config, effective_skill_roots);
+    let skills_input = crate::build_skill_service_input_from_config(&per_turn_config);
     let skill_fs = environment.get_filesystem();
     let skills_outcome = Arc::new(
         services
@@ -2232,7 +2217,6 @@ where
         services,
         next_internal_sub_id: AtomicU64::new(0),
         thread_wait: crate::session::thread_wait::ThreadWaitState::default(),
-        plugin_cache_config_version: std::sync::Mutex::new(None),
         skill_cache_config_version: std::sync::Mutex::new(None),
     });
     let _ = session.self_weak.set(Arc::downgrade(&session));
@@ -3146,7 +3130,6 @@ async fn build_initial_context_trims_skill_metadata_from_context_window_budget()
             policy: None,
             path_to_skills_md: test_path_buf("/tmp/admin-skill/SKILL.md").abs(),
             scope: SkillScope::Admin,
-            plugin_id: None,
         },
         SkillMetadata {
             name: "repo-skill".to_string(),
@@ -3157,7 +3140,6 @@ async fn build_initial_context_trims_skill_metadata_from_context_window_budget()
             policy: None,
             path_to_skills_md: test_path_buf("/tmp/repo-skill/SKILL.md").abs(),
             scope: SkillScope::Repo,
-            plugin_id: None,
         },
     ];
     turn_context.model_info.context_window = Some(100);
@@ -3250,7 +3232,6 @@ fn emit_thread_start_skill_metrics_records_enabled_kept_and_truncated_values() {
         policy: None,
         path_to_skills_md: test_path_buf("/tmp/repo-skill/SKILL.md").abs(),
         scope: SkillScope::Repo,
-        plugin_id: None,
     }];
     let rendered = build_available_skills(
         &outcome,
@@ -3295,7 +3276,6 @@ fn emit_thread_start_skill_metrics_records_description_truncated_chars_without_o
         policy: None,
         path_to_skills_md: test_path_buf("/tmp/alpha-skill/SKILL.md").abs(),
         scope: SkillScope::Repo,
-        plugin_id: None,
     };
     let beta = SkillMetadata {
         name: "beta-skill".to_string(),
@@ -3306,7 +3286,6 @@ fn emit_thread_start_skill_metrics_records_description_truncated_chars_without_o
         policy: None,
         path_to_skills_md: test_path_buf("/tmp/beta-skill/SKILL.md").abs(),
         scope: SkillScope::Repo,
-        plugin_id: None,
     };
     let minimum_skill_line_cost = |skill: &SkillMetadata| {
         let path = skill.path_to_skills_md.to_string_lossy().replace('\\', "/");
@@ -3354,7 +3333,6 @@ async fn build_initial_context_emits_thread_start_skill_warning_on_repeated_buil
             policy: None,
             path_to_skills_md: test_path_buf("/tmp/admin-skill/SKILL.md").abs(),
             scope: SkillScope::Admin,
-            plugin_id: None,
         },
         SkillMetadata {
             name: "repo-skill".to_string(),
@@ -3365,7 +3343,6 @@ async fn build_initial_context_emits_thread_start_skill_warning_on_repeated_buil
             policy: None,
             path_to_skills_md: test_path_buf("/tmp/repo-skill/SKILL.md").abs(),
             scope: SkillScope::Repo,
-            plugin_id: None,
         },
     ];
     turn_context.model_info.context_window = Some(100);

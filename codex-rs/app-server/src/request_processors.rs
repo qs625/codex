@@ -1,5 +1,4 @@
 use crate::bespoke_event_handling::apply_bespoke_event_handling;
-use crate::chatgpt_config::chatgpt_config_from_core;
 use crate::command_exec::CommandExecManager;
 use crate::command_exec::StartCommandExecParams;
 use crate::config_manager::ConfigManager;
@@ -72,14 +71,6 @@ use app_server_protocol::ListMcpServerStatusResponse;
 use app_server_protocol::LoginAccountParams;
 use app_server_protocol::LoginAccountResponse;
 use app_server_protocol::LogoutAccountResponse;
-use app_server_protocol::MarketplaceAddParams;
-use app_server_protocol::MarketplaceAddResponse;
-use app_server_protocol::MarketplaceInterface;
-use app_server_protocol::MarketplaceRemoveParams;
-use app_server_protocol::MarketplaceRemoveResponse;
-use app_server_protocol::MarketplaceUpgradeErrorInfo;
-use app_server_protocol::MarketplaceUpgradeParams;
-use app_server_protocol::MarketplaceUpgradeResponse;
 use app_server_protocol::McpResourceReadParams;
 use app_server_protocol::McpResourceReadResponse;
 use app_server_protocol::McpServerOauthLoginCompletedNotification;
@@ -96,39 +87,6 @@ use app_server_protocol::MockExperimentalMethodResponse;
 use app_server_protocol::ModelListParams;
 use app_server_protocol::ModelListResponse;
 use app_server_protocol::PermissionProfileSelectionParams;
-use app_server_protocol::PluginDetail;
-use app_server_protocol::PluginInstallParams;
-use app_server_protocol::PluginInstallResponse;
-use app_server_protocol::PluginInterface;
-use app_server_protocol::PluginListMarketplaceKind;
-use app_server_protocol::PluginListParams;
-use app_server_protocol::PluginListResponse;
-use app_server_protocol::PluginMarketplaceEntry;
-use app_server_protocol::PluginReadParams;
-use app_server_protocol::PluginReadResponse;
-use app_server_protocol::PluginShareCheckoutParams;
-use app_server_protocol::PluginShareCheckoutResponse;
-use app_server_protocol::PluginShareContext;
-use app_server_protocol::PluginShareDeleteParams;
-use app_server_protocol::PluginShareDeleteResponse;
-use app_server_protocol::PluginShareDiscoverability;
-use app_server_protocol::PluginShareListItem;
-use app_server_protocol::PluginShareListParams;
-use app_server_protocol::PluginShareListResponse;
-use app_server_protocol::PluginSharePrincipal;
-use app_server_protocol::PluginSharePrincipalType;
-use app_server_protocol::PluginShareSaveParams;
-use app_server_protocol::PluginShareSaveResponse;
-use app_server_protocol::PluginShareTarget;
-use app_server_protocol::PluginShareUpdateDiscoverability;
-use app_server_protocol::PluginShareUpdateTargetsParams;
-use app_server_protocol::PluginShareUpdateTargetsResponse;
-use app_server_protocol::PluginSkillReadParams;
-use app_server_protocol::PluginSkillReadResponse;
-use app_server_protocol::PluginSource;
-use app_server_protocol::PluginSummary;
-use app_server_protocol::PluginUninstallParams;
-use app_server_protocol::PluginUninstallResponse;
 use app_server_protocol::RequestId;
 use app_server_protocol::ReviewDelivery as ApiReviewDelivery;
 use app_server_protocol::ReviewStartParams;
@@ -254,7 +212,6 @@ use auth_types::AuthMode;
 use auth_types::RequestAuthSnapshot;
 use base64::Engine as _;
 use chatgpt::connectors as chatgpt_connectors;
-use chatgpt::workspace_settings;
 use chrono::Duration as ChronoDuration;
 use chrono::SecondsFormat;
 use command_service::create_env;
@@ -300,33 +257,6 @@ use model_service::create_model_provider;
 use model_service_api::ProviderAccountError;
 use openai_backend_client::AddCreditsNudgeCreditType as BackendAddCreditsNudgeCreditType;
 use openai_backend_client::Client as BackendClient;
-use plugin_service::OPENAI_CURATED_MARKETPLACE_NAME;
-use plugin_service::PluginInstallError as CorePluginInstallError;
-use plugin_service::PluginInstallRequest;
-use plugin_service::PluginLoadOutcome;
-use plugin_service::PluginReadRequest;
-use plugin_service::PluginUninstallError as CorePluginUninstallError;
-use plugin_service::PluginsManager;
-use plugin_service::RemoteMarketplace;
-use plugin_service::RemoteMarketplaceSource;
-use plugin_service::RemotePluginCatalogError;
-use plugin_service::RemotePluginDetail as RemoteCatalogPluginDetail;
-use plugin_service::RemotePluginServiceConfig;
-use plugin_service::RemotePluginShareContext as RemoteCatalogPluginShareContext;
-use plugin_service::RemotePluginShareSummary as RemoteCatalogPluginShareSummary;
-use plugin_service::RemotePluginSummary as RemoteCatalogPluginSummary;
-use plugin_service::loader::load_plugin_apps;
-use plugin_service::loader::load_plugin_mcp_servers;
-use plugin_service::loader::plugin_telemetry_metadata_from_root;
-use plugin_service::manifest::PluginManifestInterface;
-use plugin_service::marketplace::MarketplaceError;
-use plugin_service::marketplace::MarketplacePluginSource;
-use plugin_service::marketplace_add::MarketplaceAddError;
-use plugin_service::marketplace_add::MarketplaceAddRequest;
-use plugin_service::marketplace_add::add_marketplace as add_marketplace_to_codex_home;
-use plugin_service::marketplace_remove::MarketplaceRemoveError;
-use plugin_service::marketplace_remove::MarketplaceRemoveRequest as CoreMarketplaceRemoveRequest;
-use plugin_service::marketplace_remove::remove_marketplace;
 use protocol::ThreadId;
 use protocol::config_types::CollaborationMode;
 use protocol::config_types::ForcedLoginMethod;
@@ -439,9 +369,7 @@ mod feedback_doctor_report;
 mod feedback_processor;
 mod fs_processor;
 mod initialize_processor;
-mod marketplace_processor;
 mod mcp_processor;
-mod plugins;
 mod process_exec_processor;
 mod remote_control_processor;
 mod search;
@@ -622,9 +550,7 @@ pub(crate) use external_agent_config_processor::ExternalAgentConfigRequestProces
 pub(crate) use feedback_processor::FeedbackRequestProcessor;
 pub(crate) use fs_processor::FsRequestProcessor;
 pub(crate) use initialize_processor::InitializeRequestProcessor;
-pub(crate) use marketplace_processor::MarketplaceRequestProcessor;
 pub(crate) use mcp_processor::McpRequestProcessor;
-pub(crate) use plugins::PluginRequestProcessor;
 pub(crate) use process_exec_processor::ProcessExecRequestProcessor;
 pub(crate) use remote_control_processor::RemoteControlRequestProcessor;
 pub(crate) use search::SearchRequestProcessor;
@@ -683,7 +609,6 @@ async fn load_latest_config_for_request(
 }
 
 mod config_errors;
-mod remote_plugin_auth;
 mod request_errors;
 mod thread_goal_processor;
 mod thread_lifecycle;
@@ -692,7 +617,6 @@ mod thread_resume_redaction;
 mod thread_summary;
 
 use self::config_errors::*;
-pub(crate) use self::remote_plugin_auth::remote_plugin_auth_from_codex_auth;
 use self::request_errors::*;
 use self::thread_goal_processor::api_thread_goal_from_state;
 use self::thread_lifecycle::*;
@@ -3078,126 +3002,7 @@ mod build_api_turns_from_rollout_items_tests {
         );
     }
 }
-async fn workspace_codex_plugins_enabled(
-    config: &Config,
-    auth: Option<&AuthMethod>,
-    cache: &workspace_settings::WorkspaceSettingsCache,
-) -> bool {
-    match workspace_settings::codex_plugins_enabled_for_workspace(
-        &chatgpt_config_from_core(config),
-        auth,
-        Some(cache),
-    )
-    .await
-    {
-        Ok(enabled) => enabled,
-        Err(err) => {
-            warn!(
-                "failed to fetch workspace Codex plugins setting; allowing Codex plugins: {err:#}"
-            );
-            true
-        }
-    }
-}
-
 #[cfg(test)]
 use protocol::error::ProtocolResult;
 
-#[cfg(test)]
-mod workspace_plugin_gate_tests {
-    use super::*;
-    use base64::Engine;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use login::AuthCredentialsStoreMode;
-    use login::AuthDotJson;
-    use login::TokenData;
-    use login::token_data::parse_chatgpt_jwt_claims;
-    use thread_service::config::ConfigBuilder;
-    use wiremock::Mock;
-    use wiremock::MockServer;
-    use wiremock::ResponseTemplate;
-    use wiremock::matchers::method;
-    use wiremock::matchers::path;
 
-    #[tokio::test]
-    async fn workspace_plugin_gate_preserves_policy_cache_and_fail_open() -> anyhow::Result<()> {
-        for (status, setting, expected) in
-            [(200, true, true), (200, false, false), (500, false, true)]
-        {
-            let server = MockServer::start().await;
-            let home = tempfile::TempDir::new()?;
-            let mut config = ConfigBuilder::default()
-                .codex_home(home.path().to_path_buf())
-                .fallback_cwd(Some(home.path().to_path_buf()))
-                .build()
-                .await?;
-            config.chatgpt_base_url = server.uri();
-            config.cli_auth_credentials_store_mode = AuthCredentialsStoreMode::File;
-            let claims = serde_json::json!({
-                "https://api.openai.com/auth": {
-                    "chatgpt_plan_type": "business",
-                    "chatgpt_account_id": "workspace"
-                }
-            });
-            let jwt = format!(
-                "{}.{}.signature",
-                URL_SAFE_NO_PAD.encode(b"{}"),
-                URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims)?)
-            );
-            login::save_auth(
-                home.path(),
-                &AuthDotJson {
-                    auth_mode: Some(AuthMode::Chatgpt),
-                    openai_api_key: None,
-                    tokens: Some(TokenData {
-                        id_token: parse_chatgpt_jwt_claims(&jwt)?,
-                        access_token: "test-access-token".to_string(),
-                        refresh_token: "test-refresh-token".to_string(),
-                        account_id: Some("workspace".to_string()),
-                    }),
-                    last_refresh: Some(chrono::Utc::now()),
-                    agent_identity: None,
-                },
-                AuthCredentialsStoreMode::File,
-            )?;
-            let auth = AuthMethod::from_auth_storage(
-                home.path(),
-                AuthCredentialsStoreMode::File,
-                Some(&config.chatgpt_base_url),
-            )
-            .await?
-            .expect("stored ChatGPT auth");
-            Mock::given(method("GET"))
-                .and(path("/accounts/workspace/settings"))
-                .respond_with(
-                    ResponseTemplate::new(status).set_body_json(serde_json::json!({
-                        "beta_settings": {"enable_plugins": setting}
-                    })),
-                )
-                .expect(if status == 200 { 1 } else { 2 })
-                .mount(&server)
-                .await;
-            let cache = workspace_settings::WorkspaceSettingsCache::default();
-            // Missing/non-ChatGPT auth must neither query nor populate the cache.
-            assert!(workspace_codex_plugins_enabled(&config, None, &cache).await);
-            assert!(
-                workspace_codex_plugins_enabled(
-                    &config,
-                    Some(&AuthMethod::from_api_key("test-api-key")),
-                    &cache,
-                )
-                .await
-            );
-            assert_eq!(
-                workspace_codex_plugins_enabled(&config, Some(&auth), &cache).await,
-                expected
-            );
-            assert_eq!(
-                workspace_codex_plugins_enabled(&config, Some(&auth), &cache).await,
-                expected
-            );
-            server.verify().await;
-        }
-        Ok(())
-    }
-}

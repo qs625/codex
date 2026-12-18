@@ -1298,12 +1298,6 @@ impl ThreadContextCapability for Session {
         Box::pin(async move { self.reload_user_config_layer().await })
     }
 
-    fn configured_plugin_installed<'a>(
-        &'a self,
-        tool_id: &'a str,
-    ) -> SessionCapabilityFuture<'a, bool> {
-        Box::pin(async move { self.configured_plugin_installed(tool_id).await })
-    }
 
     fn merge_connector_selection<'a>(
         &'a self,

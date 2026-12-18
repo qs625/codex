@@ -142,14 +142,6 @@ impl ToolService {
         } else {
             Vec::new()
         };
-        let discoverable_tools = if matches!(domain, domains::ToolDomain::Discovery) {
-            tool_request
-                .params
-                .discoverable_tools
-                .map(<[tool_service_api::DiscoverableTool]>::to_vec)
-        } else {
-            None
-        };
         let mcp_tools = if matches!(
             domain,
             domains::ToolDomain::Discovery | domains::ToolDomain::Mcp
@@ -242,13 +234,9 @@ impl ToolService {
                 }
                 domains::ToolDomain::Discovery => {
                     domains::discovery::dispatch(
-                        Arc::clone(&session)
-                            as Arc<dyn thread_service_api::ThreadContextCapability>,
-                        Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         &dynamic_tools,
                         mcp_tools.as_deref(),
                         deferred_mcp_tools.as_deref(),
-                        discoverable_tools.as_deref(),
                         call,
                     )
                     .await
@@ -371,7 +359,6 @@ mod dispatch_inventory_tests {
             ),
             connector_id: None,
             connector_name: None,
-            plugin_display_names: Vec::new(),
         }
     }
 
@@ -731,8 +718,7 @@ mod dispatch_inventory_tests {
                         ),
                         connector_id: None,
                         connector_name: None,
-                        plugin_display_names: Vec::new(),
-                    })
+                                })
                     .collect::<Vec<_>>();
                 let mut request = spec.clone();
                 request.params.mcp_tools = Some(if deferred { &[] } else { &inventory });

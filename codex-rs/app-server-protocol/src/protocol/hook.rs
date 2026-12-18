@@ -50,7 +50,6 @@ camel_case_enum_from_core!(
         Project,
         Mdm,
         SessionFlags,
-        Plugin,
         CloudRequirements,
         LegacyManagedConfigFile,
         LegacyManagedConfigMdm,

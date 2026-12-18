@@ -88,29 +88,6 @@ statusMessage = "running listed hook"
     Ok(())
 }
 
-fn write_plugin_hook_config(codex_home: &std::path::Path, hooks_json: &str) -> Result<()> {
-    let plugin_root = codex_home.join("plugins/cache/test/demo/local");
-    std::fs::create_dir_all(plugin_root.join(".codex-plugin"))?;
-    std::fs::create_dir_all(plugin_root.join("hooks"))?;
-    std::fs::write(
-        plugin_root.join(".codex-plugin/plugin.json"),
-        r#"{"name":"demo"}"#,
-    )?;
-    std::fs::write(plugin_root.join("hooks/hooks.json"), hooks_json)?;
-    std::fs::write(
-        codex_home.join("config.toml"),
-        r#"[features]
-plugins = true
-plugin_hooks = true
-hooks = true
-
-[plugins."demo@test"]
-enabled = true
-"#,
-    )?;
-    Ok(())
-}
-
 fn write_project_hook_config(dot_codex_folder: &std::path::Path, command: &str) -> Result<()> {
     std::fs::create_dir_all(dot_codex_folder)?;
     std::fs::write(
@@ -205,7 +182,6 @@ async fn hooks_list_shows_discovered_hook() -> Result<()> {
                 status_message: Some("running listed hook".to_string()),
                 source_path: config_path,
                 source: HookSource::User,
-                plugin_id: None,
                 display_order: 0,
                 enabled: true,
                 is_managed: false,
@@ -221,94 +197,6 @@ async fn hooks_list_shows_discovered_hook() -> Result<()> {
             warnings: Vec::new(),
             errors: Vec::new(),
         }]
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn hooks_list_shows_discovered_plugin_hook() -> Result<()> {
-    let codex_home = TempDir::new()?;
-    let cwd = TempDir::new()?;
-    write_plugin_hook_config(
-        codex_home.path(),
-        r#"{
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "echo plugin hook",
-            "timeout": 7,
-            "statusMessage": "running plugin hook"
-          }
-        ]
-      }
-    ]
-  }
-}"#,
-    )?;
-
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
-
-    let data = list_hooks(&mut mcp, vec![cwd.path().to_path_buf()]).await?;
-    let plugin_hooks_path = AbsolutePathBuf::from_absolute_path(std::fs::canonicalize(
-        codex_home
-            .path()
-            .join("plugins/cache/test/demo/local/hooks/hooks.json"),
-    )?)?;
-    assert_eq!(
-        data,
-        vec![HooksListEntry {
-            cwd: cwd.path().to_path_buf(),
-            hooks: vec![HookMetadata {
-                key: "demo@test:hooks/hooks.json:pre_tool_use:0:0".to_string(),
-                event_name: HookEventName::PreToolUse,
-                handler_type: HookHandlerType::Command,
-                matcher: Some("Bash".to_string()),
-                command: Some("echo plugin hook".to_string()),
-                timeout_sec: 7,
-                status_message: Some("running plugin hook".to_string()),
-                source_path: plugin_hooks_path,
-                source: HookSource::Plugin,
-                plugin_id: Some("demo@test".to_string()),
-                display_order: 0,
-                enabled: true,
-                is_managed: false,
-                current_hash: command_hook_hash(
-                    "pre_tool_use",
-                    Some("Bash"),
-                    "echo plugin hook",
-                    /*timeout_sec*/ 7,
-                    Some("running plugin hook"),
-                ),
-                trust_status: HookTrustStatus::Untrusted,
-            }],
-            warnings: Vec::new(),
-            errors: Vec::new(),
-        }]
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn hooks_list_shows_plugin_hook_load_warnings() -> Result<()> {
-    let codex_home = TempDir::new()?;
-    let cwd = TempDir::new()?;
-    write_plugin_hook_config(codex_home.path(), "{ not-json")?;
-
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
-
-    let data = list_hooks(&mut mcp, vec![cwd.path().to_path_buf()]).await?;
-
-    assert_eq!(data.len(), 1);
-    assert_eq!(data[0].hooks, Vec::new());
-    assert_eq!(data[0].warnings.len(), 1);
-    assert!(
-        data[0].warnings[0].contains("failed to parse plugin hooks config"),
-        "unexpected warnings: {:?}",
-        data[0].warnings
     );
     Ok(())
 }
@@ -379,8 +267,7 @@ timeout = 5
                     status_message: None,
                     source_path: project_config_path,
                     source: HookSource::Project,
-                    plugin_id: None,
-                    display_order: 0,
+                        display_order: 0,
                     enabled: true,
                     is_managed: false,
                     current_hash: command_hook_hash(

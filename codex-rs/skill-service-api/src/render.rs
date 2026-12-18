@@ -1259,7 +1259,7 @@ mod tests {
     #[test]
     fn outcome_rendering_uses_aliases_when_they_allow_more_skills_to_fit() {
         let root = test_path_buf(
-            "/Users/xl/.morpheus/plugins/cache/openai-curated/example/hash1234567890/skills-with-a-very-long-shared-prefix",
+            "/Users/xl/.morpheus/skills/example/hash1234567890/skills-with-a-very-long-shared-prefix",
         )
         .abs();
         let skills = (0..12)
@@ -1306,7 +1306,7 @@ mod tests {
                 "- `r0` = `{}`",
                 normalized_path(
                     &test_path_buf(
-                        "/Users/xl/.morpheus/plugins/cache/openai-curated/example/hash1234567890/skills-with-a-very-long-shared-prefix"
+                        "/Users/xl/.morpheus/skills/example/hash1234567890/skills-with-a-very-long-shared-prefix"
                     )
                     .abs()
                 )
@@ -1325,18 +1325,18 @@ mod tests {
 
     #[test]
     fn structured_skills_share_selected_path_description_scope() {
-        let skill = make_skill_with_description("plugin:skill", SkillScope::Repo, "abcdef");
+        let skill = make_skill_with_description("skill", SkillScope::Repo, "abcdef");
         let rendered = build_available_skills_from_lines(
             vec![SkillLine::with_path(&skill, "r0/skill/SKILL.md".to_string())],
             1,
             SkillMetadataBudget::Characters(usize::MAX),
             SkillPathAliases {
-                skill_root_lines: vec!["- `r0` = `/plugins/plugin`".to_string()],
+                skill_root_lines: vec!["- `r0` = `/skills/example`".to_string()],
             },
         )
         .expect("rendered skills");
         let fact = rendered.structured_fact();
-        assert_eq!(fact.root_aliases, vec!["- `r0` = `/plugins/plugin`"]);
+        assert_eq!(fact.root_aliases, vec!["- `r0` = `/skills/example`"]);
         assert_eq!(fact.skills[0].path, "r0/skill/SKILL.md");
         assert_eq!(fact.skills[0].description, "abcdef");
         assert_eq!(fact.skills[0].scope, "repo");

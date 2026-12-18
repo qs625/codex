@@ -9,8 +9,6 @@ use serde::Serialize;
 
 pub const ORIGINATOR_TAG: &str = "originator";
 pub const MULTI_AGENT_NICKNAME_POOL_RESET_METRIC: &str = "codex.multi_agent.nickname_pool_reset";
-pub const CURATED_PLUGINS_STARTUP_SYNC_METRIC: &str = "codex.plugins.startup_sync";
-pub const CURATED_PLUGINS_STARTUP_SYNC_FINAL_METRIC: &str = "codex.plugins.startup_sync.final";
 pub const THREAD_SKILLS_ENABLED_TOTAL_METRIC: &str = "codex.thread.skills.enabled_total";
 pub const THREAD_SKILLS_KEPT_TOTAL_METRIC: &str = "codex.thread.skills.kept_total";
 pub const THREAD_SKILLS_DESCRIPTION_TRUNCATED_CHARS_METRIC: &str =

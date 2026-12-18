@@ -12,7 +12,6 @@ fn tool(server: &str, name: &str, schema: Value) -> ToolInfo {
         tool: mcp_types::McpTool::new(name, format!("{server} tool {name}"), schema),
         connector_id: None,
         connector_name: None,
-        plugin_display_names: Vec::new(),
     }
 }
 

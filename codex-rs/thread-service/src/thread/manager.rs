@@ -69,8 +69,6 @@ use model_service_api::SharedModelProviderFactory;
 use model_service_api::SharedModelServiceApi;
 use permissions_service::EmptyExecPolicyLoader;
 use permissions_service::ExecPolicyLoader;
-use plugin_service_api::DisabledPluginRuntime;
-use plugin_service_api::SharedPluginRuntime;
 use protocol::ThreadId;
 use protocol::config_types::CollaborationModeMask;
 use protocol::error::ProtocolErr;
@@ -275,7 +273,6 @@ pub(crate) struct ThreadServiceState {
     model_transport_state: Arc<ModelTransportStateRegistry>,
     environment_manager: Arc<dyn ExecEnvironmentProvider>,
     skill_service: SharedSkillServiceApi,
-    plugin_runtime: SharedPluginRuntime,
     mcp_service: Arc<dyn McpServiceApi>,
     mcp_auth_runtime: Arc<dyn McpAuthRuntime>,
     mcp_connection_runtime_factory: Arc<dyn McpConnectionRuntimeFactory>,
@@ -559,7 +556,6 @@ impl ThreadService {
             Arc::new(DisabledHookRuntimeFactory),
             Arc::new(DisabledMemoryToolDeveloperInstructionsProvider),
             Arc::new(DisabledSkillService),
-            Arc::new(DisabledPluginRuntime),
             tool_service,
             mcp_service,
         )
@@ -594,8 +590,7 @@ impl ThreadService {
         hook_runtime_factory: SharedHookRuntimeFactory,
         memory_tool_developer_instructions_provider: SharedMemoryToolDeveloperInstructionsProvider,
         skills_runtime: SharedSkillServiceApi,
-        plugin_runtime: SharedPluginRuntime,
-        tool_service: Arc<crate::ToolServiceApi>,
+            tool_service: Arc<crate::ToolServiceApi>,
         mcp_service: Arc<dyn McpServiceApi>,
     ) -> Self {
         let (thread_created_tx, _) = broadcast::channel(THREAD_CREATED_CHANNEL_CAPACITY);
@@ -636,7 +631,6 @@ impl ThreadService {
                 provider_auth_manager,
                 environment_manager,
                 skill_service: skills_runtime,
-                plugin_runtime,
                 mcp_service,
                 mcp_auth_runtime,
                 mcp_connection_runtime_factory,
@@ -736,7 +730,6 @@ impl ThreadService {
         };
         let (thread_created_tx, _) = broadcast::channel(THREAD_CREATED_CHANNEL_CAPACITY);
         let restriction_product = SessionSource::Exec.restriction_product();
-        let plugin_runtime: SharedPluginRuntime = Arc::new(DisabledPluginRuntime);
         let skill_service: SharedSkillServiceApi =
             Arc::new(skill_service::SkillService::new_with_restriction_product(
                 skills_codex_home,
@@ -787,7 +780,6 @@ impl ThreadService {
                 provider_auth_manager,
                 environment_manager,
                 skill_service,
-                plugin_runtime,
                 mcp_service: Arc::new(mcp_service::McpService::new(Arc::new(
                     approval_service::ApprovalService,
                 ))),
@@ -865,10 +857,6 @@ impl ThreadService {
 
     pub fn skill_service(&self) -> SharedSkillServiceApi {
         self.state.skill_service.clone()
-    }
-
-    pub fn plugin_runtime(&self) -> SharedPluginRuntime {
-        self.state.plugin_runtime.clone()
     }
 
     pub fn mcp_service(&self) -> Arc<dyn McpServiceApi> {
@@ -2580,7 +2568,6 @@ impl ThreadServiceState {
             hook_runtime_factory: Arc::clone(&self.hook_runtime_factory),
             environment_manager,
             skill_service: Arc::clone(&self.skill_service),
-            plugins_manager: self.plugin_runtime.clone(),
             mcp_service: Arc::clone(&self.mcp_service),
             mcp_auth_runtime: Arc::clone(&self.mcp_auth_runtime),
             mcp_connection_runtime_factory: Arc::clone(&self.mcp_connection_runtime_factory),
@@ -3231,12 +3218,8 @@ impl thread_service_api::LiveThreadSkillWatchRuntime for ThreadServiceState {
             }
 
             let config = thread.config().await;
-            let plugins_input = config.plugins_config_input();
             let skills_input = SkillsLoadInput::new(
                 config.cwd.clone(),
-                self.plugin_runtime
-                    .effective_skill_roots_for_config(&plugins_input)
-                    .await,
                 skill_config_layer_stack_from_config_layer_stack(&config.config_layer_stack),
                 config.bundled_skills_enabled(),
             );

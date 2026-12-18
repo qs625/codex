@@ -73,7 +73,7 @@ impl McpProcessorRuntime for ThreadService {
     }
 
     fn mcp_config<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, mcp_types::McpConfig> {
-        Box::pin(async move { config.to_mcp_config(self.plugin_runtime().as_ref()).await })
+        Box::pin(async move { config.to_mcp_config().await })
     }
 
     fn is_thread_mcp_runtime_available(&self, thread_id: ThreadId) -> BoxFuture<'_, bool> {

@@ -160,15 +160,6 @@ fn extract_tool_mentions_stops_at_non_name_chars() {
 }
 
 #[test]
-fn extract_tool_mentions_keeps_plugin_skill_namespaces() {
-    assert_mentions(
-        "use $slack:search and $alpha",
-        &["alpha", "slack:search"],
-        &[],
-    );
-}
-
-#[test]
 fn collect_explicit_skill_mentions_text_respects_skill_order() {
     let alpha = make_skill("alpha-skill", "/tmp/alpha");
     let beta = make_skill("beta-skill", "/tmp/beta");

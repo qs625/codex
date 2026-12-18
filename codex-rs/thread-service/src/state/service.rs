@@ -37,7 +37,6 @@ use model_service_api::SharedModelClientApi;
 use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::SharedModelProviderFactory;
 use model_service_api::SharedModelServiceApi;
-use plugin_service_api::SharedPluginRuntime;
 use rollout_trace_api::ThreadTraceContext;
 use session_telemetry_api::SharedSessionTelemetry;
 use session_telemetry_api::SharedSessionTelemetryFactory;
@@ -92,7 +91,6 @@ pub(crate) struct SessionServices {
     pub(crate) guardian_rejection_circuit_breaker: Mutex<GuardianRejectionCircuitBreaker>,
     pub(crate) runtime_handle: Handle,
     pub(crate) skill_service: SharedSkillServiceApi,
-    pub(crate) plugins_manager: SharedPluginRuntime,
     pub(crate) extensions: Arc<ExtensionRegistry<config_service::Config>>,
     pub(crate) session_extension_data: ExtensionData,
     pub(crate) thread_extension_data: ExtensionData,

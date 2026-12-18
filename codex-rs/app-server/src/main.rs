@@ -1,8 +1,6 @@
 use app_server::AppServerRuntimeOptions;
 use app_server::AppServerTransport;
 use app_server::AppServerWebsocketAuthArgs;
-#[cfg(debug_assertions)]
-use app_server::PluginStartupTasks;
 use app_server::run_main_with_transport_options;
 use clap::Parser;
 use arg0::Arg0DispatchPaths;
@@ -51,12 +49,6 @@ struct AppServerArgs {
     #[arg(long = "strict-config", default_value_t = false)]
     strict_config: bool,
 
-    /// Hidden debug-only test hook used by integration tests that spawn the
-    /// production app-server binary.
-    #[cfg(debug_assertions)]
-    #[arg(long = "disable-plugin-startup-tasks-for-tests", hide = true)]
-    disable_plugin_startup_tasks_for_tests: bool,
-
     /// Enable remote control for this app-server process.
     #[arg(long = "remote-control", hide = true)]
     remote_control: bool,
@@ -70,8 +62,6 @@ fn main() -> anyhow::Result<()> {
             session_source,
             auth,
             strict_config,
-            #[cfg(debug_assertions)]
-            disable_plugin_startup_tasks_for_tests,
             remote_control,
         } = AppServerArgs::parse();
         let loader_overrides = if disable_managed_config_from_debug_env() {
@@ -91,10 +81,6 @@ fn main() -> anyhow::Result<()> {
         };
         let auth = auth.try_into_settings()?;
         let mut runtime_options = AppServerRuntimeOptions::default();
-        #[cfg(debug_assertions)]
-        if disable_plugin_startup_tasks_for_tests {
-            runtime_options.plugin_startup_tasks = PluginStartupTasks::Skip;
-        }
         runtime_options.remote_control_enabled = remote_control;
 
         run_main_with_transport_options(

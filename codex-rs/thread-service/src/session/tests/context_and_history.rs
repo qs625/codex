@@ -2570,7 +2570,6 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
         policy: None,
         path_to_skills_md: test_path_buf("/tmp/file-test-skill/SKILL.md").abs(),
         scope: SkillScope::Repo,
-        plugin_id: None,
     });
     context.turn_skills = TurnSkillsContext::new(Arc::new(outcome.clone()));
     let startup = AgentsMdManager::new(&context.config)
@@ -3021,7 +3020,6 @@ async fn ordinary_context_update_does_not_reload_available_skill_body() {
         path_to_skills_md: AbsolutePathBuf::try_from(skill_path.clone())
             .expect("absolute skill path"),
         scope: protocol::protocol::SkillScope::Repo,
-        plugin_id: None,
     }];
     turn_context.turn_skills = TurnSkillsContext::new(Arc::new(outcome));
     let previous_context_item = session.reference_context_item_for_turn(&turn_context).await;
@@ -3068,7 +3066,6 @@ async fn fresh_compact_initial_context_keeps_skills_as_metadata_only() {
         path_to_skills_md: AbsolutePathBuf::try_from(skill_path.clone())
             .expect("absolute skill path"),
         scope: protocol::protocol::SkillScope::Repo,
-        plugin_id: None,
     }];
     turn_context.turn_skills = TurnSkillsContext::new(Arc::new(outcome));
     let previous_context_item = session.reference_context_item_for_turn(&turn_context).await;

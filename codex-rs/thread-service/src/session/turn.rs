@@ -28,7 +28,6 @@ use crate::compact::InitialContextInjection;
 use crate::compact::collect_user_messages;
 use crate::emit_thread_skills_update;
 use crate::mentions::build_skill_name_counts;
-use crate::mentions::collect_explicit_plugin_mentions;
 use crate::parse_turn_item;
 use crate::resolve_skill_dependencies_for_turn;
 use crate::session::PreviousTurnSettings;
@@ -45,7 +44,6 @@ use crate::stream_events_utils::project_assistant_message_display_id;
 use crate::stream_events_utils::project_model_stream_item_display_id;
 use crate::stream_events_utils::record_completed_response_item_with_finalized_facts;
 use crate::stream_events_utils::scoped_model_stream_item_id;
-use crate::turn_plugin_injection::build_plugin_injections;
 use crate::turn_timing::record_turn_ttft_metric;
 use crate::util::error_or_panic;
 use analytics_api::AppInvocation;
@@ -84,7 +82,6 @@ use model_service_api::ModelSelectionPolicy;
 use model_service_api::OwnedModelTurnClientApi;
 use model_service_api::SharedModelClientApi;
 use model_service_api::TurnModelRequest;
-use plugin_service_api::PluginCapabilitySummary;
 use protocol::config_types::ModeKind;
 use protocol::error::ProtocolErr;
 use protocol::error::InvalidModelInputError;
@@ -357,33 +354,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     };
     let skills_outcome = Some(turn_context.turn_skills.outcome.as_ref());
 
-    let plugin_capability_summaries = sess
-        .services
-        .plugins_manager
-        .capability_summaries_for_config(&turn_context.config.plugins_config_input())
-        .await;
-    // Structured plugin:// mentions are resolved from the current session's
-    // enabled plugins, then converted into turn-scoped guidance below.
-    let mentioned_plugins = collect_explicit_plugin_mentions(&input, &plugin_capability_summaries);
-    let mcp_tools = if !mentioned_plugins.is_empty() {
-        // Plugin mentions need raw MCP inventory even when tools
-        // are normally hidden so we can describe the plugin's currently
-        // usable capabilities for this turn.
-        match sess
-            .services
-            .mcp_connection_manager
-            .read()
-            .await
-            .list_all_tools()
-            .or_cancel(&cancellation_token)
-            .await
-        {
-            Ok(mcp_tools) => mcp_tools,
-            Err(_) => Vec::new(),
-        }
-    } else {
-        Vec::new()
-    };
     let skill_name_counts_lower = skills_outcome
         .as_ref()
         .map_or_else(HashMap::new, |outcome| {
@@ -441,7 +411,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             skill_name: invocation.skill_name.clone(),
             skill_scope: invocation.skill_scope,
             skill_path: invocation.skill_path.clone(),
-            plugin_id: invocation.plugin_id.clone(),
             invocation_type: match invocation.invocation_type {
                 SkillInvocationType::Explicit => InvocationType::Explicit,
                 SkillInvocationType::Implicit => InvocationType::Implicit,
@@ -467,12 +436,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         .iter()
         .map(|skill| ContextualUserFragment::into(SkillInstructions::from(skill)))
         .collect();
-
-    let plugin_items = build_plugin_injections(&mentioned_plugins, &mcp_tools);
-    let mentioned_plugin_metadata = mentioned_plugins
-        .iter()
-        .filter_map(PluginCapabilitySummary::telemetry_metadata)
-        .collect::<Vec<_>>();
 
     let user_messages = input
         .iter()
@@ -666,11 +629,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     sess.services
         .analytics_events_client
         .track_app_mentioned(tracking.clone(), mentioned_app_invocations);
-    for plugin in mentioned_plugin_metadata {
-        sess.services
-            .analytics_events_client
-            .track_plugin_used(tracking.clone(), plugin);
-    }
     sess.merge_connector_selection(explicitly_enabled_connectors.clone())
         .await;
     record_additional_contexts(sess.as_ref(), turn_context.as_ref(), additional_contexts).await;
@@ -691,15 +649,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         sess.record_conversation_items(&turn_context, &skill_items)
             .await;
     }
-    if !plugin_items.is_empty() {
-        sess.record_conversation_items(&turn_context, &plugin_items)
-            .await;
-    }
-    let turn_scoped_injections = skill_items
-        .iter()
-        .chain(plugin_items.iter())
-        .cloned()
-        .collect::<Vec<_>>();
+    let turn_scoped_injections = skill_items.clone();
 
     track_turn_resolved_config_analytics(&sess, &turn_context, &input).await;
 
@@ -2325,45 +2275,11 @@ pub(crate) async fn built_tools(
     effective_explicitly_enabled_connectors.extend(sess.get_connector_selection().await);
 
     // Accessible connector discovery was only ever sourced from the removed
-    // host-owned `codex_apps` server, so it is always empty now. Plugin
-    // connectors and plugin tool-suggest are independent of that surface and
-    // stay enabled.
-    let accessible_connectors = sess
-        .services
-        .mcp_service
-        .list_accessible_connectors(&all_mcp_tools, &turn_context.config);
+    // host-owned `codex_apps` server, so it is always empty now.
     let connectors = sess
         .services
         .mcp_service
-        .list_available_connectors(
-            sess.services.plugins_manager.as_ref(),
-            &all_mcp_tools,
-            &turn_context.config,
-        )
-        .await;
-    let discoverable_tools = if turn_context.tools_config.tool_suggest {
-        match sess
-            .services
-            .mcp_service
-            .list_discoverable_tools(
-                turn_context.as_ref(),
-                sess.services.plugins_manager.as_ref(),
-                accessible_connectors.as_slice(),
-                &turn_context.config,
-                turn_context.tools_config.tool_suggest,
-            )
-            .await
-        {
-            Ok(discoverable_tools) if discoverable_tools.is_empty() => None,
-            Ok(discoverable_tools) => Some(discoverable_tools),
-            Err(err) => {
-                warn!("failed to load discoverable tool suggestions: {err:#}");
-                None
-            }
-        }
-    } else {
-        None
-    };
+        .list_accessible_connectors(&all_mcp_tools, &turn_context.config);
 
     let explicitly_enabled = {
         let skill_name_counts_lower =
@@ -2419,7 +2335,6 @@ pub(crate) async fn built_tools(
         session_capability,
         mcp_tools: mcp_tools.unwrap_or_default(),
         deferred_mcp_tools,
-        discoverable_tools: discoverable_tools.unwrap_or_default(),
         default_agent_type_description,
         expose_model_visible_tools: true,
     })
@@ -2436,7 +2351,6 @@ pub(crate) struct TurnToolInputs {
     pub(crate) session_capability: std::sync::Weak<dyn thread_service_api::ThreadContextCapability>,
     pub(crate) mcp_tools: Vec<mcp_types::ToolInfo>,
     pub(crate) deferred_mcp_tools: Vec<mcp_types::ToolInfo>,
-    pub(crate) discoverable_tools: Vec<tool_service_api::DiscoverableTool>,
     pub(crate) default_agent_type_description: String,
     pub(crate) expose_model_visible_tools: bool,
 }
@@ -2517,7 +2431,6 @@ pub(crate) fn tool_service_request<'a>(
         params: ToolServiceParams {
             mcp_tools: Some(tool_inputs.mcp_tools.as_slice()),
             deferred_mcp_tools: Some(tool_inputs.deferred_mcp_tools.as_slice()),
-            discoverable_tools: Some(tool_inputs.discoverable_tools.as_slice()),
             extension_tools: Some(ExtensionToolBuildParams {
                 tool_contributors: sess.services.extensions.tool_contributors(),
                 session_store: &sess.services.session_extension_data,

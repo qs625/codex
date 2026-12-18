@@ -281,7 +281,6 @@ mod tests {
             tool: McpTool::new(name, format!("rea tool: {name}"), input_schema),
             connector_id: None,
             connector_name: None,
-            plugin_display_names: Vec::new(),
         }
     }
 
@@ -419,7 +418,6 @@ mod tests {
             tool: McpTool::new(name, format!("Computer Use tool: {name}"), input_schema),
             connector_id: None,
             connector_name: None,
-            plugin_display_names: Vec::new(),
         }
     }
 

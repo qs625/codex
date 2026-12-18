@@ -6,7 +6,6 @@ use std::sync::OnceLock;
 
 use crate::responses::ResponsesRequest;
 use protocol::protocol::APPS_INSTRUCTIONS_OPEN_TAG;
-use protocol::protocol::PLUGINS_INSTRUCTIONS_OPEN_TAG;
 use protocol::protocol::SKILLS_INSTRUCTIONS_OPEN_TAG;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -376,9 +375,6 @@ fn canonicalize_snapshot_text(text: &str) -> String {
     if text.starts_with(SKILLS_INSTRUCTIONS_OPEN_TAG) {
         return "<SKILLS_INSTRUCTIONS>".to_string();
     }
-    if text.starts_with(PLUGINS_INSTRUCTIONS_OPEN_TAG) {
-        return "<PLUGINS_INSTRUCTIONS>".to_string();
-    }
     if is_instruction_context_text(text) {
         return "<AGENTS_MD>".to_string();
     }
@@ -426,7 +422,6 @@ fn is_instruction_context_text(text: &str) -> bool {
 fn is_capability_instruction_text(text: &str) -> bool {
     text.starts_with(APPS_INSTRUCTIONS_OPEN_TAG)
         || text.starts_with(SKILLS_INSTRUCTIONS_OPEN_TAG)
-        || text.starts_with(PLUGINS_INSTRUCTIONS_OPEN_TAG)
 }
 
 fn normalize_dynamic_snapshot_paths(text: &str) -> String {
@@ -571,10 +566,6 @@ mod tests {
                     "type": "input_text",
                     "text": "<skills_instructions>\n## Skills\nbody\n</skills_instructions>"
                 },
-                {
-                    "type": "input_text",
-                    "text": "<plugins_instructions>\n## Plugins\nbody\n</plugins_instructions>"
-                }
             ]
         })];
 
@@ -585,7 +576,7 @@ mod tests {
 
         assert_eq!(
             rendered,
-            "00:message/developer[3]:\n    [01] <APPS_INSTRUCTIONS>\n    [02] <SKILLS_INSTRUCTIONS>\n    [03] <PLUGINS_INSTRUCTIONS>"
+            "00:message/developer[2]:\n    [01] <APPS_INSTRUCTIONS>\n    [02] <SKILLS_INSTRUCTIONS>"
         );
     }
 
@@ -596,8 +587,7 @@ mod tests {
             "role": "developer",
             "content": [
                 { "type": "input_text", "text": "<permissions instructions>\n...</permissions instructions>" },
-                { "type": "input_text", "text": "<skills_instructions>\n## Skills\n...</skills_instructions>" },
-                { "type": "input_text", "text": "<plugins_instructions>\n## Plugins\n...</plugins_instructions>" }
+                { "type": "input_text", "text": "<skills_instructions>\n## Skills\n...</skills_instructions>" }
             ]
         })];
 

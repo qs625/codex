@@ -1291,12 +1291,6 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
     /// Reload the user config layer for subsequent turn decisions.
     fn reload_user_config_layer<'a>(&'a self) -> SessionCapabilityFuture<'a, ()>;
 
-    /// Check whether one plugin is configured as installed in the current session config.
-    fn configured_plugin_installed<'a>(
-        &'a self,
-        tool_id: &'a str,
-    ) -> SessionCapabilityFuture<'a, bool>;
-
     /// Merge connector IDs into the explicit session-level connector selection.
     fn merge_connector_selection<'a>(
         &'a self,

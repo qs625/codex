@@ -11,7 +11,6 @@ use config_types::ManagedHooksRequirementsToml;
 use config_types::MatcherGroup;
 use config_types::RequirementSource;
 use utils_absolute_path::AbsolutePathBuf;
-use plugin_service_api::PluginHookSource;
 use serde::Deserialize;
 use serde::Serialize;
 use toml::Value as TomlValue;
@@ -25,7 +24,6 @@ use hooks_api::HookConfigLayerStack;
 use hooks_api::HookListEntry;
 use hooks_api::hook_events_into_matcher_groups;
 use hooks_api::hook_key;
-use hooks_api::plugin_hook_key_source;
 use protocol::protocol::HookHandlerType;
 use protocol::protocol::HookSource;
 use protocol::protocol::HookTrustStatus;
@@ -46,7 +44,6 @@ struct HookHandlerSource<'a> {
     bypass_hook_trust: bool,
     hook_states: &'a HashMap<String, HookStateToml>,
     env: HashMap<String, String>,
-    plugin_id: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -63,13 +60,11 @@ impl HookDiscoveryPolicy {
 
 pub(crate) fn discover_handlers(
     config_layer_stack: Option<&HookConfigLayerStack>,
-    plugin_hook_sources: Vec<PluginHookSource>,
-    plugin_hook_load_warnings: Vec<String>,
     bypass_hook_trust: bool,
 ) -> DiscoveryResult {
     let mut handlers = Vec::new();
     let mut hook_entries = Vec::new();
-    let mut warnings = plugin_hook_load_warnings;
+    let mut warnings = Vec::new();
     let mut display_order = 0_i64;
     let hook_states = hook_states_from_stack(config_layer_stack);
     let policy = HookDiscoveryPolicy {
@@ -100,7 +95,6 @@ pub(crate) fn discover_handlers(
                 bypass_hook_trust: false,
                 hook_states: &hook_states,
                 env: HashMap::new(),
-                plugin_id: None,
             };
             if !policy.allows(&policy_source) {
                 continue;
@@ -134,7 +128,6 @@ pub(crate) fn discover_handlers(
                         bypass_hook_trust: policy.bypass_hook_trust,
                         hook_states: &hook_states,
                         env: HashMap::new(),
-                        plugin_id: None,
                     },
                     hook_events,
                     policy,
@@ -142,16 +135,6 @@ pub(crate) fn discover_handlers(
             }
         }
     }
-
-    append_plugin_hook_sources(
-        &mut handlers,
-        &mut hook_entries,
-        &mut warnings,
-        &mut display_order,
-        plugin_hook_sources,
-        &hook_states,
-        policy,
-    );
 
     DiscoveryResult {
         handlers,
@@ -187,63 +170,10 @@ fn append_managed_requirement_handlers(
             bypass_hook_trust: false,
             hook_states,
             env: HashMap::new(),
-            plugin_id: None,
         },
         managed_hooks.value.hooks.clone(),
         policy,
     );
-}
-
-fn append_plugin_hook_sources(
-    handlers: &mut Vec<ConfiguredHandler>,
-    hook_entries: &mut Vec<HookListEntry>,
-    warnings: &mut Vec<String>,
-    display_order: &mut i64,
-    plugin_hook_sources: Vec<PluginHookSource>,
-    hook_states: &HashMap<String, HookStateToml>,
-    policy: HookDiscoveryPolicy,
-) {
-    for source in plugin_hook_sources {
-        let PluginHookSource {
-            plugin_root,
-            plugin_id,
-            plugin_data_root,
-            source_path,
-            source_relative_path,
-            hooks,
-        } = source;
-        let mut env = HashMap::new();
-        let plugin_root_value = plugin_root.display().to_string();
-        let plugin_data_root_value = plugin_data_root.display().to_string();
-        env.insert("PLUGIN_ROOT".to_string(), plugin_root_value.clone());
-        // For OOTB compat with existing plugins that use this env var.
-        env.insert("CLAUDE_PLUGIN_ROOT".to_string(), plugin_root_value);
-        env.insert("PLUGIN_DATA".to_string(), plugin_data_root_value.clone());
-        // For OOTB compat with existing plugins that use this env var.
-        env.insert("CLAUDE_PLUGIN_DATA".to_string(), plugin_data_root_value);
-        let plugin_id = plugin_id.as_key();
-        append_hook_events(
-            handlers,
-            hook_entries,
-            warnings,
-            display_order,
-            HookHandlerSource {
-                path: &source_path,
-                key_source: plugin_hook_key_source(
-                    plugin_id.as_str(),
-                    source_relative_path.as_str(),
-                ),
-                source: HookSource::Plugin,
-                is_managed: false,
-                bypass_hook_trust: policy.bypass_hook_trust,
-                hook_states,
-                env,
-                plugin_id: Some(plugin_id),
-            },
-            hooks,
-            policy,
-        );
-    }
 }
 
 fn managed_hooks_source_path(
@@ -521,7 +451,6 @@ fn append_matcher_groups(
                         status_message: status_message.clone(),
                         source_path: source.path.clone(),
                         source: source.source,
-                        plugin_id: source.plugin_id.clone(),
                         display_order: *display_order,
                         enabled,
                         is_managed: source.is_managed,
@@ -686,7 +615,6 @@ mod tests {
             bypass_hook_trust: false,
             hook_states,
             env: std::collections::HashMap::new(),
-            plugin_id: None,
         }
     }
 
@@ -703,7 +631,6 @@ mod tests {
             bypass_hook_trust,
             hook_states,
             env: std::collections::HashMap::new(),
-            plugin_id: None,
         }
     }
 
