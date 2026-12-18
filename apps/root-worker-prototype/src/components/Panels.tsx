@@ -110,7 +110,6 @@ import type {
   ThreadSkill,
   TreeMenuState,
   TreeNode,
-  WorkflowSummary,
 } from "../types";
 
 type GoalActionKind = "set" | "pause" | "resume" | "clear";
@@ -1177,7 +1176,6 @@ function ConversationPanelImpl({
   onOpenRecordedPatch,
   modelContextWindowOverride,
   availableSkills,
-  availableWorkflows,
   approvalRequests,
   userInputRequests,
   conversationCells,
@@ -1238,7 +1236,6 @@ function ConversationPanelImpl({
 }: {
   modelContextWindowOverride?: number | null;
   availableSkills: ThreadSkill[];
-  availableWorkflows: WorkflowSummary[];
   approvalRequests: ApprovalRequest[];
   userInputRequests: PendingUserInputRequest[];
   conversationCells: ConversationCell[];
@@ -1462,14 +1459,12 @@ function ConversationPanelImpl({
     () =>
       buildComposerSlashSuggestions({
         availableSkills,
-        availableWorkflows,
         commandsEnabled: draftImages.length === 0 && draftFiles.length === 0 && draftSkills.length === 0,
         draftSkills,
         query: slashQuery,
       }),
     [
       availableSkills,
-      availableWorkflows,
       draftImages.length,
       draftFiles.length,
       draftSkills,
@@ -1723,11 +1718,6 @@ function ConversationPanelImpl({
         return;
       case "skill":
         selectSkill(suggestion.skill);
-        return;
-      case "workflow":
-        onDraftChange(suggestion.draftText);
-        setDismissedSlashQuery(null);
-        setSelectedSlashIndex(0);
         return;
     }
   }
@@ -2598,8 +2588,6 @@ function getSlashSuggestionKey(suggestion: ComposerSlashSuggestion) {
       return `command:${suggestion.commandId}`;
     case "skill":
       return `skill:${suggestion.skill.path}`;
-    case "workflow":
-      return `workflow:${suggestion.workflow.id}`;
   }
 }
 
@@ -2669,17 +2657,6 @@ function renderSlashSuggestion(suggestion: ComposerSlashSuggestion) {
           </span>
         </>
       );
-    case "workflow":
-      return (
-        <>
-          <span className="composer-slash-option-name">
-            /workflow {suggestion.workflow.id}
-          </span>
-          <span className="composer-slash-option-meta">
-            {getTranslator("composer")("workflowDescription", { name: suggestion.workflow.name, source: formatWorkflowSourceLabel(suggestion.workflow.source) })}
-          </span>
-        </>
-      );
   }
 }
 
@@ -2693,17 +2670,6 @@ function formatSkillKindLabel(kind: ThreadSkill["kind"]) {
       return getTranslator("composer")("skillAll");
     default:
       return "Skill";
-  }
-}
-
-function formatWorkflowSourceLabel(source: WorkflowSummary["source"]) {
-  switch (source) {
-    case "home":
-      return getTranslator("composer")("workflowHome");
-    case "project":
-      return getTranslator("composer")("workflowProject");
-    default:
-      return getTranslator("composer")("workflow");
   }
 }
 

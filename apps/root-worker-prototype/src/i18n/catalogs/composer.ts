@@ -6,7 +6,6 @@ export const en = {
   searchAttachmentUrl: "Attachment URL", searchAttachmentPath: "Attachment Path",
   searchResult: "{{label}}: {{preview}}",
   skillExplicit: "explicit", skillImplicit: "implicit", skillAll: "all",
-  workflowHome: "home", workflowProject: "project", workflow: "workflow",
   selections_one: "{{count}} selection", selections_other: "{{count}} selections",
   sendingSnapshot: "Sending snapshot", unsent: "Unsent",
   invalidAgentName: "Agent name must use lowercase letters, digits, and underscores, and cannot be root.",
@@ -34,7 +33,7 @@ export const en = {
   useDefault: "Use default", begin: "Select a thread to begin.",
   search: "Search conversation", annotations: "Conversation annotations",
   editComment: "Edit annotation comment", attachments: "Attached files",
-  slashCommands: "Slash commands and skills", commands: "Commands", workflows: "Workflows",
+  slashCommands: "Slash commands and skills", commands: "Commands",
   skills: "Skills", add: "Add", file: "File…", goal: "Thread goal",
   searchCurrent: "Search current conversation", previousResult: "Previous conversation search result",
   nextResult: "Next conversation search result", cancel: "Cancel", save: "Save", send: "Send",
@@ -70,7 +69,6 @@ export const en = {
   settings: "Settings", openSettings: "Open settings",
   noSlashMatches: "No commands, workflows, or skills match “/{{query}}”",
   commandDescription: "Command · {{description}}", skillDescription: "Skill · {{description}}",
-  workflowDescription: "Workflow · {{name}} · {{source}}",
 } as const;
 export const zhCN = {
   annotationFinishBeforeSwitch: "先将当前标注加入输入框，再切换。",
@@ -79,7 +77,6 @@ export const zhCN = {
   searchAttachmentUrl: "附件网址", searchAttachmentPath: "附件路径",
   searchResult: "{{label}}：{{preview}}",
   skillExplicit: "显式", skillImplicit: "隐式", skillAll: "全部",
-  workflowHome: "个人", workflowProject: "项目", workflow: "工作流",
   selections_one: "{{count}} 个选区", selections_other: "{{count}} 个选区",
   sendingSnapshot: "正在发送快照", unsent: "未发送",
   invalidAgentName: "Agent 名称只能包含小写字母、数字和下划线，且不能为 root。",
@@ -107,7 +104,7 @@ export const zhCN = {
   useDefault: "使用默认值", begin: "选择一个 Thread 以开始。",
   search: "搜索对话", annotations: "对话标注",
   editComment: "编辑标注说明", attachments: "已附加文件",
-  slashCommands: "斜杠命令与 Skill", commands: "命令", workflows: "工作流",
+  slashCommands: "斜杠命令与 Skill", commands: "命令",
   skills: "Skill", add: "添加", file: "文件…", goal: "Thread 目标",
   searchCurrent: "搜索当前对话", previousResult: "上一个对话搜索结果",
   nextResult: "下一个对话搜索结果", cancel: "取消", save: "保存", send: "发送",
@@ -143,7 +140,6 @@ export const zhCN = {
   settings: "设置", openSettings: "打开设置",
   noSlashMatches: "没有匹配“/{{query}}”的命令、工作流或 Skill",
   commandDescription: "命令 · {{description}}", skillDescription: "Skill · {{description}}",
-  workflowDescription: "工作流 · {{name}} · {{source}}",
 } satisfies Record<keyof typeof en, string>;
 declare module "../index" { interface MessageNamespaces { composer: typeof en } }
 registerCatalog("composer", en, zhCN);

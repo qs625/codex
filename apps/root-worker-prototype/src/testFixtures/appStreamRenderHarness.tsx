@@ -296,7 +296,6 @@ function AppLike() {
   const panelProps = {
     modelContextWindowOverride: null,
     availableSkills: emptyArray,
-    availableWorkflows: emptyArray,
     approvalRequests: emptyArray,
     userInputRequests: emptyArray,
     conversationCells,

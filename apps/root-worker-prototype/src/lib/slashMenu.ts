@@ -1,4 +1,4 @@
-import type { DraftSkill, ThreadSkill, WorkflowSummary } from "../types";
+import type { DraftSkill, ThreadSkill } from "../types";
 import "../i18n/catalogs/composer";
 import { getTranslator } from "../i18n";
 
@@ -24,16 +24,9 @@ type SkillSlashSuggestion = {
   skill: ThreadSkill;
 };
 
-type WorkflowSlashSuggestion = {
-  type: "workflow";
-  workflow: WorkflowSummary;
-  draftText: string;
-};
-
 export type ComposerSlashSuggestion =
   | BuiltInSlashCommand
-  | SkillSlashSuggestion
-  | WorkflowSlashSuggestion;
+  | SkillSlashSuggestion;
 
 type ActiveSlashDraft = {
   firstLine: string;
@@ -42,7 +35,6 @@ type ActiveSlashDraft = {
 
 type ComposerSlashSuggestionRequest = {
   availableSkills: ThreadSkill[];
-  availableWorkflows: WorkflowSummary[];
   commandsEnabled: boolean;
   normalizedQuery: string;
   selectedSkillPaths: Set<string>;
@@ -153,20 +145,17 @@ function getGoalSubcommandSlashQuery(target: ActiveSlashDraft) {
 
 export function buildComposerSlashSuggestions({
   availableSkills,
-  availableWorkflows = [],
   commandsEnabled = true,
   draftSkills,
   query,
 }: {
   availableSkills: ThreadSkill[];
-  availableWorkflows?: WorkflowSummary[];
   commandsEnabled?: boolean;
   draftSkills: DraftSkill[];
   query: string | null;
 }): ComposerSlashSuggestion[] {
   const request = buildComposerSlashSuggestionRequest({
     availableSkills,
-    availableWorkflows,
     commandsEnabled,
     draftSkills,
     query,
@@ -182,13 +171,11 @@ export function buildComposerSlashSuggestions({
 
 function buildComposerSlashSuggestionRequest({
   availableSkills,
-  availableWorkflows,
   commandsEnabled,
   draftSkills,
   query,
 }: {
   availableSkills: ThreadSkill[];
-  availableWorkflows: WorkflowSummary[];
   commandsEnabled: boolean;
   draftSkills: DraftSkill[];
   query: string | null;
@@ -199,7 +186,6 @@ function buildComposerSlashSuggestionRequest({
 
   return {
     availableSkills,
-    availableWorkflows,
     commandsEnabled,
     normalizedQuery: query.trim().toLowerCase(),
     selectedSkillPaths: new Set(draftSkills.map((skill) => skill.path)),
@@ -211,7 +197,6 @@ function buildComposerSlashSuggestionSections(
 ): SlashSuggestionSection[] {
   return [
     buildBuiltInCommandSuggestionSection(request),
-    buildWorkflowSuggestionSection(request),
     buildSkillSuggestionSection(request),
   ];
 }
@@ -237,26 +222,6 @@ function buildBuiltInCommandSuggestionSection({
         goalResume: "slashGoalResume", goalCancel: "slashGoalCancel",
       } as const satisfies Record<ComposerSlashCommandId, string>)[command.commandId]),
     })),
-  };
-}
-
-function buildWorkflowSuggestionSection({
-  availableWorkflows,
-  normalizedQuery,
-}: ComposerSlashSuggestionRequest): SlashSuggestionSection {
-  return {
-    suggestions: availableWorkflows
-      .filter((workflow) =>
-        matchesSearchableValues(
-          workflowSearchableValues(workflow),
-          normalizedQuery,
-        ),
-      )
-      .map((workflow) => ({
-        type: "workflow" as const,
-        workflow,
-        draftText: buildWorkflowDraftText(workflow),
-      })),
   };
 }
 
@@ -286,27 +251,4 @@ function matchesSearchableValues(values: string[], normalizedQuery: string) {
     return true;
   }
   return values.join(" ").toLowerCase().includes(normalizedQuery);
-}
-
-function workflowSearchableValues(workflow: WorkflowSummary) {
-  return [
-    `workflow ${workflow.id}`,
-    workflow.id,
-    workflow.name,
-    workflow.description,
-    workflow.source,
-    workflow.path,
-    ...workflow.whenToUse,
-    ...Object.keys(workflow.inputs),
-  ];
-}
-
-function buildWorkflowDraftText(workflow: WorkflowSummary) {
-  const inputNames = Object.keys(workflow.inputs);
-  if (inputNames.length === 0) {
-    return `Use the ${workflow.id} workflow.`;
-  }
-
-  const inputList = inputNames.map((name) => `${name}: `).join(", ");
-  return `Use the ${workflow.id} workflow with ${inputList}`;
 }

@@ -79,7 +79,7 @@ function Harness() {
       <output>{opened}</output>
     </div>
     {full ? <div className="fixture-full" style={{ width: narrow ? 270 : 360 }}>
-      <RightPanel activeView={active} availableSkillCount={0} availableWorkflows={[]} isCollapsed={false}
+      <RightPanel activeView={active} availableSkillCount={0} isCollapsed={false}
         expandedTreeDirectories={[]} fileTreeEntriesByPath={{}}
         fileTreeErrorsByPath={{}} fileTreeLoadingPath={null} onNavigateToSymbol={() => {}}
         onOpenPreviewExternally={() => {}} onOpenPreviewInBrowser={() => {}} onOpenTreeFile={() => {}}

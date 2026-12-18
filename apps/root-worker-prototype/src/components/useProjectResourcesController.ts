@@ -6,11 +6,7 @@ import {
   useState,
 } from "react";
 
-import type { ThreadSkill, WorkflowSummary } from "../types";
-
-// Workflows are retired in the UI; a stable empty list keeps downstream memo
-// dependencies from churning on every render.
-const NO_WORKFLOWS: WorkflowSummary[] = [];
+import type { ThreadSkill } from "../types";
 
 type ProjectResourcesIdentity = {
   cwd: string | null;
@@ -161,7 +157,6 @@ export function useProjectResourcesController({
 
   return {
     availableSkills,
-    availableWorkflows: NO_WORKFLOWS,
     refreshSkills,
   };
 }

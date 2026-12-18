@@ -102,7 +102,6 @@ import type {
   ThreadGoal,
   ThreadSkill,
   TodoCardItem,
-  WorkflowSummary,
 } from "../types";
 
 export {
@@ -291,11 +290,6 @@ export function RightPanel({
   onOpenWorkspaceFiles?: () => void;
   onGitDiffPreviewChange?: (state: GitDiffPreviewState) => void;
   availableSkillCount: number;
-  /**
-   * Retained for callers: workflows are retired in the UI, so this is always an
-   * empty list and no longer drives a panel or the rail.
-   */
-  availableWorkflows?: WorkflowSummary[];
   isCollapsed: boolean;
   onNavigateToSymbol: (
     destination: FileLocation,

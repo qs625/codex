@@ -106,7 +106,7 @@ function Harness() {
     </div> :
     <div className="fixture-region" style={{ width }}>
       <ConversationPanel
-        availableSkills={[]} availableWorkflows={[]} approvalRequests={[]}
+        availableSkills={[]} approvalRequests={[]}
       userInputRequests={[]}
         conversationCells={[]} conversationScrollRef={scrollRef} composerDraft={draft}
         pendingComposerSnapshot={null} focusedConversationItem={null} imageInputRef={imageRef}
