@@ -152,6 +152,37 @@ test("unset User defaults remove existing keys and are a no-op for already absen
   assert.equal(buildWorkspaceWrite("user", original, draft), null);
 });
 
+test("image provider selection writes, clears and validates references independently of the default provider", () => {
+  const original = snapshot();
+  original.values.image_provider = "one";
+  const draft = emptyConfigDraft();
+  draft.fields.image_provider = "two";
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)?.fields, { image_provider: "two" });
+  assert.deepEqual(workspaceReferenceErrors(original, draft), []);
+
+  draft.fields.image_provider = "missing-image";
+  assert.ok(validateWorkspaceDraft(original, draft).includes("Choose a remaining image provider before saving."));
+  const references = workspaceReferenceErrors(original, draft);
+  assert.deepEqual(references, [{
+    id: "config-image-provider-reference-error",
+    target: "config-field-image_provider",
+    message: references[0]!.message,
+  }]);
+  assert.match(references[0]!.message, /missing-image/);
+
+  draft.fields.image_provider = "";
+  assert.ok(validateWorkspaceDraft(original, draft).some((error) => error.includes("Image provider cannot be empty")));
+
+  draft.fields.image_provider = null;
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)?.fields, { image_provider: null });
+  assert.deepEqual(workspaceReferenceErrors(original, draft), []);
+
+  original.values = {};
+  assert.equal(buildWorkspaceWrite("user", original, draft), null);
+});
+
 test("remove override submits null and retains the original target/version", () => {
   const original = snapshot();
   const draft = emptyConfigDraft();

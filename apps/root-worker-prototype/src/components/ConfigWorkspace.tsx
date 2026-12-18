@@ -65,6 +65,7 @@ const initialSection = () => {
 };
 const getFieldDefinitions = (): Array<{ key: string; label: string; options?: string[] }> => [
   { key: "model_provider", label: configT("defaultProvider") },
+  { key: "image_provider", label: configT("imageProvider") },
   { key: "model", label: configT("defaultModel") },
   { key: "model_reasoning_effort", label: configT("reasoningEffort"), options: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] },
   { key: "model_verbosity", label: configT("verbosity"), options: ["low", "medium", "high"] },
@@ -499,6 +500,11 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       focusReference("config-field-model_provider");
       return;
     }
+    if (fieldDraftValue(snapshot, draft, "image_provider") === id) {
+      setError(() => () => configT("providerStillReferenced"));
+      focusReference("config-field-image_provider");
+      return;
+    }
     const existingPosition = snapshot.modelOptions.findIndex((row, position) => {
       const value = draft.models[snapshotModelKey(position)] ?? { ...row, remove: false };
       return !value.remove && value.provider === id;
@@ -739,7 +745,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     const removing = Object.hasOwn(draft.fields, field.key) && value === null;
     const modelCatalog = scope === "user" && field.key === "model"
       ? workspaceModelChoices(snapshot, draft, props.models ?? []) : null;
-    const options = field.key === "model_provider" ? [...choices.keys()]
+    const providerField = field.key === "model_provider" || field.key === "image_provider";
+    const options = providerField ? [...choices.keys()]
       : modelCatalog ? [...modelCatalog.choices.keys()] : field.options;
     const string = typeof value === "string" ? value : "__inherit__";
     const unsupported = string !== "__inherit__" && options && !options.includes(string);
@@ -748,12 +755,12 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       <label htmlFor={`config-field-${field.key}`}>{field.label}</label>
       <div className="config-field-control">
         {options ? <select id={`config-field-${field.key}`} value={string}
-          disabled={scope === "thread" && field.key === "model_provider"} aria-invalid={Boolean(unsupported || reference)}
+          disabled={scope === "thread" && providerField} aria-invalid={Boolean(unsupported || reference)}
           aria-describedby={reference?.id}
           onChange={(event) => changeField(field.key, event.target.value === "__inherit__" ? null : event.target.value)}>
           <option value="__inherit__">{configT(scope === "user" ? "notSetInUser" : "useInheritedValue")}</option>
           {unsupported && <option value={string}>{string} {configT("missingUnsupported")}</option>}
-          {options.map((option) => <option key={option} value={option}>{field.key === "model_provider" ? `${choices.get(option)} · ${option}` : modelCatalog?.choices.get(option) ?? option}</option>)}
+          {options.map((option) => <option key={option} value={option}>{providerField ? `${choices.get(option)} · ${option}` : modelCatalog?.choices.get(option) ?? option}</option>)}
         </select> : <input id={`config-field-${field.key}`} value={typeof value === "string" ? value : ""}
           aria-describedby={reference?.id} placeholder={configT("inheritedValue", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })}
           onChange={(event) => changeField(field.key, event.target.value)} />}
@@ -766,7 +773,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         {removing ? <button type="button" className="config-link" onClick={() => {
           const fields = { ...draft.fields }; delete fields[field.key]; setDraft({ ...draft, fields });
         }}>{configT("undoRemoval")}</button> : snapshot.values[field.key] !== undefined && <button type="button" className="config-link"
-          disabled={scope === "thread" && field.key === "model_provider"} onClick={() => changeField(field.key, null)}>{configT("removeOverride")}</button>}
+          disabled={scope === "thread" && (field.key === "model_provider" || field.key === "image_provider")} onClick={() => changeField(field.key, null)}>{configT("removeOverride")}</button>}
       </div>
     </div>;
   }
@@ -836,7 +843,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             <ul>{references.map((item) => <li key={item.id}><button type="button" className="config-link" onClick={() => focusReference(item.target)}>{item.message}</button></li>)}</ul>
           </div>}
           {section === "config" && <fieldset disabled={!editable} className="config-workspace-fields"><legend>{configT("defaults")}</legend>
-            {fieldDefinitions.slice(0, 3).map(renderField)}
+            {fieldDefinitions.slice(0, 4).map(renderField)}
           </fieldset>}
           {section === "providers" && <>
           <h2>{configT("providers")}</h2>
@@ -883,7 +890,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           </>}
           {showValidation && errors.length > 0 && write && <p id="config-draft-validation" className="config-workspace-error">{errors.join(" ")}</p>}
           {section === "config" && <details className="config-execution"><summary>{configT("executionOtherDefaults")}</summary>
-            <fieldset disabled={!editable} className="config-workspace-fields">{fieldDefinitions.slice(3).map(renderField)}</fieldset>
+            <fieldset disabled={!editable} className="config-workspace-fields">{fieldDefinitions.slice(4).map(renderField)}</fieldset>
           </details>}
         </>}
         <div ref={setApplicationTarget} hidden={section !== "application"} />

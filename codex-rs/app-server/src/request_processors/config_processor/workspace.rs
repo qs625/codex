@@ -11,7 +11,7 @@ use protocol::ThreadId;
 use thread_service::config::Config;
 
 const FORM_FIELDS: &[&str] = &[
-    "model", "model_provider", "model_reasoning_effort", "model_verbosity",
+    "model", "model_provider", "image_provider", "model_reasoning_effort", "model_verbosity",
     "approval_policy", "sandbox_mode", "web_search", "personality",
     "model_auto_compact_ratio",
 ];

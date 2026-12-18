@@ -37,6 +37,7 @@ let longPaths = false;
 const longResources = new URLSearchParams(location.search).has("longResources");
 const i18nFixture = new URLSearchParams(location.search).has("i18n");
 const unsetDefaults = new URLSearchParams(location.search).has("unsetDefaults");
+const imageProviderFixture = new URLSearchParams(location.search).has("imageProvider");
 const liveModelsFixture = new URLSearchParams(location.search).has("liveModels");
 const manyModelsFixture = new URLSearchParams(location.search).has("manyModels");
 const compactSource = new URLSearchParams(location.search).get("compactSource");
@@ -66,6 +67,7 @@ const fixtureModels: RunModel[] = [
 ];
 const reads: ConfigWorkspaceReadParams[] = [];
 const saved = new Map<string, string>();
+const savedImageProviders = new Map<string, string | null>();
 function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadResponse {
   const id = request.threadId ?? "none";
   const origin = { name: { type: "user" as const, file: "/home/config.toml", profile: null }, version: `version-${id}` };
@@ -82,9 +84,13 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
       unavailableReason: request.threadId ? null : "No thread selected." },
     target: { path: request.scope === "user" ? "/home/config.toml" : `/work/${id}/.morpheus/config.toml`,
       version: `version-${id}`, exists: true, identity: `target-${id}`, readonlyReason: null },
-    values: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom", model_reasoning_effort: "low" }, effectiveValues: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom" },
+    values: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom", model_reasoning_effort: "low",
+      ...(savedImageProviders.has(id) ? savedImageProviders.get(id) === null ? {} : { image_provider: savedImageProviders.get(id) } : imageProviderFixture ? { image_provider: "second" } : {}) },
+    effectiveValues: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom",
+      ...(imageProviderFixture ? { image_provider: "second" } : {}) },
     inheritedValues: unsetDefaults ? {} : { model: "inherited-model" }, origins: {
       model: origin, model_provider: origin, model_reasoning_effort: origin,
+      ...(imageProviderFixture ? { image_provider: origin } : {}),
     }, modelOptions: [{ index: 0, model: "custom-model", provider: "custom", readonlyReason: null },
       ...(liveModelsFixture ? [
         { index: null, model: "DeepSeek-V4.1-Flash-1214", provider: "traex", source: "catalog" as const,
@@ -214,7 +220,11 @@ window.codexDesktop = {
     if (catalogRefresh) for (const entry of params.models) {
       if (entry.index === null && !entry.remove) addedModels.push({ model: entry.model, provider: entry.provider });
     }
-    saved.set(params.context.threadId ?? "none", String(params.fields.model ?? "inherited-model"));
+    const id = params.context.threadId ?? "none";
+    saved.set(id, String(params.fields.model ?? "inherited-model"));
+    if (Object.hasOwn(params.fields, "image_provider")) {
+      savedImageProviders.set(id, typeof params.fields.image_provider === "string" ? params.fields.image_provider : null);
+    }
     return { ok: true, response: { status: "ok", version: "saved", filePath: params.target.path, overriddenMetadata: null } };
   },
 } as unknown as Window["codexDesktop"];

@@ -54,6 +54,16 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByText("Update the references to this provider before discarding it.", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Discard changes", exact: true }).click();
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.getByRole("button", { name: "Add provider", exact: true }).click();
+    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.locator("#config-field-image_provider").selectOption("custom-provider");
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.locator('[data-provider-id="custom-provider"] > button').click();
+    await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
+    assert.equal(await page.locator("#config-field-image_provider").evaluate((node) => node === document.activeElement), true);
+    await page.getByText("Update the references to this provider before discarding it.", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.locator('[data-provider-id="advanced"] > button').click();
     assert.equal(await page.getByRole("button", { name: "Open source file", exact: true }).count(), 1);
     assert.equal(await page.locator("#provider-id").isDisabled(), true);

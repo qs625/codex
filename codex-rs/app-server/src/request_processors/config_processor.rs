@@ -1244,6 +1244,42 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
         Ok(())
     }
 
+    #[tokio::test]
+    async fn workspace_read_and_write_expose_image_provider() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceReadParams, ConfigWorkspaceScope, ConfigWorkspaceWriteParams};
+        let temp = tempfile::tempdir()?;
+        std::fs::write(config_path(&temp), r#"
+model_provider = "traex"
+image_provider = "images"
+[model_providers.traex]
+name = "Traex"
+base_url = "https://traex.example.test/v1"
+wire_api = "responses"
+[model_providers.images]
+name = "Images"
+base_url = "https://images.example.test/v1"
+"#)?;
+        let (processor, _) = test_processor(&temp)?;
+        let response = processor.workspace_read(ConfigWorkspaceReadParams {
+            thread_id: None, scope: ConfigWorkspaceScope::User,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+        assert_eq!(response.values.get("image_provider"), Some(&serde_json::json!("images")));
+        assert_eq!(response.effective_values.get("image_provider"), Some(&serde_json::json!("images")));
+        assert!(response.origins.contains_key("image_provider"));
+        assert!(response.providers.iter().any(|provider| provider.id == "images"));
+
+        processor.workspace_write(ConfigWorkspaceWriteParams {
+            scope: ConfigWorkspaceScope::User, context: response.context,
+            target: response.target.unwrap(),
+            fields: BTreeMap::from([("image_provider".into(), serde_json::json!("traex"))]),
+            providers: vec![], models: vec![], catalog_models: vec![],
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+        let saved: toml::Value = toml::from_str(&std::fs::read_to_string(config_path(&temp))?)?;
+        assert_eq!(saved["image_provider"].as_str(), Some("traex"));
+        assert_eq!(saved["model_provider"].as_str(), Some("traex"));
+        Ok(())
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn workspace_thread_read_never_pairs_old_values_with_new_version() -> anyhow::Result<()> {

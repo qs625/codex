@@ -398,6 +398,9 @@ export function validateWorkspaceDraft(
   const selectedProvider = Object.hasOwn(draft.fields, "model_provider")
     ? draft.fields.model_provider : snapshot.values.model_provider;
   if (typeof selectedProvider === "string" && !choices.has(selectedProvider)) errors.push(configT("chooseARemainingDefaultProviderBeforeSaving"));
+  const selectedImageProvider = Object.hasOwn(draft.fields, "image_provider")
+    ? draft.fields.image_provider : snapshot.values.image_provider;
+  if (typeof selectedImageProvider === "string" && !choices.has(selectedImageProvider)) errors.push(configT("chooseARemainingImageProviderBeforeSaving"));
   const rows: Array<{ model: string; provider: string; remove: boolean }> = [];
   for (const [key, row] of Object.entries(draft.models)) {
     const isNew = key.startsWith("new-model:");
@@ -432,8 +435,10 @@ export function validateWorkspaceDraft(
     if (pairs.has(pair)) errors.push(configT("modelEntriesMustHaveUniqueProvidermodelPairs"));
     pairs.add(pair);
   }
-  for (const key of ["model", "model_provider"]) {
-    if (typeof draft.fields[key] === "string" && !(draft.fields[key] as string).trim()) errors.push(configT("fieldCannotBeEmpty", { field: key === "model" ? configT("model") : configT("provider") }));
+  for (const key of ["model", "model_provider", "image_provider"]) {
+    if (typeof draft.fields[key] === "string" && !(draft.fields[key] as string).trim()) errors.push(configT("fieldCannotBeEmpty", {
+      field: key === "model" ? configT("model") : key === "image_provider" ? configT("imageProvider") : configT("provider"),
+    }));
   }
   return [...new Set(errors)];
 }
@@ -472,6 +477,11 @@ export function workspaceReferenceErrors(
   if (typeof selected === "string" && !choices.has(selected)) result.push({
     id: "config-provider-reference-error", target: "config-field-model_provider",
     message: configT("missingDefaultProvider", { provider: selected }),
+  });
+  const selectedImage = fieldDraftValue(snapshot, draft, "image_provider");
+  if (typeof selectedImage === "string" && !choices.has(selectedImage)) result.push({
+    id: "config-image-provider-reference-error", target: "config-field-image_provider",
+    message: configT("missingImageProvider", { provider: selectedImage }),
   });
   const rows = [
     ...snapshot.modelOptions.map((row, position) => ({ key: snapshotModelKey(position), value: draft.models[snapshotModelKey(position)] ?? { ...row, remove: false } })),

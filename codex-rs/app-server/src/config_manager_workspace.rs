@@ -5,7 +5,7 @@ use config_service::RestrictedConfigTarget;
 use std::sync::Arc;
 
 const FIELDS: &[&str] = &[
-    "model", "model_provider", "model_reasoning_effort", "model_verbosity",
+    "model", "model_provider", "image_provider", "model_reasoning_effort", "model_verbosity",
     "approval_policy", "sandbox_mode", "web_search", "personality",
     "model_auto_compact_ratio",
 ];
@@ -141,6 +141,23 @@ wire_api = "responses"
         stale.target.version = "stale".into();
         assert_eq!(manager.workspace_write(stale, runtime(no_thread(), None)).await.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigVersionConflict));
         assert_eq!(std::fs::read_to_string(path).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn workspace_accepts_image_provider_in_user_config() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("config.toml");
+        std::fs::write(&path, "[model_providers.images]\nname='Images'\nbase_url='https://images.example.test/v1'\n").unwrap();
+        let manager = ConfigManager::without_managed_config_for_tests(home);
+        let mut request = params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        request.fields.insert("image_provider".into(), serde_json::json!("images"));
+        manager.workspace_write(request, runtime(no_thread(), None)).await.unwrap();
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved["image_provider"].as_str(), Some("images"));
+        assert_eq!(saved["model_providers"]["images"]["name"].as_str(), Some("Images"));
     }
 
     #[tokio::test]
@@ -442,6 +459,18 @@ wire_api = "responses"
         assert_eq!(manager.workspace_write(request, runtime).await.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigVersionConflict));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "model='original'\n");
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn thread_write_rejects_image_provider_field() {
+        let (_temp, manager, mut request) = thread_fixture(false);
+        let path = request.target.path.clone();
+        request.fields = BTreeMap::from([("image_provider".into(), serde_json::json!("openai"))]);
+        let runtime = runtime(request.context.clone(), None);
+        let error = manager.workspace_write(request, runtime).await.unwrap_err();
+        assert_eq!(error.write_error_code(), Some(ConfigWriteErrorCode::ConfigValidationError));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "model='original'\n");
+    }
 }
 fn invalid(message: impl Into<String>) -> ConfigManagerError {
     ConfigManagerError::write(ConfigWriteErrorCode::ConfigValidationError, message)
@@ -563,7 +592,7 @@ fn workspace_edits(
     let mut edits = Vec::new();
     for (field, value) in &params.fields {
         if !FIELDS.contains(&field.as_str())
-            || (params.scope == ConfigWorkspaceScope::Thread && field == "model_provider")
+            || (params.scope == ConfigWorkspaceScope::Thread && (field == "model_provider" || field == "image_provider"))
         {
             return Err(invalid("This field cannot be edited in the selected configuration layer."));
         }

@@ -139,6 +139,111 @@ async fn config_workspace_uses_native_thread_context_and_keeps_original_target()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(unix)]
+async fn config_workspace_image_provider_is_readable_and_writable_only_in_user_scope() -> Result<()> {
+    use app_server_protocol::{
+        ConfigWorkspaceReadParams, ConfigWorkspaceReadResponse, ConfigWorkspaceScope,
+        ConfigWorkspaceWriteParams, ThreadStartParams, ThreadStartResponse,
+    };
+    let home = TempDir::new()?;
+    write_config(
+        &home,
+        r#"
+[model_providers.images]
+name = "Images"
+base_url = "https://images.example.test/v1"
+"#,
+    )?;
+    let workspace = TempDir::new()?;
+    std::fs::create_dir(workspace.path().join(".git"))?;
+    std::fs::create_dir(workspace.path().join(".morpheus"))?;
+    std::fs::write(workspace.path().join(".morpheus/config.toml"), "model='A'\n")?;
+    set_project_trust_level(home.path(), workspace.path(), TrustLevel::Trusted)?;
+    let mut mcp = init_mcp(home.path()).await?;
+
+    let request = mcp
+        .send_config_workspace_read_request(ConfigWorkspaceReadParams {
+            thread_id: None,
+            scope: ConfigWorkspaceScope::User,
+        })
+        .await?;
+    let user: ConfigWorkspaceReadResponse = read_response(&mut mcp, request).await?;
+    assert_eq!(user.values.get("image_provider"), None);
+    assert_eq!(user.effective_values.get("image_provider"), None);
+
+    let request = mcp
+        .send_config_workspace_write_request(ConfigWorkspaceWriteParams {
+            scope: ConfigWorkspaceScope::User,
+            context: user.context,
+            target: user.target.unwrap(),
+            fields: std::collections::BTreeMap::from([("image_provider".into(), json!("images"))]),
+            providers: vec![],
+            models: vec![],
+            catalog_models: vec![],
+        })
+        .await?;
+    let written: ConfigWriteResponse = read_response(&mut mcp, request).await?;
+    assert_eq!(written.status, WriteStatus::Ok);
+    let saved: toml::Value = toml::from_str(&std::fs::read_to_string(home.path().join("config.toml"))?)?;
+    assert_eq!(saved["image_provider"].as_str(), Some("images"));
+    assert!(saved.get("model_provider").is_none());
+
+    let request = mcp
+        .send_config_workspace_read_request(ConfigWorkspaceReadParams {
+            thread_id: None,
+            scope: ConfigWorkspaceScope::User,
+        })
+        .await?;
+    let user: ConfigWorkspaceReadResponse = read_response(&mut mcp, request).await?;
+    assert_eq!(user.values.get("image_provider"), Some(&json!("images")));
+    assert_eq!(user.effective_values.get("image_provider"), Some(&json!("images")));
+    assert!(user.origins.contains_key("image_provider"));
+
+    let request = mcp
+        .send_thread_start_request(ThreadStartParams {
+            cwd: Some(workspace.path().canonicalize()?.to_string_lossy().into_owned()),
+            ..Default::default()
+        })
+        .await?;
+    let thread: ThreadStartResponse = read_response(&mut mcp, request).await?;
+    let request = mcp
+        .send_config_workspace_read_request(ConfigWorkspaceReadParams {
+            thread_id: Some(thread.thread.id),
+            scope: ConfigWorkspaceScope::Thread,
+        })
+        .await?;
+    let thread_read: ConfigWorkspaceReadResponse = read_response(&mut mcp, request).await?;
+    let write_id = mcp
+        .send_config_workspace_write_request(ConfigWorkspaceWriteParams {
+            scope: ConfigWorkspaceScope::Thread,
+            context: thread_read.context,
+            target: thread_read.target.unwrap(),
+            fields: std::collections::BTreeMap::from([("image_provider".into(), json!("images"))]),
+            providers: vec![],
+            models: vec![],
+            catalog_models: vec![],
+        })
+        .await?;
+    let err: JSONRPCError = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(write_id)),
+    )
+    .await??;
+    let code = err
+        .error
+        .data
+        .as_ref()
+        .and_then(|d| d.get("config_write_error_code"))
+        .and_then(|v| v.as_str());
+    assert_eq!(code, Some("configValidationError"));
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join(".morpheus/config.toml"))?,
+        "model='A'\n"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn config_read_returns_effective_and_layers() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_config(

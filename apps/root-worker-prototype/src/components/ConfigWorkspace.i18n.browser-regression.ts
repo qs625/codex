@@ -63,6 +63,10 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     assert.notEqual(englishReferenceError, chineseReferenceError);
     assert.match(englishReferenceError, /custom/);
     assert.equal(await ref.getAttribute("aria-describedby"), referenceId);
+    assert.equal(await page.getByLabel("Image provider", { exact: true }).isVisible(), true);
+    await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
+    assert.equal(await page.getByLabel("图片生成 Provider", { exact: true }).isVisible(), true);
+    await page.getByRole("button", { name: "Language English", exact: true }).click();
     assert.equal(await model.inputValue(), "raw-dirty-model");
     await page.getByRole("tab", { name: "Instructions", exact: true }).click();
     await page.getByRole("alertdialog").waitFor();
