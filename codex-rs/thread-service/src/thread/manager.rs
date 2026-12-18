@@ -1703,15 +1703,6 @@ impl ThreadService {
         report
     }
 
-    pub async fn shutdown_all_threads_for_runtime_teardown_bounded(
-        &self,
-        timeout: Duration,
-    ) -> ThreadShutdownReport {
-        let mut report = self.state.shutdown_native_threads_bounded(timeout).await;
-        sort_thread_shutdown_report(&mut report);
-        report
-    }
-
     /// Fork an existing thread by snapshotting rollout history according to
     /// `snapshot` and starting a new thread with identical configuration
     /// (unless overridden by the caller's `config`). The new thread will have
@@ -2726,15 +2717,6 @@ impl thread_service_api::LiveThreadActivitySource for ThreadServiceState {
 
 impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
     fn shutdown_all_threads_bounded<'a>(
-        &'a self,
-        timeout: Duration,
-    ) -> thread_service_api::ThreadServiceFuture<'a, ThreadShutdownReport> {
-        Box::pin(ThreadServiceState::shutdown_native_threads_bounded(
-            self, timeout,
-        ))
-    }
-
-    fn shutdown_all_threads_for_runtime_teardown_bounded<'a>(
         &'a self,
         timeout: Duration,
     ) -> thread_service_api::ThreadServiceFuture<'a, ThreadShutdownReport> {

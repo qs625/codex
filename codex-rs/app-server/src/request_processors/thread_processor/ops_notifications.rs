@@ -31,7 +31,7 @@ impl ThreadRequestProcessor {
         self.persist_runtime_teardown_thread_statuses().await;
         let report = self
             .thread_lifecycle_runtime
-            .shutdown_all_threads_for_runtime_teardown_bounded(Duration::from_secs(10))
+            .shutdown_all_threads_bounded(Duration::from_secs(10))
             .await;
         for thread_id in report.submit_failed {
             warn!("failed to shut down thread {thread_id}");

@@ -1400,17 +1400,6 @@ mod tests {
             self.lifecycle.shutdown_all_threads_bounded(timeout)
         }
 
-        fn shutdown_all_threads_for_runtime_teardown_bounded(
-            &self,
-            timeout: Duration,
-        ) -> thread_service_api::ThreadServiceFuture<
-            '_,
-            thread_service_api::ThreadShutdownReport,
-        > {
-            self.lifecycle
-                .shutdown_all_threads_for_runtime_teardown_bounded(timeout)
-        }
-
         fn shutdown_live_thread(
             &self,
             thread_id: ThreadId,
@@ -1980,16 +1969,6 @@ mod tests {
 
     impl ThreadLifecycleRuntime for FakeThreadLifecycleRuntime {
         fn shutdown_all_threads_bounded<'a>(
-            &'a self,
-            _timeout: Duration,
-        ) -> thread_service_api::ThreadServiceFuture<
-            'a,
-            thread_service_api::ThreadShutdownReport,
-        > {
-            Box::pin(async { thread_service_api::ThreadShutdownReport::default() })
-        }
-
-        fn shutdown_all_threads_for_runtime_teardown_bounded<'a>(
             &'a self,
             _timeout: Duration,
         ) -> thread_service_api::ThreadServiceFuture<

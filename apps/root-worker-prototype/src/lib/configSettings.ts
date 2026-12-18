@@ -121,7 +121,6 @@ const WIRE_API_OPTIONS = new Set([
 const CONFIG_INVENTORY_LIMIT = 180;
 const RESOURCE_KEY_PATHS = [
   "agents",
-  "agent_types",
   "skills",
   "mcp_servers",
   "memory",
@@ -781,7 +780,6 @@ function layerLabel(layer: ConfigLayer) {
 function resourceLabel(keyPath: string) {
   switch (keyPath) {
     case "agents":
-    case "agent_types":
       return configT("agents");
     case "skills":
     case "tools.skills":
