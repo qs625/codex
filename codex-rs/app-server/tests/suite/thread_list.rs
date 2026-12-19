@@ -49,13 +49,9 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 use uuid::Uuid;
 
-const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+use super::test_helpers::init_mcp;
 
-async fn init_mcp(codex_home: &Path) -> Result<McpProcess> {
-    let mut mcp = McpProcess::new(codex_home).await?;
-    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
-    Ok(mcp)
-}
+const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 
 async fn list_threads(
     mcp: &mut McpProcess,
@@ -241,7 +237,7 @@ sqlite = true
             .await?
     );
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ThreadListResponse { data, .. } = list_threads(
         &mut mcp,
         /*cursor*/ None,
@@ -266,7 +262,7 @@ async fn thread_list_basic_empty() -> Result<()> {
     let codex_home = TempDir::new()?;
     create_minimal_config(codex_home.path())?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse {
         data, next_cursor, ..
@@ -298,7 +294,7 @@ async fn thread_list_state_db_only_overlays_live_running_status() -> Result<()> 
 
     let codex_home = TempDir::new()?;
     create_runtime_config(codex_home.path(), &server.uri())?;
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let start_id = mcp
         .send_thread_start_request(ThreadStartParams {
@@ -400,7 +396,7 @@ async fn thread_list_stays_active_during_retryable_failure_and_completes_after_r
 
     let codex_home = TempDir::new()?;
     create_runtime_config(codex_home.path(), server.uri())?;
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let start_id = mcp
         .send_thread_start_request(ThreadStartParams {
@@ -587,7 +583,7 @@ async fn thread_list_pagination_next_cursor_none_on_last_page() -> Result<()> {
         /*git_info*/ None,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     // Page 1: limit 2 → expect next_cursor Some.
     let ThreadListResponse {
@@ -677,7 +673,7 @@ async fn thread_list_respects_provider_filter() -> Result<()> {
         /*git_info*/ None,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     // Filter to only other_provider; expect 1 item, nextCursor None.
     let ThreadListResponse {
@@ -755,7 +751,7 @@ async fn thread_list_respects_cwd_filters() -> Result<()> {
         &second_target_cwd,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
             include_restart_recovery: None,
@@ -867,7 +863,7 @@ sqlite = true
     .await?;
     assert_eq!(repaired_page.items.len(), 3);
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
             include_restart_recovery: None,
@@ -927,7 +923,7 @@ sqlite = true
     state_db
         .mark_backfill_complete(/*last_watermark*/ None)
         .await?;
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
@@ -1199,7 +1195,7 @@ async fn thread_list_empty_source_kinds_defaults_to_interactive_only() -> Result
         CoreSessionSource::Exec,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse {
         data, next_cursor, ..
@@ -1247,7 +1243,7 @@ async fn thread_list_filters_by_source_kind_subagent_thread_spawn() -> Result<()
         CoreSessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse {
         data, next_cursor, ..
@@ -1321,7 +1317,7 @@ sqlite = true
     metadata.first_user_message = Some("SubAgent".to_string());
     state_db.upsert_thread(&metadata).await?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse { data, .. } = list_threads(
         &mut mcp,
@@ -1387,7 +1383,7 @@ async fn thread_list_filters_by_subagent_variant() -> Result<()> {
         CoreSessionSource::SubAgent(SubAgentSource::Other("custom".to_string())),
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let review = list_threads(
         &mut mcp,
@@ -1479,7 +1475,7 @@ async fn thread_list_fetches_until_limit_or_exhausted() -> Result<()> {
         "Hello",
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     // Request 8 threads for the target provider; the matches only start on the
     // third page so we rely on pagination to reach the limit.
@@ -1536,7 +1532,7 @@ async fn thread_list_enforces_max_limit() -> Result<()> {
         "Hello",
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse {
         data, next_cursor, ..
@@ -1592,7 +1588,7 @@ async fn thread_list_stops_when_not_enough_filtered_results_exist() -> Result<()
         "Hello",
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     // Request more threads than exist after filtering; expect all matches to be
     // returned with nextCursor None.
@@ -1644,7 +1640,7 @@ async fn thread_list_includes_git_info() -> Result<()> {
         Some(git_info),
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse { data, .. } = list_threads(
         &mut mcp,
@@ -1703,7 +1699,7 @@ async fn thread_list_default_sorts_by_created_at() -> Result<()> {
         /*git_info*/ None,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse { data, .. } = list_threads_with_sort(
         &mut mcp,
@@ -1765,7 +1761,7 @@ async fn thread_list_sort_updated_at_orders_by_mtime() -> Result<()> {
         "2025-01-01T00:00:00Z",
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse { data, .. } = list_threads_with_sort(
         &mut mcp,
@@ -1827,7 +1823,7 @@ async fn thread_list_updated_at_paginates_with_cursor() -> Result<()> {
         "2025-02-01T00:00:00Z",
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse {
         data: page1,
@@ -1899,7 +1895,7 @@ async fn thread_list_backwards_cursor_can_seed_forward_delta_sync() -> Result<()
         "2025-02-03T00:00:00Z",
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse {
         data: page1,
@@ -1999,7 +1995,7 @@ async fn thread_list_created_at_tie_breaks_by_uuid() -> Result<()> {
         /*git_info*/ None,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse { data, .. } = list_threads(
         &mut mcp,
@@ -2052,7 +2048,7 @@ async fn thread_list_updated_at_tie_breaks_by_uuid() -> Result<()> {
         updated_at,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse { data, .. } = list_threads_with_sort(
         &mut mcp,
@@ -2093,7 +2089,7 @@ async fn thread_list_updated_at_uses_mtime() -> Result<()> {
         "2025-02-05T00:00:00Z",
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse { data, .. } = list_threads_with_sort(
         &mut mcp,
@@ -2152,7 +2148,7 @@ async fn thread_list_archived_filter() -> Result<()> {
     );
     fs::rename(&archived_source, &archived_dest)?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadListResponse { data, .. } = list_threads(
         &mut mcp,
@@ -2186,7 +2182,7 @@ async fn thread_list_invalid_cursor_returns_error() -> Result<()> {
     let codex_home = TempDir::new()?;
     create_minimal_config(codex_home.path())?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {

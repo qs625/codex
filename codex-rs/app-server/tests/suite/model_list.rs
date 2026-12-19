@@ -33,6 +33,8 @@ use wiremock::ResponseTemplate;
 use wiremock::matchers::method;
 use wiremock::matchers::path;
 
+use super::test_helpers::init_mcp;
+
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
 
@@ -102,12 +104,6 @@ fn expected_visible_models(model_provider_id: &str) -> Vec<Model> {
             model
         })
         .collect()
-}
-
-async fn initialized_mcp(codex_home: &Path) -> Result<McpProcess> {
-    let mut mcp = McpProcess::new(codex_home).await?;
-    timeout(DEFAULT_TIMEOUT, mcp.initialize()).await??;
-    Ok(mcp)
 }
 
 async fn initialized_mcp_without_api_key(codex_home: &Path) -> Result<McpProcess> {
@@ -182,7 +178,7 @@ provider = "ark"
 context_window = 500000
 "#,
     )?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse { data: items, .. } =
         list_models(&mut mcp, Some(100), None, None).await?;
@@ -240,7 +236,7 @@ provider = "openai"
 context_window = 500000
 "#,
     )?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let error = list_models_error(&mut mcp).await?;
     assert!(
@@ -258,7 +254,7 @@ context_window = 500000
 async fn list_models_returns_all_models_with_large_limit() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse {
         data: items,
@@ -303,7 +299,7 @@ base_url = "https://example.invalid/v1"
 env_key = "CORP_API_KEY"
 "#,
     )?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse {
         data: items,
@@ -360,7 +356,7 @@ base_url = "https://example.invalid/v1"
 env_key = "CORP_API_KEY"
 "#,
     )?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse {
         data: items,
@@ -395,7 +391,7 @@ context_window = 128000
 ak = "test-key"
 "#,
     )?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse {
         data: items,
@@ -445,7 +441,7 @@ async fn list_models_includes_configured_bedrock_provider() -> Result<()> {
 profile = "codex-bedrock"
 "#,
     )?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse { data: items, .. } =
         list_models(&mut mcp, Some(100), None, None).await?;
@@ -488,7 +484,7 @@ env_key = "CORP_API_KEY"
             openai_model.model
         ),
     )?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse {
         data: items,
@@ -553,7 +549,7 @@ model_provider = "openai"
             configured_model.model
         ),
     )?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse { data: items, .. } =
         list_models(&mut mcp, Some(100), None, None).await?;
@@ -572,7 +568,7 @@ model_provider = "openai"
 async fn list_models_includes_hidden_models() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse {
         data: items,
@@ -833,7 +829,7 @@ context_window = 640000
 async fn list_models_pagination_works() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let ModelListResponse {
         data: expected_models,
@@ -869,7 +865,7 @@ async fn list_models_pagination_works() -> Result<()> {
 async fn list_models_rejects_invalid_cursor() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let request_id = mcp
         .send_list_models_request(ModelListParams {

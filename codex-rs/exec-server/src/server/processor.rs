@@ -201,7 +201,6 @@ mod tests {
     use tokio::time::timeout;
 
     use super::run_connection;
-    use crate::ExecServerRuntimePaths;
     use crate::ProcessId;
     use crate::connection::JsonRpcConnection;
     use crate::protocol::EXEC_METHOD;
@@ -217,6 +216,7 @@ mod tests {
     use crate::protocol::TerminateParams;
     use crate::protocol::TerminateResponse;
     use crate::server::session_registry::SessionRegistry;
+    use crate::test_support::test_runtime_paths;
 
     #[tokio::test]
     async fn transport_disconnect_detaches_session_during_in_flight_read() {
@@ -318,14 +318,6 @@ mod tests {
             JsonRpcConnection::from_stdio(server_reader, server_writer, label.to_string());
         let task = tokio::spawn(run_connection(connection, registry, test_runtime_paths()));
         (client_writer, BufReader::new(client_reader).lines(), task)
-    }
-
-    fn test_runtime_paths() -> ExecServerRuntimePaths {
-        ExecServerRuntimePaths::new(
-            std::env::current_exe().expect("current exe"),
-            /*codex_linux_sandbox_exe*/ None,
-        )
-        .expect("runtime paths")
     }
 
     async fn send_request<P: Serialize>(

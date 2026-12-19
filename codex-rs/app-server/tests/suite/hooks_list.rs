@@ -35,6 +35,8 @@ use tempfile::TempDir;
 use thread_service::config::set_project_trust_level;
 use tokio::time::timeout;
 
+use super::test_helpers::init_mcp;
+
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Serialize)]
@@ -111,12 +113,6 @@ timeout = 5
     Ok(())
 }
 
-async fn initialized_mcp(codex_home: &Path) -> Result<McpProcess> {
-    let mut mcp = McpProcess::new(codex_home).await?;
-    timeout(DEFAULT_TIMEOUT, mcp.initialize()).await??;
-    Ok(mcp)
-}
-
 async fn read_response<T: DeserializeOwned>(mcp: &mut McpProcess, request_id: i64) -> Result<T> {
     let response: JSONRPCResponse = timeout(
         DEFAULT_TIMEOUT,
@@ -162,7 +158,7 @@ async fn hooks_list_shows_discovered_hook() -> Result<()> {
     let cwd = TempDir::new()?;
     write_user_hook_config(codex_home.path())?;
 
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let data = list_hooks(&mut mcp, vec![cwd.path().to_path_buf()]).await?;
     let config_path = AbsolutePathBuf::from_absolute_path(std::fs::canonicalize(
@@ -231,7 +227,7 @@ timeout = 5
     )?;
     set_project_trust_level(codex_home.path(), workspace.path(), TrustLevel::Trusted)?;
 
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let data = list_hooks(
         &mut mcp,
@@ -305,7 +301,7 @@ async fn hooks_list_uses_root_repo_hooks_for_linked_worktrees() -> Result<()> {
     write_project_hook_config(&worktree_root.join(".morpheus"), "echo worktree hook")?;
     set_project_trust_level(codex_home.path(), &repo_root, TrustLevel::Trusted)?;
 
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let data = list_hooks(&mut mcp, vec![repo_root.clone(), worktree_root.clone()]).await?;
     let repo_hook = data[0].hooks[0].clone();
@@ -343,7 +339,7 @@ async fn config_batch_write_toggles_user_hook() -> Result<()> {
     let cwd = TempDir::new()?;
     write_user_hook_config(codex_home.path())?;
 
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let data = list_hooks(&mut mcp, vec![cwd.path().to_path_buf()]).await?;
     let hook = &data[0].hooks[0];
@@ -441,7 +437,7 @@ command = "python3 {hook_script_path}"
         ),
     )?;
 
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let data = list_hooks(&mut mcp, vec![codex_home.path().to_path_buf()]).await?;
     let hook = data[0].hooks[0].clone();
@@ -630,7 +626,7 @@ command = "python3 {hook_script_path}"
         ),
     )?;
 
-    let mut mcp = initialized_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
 
     let data = list_hooks(&mut mcp, vec![codex_home.path().to_path_buf()]).await?;
     let hook = &data[0].hooks[0];

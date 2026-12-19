@@ -37,6 +37,8 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+use super::test_helpers::init_mcp;
+
 const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn write_mcp_server_status_config(
@@ -66,12 +68,6 @@ url = "{url}/mcp"
     }
     std::fs::write(config_path, config_toml)?;
     Ok(())
-}
-
-async fn init_mcp(codex_home: &Path) -> Result<McpProcess> {
-    let mut mcp = McpProcess::new(codex_home).await?;
-    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
-    Ok(mcp)
 }
 
 async fn read_response<T: DeserializeOwned>(
@@ -129,7 +125,7 @@ async fn mcp_server_status_list_returns_raw_server_and_tool_names() -> Result<()
         &[("some-server", mcp_server_url)],
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let response = list_status(&mut mcp, /*detail*/ None, DEFAULT_READ_TIMEOUT).await?;
 
@@ -232,7 +228,7 @@ async fn mcp_server_status_list_tools_and_auth_only_skips_slow_inventory_calls()
         &[("some-server", mcp_server_url)],
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let response = list_status(
         &mut mcp,
@@ -274,7 +270,7 @@ async fn mcp_server_status_list_keeps_tools_for_sanitized_name_collisions() -> R
         ],
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let response = list_status(&mut mcp, /*detail*/ None, DEFAULT_READ_TIMEOUT).await?;
 

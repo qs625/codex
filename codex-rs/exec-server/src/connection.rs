@@ -257,9 +257,9 @@ impl JsonRpcConnection {
                             Err(err) => {
                                 send_malformed_message(
                                     &incoming_tx_for_reader,
-                                    Some(format!(
+                                    format!(
                                         "failed to parse JSON-RPC message from {reader_label}: {err}"
-                                    )),
+                                    ),
                                 )
                                 .await;
                             }
@@ -362,9 +362,9 @@ impl JsonRpcConnection {
                         Err(err) => {
                             send_malformed_message(
                                 &incoming_tx_for_reader,
-                                Some(format!(
+                                format!(
                                     "failed to parse websocket JSON-RPC message from {reader_label}: {err}"
-                                )),
+                                ),
                             )
                             .await;
                         }
@@ -515,12 +515,10 @@ async fn send_disconnected(
 
 async fn send_malformed_message(
     incoming_tx: &mpsc::Sender<JsonRpcConnectionEvent>,
-    reason: Option<String>,
+    reason: String,
 ) {
     let _ = incoming_tx
-        .send(JsonRpcConnectionEvent::MalformedMessage {
-            reason: reason.unwrap_or_else(|| "malformed JSON-RPC message".to_string()),
-        })
+        .send(JsonRpcConnectionEvent::MalformedMessage { reason })
         .await;
 }
 

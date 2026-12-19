@@ -506,10 +506,10 @@ mod tests {
     use super::REMOTE_ENVIRONMENT_ID;
     use crate::EnvironmentProvider;
     use crate::ExecServerError;
-    use crate::ExecServerRuntimePaths;
     use crate::ProcessId;
     use crate::environment_provider::EnvironmentDefault;
     use crate::environment_provider::EnvironmentProviderSnapshot;
+    use crate::test_support::test_runtime_paths;
     use pretty_assertions::assert_eq;
 
     struct TestEnvironmentProvider {
@@ -521,14 +521,6 @@ mod tests {
         async fn snapshot(&self) -> Result<EnvironmentProviderSnapshot, ExecServerError> {
             Ok(self.snapshot.clone())
         }
-    }
-
-    fn test_runtime_paths() -> ExecServerRuntimePaths {
-        ExecServerRuntimePaths::new(
-            std::env::current_exe().expect("current exe"),
-            /*codex_linux_sandbox_exe*/ None,
-        )
-        .expect("runtime paths")
     }
 
     #[tokio::test]
@@ -797,14 +789,6 @@ mod tests {
         .await;
         let environment = manager.local_environment();
         assert_eq!(environment.local_runtime_paths(), Some(&runtime_paths));
-    }
-
-    #[tokio::test]
-    async fn disabled_environment_manager_has_no_default_environment() {
-        let manager = EnvironmentManager::disabled_for_tests(test_runtime_paths());
-
-        assert!(manager.default_environment().is_none());
-        assert_eq!(manager.default_environment_id(), None);
     }
 
     #[tokio::test]

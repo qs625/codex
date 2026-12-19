@@ -31,10 +31,11 @@ use protocol::config_types::WebSearchToolConfig;
 use protocol::openai_models::ReasoningEffort;
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use std::path::Path;
 use tempfile::TempDir;
 use thread_service::config::set_project_trust_level;
 use tokio::time::timeout;
+
+use super::test_helpers::init_mcp;
 
 // CI can spend tens of seconds starting app-server subprocesses or
 // processing config RPCs under load.
@@ -45,12 +46,6 @@ fn write_config(codex_home: &TempDir, contents: &str) -> Result<()> {
         codex_home.path().join("config.toml"),
         contents,
     )?)
-}
-
-async fn init_mcp(codex_home: &Path) -> Result<McpProcess> {
-    let mut mcp = McpProcess::new(codex_home).await?;
-    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
-    Ok(mcp)
 }
 
 async fn read_response<T>(mcp: &mut McpProcess, request_id: i64) -> Result<T>
@@ -96,7 +91,7 @@ async fn config_workspace_uses_native_thread_context_and_keeps_original_target()
         std::fs::write(workspace.path().join(".morpheus/config.toml"), format!("model='{model}'\n"))?;
         set_project_trust_level(home.path(), workspace.path(), TrustLevel::Trusted)?;
     }
-    let mut mcp = init_mcp(home.path()).await?;
+    let mut mcp = init_mcp(home.path(), DEFAULT_READ_TIMEOUT).await?;
     let mut ids = Vec::new();
     for workspace in [&workspace_a, &workspace_b] {
         let request = mcp.send_thread_start_request(ThreadStartParams {
@@ -159,7 +154,7 @@ base_url = "https://images.example.test/v1"
     std::fs::create_dir(workspace.path().join(".morpheus"))?;
     std::fs::write(workspace.path().join(".morpheus/config.toml"), "model='A'\n")?;
     set_project_trust_level(home.path(), workspace.path(), TrustLevel::Trusted)?;
-    let mut mcp = init_mcp(home.path()).await?;
+    let mut mcp = init_mcp(home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let request = mcp
         .send_config_workspace_read_request(ConfigWorkspaceReadParams {
@@ -256,7 +251,7 @@ sandbox_mode = "workspace-write"
     let codex_home_path = codex_home.path().canonicalize()?;
     let user_file = AbsolutePathBuf::try_from(codex_home_path.join("config.toml"))?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ConfigReadResponse {
         config,
         origins,
@@ -293,7 +288,7 @@ allowed_domains = ["example.com"]
     let codex_home_path = codex_home.path().canonicalize()?;
     let user_file = AbsolutePathBuf::try_from(codex_home_path.join("config.toml"))?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ConfigReadResponse {
         config,
         origins,
@@ -351,7 +346,7 @@ forced_chatgpt_workspace_id = "{WORKSPACE_ID}"
         ),
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ConfigReadResponse { config, .. } = read_config(&mut mcp, false, None).await?;
 
     assert_eq!(
@@ -377,7 +372,7 @@ forced_chatgpt_workspace_id = ["{WORKSPACE_ID_A}", "{WORKSPACE_ID_B}"]
         ),
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ConfigReadResponse { config, .. } = read_config(&mut mcp, false, None).await?;
 
     assert_eq!(
@@ -406,7 +401,7 @@ location = { country = "US", city = "New York", timezone = "America/New_York" }
 "#,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ConfigReadResponse { config, .. } = read_config(&mut mcp, false, None).await?;
 
     assert_eq!(
@@ -437,7 +432,7 @@ web_search = true
 "#,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ConfigReadResponse { config, .. } = read_config(&mut mcp, false, None).await?;
 
     assert_eq!(config.tools.expect("tools present").web_search, None,);
@@ -460,7 +455,7 @@ default_tools_approval_mode = "prompt"
     let codex_home_path = codex_home.path().canonicalize()?;
     let user_file = AbsolutePathBuf::try_from(codex_home_path.join("config.toml"))?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ConfigReadResponse {
         config,
         origins,
@@ -534,7 +529,7 @@ width = 320
 "#,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ConfigReadResponse { config, .. } = read_config(&mut mcp, false, None).await?;
 
     let desktop = config.desktop.expect("desktop settings present");
@@ -568,7 +563,7 @@ model_reasoning_effort = "high"
     set_project_trust_level(codex_home.path(), workspace.path(), TrustLevel::Trusted)?;
     let project_config = AbsolutePathBuf::try_from(project_config_dir)?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ConfigReadResponse {
         config, origins, ..
     } = read_config(
@@ -715,7 +710,7 @@ model = "gpt-old"
 "#,
     )?;
 
-    let mut mcp = init_mcp(&codex_home).await?;
+    let mut mcp = init_mcp(&codex_home, DEFAULT_READ_TIMEOUT).await?;
 
     let read = read_config(&mut mcp, false, None).await?;
     let expected_version = read.origins.get("model").map(|m| m.version.clone());
@@ -748,7 +743,7 @@ async fn config_value_write_updates_desktop_settings() -> Result<()> {
     let codex_home = temp_dir.path().canonicalize()?;
     write_config(&temp_dir, "")?;
 
-    let mut mcp = init_mcp(&codex_home).await?;
+    let mut mcp = init_mcp(&codex_home, DEFAULT_READ_TIMEOUT).await?;
 
     let write_id = mcp
         .send_config_value_write_request(ConfigValueWriteParams {
@@ -780,7 +775,7 @@ model = "gpt-old"
 "#,
     )?;
 
-    let mut mcp = init_mcp(&codex_home).await?;
+    let mut mcp = init_mcp(&codex_home, DEFAULT_READ_TIMEOUT).await?;
 
     let write_id = mcp
         .send_config_value_write_request(ConfigValueWriteParams {
@@ -817,7 +812,7 @@ model = "gpt-old"
 "#,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let write_id = mcp
         .send_config_value_write_request(ConfigValueWriteParams {
@@ -851,7 +846,7 @@ async fn config_batch_write_applies_multiple_edits() -> Result<()> {
     let codex_home = tmp_dir.path().canonicalize()?;
     write_config(&tmp_dir, "")?;
 
-    let mut mcp = init_mcp(&codex_home).await?;
+    let mut mcp = init_mcp(&codex_home, DEFAULT_READ_TIMEOUT).await?;
 
     let writable_root = test_tmp_path_buf();
     let batch_id = mcp
@@ -900,7 +895,7 @@ async fn config_batch_write_updates_multiple_desktop_settings() -> Result<()> {
     let codex_home = tmp_dir.path().canonicalize()?;
     write_config(&tmp_dir, "")?;
 
-    let mut mcp = init_mcp(&codex_home).await?;
+    let mut mcp = init_mcp(&codex_home, DEFAULT_READ_TIMEOUT).await?;
 
     let batch_id = mcp
         .send_config_batch_write_request(ConfigBatchWriteParams {

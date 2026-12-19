@@ -17,6 +17,8 @@ use tempfile::TempDir;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use super::test_helpers::init_state_db;
+
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[tokio::test]
@@ -111,14 +113,6 @@ async fn seed_stage1_output(state_db: &Arc<StateRuntime>, codex_home: &Path) -> 
         .await?;
 
     Ok(thread_id)
-}
-
-async fn init_state_db(codex_home: &Path) -> Result<Arc<StateRuntime>> {
-    let state_db = StateRuntime::init(codex_home.to_path_buf(), "mock_provider".into()).await?;
-    state_db
-        .mark_backfill_complete(/*last_watermark*/ None)
-        .await?;
-    Ok(state_db)
 }
 
 fn create_config_toml(codex_home: &Path) -> std::io::Result<()> {

@@ -38,6 +38,7 @@ mod safety_check_downgrade;
 mod skills_list;
 mod strict_config;
 mod test_config;
+mod test_helpers;
 mod thread_archive;
 mod thread_client_recovery;
 mod thread_fork;

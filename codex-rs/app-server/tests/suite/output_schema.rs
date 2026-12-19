@@ -12,19 +12,13 @@ use core_test_support::responses;
 use core_test_support::skip_if_no_network;
 use pretty_assertions::assert_eq;
 use serde::de::DeserializeOwned;
-use std::path::Path;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
 use super::test_config::create_config_toml;
+use super::test_helpers::init_mcp;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-async fn init_mcp(codex_home: &Path) -> Result<McpProcess> {
-    let mut mcp = McpProcess::new(codex_home).await?;
-    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
-    Ok(mcp)
-}
 
 async fn read_response<T>(mcp: &mut McpProcess, request_id: i64) -> Result<T>
 where
@@ -67,7 +61,7 @@ async fn turn_start_accepts_output_schema_v2() -> Result<()> {
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadStartResponse { thread, .. } = start_default_thread(&mut mcp).await?;
 
@@ -134,7 +128,7 @@ async fn turn_start_output_schema_is_per_turn_v2() -> Result<()> {
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
 
     let ThreadStartResponse { thread, .. } = start_default_thread(&mut mcp).await?;
 

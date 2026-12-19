@@ -7,7 +7,6 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::ExecServerHandler;
-use crate::ExecServerRuntimePaths;
 use crate::ProcessId;
 use crate::protocol::ExecParams;
 use crate::protocol::InitializeParams;
@@ -17,6 +16,7 @@ use crate::protocol::TerminateParams;
 use crate::protocol::TerminateResponse;
 use crate::rpc::RpcNotificationSender;
 use crate::server::session_registry::SessionRegistry;
+use crate::test_support::test_runtime_paths;
 
 fn exec_params(process_id: &str) -> ExecParams {
     exec_params_with_argv(process_id, sleep_argv())
@@ -65,14 +65,6 @@ fn shell_argv(unix_script: &str, windows_script: &str) -> Vec<String> {
 
 fn windows_command_processor() -> String {
     std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string())
-}
-
-fn test_runtime_paths() -> ExecServerRuntimePaths {
-    ExecServerRuntimePaths::new(
-        std::env::current_exe().expect("current exe"),
-        /*codex_linux_sandbox_exe*/ None,
-    )
-    .expect("runtime paths")
 }
 
 async fn initialized_handler() -> Arc<ExecServerHandler> {
