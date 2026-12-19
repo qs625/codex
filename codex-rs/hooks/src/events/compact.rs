@@ -194,11 +194,7 @@ fn parse_pre_completed(
 
     match run_result.error.as_deref() {
         Some(error) => {
-            status = HookRunStatus::Failed;
-            entries.push(HookOutputEntry {
-                kind: HookOutputEntryKind::Error,
-                text: error.to_string(),
-            });
+            common::push_failed_entry(&mut status, &mut entries, error.to_string());
         }
         None => match run_result.exit_code {
             Some(0) => {
@@ -297,11 +293,7 @@ fn parse_completed(
 
     match run_result.error.as_deref() {
         Some(error) => {
-            status = HookRunStatus::Failed;
-            entries.push(HookOutputEntry {
-                kind: HookOutputEntryKind::Error,
-                text: error.to_string(),
-            });
+            common::push_failed_entry(&mut status, &mut entries, error.to_string());
         }
         None => match run_result.exit_code {
             Some(0) => {

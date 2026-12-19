@@ -23,6 +23,7 @@ use state::DB_METRIC_BACKFILL_DURATION_MS;
 use state::ExtractionOutcome;
 use state::ThreadMetadataBuilder;
 use state::apply_rollout_item;
+use state::file_modified_time_utc;
 use std::path::Path;
 use std::path::PathBuf;
 use tracing::info;
@@ -458,12 +459,6 @@ fn backfill_watermark_for_path(codex_home: &Path, path: &Path) -> String {
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/")
-}
-
-async fn file_modified_time_utc(path: &Path) -> Option<DateTime<Utc>> {
-    let modified = tokio::fs::metadata(path).await.ok()?.modified().ok()?;
-    let updated_at: DateTime<Utc> = modified.into();
-    Some(updated_at)
 }
 
 fn parse_timestamp_to_utc(ts: &str) -> Option<DateTime<Utc>> {

@@ -49,6 +49,19 @@ pub struct FileMetadata {
     pub modified_at_ms: i64,
 }
 
+pub fn file_metadata_from_std(
+    metadata: &std::fs::Metadata,
+    symlink_metadata: &std::fs::Metadata,
+) -> FileMetadata {
+    FileMetadata {
+        is_directory: metadata.is_dir(),
+        is_file: metadata.is_file(),
+        is_symlink: symlink_metadata.file_type().is_symlink(),
+        created_at_ms: metadata.created().ok().map_or(0, system_time_to_unix_ms),
+        modified_at_ms: metadata.modified().ok().map_or(0, system_time_to_unix_ms),
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadDirectoryEntry {
@@ -302,13 +315,7 @@ impl ExecutorFileSystem for LocalFileSystem {
             run_blocking_read(move || {
                 let metadata = std::fs::metadata(path.as_path())?;
                 let symlink_metadata = std::fs::symlink_metadata(path.as_path())?;
-                Ok(FileMetadata {
-                    is_directory: metadata.is_dir(),
-                    is_file: metadata.is_file(),
-                    is_symlink: symlink_metadata.file_type().is_symlink(),
-                    created_at_ms: metadata.created().ok().map_or(0, system_time_to_unix_ms),
-                    modified_at_ms: metadata.modified().ok().map_or(0, system_time_to_unix_ms),
-                })
+                Ok(file_metadata_from_std(&metadata, &symlink_metadata))
             })
             .await
         })

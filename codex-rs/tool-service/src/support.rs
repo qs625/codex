@@ -89,16 +89,6 @@ where
     })
 }
 
-pub(crate) fn wants_no_sandbox_approval(policy: AskForApproval) -> bool {
-    match policy {
-        AskForApproval::OnFailure => true,
-        AskForApproval::UnlessTrusted => true,
-        AskForApproval::Never => false,
-        AskForApproval::OnRequest => false,
-        AskForApproval::Granular(granular_config) => granular_config.sandbox_approval,
-    }
-}
-
 pub(crate) fn now_unix_timestamp_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

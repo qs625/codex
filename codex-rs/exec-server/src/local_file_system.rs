@@ -18,9 +18,9 @@ use crate::sandboxed_file_system::SandboxedFileSystem;
 use file_system::copy_dir_recursive;
 use file_system::copy_symlink;
 use file_system::destination_is_same_or_descendant_of_source;
+use file_system::file_metadata_from_std;
 use file_system::reject_sandbox_context;
 use file_system::resolve_existing_path;
-use file_system::system_time_to_unix_ms;
 
 const MAX_READ_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -357,13 +357,7 @@ impl ExecutorFileSystem for DirectFileSystem {
             reject_sandbox_context(sandbox)?;
             let metadata = tokio::fs::metadata(path.as_path()).await?;
             let symlink_metadata = tokio::fs::symlink_metadata(path.as_path()).await?;
-            Ok(FileMetadata {
-                is_directory: metadata.is_dir(),
-                is_file: metadata.is_file(),
-                is_symlink: symlink_metadata.file_type().is_symlink(),
-                created_at_ms: metadata.created().ok().map_or(0, system_time_to_unix_ms),
-                modified_at_ms: metadata.modified().ok().map_or(0, system_time_to_unix_ms),
-            })
+            Ok(file_metadata_from_std(&metadata, &symlink_metadata))
         })
     }
 

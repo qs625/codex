@@ -1,5 +1,3 @@
-#![allow(clippy::module_inception)]
-
 use std::sync::Arc;
 use std::sync::Mutex;
 use tokio::sync::Notify;

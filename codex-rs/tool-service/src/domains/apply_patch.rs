@@ -74,7 +74,6 @@ use crate::support::ToolError;
 use crate::support::convert_apply_patch_to_protocol;
 use crate::support::plan_apply_patch;
 use crate::support::should_bypass_approval;
-use crate::support::wants_no_sandbox_approval;
 
 const APPLY_PATCH_TOOL_NAME: &str = "apply_patch";
 pub(crate) const APPLY_PATCH_ARGUMENT_DIFF_BUFFER_INTERVAL: Duration = Duration::from_millis(500);
@@ -589,7 +588,7 @@ async fn run_apply_patch_request(
     match first_result {
         Ok(output) => Ok(output),
         Err(ToolError::Codex(ProtocolErr::Sandbox(SandboxErr::Denied { output, .. }))) => {
-            if !wants_no_sandbox_approval(approval_policy) {
+            if !approval_policy.wants_no_sandbox_approval() {
                 return Err(ToolError::Codex(ProtocolErr::Sandbox(SandboxErr::Denied {
                     output,
                     network_policy_decision: None,

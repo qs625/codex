@@ -925,7 +925,7 @@ fn compact_item_belongs_to_target(
         ModelContextQuarantineReference::ModelItem {
             kind, fingerprint, ..
         } => {
-            return compact_item_kind(item) == Some(*kind)
+            return item.model_input_item_kind() == Some(*kind)
                 && model_context_item_fingerprint(item).as_deref() == Some(fingerprint.as_str());
         }
     };
@@ -980,16 +980,6 @@ fn compact_item_belongs_to_target(
             },
         ) => item_call_id == call_id,
         _ => false,
-    }
-}
-
-fn compact_item_kind(item: &ResponseItem) -> Option<ModelInputItemKind> {
-    match item {
-        ResponseItem::FunctionCall { .. } => Some(ModelInputItemKind::FunctionCall),
-        ResponseItem::ToolSearchCall { .. } => Some(ModelInputItemKind::ToolSearchCall),
-        ResponseItem::CustomToolCall { .. } => Some(ModelInputItemKind::CustomToolCall),
-        ResponseItem::LocalShellCall { .. } => Some(ModelInputItemKind::LocalShellCall),
-        _ => None,
     }
 }
 

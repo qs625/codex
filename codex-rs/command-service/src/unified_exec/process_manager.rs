@@ -16,7 +16,6 @@ use crate::runtime_support::SandboxAttempt;
 use crate::runtime_support::SandboxAttemptExt;
 use crate::runtime_support::ToolError;
 use crate::runtime_support::managed_network_for_sandbox_permissions;
-use crate::runtime_support::wants_no_sandbox_approval;
 use crate::shell_support::build_sandbox_command;
 use crate::shell_support::disable_powershell_profile_for_elevated_windows_sandbox;
 use crate::shell_support::exec_env_for_sandbox_permissions;
@@ -1712,7 +1711,7 @@ impl UnifiedExecProcessManager {
                         *output,
                     ));
                 }
-                if !wants_no_sandbox_approval(approval_policy) {
+                if !approval_policy.wants_no_sandbox_approval() {
                     let allow_on_request_network_prompt =
                         matches!(approval_policy, AskForApproval::OnRequest)
                             && network_approval_context.is_some()

@@ -26,6 +26,7 @@ use utils_absolute_path::AbsolutePathBuf;
 use schemars::JsonSchema;
 
 use crate::error::ModelContextQuarantineReference;
+use crate::error::ModelInputItemKind;
 use crate::event_command::EventCommandEvent;
 use crate::event_driven_tool::EventDrivenToolTrigger;
 use crate::mcp_input::McpInput;
@@ -1122,6 +1123,18 @@ pub enum ResponseItem {
     },
     #[serde(other)]
     Other,
+}
+
+impl ResponseItem {
+    pub fn model_input_item_kind(&self) -> Option<ModelInputItemKind> {
+        match self {
+            ResponseItem::FunctionCall { .. } => Some(ModelInputItemKind::FunctionCall),
+            ResponseItem::ToolSearchCall { .. } => Some(ModelInputItemKind::ToolSearchCall),
+            ResponseItem::CustomToolCall { .. } => Some(ModelInputItemKind::CustomToolCall),
+            ResponseItem::LocalShellCall { .. } => Some(ModelInputItemKind::LocalShellCall),
+            _ => None,
+        }
+    }
 }
 
 pub fn model_context_item_fingerprint(item: &ResponseItem) -> Option<String> {
