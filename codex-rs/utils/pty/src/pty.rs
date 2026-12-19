@@ -312,7 +312,6 @@ async fn spawn_process_preserving_fds(
                 // stdin now refers to the PTY slave, so make that fd the
                 // controlling terminal for the child's new session. stdout and
                 // stderr point at clones of the same slave device.
-                #[allow(clippy::cast_lossless)]
                 if libc::ioctl(0, libc::TIOCSCTTY as _, 0) == -1 {
                     return Err(std::io::Error::last_os_error());
                 }

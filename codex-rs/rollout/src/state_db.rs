@@ -228,7 +228,6 @@ async fn wait_for_backfill_gate(
 fn emit_startup_warning(message: &str) {
     warn!("{message}");
     if !tracing::dispatcher::has_been_set() {
-        #[allow(clippy::print_stderr)]
         {
             eprintln!("{message}");
         }

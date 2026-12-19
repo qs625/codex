@@ -53,7 +53,6 @@ fn colorize(text: &str, style: Style) -> String {
         .to_string()
 }
 
-#[allow(clippy::print_stderr)]
 fn print_websocket_startup_banner(addr: SocketAddr) {
     let title = colorize("codex app-server (WebSockets)", Style::new().bold().cyan());
     let listening_label = colorize("listening on:", Style::new().dimmed());

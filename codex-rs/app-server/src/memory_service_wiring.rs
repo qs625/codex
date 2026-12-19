@@ -420,11 +420,6 @@ impl MemoryStartupRuntime for AppServerMemoryStartupAdapter {
                 /*sandbox*/ None,
             )
             .await;
-            let session_telemetry = Arc::new(self.session_telemetry.clone().with_model(
-                context.model_info.slug.as_str(),
-                context.model_info.slug.as_str(),
-            )) as otel::SharedSessionTelemetry;
-            let _session_telemetry = session_telemetry;
             let mut stream = model_client
                 .stream_responses(
                     StageOneResponsesRequest {
