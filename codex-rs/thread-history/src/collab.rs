@@ -285,65 +285,77 @@ impl ThreadHistoryBuilder {
         &mut self,
         payload: &protocol::protocol::CollabCloseBeginEvent,
     ) {
-        let item = ThreadItem::CollabAgentToolCall {
-            id: payload.call_id.clone(),
-            tool: CollabAgentTool::CloseAgent,
-            status: CollabAgentToolCallStatus::InProgress,
-            sender_thread_id: payload.sender_thread_id.to_string(),
-            sender_path: payload.sender_agent_path.clone(),
-            receiver_thread_ids: vec![payload.receiver_thread_id.to_string()],
-            receiver_paths: vec![payload.receiver_agent_path.clone()],
-            timeout_ms: None,
-            prompt: None,
-            content_parts: Vec::new(),
-            model: None,
-            reasoning_effort: None,
-            agents_states: HashMap::new(),
-        };
-        self.upsert_item_in_current_turn(item);
+        self.push_collab_begin(
+            &payload.call_id,
+            CollabAgentTool::CloseAgent,
+            &payload.sender_thread_id,
+            &payload.sender_agent_path,
+            &payload.receiver_thread_id,
+            &payload.receiver_agent_path,
+        );
     }
 
     pub(super) fn handle_collab_close_end(
         &mut self,
         payload: &protocol::protocol::CollabCloseEndEvent,
     ) {
-        let status = match &payload.status {
-            AgentStatus::Errored(_) | AgentStatus::NotFound => CollabAgentToolCallStatus::Failed,
-            _ => CollabAgentToolCallStatus::Completed,
-        };
-        let receiver_id = payload.receiver_thread_id.to_string();
-        let mut state = CollabAgentState::from(payload.status.clone());
-        state.path = Some(payload.receiver_agent_path.clone());
-        let agents_states = [(receiver_id.clone(), state)].into_iter().collect();
-        self.upsert_item_in_current_turn(ThreadItem::CollabAgentToolCall {
-            id: payload.call_id.clone(),
-            tool: CollabAgentTool::CloseAgent,
-            status,
-            sender_thread_id: payload.sender_thread_id.to_string(),
-            sender_path: payload.sender_agent_path.clone(),
-            receiver_thread_ids: vec![receiver_id],
-            receiver_paths: vec![payload.receiver_agent_path.clone()],
-            timeout_ms: None,
-            prompt: None,
-            content_parts: Vec::new(),
-            model: None,
-            reasoning_effort: None,
-            agents_states,
-        });
+        self.push_collab_end(
+            &payload.call_id,
+            CollabAgentTool::CloseAgent,
+            &payload.status,
+            &payload.sender_thread_id,
+            &payload.sender_agent_path,
+            &payload.receiver_thread_id,
+            &payload.receiver_agent_path,
+        );
     }
 
     pub(super) fn handle_collab_resume_begin(
         &mut self,
         payload: &protocol::protocol::CollabResumeBeginEvent,
     ) {
+        self.push_collab_begin(
+            &payload.call_id,
+            CollabAgentTool::ResumeAgent,
+            &payload.sender_thread_id,
+            &payload.sender_agent_path,
+            &payload.receiver_thread_id,
+            &payload.receiver_agent_path,
+        );
+    }
+
+    pub(super) fn handle_collab_resume_end(
+        &mut self,
+        payload: &protocol::protocol::CollabResumeEndEvent,
+    ) {
+        self.push_collab_end(
+            &payload.call_id,
+            CollabAgentTool::ResumeAgent,
+            &payload.status,
+            &payload.sender_thread_id,
+            &payload.sender_agent_path,
+            &payload.receiver_thread_id,
+            &payload.receiver_agent_path,
+        );
+    }
+
+    fn push_collab_begin(
+        &mut self,
+        call_id: &str,
+        tool: CollabAgentTool,
+        sender_thread_id: &protocol::ThreadId,
+        sender_agent_path: &str,
+        receiver_thread_id: &protocol::ThreadId,
+        receiver_agent_path: &str,
+    ) {
         let item = ThreadItem::CollabAgentToolCall {
-            id: payload.call_id.clone(),
-            tool: CollabAgentTool::ResumeAgent,
+            id: call_id.to_string(),
+            tool,
             status: CollabAgentToolCallStatus::InProgress,
-            sender_thread_id: payload.sender_thread_id.to_string(),
-            sender_path: payload.sender_agent_path.clone(),
-            receiver_thread_ids: vec![payload.receiver_thread_id.to_string()],
-            receiver_paths: vec![payload.receiver_agent_path.clone()],
+            sender_thread_id: sender_thread_id.to_string(),
+            sender_path: sender_agent_path.to_string(),
+            receiver_thread_ids: vec![receiver_thread_id.to_string()],
+            receiver_paths: vec![receiver_agent_path.to_string()],
             timeout_ms: None,
             prompt: None,
             content_parts: Vec::new(),
@@ -354,26 +366,32 @@ impl ThreadHistoryBuilder {
         self.upsert_item_in_current_turn(item);
     }
 
-    pub(super) fn handle_collab_resume_end(
+    fn push_collab_end(
         &mut self,
-        payload: &protocol::protocol::CollabResumeEndEvent,
+        call_id: &str,
+        tool: CollabAgentTool,
+        payload_status: &AgentStatus,
+        sender_thread_id: &protocol::ThreadId,
+        sender_agent_path: &str,
+        receiver_thread_id: &protocol::ThreadId,
+        receiver_agent_path: &str,
     ) {
-        let status = match &payload.status {
+        let status = match payload_status {
             AgentStatus::Errored(_) | AgentStatus::NotFound => CollabAgentToolCallStatus::Failed,
             _ => CollabAgentToolCallStatus::Completed,
         };
-        let receiver_id = payload.receiver_thread_id.to_string();
-        let mut state = CollabAgentState::from(payload.status.clone());
-        state.path = Some(payload.receiver_agent_path.clone());
+        let receiver_id = receiver_thread_id.to_string();
+        let mut state = CollabAgentState::from(payload_status.clone());
+        state.path = Some(receiver_agent_path.to_string());
         let agents_states = [(receiver_id.clone(), state)].into_iter().collect();
         self.upsert_item_in_current_turn(ThreadItem::CollabAgentToolCall {
-            id: payload.call_id.clone(),
-            tool: CollabAgentTool::ResumeAgent,
+            id: call_id.to_string(),
+            tool,
             status,
-            sender_thread_id: payload.sender_thread_id.to_string(),
-            sender_path: payload.sender_agent_path.clone(),
+            sender_thread_id: sender_thread_id.to_string(),
+            sender_path: sender_agent_path.to_string(),
             receiver_thread_ids: vec![receiver_id],
-            receiver_paths: vec![payload.receiver_agent_path.clone()],
+            receiver_paths: vec![receiver_agent_path.to_string()],
             timeout_ms: None,
             prompt: None,
             content_parts: Vec::new(),
