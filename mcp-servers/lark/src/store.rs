@@ -71,6 +71,14 @@ pub struct ThreadBinding {
     pub profile_name: Option<String>,
 }
 
+impl ThreadBinding {
+    /// The `lark-cli` profile to target for this binding: the recorded profile
+    /// name when present, otherwise the app id itself.
+    pub fn profile_name_or_app_id(&self) -> &str {
+        self.profile_name.as_deref().unwrap_or(&self.app_id)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingAuth {
     pub thread_id: String,

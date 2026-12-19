@@ -33,8 +33,7 @@ impl Identity {
     pub fn from_env_value(raw: Option<&str>) -> Self {
         match raw.map(str::trim) {
             Some("user") => Identity::User,
-            Some("bot") | None | Some("") => Identity::Bot,
-            Some(_) => Identity::Bot,
+            _ => Identity::Bot,
         }
     }
 
@@ -211,9 +210,17 @@ pub fn clamp_limit(requested: Option<usize>) -> usize {
         .clamp(1, MAX_LIST_LIMIT)
 }
 
-fn base_argv(subcommand: &[&str], identity: Identity, with_json_format: bool) -> Vec<String> {
+/// Base `lark-cli <subcommand...>` argv. `auth` commands do not accept `--as`
+/// (they operate on the app's token store, not a sending identity), so they
+/// build their argv from this without the `--as` prefix [`base_argv`] adds.
+fn lark_argv(subcommand: &[&str]) -> Vec<String> {
     let mut argv: Vec<String> = vec!["lark-cli".to_string()];
     argv.extend(subcommand.iter().copied().map(str::to_string));
+    argv
+}
+
+fn base_argv(subcommand: &[&str], identity: Identity, with_json_format: bool) -> Vec<String> {
+    let mut argv = lark_argv(subcommand);
     argv.push("--as".to_string());
     argv.push(identity.as_str().to_string());
     if with_json_format {
@@ -238,17 +245,9 @@ pub fn with_profile(mut argv: Vec<String>, app_id: &str) -> Vec<String> {
     argv
 }
 
-/// `auth` commands do not accept `--as` (they operate on the app's token store,
-/// not a sending identity), so build their argv without it.
-fn auth_base_argv(subcommand: &[&str]) -> Vec<String> {
-    let mut argv: Vec<String> = vec!["lark-cli".to_string()];
-    argv.extend(subcommand.iter().copied().map(str::to_string));
-    argv
-}
-
 /// `lark-cli auth status --json --profile <appId>`.
 pub fn auth_status_argv(app_id: &str) -> Vec<String> {
-    let mut argv = auth_base_argv(&["auth", "status"]);
+    let mut argv = lark_argv(&["auth", "status"]);
     argv.push("--json".to_string());
     push_profile(&mut argv, app_id);
     argv
@@ -257,7 +256,7 @@ pub fn auth_status_argv(app_id: &str) -> Vec<String> {
 /// `lark-cli profile list` — the apps `lark-cli` knows about, used to discover
 /// the app a `config init --new` child just created.
 pub fn profile_list_argv() -> Vec<String> {
-    auth_base_argv(&["profile", "list"])
+    lark_argv(&["profile", "list"])
 }
 
 /// `lark-cli config init --new --name <profile>` — create a brand-new app
@@ -268,7 +267,7 @@ pub fn profile_list_argv() -> Vec<String> {
 /// This is run against the user's real `~/.lark-cli` (appended as a unique named
 /// profile), with Agent-context vars stripped so it does not refuse or redirect.
 pub fn config_init_new_argv(profile_name: &str, brand: &str) -> Vec<String> {
-    let mut argv = auth_base_argv(&["config", "init"]);
+    let mut argv = lark_argv(&["config", "init"]);
     argv.push("--new".to_string());
     argv.push("--name".to_string());
     argv.push(profile_name.to_string());
