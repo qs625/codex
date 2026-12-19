@@ -9,7 +9,7 @@ ExecRequest for execution.
 
 #[cfg(target_os = "macos")]
 const CODEX_SANDBOX_ENV_VAR: &str = "CODEX_SANDBOX";
-const CODEX_SANDBOX_NETWORK_DISABLED_ENV_VAR: &str = "CODEX_SANDBOX_NETWORK_DISABLED";
+use crate::spawn::CODEX_SANDBOX_NETWORK_DISABLED_ENV_VAR;
 use command_service_api::ExecCapturePolicy;
 use command_service_api::ExecExpiration;
 pub(crate) use command_service_api::ExecOptions;

@@ -12,7 +12,6 @@ use sandboxing_api::SandboxType;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug)]
-#[allow(dead_code)]
 pub(crate) enum ToolError {
     Rejected(String),
     Codex(protocol::error::ProtocolErr),

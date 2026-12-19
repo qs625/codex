@@ -52,12 +52,6 @@ impl CommandService {
     }
 }
 
-impl Default for CommandService {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(any(test, feature = "test-support"))]
 pub fn set_deterministic_process_ids_for_tests(enabled: bool) {
     unified_exec::set_deterministic_process_ids_for_tests(enabled);
