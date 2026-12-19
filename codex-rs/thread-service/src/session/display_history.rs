@@ -2047,7 +2047,6 @@ impl DisplayRolloutItems {
     }
 
     pub(crate) fn extend_from_slice(&mut self, items: &[RolloutItem]) {
-        self.record_durable_full_prepared_ids(items);
         if !self.groups.is_empty() {
             self.extend(items.iter().map(clone_for_display).collect());
             return;
