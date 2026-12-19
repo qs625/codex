@@ -71,6 +71,3 @@ export function getTranslator<N extends Namespace>(namespace: N, locale = locale
 export function formatNumber(value: number | bigint, options?: Intl.NumberFormatOptions, locale: AppLocale = localeStore.getSnapshot().locale) {
   return new Intl.NumberFormat(locale, options).format(value);
 }
-export function formatDate(value: number | Date, options?: Intl.DateTimeFormatOptions, locale: AppLocale = localeStore.getSnapshot().locale) {
-  return new Intl.DateTimeFormat(locale, options).format(value);
-}
