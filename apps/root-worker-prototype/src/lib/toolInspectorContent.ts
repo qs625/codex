@@ -1,23 +1,19 @@
 import type { InspectableToolItem } from "./toolInspector";
 import { markdownImageTargetKind } from "./markdown";
+import { objectOrNull } from "./conversationFormatting";
 
 export type InspectorPart =
   | { type: "text"; text: string }
   | { type: "image"; src: string; detail?: string; attachmentId?: string };
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : null;
-}
-
 export function inspectorCode(item: InspectableToolItem, parameters: unknown) {
   if (item.type !== "builtinToolCall" || !["exec", "functions.exec"].includes(item.tool)) return null;
-  const code = record(parameters)?.code;
+  const code = objectOrNull(parameters)?.code;
   return typeof code === "string" ? code : null;
 }
 
 export function inspectorInputMayBeBounded(parameters: unknown) {
-  const value = record(parameters);
+  const value = objectOrNull(parameters);
   // These producer fallbacks carry no completeness marker. Length cannot prove it.
   return !!value && (
     typeof value.unparsed === "string" || typeof value.input === "string"
@@ -26,7 +22,7 @@ export function inspectorInputMayBeBounded(parameters: unknown) {
 
 export function inspectorCapturedPatch(item: InspectableToolItem, parameters: unknown) {
   if (item.type !== "builtinToolCall" || !["apply_patch", "functions.apply_patch"].includes(item.tool)) return null;
-  const input = record(parameters)?.input;
+  const input = objectOrNull(parameters)?.input;
   return typeof input === "string" ? input : null;
 }
 
@@ -45,7 +41,7 @@ export function inspectorContentParts(
 ): InspectorPart[] | null {
   let parts: unknown;
   let shape: "native" | "exec" | "dynamic" | "mcp";
-  const result = record(redactedResult);
+  const result = objectOrNull(redactedResult);
   if (item.type === "builtinToolCall" && ["exec", "functions.exec"].includes(item.tool)) {
     parts = result?.content;
     shape = "exec";
@@ -65,7 +61,7 @@ export function inspectorContentParts(
   if (!Array.isArray(parts)) return null;
   const projected: InspectorPart[] = [];
   for (const value of parts) {
-    const part = record(value);
+    const part = objectOrNull(value);
     if (!part) return null;
     const textType = shape === "dynamic" ? "inputText"
       : shape === "mcp" ? "text" : "input_text";

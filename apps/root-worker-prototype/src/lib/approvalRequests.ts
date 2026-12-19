@@ -5,6 +5,7 @@ import type {
   ApprovalRequest,
   JsonRpcRequestId,
 } from "../types";
+import { numberOrNull, objectOrNull } from "./conversationFormatting";
 
 type ServerRequest = {
   id: JsonRpcRequestId;
@@ -36,7 +37,7 @@ export function normalizeApprovalRequest(
   request: ServerRequest,
 ): ApprovalRequest | null {
   if (request.method === MCP_ELICITATION_METHOD) {
-    const params = objectValue(request.params);
+    const params = objectOrNull(request.params);
     return params ? buildUrlElicitationRequest({ request, params }) : null;
   }
   const source = buildApprovalRequestSource(request);
@@ -64,7 +65,7 @@ export function buildApprovalResponse(
 function buildApprovalRequestSource(
   request: ServerRequest,
 ): ApprovalRequestSource | null {
-  const params = objectValue(request.params);
+  const params = objectOrNull(request.params);
   if (!params) {
     return null;
   }
@@ -162,7 +163,7 @@ function buildCommandApprovalRequest({
 }: ApprovalRequestSource): ApprovalRequest {
   const command = stringValue(params.command);
   const cwd = stringValue(params.cwd);
-  const networkContext = objectValue(params.networkApprovalContext);
+  const networkContext = objectOrNull(params.networkApprovalContext);
   const networkTarget = stringValue(networkContext?.target);
   const networkHost = stringValue(networkContext?.host);
   return {
@@ -246,7 +247,7 @@ function approvalBase(
     threadId,
     turnId,
     itemId,
-    startedAtMs: numberValue(params.startedAtMs) ?? Date.now(),
+    startedAtMs: numberOrNull(params.startedAtMs) ?? Date.now(),
     reason: stringValue(params.reason) || null,
     metadata: [
       { label: getTranslator("conversation")("turn"), value: turnId },
@@ -266,19 +267,19 @@ function commandDecisions(value: unknown): ApprovalDecision[] {
 }
 
 function formatPermissionMetadata(value: unknown) {
-  const permissions = objectValue(value);
+  const permissions = objectOrNull(value);
   if (!permissions) {
     return [];
   }
   const metadata: Array<{ label: string; value: string }> = [];
-  const fileSystem = objectValue(permissions.fileSystem);
+  const fileSystem = objectOrNull(permissions.fileSystem);
   for (const key of ["read", "write"] as const) {
     const paths = stringArray(fileSystem?.[key]);
     if (paths.length > 0) {
       metadata.push({ label: getTranslator("conversation")(key === "read" ? "readPaths" : "writePaths"), value: paths.join(", ") });
     }
   }
-  const network = objectValue(permissions.network);
+  const network = objectOrNull(permissions.network);
   if (network?.enabled === true) {
     metadata.push({ label: getTranslator("conversation")("network"), value: getTranslator("conversation")("enabled") });
   }
@@ -294,18 +295,8 @@ function isApprovalDecision(value: unknown): value is ApprovalDecision {
   );
 }
 
-function objectValue(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function stringValue(value: unknown) {
   return typeof value === "string" ? value : "";
-}
-
-function numberValue(value: unknown) {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function metadataValue(label: string, value: string) {

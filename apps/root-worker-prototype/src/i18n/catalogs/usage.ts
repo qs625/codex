@@ -1,7 +1,7 @@
 import { registerCatalog } from "../index";
 
 export const en = {
-  unknown: "Unknown", unavailable: "Unavailable", noSamples: "No samples",
+  unknown: "Unknown", unavailable: "Unavailable",
   partial: "Partial", measured: "Measured", sinceCompact: "Since compact",
   unknownSamples_one: "{{samples}} sample · Unknown coverage",
   unknownSamples_other: "{{samples}} samples · Unknown coverage",
@@ -61,7 +61,7 @@ export const en = {
 } as const;
 
 export const zhCN = {
-  unknown: "未知", unavailable: "不可用", noSamples: "暂无样本",
+  unknown: "未知", unavailable: "不可用",
   partial: "部分覆盖", measured: "已测量", sinceCompact: "自上次 Compact",
   unknownSamples_one: "{{samples}} 个样本 · 覆盖范围未知",
   unknownSamples_other: "{{samples}} 个样本 · 覆盖范围未知",

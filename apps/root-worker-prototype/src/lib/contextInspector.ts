@@ -6,7 +6,7 @@ import type {
   ThreadItem,
 } from "../types";
 import { initText } from "../i18n/catalogs/initContext";
-import { readBrowserLocalStorage } from "./shared";
+import { isRecord, readBrowserLocalStorage } from "./shared";
 
 type ContextSectionPresentation = {
   kind: InitContextStructured["type"] | "exact";
@@ -405,12 +405,7 @@ export function findVisibleInjectedContextItem(
   return null;
 }
 
-type UnknownRecord = Record<string, unknown>;
 type ValueGuard = (value: unknown) => boolean;
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isInitContextThreadPreference(
   value: unknown,

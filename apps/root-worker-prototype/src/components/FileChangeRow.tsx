@@ -1,8 +1,9 @@
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useId, useRef } from "react";
 import { useI18n } from "../i18n/react";
 import type { Translator } from "../i18n";
 import "../i18n/catalogs/conversation";
 import { patchFileCounts, patchFileKind, patchFilePath, type RecordedFileChange, type PatchCounts } from "../lib/recordedFileChange";
+import { usePatchCompletionAnnouncement } from "../lib/usePatchCompletionAnnouncement";
 import { ChevronDownIcon } from "./icons";
 
 export type OpenRecordedPatch = (item: RecordedFileChange, index: number, trigger: HTMLElement) => void;
@@ -80,20 +81,11 @@ export const FileChangeRow = memo(function FileChangeRow({ item, isOpen = false,
   const id = useId();
   const headerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const previousStatus = useRef(item.status);
-  const announced = useRef(false);
-  const [announcement, setAnnouncement] = useState("");
   const status = patchStatus(item);
   const statusClass = patchStatusClass(status);
   const label = patchStatusLabel(t, status);
   const { total } = patchTotals(item);
-  useEffect(() => {
-    if (previousStatus.current === "inProgress" && ["completed", "failed", "declined"].includes(item.status) && !announced.current) {
-      announced.current = true;
-      setAnnouncement(`apply_patch · ${label}`);
-    }
-    previousStatus.current = item.status;
-  }, [item.status, label]);
+  const announcement = usePatchCompletionAnnouncement(item.status, label);
   return <article className="tool-row tool-v3-group" data-conversation-row="tool" data-conversation-entry-ids={item.id} data-conversation-entry-count="1">
     <div className="conversation-leading-column" aria-hidden="true" />
     <div className="message-main tool-v3-cluster patch-group">

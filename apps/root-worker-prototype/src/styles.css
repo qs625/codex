@@ -1721,10 +1721,6 @@ body.macos-window-chrome
   font-size: 11px;
 }
 
-.subtitle-separator {
-  color: #a8a29e;
-}
-
 .thread-chip {
   display: inline-flex;
   align-items: center;
@@ -2610,8 +2606,7 @@ body.macos-window-chrome
   white-space: nowrap;
 }
 
-.settings-provider-title span,
-.settings-provider-note {
+.settings-provider-title span {
   color: #78716c;
   font-size: 10px;
   line-height: 1.35;
@@ -6808,7 +6803,6 @@ button.input-fact-content {
   color: #94a3b8;
 }
 
-.conversation-annotation-audit-head,
 .conversation-annotation-audit footer {
   display: flex;
   align-items: center;
@@ -6816,27 +6810,9 @@ button.input-fact-content {
   gap: 8px;
 }
 
-.conversation-annotation-audit-head > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.conversation-annotation-audit-head span,
 .conversation-annotation-audit footer {
   color: #78716c;
   font-size: 10px;
-}
-
-.conversation-annotation-audit-head button {
-  min-height: 26px;
-  padding: 0 8px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 7px;
-  background: #fff;
-  color: #1d4ed8;
-  cursor: pointer;
 }
 
 .conversation-annotation-audit > a {
@@ -6845,20 +6821,6 @@ button.input-fact-content {
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.conversation-annotation-audit-selections {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.conversation-annotation-audit-selections span {
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: rgba(37, 99, 235, 0.07);
-  color: #1d4ed8;
-  font-size: 10px;
 }
 
 .conversation-annotation-audit p {
@@ -7010,12 +6972,6 @@ button.input-fact-content {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.terminal-header-actions {
-  display: flex;
-  flex: none;
-  gap: 5px;
 }
 
 .terminal-tab-strip {
@@ -7529,24 +7485,6 @@ button.input-fact-content {
   font-weight: 700;
 }
 
-.git-branch-pill {
-  display: flex;
-  min-width: 0;
-  max-width: 180px;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: rgba(59, 130, 246, 0.15);
-  color: #1d4ed8;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .git-ref-select-label {
   display: inline-flex;
   min-width: 0;
@@ -7588,7 +7526,6 @@ button.input-fact-content {
   opacity: 0.55;
 }
 
-.git-branch-pill svg,
 .git-icon-button svg {
   width: 18px;
   height: 18px;
@@ -8217,11 +8154,6 @@ button.input-fact-content {
   min-height: 0;
 }
 
-.preview-utility-label {
-  color: #44403c;
-  font-weight: 600;
-}
-
 .preview-lsp-button {
   height: 22px;
   padding: 0 9px;
@@ -8463,29 +8395,6 @@ button.input-fact-content {
 .empty-card p,
 .conversation-empty p {
   margin: 0;
-}
-
-.empty-card-actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.empty-card-actions input {
-  flex: 1;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid rgba(16, 24, 40, 0.12);
-  border-radius: 12px;
-  background: #ffffff;
-  outline: none;
-}
-
-.empty-card-actions button {
-  padding: 10px 14px;
-  border: 1px solid rgba(16, 24, 40, 0.12);
-  border-radius: 12px;
-  background: #ffffff;
 }
 
 .inline-note {
