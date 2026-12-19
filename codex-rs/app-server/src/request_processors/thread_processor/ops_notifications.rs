@@ -1,15 +1,27 @@
 use super::*;
 use crate::thread_state::reconcile_thread_name_projection_serialized;
+use app_server_protocol::ItemCompletedNotification;
 use app_server_protocol::ThreadStatusChangedNotification;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnItemsView;
 use app_server_protocol::TurnStatus;
-use app_server_protocol::item_event_to_server_notification;
-use app_server_protocol::item_event_to_server_notification_at;
 use app_server_protocol::thread_item_from_legacy_agent_message;
 use app_server_protocol::thread_item_from_legacy_user_message;
 use protocol::protocol::EventMsg;
+
+fn item_completed_notification(
+    thread_id: String,
+    turn_id: String,
+    item: ThreadItem,
+) -> ServerNotification {
+    ServerNotification::ItemCompleted(ItemCompletedNotification {
+        thread_id,
+        turn_id,
+        item,
+        completed_at_ms: chrono::Utc::now().timestamp_millis(),
+    })
+}
 
 impl ThreadRequestProcessor {
     pub(crate) async fn drain_background_tasks(&self) {
@@ -161,12 +173,7 @@ impl ThreadRequestProcessor {
                 }) else {
                     return;
                 };
-                ServerNotification::ItemCompleted(ItemCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn_id,
-                    item,
-                    completed_at_ms: chrono::Utc::now().timestamp_millis(),
-                })
+                item_completed_notification(thread_id_string, turn_id, item)
             }
             EventMsg::AgentMessage(payload) => {
                 let Some(item) = thread_item_from_legacy_agent_message(&payload, || {
@@ -174,56 +181,42 @@ impl ThreadRequestProcessor {
                 }) else {
                     return;
                 };
-                ServerNotification::ItemCompleted(ItemCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn_id,
-                    item,
-                    completed_at_ms: chrono::Utc::now().timestamp_millis(),
-                })
+                item_completed_notification(thread_id_string, turn_id, item)
             }
             EventMsg::AgentReasoning(payload) => {
-                ServerNotification::ItemCompleted(ItemCompletedNotification {
-                    thread_id: thread_id_string,
+                item_completed_notification(
+                    thread_id_string,
                     turn_id,
-                    item: ThreadItem::Reasoning {
+                    ThreadItem::Reasoning {
                         id: uuid::Uuid::new_v4().to_string(),
                         summary: vec![payload.text],
                         content: Vec::new(),
                         created_at_ms: None,
                     },
-                    completed_at_ms: chrono::Utc::now().timestamp_millis(),
-                })
+                )
             }
             EventMsg::AgentReasoningRawContent(payload) => {
-                ServerNotification::ItemCompleted(ItemCompletedNotification {
-                    thread_id: thread_id_string,
+                item_completed_notification(
+                    thread_id_string,
                     turn_id,
-                    item: ThreadItem::Reasoning {
+                    ThreadItem::Reasoning {
                         id: uuid::Uuid::new_v4().to_string(),
                         summary: Vec::new(),
                         content: vec![payload.text],
                         created_at_ms: None,
                     },
-                    completed_at_ms: chrono::Utc::now().timestamp_millis(),
-                })
+                )
             }
             EventMsg::Error(_) => {
                 return;
             }
             other => {
-                let notification = if matches!(
+                let notification = crate::request_processors::legacy_item_event_notification(
                     other,
-                    EventMsg::ImageGenerationBegin(_) | EventMsg::ImageGenerationEnd(_)
-                ) {
-                    item_event_to_server_notification_at(
-                        other,
-                        &thread_id_string,
-                        &turn_id,
-                        chrono::Utc::now().timestamp_millis(),
-                    )
-                } else {
-                    item_event_to_server_notification(other, &thread_id_string, &turn_id)
-                };
+                    &thread_id_string,
+                    &turn_id,
+                    || chrono::Utc::now().timestamp_millis(),
+                );
                 let Some(notification) = notification else {
                     return;
                 };

@@ -92,6 +92,8 @@ use app_server_protocol::SandboxMode;
 use app_server_protocol::SendAddCreditsNudgeEmailParams;
 use app_server_protocol::SendAddCreditsNudgeEmailResponse;
 use app_server_protocol::ServerNotification;
+use app_server_protocol::item_event_to_server_notification;
+use app_server_protocol::item_event_to_server_notification_at;
 use app_server_protocol::ServerRequestResolvedNotification;
 use app_server_protocol::SkillsConfigWriteParams;
 use app_server_protocol::SkillsConfigWriteResponse;
@@ -261,6 +263,7 @@ use protocol::models::ResponseItem;
 use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AgentStatus;
+use protocol::protocol::EventMsg;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::McpAuthStatus as CoreMcpAuthStatus;
 use protocol::protocol::Op;
@@ -621,6 +624,22 @@ pub(super) fn apply_env_overrides(
                 }
             }
         }
+    }
+}
+
+pub(crate) fn legacy_item_event_notification(
+    event: EventMsg,
+    thread_id: &str,
+    turn_id: &str,
+    now_ms: impl FnOnce() -> i64,
+) -> Option<ServerNotification> {
+    if matches!(
+        &event,
+        EventMsg::ImageGenerationBegin(_) | EventMsg::ImageGenerationEnd(_)
+    ) {
+        item_event_to_server_notification_at(event, thread_id, turn_id, now_ms())
+    } else {
+        item_event_to_server_notification(event, thread_id, turn_id)
     }
 }
 
