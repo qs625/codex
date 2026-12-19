@@ -3574,30 +3574,27 @@ function getRetainedUnmatchedTurn(
   turn: Turn,
   matcher: TurnItemMatcher,
 ): Turn[] {
-  const normalizedItems = turn.items;
-  const normalizedTurn = turn;
-
   if (
     !isTurnInFlight(turn) &&
     !isLiveDerivedCompletedAgentTurn(turn) &&
-    !normalizedItems.some(
+    !turn.items.some(
       (item) =>
         hasMatchingInitContextItem(matcher, item) ||
         hasMatchingReasoningItem(matcher, item),
     )
   ) {
-    return [normalizedTurn];
+    return [turn];
   }
 
-  const items = normalizedItems.filter(
+  const items = turn.items.filter(
     (item) => !consumeMatchingTurnItem(matcher, turn, item),
   );
   if (items.length === 0) {
     return [];
   }
   return [
-    items.length === normalizedItems.length
-      ? normalizedTurn
+    items.length === turn.items.length
+      ? turn
       : { ...turn, items },
   ];
 }
@@ -3614,20 +3611,18 @@ function dropDuplicatePendingAgentTurns(snapshot: Thread, updated: Thread) {
     const isPendingAgentTurn = turn.items.every(
       (item) => item.type === "agentMessage",
     );
-    const normalizedItems = turn.items;
-    const normalizedTurn = turn;
     if (snapshotTurnIds.has(turn.id) || !isPendingAgentTurn) {
-      return [normalizedTurn];
+      return [turn];
     }
-    const items = normalizedItems.filter(
+    const items = turn.items.filter(
       (item) => !consumeMatchingTurnItem(matcher, turn, item),
     );
     if (items.length === 0) {
       return [];
     }
     return [
-      items.length === normalizedItems.length
-        ? normalizedTurn
+      items.length === turn.items.length
+        ? turn
         : { ...turn, items },
     ];
   });

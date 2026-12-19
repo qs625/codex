@@ -43,32 +43,37 @@ function createThreadTransportRouter({ localClient, registry }) {
     return registry.resolveServerRequestId(requestId);
   }
 
+  function requireRemoteClient(requestId) {
+    if (typeof requestId !== "string" || !requestId.startsWith(REMOTE_REQUEST_PREFIX)) {
+      return null;
+    }
+    const owner = ownerForServerRequestId(requestId);
+    if (!owner) {
+      throw new Error("the remote app-server request is no longer pending");
+    }
+    const client = registry.clientFor(owner.threadId);
+    if (!client) {
+      throw new Error("the remote app-server connection is no longer open");
+    }
+    return { owner, client };
+  }
+
   async function respondToServerRequest(requestId, result) {
-    if (typeof requestId === "string" && requestId.startsWith(REMOTE_REQUEST_PREFIX)) {
-      const owner = ownerForServerRequestId(requestId);
-      if (!owner) {
-        throw new Error("the remote app-server request is no longer pending");
-      }
-      const client = registry.clientFor(owner.threadId);
-      if (!client) {
-        throw new Error("the remote app-server connection is no longer open");
-      }
-      return client.respondToServerRequest(owner.requestId, result);
+    const remote = requireRemoteClient(requestId);
+    if (remote) {
+      return remote.client.respondToServerRequest(remote.owner.requestId, result);
     }
     return localClient.respondToServerRequest(requestId, result);
   }
 
   async function rejectServerRequest(requestId, message, code) {
-    if (typeof requestId === "string" && requestId.startsWith(REMOTE_REQUEST_PREFIX)) {
-      const owner = ownerForServerRequestId(requestId);
-      if (!owner) {
-        throw new Error("the remote app-server request is no longer pending");
-      }
-      const client = registry.clientFor(owner.threadId);
-      if (!client) {
-        throw new Error("the remote app-server connection is no longer open");
-      }
-      return client.rejectServerRequest(owner.requestId, message, code);
+    const remote = requireRemoteClient(requestId);
+    if (remote) {
+      return remote.client.rejectServerRequest(
+        remote.owner.requestId,
+        message,
+        code,
+      );
     }
     return localClient.rejectServerRequest(requestId, message, code);
   }

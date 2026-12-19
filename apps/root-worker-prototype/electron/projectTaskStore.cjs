@@ -133,6 +133,36 @@ function truncateProgressText(text) {
   return `${value.slice(0, MAX_LIST_PROGRESS_TEXT_CHARS - 1).trimEnd()}\u2026`;
 }
 
+function requireProject(projectPath) {
+  const project = normalizeProjectPath(projectPath);
+  return project
+    ? { ok: true, project }
+    : storeError("invalidProjectPath", "A project path is required.");
+}
+
+function toProgressEntry(entry, truncateText = false) {
+  return {
+    seq: Number(entry.seq),
+    text: truncateText ? truncateProgressText(entry.text) : entry.text,
+    author: entry.author ?? null,
+    at: Number(entry.at),
+  };
+}
+
+function projectTaskRow(row, progress, description = row.description ?? "") {
+  return {
+    id: row.id,
+    title: row.title,
+    description,
+    status: row.status,
+    needsDecision: Number(row.needs_decision) === 1,
+    decisionPrompt: row.decision_prompt ?? null,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+    progress,
+  };
+}
+
 class ProjectTaskStore {
   /**
    * @param {object} options
@@ -270,10 +300,11 @@ class ProjectTaskStore {
 
   /** Whole-project snapshot in server order, plus the current version. */
   getSnapshot(projectPath) {
-    const project = normalizeProjectPath(projectPath);
-    if (!project) {
-      return storeError("invalidProjectPath", "A project path is required.");
+    const projectResult = requireProject(projectPath);
+    if (!projectResult.ok) {
+      return projectResult;
     }
+    const project = projectResult.project;
     const rows = this.db
       .prepare(
         `SELECT id, title, description, status, needs_decision, decision_prompt,
@@ -289,22 +320,12 @@ class ProjectTaskStore {
         WHERE task_id = ?
         ORDER BY seq DESC`,
     );
-    const tasks = rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      description: row.description ?? "",
-      status: row.status,
-      needsDecision: Number(row.needs_decision) === 1,
-      decisionPrompt: row.decision_prompt ?? null,
-      createdAt: Number(row.created_at),
-      updatedAt: Number(row.updated_at),
-      progress: progressStmt.all(row.id).map((entry) => ({
-        seq: Number(entry.seq),
-        text: entry.text,
-        author: entry.author ?? null,
-        at: Number(entry.at),
-      })),
-    }));
+    const tasks = rows.map((row) =>
+      projectTaskRow(
+        row,
+        progressStmt.all(row.id).map((entry) => toProgressEntry(entry)),
+      ),
+    );
     return {
       ok: true,
       version: this.getVersion(project),
@@ -338,10 +359,11 @@ class ProjectTaskStore {
    * The renderer's `snapshot` IPC keeps using `getSnapshot`, unchanged.
    */
   getListProjection(projectPath) {
-    const project = normalizeProjectPath(projectPath);
-    if (!project) {
-      return storeError("invalidProjectPath", "A project path is required.");
+    const projectResult = requireProject(projectPath);
+    if (!projectResult.ok) {
+      return projectResult;
     }
+    const project = projectResult.project;
     const rows = this.db
       .prepare(
         `SELECT id, title, description, status, needs_decision, decision_prompt,
@@ -365,25 +387,16 @@ class ProjectTaskStore {
         ORDER BY seq DESC
         LIMIT ?`,
     );
-    const tasks = rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      description: summarizeDescription(row.description),
-      status: row.status,
-      needsDecision: Number(row.needs_decision) === 1,
-      decisionPrompt: row.decision_prompt ?? null,
-      createdAt: Number(row.created_at),
-      updatedAt: Number(row.updated_at),
-      progress: recentProgressStmt
-        .all(row.id, MAX_LIST_PROGRESS_ENTRIES)
-        .map((entry) => ({
-          seq: Number(entry.seq),
-          text: truncateProgressText(entry.text),
-          author: entry.author ?? null,
-          at: Number(entry.at),
-        }))
-        .reverse(),
-    }));
+    const tasks = rows.map((row) =>
+      projectTaskRow(
+        row,
+        recentProgressStmt
+          .all(row.id, MAX_LIST_PROGRESS_ENTRIES)
+          .map((entry) => toProgressEntry(entry, true))
+          .reverse(),
+        summarizeDescription(row.description),
+      ),
+    );
     return {
       ok: true,
       version: this.getVersion(project),
@@ -402,10 +415,11 @@ class ProjectTaskStore {
     description = "",
     idempotencyKey,
   } = {}) {
-    const project = normalizeProjectPath(projectPath);
-    if (!project) {
-      return storeError("invalidProjectPath", "A project path is required.");
+    const projectResult = requireProject(projectPath);
+    if (!projectResult.ok) {
+      return projectResult;
     }
+    const project = projectResult.project;
     const normalizedTitle = nonEmptyText(title, MAX_TITLE_CHARS);
     if (!normalizedTitle) {
       return storeError("invalidTitle", "A task title is required.");
@@ -503,20 +517,22 @@ class ProjectTaskStore {
 
   /** Advance a task through todo -> doing -> done. Illegal moves are rejected. */
   setStatus({ projectPath, taskId, status } = {}) {
-    const project = normalizeProjectPath(projectPath);
-    if (!project) {
-      return storeError("invalidProjectPath", "A project path is required.");
+    const projectResult = requireProject(projectPath);
+    if (!projectResult.ok) {
+      return projectResult;
     }
+    const project = projectResult.project;
     if (!PROJECT_TASK_STATUSES.includes(status)) {
       return storeError(
         "invalidStatus",
         `Status must be one of ${PROJECT_TASK_STATUSES.join(", ")}.`,
       );
     }
-    const task = this.getTask(project, taskId);
-    if (!task) {
-      return storeError("taskNotFound", "Task does not exist in this project.");
+    const taskResult = this.requireTask(project, taskId);
+    if (!taskResult.ok) {
+      return taskResult;
     }
+    const task = taskResult.task;
     const fromIndex = PROJECT_TASK_STATUSES.indexOf(task.status);
     const toIndex = PROJECT_TASK_STATUSES.indexOf(status);
     // Re-asserting the current status is a no-op, not an error: a model retry
@@ -560,10 +576,11 @@ class ProjectTaskStore {
    * an `unchanged` no-op: no version bump, no broadcast.
    */
   updateTask({ projectPath, taskId, title, description } = {}) {
-    const project = normalizeProjectPath(projectPath);
-    if (!project) {
-      return storeError("invalidProjectPath", "A project path is required.");
+    const projectResult = requireProject(projectPath);
+    if (!projectResult.ok) {
+      return projectResult;
     }
+    const project = projectResult.project;
     // `null` means "not provided", same as an absent key: a stray JSON null
     // must never silently clear a description.
     const hasTitle = title !== undefined && title !== null;
@@ -586,10 +603,11 @@ class ProjectTaskStore {
     const normalizedDescription = hasDescription
       ? boundedText(description, MAX_DESCRIPTION_CHARS)
       : undefined;
-    const task = this.getTask(project, taskId);
-    if (!task) {
-      return storeError("taskNotFound", "Task does not exist in this project.");
+    const taskResult = this.requireTask(project, taskId);
+    if (!taskResult.ok) {
+      return taskResult;
     }
+    const task = taskResult.task;
     const nextTitle = hasTitle ? normalizedTitle : task.title;
     const nextDescription = hasDescription
       ? normalizedDescription
@@ -631,13 +649,14 @@ class ProjectTaskStore {
 
   /** Append one progress record; history is never rewritten. */
   appendProgress({ projectPath, taskId, text, author = null } = {}) {
-    const project = normalizeProjectPath(projectPath);
-    if (!project) {
-      return storeError("invalidProjectPath", "A project path is required.");
+    const projectResult = requireProject(projectPath);
+    if (!projectResult.ok) {
+      return projectResult;
     }
-    const task = this.getTask(project, taskId);
-    if (!task) {
-      return storeError("taskNotFound", "Task does not exist in this project.");
+    const project = projectResult.project;
+    const taskResult = this.requireTask(project, taskId);
+    if (!taskResult.ok) {
+      return taskResult;
     }
     const normalizedText = nonEmptyText(text, MAX_PROGRESS_TEXT_CHARS);
     if (!normalizedText) {
@@ -674,13 +693,14 @@ class ProjectTaskStore {
 
   /** Set the decision overlay. Does not change the three-state status. */
   requestDecision({ projectPath, taskId, prompt } = {}) {
-    const project = normalizeProjectPath(projectPath);
-    if (!project) {
-      return storeError("invalidProjectPath", "A project path is required.");
+    const projectResult = requireProject(projectPath);
+    if (!projectResult.ok) {
+      return projectResult;
     }
-    const task = this.getTask(project, taskId);
-    if (!task) {
-      return storeError("taskNotFound", "Task does not exist in this project.");
+    const project = projectResult.project;
+    const taskResult = this.requireTask(project, taskId);
+    if (!taskResult.ok) {
+      return taskResult;
     }
     const normalizedPrompt = nonEmptyText(prompt, MAX_DECISION_PROMPT_CHARS);
     if (!normalizedPrompt) {
@@ -694,13 +714,14 @@ class ProjectTaskStore {
 
   /** Clear the decision overlay. Does not change the three-state status. */
   resolveDecision({ projectPath, taskId } = {}) {
-    const project = normalizeProjectPath(projectPath);
-    if (!project) {
-      return storeError("invalidProjectPath", "A project path is required.");
+    const projectResult = requireProject(projectPath);
+    if (!projectResult.ok) {
+      return projectResult;
     }
-    const task = this.getTask(project, taskId);
-    if (!task) {
-      return storeError("taskNotFound", "Task does not exist in this project.");
+    const project = projectResult.project;
+    const taskResult = this.requireTask(project, taskId);
+    if (!taskResult.ok) {
+      return taskResult;
     }
     return this.writeDecision(project, taskId, false, null);
   }
@@ -750,23 +771,15 @@ class ProjectTaskStore {
           ORDER BY seq DESC`,
       )
       .all(row.id)
-      .map((entry) => ({
-        seq: Number(entry.seq),
-        text: entry.text,
-        author: entry.author ?? null,
-        at: Number(entry.at),
-      }));
-    return {
-      id: row.id,
-      title: row.title,
-      description: row.description ?? "",
-      status: row.status,
-      needsDecision: Number(row.needs_decision) === 1,
-      decisionPrompt: row.decision_prompt ?? null,
-      createdAt: Number(row.created_at),
-      updatedAt: Number(row.updated_at),
-      progress,
-    };
+      .map((entry) => toProgressEntry(entry));
+    return projectTaskRow(row, progress);
+  }
+
+  requireTask(project, taskId) {
+    const task = this.getTask(project, taskId);
+    return task
+      ? { ok: true, task }
+      : storeError("taskNotFound", "Task does not exist in this project.");
   }
 
   rollback() {
