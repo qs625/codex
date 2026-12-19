@@ -1027,9 +1027,7 @@ export function updateThreadItem(
     syntheticTurnStatus?: "running" | "completed";
   },
 ) {
-  const nextItem = normalizeThreadItemSnapshot(
-    applyItemTimestamps(item, timestamps),
-  );
+  const nextItem = applyItemTimestamps(item, timestamps);
   const targetTurnId = compactionTurnIdForItem(thread, nextItem) ?? turnId;
   const nextItemIsInitContext = initContextItemKey(nextItem) !== null;
   let shouldUpdateActiveCommandItems = false;
@@ -1358,16 +1356,11 @@ export function getThreadItemNotificationTargetThreadIds(
   notificationThreadId: string,
   item: ThreadItem,
 ) {
-  const recipientThreadId =
-    item.type === "collabAgentStatusUpdate" ||
-    (item.type === "collabAgentMessage" && item.operation === "childCompletion")
-      ? item.recipientThreadId
-      : null;
-  const senderThreadId =
-    item.type === "collabAgentStatusUpdate" ||
-    (item.type === "collabAgentMessage" && item.operation === "childCompletion")
-      ? item.senderThreadId
-      : null;
+  const isCompletionNotification = isCollabCompletionNotificationItem(item);
+  const recipientThreadId = isCompletionNotification
+    ? item.recipientThreadId
+    : null;
+  const senderThreadId = isCompletionNotification ? item.senderThreadId : null;
   return recipientThreadId &&
     recipientThreadId !== notificationThreadId &&
     senderThreadId === notificationThreadId
@@ -1386,7 +1379,12 @@ export function getThreadItemNotificationSyntheticTurnStatus(
     : undefined;
 }
 
-function isCollabCompletionNotificationItem(item: ThreadItem) {
+function isCollabCompletionNotificationItem(
+  item: ThreadItem,
+): item is Extract<
+  ThreadItem,
+  { type: "collabAgentStatusUpdate" | "collabAgentMessage" }
+> {
   return (
     item.type === "collabAgentStatusUpdate" ||
     (item.type === "collabAgentMessage" && item.operation === "childCompletion")
@@ -2708,21 +2706,20 @@ function findLatestCompactItemPosition(turns: Turn[]) {
 
 function normalizeTurnSnapshot(turn: Turn): Turn {
   const items = turn.items.reduce<ThreadItem[]>((normalizedItems, item) => {
-    const normalizedItem = normalizeThreadItemSnapshot(item);
-    if (isLegacyOrphanCommandOutputPlaceholder(normalizedItem)) {
+    if (isLegacyOrphanCommandOutputPlaceholder(item)) {
       return normalizedItems;
     }
     const existingIndex = normalizedItems.findIndex(
-      (item) =>
-        item.id === normalizedItem.id ||
-        isEquivalentInitContextItem(item, normalizedItem),
+      (candidate) =>
+        candidate.id === item.id ||
+        isEquivalentInitContextItem(candidate, item),
     );
     if (existingIndex === -1) {
-      return [...normalizedItems, normalizedItem];
+      return [...normalizedItems, item];
     }
     return normalizedItems.map((existing, index) =>
       index === existingIndex
-        ? mergeThreadItem(existing, normalizedItem)
+        ? mergeThreadItem(existing, item)
         : existing,
     );
   }, []);
@@ -3316,10 +3313,6 @@ function isTerminalImageGenerationStatus(status: string) {
   return status === "completed" || status === "failed";
 }
 
-function normalizeThreadItemSnapshot(item: ThreadItem): ThreadItem {
-  return item;
-}
-
 function legacyCompactionIdFromSummaryItemId(itemId: string) {
   const suffix = ":summary";
   return itemId.endsWith(suffix) ? itemId.slice(0, -suffix.length) : null;
@@ -3581,12 +3574,8 @@ function getRetainedUnmatchedTurn(
   turn: Turn,
   matcher: TurnItemMatcher,
 ): Turn[] {
-  const normalizedItems = turn.items.map(normalizeThreadItemSnapshot);
-  const normalizedTurn = normalizedItems.every(
-    (item, index) => item === turn.items[index],
-  )
-    ? turn
-    : { ...turn, items: normalizedItems };
+  const normalizedItems = turn.items;
+  const normalizedTurn = turn;
 
   if (
     !isTurnInFlight(turn) &&
@@ -3625,12 +3614,8 @@ function dropDuplicatePendingAgentTurns(snapshot: Thread, updated: Thread) {
     const isPendingAgentTurn = turn.items.every(
       (item) => item.type === "agentMessage",
     );
-    const normalizedItems = turn.items.map(normalizeThreadItemSnapshot);
-    const normalizedTurn = normalizedItems.every(
-      (item, index) => item === turn.items[index],
-    )
-      ? turn
-      : { ...turn, items: normalizedItems };
+    const normalizedItems = turn.items;
+    const normalizedTurn = turn;
     if (snapshotTurnIds.has(turn.id) || !isPendingAgentTurn) {
       return [normalizedTurn];
     }
