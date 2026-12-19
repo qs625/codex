@@ -114,7 +114,7 @@ test("the no-project branch invalidates the refresh gate", () => {
   );
   const nullBranch = source.slice(
     source.indexOf("if (!cwd) {"),
-    source.indexOf("setHasProject(true);"),
+    source.indexOf("if (loadedProjectRef.current !== null"),
   );
   assert.match(nullBranch, /refreshGateRef\.current\.invalidate\(\)/);
 });
@@ -917,7 +917,7 @@ test("the shared snapshot hook keeps the refresh gate and null-scope reset", () 
   // The null-scope branch must reset state and the gate together.
   const nullBranch = source.slice(
     source.indexOf("if (!cwd) {"),
-    source.indexOf("setHasProject(true);"),
+    source.indexOf("if (loadedProjectRef.current !== null"),
   );
   assert.match(nullBranch, /setState\(\{ status: "loading" \}\)/);
   assert.match(nullBranch, /refreshGateRef\.current\.invalidate\(\)/);
