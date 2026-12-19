@@ -309,7 +309,7 @@ fn previous_turn_settings_view(
 use self::session::approval_review_session_impl::GuardianReviewSessionManager;
 use crate::agents_md::AgentsMdManager;
 use crate::agents_md::UserInstructionsAssembly;
-use crate::rollout::map_session_init_error;
+use crate::session_rollout_init_error::map_session_init_error;
 use crate::runtime_shell_model as shell;
 use crate::runtime_shell_snapshot::ShellSnapshot;
 use crate::session_startup_prewarm::SessionStartupPrewarmHandle;
