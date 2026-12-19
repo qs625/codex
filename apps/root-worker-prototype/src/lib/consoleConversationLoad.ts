@@ -5,6 +5,7 @@
 // rely on: a failed `loadThread` always yields a non-empty error message.
 
 import { projectCloudAgentConversation } from "./cloudAgentConversation";
+import { toErrorMessage } from "./shared";
 import type { ConversationCell } from "../types";
 
 /**
@@ -71,8 +72,7 @@ function projectPayload(payload: unknown): ConsoleConversationLoadState {
     const cells = projectCloudAgentConversation(payload);
     return cells.length > 0 ? { status: "ready", cells } : { status: "empty" };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message.trim() : String(error).trim();
+    const message = toErrorMessage(error).trim();
     return { status: "error", message: message || CONSOLE_LOAD_ERROR_FALLBACK };
   }
 }

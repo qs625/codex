@@ -41,6 +41,7 @@ import {
   terminalTabTitle,
   terminalUserTabIndexes,
 } from "../lib/terminalTabLabel";
+import { toErrorMessage } from "../lib/shared";
 import type { Thread } from "../types";
 
 type TerminalPanelState = Awaited<
@@ -318,7 +319,7 @@ export function TerminalPanel({
           !disposed &&
           terminalStateRequestSeqRef.current.isCurrent(requestSeq)
         ) {
-          setLocalError(toTerminalError(error));
+          setLocalError(toErrorMessage(error));
         }
       });
     return () => {
@@ -353,7 +354,7 @@ export function TerminalPanel({
       })
       .catch((error) => {
         if (terminalStateRequestSeqRef.current.isCurrent(requestSeq)) {
-          setLocalError(toTerminalError(error));
+          setLocalError(toErrorMessage(error));
         }
       });
   }, [
@@ -391,7 +392,7 @@ export function TerminalPanel({
         requestTerminalViewportFocus(activeTerminalTabId);
         setLocalError(null);
       })
-      .catch((error) => setLocalError(toTerminalError(error)));
+      .catch((error) => setLocalError(toErrorMessage(error)));
   }, [
     activeTerminalTabId,
     isManagerVariant,
@@ -425,7 +426,7 @@ export function TerminalPanel({
         requestTerminalViewportFocus(focusTerminalTabRequest.tabId);
         setLocalError(null);
       })
-      .catch((error) => setLocalError(toTerminalError(error)));
+      .catch((error) => setLocalError(toErrorMessage(error)));
   }, [
     focusTerminalTabRequest,
     isManagerVariant,
@@ -521,7 +522,7 @@ export function TerminalPanel({
           ) {
             void window.codexDesktop
               .resizeTerminal({ tabId: mountedTabId, size: next })
-              .catch((error) => setLocalError(toTerminalError(error)));
+              .catch((error) => setLocalError(toErrorMessage(error)));
           }
         };
         syncTerminalSizeRef.current = sendSize;
@@ -545,7 +546,7 @@ export function TerminalPanel({
               tabId: mountedTabId,
               deltaBase64: encodeUtf8(data),
             })
-            .catch((error) => setLocalError(toTerminalError(error)));
+            .catch((error) => setLocalError(toErrorMessage(error)));
         });
         binarySubscription = terminal.onBinary((data) => {
           if (gate.isReplaying()) {
@@ -564,7 +565,7 @@ export function TerminalPanel({
               tabId: mountedTabId,
               deltaBase64: encodeBinary(data),
             })
-            .catch((error) => setLocalError(toTerminalError(error)));
+            .catch((error) => setLocalError(toErrorMessage(error)));
         });
         const shouldReplayAtRecordedSize =
           Boolean(mountedTab.replayBase64) && resizeToRecordedReplaySize();
@@ -646,7 +647,7 @@ export function TerminalPanel({
       })
       .catch((error) => {
         if (!disposed) {
-          setLocalError(toTerminalError(error));
+          setLocalError(toErrorMessage(error));
         }
       });
 
@@ -781,7 +782,7 @@ export function TerminalPanel({
         setState(nextState);
         setLocalError(null);
       })
-      .catch((error) => setLocalError(toTerminalError(error)));
+      .catch((error) => setLocalError(toErrorMessage(error)));
   };
 
   const createTerminal = (options: { bindWorkspaceTab?: boolean } = {}) => {
@@ -814,7 +815,7 @@ export function TerminalPanel({
           }
         }
       })
-      .catch((error) => setLocalError(toTerminalError(error)))
+      .catch((error) => setLocalError(toErrorMessage(error)))
       .finally(() => {
         if (options.bindWorkspaceTab) {
           workspaceTerminalCreatePendingRef.current = false;
@@ -903,7 +904,7 @@ export function TerminalPanel({
                             setLocalError(null);
                           })
                           .catch((error) =>
-                            setLocalError(toTerminalError(error)),
+                            setLocalError(toErrorMessage(error)),
                           );
                       }}
                       onDoubleClick={() =>
@@ -1168,8 +1169,4 @@ function isInteractive(
   status: "starting" | "running" | "exited" | "lost",
 ): boolean {
   return status === "running";
-}
-
-function toTerminalError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

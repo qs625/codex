@@ -11,6 +11,7 @@ import {
   type CloudAgentFailure,
   type CloudAgentResult,
 } from "./cloudAgent";
+import { toErrorMessage } from "./shared";
 
 type Bridge = {
   listCloudAgentInstances?: () => Promise<unknown>;
@@ -97,7 +98,7 @@ async function invoke(
     return {
       ok: false,
       code: "unreachable",
-      message: error instanceof Error ? error.message : String(error),
+      message: toErrorMessage(error),
     };
   }
 }

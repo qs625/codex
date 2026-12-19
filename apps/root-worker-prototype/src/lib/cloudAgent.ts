@@ -4,7 +4,7 @@
 // This module only normalizes payloads and formats the creation timestamp
 // (presentation only). It never derives expiry or status from the local clock.
 
-import { text } from "./shared";
+import { objectOrNull, stringOrNull, text } from "./shared";
 
 export type CloudAgentStatus = "running" | "stopped" | "failed" | "unknown";
 export type CloudAgentIdentity = "bot" | "bot+user" | "unknown";
@@ -89,14 +89,11 @@ export type CloudAgentApi = {
 };
 
 function nullableText(value: unknown): string | null {
-  const trimmed = text(value);
-  return trimmed ? trimmed : null;
+  return stringOrNull(value);
 }
 
 function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return objectOrNull(value) ?? {};
 }
 
 const RUNNING = new Set(["running", "active", "运行中"]);

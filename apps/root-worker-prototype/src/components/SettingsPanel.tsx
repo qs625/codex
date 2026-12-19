@@ -752,7 +752,7 @@ export function AndroidConnectionSection({
       .catch((error: unknown) => {
         if (!cancelled) {
           setQrDataUrl(null);
-          setQrError(error instanceof Error ? error.message : String(error));
+          setQrError(toErrorMessage(error));
         }
       });
     return () => {
