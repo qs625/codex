@@ -1,6 +1,7 @@
 "use strict";
 
 const { errorMessage } = require("./errorMessage.cjs");
+const { nullableTrimmed: normalizeString } = require("./textNormalize.cjs");
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -1082,10 +1083,6 @@ function assertSuccessfulSpawn(result, label) {
       `${label} exited with ${String(result?.status)}${stderr ? `: ${stderr}` : ""}`,
     );
   }
-}
-
-function normalizeString(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 module.exports = {

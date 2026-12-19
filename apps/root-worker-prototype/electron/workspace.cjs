@@ -2,6 +2,7 @@ const path = require("node:path");
 const fsSync = require("node:fs");
 const fs = require("node:fs/promises");
 const os = require("node:os");
+const { currentResourcesPath } = require("./environment.cjs");
 
 const PACKAGED_SOURCE_WORKSPACE_DIR_NAME = "source_workspace";
 const MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME = "instructions";
@@ -159,12 +160,6 @@ function isPackagedApp(options = {}) {
       path.basename(path.dirname(resourcesPath)) === "Contents" &&
       resourcesPath.endsWith(path.join(".app", "Contents", "Resources")),
   );
-}
-
-function currentResourcesPath() {
-  return typeof process.resourcesPath === "string"
-    ? process.resourcesPath
-    : null;
 }
 
 module.exports = {

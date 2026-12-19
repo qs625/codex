@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { nullableTrimmed: normalizeString } = require("./textNormalize.cjs");
 
 const RUNTIME_LAUNCHER_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
@@ -224,10 +225,6 @@ function requiredString(value) {
     throw new Error("Runtime launcher argument must be a non-empty string");
   }
   return value;
-}
-
-function normalizeString(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 module.exports = {

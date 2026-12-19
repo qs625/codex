@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { currentResourcesPath } = require("./environment.cjs");
 
 const PACKAGED_COMPACT_PROMPT_RELATIVE_PATH = path.join(
   "default-config",
@@ -146,12 +147,6 @@ function findSourceCompactPromptSeedPath(options = {}) {
     }
   }
   return null;
-}
-
-function currentResourcesPath() {
-  return typeof process.resourcesPath === "string"
-    ? process.resourcesPath
-    : null;
 }
 
 module.exports = {

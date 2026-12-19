@@ -12,6 +12,7 @@
 // errors, or returned to the renderer.
 
 const { errorMessage } = require("./errorMessage.cjs");
+const { trimmed, typedError } = require("./textNormalize.cjs");
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -25,14 +26,6 @@ const LOGIN_FILE_NAME = "cloud-login.json";
 const SESSION_COOKIE_NAME = "morpheus_session";
 const DEFAULT_LOGIN_TIMEOUT_MS = 3 * 60_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 20_000;
-
-function trimmed(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : "";
-}
-
-function typedError(code, message, extra = {}) {
-  return { ok: false, code, message, ...extra };
-}
 
 /// `$MORPHEUS_HOME/cloud-login.json`, mirroring `controlConfigPath`.
 function cloudLoginPath(env = process.env) {

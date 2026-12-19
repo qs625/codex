@@ -1,6 +1,7 @@
 "use strict";
 
 const { errorMessage } = require("./errorMessage.cjs");
+const { nullableTrimmed: normalizeReason } = require("./textNormalize.cjs");
 
 const { errorResult, okResult } = require("./mcpResult.cjs");
 
@@ -36,10 +37,6 @@ const requestRuntimeRestartTool = {
     additionalProperties: false,
   },
 };
-
-function normalizeReason(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
 
 /// Execute one `request_runtime_restart` call.
 ///

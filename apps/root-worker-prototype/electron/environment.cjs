@@ -145,8 +145,15 @@ function usableShell(shell) {
   return shell;
 }
 
+function currentResourcesPath() {
+  return typeof process.resourcesPath === "string"
+    ? process.resourcesPath
+    : null;
+}
+
 module.exports = {
   resolveCargoCommand,
   buildDesktopEnvironment,
   buildDesktopPath,
+  currentResourcesPath,
 };

@@ -8,7 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { EventEmitter } = require("node:events");
-const { buildDesktopEnvironment } = require("./environment.cjs");
+const { buildDesktopEnvironment, currentResourcesPath } = require("./environment.cjs");
 const { ensureMorpheusHomeDefaults } = require("./homeDefaults.cjs");
 const {
   ensureMorpheusSourceInstructionSync,
@@ -1330,12 +1330,6 @@ function findWorkspacePath(relativePath, options = {}) {
     }
   }
   return null;
-}
-
-function currentResourcesPath() {
-  return typeof process.resourcesPath === "string"
-    ? process.resourcesPath
-    : null;
 }
 
 function resolvePrototypeMorpheusHome(baseEnv = process.env) {
