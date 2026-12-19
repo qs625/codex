@@ -479,17 +479,7 @@ impl OutgoingMessageSender {
 
     pub(crate) async fn cancel_all_requests(&self, error: Option<JSONRPCErrorError>) {
         let entries = self.pending_server_requests.drain_all().await;
-
-        for entry in entries {
-            self.analytics_events_client
-                .track_server_request_aborted(now_unix_timestamp_ms(), entry.request.id().clone());
-            if let Some(error) = error.as_ref()
-                && let Err(err) = entry.callback.send(Err(error.clone()))
-            {
-                let request_id = entry.request.id();
-                warn!("could not notify callback for {request_id:?} due to: {err:?}");
-            }
-        }
+        self.abort_pending_entries(entries, error).await;
     }
 
     async fn take_request_callback(
@@ -517,7 +507,14 @@ impl OutgoingMessageSender {
             .pending_server_requests
             .drain_for_thread(thread_id)
             .await;
+        self.abort_pending_entries(entries, error).await;
+    }
 
+    async fn abort_pending_entries(
+        &self,
+        entries: Vec<PendingCallbackEntry>,
+        error: Option<JSONRPCErrorError>,
+    ) {
         for entry in entries {
             self.analytics_events_client
                 .track_server_request_aborted(now_unix_timestamp_ms(), entry.request.id().clone());
@@ -525,7 +522,7 @@ impl OutgoingMessageSender {
                 && let Err(err) = entry.callback.send(Err(error.clone()))
             {
                 let request_id = entry.request.id();
-                warn!("could not notify callback for {request_id:?} due to: {err:?}",);
+                warn!("could not notify callback for {request_id:?} due to: {err:?}");
             }
         }
     }
