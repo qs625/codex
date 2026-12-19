@@ -48,13 +48,11 @@ export function AgentTreeNode({
   const statusLabel = node.isPlaceholder
     ? node.path
     : treeThreadLifecycleStatusLabelForNode(node);
-  const roleLabel = node.thread ? node.path : null;
   const displayLabel = node.isPlaceholder
     ? node.label
     : formatAgentTreeDisplayLabel(node.label);
   const accessibleLabel = [
     node.label,
-    roleLabel,
     statusLabel,
     count > 0 ? tConversation("descendants", { count }) : null,
     isDeleting ? tConversation("deleting") : null,
@@ -122,11 +120,6 @@ export function AgentTreeNode({
         <span className="tree-node-copy">
           <span className="tree-node-identity">
             <strong title={node.label}>{displayLabel}</strong>
-            {roleLabel ? (
-              <span className="tree-node-role" title={roleLabel}>
-                {roleLabel}
-              </span>
-            ) : null}
           </span>
           <span className="tree-node-status">{statusLabel}</span>
         </span>

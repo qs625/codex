@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云端登录进配置页 · review</title>
+<style>
+:root{--bg:#fafaf9;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.14);--text:#1d1d1f;--muted:#78716c;--accent:#3b6ef5;--ok:#16a34a;--r:14px}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:var(--bg);color:var(--text);font-family:"SF Pro Display","Segoe UI",sans-serif;font-size:14px;line-height:1.62;-webkit-font-smoothing:antialiased}
+.layout{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:22px 12px 32px;border-right:1px solid var(--line);background:rgba(250,250,249,.94)}
+nav.toc .brand{font-size:11px;letter-spacing:.04em;color:var(--muted);margin-bottom:14px;line-height:1.5}
+nav.toc ol{list-style:none;margin:0;padding:0}nav.toc li{margin:0 0 1px}
+nav.toc a{display:block;padding:5px 8px;border-radius:8px;color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.4}
+nav.toc a:hover{background:rgba(0,0,0,.05)}nav.toc a .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:7px}
+nav.toc .sep{height:1px;background:var(--line);margin:10px 6px}
+main{padding:30px 38px 92px;max-width:1120px}
+section{scroll-margin-top:18px;padding-bottom:28px;margin-bottom:28px;border-bottom:1px solid var(--line)}section:last-of-type{border-bottom:0}
+h1{font-size:21px;line-height:1.35;margin:0 0 7px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:15.5px;margin:0 0 5px;font-weight:650}h2 .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px;font-weight:500}
+h3{font-size:12.5px;margin:16px 0 5px;font-weight:650;color:var(--muted);letter-spacing:.02em}
+p{margin:6px 0}p.sub,.lead{color:var(--muted);font-size:13px}.lead{margin-bottom:16px}
+figure{margin:12px 0 0}
+button.shot{display:block;width:100%;padding:0;margin:0;border:1px solid var(--line2);border-radius:var(--r);background:#fff;cursor:zoom-in;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+button.shot:hover{border-color:rgba(0,0,0,.24)}button.shot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.shot img{display:block;width:100%;height:auto}
+figcaption{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap}
+.pair{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.pair-wide{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.label{font-size:11px;letter-spacing:.04em;color:var(--muted);margin:0 0 5px;font-weight:600}
+.note{border-left:2px solid var(--line2);padding:2px 0 2px 12px;color:var(--muted);font-size:13px;margin:12px 0}
+.refgap{border:1px dashed rgba(178,59,59,.4);border-radius:12px;padding:12px 14px;background:#fdf7f7;color:#7c3a3a;font-size:12.5px;line-height:1.55}.refgap b{display:block;margin-bottom:4px;font-size:12px}
+ul.tight{margin:5px 0;padding-left:18px}ul.tight li{margin:2px 0}
+code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:12px;background:rgba(0,0,0,.05);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:12.5px;margin:9px 0}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:650;font-size:11.5px;letter-spacing:.02em}.tablewrap{overflow-x:auto}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:5px;border:1px solid var(--line2);color:var(--muted)}.tag.ok{color:var(--ok);border-color:rgba(31,138,76,.35)}
+.refbox{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}.stepmeta{font-size:12px;color:var(--muted);margin:0 0 8px}
+dialog.review-lightbox{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100vw;height:100vh;overflow:hidden}
+dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
+.review-lightbox__dialog{position:relative;width:96vw;height:94vh;max-width:96vw;max-height:94vh;margin:3vh auto;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.review-lightbox__image{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:10px;background:#fff}
+.review-lightbox__caption{color:rgba(255,255,255,.84);font-size:12.5px;margin-top:10px;text-align:center;max-width:90vw}
+.review-lightbox__close{position:absolute;top:-6px;right:-6px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(20,20,22,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer}
+.review-lightbox__close:focus-visible{outline:2px solid #fff;outline-offset:2px}body.lb-open{overflow:hidden}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}nav.toc{position:sticky;top:0;height:auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}main{padding:20px 16px 72px}.pair,.pair-wide,.grid2{grid-template-columns:1fr}.review-lightbox__dialog{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}.review-lightbox__image{border-radius:0}.review-lightbox__close{top:8px;right:8px;width:44px;height:44px}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="设计步骤目录">
+<div class="brand">云端登录 · 配置页账号区</div>
+<ol>
+<li><a href="#baseline"><span class="n">00</span>真实 baseline 与问题</a></li>
+<li><a href="#step-01"><span class="n">01</span>账号页 · 未登录</a></li>
+<li><a href="#step-02"><span class="n">02</span>登录中</a></li>
+<li><a href="#step-03"><span class="n">03</span>登录失败</a></li>
+<li><a href="#step-04"><span class="n">04</span>已登录</a></li>
+<li><a href="#step-05"><span class="n">05</span>退出登录</a></li>
+</ol>
+<div class="sep"></div>
+<ol>
+<li><a href="#contract"><span class="n">C</span>交互 contract</a></li>
+<li><a href="#brief"><span class="n">B</span>实现 brief</a></li>
+<li><a href="#accept"><span class="n">A</span>验收矩阵</a></li>
+<li><a href="#refs"><span class="n">R</span>参考与缺口</a></li>
+</ol>
+</nav>
+<main>
+<h1>把云端登录做进配置页：Config 新增「账号」区</h1>
+<p class="lead">云端登录（control service 的 <code>cloudLogin()</code> / <code>cloudStatus()</code> / <code>cloudLogout()</code>）目前只挂在左侧「云端」tab 的账号条上，且当前安装态云端 tab 为空。本稿在 Config 工作区左侧导航顶部新增「账号」页：一个卡片承载未登录 / 登录中 / 失败 / 已登录四态与登录、取消、退出动作；配置页成为登录主入口，左侧云端 tab 账号条保留为状态镜像与快捷入口，共用同一 <code>cloudStatus()</code> 来源。</p>
+
+<section id="baseline" data-review-status="self-checked">
+<h2><span class="n">00</span>真实 baseline 与问题</h2>
+<p class="sub">当前安装态（2026-12-20 截取）：Config 工作区顶部为「用户默认配置 / 当前 Thread 配置」分段，左侧纵向导航为 Config / Provider / 指令 / Compact / Skill / 应用，右侧是用户 Config 表单，底部为「无未保存更改 · 放弃更改 · 保存」。左侧「云端」tab 当前为空态（只有「云端 AGENT —」与设置）。</p>
+<div class="pair">
+<figure><p class="label">Baseline · Config 工作区（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-config-workspace.png" data-caption="当前 Config 工作区：左侧导航 Config / Provider / 指令 / Compact / Skill / 应用，没有任何账号或云端登录入口；右侧为配置表单。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 1810×2094"><img src="assets/baseline-config-workspace.png" alt="Morpheus 当前 Config 工作区截图：左侧纵向导航与右侧用户 Config 表单"></button><figcaption><span>真实 baseline</span><span class="src">1810×2094</span></figcaption></figure>
+<figure><p class="label">Baseline · 左侧云端 tab（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-cloud-sidebar.png" data-caption="当前左侧云端 tab：空态，没有账号条，也没有登录入口。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 696×2094"><img src="assets/baseline-cloud-sidebar.png" alt="Morpheus 当前左侧云端 tab 截图：云端 AGENT 空态"></button><figcaption><span>真实 baseline</span><span class="src">696×2094</span></figcaption></figure>
+</div>
+<h3>要解决的问题</h3>
+<ul class="tight">
+<li><b>登录入口不在配置页</b>：Config 是用户配置身份、Provider、Skill 的地方，但没有账号区；云端登录只存在于左侧云端 tab 的账号条，用户找不到。</li>
+<li><b>当前安装态没有可见入口</b>：云端 tab 为空态，账号条未渲染，登录态与入口都不可见。</li>
+<li><b>状态分散</b>：未登录 / 登录中 / 失败 / 已登录只在左侧一条窄条里表达，错误与重试空间不足。</li>
+</ul>
+</section>
+
+<section id="step-01" data-review-step="1" data-review-status="self-checked">
+<h2><span class="n">01</span>账号页 · 未登录（配置页新入口）</h2>
+<p class="sub">用户在 Config 工作区左侧导航点「账号」（位于 Config 之上，与现有导航项同样只有文字标签；选中态沿用现有导航的蓝色左边条 + 浅蓝底）。右侧渲染「云端账号」页：标题 + 一张卡片（灰底圆形头像占位 / 粗体「未登录」/ 灰色副行「登录后连接云端 Agent 与对话」/ 右侧黑色主按钮「登录」）。不显示「用户默认配置 / 当前 Thread 配置」分段，不显示 Config 底部保存栏。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-01-unlogged.png" data-caption="账号页未登录：左侧导航「账号」选中并位于最上；右侧「云端账号」标题下是一张卡片：头像占位、未登录、登录后连接云端 Agent 与对话、黑色「登录」按钮。" data-source="image_gen 视觉稿 · 1536×1024 · 非运行截图"><img src="assets/state-01-unlogged.png" alt="账号页未登录：左侧导航「账号」选中并位于最上；右侧「云端账号」标题下是一张卡片：头像占位、未登录、登录后连接云端 Agent 与对话、黑色「登录」按钮。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1536×1024 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Codex 设置导航（账号入口置顶）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-settings-navigation.png" data-caption="Codex 设置左侧导航：在分组顶部放「账户 / 个人资料」等个人账号入口，其余设置项在其下。" data-source="真实参考截图 · 原归档 config-workspace-tab/assets/reference-official-settings-navigation-20261110.png"><img src="assets/ref-codex-settings-navigation.png" alt="Codex 设置左侧导航：在分组顶部放「账户 / 个人资料」等个人账号入口，其余设置项在其下。"></button><p class="stepmeta"><b>采用：</b>设置导航顶部放个人账号入口，其余项顺延；主区单卡片、单主按钮。<br><b>拒绝：</b>不引入搜索框、分组标题或侧栏二级列表；不在主区放登录表单或二维码。</p></div>
+</div>
+<figure><p class="label">对照 · 当前 baseline</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-config-workspace.png" data-caption="对照 baseline：Config 工作区左侧导航没有「账号」项，右侧为配置表单。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 1810×2094"><img src="assets/baseline-config-workspace.png" alt="当前 Config 工作区 baseline，用于对照本步骤改动"></button><figcaption><span>真实 baseline</span><span class="src">1810×2094</span></figcaption></figure>
+</section>
+
+<section id="step-02" data-review-step="2" data-review-status="self-checked">
+<h2><span class="n">02</span>登录中（系统浏览器授权）</h2>
+<p class="sub">点「登录」调用现有 <code>window.morpheus.cloudLogin()</code>：主进程打开系统浏览器走 ByteCloud OAuth，本地 loopback 等回调（超时 3 分钟）。卡片保持单卡：标题仍「未登录」，副行换为「正在登录…请在浏览器完成授权」，右侧主按钮变为文字按钮「取消」；期间按钮禁用重复触发，不显示加载页或跳转页。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-02-pending.png" data-caption="登录中：卡片副行变为「正在登录…请在浏览器完成授权」，右侧主按钮变为灰色文字按钮「取消」，其余布局不变。" data-source="image_gen 视觉稿 · 1536×1024 · 非运行截图"><img src="assets/state-02-pending.png" alt="登录中：卡片副行变为「正在登录…请在浏览器完成授权」，右侧主按钮变为灰色文字按钮「取消」，其余布局不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1536×1024 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Microsoft 外部浏览器授权</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权页：授权动作在浏览器完成，客户端只显示进行中状态与取消。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权页：授权动作在浏览器完成，客户端只显示进行中状态与取消。"></button><p class="stepmeta"><b>采用：</b>授权在系统浏览器完成，客户端只保留进行中状态与取消。<br><b>拒绝：</b>不在应用内嵌登录页、不展示授权 URL / state / session，不自动重试。</p></div>
+</div>
+<figure><p class="label">对照 · 当前 baseline</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-config-workspace.png" data-caption="对照 baseline：Config 工作区左侧导航没有「账号」项，右侧为配置表单。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 1810×2094"><img src="assets/baseline-config-workspace.png" alt="当前 Config 工作区 baseline，用于对照本步骤改动"></button><figcaption><span>真实 baseline</span><span class="src">1810×2094</span></figcaption></figure>
+</section>
+
+<section id="step-03" data-review-step="3" data-review-status="self-checked">
+<h2><span class="n">03</span>登录失败（卡片内轻提示）</h2>
+<p class="sub"><code>cloudLogin()</code> 返回 typed 错误时，卡片保持「未登录」：副行换成红色一句话（按 code 映射），右侧恢复黑色「登录」按钮可直接重试；不弹窗、不跳页、不显示原始 message。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-03-error.png" data-caption="登录失败：卡片副行变为红色「登录超时，请重试」，右侧恢复黑色「登录」按钮；头像、标题与其余布局不变。" data-source="image_gen 视觉稿 · 1536×1024 · 非运行截图"><img src="assets/state-03-error.png" alt="登录失败：卡片副行变为红色「登录超时，请重试」，右侧恢复黑色「登录」按钮；头像、标题与其余布局不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1536×1024 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Microsoft 外部浏览器授权（失败原位重试）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权：授权失败后在原位置提示并可重新发起，不跳转新页面。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权：授权失败后在原位置提示并可重新发起，不跳转新页面。"></button><p class="stepmeta"><b>采用：</b>失败提示在原卡片内原位出现，主按钮恢复可重试。<br><b>拒绝：</b>不展示原始错误 message、URL、session、ticket；不弹 toast 墙或错误页。</p></div>
+</div>
+<figure><p class="label">对照 · 当前 baseline</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-config-workspace.png" data-caption="对照 baseline：Config 工作区左侧导航没有「账号」项，右侧为配置表单。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 1810×2094"><img src="assets/baseline-config-workspace.png" alt="当前 Config 工作区 baseline，用于对照本步骤改动"></button><figcaption><span>真实 baseline</span><span class="src">1810×2094</span></figcaption></figure>
+</section>
+
+<section id="step-04" data-review-step="4" data-review-status="self-checked">
+<h2><span class="n">04</span>已登录（账号信息 + 退出）</h2>
+<p class="sub"><code>cloudStatus()</code> 返回 <code>loggedIn: true</code> 后，卡片头像换为浅蓝底首字母，标题为 <code>username</code>，副行「已登录云端账号」，右侧主按钮变为文字按钮「退出登录」。不展示 session / 过期时间 / 连接列表。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-04-loggedin.png" data-caption="已登录：卡片头像为浅蓝底「马」，标题「马诗麒」，副行「已登录云端账号」，右侧为文字按钮「退出登录」。" data-source="image_gen 视觉稿 · 1536×1024 · 非运行截图"><img src="assets/state-04-loggedin.png" alt="已登录：卡片头像为浅蓝底「马」，标题「马诗麒」，副行「已登录云端账号」，右侧为文字按钮「退出登录」。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1536×1024 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Chatbox 设置页账号/凭据卡片</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-chatbox-account.png" data-caption="Chatbox 的模型 Provider 设置：账号/凭据类信息集中在设置页单卡片内展示，操作按钮在卡片右侧。" data-source="真实参考截图 · 原归档 provider-config-integration/assets/reference-chatbox-provider.png"><img src="assets/ref-chatbox-account.png" alt="Chatbox 的模型 Provider 设置：账号/凭据类信息集中在设置页单卡片内展示，操作按钮在卡片右侧。"></button><p class="stepmeta"><b>采用：</b>账号信息集中在设置页单卡片，操作按钮在卡片右侧。<br><b>拒绝：</b>不在卡片内展示密钥、session 或连接明细；不复制其多列布局。</p></div>
+</div>
+<figure><p class="label">对照 · 当前 baseline</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-config-workspace.png" data-caption="对照 baseline：Config 工作区左侧导航没有「账号」项，右侧为配置表单。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 1810×2094"><img src="assets/baseline-config-workspace.png" alt="当前 Config 工作区 baseline，用于对照本步骤改动"></button><figcaption><span>真实 baseline</span><span class="src">1810×2094</span></figcaption></figure>
+</section>
+
+<section id="step-05" data-review-step="5" data-review-status="self-checked">
+<h2><span class="n">05</span>退出登录（回到未登录）</h2>
+<p class="sub">点「退出登录」调用现有 <code>window.morpheus.cloudLogout()</code>：成功后卡片立即回到未登录态（头像占位 / 未登录 / 灰色副行 / 黑色「登录」）；若返回 <code>logout_failed</code>，保留已登录卡片并在副行显示红字「退出失败，请重试」。退出同时通知左侧云端 tab 账号条与云端连接状态刷新。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-01-unlogged.png" data-caption="退出成功后回到未登录卡片：头像占位、未登录、登录后连接云端 Agent 与对话、黑色「登录」按钮。" data-source="image_gen 视觉稿 · 1536×1024 · 非运行截图"><img src="assets/state-01-unlogged.png" alt="退出成功后回到未登录卡片：头像占位、未登录、登录后连接云端 Agent 与对话、黑色「登录」按钮。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1536×1024 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 外部授权（退出即回未登录）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="外部浏览器授权流程：退出后回到未登录状态，由用户主动重新发起授权。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="外部浏览器授权流程：退出后回到未登录状态，由用户主动重新发起授权。"></button><p class="stepmeta"><b>采用：</b>退出后直接回未登录卡片，由用户主动重新登录。<br><b>拒绝：</b>不做二次确认弹窗（退出不丢数据）；不自动重新登录。</p></div>
+</div>
+<figure><p class="label">对照 · 当前 baseline</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-config-workspace.png" data-caption="对照 baseline：Config 工作区左侧导航没有「账号」项，右侧为配置表单。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 1810×2094"><img src="assets/baseline-config-workspace.png" alt="当前 Config 工作区 baseline，用于对照本步骤改动"></button><figcaption><span>真实 baseline</span><span class="src">1810×2094</span></figcaption></figure>
+</section>
+
+<section id="contract" data-review-status="self-checked">
+<h2><span class="n">C</span>交互 contract</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>范围</th><th>契约</th></tr></thead>
+<tbody>
+<tr><td>导航入口</td><td>Config 工作区左侧导航（<code>sections</code>）顶部新增 <code>account</code> 项，位于 <code>config</code> 之上，标签「账号」（与现有导航项一致：纯文字、无图标；选中态沿用现有导航样式）；其余项顺序不变。沿用现有 <code>role="tablist"</code> / <code>role="tab"</code> / <code>aria-selected</code> / 方向键切换；新增 <code>data-section="account"</code>。</td></tr>
+<tr><td>页面结构</td><td>选中「账号」时：不渲染「用户默认配置 / 当前 Thread 配置」分段，不渲染 Config 的底部保存栏与草稿/冲突条（与现有「应用」页一致）；主区只渲染标题「云端账号」与一张账号卡片，不读写配置文件、不进入 dirty 判定。</td></tr>
+<tr><td>卡片内容</td><td>单行卡片：左侧 40px 圆形头像（未登录为灰底用户轮廓；已登录为浅蓝底 username 首字母大写）→ 中间两行（主标题 15px/650；副行 13px 状态或提示）→ 右侧单个操作区（主按钮「登录」或文字按钮「取消 / 退出登录」）。卡片内不放其他设置项。</td></tr>
+<tr><td>状态来源</td><td>唯一数据源为现有 <code>window.morpheus.cloudStatus()</code>（<code>loggedIn</code> / <code>username</code>）与 <code>cloudLogin()</code> / <code>cloudLogout()</code> 返回值；不新增 IPC、不修改主进程 secret 边界（session / connect ticket / jwt_token 永不到达 renderer）。</td></tr>
+<tr><td>未登录</td><td>标题「未登录」；副行「登录后连接云端 Agent 与对话」；右侧黑色主按钮「登录」。点击 → 进入登录中并调用 <code>cloudLogin()</code>。</td></tr>
+<tr><td>登录中</td><td>标题不变；副行「正在登录…请在浏览器完成授权」；主按钮换成文字按钮「取消」，期间禁止再次触发 <code>cloudLogin()</code>。卡片 <code>aria-busy="true"</code>，副行 <code>role="status"</code>。3 分钟超时由主进程返回 <code>timeout</code>。</td></tr>
+<tr><td>取消</td><td>点「取消」只结束本次等待，UI 立即回未登录；不新增 IPC 取消主进程登录。若主进程之后收到回调并写入登录文件，下次 <code>cloudStatus()</code> 刷新（窗口聚焦 / 重新进入账号页）时以已登录为准。残余风险见 R 节。</td></tr>
+<tr><td>失败</td><td>保持未登录卡片；副行变红色错误提示（<code>role="alert"</code>），右侧恢复「登录」。code 映射：<code>timeout</code>→登录超时，请重试；<code>state_mismatch</code>→登录校验失败，请重试；<code>open_failed</code>→无法打开浏览器，请检查默认浏览器；<code>not_configured</code>→云端服务未配置；<code>write_failed</code>→无法保存登录状态；其余→登录失败，请重试。只显示映射文案，不显示返回的 <code>message</code>。</td></tr>
+<tr><td>已登录</td><td>头像浅蓝底首字母；标题 <code>username</code>（空则「已登录」）；副行「已登录云端账号」；右侧文字按钮「退出登录」。不显示 session、savedAt、threadIds、connections。</td></tr>
+<tr><td>退出</td><td>点「退出登录」调用 <code>cloudLogout()</code>；成功回未登录卡片；失败（<code>logout_failed</code>）保留已登录卡片，副行红字「退出失败，请重试」。退出后通知左侧云端 tab 账号条与云端连接状态刷新（同一 <code>cloudStatus()</code> 事件源）。</td></tr>
+<tr><td>与左侧云端 tab 关系</td><td>配置页「账号」是登录主入口与完整状态表达；左侧云端 tab 的账号条保留为状态镜像 + 快捷入口：显示相同 <code>username</code> / 未登录，点击「登录」触发同一 <code>cloudLogin()</code> 或跳到 Config「账号」页；两处状态必须来自同一次 <code>cloudStatus()</code> 刷新，不出现一处已登录一处未登录。</td></tr>
+<tr><td>可访问性</td><td>导航 tab 支持 ↑/↓（纵向）与 ←/→（窄屏横向）；卡片主按钮 Tab 可达、Enter/Space 触发；focus-visible 2px 蓝色圆角 ring；错误副行 <code>role="alert"</code> 自动播报；登录中 <code>aria-busy</code>；头像 <code>aria-hidden</code>。</td></tr>
+<tr><td>窄屏</td><td>主区宽度 &lt; 480px 时卡片保持单行：头像 + 两行文字 + 按钮；副行过长单行截断（tooltip 完整文案）；按钮不换行、不缩成图标。</td></tr>
+</tbody></table></div>
+<div class="note">本稿只做 Config 内的账号区与左侧云端 tab 账号条的状态一致性；不改 <code>cloudAuth.cjs</code> 的登录/回调/超时/文件权限逻辑，不改云端 Agent 管理页与云端 Thread 对话。</div>
+</section>
+
+<section id="brief" data-review-status="self-checked">
+<h2><span class="n">B</span>实现 brief</h2>
+<ul class="tight">
+<li>在 <code>ConfigWorkspace.tsx</code> 的 <code>Section</code> 联合类型与 <code>sections</code> 数组最前加入 <code>"account"</code>，<code>sectionLabels</code> 加「账号」；导航按钮按现有 map 渲染，<code>data-section="account"</code>，纯文字标签「账号」（不额外加图标，与 Config/Provider/指令 等项一致；概念图里的轮廓图标不实现）。</li>
+<li>新增独立组件（如 <code>ConfigAccount.tsx</code> + 样式放 <code>ConfigWorkspace.css</code>）：状态机 <code>idle | pending | error(code) | loggedIn(username)</code>；挂载与窗口 <code>focus</code> 时调 <code>window.morpheus.cloudStatus()</code> 初始化。</li>
+<li><code>section === "account"</code> 时：不渲染 scopes 分段、不渲染 <code>config-workspace-footer</code>、不渲染 draft/conflict/validation 区；<code>#config-section-panel</code> 只放标题与卡片。</li>
+<li>登录：<code>setState(pending)</code> → <code>await window.morpheus.cloudLogin()</code>；<code>ok</code> → <code>loggedIn(res.username ?? (await cloudStatus()).username)</code>；否则 <code>error(res.code)</code>，文案走本地映射表（放 i18n 资源，中英各一份），绝不渲染 <code>res.message</code>。</li>
+<li>取消：只 <code>setState(idle)</code> 并忽略本次 Promise 结果（用递增 requestId 防过期回写）。</li>
+<li>退出：<code>await window.morpheus.cloudLogout()</code>；<code>ok</code> → <code>idle</code>；否则 <code>error("logout_failed")</code> 但保留用户名。</li>
+<li>状态同步：在现有渲染器 cloud 状态刷新点（或 <code>window</code> focus + 自定义事件 <code>morpheus:cloud-status-changed</code>）通知左侧云端 tab 账号条重取 <code>cloudStatus()</code>；若左侧尚未有账号条（当前安装态云端空态），保持空态不改。</li>
+<li>样式：卡片 <code>border:1px solid rgba(0,0,0,.12); border-radius:12px; padding:16px; display:flex; gap:14px; align-items:center</code>；主按钮沿用现有 <code>.primary</code> 黑底白字；文字按钮沿用 <code>.config-link</code>；错误副行 <code>#b42318</code>。</li>
+<li>不改 <code>electron/cloudAuth.cjs</code>、<code>preload.cjs</code>、<code>main.cjs</code> 的 IPC 名称与签名；不改 <code>electron.d.ts</code> 类型（如需 cancel 另立任务）。</li>
+</ul>
+</section>
+
+<section id="accept" data-review-status="self-checked">
+<h2><span class="n">A</span>验收矩阵</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>#</th><th>验收项</th><th>验收方式</th><th>对应设计</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Config 左侧导航顶部出现「账号」项，位于 Config 之上；方向键与点击均可切换</td><td>安装态截图 + DOM</td><td>步骤 01 / C</td></tr>
+<tr><td>2</td><td>账号页不显示用户/Thread 分段与保存栏，不触发配置文件读写或 dirty</td><td>安装态交互 + 代码 review</td><td>C</td></tr>
+<tr><td>3</td><td>未登录卡片：头像占位 / 未登录 / 登录后连接云端 Agent 与对话 / 黑色「登录」</td><td>安装态截图</td><td>步骤 01</td></tr>
+<tr><td>4</td><td>点登录后进入登录中：副行「正在登录…请在浏览器完成授权」，按钮变「取消」，重复点击无效，系统浏览器打开 OAuth</td><td>安装态交互</td><td>步骤 02</td></tr>
+<tr><td>5</td><td>超时/state_mismatch/open_failed/not_configured/write_failed 显示对应中文映射，不出现 URL、session、ticket 或原始 message；按钮恢复可重试</td><td>故障注入 + 截图</td><td>步骤 03 / C</td></tr>
+<tr><td>6</td><td>登录成功后显示首字母头像、username、已登录云端账号、退出登录</td><td>安装态真实登录</td><td>步骤 04</td></tr>
+<tr><td>7</td><td>退出成功后回未登录；logout_failed 保留已登录并红字提示</td><td>安装态交互</td><td>步骤 05</td></tr>
+<tr><td>8</td><td>配置页与左侧云端 tab 账号条状态一致（同源 cloudStatus），不出现一处已登录一处未登录</td><td>双入口走查</td><td>C</td></tr>
+<tr><td>9</td><td>键盘可达：Tab / Enter / Space 操作主按钮，focus-visible 可见；错误副行 role=alert；窄屏单行不换行不溢出</td><td>键盘走查 + 窄窗</td><td>C</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="refs" data-review-status="self-checked">
+<h2><span class="n">R</span>参考与缺口</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>参考</th><th>真实来源</th><th>采用</th><th>拒绝</th></tr></thead>
+<tbody>
+<tr><td>Codex 设置导航</td><td><code>ref-codex-settings-navigation.png</code></td><td>个人账号入口置顶</td><td>分组标题、搜索框、多列布局</td></tr>
+<tr><td>Microsoft 设备代码授权</td><td><code>ref-ms-device.png</code></td><td>外部浏览器授权、进行中与取消、失败原位重试</td><td>设备码输入、应用内登录页</td></tr>
+<tr><td>Chatbox 设置页 Provider 卡片</td><td><code>ref-chatbox-account.png</code></td><td>账号/凭据集中单卡片，操作在右侧</td><td>密钥展示、多列详情</td></tr>
+</tbody></table></div>
+<div class="refgap"><b>证据缺口与残余风险</b>
+1）4 张状态图为 image_gen 视觉稿（基于真实 Config baseline 结构局部编辑的简化示意），非运行截图：概念图省略了顶部工作区标签栏与目标路径行，并沿用了底部保存栏；实际实现按 C 节沿用真实 Config 工作区外壳，但在账号页不渲染「用户默认配置 / 当前 Thread 配置」分段与保存栏；真实 baseline 为安装态截图（1810×2094）。<br>
+2）取消登录没有对应 IPC：主进程 <code>cloudLogin()</code> 会继续等待至回调或 3 分钟超时，之后若成功写入登录文件，界面在下次 <code>cloudStatus()</code> 刷新时才变已登录；若需真正中止，需另立任务给主进程加 cancel 通道。<br>
+3）登录后未向控制面校验 session 是否过期（现有 <code>cloudStatus()</code> 只读本地文件），过期只能在连接云端 Thread 报 <code>login_required</code> 时暴露；本稿不在账号页主动探测。<br>
+4）当前安装态左侧云端 tab 为空态、无账号条；与左侧账号条的一致性在实现时按实际存在的账号条对齐。<br>
+5）本稿不含云端 Agent 管理页、新建 Thread 向导、云端对话页。<br>
+6）状态图里的导航选中态是浅灰底、导航项带轮廓图标，这是 image_gen 示意；实际实现沿用真实 baseline 的导航选中样式（蓝色左边条 + 浅蓝底）与纯文字标签。
+</div>
+<div class="note">自检：2 张真实 baseline、4 张 image_gen 状态图（其中退出态复用未登录图）、3 张真实参考截图、1 个共享 lightbox；不设独立 reviewer；不把概念图当作运行态验收。</div>
+</section>
+</main>
+</div>
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览"><div class="review-lightbox__dialog"><button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button><img class="review-lightbox__image" src="assets/state-01-unlogged.png" alt="设计稿图片预览"><p class="review-lightbox__caption"></p></div></dialog>
+<script>
+(function(){var dlg=document.getElementById('review-lightbox'),img=dlg.querySelector('.review-lightbox__image'),cap=dlg.querySelector('.review-lightbox__caption'),closeBtn=dlg.querySelector('.review-lightbox__close'),last=null;function open(btn){var src=btn.getAttribute('data-morpheus-review-image'),inner=btn.querySelector('img');if(!inner||inner.getAttribute('src')!==src)return;last=btn;img.src=src;img.alt=inner.getAttribute('alt')||'';var c=btn.getAttribute('data-caption')||'',s=btn.getAttribute('data-source')||'';cap.textContent=s?c+' · '+s:c;document.body.classList.add('lb-open');if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');closeBtn.focus();}function close(){if(typeof dlg.close==='function'&&dlg.open)dlg.close();else dlg.removeAttribute('open');document.body.classList.remove('lb-open');if(last){last.focus();last=null;}}document.querySelectorAll('button.shot[data-morpheus-review-image]').forEach(function(btn){btn.addEventListener('click',function(e){e.preventDefault();open(btn);});btn.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();open(btn);}});});closeBtn.addEventListener('click',close);dlg.addEventListener('cancel',function(e){e.preventDefault();close();});dlg.addEventListener('click',function(e){if(e.target===dlg)close();});})();
+</script>
+</body>
+</html>

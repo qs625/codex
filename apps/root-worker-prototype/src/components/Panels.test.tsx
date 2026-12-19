@@ -1611,7 +1611,7 @@ test("SidebarPanel keeps deleting agents disabled with explicit accessible progr
 
   assert.match(markup, /tree-node-button[^"]*deleting/);
   assert.match(markup, /data-thread-id="owner-alpha"[^>]*disabled/);
-  assert.match(markup, /aria-label="owner_dev, Complete, Done, Deleting"/);
+  assert.match(markup, /aria-label="owner_dev, Done, Deleting"/);
 });
 
 test("SidebarPanel keeps the new-thread dialog stable across rerenders", () => {

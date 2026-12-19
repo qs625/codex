@@ -189,15 +189,17 @@ test("AgentTreeNode separates identity and lifecycle status while reserving coun
   assert.match(markup, /class="tree-node-button selected /);
   assert.match(
     markup,
-    /class="tree-node-identity"[\s\S]*<strong title="\/root\/owner_with_a_long_node_name_that_must_truncate">owner_with_a_long_node_name_that_must_truncate<\/strong>[\s\S]*class="tree-node-role"[^>]*>feature-owner-with-a-long-role-name<\/span>/,
+    /class="tree-node-identity"[\s\S]*<strong title="\/root\/owner_with_a_long_node_name_that_must_truncate">owner_with_a_long_node_name_that_must_truncate<\/strong>[\s\S]*<\/span>/,
   );
+  assert.doesNotMatch(markup, /class="tree-node-role"/);
+  assert.doesNotMatch(markup, /feature-owner-with-a-long-role-name/);
   assert.match(
     markup,
     /class="tree-node-status">Active<\/span>[\s\S]*class="tree-count">2<\/span>/,
   );
   assert.match(
     markup,
-    /aria-label="\/root\/owner_with_a_long_node_name_that_must_truncate, feature-owner-with-a-long-role-name, Active, 2 descendants"/,
+    /aria-label="\/root\/owner_with_a_long_node_name_that_must_truncate, Active, 2 descendants"/,
   );
   assert.match(markup, /tree-inline-status doing[^>]*aria-label="Active"/);
 });
@@ -235,12 +237,13 @@ test("AgentTreeNode shows local path segments while preserving canonical identit
   assert.match(markup, /data-thread-id="reviewer-thread"/);
   assert.match(
     markup,
-    /aria-label="\/self\/owner_dev\/reviewer, code-review, Done"/,
+    /aria-label="\/self\/owner_dev\/reviewer, Done"/,
   );
   assert.match(
     markup,
-    /aria-label="\/self, project-pm, Active, 2 descendants"/,
+    /aria-label="\/self, Active, 2 descendants"/,
   );
+  assert.doesNotMatch(markup, /code-review|project-pm/);
 });
 
 test("AgentTreeNode keeps same leaf segments under distinct parent identities", () => {
@@ -354,7 +357,7 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
   assert.match(collapsed, /tree-node-button [^"]*deleting/);
   assert.match(
     collapsed,
-    /aria-label="\/owner, feature-owner, Waiting on subagent, 1 descendant, Deleting"/,
+    /aria-label="\/owner, Waiting on subagent, 1 descendant, Deleting"/,
   );
   assert.match(
     collapsed,
@@ -406,7 +409,7 @@ test("AgentTreeNode expands one level without recursively opening descendants", 
   assert.doesNotMatch(markup, /\/grandchild/);
 });
 
-test("local root rows keep depth-one layout, cwd subtitle, and agent role identity", () => {
+test("local root rows keep depth-one layout, cwd subtitle, and single-line identity", () => {
   const projectRoot = {
     ...makeThread(
       "project-root",
@@ -430,10 +433,12 @@ test("local root rows keep depth-one layout, cwd subtitle, and agent role identi
   assert.doesNotMatch(markup, /class="tree-node tree-node-root"/);
   assert.match(
     markup,
-    /class="tree-node-identity"[\s\S]*<strong title="Canonical project">Canonical project<\/strong>[\s\S]*class="tree-node-role"[^>]*>project<\/span>/,
+    /class="tree-node-identity"[\s\S]*<strong title="Canonical project">Canonical project<\/strong>[\s\S]*<\/span>/,
   );
+  assert.doesNotMatch(markup, /class="tree-node-role"/);
+  assert.doesNotMatch(markup, /project-pm/);
   assert.match(markup, /class="tree-node-status">Active<\/span>/);
-  assert.match(markup, /aria-label="Canonical project, project, Active"/);
+  assert.match(markup, /aria-label="Canonical project, Active"/);
   assert.match(markup, /class="tree-delete-button"/);
 });
 
@@ -482,10 +487,7 @@ test("thread tree depth and truncation use one stable layout formula", () => {
     css,
     /\.tree-node-identity strong \{[\s\S]*flex: 0 1 auto;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap;/,
   );
-  assert.match(
-    css,
-    /\.tree-node-role \{[\s\S]*flex: 0 1 auto;[\s\S]*max-width: 42%;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;/,
-  );
+  assert.doesNotMatch(css, /\.tree-node-role \{/);
   assert.match(css, /\.tree-count \{[\s\S]*flex: 0 0 auto;/);
 });
 

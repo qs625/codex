@@ -54,7 +54,7 @@ export function buildAgentTree(
     return {
       key: threadId,
       label: thread ? getTreeNodeLabel(thread) : trimThreadId(threadId),
-      path: thread ? getTreeNodeSubtitle(thread) : "Starting worker…",
+      path: thread ? "" : "Starting worker…",
       thread,
       threadId,
       isPlaceholder: thread === null,
@@ -129,7 +129,7 @@ export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {
     return {
       key: threadId,
       label: thread ? getThreadLabel(thread) : trimThreadId(threadId),
-      path: thread ? getTreeNodeSubtitle(thread) : "Starting worker…",
+      path: thread ? "" : "Starting worker…",
       thread,
       threadId,
       isPlaceholder: thread === null,
@@ -147,13 +147,12 @@ export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {
         ...node,
         // Root rows are titled by the thread name when present (new threads
         // are named by their task name), falling back to the canonical agent
-        // path; the cwd folder name (or chat/root role) is the secondary
-        // label. There is no project grouping above them.
+        // path. There is no project grouping above them.
         label: thread.name?.trim() || node.label,
         path:
           cwd && !isChatCompatCwd(cwd)
             ? projectLabelFromCwd(cwd)
-            : getAgentRoleLabel(thread),
+            : "",
       };
     });
 
@@ -351,10 +350,6 @@ function getTreeNodeLabel(thread: Thread) {
     return getThreadPath(thread);
   }
   return getThreadLabel(thread);
-}
-
-function getTreeNodeSubtitle(thread: Thread) {
-  return thread.roleDescription?.trim() || thread.agentRole || getAgentRoleLabel(thread);
 }
 
 export function getThreadPath(thread: Thread): string {
