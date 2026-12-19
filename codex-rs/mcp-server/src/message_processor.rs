@@ -400,12 +400,9 @@ impl MessageProcessor {
                     .await
             }
             _ => {
-                let result = CallToolResult {
-                    content: vec![rmcp::model::Content::text(format!("Unknown tool '{name}'"))],
-                    structured_content: None,
-                    is_error: Some(true),
-                    meta: None,
-                };
+                let result = CallToolResult::error(vec![rmcp::model::Content::text(format!(
+                    "Unknown tool '{name}'"
+                ))]);
                 self.outgoing.send_response(id, result).await;
             }
         }
@@ -422,40 +419,25 @@ impl MessageProcessor {
                 Ok(tool_cfg) => match tool_cfg.into_config(self.arg0_paths.clone()).await {
                     Ok(cfg) => cfg,
                     Err(e) => {
-                        let result = CallToolResult {
-                            content: vec![rmcp::model::Content::text(format!(
-                                "Failed to load Codex configuration from overrides: {e}"
-                            ))],
-                            structured_content: None,
-                            is_error: Some(true),
-                            meta: None,
-                        };
+                        let result = CallToolResult::error(vec![rmcp::model::Content::text(
+                            format!("Failed to load Codex configuration from overrides: {e}"),
+                        )]);
                         self.outgoing.send_response(id, result).await;
                         return;
                     }
                 },
                 Err(e) => {
-                    let result = CallToolResult {
-                        content: vec![rmcp::model::Content::text(format!(
-                            "Failed to parse configuration for Codex tool: {e}"
-                        ))],
-                        structured_content: None,
-                        is_error: Some(true),
-                        meta: None,
-                    };
+                    let result = CallToolResult::error(vec![rmcp::model::Content::text(format!(
+                        "Failed to parse configuration for Codex tool: {e}"
+                    ))]);
                     self.outgoing.send_response(id, result).await;
                     return;
                 }
             },
             None => {
-                let result = CallToolResult {
-                    content: vec![rmcp::model::Content::text(
-                        "Missing arguments for codex tool-call; the `prompt` field is required.",
-                    )],
-                    structured_content: None,
-                    is_error: Some(true),
-                    meta: None,
-                };
+                let result = CallToolResult::error(vec![rmcp::model::Content::text(
+                    "Missing arguments for codex tool-call; the `prompt` field is required.",
+                )]);
                 self.outgoing.send_response(id, result).await;
                 return;
             }
