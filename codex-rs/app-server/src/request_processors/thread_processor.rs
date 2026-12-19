@@ -1854,22 +1854,20 @@ impl ThreadRequestProcessor {
         request_id: ConnectionRequestId,
         params: ThreadArchiveParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        match self.thread_archive_inner(params).await {
-            Ok((response, archived_thread_ids)) => {
-                self.outgoing
-                    .send_response(request_id.clone(), response)
-                    .await;
-                for thread_id in archived_thread_ids {
-                    self.outgoing
-                        .send_server_notification(ServerNotification::ThreadArchived(
-                            ThreadArchivedNotification { thread_id },
-                        ))
-                        .await;
-                }
-                Ok(None)
-            }
-            Err(error) => Err(error),
+        // The per-thread lifecycle lock is acquired inside
+        // `thread_archive_response` before teardown.
+        let (response, archived_thread_ids) = self.thread_archive_response(params).await?;
+        self.outgoing
+            .send_response(request_id.clone(), response)
+            .await;
+        for thread_id in archived_thread_ids {
+            self.outgoing
+                .send_server_notification(ServerNotification::ThreadArchived(
+                    ThreadArchivedNotification { thread_id },
+                ))
+                .await;
         }
+        Ok(None)
     }
 
     pub(crate) async fn agent_delete(
@@ -1917,28 +1915,23 @@ impl ThreadRequestProcessor {
         let _thread_lifecycle_guard = self.thread_lifecycle_locks.acquire(thread_id).await;
         let thread_state = self.thread_state_manager.thread_state(thread_id).await;
         let mut thread_state = thread_state.lock().await;
-        match self
+        let response = self
             .thread_set_name_response_inner(thread_id, name.clone())
-            .await
-        {
-            Ok(response) => {
-                self.outgoing
-                    .send_response(request_id.clone(), response)
-                    .await;
-                if thread_state.reconcile_thread_name_projection(Some(name.clone())) {
-                    self.outgoing
-                        .send_server_notification(ServerNotification::ThreadNameUpdated(
-                            ThreadNameUpdatedNotification {
-                                thread_id: thread_id.to_string(),
-                                thread_name: Some(name),
-                            },
-                        ))
-                        .await;
-                }
-                Ok(None)
-            }
-            Err(error) => Err(error),
+            .await?;
+        self.outgoing
+            .send_response(request_id.clone(), response)
+            .await;
+        if thread_state.reconcile_thread_name_projection(Some(name.clone())) {
+            self.outgoing
+                .send_server_notification(ServerNotification::ThreadNameUpdated(
+                    ThreadNameUpdatedNotification {
+                        thread_id: thread_id.to_string(),
+                        thread_name: Some(name),
+                    },
+                ))
+                .await;
         }
+        Ok(None)
     }
 
     pub(crate) async fn thread_metadata_update(
@@ -1972,18 +1965,14 @@ impl ThreadRequestProcessor {
         request_id: ConnectionRequestId,
         params: ThreadUnarchiveParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        match self.thread_unarchive_inner(params).await {
-            Ok((response, notification)) => {
-                self.outgoing
-                    .send_response(request_id.clone(), response)
-                    .await;
-                self.outgoing
-                    .send_server_notification(ServerNotification::ThreadUnarchived(notification))
-                    .await;
-                Ok(None)
-            }
-            Err(error) => Err(error),
-        }
+        let (response, notification) = self.thread_unarchive_inner(params).await?;
+        self.outgoing
+            .send_response(request_id.clone(), response)
+            .await;
+        self.outgoing
+            .send_server_notification(ServerNotification::ThreadUnarchived(notification))
+            .await;
+        Ok(None)
     }
 
     pub(crate) async fn thread_compact_start(

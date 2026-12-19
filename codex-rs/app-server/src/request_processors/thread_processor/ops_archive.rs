@@ -31,15 +31,6 @@ impl ThreadRequestProcessor {
         }
     }
 
-    pub(super) async fn thread_archive_inner(
-        &self,
-        params: ThreadArchiveParams,
-    ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
-        // The per-thread lifecycle lock is acquired inside
-        // `thread_archive_response` before teardown.
-        self.thread_archive_response(params).await
-    }
-
     pub(super) async fn agent_delete_inner(
         &self,
         params: AgentDeleteParams,
