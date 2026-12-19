@@ -502,17 +502,6 @@ impl AppCreator {
         }
     }
 
-    /// Extend the window of a creation whose profile already exists (the child
-    /// finished or its result is already visible). The pgid is kept only while
-    /// the child is still alive so `shutdown`/`poll` can reap it; a dead pid
-    /// may have been reused, so it must not be signalled.
-    fn refresh_created_pending(pending: &PendingAuth, alive: bool, now: i64) -> PendingAuth {
-        let mut refreshed = pending.clone();
-        refreshed.expires_at = now + CREATE_TIMEOUT.as_secs() as i64;
-        refreshed.pid = if alive { pending.pid } else { None };
-        refreshed
-    }
-
     async fn resolve_created(&self, thread_id: &str, pending: &PendingAuth) -> Result<PollOutcome> {
         let Some(profile_name) = pending.profile_name.as_deref() else {
             self.delete_pending(thread_id).await?;
@@ -690,6 +679,17 @@ fn find_profile_in_list(value: &Value, profile_name: &str) -> Option<String> {
             None
         }
     })
+}
+
+/// Extend the window of a creation whose profile already exists (the child
+/// finished or its result is already visible). The pgid is kept only while
+/// the child is still alive so `shutdown`/`poll` can reap it; a dead pid
+/// may have been reused, so it must not be signalled.
+fn refresh_created_pending(pending: &PendingAuth, alive: bool, now: i64) -> PendingAuth {
+    let mut refreshed = pending.clone();
+    refreshed.expires_at = now + CREATE_TIMEOUT.as_secs() as i64;
+    refreshed.pid = if alive { pending.pid } else { None };
+    refreshed
 }
 
 async fn wait_for_url(log_path: &Path) -> Result<String> {
