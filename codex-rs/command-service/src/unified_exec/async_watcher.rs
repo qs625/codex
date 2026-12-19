@@ -13,6 +13,7 @@ use super::CommandNotificationFilter;
 use super::CommandNotificationKind;
 use super::CommandNotificationState;
 use super::HeadTailBuffer;
+use super::MAX_OUTPUT_NOTIFICATION_BYTES;
 use super::UnifiedExecContext;
 use super::UnifiedExecManagerHandle;
 use super::UnifiedExecProcess;
@@ -44,7 +45,6 @@ pub(crate) const TRAILING_OUTPUT_GRACE: Duration = Duration::from_millis(100);
 #[cfg(test)]
 pub(crate) const DEFAULT_OUTPUT_NOTIFICATION_FLUSH_INTERVAL: Duration =
     Duration::from_millis(command_service_api::DEFAULT_OUTPUT_NOTIFICATION_INTERVAL_MS);
-pub(crate) const MAX_OUTPUT_NOTIFICATION_BYTES: usize = 16 * 1024;
 
 /// Spawn a background task that continuously reads from the PTY, appends to the
 /// shared transcript, and emits byte-preserving ExecCommandOutputDelta events.
