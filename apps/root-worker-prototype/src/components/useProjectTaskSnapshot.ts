@@ -48,15 +48,12 @@ export function useProjectTaskSnapshot({
   active: boolean;
 }): {
   state: ProjectTaskBoardState;
-  hasProject: boolean;
   syncError: string | null;
   refresh: () => Promise<void>;
 } {
   const [state, setState] = useState<ProjectTaskBoardState>({
     status: "loading",
   });
-  // A chat thread has no project cwd; that is a distinct state from loading.
-  const [hasProject, setHasProject] = useState(Boolean(cwd));
   const [syncError, setSyncError] = useState<string | null>(null);
   // Guards the refresh trigger against re-render storms (see the gate's docs).
   const refreshGateRef = useRef(createProjectTaskRefreshGate());
@@ -120,7 +117,6 @@ export function useProjectTaskSnapshot({
     // project (chat thread), clear the previous project's tasks unconditionally
     // and never call the gate/IPC.
     if (!cwd) {
-      setHasProject(false);
       setSyncError(null);
       setState({ status: "loading" });
       loadedProjectRef.current = null;
@@ -130,7 +126,6 @@ export function useProjectTaskSnapshot({
       refreshGateRef.current.invalidate();
       return;
     }
-    setHasProject(true);
     if (loadedProjectRef.current !== null && loadedProjectRef.current !== cwd) {
       setSyncError(null);
       setState({ status: "loading" });
@@ -170,5 +165,5 @@ export function useProjectTaskSnapshot({
     });
   }, [active, cwd, refresh]);
 
-  return { state, hasProject, syncError, refresh };
+  return { state, syncError, refresh };
 }
