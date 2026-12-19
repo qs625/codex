@@ -570,8 +570,7 @@ export function BrowserPanel({
   };
   const displayUrl =
     activeTab?.url ??
-    (!isManagerVariant && !workspaceSelectionMissing ? state.url : "") ??
-    "";
+    (!isManagerVariant && !workspaceSelectionMissing ? state.url : "");
   const localErrorText = typeof localError === "string" ? localError
     : localError && "key" in localError ? tBrowser(localError.key)
       : localError && "urlInput" in localError ? (() => {

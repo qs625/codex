@@ -675,15 +675,10 @@ export function ProjectTaskListSection({
     [tasks, selection.tab],
   );
 
-  // Leaving the project closes any open detail view, forgets the tab and
-  // returns to the first page.
+  // Leaving the project closes any open detail view and create form, forgets
+  // the tab and returns to the first page.
   useLayoutEffect(() => {
     dispatch({ type: "reset" });
-  }, [cwd]);
-
-  // A chat thread has no project to create tasks in, and leaving the project
-  // while the create form is open must not leave a submit that can only fail.
-  useLayoutEffect(() => {
     setCreateOpen(false);
   }, [cwd]);
 

@@ -291,7 +291,7 @@ export function SettingsPanel({
   async function saveSettings() {
     const validationErrors = validateSettingsDrafts(providerRegistry, modelOptions);
     if (validationErrors.length > 0) {
-      setError(() => () => validateSettingsDrafts(providerRegistry, modelOptions)[0] ?? configT("settingsContainInvalidValues"));
+      setError(() => () => validationErrors[0] ?? configT("settingsContainInvalidValues"));
       return;
     }
     const params = buildConfigSaveParams(
