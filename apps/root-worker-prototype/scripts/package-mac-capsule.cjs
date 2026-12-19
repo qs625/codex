@@ -182,7 +182,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  assertCopiedRuntimeCapsule,
   defaultActivationId,
   normalizeActivationId,
   packageMacCapsule,
