@@ -1035,8 +1035,8 @@ pub(crate) fn suffix_trim_plan(
         return None;
     }
 
-    let base_suffix_len = total_items
-        .saturating_sub(total_items - protected_start + 1)
+    let base_suffix_len = protected_start
+        .saturating_sub(1)
         .min(MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS);
     if base_suffix_len < trim_suffix_items {
         return None;
@@ -1290,7 +1290,7 @@ pub(crate) fn recovery_trim_for_byte_budget(
     };
     // Leave headroom for the compact summary and the fresh initial context that
     // are re-added to the retained suffix after a successful compaction.
-    let target = (limit / 2).max(0);
+    let target = limit / 2;
     // The sent body is `items[prefix_start..prefix_len]` + the retained suffix
     // + the protected range. As the trim deepens, `prefix_start` advances and
     // `suffix_end` retreats together, so scan the trim value that first fits.

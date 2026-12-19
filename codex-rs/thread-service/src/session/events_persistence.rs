@@ -1033,16 +1033,8 @@ impl Session {
                     expected_baseline
                         .sections
                         .retain(|section| section.kind != "tools" && section.kind != "mcpServers");
-                    let mut preview_labels = Vec::new();
-                    for section in &expected_baseline.sections {
-                        if !preview_labels.contains(&section.label) {
-                            preview_labels.push(section.label.clone());
-                        }
-                        if preview_labels.len() == 3 {
-                            break;
-                        }
-                    }
-                    expected_baseline.preview = preview_labels.join(" • ");
+                    expected_baseline.preview =
+                        turn_items::injected_context_preview(&expected_baseline.sections);
                     if persisted_context != expected_baseline {
                         return Err(ProtocolErr::DurableCheckpointFailed(
                             "matching initialization fact conflicts with its canonical pre-Tools baseline"

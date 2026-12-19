@@ -1379,16 +1379,7 @@ pub(super) fn append_mcp_servers_display_section(
         text,
         structured: None,
     });
-    let mut preview_labels = Vec::new();
-    for section in &context.sections {
-        if !preview_labels.contains(&section.label) {
-            preview_labels.push(section.label.clone());
-        }
-        if preview_labels.len() == 3 {
-            break;
-        }
-    }
-    context.preview = preview_labels.join(" • ");
+    context.preview = turn_items::injected_context_preview(&context.sections);
 }
 
 /// The exact `MCP Servers` developer-message text already in history, if any.
@@ -2152,13 +2143,12 @@ impl Session {
     /// Resolve the base instructions for this turn, folding the agent role into
     /// the top-level `instructions` field instead of a `developer` input message.
     pub(crate) async fn base_instructions_for_turn(&self, turn_context: &TurnContext) -> String {
-        let base = {
+        let (base, session_source) = {
             let state = self.state.lock().await;
-            state.session_configuration.base_instructions.clone()
-        };
-        let session_source = {
-            let state = self.state.lock().await;
-            state.session_configuration.session_source.clone()
+            (
+                state.session_configuration.base_instructions.clone(),
+                state.session_configuration.session_source.clone(),
+            )
         };
         let Some(role) = self
             .current_agent_role_developer_instructions(turn_context, &session_source)
@@ -2458,29 +2448,22 @@ impl Session {
         cwd: AbsolutePathBuf,
         cancellation_token: CancellationToken,
     ) -> Option<RequestPermissionsResponse> {
+        let default_response = || RequestPermissionsResponse {
+            permissions: RequestPermissionProfile::default(),
+            scope: PermissionGrantScope::Turn,
+            strict_auto_review: false,
+        };
         if !crate::session_capability::approval_origin_active(turn_context.as_ref()).await {
-            return Some(RequestPermissionsResponse {
-                permissions: RequestPermissionProfile::default(),
-                scope: PermissionGrantScope::Turn,
-                strict_auto_review: false,
-            });
+            return Some(default_response());
         }
         match turn_context.as_ref().approval_policy.value() {
             AskForApproval::Never => {
-                return Some(RequestPermissionsResponse {
-                    permissions: RequestPermissionProfile::default(),
-                    scope: PermissionGrantScope::Turn,
-                    strict_auto_review: false,
-                });
+                return Some(default_response());
             }
             AskForApproval::Granular(granular_config)
                 if !granular_config.allows_request_permissions() =>
             {
-                return Some(RequestPermissionsResponse {
-                    permissions: RequestPermissionProfile::default(),
-                    scope: PermissionGrantScope::Turn,
-                    strict_auto_review: false,
-                });
+                return Some(default_response());
             }
             AskForApproval::OnFailure
             | AskForApproval::OnRequest
@@ -2543,24 +2526,14 @@ impl Session {
                         scope: PermissionGrantScope::Turn,
                         strict_auto_review: false,
                     },
-                    NetworkPolicyRuleAction::Deny => RequestPermissionsResponse {
-                        permissions: RequestPermissionProfile::default(),
-                        scope: PermissionGrantScope::Turn,
-                        strict_auto_review: false,
-                    },
+                    NetworkPolicyRuleAction::Deny => default_response(),
                 },
                 // A cancelled review (user abort) never granted anything: report
                 // "no response" so the caller keeps waiting/denies, instead of
                 // fabricating a default grant. Denied/TimedOut still answer with
                 // an empty (denied) grant so the tool call can proceed unescalated.
                 ReviewDecision::Abort => return None,
-                ReviewDecision::Denied | ReviewDecision::TimedOut => {
-                    RequestPermissionsResponse {
-                        permissions: RequestPermissionProfile::default(),
-                        scope: PermissionGrantScope::Turn,
-                        strict_auto_review: false,
-                    }
-                }
+                ReviewDecision::Denied | ReviewDecision::TimedOut => default_response(),
             };
             let response = normalize_request_permissions_response(
                 requested_permissions,
@@ -3908,21 +3881,12 @@ impl Session {
                 structured: draft.structured,
             })
             .collect::<Vec<_>>();
-        let mut preview_labels = Vec::new();
-        for section in &sections {
-            if !preview_labels.contains(&section.label) {
-                preview_labels.push(section.label.clone());
-            }
-            if preview_labels.len() == 3 {
-                break;
-            }
-        }
         let display_item = InjectedContextItem {
             id: assembly_id,
             kind: Some(InjectedContextKind::Initialization),
             injection_reason: Some("initialization".to_string()),
             title: "Initialization Context".to_string(),
-            preview: preview_labels.join(" • "),
+            preview: turn_items::injected_context_preview(&sections),
             sections,
         };
         let snapshot = InitContextSnapshot {
