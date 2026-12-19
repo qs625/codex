@@ -206,9 +206,6 @@ pub struct StartThreadOptions {
 }
 
 fn agent_metadata_for_materialization(
-    _config: &Config,
-    _session_source: &SessionSource,
-    _root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     agent_metadata: Option<AgentMetadata>,
 ) -> Option<AgentMetadata> {
     // Root agent paths are client-owned. Only the role is materialized here.
@@ -1264,12 +1261,7 @@ impl ThreadService {
         let thread_source = options
             .thread_source
             .or_else(|| options.initial_history.get_resumed_thread_source());
-        let agent_metadata = agent_metadata_for_materialization(
-            &options.config,
-            &session_source,
-            root_thread_mode,
-            options.agent_metadata,
-        );
+        let agent_metadata = agent_metadata_for_materialization(options.agent_metadata);
         let root_agent_metadata = agent_metadata.clone();
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), prepare_started) {
             timings.resume_prepare = Some(started.elapsed());

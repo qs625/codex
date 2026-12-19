@@ -2080,7 +2080,6 @@ impl Session {
         &self,
         turn_context: &TurnContext,
         user_instructions: &UserInstructionsAssembly,
-        _agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
     ) -> InitContextSnapshot {
         let mut developer_sections = Vec::new();
         let mut contextual_user_sections = Vec::new();
@@ -2184,36 +2183,24 @@ impl Session {
         turn_context: &TurnContext,
     ) -> TurnContextItem {
         let mut item = turn_context.to_turn_context_item();
-        let (session_source, session_user_instructions) = {
+        let session_user_instructions = {
             let state = self.state.lock().await;
-            (
-                state.session_configuration.session_source.clone(),
-                state
-                    .reference_user_instructions_view()
-                    .map(|reference| {
-                        UserInstructionsAssembly::restored(
-                            reference.user_instructions,
-                            reference.contextual_user_sections,
-                        )
-                    })
-                    .unwrap_or_else(|| state.session_configuration.user_instructions.clone()),
-            )
+            state
+                .reference_user_instructions_view()
+                .map(|reference| {
+                    UserInstructionsAssembly::restored(
+                        reference.user_instructions,
+                        reference.contextual_user_sections,
+                    )
+                })
+                .unwrap_or_else(|| state.session_configuration.user_instructions.clone())
         };
         let user_instructions = self
             .current_user_instructions_for_turn(turn_context, session_user_instructions)
             .await;
         item.user_instructions = user_instructions.combined();
-        // Agent role text travels in the top-level `instructions` field, so the
-        // persisted developer instructions stay limited to real developer policy.
-        let agent_role_instructions = self
-            .current_agent_role_developer_instructions(turn_context, &session_source)
-            .await;
         let snapshot = self
-            .build_init_context_snapshot(
-                turn_context,
-                &user_instructions,
-                Some(&agent_role_instructions),
-            )
+            .build_init_context_snapshot(turn_context, &user_instructions)
             .await;
         if !snapshot.is_empty() {
             item.init_context_snapshot = Some(snapshot);

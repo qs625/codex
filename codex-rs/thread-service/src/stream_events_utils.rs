@@ -323,7 +323,7 @@ pub(crate) async fn finalize_non_tool_response_item(
     plan_mode: bool,
 ) -> Option<FinalizedTurnItem> {
     let turn_item =
-        handle_non_tool_response_item(sess, turn_context, contributor_policy, item, plan_mode)
+        handle_non_tool_response_item(sess, turn_context, contributor_policy, item)
             .await?;
     let mut turn_item = turn_item;
     if let TurnItem::AgentMessage(agent_message) = &mut turn_item {
@@ -341,7 +341,7 @@ pub(crate) async fn finalize_non_tool_response_items(
     plan_mode: bool,
 ) -> Option<FinalizedTurnItems> {
     let turn_item =
-        handle_non_tool_response_item(sess, turn_context, contributor_policy, item, plan_mode)
+        handle_non_tool_response_item(sess, turn_context, contributor_policy, item)
             .await?;
     let mut turn_items = vec![turn_item];
     let mut facts = FinalizedTurnItemFacts::default();
@@ -666,7 +666,6 @@ pub(crate) async fn handle_non_tool_response_item(
     turn_context: &TurnContext,
     contributor_policy: TurnItemContributorPolicy<'_>,
     item: &ResponseItem,
-    _plan_mode: bool,
 ) -> Option<TurnItem> {
     debug!(?item, "Output item");
 

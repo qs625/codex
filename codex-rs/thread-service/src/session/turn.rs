@@ -3793,7 +3793,6 @@ async fn try_run_sampling_request_observed(
                     turn_context.as_ref(),
                     TurnItemContributorPolicy::Skip,
                     &item,
-                    plan_mode,
                 )
                 .await
                 {
