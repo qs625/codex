@@ -1,6 +1,4 @@
 use anyhow::Result;
-use chrono::DateTime;
-use chrono::Utc;
 
 pub use state_api::AgentJob;
 pub use state_api::AgentJobCreateParams;
@@ -55,15 +53,15 @@ impl TryFrom<AgentJobRow> for AgentJob {
             input_headers,
             input_csv_path: value.input_csv_path,
             output_csv_path: value.output_csv_path,
-            created_at: epoch_seconds_to_datetime(value.created_at)?,
-            updated_at: epoch_seconds_to_datetime(value.updated_at)?,
+            created_at: super::epoch_seconds_to_datetime(value.created_at)?,
+            updated_at: super::epoch_seconds_to_datetime(value.updated_at)?,
             started_at: value
                 .started_at
-                .map(epoch_seconds_to_datetime)
+                .map(super::epoch_seconds_to_datetime)
                 .transpose()?,
             completed_at: value
                 .completed_at
-                .map(epoch_seconds_to_datetime)
+                .map(super::epoch_seconds_to_datetime)
                 .transpose()?,
             last_error: value.last_error,
         })
@@ -107,21 +105,16 @@ impl TryFrom<AgentJobItemRow> for AgentJobItem {
                 .map(serde_json::from_str)
                 .transpose()?,
             last_error: value.last_error,
-            created_at: epoch_seconds_to_datetime(value.created_at)?,
-            updated_at: epoch_seconds_to_datetime(value.updated_at)?,
+            created_at: super::epoch_seconds_to_datetime(value.created_at)?,
+            updated_at: super::epoch_seconds_to_datetime(value.updated_at)?,
             completed_at: value
                 .completed_at
-                .map(epoch_seconds_to_datetime)
+                .map(super::epoch_seconds_to_datetime)
                 .transpose()?,
             reported_at: value
                 .reported_at
-                .map(epoch_seconds_to_datetime)
+                .map(super::epoch_seconds_to_datetime)
                 .transpose()?,
         })
     }
-}
-
-fn epoch_seconds_to_datetime(secs: i64) -> Result<DateTime<Utc>> {
-    DateTime::<Utc>::from_timestamp(secs, 0)
-        .ok_or_else(|| anyhow::anyhow!("invalid unix timestamp: {secs}"))
 }

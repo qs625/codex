@@ -1,6 +1,4 @@
 use anyhow::Result;
-use chrono::DateTime;
-use chrono::Utc;
 use protocol::ThreadId;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
@@ -46,20 +44,15 @@ impl TryFrom<Stage1OutputRow> for Stage1Output {
         Ok(Self {
             thread_id: ThreadId::try_from(row.thread_id)?,
             rollout_path: PathBuf::from(row.rollout_path),
-            source_updated_at: epoch_seconds_to_datetime(row.source_updated_at)?,
+            source_updated_at: super::epoch_seconds_to_datetime(row.source_updated_at)?,
             raw_memory: row.raw_memory,
             rollout_summary: row.rollout_summary,
             rollout_slug: row.rollout_slug,
             cwd: PathBuf::from(row.cwd),
             git_branch: row.git_branch,
-            generated_at: epoch_seconds_to_datetime(row.generated_at)?,
+            generated_at: super::epoch_seconds_to_datetime(row.generated_at)?,
         })
     }
-}
-
-fn epoch_seconds_to_datetime(secs: i64) -> Result<DateTime<Utc>> {
-    DateTime::<Utc>::from_timestamp(secs, 0)
-        .ok_or_else(|| anyhow::anyhow!("invalid unix timestamp: {secs}"))
 }
 
 /// Result of trying to claim a stage-1 memory extraction job.
