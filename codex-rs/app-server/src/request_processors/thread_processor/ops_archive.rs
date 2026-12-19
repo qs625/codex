@@ -35,9 +35,8 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadArchiveParams,
     ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
-        // The per-thread lifecycle locks are acquired inside
-        // `thread_archive_response`, after it resolves the full agent subtree,
-        // so every child is locked (in ascending id order) before teardown.
+        // The per-thread lifecycle lock is acquired inside
+        // `thread_archive_response` before teardown.
         self.thread_archive_response(params).await
     }
 
@@ -97,15 +96,10 @@ impl ThreadRequestProcessor {
         let subtree_started = trace_enabled.then(std::time::Instant::now);
         // Thread hierarchy is client-owned; the server archives exactly this
         // thread and never cascades into a server-side spawn subtree.
-        let thread_ids = vec![thread_id];
         let subtree_list = subtree_started.map(|started| started.elapsed());
-        // Serialize the whole-subtree teardown against any concurrent establish
-        // of a child thread. Locks are acquired in ascending thread-id order so
-        // overlapping subtrees cannot deadlock.
-        let _thread_lifecycle_guards = self
-            .thread_lifecycle_locks
-            .acquire_all(thread_ids.iter().copied())
-            .await;
+        // Serialize teardown of this thread against any concurrent establish of
+        // a child thread.
+        let _thread_lifecycle_guards = self.thread_lifecycle_locks.acquire(thread_id).await;
 
         let mut archive_thread_ids = Vec::new();
         let parent_read_started = trace_enabled.then(std::time::Instant::now);
@@ -142,45 +136,20 @@ impl ThreadRequestProcessor {
             Err(err) => return Err(thread_store_archive_error("archive", err)),
         }
         let parent_read = parent_read_started.map(|started| started.elapsed());
-        let descendant_reads_started = trace_enabled.then(std::time::Instant::now);
-        for descendant_thread_id in thread_ids.into_iter().skip(1) {
-            match self
-                .thread_store
-                .read_thread(StoreReadThreadParams {
-                    thread_id: descendant_thread_id,
-                    include_archived: true,
-                    include_history: false,
-                })
-                .await
-            {
-                Ok(thread) => {
-                    if thread.archived_at.is_none() {
-                        archive_thread_ids.push(descendant_thread_id);
-                    }
-                }
-                Err(err) => {
-                    warn!(
-                        "failed to read spawned descendant thread {descendant_thread_id} while archiving {thread_id}: {err}"
-                    );
-                }
-            }
-        }
-        let descendant_reads = descendant_reads_started.map(|started| started.elapsed());
 
         let mut archived_thread_ids = Vec::new();
-        let Some((parent_thread_id, descendant_thread_ids)) = archive_thread_ids.split_first()
-        else {
-            return Ok((ThreadArchiveResponse {}, archived_thread_ids));
+        let Some(parent_thread_id) = archive_thread_ids.first().copied() else {
+            return Ok((ThreadArchiveResponse {}, Vec::new()));
         };
 
         let prepare_started = trace_enabled.then(std::time::Instant::now);
-        self.prepare_thread_for_archive(*parent_thread_id).await;
+        self.prepare_thread_for_archive(parent_thread_id).await;
         let prepare_phase = prepare_started.map(|started| started.elapsed());
         let archive_started = trace_enabled.then(std::time::Instant::now);
         match self
             .thread_store
             .archive_thread(StoreArchiveThreadParams {
-                thread_id: *parent_thread_id,
+                thread_id: parent_thread_id,
             })
             .await
         {
@@ -191,30 +160,6 @@ impl ThreadRequestProcessor {
         }
         let archive_phase = archive_started.map(|started| started.elapsed());
 
-        // Descendants are archived after the parent, and each one runs its own
-        // live shutdown. That work has to stay inside `total_ms`, so it gets
-        // its own lap and the summary is emitted only after the loop.
-        let descendants_started = trace_enabled.then(std::time::Instant::now);
-        for descendant_thread_id in descendant_thread_ids.iter().rev().copied() {
-            self.prepare_thread_for_archive(descendant_thread_id).await;
-            match self
-                .thread_store
-                .archive_thread(StoreArchiveThreadParams {
-                    thread_id: descendant_thread_id,
-                })
-                .await
-            {
-                Ok(()) => {
-                    archived_thread_ids.push(descendant_thread_id.to_string());
-                }
-                Err(err) => {
-                    warn!(
-                        "failed to archive spawned descendant thread {descendant_thread_id} while archiving {thread_id}: {err}"
-                    );
-                }
-            }
-        }
-        let descendants_archive = descendants_started.map(|started| started.elapsed());
         if let Some(total) = total_started.map(|started| started.elapsed())
             && total >= Duration::from_millis(200)
         {
@@ -224,14 +169,14 @@ impl ThreadRequestProcessor {
                 event = "thread_archive_response_phases",
                 rpc_method = "thread/archive",
                 %thread_id,
-                descendants = descendant_thread_ids.len(),
+                descendants = 0,
                 total_ms = ms(Some(total)),
                 subtree_list_ms = ms(subtree_list),
                 parent_read_ms = ms(parent_read),
-                descendant_reads_ms = ms(descendant_reads),
+                descendant_reads_ms = ms(None),
                 prepare_thread_for_archive_ms = ms(prepare_phase),
                 archive_thread_store_ms = ms(archive_phase),
-                descendants_archive_ms = ms(descendants_archive),
+                descendants_archive_ms = ms(None),
                 "thread archive response phase timing"
             );
         }
