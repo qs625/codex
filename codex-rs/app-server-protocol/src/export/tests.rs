@@ -599,6 +599,7 @@ fn generate_json_filters_experimental_fields_and_methods() -> Result<()> {
         "fuzzyFileSearch/sessionCompleted",
         "fuzzyFileSearch/sessionUpdated",
         "serverRequest/resolved",
+        "thread/runConfig/updated",
     ]
     .into_iter()
     .filter(|method| !server_notification_methods.contains(*method))

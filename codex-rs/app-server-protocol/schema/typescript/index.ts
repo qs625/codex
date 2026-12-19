@@ -471,6 +471,7 @@ export type { ThreadRollbackParams } from "./ThreadRollbackParams";
 export type { ThreadRollbackResponse } from "./ThreadRollbackResponse";
 export type { ThreadRunConfigSetParams } from "./ThreadRunConfigSetParams";
 export type { ThreadRunConfigSetResponse } from "./ThreadRunConfigSetResponse";
+export type { ThreadRunConfigUpdatedNotification } from "./ThreadRunConfigUpdatedNotification";
 export type { ThreadSetNameParams } from "./ThreadSetNameParams";
 export type { ThreadSetNameResponse } from "./ThreadSetNameResponse";
 export type { ThreadShellCommandParams } from "./ThreadShellCommandParams";

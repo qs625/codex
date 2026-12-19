@@ -218,6 +218,7 @@ server_notification_definitions! {
     ThreadSkillsUpdated => "thread/skills/updated" (v2::ThreadSkillsUpdatedNotification),
     SkillsChanged => "skills/changed" (v2::SkillsChangedNotification),
     ThreadNameUpdated => "thread/name/updated" (v2::ThreadNameUpdatedNotification),
+    ThreadRunConfigUpdated => "thread/runConfig/updated" (v2::ThreadRunConfigUpdatedNotification),
     #[experimental("thread/goal/updated")]
     ThreadGoalUpdated => "thread/goal/updated" (v2::ThreadGoalUpdatedNotification),
     #[experimental("thread/goal/cleared")]

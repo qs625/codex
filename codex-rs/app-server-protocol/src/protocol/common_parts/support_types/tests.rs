@@ -330,6 +330,40 @@ fn serialize_client_notification() -> Result<()> {
 }
 
 #[test]
+fn serialize_thread_run_config_updated_notification() -> Result<()> {
+    let notification = ServerNotification::ThreadRunConfigUpdated(
+        v2::ThreadRunConfigUpdatedNotification {
+            thread_id: "thr_123".to_string(),
+            run_config: protocol::protocol::ThreadRunConfig {
+                model: "gpt-6".to_string(),
+                model_provider: "openai".to_string(),
+                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::LOW),
+                service_tier: None,
+            },
+        },
+    );
+    assert_eq!(
+        json!({
+            "method": "thread/runConfig/updated",
+            "params": {
+                "threadId": "thr_123",
+                "runConfig": {
+                    "model": "gpt-6",
+                    "modelProvider": "openai",
+                    "reasoningEffort": "low",
+                    "serviceTier": null,
+                },
+            },
+        }),
+        serde_json::to_value(&notification)?,
+    );
+    let round_trip: ServerNotification =
+        serde_json::from_value(serde_json::to_value(&notification)?)?;
+    assert_eq!(round_trip, notification);
+    Ok(())
+}
+
+#[test]
 fn serialize_chatgpt_auth_tokens_refresh_request() -> Result<()> {
     let request = ServerRequest::ChatgptAuthTokensRefresh {
         request_id: RequestId::Integer(8),
