@@ -46,8 +46,8 @@ use crate::outgoing_message::ConnectionId;
 use crate::outgoing_message::ConnectionRequestId;
 use crate::outgoing_message::OutgoingMessageSender;
 
-const EXEC_TIMEOUT_EXIT_CODE: i32 = 124;
-const OUTPUT_CHUNK_SIZE_HINT: usize = 64 * 1024;
+pub(crate) const EXEC_TIMEOUT_EXIT_CODE: i32 = 124;
+pub(crate) const OUTPUT_CHUNK_SIZE_HINT: usize = 64 * 1024;
 const TERMINAL_REPLAY_BYTES_CAP: usize = 1024 * 1024;
 const DEFAULT_TTY_TERM: &str = "xterm-256color";
 

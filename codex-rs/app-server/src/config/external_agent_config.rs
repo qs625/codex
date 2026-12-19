@@ -506,20 +506,36 @@ impl ExternalAgentConfigService {
         )
     }
 
+    fn resolve_migration_paths(
+        &self,
+        cwd: Option<&Path>,
+        repo_source: impl FnOnce(&Path) -> PathBuf,
+        repo_target: impl FnOnce(&Path) -> PathBuf,
+        home_source: PathBuf,
+        home_target: PathBuf,
+    ) -> io::Result<Option<(Option<PathBuf>, PathBuf, PathBuf)>> {
+        if let Some(repo_root) = find_repo_root(cwd)? {
+            return Ok(Some((
+                Some(repo_root.clone()),
+                repo_source(&repo_root),
+                repo_target(&repo_root),
+            )));
+        }
+        if cwd.is_some_and(|cwd| !cwd.as_os_str().is_empty()) {
+            return Ok(None);
+        }
+        Ok(Some((None, home_source, home_target)))
+    }
+
     fn import_config(&self, cwd: Option<&Path>) -> io::Result<()> {
-        let repo_root = find_repo_root(cwd)?;
-        let (source_settings, target_config) = if let Some(repo_root) = repo_root.as_ref() {
-            (
-                repo_root.join(EXTERNAL_AGENT_DIR).join("settings.json"),
-                repo_root.join(PROJECT_CONFIG_DIR_NAME).join("config.toml"),
-            )
-        } else if cwd.is_some_and(|cwd| !cwd.as_os_str().is_empty()) {
+        let Some((_, source_settings, target_config)) = self.resolve_migration_paths(
+            cwd,
+            |repo_root| repo_root.join(EXTERNAL_AGENT_DIR).join("settings.json"),
+            |repo_root| repo_root.join(PROJECT_CONFIG_DIR_NAME).join("config.toml"),
+            self.external_agent_home.join("settings.json"),
+            self.codex_home.join("config.toml"),
+        )? else {
             return Ok(());
-        } else {
-            (
-                self.external_agent_home.join("settings.json"),
-                self.codex_home.join("config.toml"),
-            )
         };
         let Some(settings) = effective_external_settings(&source_settings)? else {
             return Ok(());
@@ -533,19 +549,14 @@ impl ExternalAgentConfigService {
     }
 
     fn import_mcp_server_config(&self, cwd: Option<&Path>) -> io::Result<()> {
-        let repo_root = find_repo_root(cwd)?;
-        let (source_settings, target_config) = if let Some(repo_root) = repo_root.as_ref() {
-            (
-                repo_root.join(EXTERNAL_AGENT_DIR).join("settings.json"),
-                repo_root.join(PROJECT_CONFIG_DIR_NAME).join("config.toml"),
-            )
-        } else if cwd.is_some_and(|cwd| !cwd.as_os_str().is_empty()) {
+        let Some((repo_root, source_settings, target_config)) = self.resolve_migration_paths(
+            cwd,
+            |repo_root| repo_root.join(EXTERNAL_AGENT_DIR).join("settings.json"),
+            |repo_root| repo_root.join(PROJECT_CONFIG_DIR_NAME).join("config.toml"),
+            self.external_agent_home.join("settings.json"),
+            self.codex_home.join("config.toml"),
+        )? else {
             return Ok(());
-        } else {
-            (
-                self.external_agent_home.join("settings.json"),
-                self.codex_home.join("config.toml"),
-            )
         };
         let settings = self.mcp_settings(
             repo_root.as_deref(),
@@ -564,74 +575,57 @@ impl ExternalAgentConfigService {
     }
 
     fn import_subagents(&self, cwd: Option<&Path>) -> io::Result<usize> {
-        let (source_agents, target_agents) = if let Some(repo_root) = find_repo_root(cwd)? {
-            (
-                repo_root.join(EXTERNAL_AGENT_DIR).join("agents"),
-                repo_root.join(PROJECT_CONFIG_DIR_NAME).join("agents"),
-            )
-        } else if cwd.is_some_and(|cwd| !cwd.as_os_str().is_empty()) {
+        let Some((_, source_agents, target_agents)) = self.resolve_migration_paths(
+            cwd,
+            |repo_root| repo_root.join(EXTERNAL_AGENT_DIR).join("agents"),
+            |repo_root| repo_root.join(PROJECT_CONFIG_DIR_NAME).join("agents"),
+            self.external_agent_home.join("agents"),
+            self.codex_home.join("agents"),
+        )? else {
             return Ok(0);
-        } else {
-            (
-                self.external_agent_home.join("agents"),
-                self.codex_home.join("agents"),
-            )
         };
 
         import_subagents(&source_agents, &target_agents)
     }
 
     fn import_hooks(&self, cwd: Option<&Path>) -> io::Result<()> {
-        let (source_external_agent_dir, target_hooks) =
-            if let Some(repo_root) = find_repo_root(cwd)? {
-                (
-                    repo_root.join(EXTERNAL_AGENT_DIR),
-                    repo_root.join(PROJECT_CONFIG_DIR_NAME).join("hooks.json"),
-                )
-            } else if cwd.is_some_and(|cwd| !cwd.as_os_str().is_empty()) {
-                return Ok(());
-            } else {
-                (
-                    self.external_agent_home.clone(),
-                    self.codex_home.join("hooks.json"),
-                )
-            };
+        let Some((_, source_external_agent_dir, target_hooks)) = self.resolve_migration_paths(
+            cwd,
+            |repo_root| repo_root.join(EXTERNAL_AGENT_DIR),
+            |repo_root| repo_root.join(PROJECT_CONFIG_DIR_NAME).join("hooks.json"),
+            self.external_agent_home.clone(),
+            self.codex_home.join("hooks.json"),
+        )? else {
+            return Ok(());
+        };
 
         import_hooks(&source_external_agent_dir, &target_hooks)?;
         Ok(())
     }
 
     fn import_commands(&self, cwd: Option<&Path>) -> io::Result<usize> {
-        let (source_commands, target_skills) = if let Some(repo_root) = find_repo_root(cwd)? {
-            (
-                repo_root.join(EXTERNAL_AGENT_DIR).join("commands"),
-                repo_root.join(".agents").join("skills"),
-            )
-        } else if cwd.is_some_and(|cwd| !cwd.as_os_str().is_empty()) {
+        let Some((_, source_commands, target_skills)) = self.resolve_migration_paths(
+            cwd,
+            |repo_root| repo_root.join(EXTERNAL_AGENT_DIR).join("commands"),
+            |repo_root| repo_root.join(".agents").join("skills"),
+            self.external_agent_home.join("commands"),
+            self.home_target_skills_dir(),
+        )? else {
             return Ok(0);
-        } else {
-            (
-                self.external_agent_home.join("commands"),
-                self.home_target_skills_dir(),
-            )
         };
 
         import_commands(&source_commands, &target_skills)
     }
 
     fn import_skills(&self, cwd: Option<&Path>) -> io::Result<usize> {
-        let (source_skills, target_skills) = if let Some(repo_root) = find_repo_root(cwd)? {
-            (
-                repo_root.join(EXTERNAL_AGENT_DIR).join("skills"),
-                repo_root.join(".agents").join("skills"),
-            )
-        } else if cwd.is_some_and(|cwd| !cwd.as_os_str().is_empty()) {
+        let Some((_, source_skills, target_skills)) = self.resolve_migration_paths(
+            cwd,
+            |repo_root| repo_root.join(EXTERNAL_AGENT_DIR).join("skills"),
+            |repo_root| repo_root.join(".agents").join("skills"),
+            self.external_agent_home.join("skills"),
+            self.home_target_skills_dir(),
+        )? else {
             return Ok(0);
-        } else {
-            (
-                self.external_agent_home.join("skills"),
-                self.home_target_skills_dir(),
-            )
         };
         if !source_skills.is_dir() {
             return Ok(0);

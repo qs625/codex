@@ -294,24 +294,13 @@ impl Session {
         let fragment = NetworkRuleSaved::new(amendment);
         let text = fragment.render();
         let message: ResponseItem = ContextualUserFragment::into(fragment);
-
-        if let Some(turn_context) = self.turn_context_for_sub_id(sub_id).await {
-            self.record_conversation_items(&turn_context, std::slice::from_ref(&message))
-                .await;
-            return;
-        }
-
-        if self
-            .inject_hook_inspectable_items(vec![ResponseInputItem::Message {
-                role: "developer".to_string(),
-                content: vec![ContentItem::InputText { text }],
-                phase: None,
-            }])
-            .await
-            .is_err()
-        {
-            warn!("no active turn found to record network policy amendment message for {sub_id}");
-        }
+        self.record_developer_message_for_sub_id(
+            sub_id,
+            message,
+            text,
+            "network policy amendment",
+        )
+        .await;
     }
 
     pub async fn emit_turn_item_started(&self, turn_context: &TurnContext, item: &TurnItem) {
@@ -340,6 +329,17 @@ impl Session {
         let text = fragment.render();
         let message: ResponseItem = ContextualUserFragment::into(fragment);
 
+        self.record_developer_message_for_sub_id(sub_id, message, text, "execpolicy amendment")
+            .await;
+    }
+
+    async fn record_developer_message_for_sub_id(
+        &self,
+        sub_id: &str,
+        message: ResponseItem,
+        text: String,
+        description: &str,
+    ) {
         if let Some(turn_context) = self.turn_context_for_sub_id(sub_id).await {
             self.record_conversation_items(&turn_context, std::slice::from_ref(&message))
                 .await;
@@ -355,7 +355,7 @@ impl Session {
             .await
             .is_err()
         {
-            warn!("no active turn found to record execpolicy amendment message for {sub_id}");
+            warn!("no active turn found to record {description} message for {sub_id}");
         }
     }
 

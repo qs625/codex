@@ -14,15 +14,40 @@ use protocol::protocol::AskForApproval;
 use protocol::protocol::GitInfo;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionSource;
+use protocol::protocol::ThreadMemoryMode;
+use rollout::RolloutConfig;
 use rollout::ThreadItem;
 use rollout_api::ARCHIVED_SESSIONS_SUBDIR;
 use state::ThreadMetadata;
 
+use super::LocalThreadStore;
 use crate::StoredThread;
 use crate::ThreadStoreError;
 use crate::ThreadStoreResult;
 
 const MAX_FLAT_SEGMENT_MANIFEST_ENTRIES: usize = 1024;
+
+pub(super) fn local_thread_cwd(
+    cwd: Option<PathBuf>,
+) -> ThreadStoreResult<PathBuf> {
+    cwd.ok_or_else(|| ThreadStoreError::InvalidRequest {
+        message: "local thread store requires a cwd".to_string(),
+    })
+}
+
+pub(super) fn rollout_config_for_metadata(
+    store: &LocalThreadStore,
+    metadata: &thread_store_api::ThreadPersistenceMetadata,
+    cwd: PathBuf,
+) -> RolloutConfig {
+    RolloutConfig {
+        codex_home: store.config.codex_home.clone(),
+        sqlite_home: store.config.sqlite_home.clone(),
+        cwd,
+        model_provider_id: metadata.model_provider.clone(),
+        generate_memories: matches!(metadata.memory_mode, ThreadMemoryMode::Enabled),
+    }
+}
 
 pub(super) fn scoped_rollout_path(
     root: PathBuf,
