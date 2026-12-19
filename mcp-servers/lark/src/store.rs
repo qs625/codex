@@ -330,7 +330,7 @@ impl Store {
         profile_name: Option<&str>,
     ) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        write_binding(&mut *tx, thread_id, app_id, bot_open_id, now, profile_name).await?;
+        write_binding(&mut tx, thread_id, app_id, bot_open_id, now, profile_name).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -558,7 +558,7 @@ impl Store {
         profile_name: Option<&str>,
     ) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        write_binding(&mut *tx, thread_id, app_id, bot_open_id, now, profile_name).await?;
+        write_binding(&mut tx, thread_id, app_id, bot_open_id, now, profile_name).await?;
         sqlx::query("DELETE FROM pending_auth WHERE thread_id = ?")
             .bind(thread_id)
             .execute(&mut *tx)
