@@ -254,6 +254,7 @@ mod tests {
     use super::*;
     use protocol::protocol::BuiltinToolCallDisplayEvent;
     use thread_service::test_support;
+    use tool_service_api::ToolServiceApi;
 
     fn display_event(event: &EventMsg) -> (&BuiltinToolCallDisplayEvent, bool) {
         match event {
@@ -309,10 +310,9 @@ mod tests {
             Arc::new(permissions_service::PermissionsService),
             Arc::downgrade(&agent),
         );
-        let request = || test_support::code_mode_tool_spec_request(&session, &turn);
         let result = service
             .dispatch_tool(tool_service_api::ToolDispatchRequest {
-                tool: request(),
+                tool: test_support::code_mode_tool_spec_request(&session, &turn),
                 attempt_context: model_service_api::unavailable_model_attempt_context(),
                 cancellation_token: tokio_util::sync::CancellationToken::new(),
                 tracker: Arc::new(tokio::sync::Mutex::new(
