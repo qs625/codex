@@ -27,6 +27,17 @@ const SESSION_COOKIE_NAME = "morpheus_session";
 const DEFAULT_LOGIN_TIMEOUT_MS = 3 * 60_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 20_000;
 
+function resolveControlBase(config) {
+  if (!config.ok) {
+    return typedError(config.code, config.message ?? "control service is not configured", {
+      ...(config.missing ? { missing: config.missing } : {}),
+      ...(config.path ? { path: config.path } : {}),
+    });
+  }
+  const base = controlWebBase(config.url);
+  return base || typedError("not_configured", "control service is not configured");
+}
+
 /// `$MORPHEUS_HOME/cloud-login.json`, mirroring `controlConfigPath`.
 function cloudLoginPath(env = process.env) {
   const home = trimmed(env.MORPHEUS_HOME) || path.join(
@@ -138,16 +149,8 @@ function createCloudAuth(options = {}) {
       return typedError("open_failed", "This build cannot open a browser for cloud sign-in.");
     }
     const config = resolveControlConfig(env);
-    if (!config.ok) {
-      return typedError(config.code, config.message ?? "control service is not configured", {
-        ...(config.missing ? { missing: config.missing } : {}),
-        ...(config.path ? { path: config.path } : {}),
-      });
-    }
-    const base = controlWebBase(config.url);
-    if (!base) {
-      return typedError("not_configured", "control service is not configured");
-    }
+    const base = resolveControlBase(config);
+    if (typeof base !== "string") return base;
     const nonce = crypto.randomBytes(18).toString("base64url");
 
     let resolveCallback;
@@ -289,16 +292,8 @@ async function requestConnectTicket(options = {}) {
     return typedError("login_required", "Sign in to the cloud service first.");
   }
   const config = options.config ?? resolveControlConfig(env);
-  if (!config.ok) {
-    return typedError(config.code, config.message ?? "control service is not configured", {
-      ...(config.missing ? { missing: config.missing } : {}),
-      ...(config.path ? { path: config.path } : {}),
-    });
-  }
-  const base = controlWebBase(config.url);
-  if (!base) {
-    return typedError("not_configured", "control service is not configured");
-  }
+  const base = resolveControlBase(config);
+  if (typeof base !== "string") return base;
   const url = `${base}/api/instances/${encodeURIComponent(threadId)}/connect`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

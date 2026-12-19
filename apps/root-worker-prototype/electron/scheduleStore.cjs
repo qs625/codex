@@ -25,6 +25,7 @@
 // the store never trusts a model-supplied thread id.
 
 const path = require("node:path");
+const { defaultGenerateId, storeError } = require("./storeResult.cjs");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schedules (
@@ -45,10 +46,6 @@ CREATE INDEX IF NOT EXISTS schedules_thread_id
 CREATE INDEX IF NOT EXISTS schedules_next_fire
   ON schedules (next_fire_at_ms);
 `;
-
-function scheduleError(code, message) {
-  return { ok: false, error: { code, message } };
-}
 
 class ScheduleStore {
   /**
@@ -102,14 +99,14 @@ class ScheduleStore {
    */
   createSchedule({ threadId, spec, compiled, label = null, message = null }) {
     if (typeof threadId !== "string" || !threadId) {
-      return scheduleError("thread_required", "A thread identity is required.");
+      return storeError("thread_required", "A thread identity is required.");
     }
     const nowMs = this.now();
     let nextFireAtMs;
     try {
       nextFireAtMs = compiled.nextFireAt(nowMs);
     } catch (error) {
-      return scheduleError("invalid_schedule", error.message);
+      return storeError("invalid_schedule", error.message);
     }
     const subscriptionId = this.generateId();
     const createdAtMs = nowMs;
@@ -379,10 +376,6 @@ function nextFutureFire(entry, nextFireAt, nowMs) {
     }
   }
   return candidate;
-}
-
-function defaultGenerateId() {
-  return require("node:crypto").randomUUID();
 }
 
 module.exports = { ScheduleStore };

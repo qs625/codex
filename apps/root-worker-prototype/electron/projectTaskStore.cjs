@@ -1,6 +1,7 @@
 "use strict";
 
 const { errorMessage } = require("./errorMessage.cjs");
+const { defaultGenerateId, storeError } = require("./storeResult.cjs");
 
 // Client-owned project task store.
 //
@@ -130,10 +131,6 @@ function truncateProgressText(text) {
     return value;
   }
   return `${value.slice(0, MAX_LIST_PROGRESS_TEXT_CHARS - 1).trimEnd()}\u2026`;
-}
-
-function taskError(code, message) {
-  return { ok: false, error: { code, message } };
 }
 
 class ProjectTaskStore {
@@ -275,7 +272,7 @@ class ProjectTaskStore {
   getSnapshot(projectPath) {
     const project = normalizeProjectPath(projectPath);
     if (!project) {
-      return taskError("invalidProjectPath", "A project path is required.");
+      return storeError("invalidProjectPath", "A project path is required.");
     }
     const rows = this.db
       .prepare(
@@ -343,7 +340,7 @@ class ProjectTaskStore {
   getListProjection(projectPath) {
     const project = normalizeProjectPath(projectPath);
     if (!project) {
-      return taskError("invalidProjectPath", "A project path is required.");
+      return storeError("invalidProjectPath", "A project path is required.");
     }
     const rows = this.db
       .prepare(
@@ -407,15 +404,15 @@ class ProjectTaskStore {
   } = {}) {
     const project = normalizeProjectPath(projectPath);
     if (!project) {
-      return taskError("invalidProjectPath", "A project path is required.");
+      return storeError("invalidProjectPath", "A project path is required.");
     }
     const normalizedTitle = nonEmptyText(title, MAX_TITLE_CHARS);
     if (!normalizedTitle) {
-      return taskError("invalidTitle", "A task title is required.");
+      return storeError("invalidTitle", "A task title is required.");
     }
     const key = nonEmptyText(idempotencyKey, MAX_IDEMPOTENCY_KEY_CHARS);
     if (!key) {
-      return taskError(
+      return storeError(
         "invalidIdempotencyKey",
         "Creating a task requires an idempotency key.",
       );
@@ -497,7 +494,7 @@ class ProjectTaskStore {
           task: this.getTask(project, winner.task_id),
         };
       }
-      return taskError(
+      return storeError(
         "createFailed",
         errorMessage(error),
       );
@@ -508,17 +505,17 @@ class ProjectTaskStore {
   setStatus({ projectPath, taskId, status } = {}) {
     const project = normalizeProjectPath(projectPath);
     if (!project) {
-      return taskError("invalidProjectPath", "A project path is required.");
+      return storeError("invalidProjectPath", "A project path is required.");
     }
     if (!PROJECT_TASK_STATUSES.includes(status)) {
-      return taskError(
+      return storeError(
         "invalidStatus",
         `Status must be one of ${PROJECT_TASK_STATUSES.join(", ")}.`,
       );
     }
     const task = this.getTask(project, taskId);
     if (!task) {
-      return taskError("taskNotFound", "Task does not exist in this project.");
+      return storeError("taskNotFound", "Task does not exist in this project.");
     }
     const fromIndex = PROJECT_TASK_STATUSES.indexOf(task.status);
     const toIndex = PROJECT_TASK_STATUSES.indexOf(status);
@@ -528,7 +525,7 @@ class ProjectTaskStore {
       return { ok: true, version: this.getVersion(project), task, unchanged: true };
     }
     if (toIndex <= fromIndex) {
-      return taskError(
+      return storeError(
         "invalidStatusTransition",
         `Cannot move a task from ${task.status} to ${status}.`,
       );
@@ -547,7 +544,7 @@ class ProjectTaskStore {
       return { ok: true, version, task: this.getTask(project, taskId) };
     } catch (error) {
       this.rollback();
-      return taskError(
+      return storeError(
         "setStatusFailed",
         errorMessage(error),
       );
@@ -565,14 +562,14 @@ class ProjectTaskStore {
   updateTask({ projectPath, taskId, title, description } = {}) {
     const project = normalizeProjectPath(projectPath);
     if (!project) {
-      return taskError("invalidProjectPath", "A project path is required.");
+      return storeError("invalidProjectPath", "A project path is required.");
     }
     // `null` means "not provided", same as an absent key: a stray JSON null
     // must never silently clear a description.
     const hasTitle = title !== undefined && title !== null;
     const hasDescription = description !== undefined && description !== null;
     if (!hasTitle && !hasDescription) {
-      return taskError(
+      return storeError(
         "nothingToUpdate",
         "Provide a title and/or description to update.",
       );
@@ -581,7 +578,7 @@ class ProjectTaskStore {
     if (hasTitle) {
       normalizedTitle = nonEmptyText(title, MAX_TITLE_CHARS);
       if (!normalizedTitle) {
-        return taskError("invalidTitle", "A task title is required.");
+        return storeError("invalidTitle", "A task title is required.");
       }
     }
     // An explicit empty (or whitespace-only) description is allowed: it clears
@@ -591,7 +588,7 @@ class ProjectTaskStore {
       : undefined;
     const task = this.getTask(project, taskId);
     if (!task) {
-      return taskError("taskNotFound", "Task does not exist in this project.");
+      return storeError("taskNotFound", "Task does not exist in this project.");
     }
     const nextTitle = hasTitle ? normalizedTitle : task.title;
     const nextDescription = hasDescription
@@ -618,14 +615,14 @@ class ProjectTaskStore {
       if (!updated.changes) {
         // The task vanished between read and write; treat it as not found.
         this.rollback();
-        return taskError("taskNotFound", "Task does not exist in this project.");
+        return storeError("taskNotFound", "Task does not exist in this project.");
       }
       const version = this.bumpVersion(project);
       this.db.exec("COMMIT");
       return { ok: true, version, task: this.getTask(project, taskId) };
     } catch (error) {
       this.rollback();
-      return taskError(
+      return storeError(
         "updateFailed",
         errorMessage(error),
       );
@@ -636,15 +633,15 @@ class ProjectTaskStore {
   appendProgress({ projectPath, taskId, text, author = null } = {}) {
     const project = normalizeProjectPath(projectPath);
     if (!project) {
-      return taskError("invalidProjectPath", "A project path is required.");
+      return storeError("invalidProjectPath", "A project path is required.");
     }
     const task = this.getTask(project, taskId);
     if (!task) {
-      return taskError("taskNotFound", "Task does not exist in this project.");
+      return storeError("taskNotFound", "Task does not exist in this project.");
     }
     const normalizedText = nonEmptyText(text, MAX_PROGRESS_TEXT_CHARS);
     if (!normalizedText) {
-      return taskError("invalidProgress", "Progress text is required.");
+      return storeError("invalidProgress", "Progress text is required.");
     }
     const normalizedAuthor = nonEmptyText(author, MAX_AUTHOR_CHARS);
     try {
@@ -668,7 +665,7 @@ class ProjectTaskStore {
       return { ok: true, version, task: this.getTask(project, taskId) };
     } catch (error) {
       this.rollback();
-      return taskError(
+      return storeError(
         "appendProgressFailed",
         errorMessage(error),
       );
@@ -679,15 +676,15 @@ class ProjectTaskStore {
   requestDecision({ projectPath, taskId, prompt } = {}) {
     const project = normalizeProjectPath(projectPath);
     if (!project) {
-      return taskError("invalidProjectPath", "A project path is required.");
+      return storeError("invalidProjectPath", "A project path is required.");
     }
     const task = this.getTask(project, taskId);
     if (!task) {
-      return taskError("taskNotFound", "Task does not exist in this project.");
+      return storeError("taskNotFound", "Task does not exist in this project.");
     }
     const normalizedPrompt = nonEmptyText(prompt, MAX_DECISION_PROMPT_CHARS);
     if (!normalizedPrompt) {
-      return taskError(
+      return storeError(
         "invalidDecisionPrompt",
         "A decision prompt is required.",
       );
@@ -699,11 +696,11 @@ class ProjectTaskStore {
   resolveDecision({ projectPath, taskId } = {}) {
     const project = normalizeProjectPath(projectPath);
     if (!project) {
-      return taskError("invalidProjectPath", "A project path is required.");
+      return storeError("invalidProjectPath", "A project path is required.");
     }
     const task = this.getTask(project, taskId);
     if (!task) {
-      return taskError("taskNotFound", "Task does not exist in this project.");
+      return storeError("taskNotFound", "Task does not exist in this project.");
     }
     return this.writeDecision(project, taskId, false, null);
   }
@@ -723,7 +720,7 @@ class ProjectTaskStore {
       return { ok: true, version, task: this.getTask(project, taskId) };
     } catch (error) {
       this.rollback();
-      return taskError(
+      return storeError(
         "decisionFailed",
         errorMessage(error),
       );
@@ -779,10 +776,6 @@ class ProjectTaskStore {
       // No transaction was open; nothing to undo.
     }
   }
-}
-
-function defaultGenerateId() {
-  return require("node:crypto").randomUUID();
 }
 
 module.exports = {

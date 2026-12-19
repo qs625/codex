@@ -18,6 +18,13 @@ const DEFAULT_MCP_PATH = "/mcp";
 const PROTOCOL_VERSION = "2025-06-18";
 const CONTROL_CONFIG_FILE = "cloud-control.json";
 
+function sessionExpiredError() {
+  return Object.assign(
+    new Error("control service session could not be re-established"),
+    { controlCode: "session_expired" },
+  );
+}
+
 function readSecret(env, name) {
   const fileVar = `${name}_FILE`;
   const filePath = trimmed(env[fileVar]);
@@ -287,10 +294,7 @@ class ControlMcpClient {
         return await this.rpcOnce(method, params);
       } catch (retryError) {
         if (retryError?.controlCode === "session_expired") {
-          throw Object.assign(
-            new Error("control service session could not be re-established"),
-            { controlCode: "session_expired" },
-          );
+          throw sessionExpiredError();
         }
         throw retryError;
       }
@@ -309,10 +313,7 @@ class ControlMcpClient {
         await this.connect();
       } catch (reconnectError) {
         if (reconnectError?.controlCode === "session_expired") {
-          throw Object.assign(
-            new Error("control service session could not be re-established"),
-            { controlCode: "session_expired" },
-          );
+          throw sessionExpiredError();
         }
         throw reconnectError;
       }

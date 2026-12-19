@@ -4528,7 +4528,6 @@ function failBrowserPanelNavigation(panel, tab, failure) {
   tab.state.loading = false;
   tab.state.error = browserPanelLoadErrorMessage(failure);
   updateBrowserPanelLocationState(tab);
-  tab.state.loading = false;
   sendBrowserPanelState(panel);
 }
 

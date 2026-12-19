@@ -1,6 +1,7 @@
 "use strict";
 
 const { errorMessage } = require("./errorMessage.cjs");
+const { storeError } = require("./storeResult.cjs");
 
 // Client-owned inter-agent registry.
 //
@@ -41,10 +42,6 @@ CREATE INDEX IF NOT EXISTS inter_agents_parent
 const TASK_NAME_PATTERN = /^[a-z0-9_]+$/;
 const RESERVED_TASK_NAMES = new Set(["root", ".", ".."]);
 const MAX_TASK_NAME_CHARS = 64;
-
-function agentError(code, message) {
-  return { ok: false, error: { code, message } };
-}
 
 function normalizeTaskName(value) {
   if (typeof value !== "string") {
@@ -109,14 +106,14 @@ class InterAgentStore {
   allocatePath({ parentPath, taskName }) {
     const base = normalizeTaskName(taskName);
     if (!base) {
-      return agentError(
+      return storeError(
         "invalid_task_name",
         "task_name must use only lowercase letters, digits, and underscores, and must not be reserved.",
       );
     }
     const normalizedParent = parentPath == null ? null : normalizeAgentPath(parentPath);
     if (parentPath != null && !normalizedParent) {
-      return agentError("invalid_parent", "Parent agent path is not a valid agent path.");
+      return storeError("invalid_parent", "Parent agent path is not a valid agent path.");
     }
     const agentPath = normalizedParent ? `${normalizedParent}/${base}` : `/${base}`;
     try {
@@ -126,7 +123,7 @@ class InterAgentStore {
         .get(agentPath);
       if (existing && existing.closed_at == null) {
         this.db.exec("ROLLBACK");
-        return agentError(
+        return storeError(
           "name_taken",
           `Agent path ${agentPath} is already in use by a live agent; choose a different task_name.`,
         );
@@ -157,7 +154,7 @@ class InterAgentStore {
       return { ok: true, taskName: base, agentPath };
     } catch (error) {
       this.rollback();
-      return agentError(
+      return storeError(
         "store_error",
         errorMessage(error),
       );
@@ -175,10 +172,10 @@ class InterAgentStore {
   }) {
     const normalizedPath = normalizeAgentPath(agentPath);
     if (!normalizedPath) {
-      return agentError("invalid_agent_path", "agentPath is not a valid agent path.");
+      return storeError("invalid_agent_path", "agentPath is not a valid agent path.");
     }
     if (typeof threadId !== "string" || !threadId.trim()) {
-      return agentError("invalid_thread", "threadId is required.");
+      return storeError("invalid_thread", "threadId is required.");
     }
     try {
       // Race guard: a concurrent list backfill can bind this just-started
@@ -205,11 +202,11 @@ class InterAgentStore {
         )
         .run(threadId, parentThreadId ?? null, nickname ?? null, agentRole ?? null, normalizedPath);
       if (Number(updated.changes ?? 0) === 0) {
-        return agentError("not_reserved", "Agent path was not reserved or is already bound.");
+        return storeError("not_reserved", "Agent path was not reserved or is already bound.");
       }
       return { ok: true };
     } catch (error) {
-      return agentError(
+      return storeError(
         "store_error",
         errorMessage(error),
       );
@@ -228,7 +225,7 @@ class InterAgentStore {
         .run(normalizedPath);
       return { ok: true };
     } catch (error) {
-      return agentError(
+      return storeError(
         "store_error",
         errorMessage(error),
       );
@@ -250,10 +247,10 @@ class InterAgentStore {
   }) {
     const normalizedPath = normalizeAgentPath(agentPath);
     if (!normalizedPath) {
-      return agentError("invalid_agent_path", "agentPath is not a valid agent path.");
+      return storeError("invalid_agent_path", "agentPath is not a valid agent path.");
     }
     if (typeof threadId !== "string" || !threadId.trim()) {
-      return agentError("invalid_thread", "threadId is required.");
+      return storeError("invalid_thread", "threadId is required.");
     }
     const taskName = normalizedPath.slice(normalizedPath.lastIndexOf("/") + 1);
     try {
@@ -276,7 +273,7 @@ class InterAgentStore {
         );
       return { ok: true, agentPath: normalizedPath };
     } catch (error) {
-      return agentError(
+      return storeError(
         "store_error",
         errorMessage(error),
       );
@@ -361,7 +358,7 @@ class InterAgentStore {
   close(target) {
     const record = this.resolveTarget(target);
     if (!record) {
-      return agentError("not_found", "No agent matches this target.");
+      return storeError("not_found", "No agent matches this target.");
     }
     try {
       const at = this.now();
@@ -370,7 +367,7 @@ class InterAgentStore {
         .run(at, record.agentPath);
       return { ok: true, record: { ...record, closedAt: at } };
     } catch (error) {
-      return agentError(
+      return storeError(
         "store_error",
         errorMessage(error),
       );
@@ -403,7 +400,7 @@ class InterAgentStore {
         .run(at, threadId);
       return { ok: true, closed: true, agentPath: record.agentPath };
     } catch (error) {
-      return agentError(
+      return storeError(
         "store_error",
         errorMessage(error),
       );
