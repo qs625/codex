@@ -20,7 +20,6 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use tool_service_api::AnyToolResult;
-use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ResponsesApiNamespace;
 use tool_service_api::ResponsesApiNamespaceTool;
@@ -100,20 +99,6 @@ pub(crate) fn owns_tool_name(
     request.config.image_gen_tool
         && tool_name.namespace.as_deref() == Some(NAMESPACE)
         && tool_name.name == TOOL_NAME
-}
-
-pub(crate) fn create_diff_consumer(
-    _request: &TypedToolSpecRequest<'_>,
-    _tool_name: &ToolName,
-) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> {
-    None
-}
-
-pub(crate) fn supports_parallel(
-    _request: &TypedToolSpecRequest<'_>,
-    _call: &ToolCall,
-) -> bool {
-    false
 }
 
 pub(crate) async fn dispatch(

@@ -23,7 +23,6 @@ use serde::Deserialize;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
 use tool_service_api::AnyToolResult;
-use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
@@ -65,17 +64,6 @@ pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &To
         )
 }
 
-pub(crate) fn create_diff_consumer(
-    _request: &TypedToolSpecRequest<'_>,
-    _tool_name: &ToolName,
-) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> {
-    None
-}
-
-pub(crate) fn supports_parallel(_request: &TypedToolSpecRequest<'_>, _call: &ToolCall) -> bool {
-    false
-}
-
 pub(crate) fn requires_nested_tool_specs(call: &ToolCall) -> bool {
     call.tool_name.namespace.is_none()
         && call.tool_name.name.as_str() == code_mode_api::PUBLIC_TOOL_NAME
@@ -104,10 +92,7 @@ pub(crate) async fn dispatch(
         arguments: arguments.clone(),
         status,
         output,
-        lifecycle_at_ms: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as i64,
+        lifecycle_at_ms: crate::support::now_unix_timestamp_ms(),
     };
     session
         .emit_event(

@@ -168,21 +168,8 @@ pub(crate) fn create_diff_consumer(
     tool_name: &ToolName,
 ) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> {
     match classify_tool_name(&request, tool_name) {
-        ToolDomain::Agent => agent::create_diff_consumer(&request, tool_name),
         ToolDomain::ApplyPatch => apply_patch::create_diff_consumer(&request, tool_name),
-        ToolDomain::CodeMode => code_mode::create_diff_consumer(&request, tool_name),
-        ToolDomain::CommandInteraction => {
-            command_interaction::create_diff_consumer(&request, tool_name)
-        }
-        ToolDomain::Discovery => discovery::create_diff_consumer(&request, tool_name),
-        ToolDomain::ExecCommand => exec_command::create_diff_consumer(&request, tool_name),
-        ToolDomain::Extension => extension::create_diff_consumer(&request, tool_name),
-        ToolDomain::Function => function::create_diff_consumer(&request, tool_name),
-        ToolDomain::Goal => goal::create_diff_consumer(&request, tool_name),
-        ToolDomain::ImageGeneration => image_generation::create_diff_consumer(&request, tool_name),
-        ToolDomain::Mcp => mcp::create_diff_consumer(&request, tool_name),
-        ToolDomain::RuntimeState => runtime_state::create_diff_consumer(&request, tool_name),
-        ToolDomain::Legacy => None,
+        _ => None,
     }
 }
 
@@ -192,18 +179,11 @@ pub(crate) fn supports_parallel(
     call: &ToolCall,
 ) -> bool {
     match classify_tool_name(&request, &call.tool_name) {
-        ToolDomain::Agent => agent::supports_parallel(&request, call),
-        ToolDomain::ApplyPatch => apply_patch::supports_parallel(&request, call),
-        ToolDomain::CodeMode => code_mode::supports_parallel(&request, call),
-        ToolDomain::CommandInteraction => command_interaction::supports_parallel(&request, call),
         ToolDomain::Discovery => discovery::supports_parallel(&request, call),
-        ToolDomain::ExecCommand => exec_command::supports_parallel(&request, call),
-        ToolDomain::Extension => extension::supports_parallel(&request, call),
         ToolDomain::Function => function::supports_parallel(&request, call),
-        ToolDomain::Goal => goal::supports_parallel(&request, call),
-        ToolDomain::ImageGeneration => image_generation::supports_parallel(&request, call),
         ToolDomain::Mcp => mcp::supports_parallel(&request, call),
-        ToolDomain::RuntimeState => runtime_state::supports_parallel(&request, call),
-        ToolDomain::Legacy => false,
+        // New domains default to non-parallel tool calls (the safe default) until
+        // they opt in explicitly here.
+        _ => false,
     }
 }

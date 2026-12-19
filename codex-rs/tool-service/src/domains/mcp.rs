@@ -23,7 +23,6 @@ use std::sync::Arc;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
 use tool_service_api::AnyToolResult;
-use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
@@ -122,13 +121,6 @@ fn resolve_flat_name_tool<'a>(
             b.canonical_tool_name().to_flat_name(),
         ))),
     }
-}
-
-pub(crate) fn create_diff_consumer(
-    _request: &TypedToolSpecRequest<'_>,
-    _tool_name: &ToolName,
-) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> {
-    None
 }
 
 pub(crate) fn supports_parallel(request: &TypedToolSpecRequest<'_>, call: &ToolCall) -> bool {

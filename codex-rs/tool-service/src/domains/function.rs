@@ -33,7 +33,6 @@ use serde_json::Value as JsonValue;
 use thread_service_api::ThreadTurnCapability;
 use tokio_util::sync::CancellationToken;
 use tool_service_api::AnyToolResult;
-use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
@@ -107,13 +106,6 @@ pub(crate) fn owns_tool_name(request: &TypedToolSpecRequest<'_>, tool_name: &Too
             REQUEST_PERMISSIONS_TOOL_NAME
                 | protocol::models::VIEW_IMAGE_TOOL_NAME
         )
-}
-
-pub(crate) fn create_diff_consumer(
-    _request: &TypedToolSpecRequest<'_>,
-    _tool_name: &ToolName,
-) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> {
-    None
 }
 
 pub(crate) fn supports_parallel(request: &TypedToolSpecRequest<'_>, call: &ToolCall) -> bool {
