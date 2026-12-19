@@ -675,7 +675,10 @@ impl SessionThread {
         self.codex.thread_environment_selections().await
     }
 
-    #[allow(clippy::await_holding_invalid_type)]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the MCP runtime read guard is intentionally held across the await so the server set cannot change mid-read"
+    )]
     pub async fn read_mcp_resource(
         &self,
         server: &str,
@@ -700,7 +703,10 @@ impl SessionThread {
         Ok(serde_json::to_value(result)?)
     }
 
-    #[allow(clippy::await_holding_invalid_type)]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the MCP runtime read guard is intentionally held across the await so the server set cannot change mid-call"
+    )]
     pub async fn call_mcp_tool(
         &self,
         server: &str,

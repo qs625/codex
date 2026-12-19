@@ -737,7 +737,10 @@ impl Session {
         self.agent_status.subscribe()
     }
 
-    #[allow(clippy::await_holding_invalid_type)]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the MCP runtime read guard is intentionally held across the await so the server set cannot change mid-call"
+    )]
     pub async fn list_all_mcp_tools(&self) -> Vec<mcp_types::ToolInfo> {
         let manager = self.services.mcp_connection_manager.read().await;
         manager.list_all_tools().await
@@ -749,7 +752,10 @@ impl Session {
     /// Read-only: never starts or awaits a child. Callers invoke this only after
     /// a turn has already listed tools, so it stays off the thread-creation path
     /// and cannot pull MCP startup into a cold start.
-    #[allow(clippy::await_holding_invalid_type)]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the MCP runtime read guard is intentionally held across the await so ready servers cannot change mid-read"
+    )]
     pub(crate) async fn ready_mcp_server_instructions(&self) -> Vec<(String, String)> {
         let manager = self.services.mcp_connection_manager.read().await;
         mcp_service_api::McpConnectionRuntime::ready_server_instructions(manager.as_ref())
@@ -760,7 +766,10 @@ impl Session {
         mcp_service_api::McpToolRuntime::server_origin(manager.as_ref(), server)
     }
 
-    #[allow(clippy::await_holding_invalid_type)]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the MCP runtime read guard is intentionally held across the await so the server capability cannot change mid-call"
+    )]
     pub async fn mcp_server_supports_sandbox_state_meta(&self, server: &str) -> bool {
         let manager = self.services.mcp_connection_manager.read().await;
         mcp_service_api::McpToolRuntime::server_supports_sandbox_state_meta_capability(

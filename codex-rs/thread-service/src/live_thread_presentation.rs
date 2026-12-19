@@ -51,28 +51,7 @@ pub(crate) fn hydrate_presentation_from_rollout_items(
                     presentation.name.clone_from(&event.thread_name);
                 }
             }
-            RolloutItem::EventMsg(EventMsg::UserMessage(event))
-                if presentation.preview.is_empty() =>
-            {
-                let message = event.message.trim();
-                if !message.is_empty() {
-                    presentation.preview = message.to_string();
-                }
-            }
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
-                if presentation.preview.is_empty() =>
-            {
-                if let TurnItem::UserMessage(item) = &event.item {
-                    let message = item.message();
-                    if !message.trim().is_empty() {
-                        presentation.preview = message.trim().to_string();
-                    }
-                }
-            }
-            RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(event)) => {
-                presentation.skills.clone_from(&event.skills);
-            }
-            _ => {}
+            _ => apply_shared_presentation_item(presentation, item),
         }
     }
 }
@@ -82,30 +61,38 @@ pub(crate) fn apply_live_rollout_items_to_presentation(
     items: &[RolloutItem],
 ) {
     for item in items {
-        match item {
-            RolloutItem::EventMsg(EventMsg::UserMessage(event))
-                if presentation.preview.is_empty() =>
-            {
-                let message = event.message.trim();
-                if !message.is_empty() {
-                    presentation.preview = message.to_string();
-                }
+        apply_shared_presentation_item(presentation, item);
+    }
+}
+
+/// Apply the presentation fields shared by cold hydration and live appends:
+/// the first non-empty user message fills an empty preview, and skill updates
+/// always replace the current skills.
+fn apply_shared_presentation_item(
+    presentation: &mut LiveThreadPresentationSnapshot,
+    item: &RolloutItem,
+) {
+    match item {
+        RolloutItem::EventMsg(EventMsg::UserMessage(event)) if presentation.preview.is_empty() => {
+            let message = event.message.trim();
+            if !message.is_empty() {
+                presentation.preview = message.to_string();
             }
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
-                if presentation.preview.is_empty() =>
-            {
-                if let TurnItem::UserMessage(item) = &event.item {
-                    let message = item.message();
-                    if !message.trim().is_empty() {
-                        presentation.preview = message.trim().to_string();
-                    }
-                }
-            }
-            RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(event)) => {
-                presentation.skills.clone_from(&event.skills);
-            }
-            _ => {}
         }
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+            if presentation.preview.is_empty() =>
+        {
+            if let TurnItem::UserMessage(item) = &event.item {
+                let message = item.message();
+                if !message.trim().is_empty() {
+                    presentation.preview = message.trim().to_string();
+                }
+            }
+        }
+        RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(event)) => {
+            presentation.skills.clone_from(&event.skills);
+        }
+        _ => {}
     }
 }
 
