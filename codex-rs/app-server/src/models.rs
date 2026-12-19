@@ -134,18 +134,12 @@ fn add_active_configured_model(models: &mut Vec<Model>, config: &Config, model: 
             context_window: model_option.context_window,
         };
         let description = configured_model_description(provider_name.as_deref());
-        if let Some(existing) = models.iter_mut().find(|entry| {
-            entry.model == option.model
-                && entry.model_provider.as_deref() == Some(option.provider_id)
-        }) {
-            apply_configured_model_option_overrides(existing, option, description);
-        } else {
-            models.push(configured_model_from_option(
-                option,
-                config.model_reasoning_effort.clone(),
-                description,
-            ));
-        }
+        upsert_configured_model_option(
+            models,
+            option,
+            config.model_reasoning_effort.clone(),
+            description,
+        );
         return;
     }
 
@@ -181,20 +175,34 @@ fn add_configured_model_options(models: &mut Vec<Model>, config: &Config) -> Res
             context_window: model_option.context_window,
         };
         let description = configured_model_option_description(provider_name.as_deref());
-        if let Some(existing) = models.iter_mut().find(|entry| {
-            entry.model == option.model
-                && entry.model_provider.as_deref() == Some(option.provider_id)
-        }) {
-            apply_configured_model_option_overrides(existing, option, description);
-        } else {
-            models.push(configured_model_from_option(
-                option,
-                config.model_reasoning_effort.clone(),
-                description,
-            ));
-        }
+        upsert_configured_model_option(
+            models,
+            option,
+            config.model_reasoning_effort.clone(),
+            description,
+        );
     }
     Ok(())
+}
+
+fn upsert_configured_model_option(
+    models: &mut Vec<Model>,
+    option: ConfiguredModelOptionView<'_>,
+    model_reasoning_effort: Option<ReasoningEffort>,
+    description: String,
+) {
+    if let Some(existing) = models.iter_mut().find(|entry| {
+        entry.model == option.model
+            && entry.model_provider.as_deref() == Some(option.provider_id)
+    }) {
+        apply_configured_model_option_overrides(existing, option, description);
+    } else {
+        models.push(configured_model_from_option(
+            option,
+            model_reasoning_effort,
+            description,
+        ));
+    }
 }
 
 fn apply_configured_model_option_overrides(
