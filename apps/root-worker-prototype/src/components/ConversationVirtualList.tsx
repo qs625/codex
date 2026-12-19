@@ -29,7 +29,6 @@ import {
 import {
   buildConversationVirtualLayout,
   clampConversationScrollTopForLayout,
-  type ConversationExtraRow,
   estimateConversationCellHeight,
   findConversationWindow,
 } from "../lib/conversationVirtualization";

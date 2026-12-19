@@ -85,6 +85,7 @@ import type {
   AppDomAnnotationDraft,
   ConversationAnnotationDraft,
 } from "../lib/browserAnnotation";
+import { isAppDomAnnotationDraft } from "../lib/browserAnnotation";
 import type { ComposerDraft } from "../lib/composerDraft";
 import {
   buildComposerSlashSuggestions,
@@ -136,12 +137,6 @@ export function restoreAnnotationEditButtonFocus(
       button.focus();
     }
   });
-}
-
-function isAppDomAnnotationDraft(
-  annotation: ConversationAnnotationDraft,
-): annotation is AppDomAnnotationDraft {
-  return annotation.source.type === "app_dom";
 }
 
 function SidebarPanelImpl({

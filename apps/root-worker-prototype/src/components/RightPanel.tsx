@@ -18,7 +18,6 @@ import {
   ChevronDownIcon,
   DocumentIcon,
   InitContextIcon,
-  GridIcon,
   GearIcon,
   OpenIcon,
   PencilIcon,

@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 
-import type { AppServerRetryAttemptNotification } from "../types";
-
 /// Visual phase of the inline retry row. `waiting`/`cancelFailed` still own a
 /// live countdown; once that countdown elapses they collapse into the
 /// `inflight` presentation. The rest are terminal-ish display states.
