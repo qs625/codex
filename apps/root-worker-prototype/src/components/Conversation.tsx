@@ -1377,6 +1377,25 @@ function InterAgentMessageRow({
   const neutral = presentation.direction === "event";
   const lifecycle =
     presentation.kind === "status" || presentation.kind === "completion";
+  const renderMentionButton = () => (
+    <button
+      type="button"
+      className="inter-agent-mention"
+      data-agent-path={presentation.primaryPath}
+      title={tConversation("openAgent", { path: presentation.primaryPath })}
+      disabled={!presentation.agentThreadId || !onNavigateToAgent}
+      onClick={() => {
+        if (presentation.agentThreadId) {
+          onNavigateToAgent?.(
+            presentation.agentThreadId,
+            presentation.primaryPath,
+          );
+        }
+      }}
+    >
+      {presentation.title}
+    </button>
+  );
   return (
     <article
       className={`message-row message-row-agent inter-agent-message inter-agent-message-${presentation.direction}`}
@@ -1403,23 +1422,7 @@ function InterAgentMessageRow({
       <div className="message-main inter-agent-message-main">
         {incoming || neutral ? (
           <div className="inter-agent-byline">
-            <button
-              type="button"
-              className="inter-agent-mention"
-              data-agent-path={presentation.primaryPath}
-              title={tConversation("openAgent", { path: presentation.primaryPath })}
-              disabled={!presentation.agentThreadId || !onNavigateToAgent}
-              onClick={() => {
-                if (presentation.agentThreadId) {
-                  onNavigateToAgent?.(
-                    presentation.agentThreadId,
-                    presentation.primaryPath,
-                  );
-                }
-              }}
-            >
-              {presentation.title}
-            </button>
+            {renderMentionButton()}
             {!lifecycle ? <time>{entry.timestamp}</time> : null}
           </div>
         ) : null}
@@ -1432,23 +1435,7 @@ function InterAgentMessageRow({
             }
           >
             {!incoming && !neutral ? (
-              <button
-                type="button"
-                className="inter-agent-mention"
-                data-agent-path={presentation.primaryPath}
-                title={tConversation("openAgent", { path: presentation.primaryPath })}
-                disabled={!presentation.agentThreadId || !onNavigateToAgent}
-                onClick={() => {
-                  if (presentation.agentThreadId) {
-                    onNavigateToAgent?.(
-                      presentation.agentThreadId,
-                      presentation.primaryPath,
-                    );
-                  }
-                }}
-              >
-                {presentation.title}
-              </button>
+              renderMentionButton()
             ) : null}
             {presentation.chips && presentation.chips.length > 0 ? (
               <div className="inter-agent-chips">

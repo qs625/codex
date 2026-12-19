@@ -368,6 +368,19 @@ export function SettingsPanel({
     setAuthError(() => () => configT("openaiAuthenticationFailed"));
   }
 
+  function beginAuthMutation() {
+    authMutation.current = true;
+    setAuthMutationBusy(true);
+    setAccountStatus("saving");
+    setAuthError(null);
+  }
+
+  function finishAuthMutation() {
+    authMutation.current = false;
+    setAuthMutationBusy(false);
+    setAccountStatus("ready");
+  }
+
   async function startApiKeyLogin() {
     if (authMutation.current || pendingLoginRef.current) return;
     const apiKey = apiKeyDraft.trim();
@@ -375,9 +388,7 @@ export function SettingsPanel({
       setAuthError(() => () => configT("enterAnApiKeyBeforeConnecting"));
       return;
     }
-    authMutation.current = true; setAuthMutationBusy(true);
-    setAccountStatus("saving");
-    setAuthError(null);
+    beginAuthMutation();
     try {
       await window.codexDesktop.startAccountLogin({
         type: "apiKey",
@@ -389,8 +400,7 @@ export function SettingsPanel({
     } catch {
       setAuthError(() => () => configT("openaiAuthenticationFailed"));
     } finally {
-      authMutation.current = false; setAuthMutationBusy(false);
-      setAccountStatus("ready");
+      finishAuthMutation();
     }
   }
 
@@ -406,9 +416,7 @@ export function SettingsPanel({
     params: { type: "chatgpt" } | { type: "chatgptDeviceCode" },
   ) {
     if (authMutation.current || pendingLoginRef.current) return;
-    authMutation.current = true; setAuthMutationBusy(true);
-    setAccountStatus("saving");
-    setAuthError(null);
+    beginAuthMutation();
     startingLogin.current = true;
     earlyLoginCompletions.current = [];
     try {
@@ -430,10 +438,9 @@ export function SettingsPanel({
     } catch {
       setAuthError(() => () => configT("openaiAuthenticationFailed"));
     } finally {
-      authMutation.current = false; setAuthMutationBusy(false);
+      finishAuthMutation();
       startingLogin.current = false;
       earlyLoginCompletions.current = [];
-      setAccountStatus("ready");
     }
   }
 
@@ -441,9 +448,7 @@ export function SettingsPanel({
     if (!pendingLogin || authMutation.current) {
       return;
     }
-    authMutation.current = true; setAuthMutationBusy(true);
-    setAccountStatus("saving");
-    setAuthError(null);
+    beginAuthMutation();
     try {
       await window.codexDesktop.cancelAccountLogin({
         loginId: pendingLogin.loginId,
@@ -456,8 +461,7 @@ export function SettingsPanel({
     } catch {
       setAuthError(() => () => configT("cancelLoginFailed"));
     } finally {
-      authMutation.current = false; setAuthMutationBusy(false);
-      setAccountStatus("ready");
+      finishAuthMutation();
     }
   }
 

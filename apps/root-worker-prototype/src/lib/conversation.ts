@@ -3185,13 +3185,27 @@ function summarizeCollabAgentMessage(
   }
 }
 
+function collabAgentPresentationPaths(item: {
+  senderPath?: unknown;
+  recipientPath?: unknown;
+}) {
+  const typedSenderPath = stringOrNull(item.senderPath);
+  const typedRecipientPath = stringOrNull(item.recipientPath);
+  return {
+    senderPath: typedSenderPath ?? "unknown",
+    recipientPath: typedRecipientPath ?? "unknown",
+    direction:
+      typedSenderPath && typedRecipientPath
+        ? ("incoming" as const)
+        : ("event" as const),
+  };
+}
+
 function buildCollabAgentMessagePresentation(
   item: Extract<ThreadItem, { type: "collabAgentMessage" }>,
 ): ConversationEntry["interAgent"] {
-  const typedSenderPath = stringOrNull(item.senderPath);
-  const typedRecipientPath = stringOrNull(item.recipientPath);
-  const senderPath = typedSenderPath ?? "unknown";
-  const recipientPath = typedRecipientPath ?? "unknown";
+  const { senderPath, recipientPath, direction } =
+    collabAgentPresentationPaths(item);
   const otherRecipients = item.otherRecipientPaths.map((path) =>
     stringOrFallback(path, "unknown"),
   );
@@ -3205,8 +3219,7 @@ function buildCollabAgentMessagePresentation(
   const operation = formatCollabAgentMessageOperation(item.operation);
   return {
     kind: operation === "spawnAgent" ? "spawn" : "incoming",
-    direction:
-      typedSenderPath && typedRecipientPath ? "incoming" : "event",
+    direction,
     senderPath,
     agentThreadId: item.senderThreadId,
     targetPaths: [recipientPath, ...otherRecipients],
@@ -3222,18 +3235,15 @@ function buildCollabAgentMessagePresentation(
 function buildCollabAgentStatusPresentation(
   item: Extract<ThreadItem, { type: "collabAgentStatusUpdate" }>,
 ): NonNullable<ConversationEntry["interAgent"]> {
-  const typedSenderPath = stringOrNull(item.senderPath);
-  const typedRecipientPath = stringOrNull(item.recipientPath);
-  const senderPath = typedSenderPath ?? "unknown";
-  const recipientPath = typedRecipientPath ?? "unknown";
+  const { senderPath, recipientPath, direction } =
+    collabAgentPresentationPaths(item);
   const lifecycle = item.lifecycleStatus.lifecycleStatus;
   const message = stringOrNull(item.lifecycleStatus.message);
   const status = lifecycleStatusLabel(lifecycle);
   const body = lifecycleStatusBody(lifecycle, message);
   return {
     kind: lifecycle.type === "final" ? "completion" : "status",
-    direction:
-      typedSenderPath && typedRecipientPath ? "incoming" : "event",
+    direction,
     senderPath,
     agentThreadId: item.senderThreadId,
     targetPaths: [recipientPath],

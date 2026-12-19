@@ -1626,18 +1626,22 @@ function isActiveInFlightTurnSnapshot(thread: Thread, turn: Turn) {
   return isThreadActive(thread) && isTurnInFlight(turn);
 }
 
+function appendCommandOutputDelta(
+  item: Extract<ThreadItem, { type: "commandExecution" }>,
+  delta: string,
+): ThreadItem {
+  return {
+    ...item,
+    aggregatedOutput: `${item.aggregatedOutput ?? ""}${delta}`,
+  };
+}
+
 export function appendCommandExecutionDelta(
   thread: Thread,
   turnId: string,
   itemId: string,
   delta: string,
 ) {
-  const appendDelta = (
-    item: Extract<ThreadItem, { type: "commandExecution" }>,
-  ): ThreadItem => ({
-    ...item,
-    aggregatedOutput: `${item.aggregatedOutput ?? ""}${delta}`,
-  });
   let shouldUpdateActiveCommandItems = false;
   const turns = thread.turns.map((turn) => {
     if (turn.id !== turnId) {
@@ -1654,7 +1658,7 @@ export function appendCommandExecutionDelta(
       ...turn,
       items: turn.items.map((item) =>
         item.id === itemId && item.type === "commandExecution"
-          ? appendDelta(item)
+          ? appendCommandOutputDelta(item, delta)
           : item,
       ),
     };
@@ -1710,20 +1714,15 @@ function appendActiveCommandExecutionDelta(
   const existingIndex = activeCommandItems.findIndex(
     (item) => item.id === itemId && item.type === "commandExecution",
   );
-  const appendDelta = (
-    item: Extract<ThreadItem, { type: "commandExecution" }>,
-  ): ThreadItem => ({
-    ...item,
-    aggregatedOutput: `${item.aggregatedOutput ?? ""}${delta}`,
-  });
   if (existingIndex === -1) {
     return thread;
   }
-  const nextItem = appendDelta(
+  const nextItem = appendCommandOutputDelta(
     activeCommandItems[existingIndex]! as Extract<
       ThreadItem,
       { type: "commandExecution" }
     >,
+    delta,
   );
   const nextActiveCommandItems = activeCommandItems.map((item, index) =>
     index === existingIndex ? nextItem : item,
