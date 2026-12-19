@@ -27,9 +27,9 @@ use anyhow::Result;
 use serde_json::Value;
 use tokio::sync::Mutex;
 
-use crate::cli::AGENT_CONTEXT_ENV;
 use crate::cli::config_init_new_argv;
 use crate::cli::run_json;
+use crate::cli::strip_agent_context;
 use crate::store::PendingAuth;
 use crate::store::PendingMode;
 use crate::store::Store;
@@ -557,9 +557,7 @@ impl AppCreator {
         command.args(args);
         // Run against the user's real config (appended as a named profile), but
         // strip Agent-context vars so `config init` does not refuse or redirect.
-        for key in AGENT_CONTEXT_ENV {
-            command.env_remove(key);
-        }
+        strip_agent_context(&mut command);
         command
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))

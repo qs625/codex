@@ -386,10 +386,7 @@ impl LarkMcpServer {
                     .await
                     .map_err(store_error)?;
                 let summary = match binding.as_ref() {
-                    Some(b) => {
-                        let profile = b.profile_name.clone().unwrap_or_else(|| b.app_id.clone());
-                        crate::auth::status(&profile).await.ok()
-                    }
+                    Some(b) => crate::auth::status(b.profile_name_or_app_id()).await.ok(),
                     None => None,
                 };
                 let payload = serde_json::json!({
@@ -742,11 +739,7 @@ impl ServerHandler for LarkMcpServer {
                 ));
             }
         };
-        let profile = binding
-            .profile_name
-            .clone()
-            .unwrap_or_else(|| binding.app_id.clone());
-        let argv = crate::cli::with_profile(argv, &profile);
+        let argv = crate::cli::with_profile(argv, binding.profile_name_or_app_id());
         let structured = run_json(&argv).await.map_err(|err| {
             McpError::internal_error(format!("lark-cli invocation failed: {err}"), None)
         })?;
@@ -849,10 +842,7 @@ impl ServerHandler for LarkMcpServer {
                 );
                 return;
             };
-            let profile = binding
-                .profile_name
-                .clone()
-                .unwrap_or(binding.app_id.clone());
+            let profile = binding.profile_name_or_app_id().to_string();
             let handle = self.router.register_thread(
                 &thread_id,
                 Some(binding.app_id),

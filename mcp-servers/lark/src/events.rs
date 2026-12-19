@@ -56,7 +56,7 @@ impl InboundMessage {
     }
 }
 
-/// Parse one NDJSON line. Returns `Ok(None)` for lines that are not JSON objects
+/// Parse one NDJSON line. Returns `None` for lines that are not JSON objects
 /// or that lack a usable message id (e.g. lark-cli diagnostics that slipped onto
 /// stdout), so the caller can skip them without aborting the stream.
 pub fn parse_event_line(line: &str) -> Option<InboundMessage> {
@@ -320,12 +320,11 @@ fn truncate_content(value: &Value) -> Value {
     })
 }
 
-/// Build the MCP `mcp-input` notification params from an inbound message.
+/// Build the `notifications/mcp-input` params for one inbound message.
 ///
 /// Emits only the body (`text` + `content`); the backend derives provenance and
 /// there is no server-supplied input id. The platform `message.id` lives inside
 /// the structured `text` body.
-/// Build the `notifications/mcp-input` params for one inbound message.
 ///
 /// `thread_id` is the routing target. It travels as a top-level
 /// `params.threadId` (not `params._meta.threadId`): rmcp 0.15's untagged
