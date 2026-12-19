@@ -82,8 +82,3 @@ pub(super) fn subagent_header_value(session_source: &SessionSource) -> Option<St
         | SessionSource::Unknown => None,
     }
 }
-
-pub(super) fn parent_thread_id_header_value(_session_source: &SessionSource) -> Option<String> {
-    // Parent thread ids are no longer carried on the session source.
-    None
-}

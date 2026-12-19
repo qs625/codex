@@ -9,10 +9,10 @@ use model_service_api::SharedAuthProvider;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelsResponse;
 use transport_client::HttpTransport;
-use transport_client::Request;
 use transport_client_types::RequestTelemetry;
 
 use crate::endpoint_session::EndpointSession;
+use crate::provider_models_endpoint::append_client_version_query;
 
 /// Lightweight `/models` client owned by `model-service`.
 pub struct ModelsClient<T: HttpTransport> {
@@ -36,11 +36,6 @@ impl<T: HttpTransport> ModelsClient<T> {
         "models"
     }
 
-    fn append_client_version_query(req: &mut Request, client_version: &str) {
-        let separator = if req.url.contains('?') { '&' } else { '?' };
-        req.url = format!("{}{}client_version={client_version}", req.url, separator);
-    }
-
     pub async fn list_models(
         &self,
         client_version: Option<&str>,
@@ -50,7 +45,7 @@ impl<T: HttpTransport> ModelsClient<T> {
             .session
             .execute_with(Method::GET, Self::path(), extra_headers, None, |request| {
                 if let Some(client_version) = client_version {
-                    Self::append_client_version_query(request, client_version);
+                    append_client_version_query(request, client_version);
                 }
             })
             .await?;

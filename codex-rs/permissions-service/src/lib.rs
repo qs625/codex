@@ -7,10 +7,8 @@ mod network_approval;
 mod request_permissions;
 
 pub use permissions_service_api::ExecPolicyApprovalRequest;
-pub use exec_policy::InterceptedExecPolicyContext;
 pub use exec_policy::create_exec_approval_requirement_for_command;
 pub use exec_policy::default_exec_approval_requirement;
-pub use exec_policy::evaluate_intercepted_exec_policy;
 pub use exec_policy::is_policy_match;
 pub use exec_policy_loader::ExecPolicyError;
 pub use exec_policy_loader::StarlarkExecPolicyLoader;

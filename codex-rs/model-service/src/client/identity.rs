@@ -22,11 +22,6 @@ impl ModelClient {
 
     pub(super) fn build_responses_identity_headers(&self) -> ApiHeaderMap {
         let mut extra_headers = self.build_subagent_headers();
-        if let Some(parent_thread_id) = parent_thread_id_header_value(&self.state.session_source)
-            && let Ok(val) = HeaderValue::from_str(&parent_thread_id)
-        {
-            extra_headers.insert(X_CODEX_PARENT_THREAD_ID_HEADER, val);
-        }
         if let Ok(val) = HeaderValue::from_str(&self.current_window_id()) {
             extra_headers.insert(X_CODEX_WINDOW_ID_HEADER, val);
         }
@@ -48,12 +43,6 @@ impl ModelClient {
         );
         if let Some(subagent) = subagent_header_value(&self.state.session_source) {
             client_metadata.insert(X_OPENAI_SUBAGENT_HEADER.to_string(), subagent);
-        }
-        if let Some(parent_thread_id) = parent_thread_id_header_value(&self.state.session_source) {
-            client_metadata.insert(
-                X_CODEX_PARENT_THREAD_ID_HEADER.to_string(),
-                parent_thread_id,
-            );
         }
         if let Some(turn_metadata_header) = parse_turn_metadata_header(turn_metadata_header)
             && let Ok(turn_metadata) = turn_metadata_header.to_str()

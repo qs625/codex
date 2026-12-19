@@ -140,7 +140,7 @@ impl WithStatus for StreamResponse {
     }
 }
 
-fn http_status(error: &TransportError) -> Option<StatusCode> {
+pub(super) fn http_status(error: &TransportError) -> Option<StatusCode> {
     match error {
         TransportError::Http { status, .. } => Some(*status),
         _ => None,

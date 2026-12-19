@@ -32,6 +32,7 @@ use crate::manager::ModelsEndpointClient;
 use crate::provider_auth_support::resolve_provider_auth;
 use crate::provider_runtime::model_provider_info_to_api_provider;
 use crate::reasoning_preset::reasoning_effort_preset;
+use crate::transport_telemetry::http_status;
 use protocol::error::ProtocolErr;
 use protocol::error::ProtocolResult as CoreResult;
 use protocol::openai_models::ModelInfo;
@@ -498,7 +499,7 @@ fn advertised_model_to_info(
     Some(model)
 }
 
-fn append_client_version_query(request: &mut Request, client_version: &str) {
+pub(super) fn append_client_version_query(request: &mut Request, client_version: &str) {
     let separator = if request.url.contains('?') { '&' } else { '?' };
     request.url = format!(
         "{}{}client_version={client_version}",
@@ -516,13 +517,6 @@ async fn execute_authorized_request(
         .await
         .map_err(TransportError::from)?;
     transport.execute(request).await
-}
-
-fn http_status(error: &TransportError) -> Option<http::StatusCode> {
-    match error {
-        TransportError::Http { status, .. } => Some(*status),
-        _ => None,
-    }
 }
 
 #[derive(Clone)]

@@ -510,7 +510,7 @@ impl TraceReducer {
     }
 }
 
-fn push_unique(items: &mut Vec<String>, item_id: &str) {
+pub(super) fn push_unique(items: &mut Vec<String>, item_id: &str) {
     if !items.iter().any(|existing| existing == item_id) {
         items.push(item_id.to_string());
     }

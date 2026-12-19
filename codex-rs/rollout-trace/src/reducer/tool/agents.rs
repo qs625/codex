@@ -9,6 +9,7 @@ use protocol::protocol::CollabCloseEndEvent;
 use protocol::protocol::InterAgentCommunication;
 
 use super::super::TraceReducer;
+use super::push_unique;
 use crate::model::ConversationItem;
 use crate::model::ConversationItemKind;
 use crate::model::ConversationPart;
@@ -593,12 +594,6 @@ fn tool_edge_id(tool_call_id: &str) -> String {
 
 fn tool_call_source_matches(anchor: &TraceAnchor, tool_call_id: &str) -> bool {
     matches!(anchor, TraceAnchor::ToolCall { tool_call_id: source } if source == tool_call_id)
-}
-
-fn push_unique(items: &mut Vec<String>, item: &str) {
-    if !items.iter().any(|existing| existing == item) {
-        items.push(item.to_string());
-    }
 }
 
 fn inter_agent_message_fields(item: &ConversationItem) -> Option<(String, String)> {
