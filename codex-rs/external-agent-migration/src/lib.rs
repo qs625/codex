@@ -1269,7 +1269,7 @@ impl FrontmatterValue {
     }
 }
 
-fn is_missing_or_empty_text_file(path: &Path) -> io::Result<bool> {
+pub fn is_missing_or_empty_text_file(path: &Path) -> io::Result<bool> {
     if !path.exists() {
         return Ok(true);
     }
@@ -1336,7 +1336,7 @@ fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-fn invalid_data_error(message: impl Into<String>) -> io::Error {
+pub fn invalid_data_error(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 

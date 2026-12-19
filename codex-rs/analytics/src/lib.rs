@@ -5,9 +5,6 @@ mod events;
 mod facts;
 mod reducer;
 
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
-
 pub use client::AnalyticsEventsClient;
 pub use events::AppServerRpcTransport;
 pub use facts::AnalyticsJsonRpcError;
@@ -35,22 +32,8 @@ pub use facts::build_track_events_context;
 #[cfg(test)]
 mod analytics_client_tests;
 
-pub fn now_unix_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
-
-pub fn now_unix_millis() -> u64 {
-    u64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis(),
-    )
-    .unwrap_or(u64::MAX)
-}
+pub use analytics_api::now_unix_millis;
+pub use analytics_api::now_unix_seconds;
 
 pub(crate) fn serialize_enum_as_string<T: serde::Serialize>(value: &T) -> Option<String> {
     serde_json::to_value(value)

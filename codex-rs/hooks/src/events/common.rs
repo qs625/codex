@@ -29,6 +29,21 @@ pub(crate) fn hook_exit_code_message(exit_code: i32) -> String {
     format!("hook exited with code {exit_code}")
 }
 
+pub(crate) const HOOK_EXITED_WITHOUT_STATUS_CODE_MESSAGE: &str =
+    "hook exited without a status code";
+
+pub(crate) fn push_failed_entry(
+    status: &mut HookRunStatus,
+    entries: &mut Vec<HookOutputEntry>,
+    text: String,
+) {
+    *status = HookRunStatus::Failed;
+    entries.push(HookOutputEntry {
+        kind: HookOutputEntryKind::Error,
+        text,
+    });
+}
+
 pub(crate) fn append_additional_context(
     entries: &mut Vec<HookOutputEntry>,
     additional_contexts_for_model: &mut Vec<String>,

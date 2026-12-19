@@ -10,8 +10,6 @@ use std::collections::HashSet;
 
 use config_types::McpServerConfig;
 use mcp_types::ToolInfo;
-use sha1::Digest;
-use sha1::Sha1;
 use tracing::warn;
 
 use crate::mcp::sanitize_responses_api_tool_name;
@@ -185,15 +183,8 @@ const MCP_TOOL_NAME_DELIMITER: &str = "__";
 const MAX_TOOL_NAME_LENGTH: usize = 64;
 const CALLABLE_NAME_HASH_LEN: usize = 12;
 
-fn sha1_hex(s: &str) -> String {
-    let mut hasher = Sha1::new();
-    hasher.update(s.as_bytes());
-    let sha1 = hasher.finalize();
-    format!("{sha1:x}")
-}
-
 fn callable_name_hash_suffix(raw_identity: &str) -> String {
-    let hash = sha1_hex(raw_identity);
+    let hash = crate::mcp_tools_cache::sha1_hex(raw_identity);
     format!("_{}", &hash[..CALLABLE_NAME_HASH_LEN])
 }
 

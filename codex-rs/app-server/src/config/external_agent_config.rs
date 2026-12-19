@@ -6,6 +6,8 @@ use external_agent_migration::hook_migration_event_names;
 use external_agent_migration::import_commands;
 use external_agent_migration::import_hooks;
 use external_agent_migration::import_subagents;
+use external_agent_migration::invalid_data_error;
+use external_agent_migration::is_missing_or_empty_text_file;
 use external_agent_migration::missing_command_names;
 use external_agent_migration::missing_subagent_names;
 use external_agent_migration::rewrite_external_agent_terms;
@@ -845,17 +847,6 @@ fn count_missing_subdirectories(source: &Path, target: &Path) -> io::Result<usiz
         .count())
 }
 
-fn is_missing_or_empty_text_file(path: &Path) -> io::Result<bool> {
-    if !path.exists() {
-        return Ok(true);
-    }
-    if !path.is_file() {
-        return Ok(false);
-    }
-
-    Ok(fs::read_to_string(path)?.trim().is_empty())
-}
-
 fn is_non_empty_text_file(path: &Path) -> io::Result<bool> {
     if !path.is_file() {
         return Ok(false);
@@ -1039,10 +1030,6 @@ fn is_empty_toml_table(value: &TomlValue) -> bool {
         | TomlValue::Datetime(_)
         | TomlValue::Array(_) => false,
     }
-}
-
-fn invalid_data_error(message: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 
 fn migration_metric_tags(
