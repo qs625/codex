@@ -53,7 +53,8 @@ use thread_store::UpdateThreadMetadataParams;
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::test_config::config_contents;
+use super::test_config::create_config_toml;
+use super::test_helpers::assert_paths_match_on_disk;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -303,11 +304,6 @@ fn thread_unarchive_preserves_pathless_store_metadata() -> Result<()> {
     })
 }
 
-fn create_config_toml(codex_home: &Path, server_uri: &str) -> std::io::Result<()> {
-    let config_toml = codex_home.join("config.toml");
-    std::fs::write(config_toml, config_contents(server_uri))
-}
-
 struct InMemoryThreadStoreId {
     store_id: String,
 }
@@ -342,11 +338,4 @@ stream_max_retries = 0
 "#
         ),
     )
-}
-
-fn assert_paths_match_on_disk(actual: &Path, expected: &Path) -> std::io::Result<()> {
-    let actual = actual.canonicalize()?;
-    let expected = expected.canonicalize()?;
-    assert_eq!(actual, expected);
-    Ok(())
 }

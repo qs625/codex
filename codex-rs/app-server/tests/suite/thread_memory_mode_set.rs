@@ -12,13 +12,11 @@ use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::to_response;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;
-use state::StateRuntime;
-use std::path::Path;
-use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
 use super::test_config::create_config_toml_with_sqlite_features as create_config_toml;
+use super::test_helpers::init_state_db;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -102,12 +100,4 @@ async fn thread_memory_mode_set_updates_stored_thread_state() -> Result<()> {
     let memory_mode = state_db.get_thread_memory_mode(thread_uuid).await?;
     assert_eq!(memory_mode.as_deref(), Some("enabled"));
     Ok(())
-}
-
-async fn init_state_db(codex_home: &Path) -> Result<Arc<StateRuntime>> {
-    let state_db = StateRuntime::init(codex_home.to_path_buf(), "mock_provider".into()).await?;
-    state_db
-        .mark_backfill_complete(/*last_watermark*/ None)
-        .await?;
-    Ok(state_db)
 }

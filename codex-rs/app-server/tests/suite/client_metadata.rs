@@ -17,15 +17,11 @@ use std::path::Path;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
+use super::test_helpers::init_mcp;
+
 // CI can spend tens of seconds starting app-server subprocesses or
 // processing turn RPCs under load.
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-async fn init_mcp(codex_home: &Path) -> Result<McpProcess> {
-    let mut mcp = McpProcess::new(codex_home).await?;
-    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
-    Ok(mcp)
-}
 
 async fn read_response<T>(mcp: &mut McpProcess, request_id: i64) -> Result<T>
 where
@@ -78,7 +74,7 @@ async fn turn_start_forwards_client_metadata_to_responses_request_v2() -> Result
         /*supports_websockets*/ false,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ThreadStartResponse { thread, .. } = start_default_thread(&mut mcp).await?;
 
     let client_metadata = HashMap::from([
@@ -146,7 +142,7 @@ async fn turn_steer_updates_client_metadata_on_follow_up_responses_request_v2() 
         /*supports_websockets*/ false,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ThreadStartResponse { thread, .. } = start_default_thread(&mut mcp).await?;
 
     let start_metadata =
@@ -252,7 +248,7 @@ async fn turn_start_forwards_client_metadata_to_responses_websocket_request_body
         /*supports_websockets*/ true,
     )?;
 
-    let mut mcp = init_mcp(codex_home.path()).await?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
     let ThreadStartResponse { thread, .. } = start_default_thread(&mut mcp).await?;
 
     let client_metadata = HashMap::from([

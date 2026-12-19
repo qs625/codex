@@ -1387,10 +1387,7 @@ impl MessageProcessor {
         thread_read_info_budget: &ThreadReadInfoBudget,
     ) -> Result<bool, JSONRPCErrorError> {
         let connection_id = connection_request_id.connection_id;
-        let request_id = ConnectionRequestId {
-            connection_id,
-            request_id: codex_request.id().clone(),
-        };
+        let request_id = connection_request_id;
 
         let result: Result<Option<ClientResponsePayload>, JSONRPCErrorError> = match codex_request {
             ClientRequest::Initialize { .. } => {

@@ -29,11 +29,11 @@ use rollout::find_archived_thread_path_by_id_str;
 use rollout::find_thread_path_by_id_str;
 use state::StateRuntime;
 use state::ThreadMetadata;
-use std::path::Path;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
-use super::test_config::config_contents;
+use super::test_config::create_config_toml;
+use super::test_helpers::assert_paths_match_on_disk;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -714,17 +714,5 @@ async fn thread_archive_clears_stale_subscriptions_before_resume() -> Result<()>
     )
     .await??;
 
-    Ok(())
-}
-
-fn create_config_toml(codex_home: &Path, server_uri: &str) -> std::io::Result<()> {
-    let config_toml = codex_home.join("config.toml");
-    std::fs::write(config_toml, config_contents(server_uri))
-}
-
-fn assert_paths_match_on_disk(actual: &Path, expected: &Path) -> std::io::Result<()> {
-    let actual = actual.canonicalize()?;
-    let expected = expected.canonicalize()?;
-    assert_eq!(actual, expected);
     Ok(())
 }

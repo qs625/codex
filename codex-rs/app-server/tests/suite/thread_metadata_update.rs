@@ -25,14 +25,12 @@ use protocol::protocol::GitInfo as RolloutGitInfo;
 use rollout::ARCHIVED_SESSIONS_SUBDIR;
 use rollout::state_db::reconcile_rollout;
 use serde_json::Value;
-use state::StateRuntime;
 use std::fs;
-use std::path::Path;
-use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
 use super::test_config::create_config_toml_with_sqlite_features as create_config_toml;
+use super::test_helpers::init_state_db;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
@@ -577,12 +575,4 @@ async fn thread_metadata_update_can_clear_stored_git_fields() -> Result<()> {
     assert_eq!(read.git_info, None);
 
     Ok(())
-}
-
-async fn init_state_db(codex_home: &Path) -> Result<Arc<StateRuntime>> {
-    let state_db = StateRuntime::init(codex_home.to_path_buf(), "mock_provider".into()).await?;
-    state_db
-        .mark_backfill_complete(/*last_watermark*/ None)
-        .await?;
-    Ok(state_db)
 }
