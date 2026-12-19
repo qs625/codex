@@ -275,33 +275,13 @@ WHERE EXISTS (
         failure_reason: &str,
         retry_delay_seconds: i64,
     ) -> anyhow::Result<bool> {
-        let now = Utc::now().timestamp();
-        let retry_at = now.saturating_add(retry_delay_seconds.max(0));
-        let rows_affected = sqlx::query(
-            r#"
-UPDATE jobs
-SET
-    status = 'error',
-    finished_at = ?,
-    lease_until = NULL,
-    retry_at = ?,
-    retry_remaining = max(retry_remaining - 1, 0),
-    last_error = ?
-WHERE kind = ? AND job_key = ?
-  AND status = 'running' AND ownership_token = ?
-            "#,
+        self.mark_global_phase2_job_failed_with_ownership(
+            ownership_token,
+            failure_reason,
+            retry_delay_seconds,
+            false,
         )
-        .bind(now)
-        .bind(retry_at)
-        .bind(failure_reason)
-        .bind(JOB_KIND_MEMORY_CONSOLIDATE_GLOBAL)
-        .bind(MEMORY_CONSOLIDATION_JOB_KEY)
-        .bind(ownership_token)
-        .execute(self.pool.as_ref())
-        .await?
-        .rows_affected();
-
-        Ok(rows_affected > 0)
+        .await
     }
 
     /// Fallback failure finalization when ownership may have been lost.
@@ -316,9 +296,30 @@ WHERE kind = ? AND job_key = ?
         failure_reason: &str,
         retry_delay_seconds: i64,
     ) -> anyhow::Result<bool> {
+        self.mark_global_phase2_job_failed_with_ownership(
+            ownership_token,
+            failure_reason,
+            retry_delay_seconds,
+            true,
+        )
+        .await
+    }
+
+    async fn mark_global_phase2_job_failed_with_ownership(
+        &self,
+        ownership_token: &str,
+        failure_reason: &str,
+        retry_delay_seconds: i64,
+        allow_unowned: bool,
+    ) -> anyhow::Result<bool> {
         let now = Utc::now().timestamp();
         let retry_at = now.saturating_add(retry_delay_seconds.max(0));
-        let rows_affected = sqlx::query(
+        let ownership_predicate = if allow_unowned {
+            "(ownership_token = ? OR ownership_token IS NULL)"
+        } else {
+            "ownership_token = ?"
+        };
+        let query = format!(
             r#"
 UPDATE jobs
 SET
@@ -329,19 +330,19 @@ SET
     retry_remaining = max(retry_remaining - 1, 0),
     last_error = ?
 WHERE kind = ? AND job_key = ?
-  AND status = 'running'
-  AND (ownership_token = ? OR ownership_token IS NULL)
-            "#,
-        )
-        .bind(now)
-        .bind(retry_at)
-        .bind(failure_reason)
-        .bind(JOB_KIND_MEMORY_CONSOLIDATE_GLOBAL)
-        .bind(MEMORY_CONSOLIDATION_JOB_KEY)
-        .bind(ownership_token)
-        .execute(self.pool.as_ref())
-        .await?
-        .rows_affected();
+  AND status = 'running' AND {ownership_predicate}
+            "#
+        );
+        let rows_affected = sqlx::query(&query)
+            .bind(now)
+            .bind(retry_at)
+            .bind(failure_reason)
+            .bind(JOB_KIND_MEMORY_CONSOLIDATE_GLOBAL)
+            .bind(MEMORY_CONSOLIDATION_JOB_KEY)
+            .bind(ownership_token)
+            .execute(self.pool.as_ref())
+            .await?
+            .rows_affected();
 
         Ok(rows_affected > 0)
     }
