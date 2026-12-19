@@ -1,6 +1,6 @@
 import { registerCatalog } from "../index";
 export const en = {
-  terminal: "Terminal", settings: "Terminal display settings",
+  terminal: "Terminal", settings: "Terminal display settings", display: "Display", reset: "Reset",
   fontFamily: "Font family", fontSize: "Font size", lineHeight: "Line height",
   tabs: "Terminal tabs", detach: "Detach {{title}}",
   terminalIndexed: "Terminal {{index}}",
@@ -15,7 +15,7 @@ export const en = {
   exited: "[Process exited.]", exitedCode: "[Process exited with code {{code}}.]",
 } as const;
 export const zhCN = {
-  terminal: "终端", settings: "终端显示设置",
+  terminal: "终端", settings: "终端显示设置", display: "显示", reset: "重置",
   fontFamily: "字体", fontSize: "字号", lineHeight: "行高",
   tabs: "终端标签页", detach: "分离 {{title}}",
   terminalIndexed: "终端 {{index}}",
