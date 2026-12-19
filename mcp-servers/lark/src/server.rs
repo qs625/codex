@@ -13,7 +13,6 @@ use rmcp::ErrorData as McpError;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::CallToolRequestParams;
 use rmcp::model::CallToolResult;
-use rmcp::model::Content;
 use rmcp::model::ExtensionCapabilities;
 use rmcp::model::Implementation;
 use rmcp::model::InitializeRequestParams;
@@ -359,7 +358,7 @@ impl LarkMcpServer {
     /// Build a typed `lark_not_bound` tool error for an unbound thread. Creating
     /// a new bot is driven by `lark_auth_login`, not by business tools, so this
     /// just tells the caller to log in first.
-    async fn not_bound_result(&self, thread_id: &str) -> Result<CallToolResult, McpError> {
+    fn not_bound_result(&self, thread_id: &str) -> Result<CallToolResult, McpError> {
         let payload = serde_json::json!({
             "ok": false,
             "error": {
@@ -692,7 +691,7 @@ impl ServerHandler for LarkMcpServer {
         let thread_id = self.require_thread_id(request_thread_id).await?;
         let binding = match self.store.get_binding(&thread_id).await {
             Ok(Some(binding)) => binding,
-            Ok(None) => return self.not_bound_result(&thread_id).await,
+            Ok(None) => return self.not_bound_result(&thread_id),
             Err(err) => {
                 return Err(McpError::internal_error(
                     format!("lark binding lookup failed: {err}"),
@@ -737,12 +736,7 @@ impl ServerHandler for LarkMcpServer {
         let structured = run_json(&argv).await.map_err(|err| {
             McpError::internal_error(format!("lark-cli invocation failed: {err}"), None)
         })?;
-        Ok(CallToolResult {
-            content: vec![Content::text(structured.to_string())],
-            structured_content: Some(structured),
-            is_error: Some(false),
-            meta: None,
-        })
+        Ok(CallToolResult::structured(structured))
     }
 
     fn initialize(
@@ -874,12 +868,7 @@ fn typed_tool_ok(payload: Value) -> CallToolResult {
 }
 
 fn typed_tool_error(payload: Value) -> CallToolResult {
-    CallToolResult {
-        content: vec![Content::text(payload.to_string())],
-        structured_content: Some(payload),
-        is_error: Some(true),
-        meta: None,
-    }
+    CallToolResult::structured_error(payload)
 }
 
 fn store_error(err: anyhow::Error) -> McpError {
@@ -1744,7 +1733,7 @@ mod tests {
             &std::env::temp_dir(),
         ));
         let server = LarkMcpServer::new(Identity::Bot, store, router, creator);
-        let result = server.not_bound_result("thread-x").await.unwrap();
+        let result = server.not_bound_result("thread-x").unwrap();
         let payload = result.structured_content.unwrap();
         assert_eq!(payload["ok"], json!(false));
         assert_eq!(payload["error"]["code"], json!("lark_not_bound"));

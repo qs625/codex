@@ -109,13 +109,7 @@ impl From<ToolCallSandboxMode> for SandboxMode {
 
 /// Builds a `Tool` definition (JSON schema etc.) for the Codex tool-call.
 pub(crate) fn create_tool_for_codex_tool_call_param() -> Tool {
-    let schema = SchemaSettings::draft2019_09()
-        .with(|s| {
-            s.inline_subschemas = true;
-            s.option_add_null_type = false;
-        })
-        .into_generator()
-        .into_root_schema_for::<ToolCallParam>();
+    let schema = root_schema_for::<ToolCallParam>();
 
     let input_schema = create_tool_input_schema(schema, "Codex tool schema should serialize");
 
@@ -237,13 +231,7 @@ impl ToolCallReplyParam {
 
 /// Builds a `Tool` definition for the `codex-reply` tool-call.
 pub(crate) fn create_tool_for_codex_tool_call_reply_param() -> Tool {
-    let schema = SchemaSettings::draft2019_09()
-        .with(|s| {
-            s.inline_subschemas = true;
-            s.option_add_null_type = false;
-        })
-        .into_generator()
-        .into_root_schema_for::<ToolCallReplyParam>();
+    let schema = root_schema_for::<ToolCallReplyParam>();
 
     let input_schema = create_tool_input_schema(schema, "Codex reply tool schema should serialize");
 
@@ -260,6 +248,16 @@ pub(crate) fn create_tool_for_codex_tool_call_reply_param() -> Tool {
         icons: None,
         meta: None,
     }
+}
+
+fn root_schema_for<T: JsonSchema>() -> schemars::schema::RootSchema {
+    SchemaSettings::draft2019_09()
+        .with(|s| {
+            s.inline_subschemas = true;
+            s.option_add_null_type = false;
+        })
+        .into_generator()
+        .into_root_schema_for::<T>()
 }
 
 fn create_tool_input_schema(

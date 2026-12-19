@@ -66,15 +66,14 @@ impl Drop for Subscriber {
 impl Subscriber {
     /// Spawn the consumer loop for one app. Inbound `im.message.receive_v1` is
     /// bot-only in `lark-cli`, so the consumer always runs as bot regardless of
-    /// the outbound sending identity. The `restart_allowed` flag guarantees at
-    /// most one restart across the consumer's lifetime.
+    /// the outbound sending identity.
     pub fn spawn(
         router: Arc<InboundRouter>,
         app_id: Option<String>,
         profile: Option<String>,
     ) -> Self {
         let task = tokio::spawn(async move {
-            run_supervisor(router, app_id, profile, true).await;
+            run_supervisor(router, app_id, profile).await;
         });
         Self { task }
     }
@@ -108,7 +107,6 @@ async fn run_supervisor(
     router: Arc<InboundRouter>,
     app_id: Option<String>,
     profile: Option<String>,
-    restart_allowed: bool,
 ) {
     let identity = Identity::Bot;
     if let Err(err) = run_once(
@@ -123,22 +121,16 @@ async fn run_supervisor(
     }
 
     // Exactly one restart for the server lifetime.
-    if restart_allowed {
-        tracing::info!("restarting lark-cli event consumer once after exit");
-        if let Err(err) = run_once(
-            identity,
-            app_id.as_deref(),
-            profile.as_deref(),
-            Arc::clone(&router),
-        )
-        .await
-        {
-            tracing::warn!(error = %err, "lark-cli event consumer restart exited with error");
-        }
-    } else {
-        tracing::warn!(
-            "lark-cli event consumer exited again; not restarting (restart budget spent)"
-        );
+    tracing::info!("restarting lark-cli event consumer once after exit");
+    if let Err(err) = run_once(
+        identity,
+        app_id.as_deref(),
+        profile.as_deref(),
+        Arc::clone(&router),
+    )
+    .await
+    {
+        tracing::warn!(error = %err, "lark-cli event consumer restart exited with error");
     }
 
     // The consumer is now stopped (restart budget spent). Ask the router to

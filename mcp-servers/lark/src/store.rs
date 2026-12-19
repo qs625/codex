@@ -348,7 +348,6 @@ impl Store {
     }
 
     pub async fn upsert_pending(&self, pending: &PendingAuth) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO pending_auth \
                (thread_id, app_id, device_code, verification_url, expires_at, \
@@ -371,9 +370,8 @@ impl Store {
         .bind(pending.mode.as_str())
         .bind(pending.pid)
         .bind(pending.profile_name.as_deref())
-        .execute(&mut *tx)
+        .execute(&self.pool)
         .await?;
-        tx.commit().await?;
         Ok(())
     }
 
