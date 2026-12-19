@@ -390,7 +390,7 @@ fn unified_exec_network_trigger(
     }
 }
 
-fn sandbox_denial_reason(_output: &protocol::exec_output::ExecToolCallOutput) -> String {
+fn sandbox_denial_reason() -> String {
     "command failed; retry without sandbox?".to_string()
 }
 
@@ -839,7 +839,7 @@ impl UnifiedExecProcessManager {
         let initial_wait_ms = command_service_api::DEFAULT_EXEC_INITIAL_WAIT_MS;
         let cwd = request.cwd.clone();
         let process = self
-            .open_session_with_sandbox(&request, cwd.clone(), context)
+            .open_session_with_sandbox(&request, context)
             .await;
 
         let (process, mut deferred_network_approval) = match process {
@@ -1571,7 +1571,6 @@ impl UnifiedExecProcessManager {
     pub(super) async fn open_session_with_sandbox(
         &self,
         request: &ExecCommandRequest,
-        _cwd: AbsolutePathBuf,
         context: &UnifiedExecContext,
     ) -> Result<
         (
@@ -1737,7 +1736,7 @@ impl UnifiedExecProcessManager {
                             network_approval_context.host
                         )
                     } else {
-                        sandbox_denial_reason(output.as_ref())
+                        sandbox_denial_reason()
                     };
                 let bypass_retry_approval = !strict_auto_review
                     && (already_approved || matches!(approval_policy, AskForApproval::Never))
