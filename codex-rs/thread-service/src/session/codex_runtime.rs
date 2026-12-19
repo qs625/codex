@@ -818,8 +818,12 @@ impl Codex {
                     } else {
                         state_db.clone()
                     };
-                    state_db::get_dynamic_tools(state_db_ctx.as_deref(), thread_id, "codex_spawn")
-                        .await
+                    rollout::state_db::get_dynamic_tools(
+                        state_db_ctx.as_deref(),
+                        thread_id,
+                        "codex_spawn",
+                    )
+                    .await
                 }
                 None => None,
             }

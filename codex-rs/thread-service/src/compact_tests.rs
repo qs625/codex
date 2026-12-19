@@ -2,6 +2,7 @@ use super::*;
 use pretty_assertions::assert_eq;
 use protocol::error::ProtocolErr;
 use protocol::error::InvalidModelInputError;
+use protocol::error::ModelInputItemKind;
 use protocol::error::ModelInputItemReference;
 use protocol::models::ContentItem;
 use protocol::protocol::Event;

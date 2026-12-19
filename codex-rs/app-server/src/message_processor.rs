@@ -404,19 +404,14 @@ fn start_mcp_push_channel(
     let sink: mcp_types::McpPushChannelSinkHandle =
         Arc::new(crate::mcp_push_channel::PushChannelInputSink::new(delivery));
 
+    let local_environment = environment_manager.local_environment();
     let environment = environment_manager
         .default_environment()
-        .unwrap_or_else(|| environment_manager.local_environment());
-    let local_http_client: Arc<dyn exec_server_api::HttpClient> =
-        Arc::new(exec_server::ReqwestHttpClient);
-    let runtime_environment = mcp_service_api::McpRuntimeEnvironment::new(
-        mcp_service_api::McpRuntimeEnvironmentParams {
-            remote_available: environment.is_remote(),
-            remote_exec_backend: environment.get_exec_backend(),
-            local_http_client,
-            remote_http_client: environment.get_http_client(),
-            fallback_cwd: config.cwd.to_path_buf(),
-        },
+        .unwrap_or_else(|| Arc::clone(&local_environment));
+    let runtime_environment = mcp_service::mcp_runtime_environment(
+        environment,
+        local_environment,
+        config.cwd.to_path_buf(),
     );
     let store_mode = config.mcp_oauth_credentials_store_mode;
 
@@ -978,6 +973,51 @@ impl MessageProcessor {
         &self,
     ) -> broadcast::Receiver<thread_service_api::ThreadCreatedEvent> {
         self.thread_processor.thread_created_receiver()
+    }
+
+    pub(crate) async fn handle_thread_created_event(
+        &self,
+        event: thread_service_api::ThreadCreatedEvent,
+        connection_ids: &[ConnectionId],
+    ) {
+        use thread_service_api::ThreadCreatedEvent;
+
+        match event {
+            ThreadCreatedEvent::Started(thread_id) => {
+                self.try_attach_thread_listener(thread_id, connection_ids.to_vec())
+                    .await;
+                self.emit_thread_started_notification_to_connections(thread_id, connection_ids)
+                    .await;
+            }
+            ThreadCreatedEvent::Resumed(thread_id) => {
+                self.try_attach_thread_listener(thread_id, connection_ids.to_vec())
+                    .await;
+            }
+            ThreadCreatedEvent::StatusChanged {
+                thread_id,
+                agent_status,
+            } => {
+                self.emit_thread_status_changed_notification_to_connections(
+                    thread_id,
+                    agent_status,
+                    connection_ids,
+                )
+                .await;
+            }
+            ThreadCreatedEvent::LiveEvent {
+                thread_id,
+                turn_id,
+                event,
+            } => {
+                self.emit_thread_live_event_notification_to_connections(
+                    thread_id,
+                    turn_id,
+                    event,
+                    connection_ids,
+                )
+                .await;
+            }
+        }
     }
 
     pub(crate) async fn send_initialize_notifications_to_connection(

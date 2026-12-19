@@ -84,7 +84,9 @@ fn serialize_agent_assertion(envelope: &AgentAssertionEnvelope) -> Result<String
     Ok(URL_SAFE_NO_PAD.encode(payload))
 }
 
-fn signing_key_from_private_key_pkcs8_base64(private_key_pkcs8_base64: &str) -> Result<SigningKey> {
+pub fn signing_key_from_private_key_pkcs8_base64(
+    private_key_pkcs8_base64: &str,
+) -> Result<SigningKey> {
     let private_key = BASE64_STANDARD
         .decode(private_key_pkcs8_base64)
         .context("stored agent identity private key is not valid base64")?;

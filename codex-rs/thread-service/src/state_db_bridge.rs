@@ -1,6 +1,5 @@
 use utils_absolute_path::normalize_for_path_comparison;
 use protocol::ThreadId;
-use protocol::dynamic_tools::DynamicToolSpec;
 use state_api::SharedStateDbRuntime;
 use state_api::StateDbRuntime;
 use state_api::ThreadMetadata;
@@ -24,39 +23,6 @@ pub async fn init_state_db(config: &Config) -> Option<StateDbHandle> {
             warn!("state db init failed during test setup: {err}");
             None
         }
-    }
-}
-
-pub async fn get_dynamic_tools<T>(
-    context: Option<&T>,
-    thread_id: ThreadId,
-    stage: &str,
-) -> Option<Vec<DynamicToolSpec>>
-where
-    T: StateDbRuntime + ?Sized,
-{
-    let ctx = context?;
-    match ctx.get_dynamic_tools(thread_id).await {
-        Ok(tools) => tools,
-        Err(err) => {
-            warn!("state db get_dynamic_tools failed during {stage}: {err}");
-            None
-        }
-    }
-}
-
-pub async fn mark_thread_memory_mode_polluted<T>(
-    context: Option<&T>,
-    thread_id: ThreadId,
-    stage: &str,
-) where
-    T: StateDbRuntime + ?Sized,
-{
-    let Some(ctx) = context else {
-        return;
-    };
-    if let Err(err) = ctx.mark_thread_memory_mode_polluted(thread_id).await {
-        warn!("state db mark_thread_memory_mode_polluted failed during {stage}: {err}");
     }
 }
 

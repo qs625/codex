@@ -3,6 +3,7 @@
 //! This crate defines the feature registry plus the logic used to resolve an
 //! effective feature set from config-like inputs.
 
+use protocol::config_types::WindowsSandboxLevel;
 use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
 use protocol::protocol::WarningEvent;
@@ -478,6 +479,17 @@ pub fn canonical_feature_for_key(key: &str) -> Option<Feature> {
 /// Returns `true` if the provided string matches a known feature toggle key.
 pub fn is_known_feature_key(key: &str) -> bool {
     feature_for_key(key).is_some() || REMOVED_FEATURE_KEYS.contains(&key)
+}
+
+pub fn windows_sandbox_level_from_features(features: &Features) -> WindowsSandboxLevel {
+    if features.enabled(Feature::WindowsSandboxElevated) {
+        return WindowsSandboxLevel::Elevated;
+    }
+    if features.enabled(Feature::WindowsSandbox) {
+        WindowsSandboxLevel::RestrictedToken
+    } else {
+        WindowsSandboxLevel::Disabled
+    }
 }
 
 /// Deserializable features table for TOML.

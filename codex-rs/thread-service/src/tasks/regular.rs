@@ -7,7 +7,6 @@ use crate::session::turn_context::TurnContext;
 use crate::session_startup_prewarm::SessionStartupPrewarmResolution;
 use crate::state::TaskKind;
 use protocol::protocol::EventMsg;
-use protocol::protocol::TurnStartedEvent;
 use protocol::user_input::UserInput;
 use tracing::Instrument;
 use tracing::trace_span;
@@ -59,12 +58,7 @@ impl SessionTask for RegularTask {
         let run_turn_span = trace_span!("run_turn");
         // Regular turns emit `TurnStarted` inline so first-turn lifecycle does
         // not wait on startup prewarm resolution.
-        let event = EventMsg::TurnStarted(TurnStartedEvent {
-            turn_id: ctx.sub_id.clone(),
-            started_at: ctx.turn_timing_state.started_at_unix_secs().await,
-            model_context_window: ctx.model_context_window(),
-            collaboration_mode_kind: ctx.collaboration_mode.mode,
-        });
+        let event = EventMsg::TurnStarted(ctx.turn_started_event().await);
         sess.send_event(ctx.as_ref(), event).await;
         let allow_empty_input_without_pending = self.allow_empty_input_without_pending;
         let prewarmed_client_session = match sess

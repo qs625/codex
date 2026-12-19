@@ -825,7 +825,7 @@ impl Session {
         if !self.mcp_server_pollutes_memory(server).await {
             return;
         }
-        state_db::mark_thread_memory_mode_polluted(
+        rollout::state_db::mark_thread_memory_mode_polluted(
             self.services.state_db.as_deref(),
             self.conversation_id,
             "mcp_tool_call",

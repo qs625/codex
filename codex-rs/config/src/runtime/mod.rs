@@ -47,6 +47,7 @@ use features::Features;
 use features::FeaturesToml;
 use features::MultiAgentV2ConfigToml;
 use features::NetworkProxyConfigToml;
+use features::windows_sandbox_level_from_features;
 use file_system::ExecutorFileSystem;
 use file_system::LOCAL_FS;
 use git_info::resolve_root_git_project_for_trust;
@@ -266,17 +267,6 @@ fn resolve_sqlite_home_env(resolved_cwd: &Path) -> Option<PathBuf> {
         Some(path)
     } else {
         Some(resolved_cwd.join(path))
-    }
-}
-
-fn windows_sandbox_level_from_features(features: &Features) -> WindowsSandboxLevel {
-    if features.enabled(Feature::WindowsSandboxElevated) {
-        return WindowsSandboxLevel::Elevated;
-    }
-    if features.enabled(Feature::WindowsSandbox) {
-        WindowsSandboxLevel::RestrictedToken
-    } else {
-        WindowsSandboxLevel::Disabled
     }
 }
 

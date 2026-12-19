@@ -9,32 +9,6 @@ use std::io;
 
 const MCP_TOOL_THREAD_ID_META_KEY: &str = "threadId";
 
-fn mcp_runtime_environment(
-    environment: Arc<exec_server::Environment>,
-    fallback_cwd: std::path::PathBuf,
-) -> McpRuntimeEnvironment {
-    let local_http_client: Arc<dyn exec_server_api::HttpClient> =
-        Arc::new(exec_server::ReqwestHttpClient);
-    McpRuntimeEnvironment::new(mcp_service_api::McpRuntimeEnvironmentParams {
-        remote_available: environment.is_remote(),
-        remote_exec_backend: environment.get_exec_backend(),
-        local_http_client,
-        remote_http_client: environment.get_http_client(),
-        fallback_cwd,
-    })
-}
-
-fn codex_apps_auth_context(
-    auth: Option<&auth_types::RequestAuthSnapshot>,
-) -> Option<mcp_types::AppsAuthContext> {
-    auth.map(|auth| mcp_types::AppsAuthContext {
-        uses_codex_backend: auth.uses_codex_backend(),
-        account_id: auth.account_id().map(ToOwned::to_owned),
-        chatgpt_user_id: auth.chatgpt_user_id().map(ToOwned::to_owned),
-        is_workspace_account: auth.is_workspace_account(),
-    })
-}
-
 struct McpRuntimeRequestContext {
     config: Config,
     mcp_config: mcp_types::McpConfig,
@@ -206,12 +180,17 @@ impl McpRequestProcessor {
         let mcp_config = self.runtime.mcp_config(&config).await;
         let auth = self.auth_manager.auth().await;
         let environment_manager = Arc::clone(&self.environment_manager);
+        let local_environment = environment_manager.local_environment();
         let environment = environment_manager
             .default_environment()
-            .unwrap_or_else(|| environment_manager.local_environment());
+            .unwrap_or_else(|| Arc::clone(&local_environment));
         // Requests without a thread have no turn cwd. This fallback is used
         // only by executor-backed stdio MCPs whose config omits `cwd`.
-        let runtime_environment = mcp_runtime_environment(environment, config.cwd.to_path_buf());
+        let runtime_environment = mcp_service::mcp_runtime_environment(
+            environment,
+            local_environment,
+            config.cwd.to_path_buf(),
+        );
         Ok(McpRuntimeRequestContext {
             config,
             mcp_config,
@@ -357,7 +336,7 @@ impl McpRequestProcessor {
         runtime_environment: McpRuntimeEnvironment,
     ) -> Result<ListMcpServerStatusResponse, JSONRPCErrorError> {
         let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
-        let auth_context = codex_apps_auth_context(auth_snapshot.as_ref());
+        let auth_context = mcp_service::codex_apps_auth_context(auth_snapshot.as_ref());
 
         let snapshot = collect_mcp_server_status_snapshot_with_detail(
             &mcp_config,
@@ -412,7 +391,7 @@ impl McpRequestProcessor {
         } = self.load_mcp_runtime_context().await?;
         let request_id = request_id.clone();
         let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
-        let auth_context = codex_apps_auth_context(auth_snapshot.as_ref());
+        let auth_context = mcp_service::codex_apps_auth_context(auth_snapshot.as_ref());
 
         tokio::spawn(async move {
             let result = read_mcp_resource_without_thread(

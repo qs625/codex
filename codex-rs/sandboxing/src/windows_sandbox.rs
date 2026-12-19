@@ -2,7 +2,6 @@ use transport_client_identity::originator;
 use config_service::Config;
 use config_service::edit::ConfigEditsBuilder;
 use config_types::WindowsSandboxModeToml;
-use features::Feature;
 use features::Features;
 use utils_string::sanitize_metric_tag_value;
 use protocol::config_types::WindowsSandboxLevel;
@@ -33,14 +32,7 @@ impl WindowsSandboxLevelExt for WindowsSandboxLevel {
     }
 
     fn from_features(features: &Features) -> WindowsSandboxLevel {
-        if features.enabled(Feature::WindowsSandboxElevated) {
-            return WindowsSandboxLevel::Elevated;
-        }
-        if features.enabled(Feature::WindowsSandbox) {
-            WindowsSandboxLevel::RestrictedToken
-        } else {
-            WindowsSandboxLevel::Disabled
-        }
+        features::windows_sandbox_level_from_features(features)
     }
 }
 

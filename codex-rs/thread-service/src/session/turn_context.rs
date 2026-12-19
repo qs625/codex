@@ -349,6 +349,15 @@ impl TurnContext {
         self.sub_id.clone()
     }
 
+    pub(crate) async fn turn_started_event(&self) -> protocol::protocol::TurnStartedEvent {
+        protocol::protocol::TurnStartedEvent {
+            turn_id: self.sub_id.clone(),
+            started_at: self.turn_timing_state.started_at_unix_secs().await,
+            model_context_window: self.model_context_window(),
+            collaboration_mode_kind: self.collaboration_mode.mode,
+        }
+    }
+
     pub fn turn_id_str(&self) -> &str {
         self.sub_id.as_str()
     }
