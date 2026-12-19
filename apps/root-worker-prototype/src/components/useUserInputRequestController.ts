@@ -80,11 +80,10 @@ export function createUserInputRequestController({
     setRequests((current) => removeRequestsByThread(current, threadIds));
   };
 
-  const respond = async (
-    request: PendingUserInputRequest,
-    drafts: Record<string, UserInputDraft>,
+  const runRequestAction = async (
+    requestId: string,
+    action: () => Promise<unknown>,
   ) => {
-    const requestId = request.requestId;
     setRequests((current) =>
       current[requestId]
         ? {
@@ -99,10 +98,7 @@ export function createUserInputRequestController({
     );
     clearGlobalError();
     try {
-      await respondUserInput({
-        requestId,
-        answers: buildUserInputAnswers(request, drafts),
-      });
+      await action();
       setRequests((current) => {
         if (!current[requestId]) {
           return current;
@@ -127,45 +123,22 @@ export function createUserInputRequestController({
     }
   };
 
+  const respond = async (
+    request: PendingUserInputRequest,
+    drafts: Record<string, UserInputDraft>,
+  ) => {
+    const requestId = request.requestId;
+    await runRequestAction(requestId, () =>
+      respondUserInput({
+        requestId,
+        answers: buildUserInputAnswers(request, drafts),
+      }),
+    );
+  };
+
   const cancel = async (request: PendingUserInputRequest) => {
     const requestId = request.requestId;
-    setRequests((current) =>
-      current[requestId]
-        ? {
-            ...current,
-            [requestId]: {
-              ...current[requestId],
-              status: "submitting",
-              error: null,
-            },
-          }
-        : current,
-    );
-    clearGlobalError();
-    try {
-      await cancelUserInput({ requestId });
-      setRequests((current) => {
-        if (!current[requestId]) {
-          return current;
-        }
-        const next = { ...current };
-        delete next[requestId];
-        return next;
-      });
-    } catch (error) {
-      setRequests((current) =>
-        current[requestId]
-          ? {
-              ...current,
-              [requestId]: {
-                ...current[requestId],
-                status: "failed",
-                error: formatError(error),
-              },
-            }
-          : current,
-      );
-    }
+    await runRequestAction(requestId, () => cancelUserInput({ requestId }));
   };
 
   return {

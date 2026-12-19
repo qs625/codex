@@ -18,7 +18,7 @@ key/interpolation parity. Tests should import every owned catalog and check it.
 always require numeric count, and require the union of all branch interpolations.
 Plurals use
 `name_one`/`name_other` in both catalogs, `t("name", { count })`; Chinese naturally
-uses the other form. `formatNumber`/`formatDate` are display-only Intl helpers:
+uses the other form. `formatNumber` is a display-only Intl helper:
 do not change machine calendar/timezone parts, ordering, search or precision.
 
 Translate actions, product labels, states and explanations into natural Chinese.

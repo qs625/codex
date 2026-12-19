@@ -163,22 +163,25 @@ export function createGitDiffPreviewLifecycle({
     }
   }
 
-  async function openWorktreeDiff(
-    change: GitWorktreeChange,
-    mode: "staged" | "unstaged",
-  ) {
-    const requestConfiguration = configuration;
-    if (
-      !requestConfiguration?.cwd ||
-      isChatCompatCwd(requestConfiguration.cwd)
-    ) {
-      return;
-    }
-    const { cwd, onPublish, onRouteManagerPreview, workspaceTabsEnabled } =
+  async function runDiffRequest({
+    cwd,
+    fallbackError,
+    read,
+    requestConfiguration,
+    subtitle,
+    targetId,
+    title,
+  }: {
+    cwd: string;
+    fallbackError: () => UiError;
+    read: (cwd: string) => Promise<GitDiffPreviewSnapshot>;
+    requestConfiguration: GitDiffPreviewConfiguration;
+    subtitle: string;
+    targetId: string;
+    title: string;
+  }) {
+    const { onPublish, onRouteManagerPreview, workspaceTabsEnabled } =
       requestConfiguration;
-    const targetId = `worktree:${cwd}:${mode}:${change.originalPath ?? ""}:${change.path}`;
-    const title = change.path.split("/").filter(Boolean).at(-1) ?? change.path;
-    const subtitle = `${mode} diff · ${change.path}`;
     const scope = beginRequest(targetId, !workspaceTabsEnabled);
     basePreviewKey = requestConfiguration.previewIdentity;
     onPublish({
@@ -194,11 +197,7 @@ export function createGitDiffPreviewLifecycle({
     }
 
     try {
-      const diff = await readGitFileDiff(cwd, {
-        path: change.path,
-        originalPath: change.originalPath,
-        staged: mode === "staged",
-      });
+      const diff = await read(cwd);
       if (isCurrentRequest(targetId, scope)) {
         onPublish({
           loading: false,
@@ -216,13 +215,45 @@ export function createGitDiffPreviewLifecycle({
           diff: null,
           error:
             error instanceof Error ? error.message : typeof error === "string" ? error
-              : new UiError("Failed to read Git diff.", () => filesText()("gitDiffFailed")),
+              : fallbackError(),
           targetId,
           title,
           subtitle,
         });
       }
     }
+  }
+
+  async function openWorktreeDiff(
+    change: GitWorktreeChange,
+    mode: "staged" | "unstaged",
+  ) {
+    const requestConfiguration = configuration;
+    if (
+      !requestConfiguration?.cwd ||
+      isChatCompatCwd(requestConfiguration.cwd)
+    ) {
+      return;
+    }
+    const { cwd } = requestConfiguration;
+    const targetId = `worktree:${cwd}:${mode}:${change.originalPath ?? ""}:${change.path}`;
+    const title = change.path.split("/").filter(Boolean).at(-1) ?? change.path;
+    const subtitle = `${mode} diff · ${change.path}`;
+    await runDiffRequest({
+      cwd,
+      fallbackError: () =>
+        new UiError("Failed to read Git diff.", () => filesText()("gitDiffFailed")),
+      read: (cwd) =>
+        readGitFileDiff(cwd, {
+          path: change.path,
+          originalPath: change.originalPath,
+          staged: mode === "staged",
+        }),
+      requestConfiguration,
+      subtitle,
+      targetId,
+      title,
+    });
   }
 
   async function openCommitFileDiff(
@@ -236,58 +267,30 @@ export function createGitDiffPreviewLifecycle({
     ) {
       return;
     }
-    const { cwd, onPublish, onRouteManagerPreview, workspaceTabsEnabled } =
-      requestConfiguration;
+    const { cwd } = requestConfiguration;
     const targetId = `commit:${cwd}:${commit.hash}:${file.originalPath ?? ""}:${file.path}`;
     const fileName = file.path.split("/").filter(Boolean).at(-1) ?? file.path;
     const shortHash = commit.hash.slice(0, 7);
     const title = `${fileName} diff`;
     const subtitle = `${shortHash} · ${file.path}`;
-    const scope = beginRequest(targetId, !workspaceTabsEnabled);
-    basePreviewKey = requestConfiguration.previewIdentity;
-    onPublish({
-      loading: true,
-      diff: null,
-      error: null,
+    await runDiffRequest({
+      cwd,
+      fallbackError: () =>
+        new UiError("Failed to read Git commit diff.", () =>
+          filesText()("commitDiffFailed"),
+        ),
+      read: (cwd) =>
+        readGitCommitFileDiff(cwd, {
+          hash: commit.hash,
+          path: file.path,
+          originalPath: file.originalPath,
+          status: file.status,
+        }),
+      requestConfiguration,
+      subtitle,
       targetId,
       title,
-      subtitle,
     });
-    if (!workspaceTabsEnabled) {
-      onRouteManagerPreview();
-    }
-
-    try {
-      const diff = await readGitCommitFileDiff(cwd, {
-        hash: commit.hash,
-        path: file.path,
-        originalPath: file.originalPath,
-        status: file.status,
-      });
-      if (isCurrentRequest(targetId, scope)) {
-        onPublish({
-          loading: false,
-          diff,
-          error: diff.error,
-          targetId,
-          title,
-          subtitle,
-        });
-      }
-    } catch (error) {
-      if (isCurrentRequest(targetId, scope)) {
-        onPublish({
-          loading: false,
-          diff: null,
-          error:
-            error instanceof Error ? error.message : typeof error === "string" ? error
-              : new UiError("Failed to read Git commit diff.", () => filesText()("commitDiffFailed")),
-          targetId,
-          title,
-          subtitle,
-        });
-      }
-    }
   }
 
   function dispose() {
