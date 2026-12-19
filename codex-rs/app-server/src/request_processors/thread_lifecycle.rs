@@ -529,7 +529,6 @@ pub(super) async fn ensure_listener_task_running(
                         thread_state_manager.clone(),
                         thread_watch_manager.clone(),
                         conversation_id,
-                        /*notify_if_already_removed*/ false,
                     )
                     .await;
                     break;
@@ -568,7 +567,6 @@ pub(super) async fn unload_thread_without_subscribers(
     thread_state_manager: ThreadStateManager,
     thread_watch_manager: ThreadWatchManager,
     thread_id: ThreadId,
-    notify_if_already_removed: bool,
 ) {
     info!("thread {thread_id} has no subscribers and is idle; shutting down");
 
@@ -584,20 +582,10 @@ pub(super) async fn unload_thread_without_subscribers(
             ThreadShutdownResult::Complete => {
                 if !thread_lifecycle_runtime.remove_live_thread(thread_id).await {
                     info!("thread {thread_id} was already removed before teardown finalized");
-                    if notify_if_already_removed {
-                        send_thread_closed_after_unload(
-                            outgoing,
-                            pending_thread_unloads,
-                            thread_watch_manager,
-                            thread_id,
-                        )
+                    thread_watch_manager
+                        .remove_thread(&thread_id.to_string())
                         .await;
-                    } else {
-                        thread_watch_manager
-                            .remove_thread(&thread_id.to_string())
-                            .await;
-                        pending_thread_unloads.lock().await.remove(&thread_id);
-                    }
+                    pending_thread_unloads.lock().await.remove(&thread_id);
                     return;
                 }
                 send_thread_closed_after_unload(

@@ -38,20 +38,14 @@ pub(crate) struct ThreadWatchManager {
 pub(crate) struct ThreadWatchActiveGuard {
     manager: ThreadWatchManager,
     thread_id: String,
-    guard_type: ThreadWatchActiveGuardType,
     handle: tokio::runtime::Handle,
 }
 
 impl ThreadWatchActiveGuard {
-    fn new(
-        manager: ThreadWatchManager,
-        thread_id: String,
-        guard_type: ThreadWatchActiveGuardType,
-    ) -> Self {
+    fn new(manager: ThreadWatchManager, thread_id: String) -> Self {
         Self {
             manager,
             thread_id,
-            guard_type,
             handle: tokio::runtime::Handle::current(),
         }
     }
@@ -61,18 +55,10 @@ impl Drop for ThreadWatchActiveGuard {
     fn drop(&mut self) {
         let manager = self.manager.clone();
         let thread_id = self.thread_id.clone();
-        let guard_type = self.guard_type;
         self.handle.spawn(async move {
-            manager
-                .note_active_guard_released(thread_id, guard_type)
-                .await;
+            manager.note_active_guard_released(thread_id).await;
         });
     }
-}
-
-#[derive(Clone, Copy)]
-enum ThreadWatchActiveGuardType {
-    Permission,
 }
 
 impl Default for ThreadWatchManager {
@@ -296,13 +282,7 @@ impl ThreadWatchManager {
         result: ThreadLifecycleFinalStatus,
     ) {
         self.update_runtime_for_thread(thread_id, move |runtime| {
-            runtime.running = false;
-            runtime.retrying = false;
-            runtime.pending_permission_requests = 0;
-            runtime.pending_event_subscription_count = 0;
-            runtime.post_turn_wait_child = false;
-            runtime.post_turn_wait_command = false;
-            runtime.post_turn_wait_event_subscription = false;
+            runtime.clear_active_state();
             runtime.final_status = Some(ThreadLifecycleStatus::Final { result });
         })
         .await;
@@ -326,13 +306,7 @@ impl ThreadWatchManager {
                                 | ThreadLifecycleFinalStatus::Interrupted,
                         })
                     ));
-            runtime.running = false;
-            runtime.retrying = false;
-            runtime.pending_permission_requests = 0;
-            runtime.pending_event_subscription_count = 0;
-            runtime.post_turn_wait_child = false;
-            runtime.post_turn_wait_command = false;
-            runtime.post_turn_wait_event_subscription = false;
+            runtime.clear_active_state();
             if !preserve_outcome {
                 runtime.has_system_error = None;
                 runtime.final_status = Some(ThreadLifecycleStatus::Final { result });
@@ -343,13 +317,7 @@ impl ThreadWatchManager {
 
     pub(crate) async fn note_system_error(&self, thread_id: &str, message: Option<String>) {
         self.update_runtime_for_thread(thread_id, |runtime| {
-            runtime.running = false;
-            runtime.retrying = false;
-            runtime.pending_permission_requests = 0;
-            runtime.pending_event_subscription_count = 0;
-            runtime.post_turn_wait_child = false;
-            runtime.post_turn_wait_command = false;
-            runtime.post_turn_wait_event_subscription = false;
+            runtime.clear_active_state();
             runtime.has_system_error = Some(message);
         })
         .await;
@@ -418,22 +386,13 @@ impl ThreadWatchManager {
         &self,
         thread_id: &str,
     ) -> ThreadWatchActiveGuard {
-        self.note_pending_request(thread_id, ThreadWatchActiveGuardType::Permission)
-            .await
-    }
-
-    async fn note_pending_request(
-        &self,
-        thread_id: &str,
-        guard_type: ThreadWatchActiveGuardType,
-    ) -> ThreadWatchActiveGuard {
-        self.update_runtime_for_thread(thread_id, move |runtime| {
+        self.update_runtime_for_thread(thread_id, |runtime| {
             runtime.is_loaded = true;
-            let counter = Self::pending_counter(runtime, guard_type);
-            *counter = counter.saturating_add(1);
+            runtime.pending_permission_requests =
+                runtime.pending_permission_requests.saturating_add(1);
         })
         .await;
-        ThreadWatchActiveGuard::new(self.clone(), thread_id.to_string(), guard_type)
+        ThreadWatchActiveGuard::new(self.clone(), thread_id.to_string())
     }
 
     #[expect(
@@ -503,14 +462,10 @@ impl ThreadWatchManager {
         Some(self.state.lock().await.subscribe(thread_id.to_string()))
     }
 
-    async fn note_active_guard_released(
-        &self,
-        thread_id: String,
-        guard_type: ThreadWatchActiveGuardType,
-    ) {
+    async fn note_active_guard_released(&self, thread_id: String) {
         self.update_runtime_for_thread(&thread_id, move |runtime| {
-            let counter = Self::pending_counter(runtime, guard_type);
-            *counter = counter.saturating_sub(1);
+            runtime.pending_permission_requests =
+                runtime.pending_permission_requests.saturating_sub(1);
         })
         .await;
     }
@@ -524,15 +479,6 @@ impl ThreadWatchManager {
             state.update_runtime(&thread_id, update)
         })
         .await;
-    }
-
-    fn pending_counter(
-        runtime: &mut RuntimeFacts,
-        guard_type: ThreadWatchActiveGuardType,
-    ) -> &mut u32 {
-        match guard_type {
-            ThreadWatchActiveGuardType::Permission => &mut runtime.pending_permission_requests,
-        }
     }
 }
 
@@ -755,6 +701,16 @@ struct RuntimeFacts {
 }
 
 impl RuntimeFacts {
+    fn clear_active_state(&mut self) {
+        self.running = false;
+        self.retrying = false;
+        self.pending_permission_requests = 0;
+        self.pending_event_subscription_count = 0;
+        self.post_turn_wait_child = false;
+        self.post_turn_wait_command = false;
+        self.post_turn_wait_event_subscription = false;
+    }
+
     fn apply_lifecycle_status(&mut self, lifecycle_status: &ThreadLifecycleStatus) {
         *self = Self::default();
         match lifecycle_status {

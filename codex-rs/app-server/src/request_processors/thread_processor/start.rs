@@ -898,8 +898,8 @@ impl ThreadRequestProcessor {
             }
             None
         } else if params.path.is_some() {
-            let source_thread = match path_probe_source {
-                Some(source_thread) => source_thread.clone(),
+            let existing_thread_id = match path_probe_source {
+                Some(source_thread) => source_thread.thread_id,
                 None => {
                     self.read_stored_thread_for_resume(
                         &params.thread_id,
@@ -907,9 +907,9 @@ impl ThreadRequestProcessor {
                         /*include_history*/ true,
                     )
                     .await?
+                    .thread_id
                 }
             };
-            let existing_thread_id = source_thread.thread_id;
             if let Ok(live_info) = self
                 .live_thread_inspection
                 .live_thread_info(existing_thread_id)
