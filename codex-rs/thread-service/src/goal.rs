@@ -956,14 +956,8 @@ impl Session {
         }))
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "goal continuation candidate selection must inspect pending input under the scheduler lock"
-    )]
     async fn has_pending_goal_continuation_input(&self) -> bool {
-        let _scheduler = self.scheduler.lock().await;
-        self.sync_mailbox_pending_buffer().await;
-        self.active_turn.lock().await.is_some() || self.has_pending_turn_input_locked().await
+        self.has_active_turn_or_pending_input().await
     }
 
     async fn read_goal_for_continuation(

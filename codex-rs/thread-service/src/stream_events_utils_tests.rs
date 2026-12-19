@@ -150,7 +150,6 @@ async fn handle_non_tool_response_item_runs_turn_item_contributors_only_when_req
         &turn_context,
         TurnItemContributorPolicy::Skip,
         &item,
-        /*plan_mode*/ false,
     )
     .await
     .expect("assistant message should parse");

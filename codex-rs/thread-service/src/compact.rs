@@ -42,7 +42,6 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::ItemCompletedEvent;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::WarningEvent;
-use protocol::user_input::UserInput;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
@@ -77,59 +76,6 @@ pub(crate) async fn run_inline_auto_compact_task(
     cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
 ) -> ProtocolResult<()> {
-    run_inline_auto_compact_task_inner(
-        sess,
-        turn_context,
-        client_session,
-        initial_context_injection,
-        reason,
-        phase,
-        effective_tool_specs,
-        cancellation_token,
-        Some(model_context_quarantines),
-        /*emit_context_window_error*/ true,
-    )
-    .await
-}
-
-pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_event(
-    sess: Arc<Session>,
-    turn_context: Arc<TurnContext>,
-    client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    initial_context_injection: InitialContextInjection,
-    reason: CompactionReason,
-    phase: CompactionPhase,
-    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
-    cancellation_token: CancellationToken,
-    model_context_quarantines: ModelContextQuarantineState,
-) -> ProtocolResult<()> {
-    run_inline_auto_compact_task_inner(
-        sess,
-        turn_context,
-        client_session,
-        initial_context_injection,
-        reason,
-        phase,
-        effective_tool_specs,
-        cancellation_token,
-        Some(model_context_quarantines),
-        /*emit_context_window_error*/ false,
-    )
-    .await
-}
-
-async fn run_inline_auto_compact_task_inner(
-    sess: Arc<Session>,
-    turn_context: Arc<TurnContext>,
-    client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    initial_context_injection: InitialContextInjection,
-    reason: CompactionReason,
-    phase: CompactionPhase,
-    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
-    cancellation_token: CancellationToken,
-    model_context_quarantines: Option<ModelContextQuarantineState>,
-    emit_context_window_error: bool,
-) -> ProtocolResult<()> {
     run_inline_auto_compact_task_with_retained_suffix(
         sess,
         turn_context,
@@ -140,8 +86,8 @@ async fn run_inline_auto_compact_task_inner(
         Vec::new(),
         effective_tool_specs,
         cancellation_token,
-        model_context_quarantines,
-        emit_context_window_error,
+        Some(model_context_quarantines),
+        /*emit_context_window_error*/ true,
     )
     .await
 }
@@ -163,7 +109,6 @@ pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
         sess,
         turn_context,
         client_session,
-        Vec::new(),
         initial_context_injection,
         CompactionTrigger::Auto,
         reason,
@@ -182,7 +127,6 @@ pub(crate) async fn run_compact_task(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    input: Vec<UserInput>,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
@@ -193,7 +137,6 @@ pub(crate) async fn run_compact_task(
         sess.clone(),
         turn_context,
         client_session,
-        input,
         InitialContextInjection::BeforeLastUserMessage,
         CompactionTrigger::Manual,
         CompactionReason::UserRequested,
@@ -212,7 +155,6 @@ async fn run_compact_task_inner(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    input: Vec<UserInput>,
     initial_context_injection: InitialContextInjection,
     trigger: CompactionTrigger,
     reason: CompactionReason,
@@ -248,7 +190,6 @@ async fn run_compact_task_inner(
         Arc::clone(&sess),
         Arc::clone(&turn_context),
         client_session,
-        input,
         initial_context_injection,
         trigger,
         retained_suffix,
@@ -268,7 +209,6 @@ async fn run_compact_task_with_identity(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    input: Vec<UserInput>,
     initial_context_injection: InitialContextInjection,
     trigger: CompactionTrigger,
     retained_suffix: Vec<ResponseItem>,
@@ -285,7 +225,6 @@ async fn run_compact_task_with_identity(
         Arc::clone(&sess),
         Arc::clone(&turn_context),
         client_session,
-        input,
         initial_context_injection,
         trigger,
         retained_suffix,
@@ -402,7 +341,6 @@ async fn run_compact_task_inner_impl(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    _input: Vec<UserInput>,
     initial_context_injection: InitialContextInjection,
     trigger: CompactionTrigger,
     retained_suffix: Vec<ResponseItem>,

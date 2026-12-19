@@ -4,7 +4,6 @@ use super::*;
 use std::sync::LazyLock;
 use crate::compact::run_inline_auto_compact_task;
 use crate::compact::run_inline_auto_compact_task_with_retained_suffix;
-use crate::compact::run_inline_auto_compact_task_without_context_window_error_event;
 use crate::state::InMemoryHistorySnapshot;
 use hooks::PendingInputRecord;
 use utils_output_truncation::approx_token_count;
@@ -978,33 +977,6 @@ pub(super) async fn run_auto_compact(
     cancellation_token: &CancellationToken,
     model_context_quarantines: &ModelContextQuarantineState,
 ) -> ProtocolResult<bool> {
-    run_auto_compact_inner(
-        sess,
-        turn_context,
-        client_session,
-        initial_context_injection,
-        reason,
-        phase,
-        effective_tool_specs,
-        cancellation_token,
-        model_context_quarantines,
-        /*emit_context_window_error*/ true,
-    )
-    .await
-}
-
-async fn run_auto_compact_inner(
-    sess: &Arc<Session>,
-    turn_context: &Arc<TurnContext>,
-    client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    initial_context_injection: InitialContextInjection,
-    reason: CompactionReason,
-    phase: CompactionPhase,
-    effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
-    cancellation_token: &CancellationToken,
-    model_context_quarantines: &ModelContextQuarantineState,
-    emit_context_window_error: bool,
-) -> ProtocolResult<bool> {
     #[cfg(test)]
     if let Some(result) = {
         let hook = AUTO_COMPACT_TEST_HOOK
@@ -1017,33 +989,18 @@ async fn run_auto_compact_inner(
         return Ok(false);
     }
 
-    if emit_context_window_error {
-        run_inline_auto_compact_task(
-            Arc::clone(sess),
-            Arc::clone(turn_context),
-            client_session,
-            initial_context_injection,
-            reason,
-            phase,
-            effective_tool_specs,
-            cancellation_token.child_token(),
-            Arc::clone(model_context_quarantines),
-        )
-        .await?;
-    } else {
-        run_inline_auto_compact_task_without_context_window_error_event(
-            Arc::clone(sess),
-            Arc::clone(turn_context),
-            client_session,
-            initial_context_injection,
-            reason,
-            phase,
-            effective_tool_specs,
-            cancellation_token.child_token(),
-            Arc::clone(model_context_quarantines),
-        )
-        .await?;
-    }
+    run_inline_auto_compact_task(
+        Arc::clone(sess),
+        Arc::clone(turn_context),
+        client_session,
+        initial_context_injection,
+        reason,
+        phase,
+        effective_tool_specs,
+        cancellation_token.child_token(),
+        Arc::clone(model_context_quarantines),
+    )
+    .await?;
     Ok(false)
 }
 
