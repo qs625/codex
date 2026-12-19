@@ -357,8 +357,19 @@ pub fn assembled_injected_context_item_from_response_items(
         return None;
     }
 
+    Some(InjectedContextItem {
+        id,
+        kind,
+        injection_reason,
+        title,
+        preview: injected_context_preview(&sections),
+        sections,
+    })
+}
+
+pub fn injected_context_preview(sections: &[InjectedContextSection]) -> String {
     let mut preview_labels = Vec::new();
-    for section in &sections {
+    for section in sections {
         if !preview_labels.contains(&section.label) {
             preview_labels.push(section.label.clone());
         }
@@ -366,15 +377,7 @@ pub fn assembled_injected_context_item_from_response_items(
             break;
         }
     }
-
-    Some(InjectedContextItem {
-        id,
-        kind,
-        injection_reason,
-        title,
-        preview: preview_labels.join(" • "),
-        sections,
-    })
+    preview_labels.join(" • ")
 }
 
 pub fn injected_context_section_label(role: &str, text: &str) -> &'static str {
