@@ -366,7 +366,6 @@ pub(super) async fn ensure_listener_task_running(
         thread_watch_manager,
         thread_lifecycle_locks,
         close_agent_archive,
-        codex_home,
         ..
     } = listener_task_context;
     let outgoing_for_task = Arc::clone(&outgoing);
@@ -384,13 +383,11 @@ pub(super) async fn ensure_listener_task_running(
                     };
                     handle_thread_listener_command(
                         conversation_id,
-                        codex_home.as_path(),
                         &thread_state_manager,
                         &thread_state,
                         &thread_watch_manager,
                         &outgoing_for_task,
                         &pending_thread_unloads,
-                        &live_thread_inspection,
                         &thread_lifecycle_runtime,
                         &live_thread_usage,
                         &live_thread_goal,
@@ -475,13 +472,11 @@ pub(super) async fn ensure_listener_task_running(
                             }
                             handle_thread_listener_command(
                                 conversation_id,
-                                codex_home.as_path(),
                                 &thread_state_manager,
                                 &thread_state,
                                 &thread_watch_manager,
                                 &outgoing_for_task,
                                 &pending_thread_unloads,
-                                &live_thread_inspection,
                                 &thread_lifecycle_runtime,
                                 &live_thread_usage,
                                 &live_thread_goal,
@@ -646,13 +641,11 @@ async fn send_thread_closed_after_unload(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_thread_listener_command(
     conversation_id: ThreadId,
-    codex_home: &Path,
     thread_state_manager: &ThreadStateManager,
     thread_state: &Arc<Mutex<ThreadState>>,
     thread_watch_manager: &ThreadWatchManager,
     outgoing: &Arc<OutgoingMessageSender>,
     pending_thread_unloads: &Arc<Mutex<HashSet<ThreadId>>>,
-    live_thread_inspection: &Arc<dyn LiveThreadInspectionRuntime>,
     thread_lifecycle_runtime: &Arc<dyn ThreadLifecycleRuntime>,
     live_thread_usage: &Arc<dyn LiveThreadUsageRuntime>,
     live_thread_goal: &Arc<dyn LiveThreadGoalRuntime>,
@@ -662,13 +655,11 @@ pub(super) async fn handle_thread_listener_command(
         ThreadListenerCommand::SendThreadResumeResponse(resume_request) => {
             handle_pending_thread_resume_request(
                 conversation_id,
-                codex_home,
                 thread_state_manager,
                 thread_state,
                 thread_watch_manager,
                 outgoing,
                 pending_thread_unloads,
-                live_thread_inspection,
                 thread_lifecycle_runtime,
                 live_thread_usage,
                 live_thread_goal,
@@ -722,13 +713,11 @@ pub(super) async fn handle_thread_listener_command(
 )]
 pub(super) async fn handle_pending_thread_resume_request(
     conversation_id: ThreadId,
-    _codex_home: &Path,
     thread_state_manager: &ThreadStateManager,
     thread_state: &Arc<Mutex<ThreadState>>,
     thread_watch_manager: &ThreadWatchManager,
     outgoing: &Arc<OutgoingMessageSender>,
     pending_thread_unloads: &Arc<Mutex<HashSet<ThreadId>>>,
-    _live_thread_inspection: &Arc<dyn LiveThreadInspectionRuntime>,
     thread_lifecycle_runtime: &Arc<dyn ThreadLifecycleRuntime>,
     live_thread_usage: &Arc<dyn LiveThreadUsageRuntime>,
     live_thread_goal: &Arc<dyn LiveThreadGoalRuntime>,

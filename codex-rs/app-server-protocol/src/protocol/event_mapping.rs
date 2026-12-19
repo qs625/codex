@@ -413,122 +413,70 @@ pub fn item_event_to_server_notification(
             })
         }
         EventMsg::CollabCloseBegin(begin_event) => {
-            let item = ThreadItem::CollabAgentToolCall {
-                id: begin_event.call_id,
-                tool: CollabAgentTool::CloseAgent,
-                status: CollabAgentToolCallStatus::InProgress,
-                sender_thread_id: begin_event.sender_thread_id.to_string(),
-                sender_path: begin_event.sender_agent_path,
-                receiver_thread_ids: vec![begin_event.receiver_thread_id.to_string()],
-                receiver_paths: vec![begin_event.receiver_agent_path],
-                timeout_ms: None,
-                prompt: None,
-                content_parts: Vec::new(),
-                model: None,
-                reasoning_effort: None,
-                agents_states: HashMap::new(),
-            };
-            ServerNotification::ItemStarted(ItemStartedNotification {
+            collab_agent_tool_begin_notification(
                 thread_id,
                 turn_id,
-                item,
-                started_at_ms: begin_event.started_at_ms,
-            })
+                CollabAgentTool::CloseAgent,
+                CollabToolBeginFields {
+                    call_id: begin_event.call_id,
+                    started_at_ms: begin_event.started_at_ms,
+                    sender_thread_id: begin_event.sender_thread_id,
+                    sender_agent_path: begin_event.sender_agent_path,
+                    receiver_thread_id: begin_event.receiver_thread_id,
+                    receiver_agent_path: begin_event.receiver_agent_path,
+                },
+            )
         }
         EventMsg::CollabCloseEnd(end_event) => {
-            let status = match &end_event.status {
-                protocol::protocol::AgentStatus::Errored(_)
-                | protocol::protocol::AgentStatus::NotFound => CollabAgentToolCallStatus::Failed,
-                _ => CollabAgentToolCallStatus::Completed,
-            };
-            let receiver_id = end_event.receiver_thread_id.to_string();
-            let mut receiver_state = CollabAgentState::from(end_event.status);
-            receiver_state.path = Some(end_event.receiver_agent_path.clone());
-            receiver_state.agent_nickname = end_event.receiver_agent_nickname.clone();
-            receiver_state.agent_role = end_event.receiver_agent_role.clone();
-            let agents_states = [(receiver_id.clone(), receiver_state)]
-                .into_iter()
-                .collect();
-            let item = ThreadItem::CollabAgentToolCall {
-                id: end_event.call_id,
-                tool: CollabAgentTool::CloseAgent,
-                status,
-                sender_thread_id: end_event.sender_thread_id.to_string(),
-                sender_path: end_event.sender_agent_path,
-                receiver_thread_ids: vec![receiver_id],
-                receiver_paths: vec![end_event.receiver_agent_path],
-                timeout_ms: None,
-                prompt: None,
-                content_parts: Vec::new(),
-                model: None,
-                reasoning_effort: None,
-                agents_states,
-            };
-            ServerNotification::ItemCompleted(ItemCompletedNotification {
+            collab_agent_tool_end_notification(
                 thread_id,
                 turn_id,
-                item,
-                completed_at_ms: end_event.completed_at_ms,
-            })
+                CollabAgentTool::CloseAgent,
+                CollabToolEndFields {
+                    call_id: end_event.call_id,
+                    completed_at_ms: end_event.completed_at_ms,
+                    sender_thread_id: end_event.sender_thread_id,
+                    sender_agent_path: end_event.sender_agent_path,
+                    receiver_thread_id: end_event.receiver_thread_id,
+                    receiver_agent_path: end_event.receiver_agent_path,
+                    receiver_agent_nickname: end_event.receiver_agent_nickname,
+                    receiver_agent_role: end_event.receiver_agent_role,
+                    status: end_event.status,
+                },
+            )
         }
         EventMsg::CollabResumeBegin(begin_event) => {
-            let item = ThreadItem::CollabAgentToolCall {
-                id: begin_event.call_id,
-                tool: CollabAgentTool::ResumeAgent,
-                status: CollabAgentToolCallStatus::InProgress,
-                sender_thread_id: begin_event.sender_thread_id.to_string(),
-                sender_path: begin_event.sender_agent_path,
-                receiver_thread_ids: vec![begin_event.receiver_thread_id.to_string()],
-                receiver_paths: vec![begin_event.receiver_agent_path],
-                timeout_ms: None,
-                prompt: None,
-                content_parts: Vec::new(),
-                model: None,
-                reasoning_effort: None,
-                agents_states: HashMap::new(),
-            };
-            ServerNotification::ItemStarted(ItemStartedNotification {
+            collab_agent_tool_begin_notification(
                 thread_id,
                 turn_id,
-                item,
-                started_at_ms: begin_event.started_at_ms,
-            })
+                CollabAgentTool::ResumeAgent,
+                CollabToolBeginFields {
+                    call_id: begin_event.call_id,
+                    started_at_ms: begin_event.started_at_ms,
+                    sender_thread_id: begin_event.sender_thread_id,
+                    sender_agent_path: begin_event.sender_agent_path,
+                    receiver_thread_id: begin_event.receiver_thread_id,
+                    receiver_agent_path: begin_event.receiver_agent_path,
+                },
+            )
         }
         EventMsg::CollabResumeEnd(end_event) => {
-            let status = match &end_event.status {
-                protocol::protocol::AgentStatus::Errored(_)
-                | protocol::protocol::AgentStatus::NotFound => CollabAgentToolCallStatus::Failed,
-                _ => CollabAgentToolCallStatus::Completed,
-            };
-            let receiver_id = end_event.receiver_thread_id.to_string();
-            let mut receiver_state = CollabAgentState::from(end_event.status);
-            receiver_state.path = Some(end_event.receiver_agent_path.clone());
-            receiver_state.agent_nickname = end_event.receiver_agent_nickname.clone();
-            receiver_state.agent_role = end_event.receiver_agent_role.clone();
-            let agents_states = [(receiver_id.clone(), receiver_state)]
-                .into_iter()
-                .collect();
-            let item = ThreadItem::CollabAgentToolCall {
-                id: end_event.call_id,
-                tool: CollabAgentTool::ResumeAgent,
-                status,
-                sender_thread_id: end_event.sender_thread_id.to_string(),
-                sender_path: end_event.sender_agent_path,
-                receiver_thread_ids: vec![receiver_id],
-                receiver_paths: vec![end_event.receiver_agent_path],
-                timeout_ms: None,
-                prompt: None,
-                content_parts: Vec::new(),
-                model: None,
-                reasoning_effort: None,
-                agents_states,
-            };
-            ServerNotification::ItemCompleted(ItemCompletedNotification {
+            collab_agent_tool_end_notification(
                 thread_id,
                 turn_id,
-                item,
-                completed_at_ms: end_event.completed_at_ms,
-            })
+                CollabAgentTool::ResumeAgent,
+                CollabToolEndFields {
+                    call_id: end_event.call_id,
+                    completed_at_ms: end_event.completed_at_ms,
+                    sender_thread_id: end_event.sender_thread_id,
+                    sender_agent_path: end_event.sender_agent_path,
+                    receiver_thread_id: end_event.receiver_thread_id,
+                    receiver_agent_path: end_event.receiver_agent_path,
+                    receiver_agent_nickname: end_event.receiver_agent_nickname,
+                    receiver_agent_role: end_event.receiver_agent_role,
+                    status: end_event.status,
+                },
+            )
         }
         EventMsg::AgentMessageContentDelta(event) => {
             let protocol::protocol::AgentMessageContentDeltaEvent { item_id, delta, .. } = event;
@@ -654,6 +602,117 @@ pub fn item_event_to_server_notification_at(
             item,
             completed_at_ms,
         }),
+    })
+}
+
+struct CollabToolBeginFields {
+    call_id: String,
+    started_at_ms: i64,
+    sender_thread_id: protocol::ThreadId,
+    sender_agent_path: String,
+    receiver_thread_id: protocol::ThreadId,
+    receiver_agent_path: String,
+}
+
+fn collab_agent_tool_begin_notification(
+    thread_id: String,
+    turn_id: String,
+    tool: CollabAgentTool,
+    fields: CollabToolBeginFields,
+) -> ServerNotification {
+    let CollabToolBeginFields {
+        call_id,
+        started_at_ms,
+        sender_thread_id,
+        sender_agent_path,
+        receiver_thread_id,
+        receiver_agent_path,
+    } = fields;
+    let item = ThreadItem::CollabAgentToolCall {
+        id: call_id,
+        tool,
+        status: CollabAgentToolCallStatus::InProgress,
+        sender_thread_id: sender_thread_id.to_string(),
+        sender_path: sender_agent_path,
+        receiver_thread_ids: vec![receiver_thread_id.to_string()],
+        receiver_paths: vec![receiver_agent_path],
+        timeout_ms: None,
+        prompt: None,
+        content_parts: Vec::new(),
+        model: None,
+        reasoning_effort: None,
+        agents_states: HashMap::new(),
+    };
+    ServerNotification::ItemStarted(ItemStartedNotification {
+        thread_id,
+        turn_id,
+        item,
+        started_at_ms,
+    })
+}
+
+struct CollabToolEndFields {
+    call_id: String,
+    completed_at_ms: i64,
+    sender_thread_id: protocol::ThreadId,
+    sender_agent_path: String,
+    receiver_thread_id: protocol::ThreadId,
+    receiver_agent_path: String,
+    receiver_agent_nickname: Option<String>,
+    receiver_agent_role: Option<String>,
+    status: protocol::protocol::AgentStatus,
+}
+
+fn collab_agent_tool_end_notification(
+    thread_id: String,
+    turn_id: String,
+    tool: CollabAgentTool,
+    fields: CollabToolEndFields,
+) -> ServerNotification {
+    let CollabToolEndFields {
+        call_id,
+        completed_at_ms,
+        sender_thread_id,
+        sender_agent_path,
+        receiver_thread_id,
+        receiver_agent_path,
+        receiver_agent_nickname,
+        receiver_agent_role,
+        status: agent_status,
+    } = fields;
+    let status = match &agent_status {
+        protocol::protocol::AgentStatus::Errored(_)
+        | protocol::protocol::AgentStatus::NotFound => CollabAgentToolCallStatus::Failed,
+        _ => CollabAgentToolCallStatus::Completed,
+    };
+    let receiver_id = receiver_thread_id.to_string();
+    let mut receiver_state = CollabAgentState::from(agent_status);
+    receiver_state.path = Some(receiver_agent_path.clone());
+    receiver_state.agent_nickname = receiver_agent_nickname;
+    receiver_state.agent_role = receiver_agent_role;
+    let agents_states = [(receiver_id.clone(), receiver_state)]
+        .into_iter()
+        .collect();
+    let item = ThreadItem::CollabAgentToolCall {
+        id: call_id,
+        tool,
+        status,
+        sender_thread_id: sender_thread_id.to_string(),
+        sender_path: sender_agent_path,
+        receiver_thread_ids: vec![receiver_id],
+        receiver_paths: vec![receiver_agent_path],
+        timeout_ms: None,
+        prompt: None,
+        content_parts: Vec::new(),
+        model: None,
+        reasoning_effort: None,
+        agents_states,
+    };
+    ServerNotification::ItemCompleted(ItemCompletedNotification {
+        thread_id,
+        turn_id,
+        item,
+        completed_at_ms,
     })
 }
 

@@ -30,12 +30,10 @@ pub use protocol::mcp::ResourceContent as McpResourceContent;
 use protocol::mcp::ResourceTemplate as McpResourceTemplate;
 use protocol::mcp::Tool as McpTool;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 

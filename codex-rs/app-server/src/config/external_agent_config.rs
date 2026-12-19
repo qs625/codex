@@ -529,30 +529,7 @@ impl ExternalAgentConfigService {
             return Ok(());
         }
 
-        let Some(target_parent) = target_config.parent() else {
-            return Err(invalid_data_error("config target path has no parent"));
-        };
-        fs::create_dir_all(target_parent)?;
-        if !target_config.exists() {
-            write_toml_file(&target_config, &migrated)?;
-            return Ok(());
-        }
-
-        let existing_raw = fs::read_to_string(&target_config)?;
-        let mut existing = if existing_raw.trim().is_empty() {
-            TomlValue::Table(Default::default())
-        } else {
-            toml::from_str::<TomlValue>(&existing_raw)
-                .map_err(|err| invalid_data_error(format!("invalid existing config.toml: {err}")))?
-        };
-
-        let changed = merge_missing_toml_values(&mut existing, &migrated)?;
-        if !changed {
-            return Ok(());
-        }
-
-        write_toml_file(&target_config, &existing)?;
-        Ok(())
+        write_merged_toml_config(&target_config, &migrated)
     }
 
     fn import_mcp_server_config(&self, cwd: Option<&Path>) -> io::Result<()> {
@@ -583,26 +560,7 @@ impl ExternalAgentConfigService {
             return Ok(());
         }
 
-        let Some(target_parent) = target_config.parent() else {
-            return Err(invalid_data_error("config target path has no parent"));
-        };
-        fs::create_dir_all(target_parent)?;
-        if !target_config.exists() {
-            write_toml_file(&target_config, &migrated)?;
-            return Ok(());
-        }
-
-        let existing_raw = fs::read_to_string(&target_config)?;
-        let mut existing = if existing_raw.trim().is_empty() {
-            TomlValue::Table(Default::default())
-        } else {
-            toml::from_str::<TomlValue>(&existing_raw)
-                .map_err(|err| invalid_data_error(format!("invalid existing config.toml: {err}")))?
-        };
-        if merge_missing_toml_values(&mut existing, &migrated)? {
-            write_toml_file(&target_config, &existing)?;
-        }
-        Ok(())
+        write_merged_toml_config(&target_config, &migrated)
     }
 
     fn import_subagents(&self, cwd: Option<&Path>) -> io::Result<usize> {
@@ -1003,6 +961,30 @@ fn write_toml_file(path: &Path, value: &TomlValue) -> io::Result<()> {
     let serialized = toml::to_string_pretty(value)
         .map_err(|err| invalid_data_error(format!("failed to serialize config.toml: {err}")))?;
     fs::write(path, format!("{}\n", serialized.trim_end()))
+}
+
+fn write_merged_toml_config(target_config: &Path, migrated: &TomlValue) -> io::Result<()> {
+    let Some(target_parent) = target_config.parent() else {
+        return Err(invalid_data_error("config target path has no parent"));
+    };
+    fs::create_dir_all(target_parent)?;
+    if !target_config.exists() {
+        write_toml_file(target_config, migrated)?;
+        return Ok(());
+    }
+
+    let existing_raw = fs::read_to_string(target_config)?;
+    let mut existing = if existing_raw.trim().is_empty() {
+        TomlValue::Table(Default::default())
+    } else {
+        toml::from_str::<TomlValue>(&existing_raw)
+            .map_err(|err| invalid_data_error(format!("invalid existing config.toml: {err}")))?
+    };
+
+    if merge_missing_toml_values(&mut existing, migrated)? {
+        write_toml_file(target_config, &existing)?;
+    }
+    Ok(())
 }
 
 fn migrated_mcp_server_names(value: &TomlValue) -> Vec<String> {

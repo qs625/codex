@@ -682,26 +682,8 @@ WHERE kind = ? AND job_key = ?
         let thread_id = thread_id.to_string();
 
         let mut tx = self.pool.begin().await?;
-        let rows_affected = sqlx::query(
-            r#"
-UPDATE jobs
-SET
-    status = 'done',
-    finished_at = ?,
-    lease_until = NULL,
-    last_error = NULL,
-    last_success_watermark = input_watermark
-WHERE kind = ? AND job_key = ?
-  AND status = 'running' AND ownership_token = ?
-            "#,
-        )
-        .bind(now)
-        .bind(JOB_KIND_MEMORY_STAGE1)
-        .bind(thread_id.as_str())
-        .bind(ownership_token)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        let rows_affected =
+            mark_stage1_job_done_row(&mut *tx, thread_id.as_str(), ownership_token, now).await?;
 
         if rows_affected == 0 {
             tx.commit().await?;
@@ -759,26 +741,8 @@ WHERE excluded.source_updated_at >= stage1_outputs.source_updated_at
         let thread_id = thread_id.to_string();
 
         let mut tx = self.pool.begin().await?;
-        let rows_affected = sqlx::query(
-            r#"
-UPDATE jobs
-SET
-    status = 'done',
-    finished_at = ?,
-    lease_until = NULL,
-    last_error = NULL,
-    last_success_watermark = input_watermark
-WHERE kind = ? AND job_key = ?
-  AND status = 'running' AND ownership_token = ?
-            "#,
-        )
-        .bind(now)
-        .bind(JOB_KIND_MEMORY_STAGE1)
-        .bind(thread_id.as_str())
-        .bind(ownership_token)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        let rows_affected =
+            mark_stage1_job_done_row(&mut *tx, thread_id.as_str(), ownership_token, now).await?;
 
         if rows_affected == 0 {
             tx.commit().await?;
@@ -863,6 +827,38 @@ WHERE kind = ? AND job_key = ?
         Ok(rows_affected > 0)
     }
 
+}
+
+async fn mark_stage1_job_done_row<'e, E>(
+    executor: E,
+    thread_id: &str,
+    ownership_token: &str,
+    now: i64,
+) -> anyhow::Result<u64>
+where
+    E: Executor<'e, Database = Sqlite>,
+{
+    let rows_affected = sqlx::query(
+        r#"
+UPDATE jobs
+SET
+    status = 'done',
+    finished_at = ?,
+    lease_until = NULL,
+    last_error = NULL,
+    last_success_watermark = input_watermark
+WHERE kind = ? AND job_key = ?
+  AND status = 'running' AND ownership_token = ?
+            "#,
+    )
+    .bind(now)
+    .bind(JOB_KIND_MEMORY_STAGE1)
+    .bind(thread_id)
+    .bind(ownership_token)
+    .execute(executor)
+    .await?
+    .rows_affected();
+    Ok(rows_affected)
 }
 
 async fn enqueue_global_consolidation_with_executor<'e, E>(

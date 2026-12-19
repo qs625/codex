@@ -4,7 +4,6 @@ use app_server_protocol::ThreadStatusChangedNotification;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnItemsView;
-use app_server_protocol::TurnStartedNotification;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::item_event_to_server_notification;
 use app_server_protocol::item_event_to_server_notification_at;
@@ -134,45 +133,12 @@ impl ThreadRequestProcessor {
         if connection_ids.is_empty() {
             return;
         }
-        if matches!(
-            &event,
-            EventMsg::UserMessage(_) | EventMsg::TurnStarted(_) | EventMsg::TurnComplete(_)
-        ) {
+        if matches!(&event, EventMsg::UserMessage(_)) {
             self.reconcile_thread_name_projection_to_connections(thread_id, connection_ids)
                 .await;
         }
         let thread_id_string = thread_id.to_string();
         let notification = match event {
-            EventMsg::TurnStarted(payload) => {
-                ServerNotification::TurnStarted(TurnStartedNotification {
-                    thread_id: thread_id_string,
-                    turn: Turn {
-                        id: payload.turn_id,
-                        items: Vec::new(),
-                        items_view: TurnItemsView::NotLoaded,
-                        status: TurnStatus::InProgress,
-                        error: None,
-                        started_at: payload.started_at,
-                        completed_at: None,
-                        duration_ms: None,
-                    },
-                })
-            }
-            EventMsg::TurnComplete(payload) => {
-                ServerNotification::TurnCompleted(TurnCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn: Turn {
-                        id: payload.turn_id,
-                        items: Vec::new(),
-                        items_view: TurnItemsView::NotLoaded,
-                        status: TurnStatus::Completed,
-                        error: None,
-                        started_at: None,
-                        completed_at: payload.completed_at,
-                        duration_ms: payload.duration_ms,
-                    },
-                })
-            }
             EventMsg::TurnAborted(payload) => {
                 let event_turn_id = payload.turn_id.unwrap_or(turn_id);
                 ServerNotification::TurnCompleted(TurnCompletedNotification {

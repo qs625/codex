@@ -14,7 +14,6 @@ use protocol::config_types::WebSearchMode;
 use protocol::config_types::WebSearchToolConfig;
 use protocol::openai_models::ReasoningEffort;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -22,7 +21,6 @@ use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::PathBuf;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 

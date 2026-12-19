@@ -11,11 +11,9 @@ use protocol::protocol::HookScope as CoreHookScope;
 use protocol::protocol::HookSource as CoreHookSource;
 use protocol::protocol::HookTrustStatus as CoreHookTrustStatus;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 
