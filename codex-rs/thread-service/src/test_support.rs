@@ -599,6 +599,13 @@ pub async fn display_events_for_test(session: &ThreadSession) -> Vec<protocol::p
 }
 
 #[cfg(any(test, feature = "test-support"))]
+pub async fn thread_config_snapshot_for_test(
+    session: &ThreadSession,
+) -> thread_service_api::ThreadConfigSnapshot {
+    session.thread_config_snapshot().await
+}
+
+#[cfg(any(test, feature = "test-support"))]
 pub async fn make_session_and_context_with<F>(
     session_source: Option<SessionSource>,
     configure_config: F,

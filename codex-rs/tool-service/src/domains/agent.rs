@@ -9,6 +9,8 @@ use serde::Deserialize;
 use serde_json::json;
 use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
+use thread_service_api::ThreadModelCatalogEntry;
+use thread_service_api::ThreadModelSelection;
 use thread_service_api::ThreadUpdateRoleResult;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadPollEventRequest;
@@ -111,6 +113,18 @@ pub trait AgentToolRuntime: Send + Sync + 'static {
         turn: Arc<dyn ThreadTurnCapability>,
         request: ThreadPollEventRequest,
     ) -> ThreadServiceFuture<'a, Result<ThreadPollEventTimeoutMetadata, FunctionCallError>>;
+
+    fn list_models<'a>(
+        &'a self,
+        turn: Arc<dyn ThreadTurnCapability>,
+        include_hidden: bool,
+    ) -> ThreadServiceFuture<'a, Result<Vec<ThreadModelCatalogEntry>, FunctionCallError>>;
+
+    fn set_model<'a>(
+        &'a self,
+        turn: Arc<dyn ThreadTurnCapability>,
+        selection: ThreadModelSelection,
+    ) -> ThreadServiceFuture<'a, Result<protocol::protocol::ThreadRunConfig, FunctionCallError>>;
 }
 
 impl<T> AgentToolRuntime for T
@@ -141,6 +155,22 @@ where
         request: ThreadPollEventRequest,
     ) -> ThreadServiceFuture<'a, Result<ThreadPollEventTimeoutMetadata, FunctionCallError>> {
         NativeTurnEventRuntime::poll_event_timeout_metadata(self, turn, request)
+    }
+
+    fn list_models<'a>(
+        &'a self,
+        turn: Arc<dyn ThreadTurnCapability>,
+        include_hidden: bool,
+    ) -> ThreadServiceFuture<'a, Result<Vec<ThreadModelCatalogEntry>, FunctionCallError>> {
+        NativeAgentRuntime::list_models(self, turn, include_hidden)
+    }
+
+    fn set_model<'a>(
+        &'a self,
+        turn: Arc<dyn ThreadTurnCapability>,
+        selection: ThreadModelSelection,
+    ) -> ThreadServiceFuture<'a, Result<protocol::protocol::ThreadRunConfig, FunctionCallError>> {
+        NativeAgentRuntime::set_model(self, turn, selection)
     }
 }
 

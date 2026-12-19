@@ -266,6 +266,15 @@ impl ToolService {
                     )
                     .await
                 }
+                domains::ToolDomain::Model => {
+                    domains::model::dispatch(
+                        Arc::clone(&session) as Arc<dyn thread_service_api::ThreadContextCapability>,
+                        self.agent_runtime()?,
+                        Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
+                        call,
+                    )
+                    .await
+                }
                 domains::ToolDomain::Mcp => {
                     domains::mcp::dispatch(
                         Arc::clone(&approval_session),
