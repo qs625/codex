@@ -628,13 +628,7 @@ fn finish_mcp_resource_call<Payload>(
 where
     Payload: Serialize,
 {
-    match payload_result {
-        Ok(payload) => match serialize_function_output(payload) {
-            Ok(output) => Ok(output),
-            Err(err) => Err(err),
-        },
-        Err(err) => Err(err),
-    }
+    payload_result.and_then(serialize_function_output)
 }
 
 fn normalize_optional_string(input: Option<String>) -> Option<String> {

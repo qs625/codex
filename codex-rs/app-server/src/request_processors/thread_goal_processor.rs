@@ -145,34 +145,15 @@ impl ThreadGoalRequestProcessor {
         request_id: ConnectionRequestId,
         params: ThreadGoalSetParams,
     ) -> Result<(), JSONRPCErrorError> {
-        if !self.config.features.enabled(Feature::Goals) {
-            return Err(invalid_request("goals feature is disabled"));
-        }
-
-        let thread_id = parse_thread_id(params.thread_id.as_str())?;
+        let (thread_id, materialization) = self
+            .prepare_goal_mutation(params.thread_id.as_str())
+            .await?;
         let GoalMutationMaterialization {
             state_db,
-            rollout_path,
             is_live,
-        } = self
-            .resolve_goal_mutation_materialization(thread_id)
-            .await?;
-        reconcile_rollout(
-            Some(state_db.as_ref()),
-            rollout_path.as_path(),
-            self.config.model_provider_id.as_str(),
-            /*builder*/ None,
-            &[],
-            /*archived_only*/ None,
-            /*new_thread_memory_mode*/ None,
-        )
-        .await;
-
-        let listener_command_tx = {
-            let thread_state = self.thread_state_manager.thread_state(thread_id).await;
-            let thread_state = thread_state.lock().await;
-            thread_state.listener_command_tx()
-        };
+            ..
+        } = materialization;
+        let listener_command_tx = self.listener_command_tx(thread_id).await;
         let status = params
             .status
             .map(|status| state_goal_status_from_protocol(status.to_core()));
@@ -310,28 +291,12 @@ impl ThreadGoalRequestProcessor {
         request_id: ConnectionRequestId,
         params: ThreadGoalClearParams,
     ) -> Result<(), JSONRPCErrorError> {
-        if !self.config.features.enabled(Feature::Goals) {
-            return Err(invalid_request("goals feature is disabled"));
-        }
-
-        let thread_id = parse_thread_id(params.thread_id.as_str())?;
-        let GoalMutationMaterialization {
-            state_db,
-            rollout_path,
-            is_live,
-        } = self
-            .resolve_goal_mutation_materialization(thread_id)
+        let (thread_id, materialization) = self
+            .prepare_goal_mutation(params.thread_id.as_str())
             .await?;
-        reconcile_rollout(
-            Some(state_db.as_ref()),
-            rollout_path.as_path(),
-            self.config.model_provider_id.as_str(),
-            /*builder*/ None,
-            &[],
-            /*archived_only*/ None,
-            /*new_thread_memory_mode*/ None,
-        )
-        .await;
+        let GoalMutationMaterialization {
+            state_db, is_live, ..
+        } = materialization;
 
         if is_live
             && let Err(err) = self
@@ -342,11 +307,7 @@ impl ThreadGoalRequestProcessor {
             tracing::warn!("failed to prepare external goal clear mutation: {err}");
         }
 
-        let listener_command_tx = {
-            let thread_state = self.thread_state_manager.thread_state(thread_id).await;
-            let thread_state = thread_state.lock().await;
-            thread_state.listener_command_tx()
-        };
+        let listener_command_tx = self.listener_command_tx(thread_id).await;
         let cleared = state_db
             .delete_thread_goal(thread_id)
             .await
@@ -400,6 +361,39 @@ impl ThreadGoalRequestProcessor {
         })
     }
 
+    async fn prepare_goal_mutation(
+        &self,
+        raw_thread_id: &str,
+    ) -> Result<(ThreadId, GoalMutationMaterialization), JSONRPCErrorError> {
+        if !self.config.features.enabled(Feature::Goals) {
+            return Err(invalid_request("goals feature is disabled"));
+        }
+        let thread_id = parse_thread_id(raw_thread_id)?;
+        let materialization = self
+            .resolve_goal_mutation_materialization(thread_id)
+            .await?;
+        reconcile_rollout(
+            Some(materialization.state_db.as_ref()),
+            materialization.rollout_path.as_path(),
+            self.config.model_provider_id.as_str(),
+            /*builder*/ None,
+            &[],
+            /*archived_only*/ None,
+            /*new_thread_memory_mode*/ None,
+        )
+        .await;
+        Ok((thread_id, materialization))
+    }
+
+    async fn listener_command_tx(
+        &self,
+        thread_id: ThreadId,
+    ) -> Option<tokio::sync::mpsc::UnboundedSender<ThreadListenerCommand>> {
+        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let thread_state = thread_state.lock().await;
+        thread_state.listener_command_tx()
+    }
+
     async fn state_db_for_materialized_thread(
         &self,
         thread_id: ThreadId,
@@ -420,11 +414,7 @@ impl ThreadGoalRequestProcessor {
                 return;
             }
         };
-        let listener_command_tx = {
-            let thread_state = self.thread_state_manager.thread_state(thread_id).await;
-            let thread_state = thread_state.lock().await;
-            thread_state.listener_command_tx()
-        };
+        let listener_command_tx = self.listener_command_tx(thread_id).await;
         if let Some(listener_command_tx) = listener_command_tx {
             let command = crate::thread_state::ThreadListenerCommand::EmitThreadGoalSnapshot {
                 state_db: state_db.clone(),

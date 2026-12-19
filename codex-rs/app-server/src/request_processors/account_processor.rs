@@ -240,12 +240,7 @@ impl AccountRequestProcessor {
         }
 
         // Cancel any active login attempt.
-        {
-            let mut guard = self.active_login.lock().await;
-            if let Some(active) = guard.take() {
-                drop(active);
-            }
-        }
+        self.cancel_active_login().await;
 
         match login_with_api_key(
             &self.config.codex_home,
@@ -346,9 +341,6 @@ impl AccountRequestProcessor {
         // Replace active login if present.
         {
             let mut guard = self.active_login.lock().await;
-            if let Some(existing) = guard.take() {
-                drop(existing);
-            }
             *guard = Some(ActiveLogin::Browser {
                 shutdown_handle: shutdown_handle.clone(),
                 login_id,
@@ -421,9 +413,6 @@ impl AccountRequestProcessor {
 
         {
             let mut guard = self.active_login.lock().await;
-            if let Some(existing) = guard.take() {
-                drop(existing);
-            }
             *guard = Some(ActiveLogin::DeviceCode {
                 cancel: cancel.clone(),
                 login_id,
@@ -483,9 +472,7 @@ impl AccountRequestProcessor {
     ) -> std::result::Result<(), CancelLoginError> {
         let mut guard = self.active_login.lock().await;
         if guard.as_ref().map(ActiveLogin::login_id) == Some(login_id) {
-            if let Some(active) = guard.take() {
-                drop(active);
-            }
+            *guard = None;
             Ok(())
         } else {
             Err(CancelLoginError::NotFound)
@@ -541,12 +528,7 @@ impl AccountRequestProcessor {
         }
 
         // Cancel any active login attempt to avoid persisting managed auth state.
-        {
-            let mut guard = self.active_login.lock().await;
-            if let Some(active) = guard.take() {
-                drop(active);
-            }
-        }
+        self.cancel_active_login().await;
 
         if let Some(expected_workspaces) = self.config.forced_chatgpt_workspace_id.as_deref()
             && !expected_workspaces.contains(&chatgpt_account_id)
@@ -655,12 +637,7 @@ impl AccountRequestProcessor {
 
     async fn logout_common(&self) -> std::result::Result<Option<AuthMode>, JSONRPCErrorError> {
         // Cancel any active login attempt.
-        {
-            let mut guard = self.active_login.lock().await;
-            if let Some(active) = guard.take() {
-                drop(active);
-            }
-        }
+        self.cancel_active_login().await;
 
         match self.auth_manager.logout_with_revoke().await {
             Ok(_) => {}

@@ -42,7 +42,8 @@ pub(crate) async fn dispatch(
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
     let _args: EmptyArgs = parse_tool_arguments(&call)?;
-    let arguments = parse_tool_arguments::<Value>(&call)?;
+    // EmptyArgs denies unknown fields, so valid arguments are always an empty object.
+    let arguments = json!({});
     let tool_name = call.tool_name.name.clone();
     session
         .emit_event(
