@@ -258,11 +258,7 @@ impl AppCreator {
             // resolve it so we do not throw away a created app (even if the
             // original window lapsed, the app still exists in the real config).
             if self.resolve_if_created(&pending).await? {
-                let mut refreshed = pending.clone();
-                refreshed.expires_at = now + CREATE_TIMEOUT.as_secs() as i64;
-                // The original child is gone; never keep a stale pgid (it may be
-                // reused, and shutdown/poll would signal an unrelated group).
-                refreshed.pid = if alive { pending.pid } else { None };
+                let refreshed = refresh_created_pending(&pending, alive, now);
                 self.store.upsert_pending(&refreshed).await?;
                 self.release_claim(thread_id).await;
                 return Ok(StartOutcome::Pending {
@@ -461,8 +457,9 @@ impl AppCreator {
     /// Startup reconciliation for `mode = 'create'` rows:
     /// - child still running and not expired: adopt it into the slot so the
     ///   single-child invariant holds across the restart;
-    /// - child gone but a new profile exists: keep (poll will bind it);
-    /// - child gone and no new profile, or expired: kill the group, drop the row.
+    /// - profile already exists: keep the row for poll to bind; if expired,
+    ///   refresh the window (keeping the pgid only while the child is alive);
+    /// - no profile and expired: kill the group, drop the row.
     pub async fn reconcile_on_start(self: &Arc<Self>) -> Result<()> {
         let now = now_unix_seconds();
         for pending in self.store.list_pending().await? {
@@ -479,10 +476,7 @@ impl AppCreator {
                 // Created but never polled; refresh the window so poll can bind
                 // it instead of silently dropping a real app.
                 if expired {
-                    let mut refreshed = pending.clone();
-                    refreshed.expires_at = now + CREATE_TIMEOUT.as_secs() as i64;
-                    // The child is gone; do not carry a stale pgid forward.
-                    refreshed.pid = None;
+                    let refreshed = refresh_created_pending(&pending, alive, now);
                     self.store.upsert_pending(&refreshed).await?;
                 }
                 continue;
@@ -506,6 +500,17 @@ impl AppCreator {
             // A transient read failure is not proof of absence.
             Err(_) => Ok(true),
         }
+    }
+
+    /// Extend the window of a creation whose profile already exists (the child
+    /// finished or its result is already visible). The pgid is kept only while
+    /// the child is still alive so `shutdown`/`poll` can reap it; a dead pid
+    /// may have been reused, so it must not be signalled.
+    fn refresh_created_pending(pending: &PendingAuth, alive: bool, now: i64) -> PendingAuth {
+        let mut refreshed = pending.clone();
+        refreshed.expires_at = now + CREATE_TIMEOUT.as_secs() as i64;
+        refreshed.pid = if alive { pending.pid } else { None };
+        refreshed
     }
 
     async fn resolve_created(&self, thread_id: &str, pending: &PendingAuth) -> Result<PollOutcome> {
@@ -824,6 +829,29 @@ mod tests {
             a.chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         );
+    }
+
+    #[test]
+    fn refresh_keeps_pid_only_while_child_is_alive() {
+        let now = 1_000;
+        let pending = PendingAuth {
+            thread_id: "t1".into(),
+            app_id: String::new(),
+            device_code: String::new(),
+            verification_url: "https://x".into(),
+            expires_at: now - 10,
+            mode: PendingMode::Create,
+            pid: Some(4242),
+            profile_name: Some("morpheus-bot-x".into()),
+        };
+
+        let live = refresh_created_pending(&pending, true, now);
+        assert_eq!(live.pid, Some(4242));
+        assert_eq!(live.expires_at, now + CREATE_TIMEOUT.as_secs() as i64);
+
+        let dead = refresh_created_pending(&pending, false, now);
+        assert_eq!(dead.pid, None);
+        assert_eq!(dead.expires_at, now + CREATE_TIMEOUT.as_secs() as i64);
     }
 
     #[test]
