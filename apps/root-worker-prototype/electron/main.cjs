@@ -98,6 +98,11 @@ const {
   normalizeThreadReadResponse,
 } = require("./threadReadResponse.cjs");
 const {
+  normalizeRunConfig,
+  threadRunConfigFromNotification,
+  buildThreadRunConfigUpdatedNotification,
+} = require("./runConfigNotification.cjs");
+const {
   browserPanelWebPreferences,
   browserSessionPartition,
 } = require("./browserPanelConfig.cjs");
@@ -1430,6 +1435,7 @@ appServerClient.on("notification", (notification) => {
     );
   }
   const normalizedNotification = normalizeNotification(notification);
+  rememberRunConfigFromNotification(normalizedNotification);
   routeTerminalNotification(normalizedNotification);
   // The started event carries a server-generated resume capability. Keep it
   // in Electron main-process state rather than exposing it to renderer IPC.
@@ -1467,6 +1473,7 @@ function routeRemoteNotification(threadId, notification) {
   }
   const scoped = remoteThreadRegistry.scopeResolvedNotification(threadId, notification);
   const normalized = normalizeNotification(scoped);
+  rememberRunConfigFromNotification(normalized);
   broadcast(
     "codex:notification",
     buildRemoteNotificationEnvelope(threadId, normalized),
@@ -5452,6 +5459,37 @@ function applyPersistedRunConfig(thread, runConfig) {
   };
 }
 
+function rememberRunConfigFromNotification(notification) {
+  const update = threadRunConfigFromNotification(notification);
+  if (!update) {
+    return;
+  }
+  rememberThreadRuntime(update.threadId, {
+    model: update.runConfig.model,
+    modelProvider: update.runConfig.modelProvider,
+    reasoningEffort: update.runConfig.reasoningEffort,
+    serviceTier: update.runConfig.serviceTier,
+  });
+}
+
+function broadcastThreadRunConfigUpdated(threadId, runConfig) {
+  const notification = buildThreadRunConfigUpdatedNotification(
+    threadId,
+    runConfig,
+  );
+  if (!notification) {
+    return;
+  }
+  if (threadTransport.isRemoteThread(threadId)) {
+    broadcast(
+      "codex:notification",
+      buildRemoteNotificationEnvelope(threadId, notification),
+    );
+    return;
+  }
+  broadcast("codex:notification", notification);
+}
+
 async function unsubscribeThread(threadId) {
   const response = await threadTransport.request(threadId, "thread/unsubscribe", {
     threadId,
@@ -5530,6 +5568,7 @@ async function setThreadRunConfig(payload) {
     reasoningEffort: response.runConfig.reasoningEffort ?? null,
     serviceTier: response.runConfig.serviceTier ?? null,
   });
+  broadcastThreadRunConfigUpdated(payload.threadId, response.runConfig);
   return { ok: true, runConfig: response.runConfig };
 }
 
@@ -5549,6 +5588,16 @@ function normalizeNotification(notification) {
       params: {
         ...notification.params,
         skills: (notification.params.skills ?? []).map(normalizeThreadSkillUsage),
+      },
+    };
+  }
+
+  if (notification.method === "thread/runConfig/updated") {
+    return {
+      ...notification,
+      params: {
+        ...notification.params,
+        runConfig: normalizeRunConfig(notification.params?.runConfig),
       },
     };
   }
