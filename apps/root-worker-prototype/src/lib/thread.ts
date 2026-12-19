@@ -835,7 +835,7 @@ export function getRootThreadConversationTitle(thread: Thread) {
 }
 
 export function getProjectThreadLabel(thread: Thread) {
-  const agentPath = normalizeProjectPathIdentity(
+  const agentPath = normalizeProjectCwd(
     isSubagentThread(thread)
       ? getThreadPath(thread)
       : projectPathIdentityForThread(thread),
