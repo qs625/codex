@@ -6,12 +6,10 @@ use protocol::openai_models::default_input_modalities;
 use protocol::protocol::ModelRerouteReason as CoreModelRerouteReason;
 use protocol::protocol::ModelVerification as CoreModelVerification;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 use std::path::PathBuf;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 

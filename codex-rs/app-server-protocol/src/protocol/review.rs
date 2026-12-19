@@ -1,11 +1,9 @@
 use super::Turn;
 use super::shared::camel_case_enum_from_core;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 

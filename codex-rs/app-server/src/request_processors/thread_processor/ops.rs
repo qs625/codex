@@ -398,7 +398,6 @@ impl ThreadRequestProcessor {
         &self,
         request_id: &ConnectionRequestId,
         thread_id: ThreadId,
-        _method: &'static str,
         op: Op,
         failure_message: &str,
     ) -> Result<String, JSONRPCErrorError> {
@@ -1049,7 +1048,6 @@ impl ThreadRequestProcessor {
             .submit_core_op(
                 request_id,
                 thread_id,
-                "thread/rollback",
                 Op::ThreadRollback { num_turns },
                 "failed to start rollback",
             )
@@ -1075,7 +1073,6 @@ impl ThreadRequestProcessor {
         self.submit_core_op(
             request_id,
             thread_id,
-            "thread/compact/start",
             Op::Compact,
             "failed to start compaction",
         )
@@ -1094,7 +1091,6 @@ impl ThreadRequestProcessor {
         self.submit_core_op(
             request_id,
             thread_id,
-            "thread/backgroundTerminals/clean",
             Op::CleanBackgroundTerminals,
             "failed to clean background terminals",
         )
@@ -1117,7 +1113,6 @@ impl ThreadRequestProcessor {
         self.submit_core_op(
             request_id,
             thread_id,
-            "thread/shellCommand",
             Op::RunUserShellCommand { command },
             "failed to start shell command",
         )
@@ -1138,7 +1133,6 @@ impl ThreadRequestProcessor {
         self.submit_core_op(
             request_id,
             thread_id,
-            "thread/approveGuardianDeniedAction",
             Op::ApproveGuardianDeniedAction { event },
             "failed to approve Guardian denial",
         )

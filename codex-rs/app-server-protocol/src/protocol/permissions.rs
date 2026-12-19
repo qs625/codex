@@ -21,7 +21,6 @@ use protocol::protocol::NetworkAccess as CoreNetworkAccess;
 use protocol::request_permissions::PermissionGrantScope as CorePermissionGrantScope;
 use protocol::request_permissions::RequestPermissionProfile as CoreRequestPermissionProfile;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -30,7 +29,6 @@ use serde::Serializer;
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 

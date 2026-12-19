@@ -9,12 +9,10 @@ use protocol::protocol::SkillMetadata as CoreSkillMetadata;
 use protocol::protocol::SkillScope as CoreSkillScope;
 use protocol::protocol::SkillToolDependency as CoreSkillToolDependency;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 use std::path::PathBuf;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 

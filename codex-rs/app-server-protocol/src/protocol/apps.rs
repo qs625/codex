@@ -4,11 +4,9 @@ pub use connectors_api::AppMetadata;
 pub use connectors_api::AppReview;
 pub use connectors_api::AppScreenshot;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 

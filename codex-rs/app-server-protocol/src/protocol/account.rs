@@ -8,12 +8,10 @@ use protocol::protocol::RateLimitReachedType as CoreRateLimitReachedType;
 use protocol::protocol::RateLimitSnapshot as CoreRateLimitSnapshot;
 use protocol::protocol::RateLimitWindow as CoreRateLimitWindow;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::HashMap;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 

@@ -1,5 +1,4 @@
 use crate::model::ThreadMetadata;
-use protocol::models::ResponseItem;
 use protocol::protocol::EventMsg;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::RootThreadMode;
@@ -28,7 +27,7 @@ pub fn apply_rollout_item(
             metadata.reasoning_effort = event.run_config.reasoning_effort.clone();
         }
         RolloutItem::EventMsg(event) => apply_event_msg(metadata, event),
-        RolloutItem::ResponseItem(item) => apply_response_item(metadata, item),
+        RolloutItem::ResponseItem(_) => {}
         RolloutItem::Compacted(_) => {}
     }
     if metadata.model_provider.is_empty() {
@@ -124,8 +123,6 @@ fn apply_event_msg(metadata: &mut ThreadMetadata, event: &EventMsg) {
         _ => {}
     }
 }
-
-fn apply_response_item(_metadata: &mut ThreadMetadata, _item: &ResponseItem) {}
 
 fn set_preview_if_empty(metadata: &mut ThreadMetadata, preview: Option<String>) {
     if metadata.preview.is_none() {

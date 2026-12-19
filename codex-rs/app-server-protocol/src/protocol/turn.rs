@@ -15,14 +15,12 @@ use protocol::user_input::ConversationAnnotationSource;
 use protocol::user_input::TextElement as CoreTextElement;
 use protocol::user_input::UserInput as CoreUserInput;
 #[cfg(feature = "schema-export")]
-#[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
 use std::path::PathBuf;
-#[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 
