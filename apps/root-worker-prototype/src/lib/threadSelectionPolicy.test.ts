@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { sourceIndex } from "../test/sourceAssertions";
 
 import {
   MAX_THREAD_READ_EPOCH_RETRIES,
@@ -114,6 +115,62 @@ test("live notifications hydrate only through compact convergence", () => {
     itemNotificationSource,
     /convergeSelectedThreadAfterCompaction/,
   );
+});
+
+test("compaction clears the thread's retry card before convergence", () => {
+  const itemNotificationSource = appCaseSource(
+    'case "item/started":',
+    'case "item/retracted":',
+  );
+  const compactionIndex = sourceIndex(
+    itemNotificationSource,
+    'notification.item.type === "contextCompaction"',
+  );
+  const clearIndex = sourceIndex(
+    itemNotificationSource,
+    "clearRetryRowForThread(current, notification.threadId)",
+    compactionIndex,
+  );
+  const convergeIndex = sourceIndex(
+    itemNotificationSource,
+    "convergeSelectedThreadAfterCompaction(",
+    clearIndex,
+  );
+  assert.ok(compactionIndex < clearIndex && clearIndex < convergeIndex);
+});
+
+test("retry/attempt rejects stale turns when no turn is active", () => {
+  const retrySource = appCaseSource(
+    'case "retry/attempt":',
+    'case "turn/started":',
+  );
+  assert.match(retrySource, /const existingCard = current\[notification\.threadId\]/);
+  assert.match(retrySource, /shouldAcceptRetryAttemptForActiveTurn\(/);
+  assert.match(retrySource, /activeTurnId: activeTurn\?\.id \?\? null/);
+  assert.match(retrySource, /existingTurnId: existingCard\?\.turnId/);
+  assert.match(retrySource, /existingPhase: existingCard\?\.phase/);
+});
+
+test("manual compact clears the retry card before the RPC starts", () => {
+  const sendMessageSource = appFunctionSource(
+    "sendComposerMessage",
+    "submitComposerDraftToThread",
+  );
+  const compactGuardIndex = sourceIndex(
+    sendMessageSource,
+    'if (isCompactComposerCommand(draftToSend)) {',
+  );
+  const clearIndex = sourceIndex(
+    sendMessageSource,
+    "clearRetryRowForThread(current, threadId)",
+    compactGuardIndex,
+  );
+  const rpcIndex = sourceIndex(
+    sendMessageSource,
+    "await window.codexDesktop.compactThread(threadId);",
+    clearIndex,
+  );
+  assert.ok(compactGuardIndex < clearIndex && clearIndex < rpcIndex);
 });
 
 test("compact convergence hydrates each completed compact id at most once", () => {

@@ -8692,7 +8692,12 @@ test("conversation clocks follow locale and default timezone changes across buil
 function mcpInterAgentThread(
   tool: string,
   args: Record<string, unknown>,
-  overrides: { server?: string; result?: unknown } = {},
+  overrides: {
+    server?: string;
+    result?: unknown;
+    status?: string;
+    error?: unknown;
+  } = {},
 ): Thread {
   return {
     ...makeThread([
@@ -8701,10 +8706,10 @@ function mcpInterAgentThread(
         id: `mcp-${tool}`,
         server: overrides.server ?? "morpheus_browser",
         tool,
-        status: "completed",
+        status: overrides.status ?? "completed",
         arguments: args,
         result: overrides.result ?? null,
-        error: null,
+        error: overrides.error ?? null,
         durationMs: 4,
       },
     ]),
@@ -8765,6 +8770,39 @@ test("mcp followup_task renders an outgoing followup card with sender and target
   assert.deepEqual(entry.interAgent?.targetPaths, ["/self/owner_dev/reviewer"]);
   assert.equal(entry.interAgent?.title, "@reviewer");
   assert.equal(entry.interAgent?.body, "status?");
+});
+
+test("failed client spawn_agent and followup_task fall back to failed tool rows", () => {
+  for (const [tool, args] of [
+    ["spawn_agent", { task_name: "reviewer", message: "review" }],
+    ["followup_task", { target: "/self/owner_dev/reviewer", content: [{ type: "text", text: "status?" }] }],
+  ] as const) {
+    for (const status of ["failed", "error"] as const) {
+      const entry = buildConversationEntries(
+        mcpInterAgentThread(tool, args, {
+          status,
+          error: { message: "agent unavailable" },
+        }),
+      )[0]!;
+      assert.equal(entry.interAgent, undefined, `${tool} ${status}: no card`);
+      assert.equal(entry.kind, "tool", `${tool} ${status}: tool row`);
+      assert.equal(entry.toolName, tool);
+      assert.equal(entry.toolStatus, status);
+      assert.notEqual(entry.toolCategory, "multiAgent");
+    }
+  }
+});
+
+test("in-progress client spawn_agent keeps its sending inter-agent card", () => {
+  const entry = buildConversationEntries(
+    mcpInterAgentThread(
+      "spawn_agent",
+      { task_name: "reviewer", message: "review" },
+      { status: "inProgress" },
+    ),
+  )[0]!;
+  assert.equal(entry.interAgent?.kind, "spawn");
+  assert.equal(entry.interAgent?.status, "sending");
 });
 
 test("mcp query tools (list_agents/read_agent/close_agent) fold, not inter-agent cards", () => {

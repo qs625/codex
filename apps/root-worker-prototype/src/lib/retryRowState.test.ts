@@ -8,10 +8,12 @@ import type {
 } from "../types";
 import {
   applyRetryAttempt,
+  clearRetryRowForThread,
   isRetryWaitCountdownActive,
   latestCompactCellId,
   placeRetryRowAfterAnchor,
   retryTailCellId,
+  shouldAcceptRetryAttemptForActiveTurn,
   type RetryRowAnchor,
 } from "./retryRowState";
 
@@ -473,4 +475,88 @@ test("isRetryWaitCountdownActive is true only while a backoff countdown is live"
   }
   assert.equal(isRetryWaitCountdownActive(null, now), false);
   assert.equal(isRetryWaitCountdownActive(undefined, now), false);
+});
+
+test("clearRetryRowForThread removes only the compacted thread's card", () => {
+  const first = applyRetryAttempt({}, attempt({ threadId: "t1" }), anchor);
+  const both = applyRetryAttempt(
+    first,
+    attempt({ threadId: "t2", turnId: "turn-2" }),
+    anchor,
+  );
+  const cleared = clearRetryRowForThread(both, "t1");
+  assert.equal("t1" in cleared, false);
+  assert.equal(cleared.t2?.turnId, "turn-2");
+  assert.equal(both.t1?.turnId, "turn-1");
+  assert.equal(clearRetryRowForThread(cleared, "missing"), cleared);
+});
+
+test("a late retry attempt only extends a live card when the thread has no active turn", () => {
+  const base = {
+    notificationTurnId: "turn-1",
+  };
+  // The active turn is authoritative: its own retry is accepted, an older
+  // turn's retry is stale.
+  assert.equal(
+    shouldAcceptRetryAttemptForActiveTurn({
+      ...base,
+      activeTurnId: "turn-1",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAcceptRetryAttemptForActiveTurn({
+      ...base,
+      activeTurnId: "turn-2",
+    }),
+    false,
+  );
+  // Between turns (or during compaction), only a same-turn non-terminal card
+  // may continue; a fresh turn must not resurrect its row.
+  assert.equal(
+    shouldAcceptRetryAttemptForActiveTurn({
+      ...base,
+      activeTurnId: null,
+      existingTurnId: "turn-1",
+      existingPhase: "waiting",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAcceptRetryAttemptForActiveTurn({
+      ...base,
+      activeTurnId: null,
+      existingTurnId: "turn-1",
+      existingPhase: "stopping",
+    }),
+    true,
+  );
+  for (const phase of ["settled", "exhausted", "interrupted"] as const) {
+    assert.equal(
+      shouldAcceptRetryAttemptForActiveTurn({
+        ...base,
+        activeTurnId: null,
+        existingTurnId: "turn-1",
+        existingPhase: phase,
+      }),
+      false,
+      phase,
+    );
+  }
+  assert.equal(
+    shouldAcceptRetryAttemptForActiveTurn({
+      ...base,
+      activeTurnId: null,
+      existingTurnId: "turn-old",
+      existingPhase: "waiting",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAcceptRetryAttemptForActiveTurn({
+      ...base,
+      activeTurnId: null,
+    }),
+    false,
+  );
 });

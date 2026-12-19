@@ -182,7 +182,9 @@ import {
 import { createThreadSubscriptionCoordinator } from "./lib/threadHydrationGate";
 import {
   applyRetryAttempt,
+  clearRetryRowForThread,
   latestCompactCellId,
+  shouldAcceptRetryAttemptForActiveTurn,
   type RetryRowAnchor,
 } from "./lib/retryRowState";
 import {
@@ -2361,6 +2363,7 @@ function App() {
       return;
     }
     if (isCompactComposerCommand(draftToSend)) {
+      setRetryByThread((current) => clearRetryRowForThread(current, threadId));
       setIsSending(true);
       setError(null);
       try {
@@ -3142,19 +3145,27 @@ function App() {
               (candidate) => candidate.id === notification.threadId,
             ) ?? null;
           const activeTurn = getInterruptibleTurn(thread);
-          if (activeTurn && activeTurn.id !== notification.turnId) {
-            break;
-          }
-          setRetryByThread((current) =>
-            applyRetryAttempt(
+          setRetryByThread((current) => {
+            const existingCard = current[notification.threadId];
+            if (
+              !shouldAcceptRetryAttemptForActiveTurn({
+                activeTurnId: activeTurn?.id ?? null,
+                notificationTurnId: notification.turnId,
+                existingTurnId: existingCard?.turnId,
+                existingPhase: existingCard?.phase,
+              })
+            ) {
+              return current;
+            }
+            return applyRetryAttempt(
               current,
               notification,
               currentConversationAnchor(
                 notification.threadId,
                 notification.turnId,
               ),
-            ),
-          );
+            );
+          });
           break;
         }
         case "turn/started":
@@ -3169,12 +3180,9 @@ function App() {
           if (method === "turn/started") {
             // A new turn is the user's next action; clear any prior card
             // (including a persisted Interrupted one).
-            setRetryByThread((current) => {
-              if (!(threadId in current)) return current;
-              const next = { ...current };
-              delete next[threadId];
-              return next;
-            });
+            setRetryByThread((current) =>
+              clearRetryRowForThread(current, threadId),
+            );
           } else if (notification.turn.status === "interrupted") {
             // Cancellation completed: persist an Interrupted card (story 7)
             // instead of showing a stale waiting/stopping state.
@@ -3303,6 +3311,14 @@ function App() {
             // turn (e.g. after a retry recovered). Re-read once so the queued
             // strip matches the backend's live projection; there is no polling.
             void refreshQueuedInputSnapshot(notification.threadId);
+          }
+          if (notification.item.type === "contextCompaction") {
+            // A compact boundary starts a new transcript segment. Any retry
+            // card captured before it belongs to the previous turn and must
+            // not stay parked above the compaction summary.
+            setRetryByThread((current) =>
+              clearRetryRowForThread(current, notification.threadId),
+            );
           }
           convergeSelectedThreadAfterCompaction({
             threadId: notification.threadId,
