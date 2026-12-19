@@ -69,6 +69,25 @@ export function createThreadGoalController({
     }
   };
 
+  const runGoalAction = async (
+    threadId: string,
+    action: ThreadGoalActionKind,
+    consumeSubmittedDraft: () => void,
+    execute: () => Promise<void>,
+  ) => {
+    setAction(threadId, action);
+    setActionError(threadId, null);
+    clearGlobalError();
+    try {
+      await execute();
+      consumeSubmittedDraft();
+    } catch (error) {
+      setActionError(threadId, formatError(error));
+    } finally {
+      setAction(threadId, null);
+    }
+  };
+
   const setCurrent = async ({
     action,
     objective,
@@ -89,22 +108,14 @@ export function createThreadGoalController({
     }
 
     const consumeSubmittedDraft = captureComposerDraftCleanup(threadId);
-    setAction(threadId, action);
-    setActionError(threadId, null);
-    clearGlobalError();
-    try {
+    await runGoalAction(threadId, action, consumeSubmittedDraft, async () => {
       const response = await setThreadGoal({
         threadId,
         objective,
         status,
       });
       updateGoal(threadId, response.goal);
-      consumeSubmittedDraft();
-    } catch (error) {
-      setActionError(threadId, formatError(error));
-    } finally {
-      setAction(threadId, null);
-    }
+    });
   };
 
   const clear = async () => {
@@ -114,21 +125,13 @@ export function createThreadGoalController({
     }
 
     const consumeSubmittedDraft = captureComposerDraftCleanup(threadId);
-    setAction(threadId, "clear");
-    setActionError(threadId, null);
-    clearGlobalError();
-    try {
+    await runGoalAction(threadId, "clear", consumeSubmittedDraft, async () => {
       const response = await clearThreadGoal(threadId);
       updateGoal(threadId, null);
       if (!response.cleared) {
         setActionError(threadId, new UiError("No active goal to cancel.", () => goalText()("cancel")));
       }
-      consumeSubmittedDraft();
-    } catch (error) {
-      setActionError(threadId, formatError(error));
-    } finally {
-      setAction(threadId, null);
-    }
+    });
   };
 
   const runCommand = async (command: GoalComposerCommand) => {

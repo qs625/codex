@@ -107,6 +107,18 @@ export function createGitSnapshotLifecycle({
     publish((current) => ({ refreshToken: current.refreshToken + 1 }));
   }
 
+  function resetSnapshotState(
+    extra?: Partial<GitSnapshotControllerState>,
+  ) {
+    publish({
+      snapshot: null,
+      selectedCommitHash: null,
+      commitFilesByHash: {},
+      commitFilesLoadingByHash: {},
+      ...extra,
+    });
+  }
+
   function synchronizeIdentity(
     cwd: string | null,
     selectedGraphRef: string | null,
@@ -114,24 +126,13 @@ export function createGitSnapshotLifecycle({
     if (lastCwd !== cwd) {
       lastCwd = cwd;
       if (selectedGraphRef) {
-        publish({
-          snapshot: null,
-          selectedCommitHash: null,
-          commitFilesByHash: {},
-          commitFilesLoadingByHash: {},
-          selectedGraphRef: null,
-        });
+        resetSnapshotState({ selectedGraphRef: null });
         return;
       }
     }
 
     const scope = requestScope;
-    publish({
-      snapshot: null,
-      selectedCommitHash: null,
-      commitFilesByHash: {},
-      commitFilesLoadingByHash: {},
-    });
+    resetSnapshotState();
 
     if (!cwd || isChatCompatCwd(cwd)) {
       publish({ loading: false });

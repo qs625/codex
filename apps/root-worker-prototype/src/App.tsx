@@ -2043,31 +2043,24 @@ function App() {
     threadId: string,
     threadUsage: ThreadUsage,
   ) {
-    updateThreadLocally(threadId, (thread) => ({
-      ...thread,
-      threadUsage: {
-        tokenUsage:
-          threadUsage.tokenUsage ??
-          thread.threadUsage?.tokenUsage ??
-          thread.tokenUsage ??
-          null,
-        contextUsage:
-          threadUsage.contextUsage ??
-          thread.threadUsage?.contextUsage ??
-          thread.contextUsage ??
-          null,
-      },
-      tokenUsage:
+    updateThreadLocally(threadId, (thread) => {
+      const tokenUsage =
         threadUsage.tokenUsage ??
         thread.threadUsage?.tokenUsage ??
         thread.tokenUsage ??
-        null,
-      contextUsage:
+        null;
+      const contextUsage =
         threadUsage.contextUsage ??
         thread.threadUsage?.contextUsage ??
         thread.contextUsage ??
-        null,
-    }));
+        null;
+      return {
+        ...thread,
+        threadUsage: { tokenUsage, contextUsage },
+        tokenUsage,
+        contextUsage,
+      };
+    });
   }
 
   async function loadThread(
@@ -4425,18 +4418,7 @@ function App() {
   // inline handlers, but the reference never changes across renders. This lets
   // `SidebarTreeContent` skip re-rendering when only conversation turn content
   // changed.
-  const sidebarHandlersRef = useRef({
-    archiveRootThread,
-    archiveChatThread,
-    createBlankChatThread,
-    setTreeMenu,
-    selectThread,
-    toggleTreeNode,
-    openConfigWorkspace,
-    submitNewThreadDraft,
-    openApplicationSettings,
-  });
-  sidebarHandlersRef.current = {
+  const sidebarHandlers = {
     archiveRootThread,
     archiveChatThread,
     createBlankChatThread,
@@ -4447,6 +4429,8 @@ function App() {
     submitNewThreadDraft,
     openApplicationSettings,
   };
+  const sidebarHandlersRef = useRef(sidebarHandlers);
+  sidebarHandlersRef.current = sidebarHandlers;
   const sidebarOnArchiveRootThread = useCallback((threadId: string) => {
     void sidebarHandlersRef.current.archiveRootThread(threadId);
   }, []);
@@ -4493,39 +4477,7 @@ function App() {
   // re-rendering when a non-selected thread streams (its handler props stay
   // referentially stable; only conversation content for the selected thread
   // changes the props that matter).
-  const conversationHandlersRef = useRef({
-    openRecordedPatch: handleOpenRecordedPatch,
-    cancelGoal: () => void clearCurrentThreadGoal(),
-    conversationScroll: handleConversationScroll,
-    draftChange: handleDraftChange,
-    composerPaste: handleComposerPaste,
-    imageSelection: handleFileSelection,
-    openFilePicker,
-    removeDraftFile,
-    openLocalFile: handleOpenLocalFile,
-    openArtifactUrl: handleOpenArtifactUrl,
-    navigateToAgent: selectThread,
-    pauseGoal: pauseCurrentThreadGoal,
-    removeDraftAnnotation,
-    editDraftAnnotationComment,
-    removeDraftImage,
-    removeDraftSkill,
-    reopenDraftAnnotation,
-    respondApproval: respondToApprovalRequest,
-    respondUserInput: respondToUserInputRequest,
-    cancelUserInput: cancelUserInputRequest,
-    resumeGoal: resumeCurrentThreadGoal,
-    runSlashCommand: runComposerSlashCommand,
-    updateRunConfig: updateSelectedThreadRunConfig,
-    sendMessage,
-    queueMessageForNextTurn,
-    selectInjectedContext,
-    selectToolTransaction,
-    inspectAnnotation: inspectAnnotationInput,
-    stopTurn: interruptCurrentTurn,
-    addDraftSkill,
-  });
-  conversationHandlersRef.current = {
+  const conversationHandlers = {
     openRecordedPatch: handleOpenRecordedPatch,
     cancelGoal: () => void clearCurrentThreadGoal(),
     conversationScroll: handleConversationScroll,
@@ -4557,6 +4509,8 @@ function App() {
     stopTurn: interruptCurrentTurn,
     addDraftSkill,
   };
+  const conversationHandlersRef = useRef(conversationHandlers);
+  conversationHandlersRef.current = conversationHandlers;
   const onOpenRecordedPatchStable = useCallback<OpenRecordedPatch>(
     (item, index, trigger) =>
       conversationHandlersRef.current.openRecordedPatch(item, index, trigger),
