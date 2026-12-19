@@ -6,9 +6,6 @@ export const en = {
   unknownSamples_one: "{{samples}} sample · Unknown coverage",
   unknownSamples_other: "{{samples}} samples · Unknown coverage",
   tokensPerSecond: "{{value}} tok/s", seconds: "{{value}} s", milliseconds: "{{value}} ms",
-  noCandidates: "0 samples · No completed candidates",
-  candidates: "{{samples}}/{{completed}} completed candidates",
-  unavailableAggregate: "Unavailable aggregate",
   noHistory: "No usage history.", missing: "Some usage is missing.",
   noRequests: "No reported requests yet.", noInput: "No reported input.",
   outOfRange: "Usage totals exceed the supported range.", invalid: "Invalid usage counts.",
@@ -24,8 +21,6 @@ export const en = {
   generationRateName: "Gen rate",
   sampleRatio: "{{samples}}/{{total}} samples",
   emptySamples: "No samples", unknownCoverageShort: "Coverage unknown",
-  generationRateCoverage: "{{samples}}/{{completed}} normal completed attempts since metric update",
-  ttftCoverage: "TTFT coverage", outputCoverage: "Generation rate coverage", updating: "Updating…",
   cacheRead: "Cache read", reportedInput: "Reported input", completeInput: "Complete input",
   uncachedInput: "Uncached input", ratio: "Ratio", close: "Close",
   generationDetails: "Generation metrics details", cacheDetails: "Cache usage details",
@@ -63,10 +58,6 @@ export const en = {
   userMessages: "User Messages", user: "User", userDescription: "Prompt and attachment payloads",
   llmMessages: "LLM Messages", llm: "LLM", llmDescription: "Assistant messages, plans, and summaries",
   reasoning: "Reasoning", reason: "Reason", reasoningDescription: "Reasoning summaries and internal thought traces",
-  patchDescription: "Patch inputs and patch application results",
-  readsDescription: "File inspection, reads, diffs, and listings",
-  shellDescription: "Shell commands, tests, builds, and git actions",
-  mediaDescription: "Web search, image, screenshot, and media tools",
 } as const;
 
 export const zhCN = {
@@ -75,9 +66,6 @@ export const zhCN = {
   unknownSamples_one: "{{samples}} 个样本 · 覆盖范围未知",
   unknownSamples_other: "{{samples}} 个样本 · 覆盖范围未知",
   tokensPerSecond: "{{value}} token/秒", seconds: "{{value}} 秒", milliseconds: "{{value}} 毫秒",
-  noCandidates: "0 个样本 · 暂无已完成请求",
-  candidates: "{{samples}}/{{completed}} 个已完成请求",
-  unavailableAggregate: "汇总不可用",
   noHistory: "暂无用量历史。", missing: "部分用量缺失。",
   noRequests: "暂无已报告请求。", noInput: "暂无已报告输入。",
   outOfRange: "用量总数超出支持范围。", invalid: "用量计数无效。",
@@ -93,8 +81,6 @@ export const zhCN = {
   generationRateName: "生成速率",
   sampleRatio: "{{samples}}/{{total}} 样本",
   emptySamples: "无样本", unknownCoverageShort: "覆盖未知",
-  generationRateCoverage: "新口径 {{completed}} 个正常完成请求中有 {{samples}} 个有效样本",
-  ttftCoverage: "TTFT 覆盖范围", outputCoverage: "生成速率覆盖范围", updating: "更新中…",
   cacheRead: "缓存读取", reportedInput: "已报告输入", completeInput: "完整输入",
   uncachedInput: "未缓存输入", ratio: "比例", close: "关闭",
   generationDetails: "生成指标详情", cacheDetails: "缓存用量详情",
@@ -132,10 +118,6 @@ export const zhCN = {
   userMessages: "用户消息", user: "用户", userDescription: "提示词与附件内容",
   llmMessages: "LLM 消息", llm: "LLM", llmDescription: "助手消息、计划与摘要",
   reasoning: "推理", reason: "推理", reasoningDescription: "推理摘要与内部思考记录",
-  patchDescription: "补丁输入与应用结果",
-  readsDescription: "文件检查、读取、差异与列表",
-  shellDescription: "Shell 命令、测试、构建与 Git 操作",
-  mediaDescription: "网页搜索、图片、截图与媒体 Tool",
 } satisfies Record<keyof typeof en, string>;
 
 declare module "../index" { interface MessageNamespaces { usage: typeof en } }

@@ -2,12 +2,10 @@ import { getTranslator, registerCatalog, type Translator } from "../index";
 
 export const en = {
   providerFieldId: "ID",
-  providerFieldEnv: "API key env",
   providerFieldApiKey: "API key",
   clearProviderKey: "Clear saved API key",
   providerApiKeyInvalid: "Enter a nonempty API key without control characters.",
   providerAccount: "Account",
-  providerCompleteRequiredFields: "Unsaved changes · Complete required fields or repair invalid values.",
   retryHeading: "Retries",
   retryBackoffStart: "Backoff start (ms)",
   retryBackoffMax: "Backoff max (ms)",
@@ -380,12 +378,10 @@ export const en = {
 
 export const zhCN = {
   providerFieldId: "ID",
-  providerFieldEnv: "API key 环境变量",
   providerFieldApiKey: "API key",
   clearProviderKey: "清除已保存的 API key",
   providerApiKeyInvalid: "请输入非空且不含控制字符的 API key。",
   providerAccount: "账号",
-  providerCompleteRequiredFields: "未保存的更改 · 请补全必填字段或修正无效值。",
   retryHeading: "重试",
   retryBackoffStart: "退避起始 (ms)",
   retryBackoffMax: "退避上限 (ms)",

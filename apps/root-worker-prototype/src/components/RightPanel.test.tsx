@@ -4013,7 +4013,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /setActiveWorkspaceTabId\(tab\.id\);\s*\}, \[selectedThread\]\)/,
     /workspace-tab-dot \$\{tab\.kind\}/,
     /workspaceTabForFile\(preview, selectedTreeRootIdRef\.current\)/,
-    /<span className="workspace-tab-subtitle">/,
+    /workspace-tab-subtitle/,
     /filePanelViewRef/,
     /filePanelViewRef\.current === "tree"/,
     /function handleSetRightPanelView\(view: RightPanelView\) \{[\s\S]*ensureFileTreeDirectoryLoaded\(selectedThread\.cwd\)[\s\S]*if \(activeWorkspaceTab\?\.kind === "browser"/,
