@@ -165,22 +165,33 @@ impl ThreadHistoryBuilder {
         if self.item_was_superseded_by_compaction(turn_id, item.id()) {
             return;
         }
-        if let Some(turn) = self.current_turn.as_mut()
-            && turn.id == turn_id
-        {
-            upsert_turn_item(&mut turn.items, item);
-            return;
-        }
-
-        if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == turn_id) {
-            upsert_turn_item(&mut turn.items, item);
+        let item_id = item.id().to_string();
+        if self.upsert_item_into_existing_turn(turn_id, item).is_ok() {
             return;
         }
 
         warn!(
-            item_id = item.id(),
+            item_id = item_id.as_str(),
             "dropping turn-scoped item for unknown turn id `{turn_id}`"
         );
+    }
+
+    fn upsert_item_into_existing_turn(
+        &mut self,
+        turn_id: &str,
+        item: ThreadItem,
+    ) -> Result<(), ThreadItem> {
+        if let Some(turn) = self.current_turn.as_mut()
+            && turn.id == turn_id
+        {
+            upsert_turn_item(&mut turn.items, item);
+            return Ok(());
+        }
+        if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == turn_id) {
+            upsert_turn_item(&mut turn.items, item);
+            return Ok(());
+        }
+        Err(item)
     }
 
     pub(super) fn upsert_item_in_turn_id_or_create_strict(
@@ -200,17 +211,10 @@ impl ThreadHistoryBuilder {
             return true;
         }
 
-        if let Some(turn) = self.current_turn.as_mut()
-            && turn.id == turn_id
-        {
-            upsert_turn_item(&mut turn.items, item);
-            return true;
-        }
-
-        if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == turn_id) {
-            upsert_turn_item(&mut turn.items, item);
-            return true;
-        }
+        let item = match self.upsert_item_into_existing_turn(turn_id, item) {
+            Ok(()) => return true,
+            Err(item) => item,
+        };
 
         if self.current_turn.as_ref().is_some_and(|turn| {
             turn.opened_explicitly && matches!(turn.status, TurnStatus::InProgress)
@@ -254,17 +258,10 @@ impl ThreadHistoryBuilder {
         if self.item_was_superseded_by_compaction(turn_id, item.id()) {
             return;
         }
-        if let Some(turn) = self.current_turn.as_mut()
-            && turn.id == turn_id
-        {
-            upsert_turn_item(&mut turn.items, item);
-            return;
-        }
-
-        if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == turn_id) {
-            upsert_turn_item(&mut turn.items, item);
-            return;
-        }
+        let item = match self.upsert_item_into_existing_turn(turn_id, item) {
+            Ok(()) => return,
+            Err(item) => item,
+        };
 
         if let Some(turn) = self.current_turn.as_mut()
             && turn.opened_explicitly
