@@ -253,6 +253,10 @@ pub(crate) mod payload_capacity_probe;
 mod code_mode_output;
 mod review;
 mod rollout_reconstruction;
+
+pub(super) fn is_code_mode_notification(item: &PendingInputItem) -> bool {
+    matches!(item, PendingInputItem::CodeModeNotification(_))
+}
 #[allow(clippy::module_inception)]
 pub(crate) mod session;
 pub(crate) mod thread_wait;

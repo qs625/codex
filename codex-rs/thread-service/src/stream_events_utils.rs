@@ -661,6 +661,14 @@ pub(crate) fn replace_compact_summary_display_text(turn_item: &mut TurnItem) {
     }
 }
 
+pub(crate) fn response_item_is_projectable_assistant_message(item: &ResponseItem) -> bool {
+    matches!(
+        item,
+        ResponseItem::Message { role, phase, .. }
+            if role == "assistant" && !matches!(phase, Some(protocol::models::MessagePhase::Commentary))
+    )
+}
+
 pub(crate) async fn handle_non_tool_response_item(
     sess: &Session,
     turn_context: &TurnContext,

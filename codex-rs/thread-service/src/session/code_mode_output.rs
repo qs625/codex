@@ -257,12 +257,13 @@ impl Session {
             let mut idle = self.idle_pending_input.lock().await;
             let mut mailbox = self.mailbox_rx.lock().await;
             mailbox.drain_incoming_to_pending();
-            let is_notification = |item: &PendingInputItem| {
-                matches!(item, PendingInputItem::CodeModeNotification(_))
-            };
-            if !turn_state.as_ref().is_some_and(|state| state.pending_input().iter().any(is_notification))
-                && !idle.iter().any(is_notification)
-                && !mailbox.pending().any(is_notification)
+            if !turn_state.as_ref().is_some_and(|state| {
+                state
+                    .pending_input()
+                    .iter()
+                    .any(super::is_code_mode_notification)
+            }) && !idle.iter().any(super::is_code_mode_notification)
+                && !mailbox.pending().any(super::is_code_mode_notification)
             {
                 return Ok(());
             }

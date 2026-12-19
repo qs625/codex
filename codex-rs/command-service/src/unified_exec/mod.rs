@@ -52,6 +52,7 @@ mod runtime_types;
 mod unified_exec_process;
 
 pub(crate) use output::HeadTailBuffer;
+pub(crate) use output::MAX_OUTPUT_NOTIFICATION_BYTES;
 pub(crate) use runtime_types::CommandNotificationSnapshot;
 pub(crate) use runtime_types::CommandNotificationState;
 pub(crate) use runtime_types::CommandProcessIdAllocator;

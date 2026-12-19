@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use command_service_api::DEFAULT_COMMAND_OUTPUT_MAX_BYTES;
 
 pub const DEFAULT_COMMAND_OUTPUT_DELTA_MAX_BYTES: usize = 8192;
-pub(crate) const MAX_COMMAND_NOTIFICATION_OUTPUT_BYTES: usize = 16 * 1024;
+pub(crate) const MAX_OUTPUT_NOTIFICATION_BYTES: usize = 16 * 1024;
 const DEFAULT_COMMAND_OUTPUT_BROADCAST_CAPACITY: usize = 64;
 
 #[derive(Clone, Debug)]
@@ -537,12 +537,12 @@ pub async fn resolve_aggregated_output(
 }
 
 pub(crate) fn bound_command_notification_output(output: String) -> String {
-    if output.len() <= MAX_COMMAND_NOTIFICATION_OUTPUT_BYTES {
+    if output.len() <= MAX_OUTPUT_NOTIFICATION_BYTES {
         return output;
     }
 
-    let head_budget = MAX_COMMAND_NOTIFICATION_OUTPUT_BYTES / 2;
-    let tail_budget = MAX_COMMAND_NOTIFICATION_OUTPUT_BYTES.saturating_sub(head_budget);
+    let head_budget = MAX_OUTPUT_NOTIFICATION_BYTES / 2;
+    let tail_budget = MAX_OUTPUT_NOTIFICATION_BYTES.saturating_sub(head_budget);
     let head = prefix_at_char_boundary(&output, head_budget);
     let tail = suffix_at_char_boundary(&output, tail_budget);
     format!("{head}{tail}")

@@ -41,6 +41,7 @@ use crate::stream_events_utils::mark_thread_memory_mode_polluted_if_external_con
 use crate::stream_events_utils::project_assistant_message_display_id;
 use crate::stream_events_utils::project_model_stream_item_display_id;
 use crate::stream_events_utils::record_completed_response_item_with_finalized_facts;
+use crate::stream_events_utils::response_item_is_projectable_assistant_message;
 use crate::stream_events_utils::scoped_model_stream_item_id;
 use crate::turn_timing::record_turn_ttft_metric;
 use crate::util::error_or_panic;
@@ -137,6 +138,7 @@ use turn_compact::pair_split_boundaries;
 use turn_compact::pending_input_exceeds_context_window;
 pub(crate) use turn_compact::recovery_trim_for_byte_budget;
 pub(crate) use turn_compact::replay_turn_scoped_injections_after_auto_compact;
+pub(crate) use turn_compact::send_controlled_context_window_error;
 use turn_compact::run_auto_compact;
 use turn_compact::run_pre_sampling_compact;
 use turn_compact::run_suffix_trimmed_context_limit_compact;
@@ -3077,14 +3079,6 @@ async fn handle_assistant_item_done_in_plan_mode(
         return Ok(true);
     }
     Ok(false)
-}
-
-fn response_item_is_projectable_assistant_message(item: &ResponseItem) -> bool {
-    matches!(
-        item,
-        ResponseItem::Message { role, phase, .. }
-            if role == "assistant" && !matches!(phase, Some(MessagePhase::Commentary))
-    )
 }
 
 fn response_item_checkpoint_ids(item: &ResponseItem) -> Vec<String> {

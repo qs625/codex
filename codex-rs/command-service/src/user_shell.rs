@@ -1,16 +1,11 @@
 use command_service_api::ExecCapturePolicy;
 use command_service_api::UserShellRunRequest;
 use network_proxy_api::PROXY_ACTIVE_ENV_KEY;
-use network_proxy_api::PROXY_ENV_KEYS;
 use protocol::error::ProtocolResult as Result;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::models::PermissionProfile;
 use protocol::protocol::Event;
 use tool_config::UnifiedExecShellMode;
-#[cfg(target_os = "macos")]
-use network_proxy_api::CODEX_PROXY_GIT_SSH_COMMAND_MARKER;
-#[cfg(target_os = "macos")]
-use network_proxy_api::PROXY_GIT_SSH_COMMAND_ENV_KEY;
 use sandboxing_api::SandboxType;
 
 use crate::ExecRequest;
@@ -18,6 +13,7 @@ use crate::StdoutStream;
 use crate::create_env;
 use crate::execute_exec_request;
 use crate::maybe_wrap_shell_lc_with_snapshot;
+use crate::shell_support::clear_active_proxy_env;
 use async_channel::Sender;
 
 pub async fn run_user_shell_command(request: UserShellRunRequest) -> Result<ExecToolCallOutput> {
@@ -49,16 +45,7 @@ pub async fn run_user_shell_command(request: UserShellRunRequest) -> Result<Exec
 
     let mut exec_env_map = create_env(&shell_environment_policy, Some(thread_id));
     if exec_env_map.contains_key(PROXY_ACTIVE_ENV_KEY) {
-        for key in PROXY_ENV_KEYS {
-            exec_env_map.remove(*key);
-        }
-        #[cfg(target_os = "macos")]
-        if exec_env_map
-            .get(PROXY_GIT_SSH_COMMAND_ENV_KEY)
-            .is_some_and(|value| value.starts_with(CODEX_PROXY_GIT_SSH_COMMAND_MARKER))
-        {
-            exec_env_map.remove(PROXY_GIT_SSH_COMMAND_ENV_KEY);
-        }
+        clear_active_proxy_env(&mut exec_env_map);
     }
 
     let exec_command = maybe_wrap_shell_lc_with_snapshot(

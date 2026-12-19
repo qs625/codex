@@ -225,21 +225,7 @@ impl TurnContext {
         environment_id: Option<&str>,
     ) -> Result<Option<sandboxing_api::ResolvedApplyPatchEnvironment>, FunctionCallError>
     {
-        let environment = environment_id.map_or_else(
-            || Ok(self.environments.primary()),
-            |environment_id| {
-                self.environments
-                    .turn_environments
-                    .iter()
-                    .find(|environment| environment.environment_id == environment_id)
-                    .map(Some)
-                    .ok_or_else(|| {
-                        FunctionCallError::RespondToModel(format!(
-                            "unknown turn environment id `{environment_id}`"
-                        ))
-                    })
-            },
-        )?;
+        let environment = self.resolve_turn_environment(environment_id)?;
 
         Ok(environment.map(|turn_environment| {
             sandboxing_api::ResolvedApplyPatchEnvironment {
@@ -257,21 +243,7 @@ impl TurnContext {
         workdir: Option<&str>,
     ) -> Result<Option<sandboxing_api::ResolvedExecCommandEnvironment>, FunctionCallError>
     {
-        let environment = environment_id.map_or_else(
-            || Ok(self.environments.primary()),
-            |environment_id| {
-                self.environments
-                    .turn_environments
-                    .iter()
-                    .find(|environment| environment.environment_id == environment_id)
-                    .map(Some)
-                    .ok_or_else(|| {
-                        FunctionCallError::RespondToModel(format!(
-                            "unknown turn environment id `{environment_id}`"
-                        ))
-                    })
-            },
-        )?;
+        let environment = self.resolve_turn_environment(environment_id)?;
 
         let Some(turn_environment) = environment else {
             return Ok(None);
@@ -288,6 +260,27 @@ impl TurnContext {
                 turn_environment.clone(),
             ),
         }))
+    }
+
+    fn resolve_turn_environment(
+        &self,
+        environment_id: Option<&str>,
+    ) -> Result<Option<&TurnEnvironment>, FunctionCallError> {
+        environment_id.map_or_else(
+            || Ok(self.environments.primary()),
+            |environment_id| {
+                self.environments
+                    .turn_environments
+                    .iter()
+                    .find(|environment| environment.environment_id == environment_id)
+                    .map(Some)
+                    .ok_or_else(|| {
+                        FunctionCallError::RespondToModel(format!(
+                            "unknown turn environment id `{environment_id}`"
+                        ))
+                    })
+            },
+        )
     }
 
     pub(crate) fn tool_sandbox_context(&self) -> sandboxing_api::ToolSandboxContext {

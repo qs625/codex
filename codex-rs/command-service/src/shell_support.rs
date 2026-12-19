@@ -45,18 +45,22 @@ pub(crate) fn exec_env_for_sandbox_permissions(
     if sandbox_permissions.requires_escalated_permissions()
         && env.contains_key(PROXY_ACTIVE_ENV_KEY)
     {
-        for key in PROXY_ENV_KEYS {
-            env.remove(*key);
-        }
-        #[cfg(target_os = "macos")]
-        if env
-            .get(PROXY_GIT_SSH_COMMAND_ENV_KEY)
-            .is_some_and(|command| command.starts_with(CODEX_PROXY_GIT_SSH_COMMAND_MARKER))
-        {
-            env.remove(PROXY_GIT_SSH_COMMAND_ENV_KEY);
-        }
+        clear_active_proxy_env(&mut env);
     }
     env
+}
+
+pub(crate) fn clear_active_proxy_env(env: &mut HashMap<String, String>) {
+    for key in PROXY_ENV_KEYS {
+        env.remove(*key);
+    }
+    #[cfg(target_os = "macos")]
+    if env
+        .get(PROXY_GIT_SSH_COMMAND_ENV_KEY)
+        .is_some_and(|command| command.starts_with(CODEX_PROXY_GIT_SSH_COMMAND_MARKER))
+    {
+        env.remove(PROXY_GIT_SSH_COMMAND_ENV_KEY);
+    }
 }
 
 pub(crate) fn disable_powershell_profile_for_elevated_windows_sandbox(

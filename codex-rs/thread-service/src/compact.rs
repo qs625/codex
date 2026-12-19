@@ -35,9 +35,7 @@ use protocol::items::ContextCompactionItem;
 use protocol::items::TurnItem;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
-use protocol::protocol::ErrorInfo;
 use protocol::protocol::CompactedItem;
-use protocol::protocol::ErrorEvent;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ItemCompletedEvent;
 use protocol::protocol::RolloutItem;
@@ -48,7 +46,8 @@ use tracing::warn;
 pub const SUMMARIZATION_PROMPT: &str = include_str!("../templates/compact/prompt.md");
 pub const SUMMARY_PREFIX: &str = include_str!("../templates/compact/summary_prefix.md");
 pub(crate) const DEFAULT_COMPACTED_MESSAGE: &str = "Memory-backed checkpoint recorded.";
-pub(crate) const COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE: &str = "The thread is still too large for this model's context window after automatic compaction. Reduce recent tool output or switch to a model with a larger context window, then try again.";
+pub(crate) const COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE: &str =
+    crate::session::turn::AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE;
 pub(crate) const COMPACT_SUMMARY_UNAVAILABLE_MESSAGE: &str = "Compaction finished without a usable summary: the model returned tool-call markup instead of a plain-text handoff summary. The checkpoint was saved, but its summary is unavailable.";
 
 /// Instruction appended to the compact request when the first attempt produced
@@ -1211,12 +1210,7 @@ async fn run_isolated_compact_sampling_inner(
 }
 
 fn response_item_is_projectable_compact_summary(item: &ResponseItem) -> bool {
-    matches!(
-        item,
-        ResponseItem::Message { role, phase, .. }
-            if role == "assistant"
-                && !matches!(phase, Some(protocol::models::MessagePhase::Commentary))
-    )
+    crate::stream_events_utils::response_item_is_projectable_assistant_message(item)
 }
 
 pub(crate) fn compact_summary_is_usable(text: &str) -> bool {
@@ -1512,11 +1506,12 @@ async fn emit_compact_summary_completed(
 }
 
 pub(crate) async fn send_compact_context_window_error(sess: &Session, turn_context: &TurnContext) {
-    let event = EventMsg::Error(ErrorEvent {
-        message: COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE.to_string(),
-        codex_error_info: Some(ErrorInfo::ContextWindowExceeded),
-    });
-    sess.send_event(turn_context, event).await;
+    crate::session::turn::send_controlled_context_window_error(
+        sess,
+        turn_context,
+        COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE,
+    )
+    .await;
 }
 
 fn compact_turn_final_output(

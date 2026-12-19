@@ -10,6 +10,7 @@ use crate::session::SubmissionReceiver;
 use crate::session::session::Session;
 
 use crate::PendingInputItem;
+use crate::session::is_code_mode_notification;
 use crate::review_prompts::resolve_review_request;
 use crate::session::spawn_review_thread;
 use crate::tasks::CompactTask;
@@ -622,14 +623,16 @@ async fn shutdown_session_runtime(
     let mut mailbox = sess.mailbox_rx.lock().await;
     phases.tail_locks = lap_started.map(|started| started.elapsed());
     mailbox.drain_incoming_to_pending();
-    let is_notification = |item: &PendingInputItem| {
-        matches!(item, PendingInputItem::CodeModeNotification(_))
-    };
     if !tasks.is_empty()
         || active.as_ref().is_some_and(|active| !active.tasks.is_empty())
-        || turn_state.as_ref().is_some_and(|state| state.pending_input().iter().any(is_notification))
-        || idle.iter().any(is_notification)
-        || mailbox.pending().any(is_notification)
+        || turn_state.as_ref().is_some_and(|state| {
+            state
+                .pending_input()
+                .iter()
+                .any(is_code_mode_notification)
+        })
+        || idle.iter().any(is_code_mode_notification)
+        || mailbox.pending().any(is_code_mode_notification)
     {
         return Err(protocol::error::ProtocolErr::DurableCheckpointFailed(
             "shutdown owners remain active after settlement".into(),
