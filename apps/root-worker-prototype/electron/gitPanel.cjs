@@ -1,3 +1,5 @@
+const { errorMessage } = require("./errorMessage.cjs");
+
 const path = require("node:path");
 const gitPanelParsing = require("./gitPanelParsing.cjs");
 
@@ -427,7 +429,7 @@ async function runGit(cwd, args) {
     return {
       ok: false,
       stdout: "",
-      stderr: error instanceof Error ? error.message : String(error),
+      stderr: errorMessage(error),
     };
   }
 }
@@ -450,7 +452,7 @@ async function runGitBuffer(cwd, args) {
     return {
       ok: false,
       stdout: Buffer.alloc(0),
-      stderr: error instanceof Error ? error.message : String(error),
+      stderr: errorMessage(error),
       code: error?.code ?? null,
     };
   }

@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 // Client-side inter-agent tools: spawn_agent / followup_task / list_agents /
 // read_agent / close_agent.
 //
@@ -372,7 +374,7 @@ async function executeInterAgentTool(name, args, deps) {
   } catch (error) {
     return errorResult(
       "internal_error",
-      error instanceof Error ? error.message : String(error),
+      errorMessage(error),
     );
   }
 }
@@ -431,7 +433,7 @@ async function spawnAgent(args, deps) {
     store.releasePath(allocation.agentPath);
     return errorResult(
       "spawn_failed",
-      error instanceof Error ? error.message : String(error),
+      errorMessage(error),
     );
   }
   const threadId = started?.thread?.id ?? started?.threadId;
@@ -487,7 +489,7 @@ async function spawnAgent(args, deps) {
     return errorResult(
       "spawn_input_failed",
       `Agent ${allocation.agentPath} was created (thread ${threadId}) but its first message failed: ${
-        error instanceof Error ? error.message : String(error)
+        errorMessage(error)
       }. Do not retry spawn_agent; send the task with followup_task targeting ${allocation.agentPath}.`,
     );
   }
@@ -532,7 +534,7 @@ async function followupTask(args, deps) {
   } catch (error) {
     return errorResult(
       "followup_failed",
-      error instanceof Error ? error.message : String(error),
+      errorMessage(error),
     );
   }
   return okResult({ target: record.agentPath, threadId: record.threadId });
@@ -697,7 +699,7 @@ async function closeAgent(args, deps) {
       return errorResult(
         "close_failed",
         `Failed to close ${target.agentPath}${suffix}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

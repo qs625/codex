@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 /**
  * Host-side supervision for the owned app-server child.
  *
@@ -158,11 +160,11 @@ function createAppServerSupervisor({
       .catch((error) => {
         logger?.error?.(
           "[prototype] app-server supervision escalation failed",
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         );
         return {
           ok: false,
-          reason: error instanceof Error ? error.message : String(error),
+          reason: errorMessage(error),
         };
       })
       .finally(() => {
@@ -213,7 +215,7 @@ function createAppServerSupervisor({
       } catch (error) {
         result = {
           ok: false,
-          reason: error instanceof Error ? error.message : String(error),
+          reason: errorMessage(error),
         };
       }
       inFlight = null;

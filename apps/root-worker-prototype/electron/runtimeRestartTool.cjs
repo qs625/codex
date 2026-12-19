@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 const { errorResult, okResult } = require("./mcpResult.cjs");
 
 // Client-side `request_runtime_restart` tool.
@@ -135,7 +137,7 @@ function scheduleRestart(reason, { gracefulShutdownAppServer, appExit }) {
           "[prototype] runtime restart failed",
           JSON.stringify({
             reason,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorMessage(error),
           }),
         );
       });

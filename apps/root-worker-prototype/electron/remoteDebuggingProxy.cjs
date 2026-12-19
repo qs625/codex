@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 const crypto = require("node:crypto");
 const http = require("node:http");
 const net = require("node:net");
@@ -65,7 +67,7 @@ function startRemoteDebuggingProxy({
     logger.error(
       "[prototype] remote debugging proxy failed",
       JSON.stringify({
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       }),
     );
   });
@@ -149,7 +151,7 @@ function proxyHttpRequest({
       "[prototype] remote debugging proxy HTTP request failed",
       JSON.stringify({
         path: request.url,
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       }),
     );
     if (!response.headersSent) {
@@ -198,7 +200,7 @@ async function handleJsonNewRequest({
     });
     response.end(body);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     logger.warn(
       "[prototype] /json/new rejected",
       JSON.stringify({ message }),
@@ -303,7 +305,7 @@ function proxyWebSocketUpgrade({
       "[prototype] remote debugging proxy WebSocket backend failed",
       JSON.stringify({
         path: request.url,
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       }),
     );
     socket.destroy();
@@ -351,7 +353,7 @@ async function handleBrowserClientMessage({
     const target = await createTarget(message.params?.url);
     createTargetLifecycle.resolveCreate(token, target.targetId);
   } catch (error) {
-    const messageText = error instanceof Error ? error.message : String(error);
+    const messageText = errorMessage(error);
     logger.warn(
       "[prototype] Target.createTarget rejected",
       JSON.stringify({ message: messageText }),

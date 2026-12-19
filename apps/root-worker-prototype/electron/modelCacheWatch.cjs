@@ -1,3 +1,5 @@
+const { errorMessage } = require("./errorMessage.cjs");
+
 const nodeFs = require("node:fs");
 const path = require("node:path");
 
@@ -80,7 +82,7 @@ function createModelCacheWatcher({
     } catch (error) {
       logger.warn?.(
         "[prototype] model cache change handler failed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -186,7 +188,7 @@ function createModelCacheWatcher({
       watcher.on?.("error", (error) => {
         logger.warn?.(
           "[prototype] model cache watch failed",
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         );
         watcher?.close?.();
         watcher = null;
@@ -199,7 +201,7 @@ function createModelCacheWatcher({
       if (error?.code !== "ENOENT") {
         logger.warn?.(
           "[prototype] model cache watch unavailable",
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         );
       }
       scheduleRetry();

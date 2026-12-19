@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 // Stable loopback MCP endpoint owned by Electron Main.
 //
 // app-server is configured once, at spawn, with a URL and bearer token. The
@@ -78,7 +80,7 @@ function createComputerUseHttpProxy({
     } catch (error) {
       logger.error?.(
         "[prototype] Computer Use helper idle stop failed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
       // A failed stop retains the child handle; keep the proxy usable and
       // retry the release after the next idle window instead of hot-looping.
@@ -187,7 +189,7 @@ function createComputerUseHttpProxy({
     } catch (error) {
       logger.error?.(
         "[prototype] Computer Use helper request could not be issued",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
       respondJson(response, 502, { error: "computer_use_helper_unavailable" });
       settle();
@@ -199,7 +201,7 @@ function createComputerUseHttpProxy({
     upstream.once("error", (error) => {
       logger.error?.(
         "[prototype] Computer Use helper request failed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
       if (!response.headersSent) {
         respondJson(response, 502, {
@@ -243,7 +245,7 @@ function createComputerUseHttpProxy({
       scheduleIdleRelease();
       logger.error?.(
         "[prototype] Computer Use helper start failed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
       respondJson(response, 503, { error: "computer_use_helper_unavailable" });
       return;

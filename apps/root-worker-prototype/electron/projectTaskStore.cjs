@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 // Client-owned project task store.
 //
 // Project tasks belong to the desktop client, not to app-server: the user
@@ -231,7 +233,7 @@ class ProjectTaskStore {
       }
       console.warn(
         "[project-tasks] self project path migration skipped:",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
       return { ok: false, migrated: 0 };
     }
@@ -497,7 +499,7 @@ class ProjectTaskStore {
       }
       return taskError(
         "createFailed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -547,7 +549,7 @@ class ProjectTaskStore {
       this.rollback();
       return taskError(
         "setStatusFailed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -625,7 +627,7 @@ class ProjectTaskStore {
       this.rollback();
       return taskError(
         "updateFailed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -668,7 +670,7 @@ class ProjectTaskStore {
       this.rollback();
       return taskError(
         "appendProgressFailed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -723,7 +725,7 @@ class ProjectTaskStore {
       this.rollback();
       return taskError(
         "decisionFailed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }

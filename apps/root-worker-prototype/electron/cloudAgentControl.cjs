@@ -6,6 +6,8 @@
 // error, so the UI can show "capability not available yet" instead of inventing
 // data.
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 const DEFAULT_TIMEOUT_MS = 20_000;
 // Sandbox provisioning can take well over a minute (observed ~5-13s startup,
 // plus queueing). Give spawn its own budget so a slow start is not reported as
@@ -518,7 +520,7 @@ function mapThrownError(error) {
   }
   return typedError(
     "unreachable",
-    error instanceof Error ? error.message : String(error),
+    errorMessage(error),
   );
 }
 

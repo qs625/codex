@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 const crypto = require("node:crypto");
 const http = require("node:http");
 const net = require("node:net");
@@ -118,7 +120,7 @@ function createComputerUseHttpSupervisor({
       }
       logger.error?.(
         "[prototype] Computer Use HTTP helper failed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     });
     try {
@@ -168,7 +170,7 @@ function createComputerUseHttpSupervisor({
           }
           logger.error?.(
             "[prototype] Computer Use HTTP helper admission failed; retrying",
-            error instanceof Error ? error.message : String(error),
+            errorMessage(error),
           );
           await delay(retryDelayMs);
           retryDelayMs = Math.min(Math.max(retryDelayMs * 2, 100), 1_000);
@@ -194,7 +196,7 @@ function createComputerUseHttpSupervisor({
       void start().catch((error) => {
         logger.error?.(
           "[prototype] Computer Use HTTP helper restart failed",
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         );
       });
     });
