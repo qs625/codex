@@ -747,7 +747,7 @@ impl ContextManager {
             return false;
         };
 
-        match &mut self.items[index] {
+        let replaced = match &mut self.items[index] {
             ResponseItem::CodeModeCellNotification { content, .. } => {
                 let mut replaced = false;
                 for item in content {
@@ -755,12 +755,6 @@ impl ContextManager {
                         *item = ContentItem::InputText { text: placeholder.to_string() };
                         replaced = true;
                     }
-                }
-                if replaced {
-                    self.last_token_usage_history_len = None;
-                    self.history_version = self.history_version.saturating_add(1);
-                    self.invalidate_item_byte_cost(index);
-                    self.bump_usage_revision();
                 }
                 replaced
             }
@@ -778,12 +772,6 @@ impl ContextManager {
                         replaced = true;
                     }
                 }
-                if replaced {
-                    self.last_token_usage_history_len = None;
-                    self.history_version = self.history_version.saturating_add(1);
-                    self.invalidate_item_byte_cost(index);
-                    self.bump_usage_revision();
-                }
                 replaced
             }
             ResponseItem::Message { .. }
@@ -796,7 +784,14 @@ impl ContextManager {
             | ResponseItem::ThreadGoalUpdate { .. }
             | ResponseItem::InterAgentCommunication { .. } => false,
             _ => false,
+        };
+        if replaced {
+            self.last_token_usage_history_len = None;
+            self.history_version = self.history_version.saturating_add(1);
+            self.invalidate_item_byte_cost(index);
+            self.bump_usage_revision();
         }
+        replaced
     }
 
     /// Drop the last `num_turns` instruction turns from this history.
