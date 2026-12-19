@@ -24,19 +24,7 @@ const CONTEXTUAL_DEVELOPER_PREFIXES: &[&str] = &[
 ];
 
 fn matches_contextual_markers(text: &str, start_marker: &str, end_marker: &str) -> bool {
-    if start_marker.is_empty() || end_marker.is_empty() {
-        return false;
-    }
-
-    let trimmed = text.trim_start();
-    let starts_with_marker = trimmed
-        .get(..start_marker.len())
-        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(start_marker));
-    let trimmed = trimmed.trim_end();
-    let ends_with_marker = trimmed
-        .get(trimmed.len().saturating_sub(end_marker.len())..)
-        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(end_marker));
-    starts_with_marker && ends_with_marker
+    crate::fragment::matches_text_markers(text, start_marker, end_marker)
 }
 
 fn matches_contextual_prefix(text: &str, prefix: &str) -> bool {
