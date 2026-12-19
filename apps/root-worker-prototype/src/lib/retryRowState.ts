@@ -102,6 +102,49 @@ export function applyRetryAttempt(
   };
 }
 
+/// Drop the retry row for a thread when a compaction boundary lands. The
+/// compact turn owns the new transcript; any card captured before it belongs
+/// to the previous turn and must not stay parked at the compact boundary.
+export function clearRetryRowForThread(
+  current: Record<string, RetryRowState>,
+  threadId: string,
+): Record<string, RetryRowState> {
+  if (!(threadId in current)) {
+    return current;
+  }
+  const next = { ...current };
+  delete next[threadId];
+  return next;
+}
+
+/// Whether a late `retry/attempt` notification still belongs to the thread's
+/// active turn. A notification with no matching active turn is stale: after
+/// compaction the previous turn is gone and must not resurrect its card.
+export function shouldAcceptRetryAttemptForActiveTurn({
+  activeTurnId,
+  notificationTurnId,
+  existingTurnId,
+  existingPhase,
+}: {
+  activeTurnId: string | null;
+  notificationTurnId: string;
+  existingTurnId?: string | null;
+  existingPhase?: RetryRowState["phase"];
+}): boolean {
+  if (activeTurnId) {
+    return activeTurnId === notificationTurnId;
+  }
+  // No active turn means the thread is between turns or compacting. The only
+  // safe case is a continuation of the same non-terminal card that was already
+  // accepted while the turn was live.
+  return (
+    existingTurnId === notificationTurnId &&
+    existingPhase !== "settled" &&
+    existingPhase !== "exhausted" &&
+    existingPhase !== "interrupted"
+  );
+}
+
 /// Suffix for the synthetic cell that holds the entries appended to the anchor
 /// cell after the retry row was inserted. Kept stable so the virtual list's
 /// height measurements and tool-open overrides survive re-renders.
