@@ -19,6 +19,7 @@ use anyhow::bail;
 use serde_json::Value;
 
 use super::TraceReducer;
+use super::tool::push_unique;
 use crate::model::CodeCell;
 use crate::model::CodeCellId;
 use crate::model::CodeCellRuntimeStatus;
@@ -720,12 +721,6 @@ fn execution_status_for_code_cell(status: &CodeCellRuntimeStatus) -> ExecutionSt
         CodeCellRuntimeStatus::Completed => ExecutionStatus::Completed,
         CodeCellRuntimeStatus::Failed => ExecutionStatus::Failed,
         CodeCellRuntimeStatus::Terminated => ExecutionStatus::Cancelled,
-    }
-}
-
-fn push_unique(items: &mut Vec<String>, item_id: &str) {
-    if !items.iter().any(|existing| existing == item_id) {
-        items.push(item_id.to_string());
     }
 }
 
