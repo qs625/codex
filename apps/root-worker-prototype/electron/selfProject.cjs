@@ -9,15 +9,30 @@ function selfProjectPath(env = process.env) {
   return path.join(resolvePrototypeMorpheusHome(env), SELF_PROJECT_FILE_NAME);
 }
 
+function resolveFsOptions(options = {}) {
+  return {
+    readFileSync: options.readFileSync ?? fs.readFileSync,
+    writeFileSync: options.writeFileSync ?? fs.writeFileSync,
+    mkdirSync: options.mkdirSync ?? fs.mkdirSync,
+    existsSync: options.existsSync ?? fs.existsSync,
+  };
+}
+
+function hasSelfProjectIdentity(project) {
+  return project.id === SELF_PROJECT_ID && project.path === SELF_PROJECT_ID;
+}
+
+function isManagedSelfProject(project) {
+  return hasSelfProjectIdentity(project) && project.managedBy === "morpheus";
+}
+
 function ensureSelfProjectSync(env = process.env, workspace, options = {}) {
   if (typeof workspace !== "string" || !workspace.trim()) {
     throw new Error("self project requires a source workspace path");
   }
   const projectPath = selfProjectPath(env);
-  const readFileSync = options.readFileSync ?? fs.readFileSync;
-  const writeFileSync = options.writeFileSync ?? fs.writeFileSync;
-  const mkdirSync = options.mkdirSync ?? fs.mkdirSync;
-  const existsSync = options.existsSync ?? fs.existsSync;
+  const { readFileSync, writeFileSync, mkdirSync, existsSync } =
+    resolveFsOptions(options);
   const existing = readExistingSelfProject(projectPath, {
     existsSync,
     readFileSync,
@@ -59,8 +74,7 @@ function readExistingSelfProject(projectPath, options = {}) {
 function readSelfProjectWorkspaceSync(env = process.env, options = {}) {
   const project = readExistingSelfProject(selfProjectPath(env), options);
   if (
-    project.id !== SELF_PROJECT_ID ||
-    project.path !== SELF_PROJECT_ID ||
+    !hasSelfProjectIdentity(project) ||
     typeof project.workspace !== "string" ||
     !project.workspace.trim()
   ) {
@@ -72,11 +86,7 @@ function readSelfProjectWorkspaceSync(env = process.env, options = {}) {
 function removeSelfProjectIfManagedSync(env = process.env, options = {}) {
   const projectPath = selfProjectPath(env);
   const project = readExistingSelfProject(projectPath, options);
-  if (
-    project.id !== SELF_PROJECT_ID ||
-    project.path !== SELF_PROJECT_ID ||
-    project.managedBy !== "morpheus"
-  ) {
+  if (!isManagedSelfProject(project)) {
     return false;
   }
   const unlinkSync = options.unlinkSync ?? fs.unlinkSync;
@@ -91,14 +101,9 @@ function recordSystemSelfThreadIdSync(env = process.env, threadId, options = {})
     throw new Error("system self thread id is required");
   }
   const projectPath = selfProjectPath(env);
-  const readFileSync = options.readFileSync ?? fs.readFileSync;
-  const writeFileSync = options.writeFileSync ?? fs.writeFileSync;
+  const { readFileSync, writeFileSync } = resolveFsOptions(options);
   const project = readExistingSelfProject(projectPath, { readFileSync });
-  if (
-    project.id !== SELF_PROJECT_ID ||
-    project.path !== SELF_PROJECT_ID ||
-    project.managedBy !== "morpheus"
-  ) {
+  if (!isManagedSelfProject(project)) {
     throw new Error("managed system self project is unavailable");
   }
   const updated = { ...project, systemThreadId: normalizedThreadId };

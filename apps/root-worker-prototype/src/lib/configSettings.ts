@@ -890,36 +890,34 @@ function originLabel(metadata: ConfigLayerMetadata | undefined) {
   }
 }
 
+function findUserConfigMetadata(
+  layers: ConfigLayer[] | null,
+  origins: Record<string, ConfigLayerMetadata | undefined>,
+): { file: string; version: string } | null {
+  const userLayer = layers?.find((layer) => layer.name.type === "user");
+  if (userLayer?.name.type === "user") {
+    return { file: userLayer.name.file, version: userLayer.version };
+  }
+  for (const metadata of Object.values(origins)) {
+    if (metadata?.name.type === "user") {
+      return { file: metadata.name.file, version: metadata.version };
+    }
+  }
+  return null;
+}
+
 function findUserConfigPath(
   layers: ConfigLayer[] | null,
   origins: Record<string, ConfigLayerMetadata | undefined>,
 ) {
-  const userLayer = layers?.find((layer) => layer.name.type === "user");
-  if (userLayer?.name.type === "user") {
-    return userLayer.name.file;
-  }
-  for (const metadata of Object.values(origins)) {
-    if (metadata?.name.type === "user") {
-      return metadata.name.file;
-    }
-  }
-  return null;
+  return findUserConfigMetadata(layers, origins)?.file ?? null;
 }
 
 function findUserConfigVersion(
   layers: ConfigLayer[] | null,
   origins: Record<string, ConfigLayerMetadata | undefined>,
 ) {
-  const userLayer = layers?.find((layer) => layer.name.type === "user");
-  if (userLayer?.name.type === "user") {
-    return userLayer.version;
-  }
-  for (const metadata of Object.values(origins)) {
-    if (metadata?.name.type === "user") {
-      return metadata.version;
-    }
-  }
-  return null;
+  return findUserConfigMetadata(layers, origins)?.version ?? null;
 }
 
 function formatConfigValue(value: JsonConfigValue | undefined) {

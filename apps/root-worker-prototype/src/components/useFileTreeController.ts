@@ -65,6 +65,11 @@ export function useFileTreeController({
       const requestThreadId = threadIdRef.current;
       const requestCwd = cwdRef.current;
       const sessionToken = sessionTokenRef.current;
+      const isStaleRequest = () =>
+        sessionTokenRef.current !== sessionToken ||
+        loadTrackerRef.current.generations.get(target) !== requestGeneration ||
+        threadIdRef.current !== requestThreadId ||
+        cwdRef.current !== requestCwd;
       setLoadingPath(target);
       setErrorsByPath((current) => {
         if (!(target in current)) {
@@ -77,13 +82,7 @@ export function useFileTreeController({
 
       try {
         const payload = await window.codexDesktop.listLocalDirectory(target);
-        if (
-          sessionTokenRef.current !== sessionToken ||
-          loadTrackerRef.current.generations.get(target) !==
-            requestGeneration ||
-          threadIdRef.current !== requestThreadId ||
-          cwdRef.current !== requestCwd
-        ) {
+        if (isStaleRequest()) {
           return;
         }
         setEntriesByPath((current) => {
@@ -109,13 +108,7 @@ export function useFileTreeController({
           pruneFileTreeDescendants(current, payload.path, payload.entries),
         );
       } catch (treeLoadError) {
-        if (
-          sessionTokenRef.current !== sessionToken ||
-          loadTrackerRef.current.generations.get(target) !==
-            requestGeneration ||
-          threadIdRef.current !== requestThreadId ||
-          cwdRef.current !== requestCwd
-        ) {
+        if (isStaleRequest()) {
           return;
         }
         setErrorsByPath((current) => ({

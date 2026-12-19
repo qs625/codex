@@ -44,20 +44,22 @@ function requireGitPanelTransport() {
   return requestAppServer;
 }
 
+async function resolveGitRoot(cwd) {
+  const result = await runGit(cwd, ["rev-parse", "--show-toplevel"]);
+  return result.ok ? result.stdout.trim() : null;
+}
+
 async function readGitSnapshot(cwd, options = {}) {
   if (typeof cwd !== "string" || !cwd.trim()) {
     return unavailableSnapshot("No workspace is selected.");
   }
 
-  const rootResult = await runGit(cwd, ["rev-parse", "--show-toplevel"]);
-  if (!rootResult.ok) {
+  const resolvedRoot = await resolveGitRoot(cwd);
+  if (resolvedRoot === null) {
     return unavailableSnapshot("This workspace is not a Git repository.");
   }
 
-  const { root, treeRoot } = await gitRootInfoForCwd(
-    cwd,
-    rootResult.stdout.trim(),
-  );
+  const { root, treeRoot } = await gitRootInfoForCwd(cwd, resolvedRoot);
   const [branchResult, refsResult, statusResult] = await Promise.all([
     runGit(root, ["branch", "--show-current"]),
     runGit(root, buildGitRefsArgs()),
@@ -93,15 +95,12 @@ async function readGitCommitFiles(cwd, hash) {
     return unavailableCommitFiles("Invalid commit hash.");
   }
 
-  const rootResult = await runGit(cwd, ["rev-parse", "--show-toplevel"]);
-  if (!rootResult.ok) {
+  const root = await resolveGitRoot(cwd);
+  if (root === null) {
     return unavailableCommitFiles("This workspace is not a Git repository.");
   }
 
-  const result = await runGit(
-    rootResult.stdout.trim(),
-    buildGitCommitFilesArgs(hash),
-  );
+  const result = await runGit(root, buildGitCommitFilesArgs(hash));
   if (!result.ok) {
     return unavailableCommitFiles("Failed to read commit files.");
   }
@@ -123,11 +122,10 @@ async function readGitFileDiff(cwd, options = {}) {
     return unavailableFileDiff("Invalid file path.");
   }
 
-  const rootResult = await runGit(cwd, ["rev-parse", "--show-toplevel"]);
-  if (!rootResult.ok) {
+  const root = await resolveGitRoot(cwd);
+  if (root === null) {
     return unavailableFileDiff("This workspace is not a Git repository.");
   }
-  const root = rootResult.stdout.trim();
 
   const statusResult = await runGit(root, ["status", "--porcelain=v1", "-z"]);
   if (!statusResult.ok) {
@@ -168,11 +166,10 @@ async function readGitCommitFileDiff(cwd, options = {}) {
     return unavailableFileDiff("Invalid file path.");
   }
 
-  const rootResult = await runGit(cwd, ["rev-parse", "--show-toplevel"]);
-  if (!rootResult.ok) {
+  const root = await resolveGitRoot(cwd);
+  if (root === null) {
     return unavailableFileDiff("This workspace is not a Git repository.");
   }
-  const root = rootResult.stdout.trim();
   const commitFilesResult = await runGit(root, buildGitCommitFilesArgs(hash));
   if (!commitFilesResult.ok) {
     return unavailableFileDiff("Failed to read commit files.", {

@@ -17,11 +17,18 @@ const SOURCE_COMPACT_PROMPT_RELATIVE_PATH = path.join(
   "prompt.md",
 );
 
+function resolveFsOptions(options = {}) {
+  return {
+    mkdirSync: options.mkdirSync ?? fs.mkdirSync,
+    existsSync: options.existsSync ?? fs.existsSync,
+    readFileSync: options.readFileSync ?? fs.readFileSync,
+    writeFileSync: options.writeFileSync ?? fs.writeFileSync,
+  };
+}
+
 function ensureMorpheusHomeDefaults(morpheusHome, options = {}) {
-  const mkdirSync = options.mkdirSync ?? fs.mkdirSync;
-  const existsSync = options.existsSync ?? fs.existsSync;
-  const readFileSync = options.readFileSync ?? fs.readFileSync;
-  const writeFileSync = options.writeFileSync ?? fs.writeFileSync;
+  const { mkdirSync, existsSync, readFileSync, writeFileSync } =
+    resolveFsOptions(options);
   mkdirSync(morpheusHome, { recursive: true });
   const configResult = ensureMorpheusConfigDefault(morpheusHome, {
     ...options,
@@ -69,10 +76,8 @@ function ensureMorpheusHomeDefaults(morpheusHome, options = {}) {
 }
 
 function ensureMorpheusConfigDefault(morpheusHome, options = {}) {
-  const mkdirSync = options.mkdirSync ?? fs.mkdirSync;
-  const existsSync = options.existsSync ?? fs.existsSync;
-  const readFileSync = options.readFileSync ?? fs.readFileSync;
-  const writeFileSync = options.writeFileSync ?? fs.writeFileSync;
+  const { mkdirSync, existsSync, readFileSync, writeFileSync } =
+    resolveFsOptions(options);
   const configPath = path.join(morpheusHome, "config.toml");
   if (existsSync(configPath)) {
     return {

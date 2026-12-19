@@ -502,18 +502,11 @@ async function spawnAgent(args, deps) {
 }
 
 async function followupTask(args, deps) {
-  const { store } = deps;
-  if (!store) {
-    return errorResult("store_unavailable", "Client agent store is unavailable.");
+  const resolved = resolveCallerTarget(args, deps, "followup_task");
+  if (resolved.error) {
+    return resolved.error;
   }
-  const target = typeof args?.target === "string" ? args.target.trim() : "";
-  if (!target) {
-    return errorResult("invalid_arguments", "followup_task requires a target.");
-  }
-  const record = store.resolveTarget(target);
-  if (!record || !isInCallerTree(record, deps.callerAgentPath)) {
-    return errorResult("target_not_found", `No agent matches target ${target}.`);
-  }
+  const { record } = resolved;
   if (record.threadId === deps.callerThreadId) {
     return errorResult("invalid_target", "followup_task cannot target the calling agent.");
   }
@@ -538,6 +531,28 @@ async function followupTask(args, deps) {
     );
   }
   return okResult({ target: record.agentPath, threadId: record.threadId });
+}
+
+function resolveCallerTarget(args, deps, toolName) {
+  const { store } = deps;
+  if (!store) {
+    return {
+      error: errorResult("store_unavailable", "Client agent store is unavailable."),
+    };
+  }
+  const target = typeof args?.target === "string" ? args.target.trim() : "";
+  if (!target) {
+    return {
+      error: errorResult("invalid_arguments", `${toolName} requires a target.`),
+    };
+  }
+  const record = store.resolveTarget(target);
+  if (!record || !isInCallerTree(record, deps.callerAgentPath)) {
+    return {
+      error: errorResult("target_not_found", `No agent matches target ${target}.`),
+    };
+  }
+  return { record };
 }
 
 async function listAgents(args, deps) {
@@ -606,18 +621,12 @@ async function listAgents(args, deps) {
 }
 
 async function readAgent(args, deps) {
-  const { store, threads } = deps;
-  if (!store) {
-    return errorResult("store_unavailable", "Client agent store is unavailable.");
+  const { threads } = deps;
+  const resolved = resolveCallerTarget(args, deps, "read_agent");
+  if (resolved.error) {
+    return resolved.error;
   }
-  const target = typeof args?.target === "string" ? args.target.trim() : "";
-  if (!target) {
-    return errorResult("invalid_arguments", "read_agent requires a target.");
-  }
-  const record = store.resolveTarget(target);
-  if (!record || !isInCallerTree(record, deps.callerAgentPath)) {
-    return errorResult("target_not_found", `No agent matches target ${target}.`);
-  }
+  const { record } = resolved;
   const live = await threads();
   const thread = findThread(live, record.threadId);
   const status = toolLifecycleStatus(thread);
@@ -637,17 +646,11 @@ async function readAgent(args, deps) {
 
 async function closeAgent(args, deps) {
   const { store, threads, archiveThread } = deps;
-  if (!store) {
-    return errorResult("store_unavailable", "Client agent store is unavailable.");
+  const resolved = resolveCallerTarget(args, deps, "close_agent");
+  if (resolved.error) {
+    return resolved.error;
   }
-  const target = typeof args?.target === "string" ? args.target.trim() : "";
-  if (!target) {
-    return errorResult("invalid_arguments", "close_agent requires a target.");
-  }
-  const record = store.resolveTarget(target);
-  if (!record || !isInCallerTree(record, deps.callerAgentPath)) {
-    return errorResult("target_not_found", `No agent matches target ${target}.`);
-  }
+  const { record } = resolved;
   const live = await threads();
   const thread = findThread(live, record.threadId);
   // A thread that no longer exists cannot be running; report shutdown instead
