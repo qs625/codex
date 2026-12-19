@@ -485,10 +485,9 @@ impl ThreadRequestProcessor {
         timings.auto_resume = Some(phase_started.elapsed());
         // A cold resume derives the restart history from the segment it parsed;
         // the response uses it directly instead of scanning the rollout again.
-        let (persisted_run_config, mut resumed_restart_history) = match resume_result {
-            Ok(refresh) => (refresh.run_config, refresh.restart_history),
-            Err(err) => return Err(err),
-        };
+        let refresh = resume_result?;
+        let (persisted_run_config, mut resumed_restart_history) =
+            (refresh.run_config, refresh.restart_history);
         let phase_started = std::time::Instant::now();
         let listener_result = async {
             if self

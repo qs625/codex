@@ -293,12 +293,8 @@ impl AgentControl {
         // TODO(jif) add helper for drain
         state.notify_thread_started(new_thread.thread_id);
 
-        if let Err(err) = self
-            .send_input(new_thread.thread_id, initial_operation)
-            .await
-        {
-            return Err(err);
-        }
+        self.send_input(new_thread.thread_id, initial_operation)
+            .await?;
         Ok(LiveAgent {
             thread_id: new_thread.thread_id,
             metadata: agent_metadata,
@@ -765,10 +761,7 @@ impl AgentControl {
             state
                 .active_event_subscriptions()
                 .set_active_count(agent_id, 0);
-            match state.archive_thread_for_agent_delete(agent_id).await {
-                Ok(archived) => newly_archived = archived,
-                Err(err) => return Err(err),
-            }
+            newly_archived = state.archive_thread_for_agent_delete(agent_id).await?;
             state_db_ctx
                 .delete_thread_subtree(&thread_ids)
                 .await

@@ -413,11 +413,9 @@ impl CommandExecRequestProcessor {
         let request_for_task = request.clone();
         let started_network_proxy_for_task = started_network_proxy;
         let use_legacy_landlock = self.config.features.use_legacy_landlock();
-        let size = match size.map(crate::command_exec::terminal_size_from_protocol) {
-            Some(Ok(size)) => Some(size),
-            Some(Err(error)) => return Err(error),
-            None => None,
-        };
+        let size = size
+            .map(crate::command_exec::terminal_size_from_protocol)
+            .transpose()?;
 
         let exec_request = command_service::build_exec_request(
             exec_params,
