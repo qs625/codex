@@ -46,20 +46,9 @@ export function buildAgentTree(
 
   const buildNode = (threadId: string): TreeNode => {
     const thread = threadById.get(threadId) ?? null;
-    const childIds = [...(byParent.get(threadId) ?? [])].sort((left, right) => {
-      const leftThread = threadById.get(left);
-      const rightThread = threadById.get(right);
-      if (leftThread && rightThread) {
-        return leftThread.createdAt - rightThread.createdAt;
-      }
-      if (leftThread) {
-        return -1;
-      }
-      if (rightThread) {
-        return 1;
-      }
-      return left.localeCompare(right);
-    });
+    const childIds = [...(byParent.get(threadId) ?? [])].sort((left, right) =>
+      compareThreadIds(threadById, left, right),
+    );
 
     const children = childIds.map(buildNode);
     return {
@@ -82,20 +71,7 @@ export function buildAgentTree(
   ];
 
   return rootIds
-    .sort((left, right) => {
-      const leftThread = threadById.get(left);
-      const rightThread = threadById.get(right);
-      if (leftThread && rightThread) {
-        return leftThread.createdAt - rightThread.createdAt;
-      }
-      if (leftThread) {
-        return -1;
-      }
-      if (rightThread) {
-        return 1;
-      }
-      return left.localeCompare(right);
-    })
+    .sort((left, right) => compareThreadIds(threadById, left, right))
     .map(buildNode);
 }
 
@@ -651,6 +627,13 @@ function getTreeRootThreadIdFromIndex(
 
 export function getThreadDepth(threads: Thread[], threadId: string) {
   const { parentIdByThreadId } = buildThreadTreeParentIndex(threads);
+  return depthOfThread(parentIdByThreadId, threadId);
+}
+
+function depthOfThread(
+  parentIdByThreadId: ReadonlyMap<string, string | null>,
+  threadId: string,
+) {
   let depth = 0;
   let parentId = parentIdByThreadId.get(threadId) ?? null;
   const visited = new Set<string>([threadId]);
@@ -713,17 +696,8 @@ export function getThreadSubtreeIdsChildrenFirst(
   // `getThreadSubtreeIdsFromIndex`) while depth uses the id-level view, matching
   // the pre-existing behavior. For duplicate ids the two views can disagree, so
   // the depth is best-effort there; normal (unique-id) data is unaffected.
-  const depthOf = (threadId: string) => {
-    let depth = 0;
-    let parentId = parentIdByThreadId.get(threadId) ?? null;
-    const visited = new Set<string>([threadId]);
-    while (parentId && !visited.has(parentId)) {
-      depth += 1;
-      visited.add(parentId);
-      parentId = parentIdByThreadId.get(parentId) ?? null;
-    }
-    return depth;
-  };
+  const depthOf = (threadId: string) =>
+    depthOfThread(parentIdByThreadId, threadId);
   const depthById = new Map<string, number>();
   for (const threadId of getThreadSubtreeIdsFromIndex(
     threads,
@@ -3960,28 +3934,19 @@ function projectLabelFromCwd(cwd: string) {
 
 function projectPathIdentityForThread(thread: Thread) {
   return (
-    normalizeProjectPathIdentity(thread.agentPath) ??
+    normalizeProjectCwd(thread.agentPath) ??
     selfProjectPathIdentityForThread(thread)
   );
 }
 
 function selfProjectPathIdentityForThread(thread: Thread) {
   if (
-    normalizeProjectPathIdentity(thread.path) === "/self" ||
+    normalizeProjectCwd(thread.path) === "/self" ||
     thread.name === "/self"
   ) {
     return "/self";
   }
   return null;
-}
-
-function normalizeProjectPathIdentity(path: string | null | undefined) {
-  const trimmed = path?.trim();
-  if (!trimmed) {
-    return null;
-  }
-  const normalized = trimmed.replaceAll("\\", "/").replace(/\/+$/, "");
-  return normalized || "/";
 }
 
 function compareThreadIds(

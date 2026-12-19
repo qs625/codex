@@ -666,16 +666,26 @@ function isUnsubscribeTool(
   return Object.prototype.hasOwnProperty.call(UNSUBSCRIBE_TOOLS, tool);
 }
 
-function isMonitorToolCall(
+function isToolCall(
   item: ThreadItem,
+  predicate: (tool: string) => boolean,
 ): item is Extract<
   ThreadItem,
   { type: "eventDrivenToolCall" | "builtinToolCall" }
 > {
   return (
     (item.type === "eventDrivenToolCall" || item.type === "builtinToolCall") &&
-    isMonitorTool(item.tool)
+    predicate(item.tool)
   );
+}
+
+function isMonitorToolCall(
+  item: ThreadItem,
+): item is Extract<
+  ThreadItem,
+  { type: "eventDrivenToolCall" | "builtinToolCall" }
+> {
+  return isToolCall(item, isMonitorTool);
 }
 
 function isUnsubscribeToolCall(
@@ -684,10 +694,7 @@ function isUnsubscribeToolCall(
   ThreadItem,
   { type: "eventDrivenToolCall" | "builtinToolCall" }
 > {
-  return (
-    (item.type === "eventDrivenToolCall" || item.type === "builtinToolCall") &&
-    isUnsubscribeTool(item.tool)
-  );
+  return isToolCall(item, isUnsubscribeTool);
 }
 
 function toolFromMonitorKind(kind: MonitorKind) {
