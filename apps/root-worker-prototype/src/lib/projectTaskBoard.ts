@@ -5,6 +5,7 @@ import type {
   ProjectTaskSnapshotResult,
   ProjectTaskStatus,
 } from "../types";
+import { stringOrNull } from "./shared";
 
 export const PROJECT_TASK_COLUMNS: Array<{
   status: ProjectTaskStatus;
@@ -49,7 +50,7 @@ export function resolveProjectTaskScope(
   if (fromAgent) {
     return fromAgent;
   }
-  return typeof cwd === "string" && cwd.trim() ? cwd.trim() : null;
+  return stringOrNull(cwd);
 }
 
 export type ProjectTaskBoardState =
@@ -229,7 +230,7 @@ export function projectTaskCurrentAgent(
   task: Pick<ProjectTask, "progress">,
 ): string | null {
   const author = task.progress?.[0]?.author;
-  return typeof author === "string" && author.trim() ? author.trim() : null;
+  return stringOrNull(author);
 }
 
 /**
@@ -245,7 +246,7 @@ export function projectTaskAgentParts(author: string | null | undefined): {
   label: string | null;
   path: string | null;
 } {
-  const trimmed = typeof author === "string" ? author.trim() : "";
+  const trimmed = stringOrNull(author) ?? "";
   if (!trimmed) {
     return { label: null, path: null };
   }

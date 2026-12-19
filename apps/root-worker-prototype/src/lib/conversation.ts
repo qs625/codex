@@ -2223,8 +2223,7 @@ function summarizeReplyContent(content: Record<string, unknown> | null): string 
   if (!content) {
     return undefined;
   }
-  const asString = (value: unknown) =>
-    typeof value === "string" && value.trim() ? value.trim() : undefined;
+  const asString = (value: unknown) => stringOrNull(value) ?? undefined;
   switch (content.type) {
     case "text":
       return asString(content.text);
