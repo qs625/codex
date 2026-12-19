@@ -564,7 +564,6 @@ async fn exec(
         arg0: arg0_ref,
         cwd,
         network_sandbox_policy,
-        network: None,
         env,
     })
     .await?;
