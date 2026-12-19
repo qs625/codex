@@ -1211,12 +1211,7 @@ async fn run_isolated_compact_sampling_inner(
 }
 
 fn response_item_is_projectable_compact_summary(item: &ResponseItem) -> bool {
-    matches!(
-        item,
-        ResponseItem::Message { role, phase, .. }
-            if role == "assistant"
-                && !matches!(phase, Some(protocol::models::MessagePhase::Commentary))
-    )
+    crate::stream_events_utils::response_item_is_projectable_assistant_message(item)
 }
 
 pub(crate) fn compact_summary_is_usable(text: &str) -> bool {
