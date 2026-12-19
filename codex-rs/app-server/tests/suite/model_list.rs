@@ -195,6 +195,68 @@ context_window = 500000
     Ok(())
 }
 
+#[tokio::test]
+async fn list_models_prunes_stale_model_options_after_successful_remote_refresh() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let models_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "id": "traex-remote",
+                    "object": "model",
+                }
+            ]
+        })))
+        .mount(&models_server)
+        .await;
+    std::fs::write(
+        codex_home.path().join("config.toml"),
+        format!(
+            r#"
+model = "traex-remote"
+model_provider = "traex"
+model_options = [
+  {{ model = "traex-remote", provider = "traex", context_window = 123456 }},
+  {{ model = "traex-gone", provider = "traex" }},
+]
+
+[model_providers.traex]
+name = "TRAEX"
+base_url = "{}/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+"#,
+            models_server.uri()
+        ),
+    )?;
+    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
+
+    // The configured fallback keeps the first read non-blocking, so the remote
+    // refresh lands in the background; poll model/list until the one-shot prune
+    // has rewritten config.toml.
+    let deadline = tokio::time::Instant::now() + DEFAULT_TIMEOUT;
+    loop {
+        let _ = list_models(&mut mcp, Some(100), None, None).await?;
+        let saved: toml::Value = toml::from_str(&std::fs::read_to_string(
+            codex_home.path().join("config.toml"),
+        )?)?;
+        let options = saved["model_options"].as_array().unwrap();
+        if options.len() == 1 {
+            assert_eq!(options[0]["model"].as_str(), Some("traex-remote"));
+            assert_eq!(options[0]["context_window"].as_integer(), Some(123456));
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            panic!("stale model_options row was not pruned in time: {options:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
+}
+
 /// When the catalog does know the model, its real limit is enforced and an
 /// over-limit configured window fails `model/list` with a typed error.
 #[tokio::test]

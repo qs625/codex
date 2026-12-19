@@ -100,6 +100,7 @@ pub struct OpenAiModelsManager {
 
 #[derive(Debug)]
 struct OpenAiModelsManagerInner {
+    codex_home: PathBuf,
     remote_models: RwLock<Vec<ModelInfo>>,
     fallback_models: Vec<ModelInfo>,
     etag: RwLock<Option<String>>,
@@ -108,6 +109,11 @@ struct OpenAiModelsManagerInner {
     catalog_client_version: Option<&'static str>,
     /// Provider that owns the on-disk cache; `None` is the shared OpenAI file.
     cache_provider: Option<String>,
+    /// Provider id recorded alongside the latest successful remote catalog.
+    ///
+    /// Separate from `cache_provider` because OpenAI keeps the shared cache
+    /// file but still needs its provider-scoped remote snapshot recorded.
+    catalog_provider_id: Option<String>,
     endpoint_client: SharedModelsEndpointClient,
     auth_manager: Option<SharedModelProviderAuthManager>,
     /// Held while a background refresh runs, so concurrent callers coalesce
@@ -210,18 +216,28 @@ impl OpenAiModelsManager {
         );
         Self {
             inner: Arc::new(OpenAiModelsManagerInner {
+                codex_home: codex_home.clone(),
                 remote_models: RwLock::new(fallback_models.clone()),
                 fallback_models,
                 etag: RwLock::new(None),
                 cache_manager,
                 cache_policy,
                 catalog_client_version,
+                catalog_provider_id: cache_provider.clone(),
                 cache_provider,
                 endpoint_client,
                 auth_manager,
                 refresh_in_flight: Arc::new(tokio::sync::Mutex::new(())),
             }),
         }
+    }
+
+    /// Record the latest successful remote catalog under `provider_id`.
+    pub fn with_catalog_provider_id(mut self, provider_id: &str) -> Self {
+        Arc::get_mut(&mut self.inner)
+            .expect("manager inner is uniquely owned during construction")
+            .catalog_provider_id = Some(provider_id.to_string());
+        self
     }
 }
 
@@ -454,6 +470,17 @@ impl OpenAiModelsManager {
     async fn fetch_and_update_models_locked(&self) -> CoreResult<()> {
         let client_version = self.inner.catalog_client_version;
         let (models, etag) = self.inner.endpoint_client.list_models(client_version).await?;
+        let slugs = models
+            .iter()
+            .map(|model| model.slug.clone())
+            .collect::<Vec<_>>();
+        if let Some(provider_id) = self.inner.catalog_provider_id.as_deref() {
+            crate::remote_catalog::record_remote_model_catalog(
+                &self.inner.codex_home,
+                provider_id,
+                slugs,
+            );
+        }
         self.apply_remote_models(models.clone()).await;
         *self.inner.etag.write().await = etag.clone();
         if self.inner.cache_policy == ModelCachePolicy::Enabled {

@@ -1773,6 +1773,68 @@ async fn empty_catalog_still_fetches_inline_for_online_if_uncached() {
     assert_eq!(endpoint.fetch_count(), 1);
 }
 
+#[tokio::test]
+async fn successful_remote_refresh_records_slugs_for_provider() {
+    let codex_home = tempdir().expect("temp dir");
+    let endpoint = TestModelsEndpoint::new(vec![vec![
+        remote_model("fresh-a", "Fresh A", /*priority*/ 0),
+        remote_model("fresh-b", "Fresh B", /*priority*/ 1),
+    ]]);
+    let manager = provider_manager_for_tests(
+        codex_home.path(),
+        endpoint.clone(),
+        Vec::new(),
+        "traex",
+    );
+
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("refresh succeeds");
+
+    let snapshot = crate::remote_catalog::latest_remote_model_catalog(codex_home.path(), "traex")
+        .expect("successful remote refresh must be recorded");
+    assert_eq!(snapshot.slugs, vec!["fresh-a", "fresh-b"]);
+    assert!(
+        crate::remote_catalog::latest_remote_model_catalog(codex_home.path(), "other").is_none()
+    );
+}
+
+#[tokio::test]
+async fn failed_or_empty_remote_refresh_does_not_record_slugs() {
+    let codex_home = tempdir().expect("temp dir");
+    let failing = TestModelsEndpoint::failing(vec![]);
+    let failing_manager = provider_manager_for_tests(
+        codex_home.path(),
+        failing,
+        Vec::new(),
+        "traex",
+    );
+    failing_manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect_err("failing endpoint must not record a catalog");
+    assert!(
+        crate::remote_catalog::latest_remote_model_catalog(codex_home.path(), "traex").is_none()
+    );
+
+    let empty = TestModelsEndpoint::new(vec![vec![]]);
+    let empty_manager = provider_manager_for_tests(
+        codex_home.path(),
+        empty,
+        Vec::new(),
+        "traex",
+    );
+    empty_manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("empty response is still a successful refresh");
+    assert!(
+        crate::remote_catalog::latest_remote_model_catalog(codex_home.path(), "traex").is_none(),
+        "an empty remote list is not proof that every configured model disappeared"
+    );
+}
+
 fn provider_manager_for_tests(
     codex_home: &std::path::Path,
     endpoint: Arc<dyn ModelsEndpointClient>,

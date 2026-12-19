@@ -451,7 +451,21 @@ impl CatalogRequestProcessor {
         include_hidden: bool,
     ) -> Result<ModelCatalogSnapshot, JSONRPCErrorError> {
         let mut models = supported_models(self.thread_service.as_ref(), config, include_hidden).await;
-        add_configured_model(&mut models, config).map_err(invalid_params)?;
+        // The remote catalog fetch may have just succeeded; prune stale
+        // configured model_options and re-read config so this response reflects
+        // the cleaned file.
+        let mut config = config.clone();
+        let pruned = self
+            .config_manager
+            .prune_stale_model_options_from_remote_catalog(&config)
+            .await;
+        if pruned > 0 {
+            config = load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None)
+                .await
+                .unwrap_or(config);
+            models = supported_models(self.thread_service.as_ref(), &config, include_hidden).await;
+        }
+        add_configured_model(&mut models, &config).map_err(invalid_params)?;
         Ok(ModelCatalogSnapshot::new(models))
     }
 

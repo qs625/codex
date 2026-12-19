@@ -25,6 +25,7 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::path::PathBuf;
 use thiserror::Error;
+use thread_service::config::Config;
 use thread_service::config::edit::ConfigEdit;
 use thread_service::config::edit::ConfigEditsBuilder;
 use thread_service::config::validate_feature_requirements_for_config_toml;
@@ -342,6 +343,114 @@ impl ConfigManager {
         params: ConfigBatchWriteParams,
     ) -> Result<ConfigWriteResponse, ConfigManagerError> {
         self.apply_edits(ConfigWriteRequest::batch(params)).await
+    }
+
+    /// Drop `model_options` rows for `provider_id` whose model is no longer in
+    /// the provider's authoritative remote catalog.
+    ///
+    /// Only rows for this provider are considered; rows for other providers,
+    /// the active model, and every other top-level key are left untouched.
+    /// Returns the number of removed rows. A write failure is returned to the
+    /// caller, which logs it; callers never fail the read path on this.
+    pub(crate) async fn prune_stale_model_options(
+        &self,
+        provider_id: &str,
+        remote_slugs: &[String],
+        active_model: Option<&str>,
+    ) -> Result<usize, ConfigManagerError> {
+        if provider_id.is_empty() || remote_slugs.is_empty() {
+            return Ok(0);
+        }
+        let layers = self
+            .load_thread_agnostic_config()
+            .await
+            .map_err(|err| ConfigManagerError::io("failed to load configuration", err))?;
+        let Some(user_layer) = layers.get_active_user_layer() else {
+            return Ok(0);
+        };
+        let Some(options) = user_layer
+            .config
+            .get("model_options")
+            .and_then(TomlValue::as_array)
+        else {
+            return Ok(0);
+        };
+        let mut kept = Vec::with_capacity(options.len());
+        let mut removed = 0usize;
+        for option in options {
+            let row_provider = option.get("provider").and_then(TomlValue::as_str);
+            let row_model = option.get("model").and_then(TomlValue::as_str);
+            let stale = row_provider == Some(provider_id)
+                && match row_model {
+                    Some(model) => {
+                        !remote_slugs.iter().any(|slug| slug == model)
+                            && active_model != Some(model)
+                    }
+                    None => false,
+                };
+            if stale {
+                removed += 1;
+            } else {
+                kept.push(option.clone());
+            }
+        }
+        if removed == 0 {
+            return Ok(0);
+        }
+        let params = ConfigValueWriteParams {
+            key_path: "model_options".to_string(),
+            value: serde_json::to_value(TomlValue::Array(kept)).map_err(|err| {
+                ConfigManagerError::json("failed to serialize model_options", err)
+            })?,
+            merge_strategy: MergeStrategy::Replace,
+            file_path: None,
+            expected_version: Some(user_layer.version.clone()),
+        };
+        self.write_value(params).await?;
+        Ok(removed)
+    }
+
+    /// Remove every stale `model_options` row for the active provider using the
+    /// latest authoritative remote catalog recorded for this codex home.
+    ///
+    /// A no-op unless a successful, non-empty remote refresh was recorded.
+    /// Write failures are logged and swallowed so read paths stay healthy.
+    pub(crate) async fn prune_stale_model_options_from_remote_catalog(
+        &self,
+        config: &Config,
+    ) -> usize {
+        let active_provider = config.model_provider_id.as_str();
+        let active_model = config.model.as_deref();
+        let mut provider_ids = config.model_providers.keys().cloned().collect::<Vec<_>>();
+        provider_ids.sort();
+        let mut removed_total = 0usize;
+        for provider_id in provider_ids {
+            let Some(snapshot) = model_service::remote_catalog::take_remote_model_catalog(
+                self.codex_home(),
+                provider_id.as_str(),
+            ) else {
+                continue;
+            };
+            let active_model = (provider_id == active_provider).then_some(active_model).flatten();
+            match self
+                .prune_stale_model_options(
+                    provider_id.as_str(),
+                    snapshot.slugs.as_slice(),
+                    active_model,
+                )
+                .await
+            {
+                Ok(removed) => removed_total += removed,
+                Err(err) => {
+                    tracing::warn!(
+                        provider_id,
+                        error = %err,
+                        "failed to prune stale model_options after remote model catalog refresh"
+                    );
+                }
+            }
+        }
+        removed_total
     }
 
     async fn apply_edits(
