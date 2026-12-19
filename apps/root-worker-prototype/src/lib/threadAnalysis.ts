@@ -425,11 +425,7 @@ function buildCommandMonitorSummary(
   item: Extract<ThreadItem, { type: "commandExecution" }>,
   allowLiveCommandMonitors: boolean,
 ): InternalMonitorSummary | null {
-  const status = statusLabel(item.status);
-  if (
-    !allowLiveCommandMonitors ||
-    !isRunningCommandExecutionStatus(item.status)
-  ) {
+  if (!allowLiveCommandMonitors) {
     return null;
   }
   return {
@@ -438,7 +434,7 @@ function buildCommandMonitorSummary(
     kind: "command",
     label: item.command,
     detail: item.cwd,
-    status,
+    status: "Running",
     statusLabel: localizedStatusLabel(item.status),
     eventCount: 0,
     latestEvent: null,
@@ -650,22 +646,6 @@ function buildMonitorEvent(
 
 function monitorMatchesEvent(monitor: MonitorSummary, event: string) {
   return event.includes(monitor.label) || event.includes(monitor.detail);
-}
-
-function statusLabel(status: string) {
-  if (status === "completed") {
-    return "Completed";
-  }
-
-  if (status === "failed") {
-    return "Failed";
-  }
-
-  if (isRunningCommandExecutionStatus(status)) {
-    return "Running";
-  }
-
-  return status || "Unknown";
 }
 
 function localizedStatusLabel(status: string) {
