@@ -3043,9 +3043,6 @@ function App() {
           void refreshAvailableSkills();
           break;
         }
-        case "workflow/run/updated": {
-          break;
-        }
         case "thread/identity/updated": {
           const notification = params as {
             threadId: string;
