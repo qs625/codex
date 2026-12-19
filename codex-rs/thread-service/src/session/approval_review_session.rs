@@ -218,16 +218,8 @@ impl GuardianReviewSessionHost for Session {
         approval_request: GuardianApprovalRequest,
         prompt_mode: GuardianPromptMode,
     ) -> serde_json::Result<GuardianPromptItems> {
-        let history = self.clone_history().await;
-        let transcript_entries = collect_guardian_transcript_entries(history.raw_items());
-        build_guardian_prompt_items_from_entries(
-            &self.conversation_id.to_string(),
-            history.history_version(),
-            transcript_entries.as_slice(),
-            retry_reason,
-            approval_request,
-            prompt_mode,
-        )
+        build_guardian_prompt_items_for_session(self, retry_reason, approval_request, prompt_mode)
+            .await
     }
 
     async fn total_token_usage(&self, session: &Self::Session) -> Option<TokenUsage> {
@@ -305,8 +297,7 @@ impl GuardianReviewSessionHost for Session {
     }
 }
 
-#[cfg(test)]
-pub(crate) async fn build_guardian_prompt_items_from_session_history(
+async fn build_guardian_prompt_items_for_session(
     session: &Session,
     retry_reason: Option<String>,
     request: GuardianApprovalRequest,
@@ -322,6 +313,16 @@ pub(crate) async fn build_guardian_prompt_items_from_session_history(
         request,
         mode,
     )
+}
+
+#[cfg(test)]
+pub(crate) async fn build_guardian_prompt_items_from_session_history(
+    session: &Session,
+    retry_reason: Option<String>,
+    request: GuardianApprovalRequest,
+    mode: GuardianPromptMode,
+) -> serde_json::Result<GuardianPromptItems> {
+    build_guardian_prompt_items_for_session(session, retry_reason, request, mode).await
 }
 
 pub(crate) fn build_guardian_review_session_config(

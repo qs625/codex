@@ -399,17 +399,9 @@ async fn run_guardian_review(
                 record_review_non_rejection(&session, &assessment_turn_id).await;
                 return ReviewDecision::Abort;
             }
-            GuardianReviewError::PromptBuild { .. }
-            | GuardianReviewError::Session { .. }
-            | GuardianReviewError::Parse { .. } => {
-                let message = match &error {
-                    GuardianReviewError::PromptBuild { message }
-                    | GuardianReviewError::Session { message }
-                    | GuardianReviewError::Parse { message } => message,
-                    GuardianReviewError::Timeout | GuardianReviewError::Cancelled => {
-                        "guardian review failed"
-                    }
-                };
+            GuardianReviewError::PromptBuild { ref message }
+            | GuardianReviewError::Session { ref message }
+            | GuardianReviewError::Parse { ref message } => {
                 let rationale = format!("Automatic approval review failed: {message}");
                 track_review_analytics(
                     session.as_ref(),
@@ -435,10 +427,7 @@ async fn run_guardian_review(
         },
     };
 
-    let approved = match assessment.outcome {
-        GuardianAssessmentOutcome::Allow => true,
-        GuardianAssessmentOutcome::Deny => false,
-    };
+    let approved = matches!(assessment.outcome, GuardianAssessmentOutcome::Allow);
     let verdict = if approved { "approved" } else { "denied" };
     let user_authorization = match assessment.user_authorization {
         GuardianUserAuthorization::Unknown => "unknown",

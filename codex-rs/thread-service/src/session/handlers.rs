@@ -508,7 +508,10 @@ pub async fn set_thread_memory_mode(sess: &Arc<Session>, sub_id: String, mode: T
     }
 }
 
-#[allow(clippy::await_holding_invalid_type)]
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "session teardown takes every owner lock before moving pending input so cancellation cannot strand it"
+)]
 async fn shutdown_session_runtime(
     sess: &Arc<Session>,
     abort_reason: TurnAbortReason,

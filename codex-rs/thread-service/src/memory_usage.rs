@@ -37,7 +37,7 @@ pub(crate) async fn emit_metric_for_tool_read_parts(
     payload: &ToolPayload,
     success: bool,
 ) {
-    let Some((command, _)) = exec_like_command_for_parts(session, turn, tool_name, payload) else {
+    let Some(command) = exec_like_command_for_parts(session, turn, tool_name, payload) else {
         return;
     };
     let kinds = memories_usage_kinds_from_command(&command);
@@ -88,7 +88,7 @@ fn exec_like_command_for_parts(
     turn: &TurnContext,
     tool_name: &ToolName,
     payload: &ToolPayload,
-) -> Option<(Vec<String>, PathBuf)> {
+) -> Option<Vec<String>> {
     let ToolPayload::Function { arguments } = payload else {
         return None;
     };
@@ -115,8 +115,7 @@ fn exec_like_command_for_parts(
                     turn.allow_login_shell(),
                 )
                 .ok()?;
-                let cwd = turn.resolve_shell_workdir(params.workdir).to_path_buf();
-                Some((resolved.command, cwd))
+                Some(resolved.command)
             }),
         (Some(_), _) | (None, _) => None,
     }
