@@ -385,12 +385,7 @@ fn thread_goal_update_goal_from_protocol(goal: ProtocolThreadGoal) -> ThreadGoal
 fn thread_goal_update_status_from_protocol(
     status: ProtocolThreadGoalStatus,
 ) -> ThreadGoalUpdateGoalStatus {
-    match status {
-        ProtocolThreadGoalStatus::Active => ThreadGoalUpdateGoalStatus::Active,
-        ProtocolThreadGoalStatus::Paused => ThreadGoalUpdateGoalStatus::Paused,
-        ProtocolThreadGoalStatus::BudgetLimited => ThreadGoalUpdateGoalStatus::BudgetLimited,
-        ProtocolThreadGoalStatus::Complete => ThreadGoalUpdateGoalStatus::Complete,
-    }
+    thread_goal_update_status_from_state(ThreadGoalStatus::from(status))
 }
 
 fn thread_goal_update_status_from_state(status: ThreadGoalStatus) -> ThreadGoalUpdateGoalStatus {
