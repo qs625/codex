@@ -4,7 +4,6 @@ use crate::exec_request::ExecOptions;
 use network_proxy_api::SharedNetworkProxyRuntime;
 use protocol::models::PermissionProfile;
 use protocol::models::SandboxPermissions;
-use protocol::protocol::AskForApproval;
 use sandboxing_api::SandboxCommand;
 use sandboxing_api::SandboxRuntime;
 use sandboxing_api::SandboxTransformError;
@@ -27,16 +26,6 @@ pub(crate) fn managed_network_for_sandbox_permissions(
         None
     } else {
         network.cloned()
-    }
-}
-
-pub(crate) fn wants_no_sandbox_approval(policy: AskForApproval) -> bool {
-    match policy {
-        AskForApproval::OnFailure => true,
-        AskForApproval::UnlessTrusted => true,
-        AskForApproval::Never => false,
-        AskForApproval::OnRequest => false,
-        AskForApproval::Granular(granular_config) => granular_config.sandbox_approval,
     }
 }
 

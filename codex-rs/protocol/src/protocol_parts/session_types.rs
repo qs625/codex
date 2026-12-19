@@ -744,6 +744,18 @@ pub enum AskForApproval {
     Never,
 }
 
+impl AskForApproval {
+    pub const fn wants_no_sandbox_approval(self) -> bool {
+        match self {
+            AskForApproval::OnFailure => true,
+            AskForApproval::UnlessTrusted => true,
+            AskForApproval::Never => false,
+            AskForApproval::OnRequest => false,
+            AskForApproval::Granular(granular_config) => granular_config.sandbox_approval,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, TS)]
 pub struct GranularApprovalConfig {
     /// Whether to allow shell command approval requests, including inline
