@@ -5,7 +5,7 @@ import {
 import type { Thread, ThreadItem, Turn } from "../types";
 import { analysisText } from "../i18n/catalogs/analysis";
 import { localeStore } from "../i18n";
-import { stringOrNull } from "./shared";
+import { objectOrNull, stringOrNull } from "./shared";
 import {
   isRunningCommandExecutionStatus,
   selectActiveCommandItems,
@@ -722,11 +722,7 @@ function toolFromMonitorKind(kind: MonitorKind) {
 }
 
 function objectRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-
-  return value as Record<string, unknown>;
+  return objectOrNull(value) ?? {};
 }
 
 function subscriptionIdFromOutput(output: unknown) {
