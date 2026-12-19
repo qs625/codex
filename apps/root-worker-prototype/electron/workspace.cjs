@@ -89,16 +89,11 @@ function ensureMorpheusSourceInstructionSync(
   options = {},
 ) {
   const instructionPath = morpheusSourceInstructionPath(env);
-  const existsSync = options.existsSync ?? fsSync.existsSync;
-  const readFileSync = options.readFileSync ?? fsSync.readFileSync;
-  const writeFileSync = options.writeFileSync ?? fsSync.writeFileSync;
-  const mkdirSync = options.mkdirSync ?? fsSync.mkdirSync;
+  const { existsSync, readFileSync, writeFileSync, mkdirSync } =
+    resolveSourceInstructionFsOptions(options);
 
-  if (existsSync(instructionPath)) {
-    const current = readFileSync(instructionPath, "utf8");
-    if (!current.includes(MORPHEUS_SOURCE_INSTRUCTION_MARKER)) {
-      return false;
-    }
+  if (readManagedSourceInstructionSync(instructionPath, existsSync, readFileSync) === false) {
+    return false;
   }
 
   mkdirSync(path.dirname(instructionPath), { recursive: true });
@@ -111,21 +106,34 @@ function removeMorpheusSourceInstructionIfManagedSync(
   options = {},
 ) {
   const instructionPath = morpheusSourceInstructionPath(env);
-  const existsSync = options.existsSync ?? fsSync.existsSync;
-  if (!existsSync(instructionPath)) {
+  const { existsSync, readFileSync, unlinkSync } =
+    resolveSourceInstructionFsOptions(options);
+  if (readManagedSourceInstructionSync(instructionPath, existsSync, readFileSync) !== true) {
     return false;
   }
-  const readFileSync = options.readFileSync ?? fsSync.readFileSync;
-  if (
-    !readFileSync(instructionPath, "utf8").includes(
-      MORPHEUS_SOURCE_INSTRUCTION_MARKER,
-    )
-  ) {
-    return false;
-  }
-  const unlinkSync = options.unlinkSync ?? fsSync.unlinkSync;
   unlinkSync(instructionPath);
   return true;
+}
+
+function resolveSourceInstructionFsOptions(options = {}) {
+  const existsSync = options.existsSync ?? fsSync.existsSync;
+  const readFileSync = options.readFileSync ?? fsSync.readFileSync;
+  return {
+    existsSync,
+    readFileSync,
+    writeFileSync: options.writeFileSync ?? fsSync.writeFileSync,
+    mkdirSync: options.mkdirSync ?? fsSync.mkdirSync,
+    unlinkSync: options.unlinkSync ?? fsSync.unlinkSync,
+  };
+}
+
+function readManagedSourceInstructionSync(instructionPath, existsSync, readFileSync) {
+  if (!existsSync(instructionPath)) {
+    return null;
+  }
+  return readFileSync(instructionPath, "utf8").includes(
+    MORPHEUS_SOURCE_INSTRUCTION_MARKER,
+  );
 }
 
 function morpheusSourceInstructionPath(env = process.env) {

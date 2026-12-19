@@ -104,8 +104,29 @@ function ensureMorpheusConfigDefault(morpheusHome, options = {}) {
 }
 
 function findDefaultConfigSeedPath(options = {}) {
+  return findExplicitOrPackagedSeedPath(
+    options.defaultConfigSeedPath,
+    PACKAGED_CONFIG_RELATIVE_PATH,
+    options,
+  );
+}
+
+function findDefaultCompactPromptSeedPath(options = {}) {
+  return (
+    findExplicitOrPackagedSeedPath(
+      options.defaultCompactPromptSeedPath,
+      PACKAGED_COMPACT_PROMPT_RELATIVE_PATH,
+      options,
+    ) ?? findSourceCompactPromptSeedPath(options)
+  );
+}
+
+function findExplicitOrPackagedSeedPath(
+  explicitSeedPath,
+  relativePath,
+  options = {},
+) {
   const existsSync = options.existsSync ?? fs.existsSync;
-  const explicitSeedPath = options.defaultConfigSeedPath;
   if (explicitSeedPath && existsSync(explicitSeedPath)) {
     return explicitSeedPath;
   }
@@ -113,29 +134,8 @@ function findDefaultConfigSeedPath(options = {}) {
   if (!resourcesPath) {
     return null;
   }
-  const packagedSeedPath = path.join(resourcesPath, PACKAGED_CONFIG_RELATIVE_PATH);
+  const packagedSeedPath = path.join(resourcesPath, relativePath);
   return existsSync(packagedSeedPath) ? packagedSeedPath : null;
-}
-
-function findDefaultCompactPromptSeedPath(options = {}) {
-  const existsSync = options.existsSync ?? fs.existsSync;
-  const explicitSeedPath = options.defaultCompactPromptSeedPath;
-  if (explicitSeedPath && existsSync(explicitSeedPath)) {
-    return explicitSeedPath;
-  }
-
-  const resourcesPath = options.resourcesPath ?? currentResourcesPath();
-  if (resourcesPath) {
-    const packagedSeedPath = path.join(
-      resourcesPath,
-      PACKAGED_COMPACT_PROMPT_RELATIVE_PATH,
-    );
-    if (existsSync(packagedSeedPath)) {
-      return packagedSeedPath;
-    }
-  }
-
-  return findSourceCompactPromptSeedPath(options);
 }
 
 function findSourceCompactPromptSeedPath(options = {}) {

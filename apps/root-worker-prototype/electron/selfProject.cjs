@@ -31,12 +31,9 @@ function ensureSelfProjectSync(env = process.env, workspace, options = {}) {
     throw new Error("self project requires a source workspace path");
   }
   const projectPath = selfProjectPath(env);
-  const { readFileSync, writeFileSync, mkdirSync, existsSync } =
-    resolveFsOptions(options);
-  const existing = readExistingSelfProject(projectPath, {
-    existsSync,
-    readFileSync,
-  });
+  const fsOptions = resolveFsOptions(options);
+  const { writeFileSync, mkdirSync } = fsOptions;
+  const existing = readExistingSelfProject(projectPath, fsOptions);
   const project = {
     ...existing,
     id: SELF_PROJECT_ID,
@@ -53,11 +50,10 @@ function ensureSelfProjectSync(env = process.env, workspace, options = {}) {
 }
 
 function readExistingSelfProject(projectPath, options = {}) {
-  const existsSync = options.existsSync ?? fs.existsSync;
+  const { existsSync, readFileSync } = resolveFsOptions(options);
   if (!existsSync(projectPath)) {
     return {};
   }
-  const readFileSync = options.readFileSync ?? fs.readFileSync;
   try {
     const value = JSON.parse(readFileSync(projectPath, "utf8"));
     return value && typeof value === "object" && !Array.isArray(value)
