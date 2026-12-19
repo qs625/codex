@@ -22,47 +22,11 @@ mod threads_agent_deletion;
 
 impl StateRuntime {
     pub async fn get_thread(&self, id: ThreadId) -> anyhow::Result<Option<crate::ThreadMetadata>> {
-        let row = sqlx::query(
-            r#"
-SELECT
-    threads.id,
-    threads.rollout_path,
-    threads.created_at_ms AS created_at,
-    threads.updated_at_ms AS updated_at,
-    threads.source,
-    threads.thread_source,
-    threads.root_thread_mode,
-    threads.system_thread,
-    threads.agent_nickname,
-    threads.agent_role,
-    threads.agent_role_description,
-    threads.agent_role_instructions,
-    threads.model_provider,
-    threads.model,
-    threads.reasoning_effort,
-    threads.run_config,
-    threads.cwd,
-    threads.cli_version,
-    threads.title,
-    threads.title_initialized,
-    threads.preview,
-    threads.sandbox_policy,
-    threads.approval_mode,
-    threads.tokens_used,
-    threads.first_user_message,
-    threads.archived_at,
-    threads.git_sha,
-    threads.git_branch,
-    threads.git_origin_url,
-    threads.subscriptions,
-    threads.thread_status
-FROM threads
-WHERE threads.id = ?
-            "#,
-        )
-        .bind(id.to_string())
-        .fetch_optional(self.pool.as_ref())
-        .await?;
+        let mut builder = QueryBuilder::<Sqlite>::new("");
+        push_thread_select_columns(&mut builder);
+        builder.push(" FROM threads WHERE threads.id = ");
+        builder.push_bind(id.to_string());
+        let row = builder.build().fetch_optional(self.pool.as_ref()).await?;
         row.map(|row| ThreadRow::try_from_row(&row).and_then(ThreadMetadata::try_from))
             .transpose()
     }
