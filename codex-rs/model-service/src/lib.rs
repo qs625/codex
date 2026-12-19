@@ -12,6 +12,7 @@ mod image_generation_client;
 pub mod manager;
 mod memories_client;
 pub mod model_info;
+pub mod remote_catalog;
 mod models_client;
 mod provider_auth_support;
 mod provider_models_endpoint;

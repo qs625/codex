@@ -22,6 +22,7 @@ use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadRunConfigSetResponse;
+use app_server_protocol::ThreadRunConfigUpdatedNotification;
 use app_server_protocol::ThreadSource;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
@@ -256,6 +257,159 @@ async fn thread_run_config_survives_full_app_server_restart_and_drives_next_turn
     .await??;
     let after_turn_read = to_response::<ThreadReadResponse>(after_turn_read_response)?;
     assert_eq!(after_turn_read.run_config.as_ref(), Some(&committed));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_run_config_set_broadcasts_and_updates_projection_columns() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let start_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("initial-model".to_string()),
+            model_provider: Some("mock_provider".to_string()),
+            reasoning_effort: Some(ReasoningEffort::LOW),
+            service_tier: Some(Some("priority".to_string())),
+            ..Default::default()
+        })
+        .await?;
+    let start_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(start_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_response)?;
+
+    let committed = ThreadRunConfig {
+        model: "broadcast-model".to_string(),
+        model_provider: "mock_provider".to_string(),
+        reasoning_effort: None,
+        service_tier: None,
+    };
+    let set_id = mcp
+        .send_raw_request(
+            "thread/runConfig/set",
+            Some(json!({
+                "threadId": thread.id,
+                "runConfig": committed,
+            })),
+        )
+        .await?;
+    let set_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(set_id)),
+    )
+    .await??;
+    let set = to_response::<ThreadRunConfigSetResponse>(set_response)?;
+    assert_eq!(set.run_config, committed);
+
+    let notification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("thread/runConfig/updated"),
+    )
+    .await??;
+    let notification: ThreadRunConfigUpdatedNotification =
+        serde_json::from_value(notification.params.expect("runConfig notification params"))?;
+    assert_eq!(notification.thread_id, thread.id);
+    assert_eq!(notification.run_config, committed);
+
+    // The live path must keep the SQLite projection columns in sync so
+    // thread/list and cold reads observe the new model before any reconcile.
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted = state_db
+        .get_thread(ThreadId::from_string(&thread.id)?)
+        .await?
+        .expect("thread metadata should exist");
+    assert_eq!(persisted.run_config, Some(committed.clone()));
+    assert_eq!(persisted.model.as_deref(), Some(committed.model.as_str()));
+    assert_eq!(persisted.model_provider, committed.model_provider);
+    assert_eq!(persisted.reasoning_effort, committed.reasoning_effort);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_run_config_set_persists_for_unloaded_thread_without_cold_read_regression(
+) -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+
+    let thread_id = create_fake_rollout(
+        codex_home.path(),
+        "2025-01-05T12-00-00",
+        "2025-01-05T12:00:00Z",
+        "unloaded thread",
+        Some("mock_provider"),
+        /*git_info*/ None,
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let committed = ThreadRunConfig {
+        model: "unloaded-model".to_string(),
+        model_provider: "mock_provider".to_string(),
+        reasoning_effort: None,
+        service_tier: None,
+    };
+    let set_id = mcp
+        .send_raw_request(
+            "thread/runConfig/set",
+            Some(json!({
+                "threadId": thread_id,
+                "runConfig": committed,
+            })),
+        )
+        .await?;
+    let set_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(set_id)),
+    )
+    .await??;
+    let set = to_response::<ThreadRunConfigSetResponse>(set_response)?;
+    assert_eq!(set.run_config, committed);
+
+    let notification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("thread/runConfig/updated"),
+    )
+    .await??;
+    let notification: ThreadRunConfigUpdatedNotification =
+        serde_json::from_value(notification.params.expect("runConfig notification params"))?;
+    assert_eq!(notification.thread_id, thread_id);
+    assert_eq!(notification.run_config, committed);
+
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted = state_db
+        .get_thread(ThreadId::from_string(&thread_id)?)
+        .await?
+        .expect("thread metadata should exist");
+    assert_eq!(persisted.run_config, Some(committed.clone()));
+    assert_eq!(persisted.model.as_deref(), Some(committed.model.as_str()));
+    assert_eq!(persisted.model_provider, committed.model_provider);
+    assert_eq!(persisted.reasoning_effort, committed.reasoning_effort);
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let read_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let read = to_response::<ThreadReadResponse>(read_response)?;
+    assert_eq!(read.run_config.as_ref(), Some(&committed));
 
     Ok(())
 }

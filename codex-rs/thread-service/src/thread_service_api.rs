@@ -6,12 +6,19 @@ use crate::session::turn_context::TurnContext;
 use crate::thread::ThreadService;
 use protocol::error::ProtocolResult;
 use protocol::models::ResponseItem;
+use protocol::protocol::Event;
+use protocol::protocol::EventMsg;
+use protocol::protocol::ThreadRunConfigUpdatedEvent;
+use config_service::Config;
+use model_service_api::ModelCatalogRefresh;
 use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
 use thread_service_api::PersistedThreadMetadataRuntime;
 use thread_service_api::RootThreadProviderResolutionError;
 use thread_service_api::RootThreadProviderRoute;
 use thread_service_api::ThreadAgentDeletionRuntime;
+use thread_service_api::ThreadModelCatalogEntry;
+use thread_service_api::ThreadModelSelection;
 use thread_service_api::ThreadUpdateRoleResult;
 use thread_service_api::ThreadCreatedEvent;
 use thread_service_api::ThreadLifecycleRuntime;
@@ -168,6 +175,55 @@ impl ThreadLifecycleRuntime for ThreadService {
     }
 }
 
+async fn thread_model_catalog_entries(
+    service: &ThreadService,
+    config: &Config,
+    include_hidden: bool,
+) -> Vec<ThreadModelCatalogEntry> {
+    let mut provider_ids = config.model_providers.keys().cloned().collect::<Vec<_>>();
+    provider_ids.sort();
+    let mut entries = Vec::new();
+    for provider_id in provider_ids {
+        let Some(provider_info) = config.model_providers.get(&provider_id).cloned() else {
+            continue;
+        };
+        let model_catalog = (provider_id == config.model_provider_id)
+            .then(|| config.model_catalog.clone())
+            .flatten();
+        let presets = service
+            .list_models_for_provider(
+                config,
+                &provider_id,
+                provider_info,
+                model_catalog,
+                // Model tools must stay responsive; they read the existing
+                // catalog instead of triggering a network refresh.
+                ModelCatalogRefresh::Offline,
+            )
+            .await;
+        for preset in presets {
+            if !include_hidden && !preset.show_in_picker {
+                continue;
+            }
+            entries.push(ThreadModelCatalogEntry {
+                model: preset.model.to_string(),
+                model_provider: provider_id.clone(),
+                display_name: preset.display_name.to_string(),
+                description: preset.description.to_string(),
+                context_window: preset.context_window,
+                default_reasoning_effort: Some(preset.default_reasoning_effort.to_string()),
+                supported_reasoning_efforts: preset
+                    .supported_reasoning_efforts
+                    .into_iter()
+                    .map(|effort| effort.effort.to_string())
+                    .collect(),
+                is_default: preset.is_default,
+            });
+        }
+    }
+    entries
+}
+
 impl NativeAgentRuntime for ThreadService {
     fn update_role<'a>(
         &'a self,
@@ -182,6 +238,108 @@ impl NativeAgentRuntime for ThreadService {
                 .update_role_for_next_turn(description, instructions)
                 .await
                 .map_err(FunctionCallError::RespondToModel)
+        })
+    }
+
+    fn list_models<'a>(
+        &'a self,
+        turn: Arc<dyn ThreadTurnCapability>,
+        include_hidden: bool,
+    ) -> ThreadServiceFuture<'a, Result<Vec<ThreadModelCatalogEntry>, FunctionCallError>> {
+        Box::pin(async move {
+            let turn = turn_context(turn)?;
+            let config = session(turn.as_ref()).get_config().await;
+            Ok(thread_model_catalog_entries(self, &config, include_hidden).await)
+        })
+    }
+
+    fn set_model<'a>(
+        &'a self,
+        turn: Arc<dyn ThreadTurnCapability>,
+        selection: ThreadModelSelection,
+    ) -> ThreadServiceFuture<'a, Result<protocol::protocol::ThreadRunConfig, FunctionCallError>> {
+        Box::pin(async move {
+            let turn = turn_context(turn)?;
+            let session = session(turn.as_ref());
+            let config = session.get_config().await;
+            let model = selection.model.trim().to_string();
+            if model.is_empty() {
+                return Err(FunctionCallError::RespondToModel(
+                    "model is required and must be a non-empty string".to_string(),
+                ));
+            }
+            let model_provider = match selection
+                .model_provider
+                .as_deref()
+                .map(str::trim)
+                .filter(|provider| !provider.is_empty())
+            {
+                Some(provider) => {
+                    if !config.model_providers.contains_key(provider) {
+                        return Err(FunctionCallError::RespondToModel(format!(
+                            "unknown model provider `{provider}`; call list_models to see available providers"
+                        )));
+                    }
+                    provider.to_string()
+                }
+                None => {
+                    let entries = thread_model_catalog_entries(self, &config, true).await;
+                    let mut providers = entries
+                        .into_iter()
+                        .filter(|entry| entry.model == model)
+                        .map(|entry| entry.model_provider)
+                        .collect::<Vec<_>>();
+                    providers.sort();
+                    providers.dedup();
+                    match providers.as_slice() {
+                        [provider] => provider.clone(),
+                        [] => {
+                            return Err(FunctionCallError::RespondToModel(format!(
+                                "no catalog entry offers model `{model}`; call list_models and pass modelProvider explicitly"
+                            )));
+                        }
+                        providers => {
+                            return Err(FunctionCallError::RespondToModel(format!(
+                                "model `{model}` is offered by multiple providers ({}); call list_models and pass modelProvider explicitly",
+                                providers.join(", ")
+                            )));
+                        }
+                    }
+                }
+            };
+            let run_config = protocol::protocol::ThreadRunConfig {
+                model,
+                model_provider,
+                reasoning_effort: selection
+                    .reasoning_effort
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|effort| !effort.is_empty())
+                    .map(protocol::openai_models::ReasoningEffort::from),
+                service_tier: selection
+                    .service_tier
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|tier| !tier.is_empty())
+                    .map(str::to_string),
+            };
+            session
+                .update_run_config(run_config.clone())
+                .await
+                .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?;
+            // `update_run_config` persists the durable rollout fact; notify the
+            // live event stream so app-server can broadcast
+            // `thread/runConfig/updated` to subscribed clients.
+            let _ = session
+                .get_tx_event()
+                .send(Event {
+                    id: turn.sub_id.clone(),
+                    msg: EventMsg::ThreadRunConfigUpdated(ThreadRunConfigUpdatedEvent {
+                        run_config: run_config.clone(),
+                    }),
+                })
+                .await;
+            Ok(run_config)
         })
     }
 }

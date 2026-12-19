@@ -172,6 +172,7 @@ use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadRollbackParams;
 use app_server_protocol::ThreadRunConfigSetParams;
 use app_server_protocol::ThreadRunConfigSetResponse;
+use app_server_protocol::ThreadRunConfigUpdatedNotification;
 use app_server_protocol::ThreadSetNameParams;
 use app_server_protocol::ThreadSetNameResponse;
 use app_server_protocol::ThreadShellCommandParams;

@@ -98,6 +98,11 @@ const {
   normalizeThreadReadResponse,
 } = require("./threadReadResponse.cjs");
 const {
+  normalizeRunConfig,
+  threadRunConfigFromNotification,
+  buildThreadRunConfigUpdatedNotification,
+} = require("./runConfigNotification.cjs");
+const {
   browserPanelWebPreferences,
   browserSessionPartition,
 } = require("./browserPanelConfig.cjs");
@@ -621,14 +626,6 @@ const browserMcpAdapter = {
   },
   appExit: (code) =>
     exitPayloadAfterOwnedChildrenStopped(code, "Runtime restart"),
-  // Client MCP `list_models` / `set_model`: thin proxies over the same
-  // app-server RPCs the renderer IPC uses. No catalog copy, no extra state.
-  listModels: async ({ includeHidden = false, cursor } = {}) =>
-    appServerClient.request("model/list", {
-      includeHidden: Boolean(includeHidden),
-      ...(typeof cursor === "string" && cursor ? { cursor } : {}),
-    }),
-  setThreadRunConfig: (payload) => setThreadRunConfig(payload),
 };
 const browserMcpTools = createBrowserMcpTools(browserMcpAdapter);
 const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
@@ -1430,6 +1427,7 @@ appServerClient.on("notification", (notification) => {
     );
   }
   const normalizedNotification = normalizeNotification(notification);
+  rememberRunConfigFromNotification(normalizedNotification);
   routeTerminalNotification(normalizedNotification);
   // The started event carries a server-generated resume capability. Keep it
   // in Electron main-process state rather than exposing it to renderer IPC.
@@ -1467,6 +1465,7 @@ function routeRemoteNotification(threadId, notification) {
   }
   const scoped = remoteThreadRegistry.scopeResolvedNotification(threadId, notification);
   const normalized = normalizeNotification(scoped);
+  rememberRunConfigFromNotification(normalized);
   broadcast(
     "codex:notification",
     buildRemoteNotificationEnvelope(threadId, normalized),
@@ -5452,6 +5451,37 @@ function applyPersistedRunConfig(thread, runConfig) {
   };
 }
 
+function rememberRunConfigFromNotification(notification) {
+  const update = threadRunConfigFromNotification(notification);
+  if (!update) {
+    return;
+  }
+  rememberThreadRuntime(update.threadId, {
+    model: update.runConfig.model,
+    modelProvider: update.runConfig.modelProvider,
+    reasoningEffort: update.runConfig.reasoningEffort,
+    serviceTier: update.runConfig.serviceTier,
+  });
+}
+
+function broadcastThreadRunConfigUpdated(threadId, runConfig) {
+  const notification = buildThreadRunConfigUpdatedNotification(
+    threadId,
+    runConfig,
+  );
+  if (!notification) {
+    return;
+  }
+  if (threadTransport.isRemoteThread(threadId)) {
+    broadcast(
+      "codex:notification",
+      buildRemoteNotificationEnvelope(threadId, notification),
+    );
+    return;
+  }
+  broadcast("codex:notification", notification);
+}
+
 async function unsubscribeThread(threadId) {
   const response = await threadTransport.request(threadId, "thread/unsubscribe", {
     threadId,
@@ -5503,9 +5533,8 @@ function rememberThreadRuntime(threadId, runtime) {
   threadRuntimeById.set(threadId, runtime);
 }
 
-// Shared by the renderer IPC (`codex:setThreadRunConfig`) and the client MCP
-// `set_model` tool so both paths validate, persist, and update the cached
-// thread runtime identically.
+// Renderer IPC (`codex:setThreadRunConfig`): validate, persist, and update
+// the cached thread runtime for one thread.
 async function setThreadRunConfig(payload) {
   const model = typeof payload?.model === "string" ? payload.model.trim() : "";
   const modelProvider =
@@ -5530,6 +5559,7 @@ async function setThreadRunConfig(payload) {
     reasoningEffort: response.runConfig.reasoningEffort ?? null,
     serviceTier: response.runConfig.serviceTier ?? null,
   });
+  broadcastThreadRunConfigUpdated(payload.threadId, response.runConfig);
   return { ok: true, runConfig: response.runConfig };
 }
 
@@ -5549,6 +5579,16 @@ function normalizeNotification(notification) {
       params: {
         ...notification.params,
         skills: (notification.params.skills ?? []).map(normalizeThreadSkillUsage),
+      },
+    };
+  }
+
+  if (notification.method === "thread/runConfig/updated") {
+    return {
+      ...notification,
+      params: {
+        ...notification.params,
+        runConfig: normalizeRunConfig(notification.params?.runConfig),
       },
     };
   }

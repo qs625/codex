@@ -44,6 +44,117 @@ async fn rejected_absent_config_write_does_not_create_config() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn prune_stale_model_options_removes_only_absent_remote_models_for_provider() -> Result<()> {
+    let tmp = tempdir()?;
+    std::fs::write(
+        config_path(&tmp),
+        r#"
+model = "active-model"
+model_provider = "traex"
+model_options = [
+  { model = "remote-kept", provider = "traex", context_window = 111 },
+  { model = "remote-gone", provider = "traex" },
+  { model = "other-gone", provider = "other" },
+  { model = "active-model", provider = "traex" },
+]
+"#,
+    )?;
+    let service = unmanaged_service(&tmp);
+    let removed = service
+        .prune_stale_model_options(
+            "traex",
+            &["remote-kept".to_string()],
+            Some("active-model"),
+        )
+        .await?;
+    assert_eq!(removed, 1);
+    let saved: toml::Value = toml::from_str(&std::fs::read_to_string(config_path(&tmp))?)?;
+    let options = saved["model_options"].as_array().unwrap();
+    let models: Vec<&str> = options
+        .iter()
+        .map(|row| row["model"].as_str().unwrap())
+        .collect();
+    assert_eq!(models, vec!["remote-kept", "other-gone", "active-model"]);
+    assert_eq!(options[0]["context_window"].as_integer(), Some(111));
+    assert_eq!(saved["model"].as_str(), Some("active-model"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn prune_stale_model_options_requires_recorded_remote_catalog() -> Result<()> {
+    let tmp = tempdir()?;
+    std::fs::write(
+        config_path(&tmp),
+        r#"
+model = "active-model"
+model_provider = "traex"
+model_options = [
+  { model = "remote-gone", provider = "traex" },
+]
+"#,
+    )?;
+    let service = unmanaged_service(&tmp);
+    let config = service.load_latest_config(None).await?;
+    let removed = service
+        .prune_stale_model_options_from_remote_catalog(&config)
+        .await;
+    assert_eq!(removed, 0, "no remote refresh recorded yet");
+    let before = std::fs::read_to_string(config_path(&tmp))?;
+    assert!(before.contains("remote-gone"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn prune_stale_model_options_from_remote_catalog_prunes_per_provider() -> Result<()> {
+    let tmp = tempdir()?;
+    std::fs::write(
+        config_path(&tmp),
+        r#"
+model = "active-model"
+model_provider = "traex"
+model_options = [
+  { model = "remote-kept", provider = "traex", context_window = 222 },
+  { model = "remote-gone", provider = "traex" },
+  { model = "other-gone", provider = "other" },
+]
+
+[model_providers.traex]
+name = "TRAEX"
+base_url = "https://traex.example/v1"
+wire_api = "responses"
+
+[model_providers.other]
+name = "Other"
+base_url = "https://other.example/v1"
+wire_api = "responses"
+"#,
+    )?;
+    model_service::remote_catalog::record_remote_model_catalog(
+        tmp.path(),
+        "traex",
+        vec!["remote-kept".to_string()],
+    );
+    model_service::remote_catalog::record_remote_model_catalog(
+        tmp.path(),
+        "other",
+        vec!["other-kept".to_string()],
+    );
+    let service = unmanaged_service(&tmp);
+    let config = service.load_latest_config(None).await?;
+    let removed = service
+        .prune_stale_model_options_from_remote_catalog(&config)
+        .await;
+    assert_eq!(removed, 2);
+    let saved: toml::Value = toml::from_str(&std::fs::read_to_string(config_path(&tmp))?)?;
+    let options = saved["model_options"].as_array().unwrap();
+    assert_eq!(options.len(), 1);
+    assert_eq!(options[0]["model"].as_str(), Some("remote-kept"));
+    assert_eq!(options[0]["context_window"].as_integer(), Some(222));
+    assert_eq!(saved["model"].as_str(), Some("active-model"));
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn independent_managers_serialize_same_version_writes() -> Result<()> {
     let tmp = tempdir()?;

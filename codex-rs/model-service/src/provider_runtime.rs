@@ -301,11 +301,14 @@ impl ModelProvider for ConfiguredModelProvider {
                     defaults.clone(),
                 ));
                 if provider_id == OPENAI_PROVIDER_ID {
-                    Arc::new(OpenAiModelsManager::new(
-                        codex_home,
-                        endpoint,
-                        self.auth_manager.clone(),
-                    ))
+                    Arc::new(
+                        OpenAiModelsManager::new(
+                            codex_home,
+                            endpoint,
+                            self.auth_manager.clone(),
+                        )
+                        .with_catalog_provider_id(provider_id),
+                    )
                 } else if refreshes_provider_catalog(
                     defaults.as_ref(),
                     &self.info,

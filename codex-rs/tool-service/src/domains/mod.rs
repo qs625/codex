@@ -9,6 +9,7 @@ pub(crate) mod function;
 pub(crate) mod goal;
 pub(crate) mod image_generation;
 pub(crate) mod mcp;
+pub(crate) mod model;
 pub(crate) mod runtime_state;
 
 use crate::planning::merge_tool_specs_into_namespaces;
@@ -39,6 +40,7 @@ pub(crate) enum ToolDomain {
     Goal,
     ImageGeneration,
     Mcp,
+    Model,
     RuntimeState,
     Legacy,
 }
@@ -53,6 +55,8 @@ pub(crate) fn classify_tool_name(
         ToolDomain::ImageGeneration
     } else if mcp::owns_tool_name(request, tool_name) {
         ToolDomain::Mcp
+    } else if model::owns_tool_name(request, tool_name) {
+        ToolDomain::Model
     } else if agent::owns_tool_name(request, tool_name) {
         ToolDomain::Agent
     } else if exec_command::owns_tool_name(request, tool_name) {
@@ -158,6 +162,7 @@ pub(crate) fn model_visible_nested_specs(request: &TypedToolSpecRequest<'_>) -> 
     specs.extend(goal::specs(request));
     specs.extend(image_generation::specs(request));
     specs.extend(mcp::specs(request));
+    specs.extend(model::specs(request));
 
     merge_tool_specs_into_namespaces(specs)
 }

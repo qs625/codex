@@ -715,11 +715,39 @@ pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
     fn active_event_subscriptions(&self) -> Arc<ActiveEventSubscriptionTracker>;
 }
 
+/// One model entry visible to the calling thread's model catalog tool.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadModelCatalogEntry {
+    pub model: String,
+    pub model_provider: String,
+    pub display_name: String,
+    pub description: String,
+    pub context_window: Option<i64>,
+    pub default_reasoning_effort: Option<String>,
+    pub supported_reasoning_efforts: Vec<String>,
+    pub is_default: bool,
+}
+
+/// Requested run-config change for the calling thread only.
+///
+/// There is deliberately no thread id: model tools may only change the current
+/// agent's own thread, never another thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadModelSelection {
+    pub model: String,
+    pub model_provider: Option<String>,
+    pub reasoning_effort: Option<String>,
+    pub service_tier: Option<String>,
+}
+
 /// Morpheus native agent runtime operations.
 ///
 /// Thread hierarchy, inter-agent routing and agent identity are client-owned;
-/// the only remaining native operation is updating this thread's durable agent
-/// role (description + developer instructions).
+/// the native operations cover updating this thread's durable agent role
+/// (description + developer instructions) and reading/changing this thread's
+/// own model run configuration.
 pub trait NativeAgentRuntime: Send + Sync + 'static {
     fn update_role<'a>(
         &'a self,
@@ -728,6 +756,23 @@ pub trait NativeAgentRuntime: Send + Sync + 'static {
         description: String,
         instructions: String,
     ) -> ThreadServiceFuture<'a, Result<ThreadUpdateRoleResult, FunctionCallError>>;
+
+    /// List the models available to this thread's own session/provider set.
+    fn list_models<'a>(
+        &'a self,
+        turn: Arc<dyn ThreadTurnCapability>,
+        include_hidden: bool,
+    ) -> ThreadServiceFuture<'a, Result<Vec<ThreadModelCatalogEntry>, FunctionCallError>>;
+
+    /// Change this thread's own model run configuration.
+    ///
+    /// The new run config is persisted on the thread, applied to the live
+    /// session, and announced through a `ThreadRunConfigUpdated` event.
+    fn set_model<'a>(
+        &'a self,
+        turn: Arc<dyn ThreadTurnCapability>,
+        selection: ThreadModelSelection,
+    ) -> ThreadServiceFuture<'a, Result<protocol::protocol::ThreadRunConfig, FunctionCallError>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

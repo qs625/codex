@@ -2258,22 +2258,107 @@ impl ThreadRequestProcessor {
         params: ThreadRunConfigSetParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let thread_id = parse_thread_id(&params.thread_id)?;
-        self.live_thread_turn
-            .update_live_thread_run_config(thread_id, params.run_config.clone())
+        let run_config = params.run_config.clone();
+        match self
+            .live_thread_turn
+            .update_live_thread_run_config(thread_id, run_config.clone())
             .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    thread_not_found_error(thread_id)
+        {
+            Ok(()) => {}
+            Err(ProtocolErr::ThreadNotFound(_)) => {
+                // A concurrent resume may load the thread while we wait for the
+                // lifecycle lock; retry the live path before persisting to an
+                // unloaded thread.
+                let _thread_lifecycle_guard = self.thread_lifecycle_locks.acquire(thread_id).await;
+                match self
+                    .live_thread_turn
+                    .update_live_thread_run_config(thread_id, run_config.clone())
+                    .await
+                {
+                    Ok(()) => {}
+                    Err(ProtocolErr::ThreadNotFound(_)) => {
+                        self.persist_run_config_for_unloaded_thread(thread_id, run_config.clone())
+                            .await?;
+                    }
+                    Err(err) => return Err(run_config_write_error(err)),
                 }
-                ProtocolErr::InvalidRequest(message) => invalid_request(message),
-                err => internal_error(format!("failed to update thread run config: {err}")),
-            })?;
+            }
+            Err(err) => return Err(run_config_write_error(err)),
+        }
+        let connection_ids = self
+            .thread_state_manager
+            .subscribed_connection_ids(thread_id)
+            .await;
+        self.outgoing
+            .send_server_notification_to_connections(
+                &connection_ids,
+                ServerNotification::ThreadRunConfigUpdated(
+                    ThreadRunConfigUpdatedNotification {
+                        thread_id: thread_id.to_string(),
+                        run_config: run_config.clone(),
+                    },
+                ),
+            )
+            .await;
         Ok(Some(
             ThreadRunConfigSetResponse {
-                run_config: params.run_config,
+                run_config,
             }
             .into(),
         ))
+    }
+
+    /// Persist a run config for a thread that has no live session in memory.
+    ///
+    /// The rollout fact is appended first because cold reads reconcile metadata
+    /// from the rollout; a DB-only write would be reverted on the next read.
+    /// The store patch then atomically writes the run config and its derived
+    /// model projection columns.
+    async fn persist_run_config_for_unloaded_thread(
+        &self,
+        thread_id: ThreadId,
+        run_config: protocol::protocol::ThreadRunConfig,
+    ) -> Result<(), JSONRPCErrorError> {
+        let stored_thread = self
+            .thread_store
+            .read_thread(StoreReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .map_err(|err| match err {
+                ThreadStoreError::ThreadNotFound { .. } => thread_not_found_error(thread_id),
+                ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+                err => internal_error(format!("failed to read thread {thread_id}: {err}")),
+            })?;
+        if let Some(rollout_path) = stored_thread.rollout_path {
+            rollout::append_rollout_item_to_path(
+                &rollout_path,
+                &RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+                    protocol::protocol::ThreadRunConfigUpdatedEvent {
+                        run_config: run_config.clone(),
+                    },
+                )),
+            )
+            .await
+            .map_err(|err| {
+                internal_error(format!("failed to persist thread run config: {err}"))
+            })?;
+        }
+        self.persisted_thread_metadata_runtime
+            .update_persisted_thread_metadata(
+                thread_id,
+                StoreThreadMetadataPatch {
+                    run_config: Some(run_config),
+                    run_config_patch_mode: StoreRunConfigPatchMode::DeriveModelColumns,
+                    ..Default::default()
+                },
+                /*include_archived*/ false,
+            )
+            .await
+            .map_err(run_config_write_error)?;
+        Ok(())
     }
 
     pub(crate) async fn thread_turns_list(

@@ -14499,6 +14499,26 @@
           "properties": {
             "method": {
               "enum": [
+                "thread/runConfig/updated"
+              ],
+              "title": "Thread/runConfig/updatedNotificationMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/ThreadRunConfigUpdatedNotification"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "title": "Thread/runConfig/updatedNotification",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "enum": [
                 "thread/goal/updated"
               ],
               "title": "Thread/goal/updatedNotificationMethod",
@@ -20331,6 +20351,21 @@
         "runConfig"
       ],
       "title": "ThreadRunConfigSetResponse",
+      "type": "object"
+    },
+    "ThreadRunConfigUpdatedNotification": {
+      "properties": {
+        "runConfig": {
+          "$ref": "#/definitions/ThreadRunConfig"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runConfig",
+        "threadId"
+      ],
       "type": "object"
     },
     "ThreadSetNameParams": {

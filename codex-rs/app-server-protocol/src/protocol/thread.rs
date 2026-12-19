@@ -1200,6 +1200,15 @@ pub struct ThreadRunConfigSetResponse {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ThreadRunConfigUpdatedNotification {
+    pub thread_id: String,
+    pub run_config: protocol::protocol::ThreadRunConfig,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ThreadClientRecoveryRecordParams {
     pub thread_id: String,
     pub recovery_id: String,

@@ -328,6 +328,18 @@ impl ConfigRequestProcessor {
         };
         let verified_cwd = context.unavailable_reason.is_none().then(|| context.cwd.clone()).flatten();
         let scope_available = params.scope == ConfigWorkspaceScope::User || verified_cwd.is_some();
+        // A successful remote `/models` refresh may have recorded an
+        // authoritative catalog; prune stale `model_options` before projecting
+        // this read so the workspace reflects the cleaned file. Never fetches.
+        if let Ok(config) = self
+            .config_manager
+            .load_latest_config(verified_cwd.as_ref().map(|cwd| cwd.as_path().to_path_buf()))
+            .await
+        {
+            self.config_manager
+                .prune_stale_model_options_from_remote_catalog(&config)
+                .await;
+        }
         let mut layers = self.config_manager.load_config_layers(verified_cwd.clone()).await
             .map_err(|error| internal_error(format!("Failed to read config context: {error}")))?;
         before_capture();

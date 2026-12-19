@@ -3018,6 +3018,26 @@ function App() {
           }));
           break;
         }
+        case "thread/runConfig/updated": {
+          const notification = params as {
+            threadId: string;
+            runConfig: {
+              model: string;
+              modelProvider: string;
+              reasoningEffort?: string | null;
+              serviceTier?: string | null;
+            };
+          };
+          if (notification?.threadId && notification?.runConfig) {
+            updateThreadRunConfigLocally(notification.threadId, {
+              model: notification.runConfig.model,
+              modelProvider: notification.runConfig.modelProvider,
+              reasoningEffort: notification.runConfig.reasoningEffort ?? null,
+              serviceTier: notification.runConfig.serviceTier ?? null,
+            });
+          }
+          break;
+        }
         case "thread/tokenUsage/updated": {
           const notification = params as {
             threadId: string;

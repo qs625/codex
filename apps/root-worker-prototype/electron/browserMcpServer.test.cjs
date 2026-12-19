@@ -306,8 +306,6 @@ test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_a
       "schedule_unsubscribe",
       "schedule_list",
       "request_runtime_restart",
-      "list_models",
-      "set_model",
       "request_user_input",
     ]);
     const task = listed.find((tool) => tool.name === "manage_project_tasks");
@@ -317,11 +315,6 @@ test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_a
     assert.match(reply.description, /channel that delivers an answer for an inbound client input/);
     assert.match(reply.description, /lark_reply_message/);
     assert.match(reply.description, /not shown as a reply/);
-    const listModels = listed.find((tool) => tool.name === "list_models");
-    assert.equal(listModels.inputSchema.properties.includeHidden.type, "boolean");
-    const setModel = listed.find((tool) => tool.name === "set_model");
-    assert.deepEqual(setModel.inputSchema.required, ["model"]);
-    assert.equal(setModel.inputSchema.properties.threadId.type, "string");
     const userInput = listed.find((tool) => tool.name === "request_user_input");
     assert.equal(userInput.annotations.readOnlyHint, true);
     assert.deepEqual(userInput.inputSchema.required, ["questions"]);

@@ -492,6 +492,14 @@ pub(super) fn core_thread_write_error(operation: &str, err: ProtocolErr) -> JSON
     }
 }
 
+pub(super) fn run_config_write_error(err: ProtocolErr) -> JSONRPCErrorError {
+    match err {
+        ProtocolErr::ThreadNotFound(thread_id) => thread_not_found_error(thread_id),
+        ProtocolErr::InvalidRequest(message) => invalid_request(message),
+        err => internal_error(format!("failed to update thread run config: {err}")),
+    }
+}
+
 pub(super) fn thread_store_archive_error(
     operation: &str,
     err: ThreadStoreError,

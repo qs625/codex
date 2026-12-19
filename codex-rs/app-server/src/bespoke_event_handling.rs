@@ -56,6 +56,7 @@ use app_server_protocol::ThreadNameUpdatedNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadRollbackResponse;
+use app_server_protocol::ThreadRunConfigUpdatedNotification;
 use app_server_protocol::ThreadSkillsUpdatedNotification;
 use app_server_protocol::ThreadTokenUsage;
 use app_server_protocol::ThreadTokenUsageUpdatedNotification;
@@ -907,6 +908,22 @@ pub(crate) async fn apply_bespoke_event_handling(
 
                     outgoing.send_response(request_id, response).await;
                 }
+            }
+            EventMsg::ThreadRunConfigUpdated(run_config_event) => {
+                // A run-config change applied inside a running turn (for
+                // example by the built-in `set_model` tool) persists its
+                // durable rollout fact in the session; announce it here so
+                // subscribed clients receive `thread/runConfig/updated` just
+                // like the `thread/runConfig/set` RPC path.
+                let notification = ThreadRunConfigUpdatedNotification {
+                    thread_id: conversation_id.to_string(),
+                    run_config: run_config_event.run_config,
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::ThreadRunConfigUpdated(
+                        notification,
+                    ))
+                    .await;
             }
             EventMsg::ThreadGoalUpdated(thread_goal_event) => {
                 let notification = ThreadGoalUpdatedNotification {
