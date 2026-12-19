@@ -1,14 +1,14 @@
 use std::path::PathBuf;
 
 use protocol::ThreadId;
-use protocol::protocol::ThreadMemoryMode;
-use rollout::RolloutConfig;
 use rollout::RolloutRecorder;
 use rollout::RolloutRecorderParams;
 use tracing::warn;
 
 use super::LocalThreadStore;
 use super::create_thread;
+use super::helpers::local_thread_cwd;
+use super::helpers::rollout_config_for_metadata;
 use crate::AppendThreadItemsParams;
 use crate::CreateThreadParams;
 use crate::ReadThreadParams;
@@ -51,20 +51,8 @@ pub(super) async fn resume_thread(
                 })?
         }
     };
-    let cwd = params
-        .metadata
-        .cwd
-        .clone()
-        .ok_or_else(|| ThreadStoreError::InvalidRequest {
-            message: "local thread store requires a cwd".to_string(),
-        })?;
-    let config = RolloutConfig {
-        codex_home: store.config.codex_home.clone(),
-        sqlite_home: store.config.sqlite_home.clone(),
-        cwd,
-        model_provider_id: params.metadata.model_provider.clone(),
-        generate_memories: matches!(params.metadata.memory_mode, ThreadMemoryMode::Enabled),
-    };
+    let cwd = local_thread_cwd(params.metadata.cwd.clone())?;
+    let config = rollout_config_for_metadata(store, &params.metadata, cwd);
     let recorder = RolloutRecorder::new(&config, RolloutRecorderParams::resume(rollout_path))
         .await
         .map_err(|err| ThreadStoreError::Internal {
