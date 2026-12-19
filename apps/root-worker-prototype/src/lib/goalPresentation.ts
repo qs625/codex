@@ -2,7 +2,7 @@ import type { ThreadGoal } from "../types";
 
 export type GoalActionKind = "set" | "pause" | "resume" | "clear";
 
-export type GoalKey =
+type GoalKey =
   | "pause"
   | "pauseGoal"
   | "resume"
@@ -16,7 +16,7 @@ export type GoalKey =
   | "budgetLimited"
   | "goalComplete";
 
-export type GoalTranslator = (key: GoalKey) => string;
+type GoalTranslator = (key: GoalKey) => string;
 
 export function getGoalPrimaryAction(goal: ThreadGoal | null, t: GoalTranslator) {
   if (!goal) {

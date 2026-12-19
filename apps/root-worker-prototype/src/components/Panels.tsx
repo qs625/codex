@@ -89,7 +89,6 @@ import {
   type ConversationSearchResponse,
 } from "../lib/conversationSearch";
 import type {
-  AppDomAnnotationDraft,
   ConversationAnnotationDraft,
 } from "../lib/browserAnnotation";
 import { isAppDomAnnotationDraft } from "../lib/browserAnnotation";

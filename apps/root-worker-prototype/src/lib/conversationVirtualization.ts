@@ -37,7 +37,7 @@ type ConversationVirtualRow =
 /// before the first cell); `height` is its fixed pixel height. Extra rows carry
 /// their own stable `id` and are laid out with the same `CONVERSATION_ROW_GAP`
 /// as regular rows so they read as part of the transcript.
-export type ConversationExtraRow = {
+type ConversationExtraRow = {
   index: number;
   id: string;
   height: number;
