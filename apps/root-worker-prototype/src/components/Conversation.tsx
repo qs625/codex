@@ -33,6 +33,7 @@ import { emptyDraft, type UserInputDraft } from "../lib/userInputRequests";
 import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { annotationDisplayContent } from "../lib/conversationUserInput";
 import { isExternalHttpUrl } from "../lib/approvalRequests";
+import { usePatchCompletionAnnouncement } from "../lib/usePatchCompletionAnnouncement";
 import { ZoomableImage } from "./ZoomableImage";
 import {
   Counts,
@@ -1238,26 +1239,13 @@ function GroupedPatchRow({
   const listId = `grouped-patch-${useId()}`;
   const rowRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const previousStatus = useRef(item.status);
-  const announced = useRef(false);
   const [isOpen, setIsOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
   const status = patchStatus(item);
   const statusClass = patchStatusClass(status);
   const label = patchStatusLabel(t, status);
   const { total } = patchTotals(item);
   const hasFiles = item.changes.length > 0;
-  useEffect(() => {
-    if (
-      previousStatus.current === "inProgress" &&
-      ["completed", "failed", "declined"].includes(item.status) &&
-      !announced.current
-    ) {
-      announced.current = true;
-      setAnnouncement(`apply_patch · ${label}`);
-    }
-    previousStatus.current = item.status;
-  }, [item.status, label]);
+  const announcement = usePatchCompletionAnnouncement(item.status, label);
   return (
     <div
       className="tool-v3-patch"
