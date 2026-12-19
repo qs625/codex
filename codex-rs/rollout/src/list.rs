@@ -2005,9 +2005,9 @@ async fn find_thread_path_by_id_str_in_subdir(
     state_db_ctx: Option<&dyn state_api::StateDbRuntime>,
 ) -> io::Result<Option<PathBuf>> {
     // Validate UUID format early.
-    if Uuid::parse_str(id_str).is_err() {
+    let Ok(thread_id) = ThreadId::from_string(id_str) else {
         return Ok(None);
-    }
+    };
 
     // Prefer DB lookup, then fall back to rollout file search.
     // TODO(jif): sqlite migration phase 1
@@ -2016,11 +2016,8 @@ async fn find_thread_path_by_id_str_in_subdir(
         ARCHIVED_SESSIONS_SUBDIR => Some(true),
         _ => None,
     };
-    let thread_id = ThreadId::from_string(id_str).ok();
     let mut fallback_reason = state_db_ctx.is_none().then_some("db_unavailable");
-    if let Some(state_db_ctx) = state_db_ctx
-        && let Some(thread_id) = thread_id
-    {
+    if let Some(state_db_ctx) = state_db_ctx {
         match state_db_ctx
             .find_rollout_path_by_id(thread_id, archived_only)
             .await
@@ -2096,15 +2093,8 @@ async fn find_thread_path_by_id_str_in_subdir(
         // than an unverified path that might belong to another thread.
         return Ok(None);
     }
-    // Ownership of any candidate path is verified against `session_meta.id`, so
-    // we need the concrete id. `id_str` was already validated as a UUID above,
-    // so this is a defensive guard rather than a reachable branch.
-    let Some(thread_id) = thread_id else {
-        return Ok(None);
-    };
-    // This is safe because we know the values are valid.
-    #[allow(clippy::unwrap_used)]
-    let limit = NonZero::new(1).unwrap();
+    // Ask for at most one match; `NonZero::<usize>::MIN` is 1.
+    let limit = NonZero::<usize>::MIN;
     let options = file_search_lib::FileSearchOptions {
         limit,
         compute_indices: false,
