@@ -326,7 +326,7 @@ impl NativeAgentRuntime for ThreadService {
             session
                 .update_run_config(run_config.clone())
                 .await
-                .map_err(FunctionCallError::RespondToModel)?;
+                .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?;
             // `update_run_config` persists the durable rollout fact; notify the
             // live event stream so app-server can broadcast
             // `thread/runConfig/updated` to subscribed clients.

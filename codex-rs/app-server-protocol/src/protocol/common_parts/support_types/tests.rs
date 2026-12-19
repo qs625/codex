@@ -359,7 +359,10 @@ fn serialize_thread_run_config_updated_notification() -> Result<()> {
     );
     let round_trip: ServerNotification =
         serde_json::from_value(serde_json::to_value(&notification)?)?;
-    assert_eq!(round_trip, notification);
+    assert_eq!(
+        serde_json::to_value(&round_trip)?,
+        serde_json::to_value(&notification)?,
+    );
     Ok(())
 }
 
