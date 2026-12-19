@@ -27,7 +27,6 @@ use permissions_service_api::PermissionsServiceApi;
 use protocol::openai_models::ConfigShellToolType;
 use protocol::protocol::AskForApproval;
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 use thread_service_api::SharedToolTurnDiffTracker;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
@@ -39,6 +38,8 @@ use tool_service_api::ToolCall;
 use tool_service_api::ToolOutput;
 
 use crate::context::TypedToolSpecRequest;
+use crate::support::parse_function_arguments as parse_arguments;
+use crate::support::parse_function_arguments_with_base_path as parse_arguments_with_base_path;
 use crate::domains::apply_patch::apply_granted_permissions_from_grants;
 use crate::domains::apply_patch::implicit_granted_permissions;
 use crate::domains::apply_patch::intercept_apply_patch;
@@ -454,26 +455,6 @@ fn output_notification_interval_from_args(
     resolve_output_notification_interval_ms(interval_ms)
         .map(std::time::Duration::from_millis)
         .map_err(FunctionCallError::RespondToModel)
-}
-
-fn parse_arguments<T>(arguments: &str) -> Result<T, FunctionCallError>
-where
-    T: DeserializeOwned,
-{
-    serde_json::from_str(arguments).map_err(|err| {
-        FunctionCallError::RespondToModel(format!("failed to parse function arguments: {err}"))
-    })
-}
-
-fn parse_arguments_with_base_path<T>(
-    arguments: &str,
-    base_path: &utils_absolute_path::AbsolutePathBuf,
-) -> Result<T, FunctionCallError>
-where
-    T: DeserializeOwned,
-{
-    let _guard = utils_absolute_path::AbsolutePathBufGuard::new(base_path);
-    parse_arguments(arguments)
 }
 
 fn post_unified_exec_tool_use_payload(

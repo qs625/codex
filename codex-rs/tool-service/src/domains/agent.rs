@@ -26,6 +26,7 @@ use tool_service_api::ToolPayload;
 
 use crate::context::TypedToolSpecRequest;
 use crate::support::function_tool_json_output;
+use crate::support::parse_function_arguments as parse_arguments;
 
 // The inter-agent collaboration tools (spawn_agent / followup_task / list_agents
 // / read_agent / close_agent) were removed from the model-visible surface: thread
@@ -296,15 +297,6 @@ fn function_arguments(call: &ToolCall) -> Result<String, FunctionCallError> {
             call.tool_name
         ))),
     }
-}
-
-fn parse_arguments<T>(arguments: &str) -> Result<T, FunctionCallError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    serde_json::from_str(arguments).map_err(|err| {
-        FunctionCallError::RespondToModel(format!("failed to parse function arguments: {err}"))
-    })
 }
 
 #[cfg(test)]

@@ -89,6 +89,26 @@ where
     })
 }
 
+pub(crate) fn parse_function_arguments<T>(arguments: &str) -> Result<T, FunctionCallError>
+where
+    T: serde::de::DeserializeOwned,
+{
+    serde_json::from_str(arguments).map_err(|err| {
+        FunctionCallError::RespondToModel(format!("failed to parse function arguments: {err}"))
+    })
+}
+
+pub(crate) fn parse_function_arguments_with_base_path<T>(
+    arguments: &str,
+    base_path: &AbsolutePathBuf,
+) -> Result<T, FunctionCallError>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let _guard = utils_absolute_path::AbsolutePathBufGuard::new(base_path);
+    parse_function_arguments(arguments)
+}
+
 pub(crate) fn now_unix_timestamp_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

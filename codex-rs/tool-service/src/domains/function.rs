@@ -11,7 +11,6 @@ use crate::planning::dynamic_tool_to_responses_api_tool;
 use crate::planning::hosted_model_tool_specs;
 use crate::planning::request_permissions_tool_description;
 use sandboxing_api::policy_transforms::normalize_additional_permissions;
-use utils_absolute_path::AbsolutePathBufGuard;
 use utils_image::PromptImageMode;
 use utils_image::load_for_prompt_bytes;
 use protocol::dynamic_tools::DynamicToolSpec;
@@ -27,7 +26,6 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::ViewImageToolCallEvent;
 use protocol::request_permissions::RequestPermissionsArgs;
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::Value as JsonValue;
 use thread_service_api::ThreadTurnCapability;
@@ -42,6 +40,7 @@ use tool_service_api::ToolPayload;
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
 use crate::support::parse_tool_arguments;
+use crate::support::parse_function_arguments_with_base_path as parse_arguments_with_base_path;
 
 const REQUEST_PERMISSIONS_TOOL_NAME: &str = "request_permissions";
 const VIEW_IMAGE_UNSUPPORTED_MESSAGE: &str =
@@ -326,19 +325,6 @@ fn dynamic_tool_to_spec(tool: &DynamicToolSpec) -> Option<ToolSpec> {
             tools: vec![ResponsesApiNamespaceTool::Function(output_tool)],
         }),
         None => ToolSpec::Function(output_tool),
-    })
-}
-
-fn parse_arguments_with_base_path<T>(
-    arguments: &str,
-    base_path: &utils_absolute_path::AbsolutePathBuf,
-) -> Result<T, FunctionCallError>
-where
-    T: DeserializeOwned,
-{
-    let _guard = AbsolutePathBufGuard::new(base_path);
-    serde_json::from_str(arguments).map_err(|err| {
-        FunctionCallError::RespondToModel(format!("failed to parse function arguments: {err}"))
     })
 }
 
