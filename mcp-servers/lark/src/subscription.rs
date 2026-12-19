@@ -16,8 +16,6 @@
 //!   restarting unboundedly in-place.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use rmcp::model::ExtensionCapabilities;
@@ -75,9 +73,8 @@ impl Subscriber {
         app_id: Option<String>,
         profile: Option<String>,
     ) -> Self {
-        let restart_allowed = Arc::new(AtomicBool::new(true));
         let task = tokio::spawn(async move {
-            run_supervisor(router, app_id, profile, restart_allowed).await;
+            run_supervisor(router, app_id, profile, true).await;
         });
         Self { task }
     }
@@ -111,7 +108,7 @@ async fn run_supervisor(
     router: Arc<InboundRouter>,
     app_id: Option<String>,
     profile: Option<String>,
-    restart_allowed: Arc<AtomicBool>,
+    restart_allowed: bool,
 ) {
     let identity = Identity::Bot;
     if let Err(err) = run_once(
@@ -126,7 +123,7 @@ async fn run_supervisor(
     }
 
     // Exactly one restart for the server lifetime.
-    if restart_allowed.swap(false, Ordering::SeqCst) {
+    if restart_allowed {
         tracing::info!("restarting lark-cli event consumer once after exit");
         if let Err(err) = run_once(
             identity,

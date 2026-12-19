@@ -667,13 +667,7 @@ impl ServerHandler for LarkMcpServer {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
         let tool_name = request.name.to_string();
-        let value = Value::Object(
-            request
-                .arguments
-                .unwrap_or_default()
-                .into_iter()
-                .collect::<serde_json::Map<String, Value>>(),
-        );
+        let value = Value::Object(request.arguments.unwrap_or_default());
         // The thread identity travels per request as `params._meta.threadId`,
         // so one shared server session can serve several threads. rmcp hoists
         // the request-level `_meta` into the context, so read it there.

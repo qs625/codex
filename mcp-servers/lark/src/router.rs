@@ -23,6 +23,7 @@
 //!   session churn never loses inbound messages.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -82,7 +83,6 @@ impl Delivery for Peer<RoleServer> {
 /// Opaque identity handle for one session's delivery sink. `Drop` presents it
 /// to [`InboundRouter::unregister_thread`], which removes the peer only if the
 /// handle still matches, so an old session never deletes a newer one.
-#[derive(Clone)]
 pub struct SessionHandle {
     delivery: Arc<dyn Delivery>,
 }
@@ -161,10 +161,10 @@ pub struct InboundRouter {
     /// successful bind; used only so the hot register/unregister path can
     /// reconcile synchronously without an async DB read under a lock. It is
     /// never an independent source of truth: every entry originates from the DB.
-    bound_apps: Mutex<HashMap<ConsumerKey, ()>>,
+    bound_apps: Mutex<HashSet<ConsumerKey>>,
     /// Threads with a pending-flush task currently running, so two rapid
     /// registrations cannot both read and re-deliver the same buffered rows.
-    flushing: Mutex<std::collections::HashSet<String>>,
+    flushing: Mutex<HashSet<String>>,
     spawner: Arc<dyn ConsumerSpawner>,
 }
 
@@ -179,8 +179,8 @@ impl InboundRouter {
             peers: Mutex::new(HashMap::new()),
             push_peer: Mutex::new(None),
             consumers: Mutex::new(HashMap::new()),
-            bound_apps: Mutex::new(HashMap::new()),
-            flushing: Mutex::new(std::collections::HashSet::new()),
+            bound_apps: Mutex::new(HashSet::new()),
+            flushing: Mutex::new(HashSet::new()),
             spawner,
         }
     }
@@ -351,9 +351,9 @@ impl InboundRouter {
         let Ok(mut consumers) = self.consumers.lock() else {
             return;
         };
-        let mut wanted: HashMap<ConsumerKey, ()> = HashMap::new();
+        let mut wanted: HashSet<ConsumerKey> = HashSet::new();
         if let Ok(bound) = self.bound_apps.lock() {
-            wanted.extend(bound.iter().map(|(key, ())| (key.clone(), ())));
+            wanted.extend(bound.iter().cloned());
         }
         // Also keep consumers for apps that have a live peer but are not (yet)
         // persisted, so registration before the binding write still spawns.
@@ -363,14 +363,14 @@ impl InboundRouter {
             };
             for entry in peers.values() {
                 if let Some(app_id) = entry.app_id.clone() {
-                    wanted.insert(ConsumerKey::new(app_id, entry.profile.clone()), ());
+                    wanted.insert(ConsumerKey::new(app_id, entry.profile.clone()));
                 }
             }
         }
         // Drop finished consumers so a new registration respawns instead of
         // being blocked forever by a stale (dead) handle.
-        consumers.retain(|key, subscriber| wanted.contains_key(key) && !subscriber.is_finished());
-        for key in wanted.into_keys() {
+        consumers.retain(|key, subscriber| wanted.contains(key) && !subscriber.is_finished());
+        for key in wanted {
             if consumers.contains_key(&key) {
                 continue;
             }
@@ -399,9 +399,9 @@ impl InboundRouter {
                 return;
             }
         };
-        let refreshed: HashMap<ConsumerKey, ()> = apps
+        let refreshed: HashSet<ConsumerKey> = apps
             .into_iter()
-            .map(|(app_id, profile)| (ConsumerKey::new(app_id, profile), ()))
+            .map(|(app_id, profile)| ConsumerKey::new(app_id, profile))
             .collect();
         if let Ok(mut bound) = self.bound_apps.lock() {
             *bound = refreshed;
@@ -426,10 +426,7 @@ impl InboundRouter {
                 // Only drop the handle if it is the one that actually finished;
                 // a concurrently spawned replacement must survive.
                 if let Ok(mut consumers) = router.consumers.lock()
-                    && consumers
-                        .get(&key)
-                        .map(Subscriber::is_finished)
-                        .unwrap_or(false)
+                    && consumers.get(&key).is_some_and(Subscriber::is_finished)
                 {
                     consumers.remove(&key);
                 }
