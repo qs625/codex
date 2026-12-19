@@ -165,12 +165,16 @@ export const PROVIDER_RETRY_DEFAULTS: Record<ProviderRetryField, number> = {
 /// Parse a retry input string into `null` (clear the key) or a non-negative
 /// integer. Returns `"invalid"` when the string is not a non-negative integer so
 /// the caller can surface a local error instead of silently coercing.
-export function parseRetryInput(raw: string): number | null | "invalid" {
+function parseNonNegativeIntegerInput(raw: string): number | null | "invalid" {
   const trimmed = raw.trim();
   if (trimmed === "") return null;
   if (!/^\d+$/.test(trimmed)) return "invalid";
   const value = Number(trimmed);
   return Number.isSafeInteger(value) ? value : "invalid";
+}
+
+export function parseRetryInput(raw: string): number | null | "invalid" {
+  return parseNonNegativeIntegerInput(raw);
 }
 
 /// Render a stored retry value as the input's display string. `null` (absent)
@@ -224,11 +228,12 @@ export function modelRowDraft(row: ConfigWorkspaceModelOption): ModelRowDraft {
 /// a positive integer sets it, anything else (non-integer, zero, negative) is
 /// `"invalid"` so the caller can surface a local error instead of writing it.
 export function parseContextInput(raw: string): number | null | "invalid" {
-  const trimmed = raw.trim();
-  if (trimmed === "") return null;
-  if (!/^\d+$/.test(trimmed)) return "invalid";
-  const value = Number(trimmed);
-  return Number.isSafeInteger(value) && value > 0 ? value : "invalid";
+  const value = parseNonNegativeIntegerInput(raw);
+  return value === null || value === "invalid"
+    ? value
+    : value > 0
+      ? value
+      : "invalid";
 }
 
 /// Per-row upper-limit check for a catalog override. `null` effective max means

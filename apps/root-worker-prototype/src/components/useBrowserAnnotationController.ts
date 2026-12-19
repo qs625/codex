@@ -190,6 +190,13 @@ export function useBrowserAnnotationController({
     });
   }, []);
 
+  const clearTabAnnotationState = useCallback((tabId: string) => {
+    clearModeRequest(tabId);
+    enabledGenerationRef.current.delete(tabId);
+    removeEnabledTab(tabId);
+    setSession(null);
+  }, [clearModeRequest, removeEnabledTab]);
+
   const restoreEditor = useCallback(
     (
       tabId: string,
@@ -584,15 +591,9 @@ export function useBrowserAnnotationController({
             setError({ key: "draftRestoreFailed", detail: errorDetail(restoreError) });
           });
       } else if (payload.event.type === "cancelled") {
-        clearModeRequest(payload.tabId);
-        enabledGenerationRef.current.delete(payload.tabId);
-        removeEnabledTab(payload.tabId);
-        setSession(null);
+        clearTabAnnotationState(payload.tabId);
       } else if (payload.event.type === "error") {
-        clearModeRequest(payload.tabId);
-        enabledGenerationRef.current.delete(payload.tabId);
-        removeEnabledTab(payload.tabId);
-        setSession(null);
+        clearTabAnnotationState(payload.tabId);
         setError({ key: "annotationUnavailable", detail: payload.event.code });
       }
     },
@@ -605,6 +606,7 @@ export function useBrowserAnnotationController({
       activeDraft,
       annotationsWithDraft,
       collectionSelections,
+      clearTabAnnotationState,
       draftBrowserAnnotations,
       removeEnabledTab,
       restoreEditor,
