@@ -1,3 +1,5 @@
+const { errorMessage } = require("./errorMessage.cjs");
+
 const { spawn, spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -692,7 +694,7 @@ function materializeCurrentComputerUseHelperApp(options = {}) {
     }
     return result;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     warnComputerUseHelperSelfHeal(
       options.warn,
       `stable Computer Use helper materialization failed: ${message}`,

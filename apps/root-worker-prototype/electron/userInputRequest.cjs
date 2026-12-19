@@ -105,4 +105,4 @@ function createUserInputBroker({ sendRequest, sendResolved }) {
   };
 }
 
-module.exports = { createUserInputBroker, userInputError };
+module.exports = { createUserInputBroker };

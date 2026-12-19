@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -157,7 +159,7 @@ function resolveInstalledArtifactFileSystem(options = {}) {
     originalFileSystem = loadOriginalFileSystem();
   } catch (error) {
     throw new Error(
-      `Failed to load Electron original-fs for Runtime Capsule filesystem operations: ${error instanceof Error ? error.message : String(error)}`,
+      `Failed to load Electron original-fs for Runtime Capsule filesystem operations: ${errorMessage(error)}`,
       { cause: error },
     );
   }
@@ -464,11 +466,7 @@ function materializeStableComputerUseHelperApp({
       } catch (rollbackError) {
         rollbackErrors.push(
           new Error(
-            `${label}: ${
-              rollbackError instanceof Error
-                ? rollbackError.message
-                : String(rollbackError)
-            }`,
+            `${label}: ${errorMessage(rollbackError)}`,
             { cause: rollbackError },
           ),
         );
@@ -490,7 +488,7 @@ function materializeStableComputerUseHelperApp({
     }
     if (rollbackErrors.length > 0) {
       const primaryMessage =
-        error instanceof Error ? error.message : String(error);
+        errorMessage(error);
       const rollbackMessage = rollbackErrors
         .map((rollbackError) => rollbackError.message)
         .join("; ");
@@ -1108,10 +1106,7 @@ module.exports = {
   normalizeRuntimeCapsuleTree,
   resolveInstalledArtifactFileSystem,
   resolveRuntimeLauncherStateRoot,
-  stageComputerUseHelperApp,
   stagePayloadResources,
-  signComputerUseHelperBundle,
   signRuntimeBundleWithComputerUseHelper,
-  verifyComputerUseHelperBundle,
   verifyRuntimeBundleWithComputerUseHelper,
 };

@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 const CAPSULE_ENVIRONMENT_KEYS = Object.freeze({
   releaseId: "RUNTIME_CAPSULE_RELEASE_ID",
 });
@@ -44,7 +46,7 @@ function createPayloadLaunchGuard({
         .catch((error) => {
           logger.error?.(
             "[prototype] failed to activate the primary payload window",
-            error instanceof Error ? error.message : String(error),
+            errorMessage(error),
           );
         });
     });

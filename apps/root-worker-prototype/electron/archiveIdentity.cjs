@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 // Retire client-owned agent identities when a thread is archived or deleted.
 //
 // The desktop client owns `inter-agents.sqlite`. Manual archive/delete in the
@@ -30,7 +32,7 @@ function retireAgentIdentities(store, threadIds) {
     } catch (error) {
       console.warn(
         "[prototype] inter-agent identity close skipped",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -49,7 +51,7 @@ function retireAgentSubtree(store, threadId) {
   } catch (error) {
     console.warn(
       "[prototype] inter-agent subtree walk skipped",
-      error instanceof Error ? error.message : String(error),
+      errorMessage(error),
     );
   }
   retireAgentIdentities(store, ids);

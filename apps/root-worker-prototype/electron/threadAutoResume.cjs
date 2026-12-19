@@ -1,6 +1,7 @@
 const {
   RESTART_RECOVERY_PROMPTS,
 } = require("./restartRecoveryPrompts.cjs");
+const { errorMessage } = require("./errorMessage.cjs");
 
 // Restart recovery submits one ordinary input per interrupted thread.
 //
@@ -175,10 +176,6 @@ function isAutoResumeTargetLifecycleStatus(status) {
   // A shutdown (quit/restart) persists the active turn as `interrupted`; only
   // those are auto-resumed. A user Stop persists `cancelled` and is not.
   return status?.type === "final" && status.result?.type === "interrupted";
-}
-
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error);
 }
 
 module.exports = {

@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 // Zero stops the Launcher. Explicit handoff/relaunch uses a nonzero status so
 // supervision resumes whichever Runtime Capsule is currently selected.
 const CAPSULE_SWITCH_EXIT_CODE = 1;
@@ -41,7 +43,7 @@ function createAppRelaunchAdapter({
           await beforeExit?.(reason);
         } catch (error) {
           try { onFailure?.(); } catch {}
-          const message = error instanceof Error ? error.message : String(error);
+          const message = errorMessage(error);
           logger?.error?.(
             "[prototype] app relaunch cleanup failed",
             JSON.stringify({ reason: message }),
@@ -63,7 +65,7 @@ function createAppRelaunchAdapter({
             ok: false,
             relaunching: false,
             alreadyRequested: false,
-            reason: error instanceof Error ? error.message : String(error),
+            reason: errorMessage(error),
           };
         }
         requested = true;
@@ -187,7 +189,7 @@ function createRendererCrashRecoveryController({
         return { ok: false, disposed };
       }
       const reason = boundedRendererCrashText(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
       if (terminalOnFailure) {
         requestTerminalFailure(reason);

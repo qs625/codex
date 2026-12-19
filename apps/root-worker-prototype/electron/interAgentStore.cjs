@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 // Client-owned inter-agent registry.
 //
 // Agent identity (path tree, parent/child links, nickname/role) belongs to the
@@ -157,7 +159,7 @@ class InterAgentStore {
       this.rollback();
       return agentError(
         "store_error",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -209,7 +211,7 @@ class InterAgentStore {
     } catch (error) {
       return agentError(
         "store_error",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -228,7 +230,7 @@ class InterAgentStore {
     } catch (error) {
       return agentError(
         "store_error",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -276,7 +278,7 @@ class InterAgentStore {
     } catch (error) {
       return agentError(
         "store_error",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -370,7 +372,7 @@ class InterAgentStore {
     } catch (error) {
       return agentError(
         "store_error",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -403,7 +405,7 @@ class InterAgentStore {
     } catch (error) {
       return agentError(
         "store_error",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -471,6 +473,4 @@ class InterAgentStore {
 
 module.exports = {
   InterAgentStore,
-  normalizeAgentPath,
-  normalizeTaskName,
 };

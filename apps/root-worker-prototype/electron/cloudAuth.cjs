@@ -11,6 +11,8 @@
 // `$MORPHEUS_HOME/cloud-login.json` (0600) and never logged, echoed in typed
 // errors, or returned to the renderer.
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -212,7 +214,7 @@ function createCloudAuth(options = {}) {
       await listening;
     } catch (error) {
       return typedError("listen_failed", "Could not open a local sign-in callback listener.", {
-        cause: redactUrls(error instanceof Error ? error.message : String(error)),
+        cause: redactUrls(errorMessage(error)),
       });
     }
     const port = server.address().port;
@@ -234,7 +236,7 @@ function createCloudAuth(options = {}) {
         await openExternal(startUrl);
       } catch (error) {
         return typedError("open_failed", "Could not open the browser for cloud sign-in.", {
-          cause: redactUrls(error instanceof Error ? error.message : String(error)),
+          cause: redactUrls(errorMessage(error)),
         });
       }
       const outcome = await Promise.race([

@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 // Client-side inter-agent tools: spawn_agent / followup_task / list_agents /
 // read_agent / close_agent.
 //
@@ -15,6 +17,7 @@
 // tool result; nothing may throw into the MCP transport.
 
 const { buildInterAgentInput } = require("./turnInput.cjs");
+const { errorResult, okResult } = require("./mcpResult.cjs");
 
 const SPAWN_AGENT_TOOL_NAME = "spawn_agent";
 const FOLLOWUP_TASK_TOOL_NAME = "followup_task";
@@ -191,22 +194,6 @@ const INTER_AGENT_TOOL_SPECS = [
 
 function isInterAgentToolName(name) {
   return INTER_AGENT_TOOL_NAMES.includes(name);
-}
-
-function okResult(payload) {
-  return {
-    isError: false,
-    content: [{ type: "text", text: JSON.stringify({ ok: true, ...payload }) }],
-    structuredContent: { ok: true, ...payload },
-  };
-}
-
-function errorResult(code, message) {
-  return {
-    isError: true,
-    content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code, message } }) }],
-    structuredContent: { ok: false, error: { code, message } },
-  };
 }
 
 function textParts(content) {
@@ -387,7 +374,7 @@ async function executeInterAgentTool(name, args, deps) {
   } catch (error) {
     return errorResult(
       "internal_error",
-      error instanceof Error ? error.message : String(error),
+      errorMessage(error),
     );
   }
 }
@@ -446,7 +433,7 @@ async function spawnAgent(args, deps) {
     store.releasePath(allocation.agentPath);
     return errorResult(
       "spawn_failed",
-      error instanceof Error ? error.message : String(error),
+      errorMessage(error),
     );
   }
   const threadId = started?.thread?.id ?? started?.threadId;
@@ -502,7 +489,7 @@ async function spawnAgent(args, deps) {
     return errorResult(
       "spawn_input_failed",
       `Agent ${allocation.agentPath} was created (thread ${threadId}) but its first message failed: ${
-        error instanceof Error ? error.message : String(error)
+        errorMessage(error)
       }. Do not retry spawn_agent; send the task with followup_task targeting ${allocation.agentPath}.`,
     );
   }
@@ -547,7 +534,7 @@ async function followupTask(args, deps) {
   } catch (error) {
     return errorResult(
       "followup_failed",
-      error instanceof Error ? error.message : String(error),
+      errorMessage(error),
     );
   }
   return okResult({ target: record.agentPath, threadId: record.threadId });
@@ -712,7 +699,7 @@ async function closeAgent(args, deps) {
       return errorResult(
         "close_failed",
         `Failed to close ${target.agentPath}${suffix}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
@@ -722,14 +709,8 @@ async function closeAgent(args, deps) {
 }
 
 module.exports = {
-  CLOSE_AGENT_TOOL_NAME,
-  FOLLOWUP_TASK_TOOL_NAME,
   INTER_AGENT_TOOL_NAMES,
   INTER_AGENT_TOOL_SPECS,
-  LIST_AGENTS_TOOL_NAME,
-  MAX_AGENT_DEPTH,
-  READ_AGENT_TOOL_NAME,
-  SPAWN_AGENT_TOOL_NAME,
   executeInterAgentTool,
   isInterAgentToolName,
   toolLifecycleStatus,

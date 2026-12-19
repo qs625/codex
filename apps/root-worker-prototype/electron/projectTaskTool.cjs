@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 // Client-side `manage_project_tasks` tool.
 //
 // The tool spec is published by the in-process `morpheus_browser` MCP server
@@ -350,7 +352,7 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
     // throw, or the turn stalls forever waiting for this reply.
     return failure(
       "internalError",
-      error instanceof Error ? error.message : String(error),
+      errorMessage(error),
     );
   }
 }
@@ -370,7 +372,6 @@ function resolveCwd(explicitCwd, defaultCwd) {
 }
 
 module.exports = {
-  PROJECT_TASK_ACTIONS,
   PROJECT_TASK_TOOL_NAME,
   buildProjectTaskToolSpec,
   executeProjectTaskTool,

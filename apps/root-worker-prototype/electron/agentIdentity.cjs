@@ -89,10 +89,5 @@ function rootAgentPathForThread(thread) {
 }
 
 module.exports = {
-  SELF_ROOT_AGENT_PATH,
-  chatRootAgentPath,
-  isChatRoot,
-  isSelfProjectRoot,
-  projectRootAgentPathFromCwd,
   rootAgentPathForThread,
 };

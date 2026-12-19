@@ -856,4 +856,4 @@ function createBrowserMcpTools(adapter) {
   };
 }
 
-module.exports = { createBrowserMcpTools, callReplyTool, pageOperation, supportedUrl, pressKey };
+module.exports = { createBrowserMcpTools, pageOperation, supportedUrl, pressKey };

@@ -8,6 +8,8 @@
 // refreshes the ticket: reconnecting is the registry's job, and an expired
 // ticket surfaces as a typed connection failure rather than a silent retry.
 
+const { errorMessage } = require("./errorMessage.cjs");
+
 const { EventEmitter } = require("node:events");
 
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -96,7 +98,7 @@ class RemoteAppServerClient extends EventEmitter {
     } catch (error) {
       const failure = typedConnectionError(
         "connect_failed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
       this.readyReject(failure);
       throw failure;

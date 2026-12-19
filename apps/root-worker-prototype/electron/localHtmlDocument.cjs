@@ -230,7 +230,6 @@ function createLocalHtmlDocumentRegistry({
 module.exports = {
   createLocalHtmlDocumentRegistry,
   isOutsideProjectRootError,
-  LOCAL_DOCUMENT_OUTSIDE_ROOT_MESSAGE,
   localHtmlDocumentKind,
   persistedProjectRoot,
   resolveLocalHtmlDocument,
