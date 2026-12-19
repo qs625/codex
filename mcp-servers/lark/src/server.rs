@@ -870,12 +870,7 @@ fn thread_id_from_meta(meta: &rmcp::model::Meta) -> Option<String> {
 }
 
 fn typed_tool_ok(payload: Value) -> CallToolResult {
-    CallToolResult {
-        content: vec![Content::text(payload.to_string())],
-        structured_content: Some(payload),
-        is_error: Some(false),
-        meta: None,
-    }
+    CallToolResult::structured(payload)
 }
 
 fn typed_tool_error(payload: Value) -> CallToolResult {
@@ -1146,8 +1141,8 @@ impl ContentArgs {
             audio.is_some(),
         ]
         .into_iter()
-        .filter(|set| *set)
-        .count();
+        .map(usize::from)
+        .sum::<usize>();
 
         match content_count {
             0 => return Err(ArgError::BodyMissing),

@@ -495,14 +495,9 @@ impl MessageProcessor {
                 Ok(params) => params,
                 Err(e) => {
                     tracing::error!("Failed to parse Codex tool call reply parameters: {e}");
-                    let result = CallToolResult {
-                        content: vec![rmcp::model::Content::text(format!(
-                            "Failed to parse configuration for Codex tool: {e}"
-                        ))],
-                        structured_content: None,
-                        is_error: Some(true),
-                        meta: None,
-                    };
+                    let result = CallToolResult::error(vec![rmcp::model::Content::text(format!(
+                        "Failed to parse configuration for Codex tool: {e}"
+                    ))]);
                     self.outgoing.send_response(request_id, result).await;
                     return;
                 }
@@ -511,14 +506,9 @@ impl MessageProcessor {
                 tracing::error!(
                     "Missing arguments for codex-reply tool-call; the `thread_id` and `prompt` fields are required."
                 );
-                let result = CallToolResult {
-                    content: vec![rmcp::model::Content::text(
-                        "Missing arguments for codex-reply tool-call; the `thread_id` and `prompt` fields are required.",
-                    )],
-                    structured_content: None,
-                    is_error: Some(true),
-                    meta: None,
-                };
+                let result = CallToolResult::error(vec![rmcp::model::Content::text(
+                    "Missing arguments for codex-reply tool-call; the `thread_id` and `prompt` fields are required.",
+                )]);
                 self.outgoing.send_response(request_id, result).await;
                 return;
             }
@@ -528,14 +518,9 @@ impl MessageProcessor {
             Ok(id) => id,
             Err(e) => {
                 tracing::error!("Failed to parse thread_id: {e}");
-                let result = CallToolResult {
-                    content: vec![rmcp::model::Content::text(format!(
-                        "Failed to parse thread_id: {e}"
-                    ))],
-                    structured_content: None,
-                    is_error: Some(true),
-                    meta: None,
-                };
+                let result = CallToolResult::error(vec![rmcp::model::Content::text(format!(
+                    "Failed to parse thread_id: {e}"
+                ))]);
                 self.outgoing.send_response(request_id, result).await;
                 return;
             }

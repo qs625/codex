@@ -194,6 +194,35 @@ fn binding_from_row(row: BindingRow) -> ThreadBinding {
     }
 }
 
+async fn write_binding(
+    conn: &mut sqlx::SqliteConnection,
+    thread_id: &str,
+    app_id: &str,
+    bot_open_id: Option<&str>,
+    now: &str,
+    profile_name: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO thread_bindings \
+           (thread_id, app_id, bot_open_id, bound_at, updated_at, profile_name) \
+         VALUES (?, ?, ?, ?, ?, ?) \
+         ON CONFLICT(thread_id) DO UPDATE SET \
+           app_id = excluded.app_id, \
+           bot_open_id = excluded.bot_open_id, \
+           updated_at = excluded.updated_at, \
+           profile_name = excluded.profile_name",
+    )
+    .bind(thread_id)
+    .bind(app_id)
+    .bind(bot_open_id)
+    .bind(now)
+    .bind(now)
+    .bind(profile_name)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// A Feishu chat pinned to one Morpheus thread for inbound routing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatRoute {
@@ -301,24 +330,7 @@ impl Store {
         profile_name: Option<&str>,
     ) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO thread_bindings \
-               (thread_id, app_id, bot_open_id, bound_at, updated_at, profile_name) \
-             VALUES (?, ?, ?, ?, ?, ?) \
-             ON CONFLICT(thread_id) DO UPDATE SET \
-               app_id = excluded.app_id, \
-               bot_open_id = excluded.bot_open_id, \
-               updated_at = excluded.updated_at, \
-               profile_name = excluded.profile_name",
-        )
-        .bind(thread_id)
-        .bind(app_id)
-        .bind(bot_open_id)
-        .bind(now)
-        .bind(now)
-        .bind(profile_name)
-        .execute(&mut *tx)
-        .await?;
+        write_binding(&mut tx, thread_id, app_id, bot_open_id, now, profile_name).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -546,24 +558,7 @@ impl Store {
         profile_name: Option<&str>,
     ) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO thread_bindings \
-               (thread_id, app_id, bot_open_id, bound_at, updated_at, profile_name) \
-             VALUES (?, ?, ?, ?, ?, ?) \
-             ON CONFLICT(thread_id) DO UPDATE SET \
-               app_id = excluded.app_id, \
-               bot_open_id = excluded.bot_open_id, \
-               updated_at = excluded.updated_at, \
-               profile_name = excluded.profile_name",
-        )
-        .bind(thread_id)
-        .bind(app_id)
-        .bind(bot_open_id)
-        .bind(now)
-        .bind(now)
-        .bind(profile_name)
-        .execute(&mut *tx)
-        .await?;
+        write_binding(&mut tx, thread_id, app_id, bot_open_id, now, profile_name).await?;
         sqlx::query("DELETE FROM pending_auth WHERE thread_id = ?")
             .bind(thread_id)
             .execute(&mut *tx)

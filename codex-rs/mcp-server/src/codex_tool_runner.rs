@@ -70,12 +70,9 @@ pub async fn run_codex_tool_session(
     } = match thread_service.start_thread(config.clone()).await {
         Ok(res) => res,
         Err(e) => {
-            let result = CallToolResult {
-                content: vec![Content::text(format!("Failed to start Codex session: {e}"))],
-                is_error: Some(true),
-                structured_content: None,
-                meta: None,
-            };
+            let result = CallToolResult::error(vec![Content::text(format!(
+                "Failed to start Codex session: {e}"
+            ))]);
             outgoing.send_response(id.clone(), result).await;
             return;
         }
