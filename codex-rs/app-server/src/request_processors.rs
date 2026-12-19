@@ -590,6 +590,22 @@ pub(super) fn thread_materialization_error(action: &str, err: ProtocolErr) -> JS
     }
 }
 
+pub(super) fn resolve_persisted_resume_cwd(
+    thread_id: ThreadId,
+    persisted_metadata: Option<&ThreadMetadata>,
+    stored_cwd: &Path,
+) -> Result<AbsolutePathBuf, JSONRPCErrorError> {
+    let repair_cwd = persisted_metadata
+        .map(|metadata| metadata.cwd.as_path())
+        .unwrap_or(stored_cwd);
+    AbsolutePathBuf::relative_to_current_dir(path_utils::normalize_for_native_workdir(repair_cwd))
+        .map_err(|err| {
+            internal_error(format!(
+                "failed to normalize persisted cwd for thread {thread_id}: {err}"
+            ))
+        })
+}
+
 async fn load_latest_config_for_request(
     config_manager: &ConfigManager,
     fallback_cwd: Option<PathBuf>,
@@ -2996,5 +3012,4 @@ mod build_api_turns_from_rollout_items_tests {
 }
 #[cfg(test)]
 use protocol::error::ProtocolResult;
-
 
