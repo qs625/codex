@@ -158,6 +158,7 @@ module.exports = {
   browserPanelLoadErrorMessage,
   browserPanelNavigationTimeoutMessage,
   browserPanelUrlIsSafeCommittedHttpUrl,
+  isEmptyBrowserPanelNavigationUrl,
   shouldAcceptBrowserPanelCommittedNavigation,
   shouldCompleteBrowserPanelStoppedNavigation,
   shouldCompleteBrowserPanelTimedOutNavigation,

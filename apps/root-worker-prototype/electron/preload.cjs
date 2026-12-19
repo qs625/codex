@@ -85,8 +85,8 @@ const invokeChannels = {
   ...invokeChannelGroup(
     "codex:browser:",
     `
-      showBrowserView:show hideBrowserView:hide setBrowserViewBounds:setBounds
-      navigateBrowserView:navigate createBrowserTab:newTab selectBrowserTab:selectTab
+      hideBrowserView:hide setBrowserViewBounds:setBounds
+      navigateBrowserView:navigate selectBrowserTab:selectTab
       closeBrowserTab:closeTab browserGoBack:goBack browserGoForward:goForward
       reloadBrowserView:reload openBrowserDevTools:openDevTools
       stopBrowserView:stop captureBrowserView:capture

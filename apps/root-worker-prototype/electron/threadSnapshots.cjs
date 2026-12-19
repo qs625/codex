@@ -81,19 +81,18 @@ function normalizeThreadSnapshot(thread) {
 function normalizeTurnSnapshot(turn) {
   const itemIndexesById = new Map();
   const items = (turn.items ?? []).reduce((normalizedItems, item) => {
-    const normalizedItem = normalizeThreadItemSnapshot(item);
-    if (!normalizedItem) {
+    if (!item) {
       return normalizedItems;
     }
-    const existingIndex = itemIndexesById.get(normalizedItem.id) ?? -1;
+    const existingIndex = itemIndexesById.get(item.id) ?? -1;
     if (existingIndex === -1) {
-      itemIndexesById.set(normalizedItem.id, normalizedItems.length);
-      normalizedItems.push(normalizedItem);
+      itemIndexesById.set(item.id, normalizedItems.length);
+      normalizedItems.push(item);
       return normalizedItems;
     }
     normalizedItems[existingIndex] = mergeThreadItem(
       normalizedItems[existingIndex],
-      normalizedItem,
+      item,
     );
     return normalizedItems;
   }, []);
@@ -140,13 +139,8 @@ function firstTurnById(turns) {
 }
 
 function getRetainedUnmatchedTurn(turn, matcher) {
-  const normalizedItems = (turn.items ?? [])
-    .map(normalizeThreadItemSnapshot);
-  const normalizedTurn =
-    normalizedItems.length === (turn.items ?? []).length &&
-    normalizedItems.every((item, index) => item === turn.items?.[index])
-    ? turn
-    : { ...turn, items: normalizedItems };
+  const normalizedItems = (turn.items ?? []).slice();
+  const normalizedTurn = turn;
 
   if (!isTurnInFlight(turn) && !isLiveDerivedCompletedAgentTurn(turn)) {
     return [normalizedTurn];
@@ -179,8 +173,8 @@ function isLiveDerivedCompletedAgentTurn(turn) {
 }
 
 function mergeTurn(existing, next) {
-  const existingItems = (existing.items ?? []).map(normalizeThreadItemSnapshot);
-  const nextItems = (next.items ?? []).map(normalizeThreadItemSnapshot);
+  const existingItems = (existing.items ?? []).slice();
+  const nextItems = (next.items ?? []).slice();
   const existingItemsById = new Map(
     existingItems.map((item) => [item.id, item]),
   );
@@ -237,16 +231,11 @@ function threadItemOrderTimestampMs(item) {
 }
 
 function mergeThreadItem(existing, next) {
-  const normalizedExisting = normalizeThreadItemSnapshot(existing);
-  const normalizedNext = normalizeThreadItemSnapshot(next);
-  if (!normalizedExisting) {
-    return normalizedNext ?? next;
+  if (!existing) {
+    return next;
   }
-  if (!normalizedNext) {
-    return normalizedExisting;
-  }
-  if (normalizedExisting !== existing || normalizedNext !== next) {
-    return mergeThreadItem(normalizedExisting, normalizedNext);
+  if (!next) {
+    return existing;
   }
 
   if (existing.type === "agentMessage" && next.type === "agentMessage") {
@@ -258,10 +247,6 @@ function mergeThreadItem(existing, next) {
   }
 
   return next;
-}
-
-function normalizeThreadItemSnapshot(item) {
-  return item;
 }
 
 function buildTurnItemIndex(entries) {

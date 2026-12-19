@@ -82,111 +82,6 @@ function createAppRelaunchAdapter({
   };
 }
 
-function createRendererReloadLifecycleAdapter({
-  fullRelaunch,
-  reloadWindows,
-  broadcastStatus,
-  logger = console,
-} = {}) {
-  let inFlight = null;
-  return {
-    requestReload(reason = null) {
-      if (inFlight) {
-        return inFlight.then((result) => ({
-          ...result,
-          alreadyRequested: true,
-        }));
-      }
-      inFlight = runRendererReload({
-        fullRelaunch,
-        reloadWindows,
-        broadcastStatus,
-        logger,
-        reason,
-      }).finally(() => {
-        inFlight = null;
-      });
-      return inFlight;
-    },
-  };
-}
-
-async function runRendererReload({
-  fullRelaunch,
-  reloadWindows,
-  broadcastStatus,
-  logger,
-  reason,
-}) {
-  if (typeof reloadWindows !== "function") {
-    return requestFullRelaunchFallback(fullRelaunch, reason, {
-      broadcastStatus,
-      logger,
-      reason: "Renderer reload is unavailable in this environment",
-    });
-  }
-  broadcastStatus?.({
-    lifecycle: { type: "rendererReload", phase: "reloading", reason },
-  });
-  try {
-    const reload = await reloadWindows({ reason });
-    broadcastStatus?.({
-      lifecycle: { type: "rendererReload", phase: "reloaded", reason },
-    });
-    return {
-      ok: true,
-      inPlace: true,
-      relaunching: false,
-      reloaded: true,
-      alreadyRequested: false,
-      windowsReloaded: reload?.windowsReloaded ?? null,
-      reason,
-    };
-  } catch (error) {
-    return requestFullRelaunchFallback(fullRelaunch, reason, {
-      broadcastStatus,
-      logger,
-      reason: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
-async function requestFullRelaunchFallback(
-  fullRelaunch,
-  reason,
-  { reason: fallbackReason, broadcastStatus, logger } = {},
-) {
-  logger?.warn?.(
-    "[prototype] renderer reload unavailable; falling back to full relaunch",
-    JSON.stringify({ reason: fallbackReason }),
-  );
-  const fallback =
-    fullRelaunch && typeof fullRelaunch.requestRelaunch === "function"
-      ? await fullRelaunch.requestRelaunch(reason)
-      : {
-          ok: false,
-          relaunching: false,
-          reason: "Application relaunch fallback is unavailable",
-        };
-  const result = {
-    ok: fallback.ok,
-    inPlace: false,
-    relaunching: Boolean(fallback.relaunching),
-    reloaded: false,
-    fallback,
-    reason: fallback.reason ?? fallbackReason ?? reason,
-  };
-  broadcastStatus?.({
-    lifecycle: {
-      type: "rendererReload",
-      phase: fallback.ok ? "fullRelaunchFallback" : "failed",
-      reason: result.reason,
-    },
-    relaunch: fallback,
-  });
-  return result;
-}
-
 const RENDERER_CRASH_REPEAT_WINDOW_MS = 10_000;
 const RENDERER_CRASH_EVIDENCE_TEXT_MAX_CHARS = 240;
 
@@ -561,6 +456,5 @@ module.exports = {
   createAppRelaunchAdapter,
   createRendererRecoveryBudget,
   createRendererCrashRecoveryController,
-  createRendererReloadLifecycleAdapter,
   rendererCrashRecoveryHtml,
 };

@@ -37,7 +37,6 @@ const {
   net,
   Notification,
   protocol,
-  screen,
   session,
   shell,
   systemPreferences,
@@ -118,6 +117,7 @@ const {
 const {
   browserPanelLoadErrorMessage,
   browserPanelNavigationTimeoutMessage,
+  isEmptyBrowserPanelNavigationUrl,
   shouldAcceptBrowserPanelCommittedNavigation,
   shouldCompleteBrowserPanelStoppedNavigation,
   shouldCompleteBrowserPanelTimedOutNavigation,
@@ -254,7 +254,6 @@ const {
   createAppRelaunchAdapter,
   createRendererCrashRecoveryController,
   createRendererRecoveryBudget,
-  createRendererReloadLifecycleAdapter,
   rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
 const { createAppServerSupervisor } = require("./appServerSupervisor.cjs");
@@ -725,12 +724,6 @@ const appRelaunch = createAppRelaunchAdapter({
   onFailure: resumeBrowserNavigationAfterQuitFailure,
   beforeExit: (reason) =>
     stopRootWorkerDirectChildren(reason ?? "application relaunch"),
-});
-const rendererReloadLifecycle = createRendererReloadLifecycleAdapter({
-  fullRelaunch: appRelaunch,
-  reloadWindows: reloadRendererWindows,
-  broadcastStatus: broadcastRuntimeStatus,
-  logger: console,
 });
 // Host supervision for the owned app-server child. An unexpected exit is
 // restarted with bounded backoff; exhausting the budget (or a fatal native
@@ -1461,7 +1454,7 @@ appServerClient.on("request", (request) => {
     );
     return;
   }
-  broadcast("codex:request", normalizeRequest(request));
+  broadcast("codex:request", request);
 });
 
 // Remote app-server events are per thread. Every notification and server
@@ -1507,7 +1500,7 @@ function routeRemoteServerRequest(threadId, request) {
   const scoped = remoteThreadRegistry.scopeServerRequest(threadId, request);
   broadcast(
     "codex:request",
-    buildRemoteServerRequestEnvelope(threadId, normalizeRequest(scoped)),
+    buildRemoteServerRequestEnvelope(threadId, scoped),
   );
 }
 
@@ -1863,21 +1856,19 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
 {
   const { createCloudAgentApi } = require("./cloudAgentControl.cjs");
   const cloudAgentApi = createCloudAgentApi();
-  const handle = (channel, invoke) =>
-    ipcMain.handle(channel, async (_event, ...args) => invoke(...args));
-  handle("codex:cloudAgent:instances", () => cloudAgentApi.listInstances());
-  handle("codex:cloudAgent:profiles", () => cloudAgentApi.listProfiles());
-  handle("codex:cloudAgent:spawn", (input) => cloudAgentApi.spawnInstance(input));
-  handle("codex:cloudAgent:send", (threadId, text) =>
+  registerIpcHandler("codex:cloudAgent:instances", () => cloudAgentApi.listInstances());
+  registerIpcHandler("codex:cloudAgent:profiles", () => cloudAgentApi.listProfiles());
+  registerIpcHandler("codex:cloudAgent:spawn", (input) => cloudAgentApi.spawnInstance(input));
+  registerIpcHandler("codex:cloudAgent:send", (threadId, text) =>
     cloudAgentApi.sendInput(threadId, text),
   );
-  handle("codex:cloudAgent:read", (threadId) =>
+  registerIpcHandler("codex:cloudAgent:read", (threadId) =>
     cloudAgentApi.readConversation(threadId),
   );
-  handle("codex:cloudAgent:authBegin", (profileName) =>
+  registerIpcHandler("codex:cloudAgent:authBegin", (profileName) =>
     cloudAgentApi.beginUserAuth(profileName),
   );
-  handle("codex:cloudAgent:authPoll", (profileName) =>
+  registerIpcHandler("codex:cloudAgent:authPoll", (profileName) =>
     cloudAgentApi.pollUserAuth(profileName),
   );
 }
@@ -1887,11 +1878,9 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
 // state); the console session cookie, connect ticket and `?jwt_token=` URL stay
 // in this process.
 {
-  const handle = (channel, invoke) =>
-    ipcMain.handle(channel, async (_event, ...args) => invoke(...args));
-  handle("codex:cloudLogin", () => cloudAuth.login());
-  handle("codex:cloudLogout", () => cloudAuth.logout());
-  handle("codex:cloudStatus", async () => {
+  registerIpcHandler("codex:cloudLogin", () => cloudAuth.login());
+  registerIpcHandler("codex:cloudLogout", () => cloudAuth.logout());
+  registerIpcHandler("codex:cloudStatus", async () => {
     const session = cloudAuth.session();
     return {
       loggedIn: Boolean(session.ok),
@@ -1899,10 +1888,10 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
       ...remoteThreadRegistry.status(),
     };
   });
-  handle("codex:connectCloudThread", (threadId) =>
+  registerIpcHandler("codex:connectCloudThread", (threadId) =>
     remoteThreadRegistry.connect(threadId),
   );
-  handle("codex:disconnectCloudThread", (threadId) =>
+  registerIpcHandler("codex:disconnectCloudThread", (threadId) =>
     remoteThreadRegistry.disconnect(threadId),
   );
 }
@@ -3520,7 +3509,7 @@ async function ensureBrowserPanelTabInitialNavigationBootstrap(panel, tab) {
     return;
   }
   const currentUrl = tab.view.webContents.getURL();
-  if (!isEmptyBrowserPanelUrl(currentUrl)) {
+  if (!isEmptyBrowserPanelNavigationUrl(currentUrl)) {
     tab.initialNavigationBootstrapped = true;
     return;
   }
@@ -4100,7 +4089,7 @@ function bindBrowserPanelTab(panel, tab) {
     browserPanelEventTrace("did-start-loading", tab);
     if (tab.pendingNavigationSequence === null) {
       const currentUrl = tab.view.webContents.getURL() || tab.state.url;
-      if (!isEmptyBrowserPanelUrl(currentUrl)) {
+      if (!isEmptyBrowserPanelNavigationUrl(currentUrl)) {
         const navigationSequence = ++tab.navigationSequence;
         tab.pendingNavigationSequence = navigationSequence;
         tab.pendingNavigationRequiresVisiblePanel = true;
@@ -4697,10 +4686,6 @@ function browserPanelTabHasCommittedTarget(tab, target) {
   });
 }
 
-function isEmptyBrowserPanelUrl(url) {
-  return !url || url === "about:blank";
-}
-
 function waitForBrowserPanelLoadStop(webContents, timeoutMs = 1_000) {
   if (webContents.isDestroyed() || !webContents.isLoading()) {
     return Promise.resolve();
@@ -5241,23 +5226,6 @@ function requestFatalPayloadExit(error) {
   void handleStartupError(error);
 }
 
-async function reloadRendererWindows() {
-  let windowsReloaded = 0;
-  const reloads = [];
-  for (const window of windows) {
-    if (window.isDestroyed()) {
-      continue;
-    }
-    windowsReloaded += 1;
-    reloads.push(reloadWindowRenderer(window));
-  }
-  if (windowsReloaded === 0) {
-    throw new Error("No renderer windows are available to reload");
-  }
-  await Promise.all(reloads);
-  return { windowsReloaded };
-}
-
 function reloadWindowRenderer(window) {
   return new Promise((resolve, reject) => {
     const webContents = rootContentsForWindow(window);
@@ -5581,7 +5549,7 @@ function normalizeNotification(notification) {
       ...notification,
       params: {
         ...notification.params,
-        skills: (notification.params.skills ?? []).map(normalizeThreadSkill),
+        skills: (notification.params.skills ?? []).map(normalizeThreadSkillUsage),
       },
     };
   }
@@ -5670,10 +5638,6 @@ function normalizeNotification(notification) {
   return notification;
 }
 
-function normalizeRequest(request) {
-  return request;
-}
-
 function isApprovalServerRequest(request) {
   return (
     request?.method === "item/commandExecution/requestApproval" ||
@@ -5706,7 +5670,7 @@ function normalizeThread(thread, runtime = null) {
     lifecycleStatus: normalizeThreadLifecycleStatus(
       thread.lifecycleStatus ?? thread.status,
     ),
-    skills: (thread.skills ?? []).map(normalizeThreadSkill),
+    skills: (thread.skills ?? []).map(normalizeThreadSkillUsage),
     threadUsage,
     ...(Object.prototype.hasOwnProperty.call(thread, "tokenUsage")
       ? { tokenUsage }
@@ -5735,13 +5699,6 @@ function normalizeThread(thread, runtime = null) {
     ...normalized,
     agentPath: record.agentPath,
     agentParentThreadId: record.parentThreadId,
-  };
-}
-
-function normalizeThreadSkill(skill) {
-  return {
-    ...skill,
-    kind: normalizeThreadSkillKind(skill?.kind),
   };
 }
 

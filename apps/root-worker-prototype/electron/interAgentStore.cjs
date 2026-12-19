@@ -74,11 +74,6 @@ function normalizeAgentPath(value) {
   return trimmed;
 }
 
-function parentPathOf(agentPath) {
-  const index = agentPath.lastIndexOf("/");
-  return index <= 0 ? null : agentPath.slice(0, index);
-}
-
 class InterAgentStore {
   /**
    * @param {object} options
@@ -478,5 +473,4 @@ module.exports = {
   InterAgentStore,
   normalizeAgentPath,
   normalizeTaskName,
-  parentPathOf,
 };

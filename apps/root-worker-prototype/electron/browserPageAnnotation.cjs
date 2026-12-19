@@ -132,7 +132,7 @@ function normalizeBrowserPageAnnotationEvent(payload) {
 
   if (payload.type === "error") {
     const code = boundedString(payload.code, MAX_ERROR_CODE_LENGTH);
-    if (code === null || !code) {
+    if (!code) {
       return null;
     }
     return {
@@ -244,7 +244,7 @@ function normalizeElementDescriptor(element) {
   }
   const tag = boundedString(element.tag, MAX_NAME_LENGTH);
   const rect = normalizeRect(element.rect);
-  if (tag === null || !tag || !rect) {
+  if (!tag || !rect) {
     return null;
   }
   return {
