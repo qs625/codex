@@ -728,10 +728,9 @@ impl ThreadContextCapability for Session {
         reason: TurnAbortReason,
     ) -> SessionCapabilityFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let turn = match turn {
-                Some(turn) => Some(turn_context(turn).ok_or_else(invalid_turn_message)?),
-                None => None,
-            };
+            let turn = turn
+                .map(|turn| turn_context(turn).ok_or_else(invalid_turn_message))
+                .transpose()?;
             self.handle_thread_goal_task_abort(turn, reason).await;
             Ok(())
         })

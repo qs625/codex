@@ -79,10 +79,7 @@ where
     .await;
     let mut queue_items = Vec::with_capacity(refresh_plan.len());
     for result in refresh_plan {
-        match result {
-            Ok(item) => queue_items.push(item),
-            Err(failure) => return Err(failure.error),
-        }
+        queue_items.push(result.map_err(|failure| failure.error)?);
     }
     for item in queue_items {
         queue_refresh_item(runtime, item).await?;

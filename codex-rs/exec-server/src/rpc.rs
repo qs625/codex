@@ -200,10 +200,7 @@ where
                 let params = decode_notification_params::<P>(notification.params)
                     .map(|params| handler(state, params));
                 Box::pin(async move {
-                    let handler = match params {
-                        Ok(handler) => handler,
-                        Err(err) => return Err(err),
-                    };
+                    let handler = params?;
                     handler.await
                 })
             }),
@@ -361,10 +358,7 @@ impl RpcClient {
         // are failed once the reader observes the disconnect.
         let result: Result<Value, RpcCallError> =
             response_rx.await.map_err(|_| RpcCallError::Closed)?;
-        let response = match result {
-            Ok(response) => response,
-            Err(error) => return Err(error),
-        };
+        let response = result?;
         serde_json::from_value(response).map_err(RpcCallError::Json)
     }
 
