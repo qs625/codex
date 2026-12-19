@@ -331,6 +331,7 @@ mod tests {
     use super::runtime_state_migrator;
     use super::sqlite_integrity_check;
     use super::state_db_path;
+    use super::test_support::open_db_pool;
     use super::test_support::unique_temp_dir;
     use crate::DB_INIT_METRIC;
     use crate::DbTelemetry;
@@ -393,16 +394,6 @@ mod tests {
         tags.iter()
             .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
             .collect()
-    }
-
-    async fn open_db_pool(path: &Path) -> SqlitePool {
-        SqlitePool::connect_with(
-            SqliteConnectOptions::new()
-                .filename(path)
-                .create_if_missing(false),
-        )
-        .await
-        .expect("open sqlite pool")
     }
 
     #[tokio::test]

@@ -23,6 +23,10 @@ use uuid::Uuid;
 
 #[cfg(test)]
 use crate::ThreadMetadata;
+#[cfg(test)]
+use sqlx::SqlitePool;
+#[cfg(test)]
+use sqlx::sqlite::SqliteConnectOptions;
 
 #[cfg(test)]
 pub(super) fn unique_temp_dir() -> PathBuf {
@@ -33,6 +37,17 @@ pub(super) fn unique_temp_dir() -> PathBuf {
         "codex-state-runtime-test-{nanos}-{}",
         Uuid::new_v4()
     ))
+}
+
+#[cfg(test)]
+pub(super) async fn open_db_pool(path: &Path) -> SqlitePool {
+    SqlitePool::connect_with(
+        SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(false),
+    )
+    .await
+    .expect("open sqlite pool")
 }
 
 #[cfg(test)]

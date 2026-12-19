@@ -613,6 +613,7 @@ mod tests {
     use super::StateRuntime;
     use super::THREADLESS_RECLAIM_INSERT_INTERVAL;
     use super::format_feedback_log_line;
+    use super::test_support::open_db_pool;
     use super::test_support::unique_temp_dir;
     use crate::LogEntry;
     use crate::LogQuery;
@@ -625,16 +626,6 @@ mod tests {
     use sqlx::sqlite::SqliteConnectOptions;
     use std::borrow::Cow;
     use std::path::Path;
-
-    async fn open_db_pool(path: &Path) -> SqlitePool {
-        SqlitePool::connect_with(
-            SqliteConnectOptions::new()
-                .filename(path)
-                .create_if_missing(false),
-        )
-        .await
-        .expect("open sqlite pool")
-    }
 
     async fn log_row_count(path: &Path) -> i64 {
         let pool = open_db_pool(path).await;
