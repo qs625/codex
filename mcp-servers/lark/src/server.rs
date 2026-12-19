@@ -1733,7 +1733,7 @@ mod tests {
             &std::env::temp_dir(),
         ));
         let server = LarkMcpServer::new(Identity::Bot, store, router, creator);
-        let result = server.not_bound_result("thread-x").await.unwrap();
+        let result = server.not_bound_result("thread-x").unwrap();
         let payload = result.structured_content.unwrap();
         assert_eq!(payload["ok"], json!(false));
         assert_eq!(payload["error"]["code"], json!("lark_not_bound"));
