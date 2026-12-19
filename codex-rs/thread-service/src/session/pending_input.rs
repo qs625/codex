@@ -504,7 +504,7 @@ impl Session {
     )]
     pub async fn get_pending_input(&self) -> Vec<PendingInputItem> {
         let _scheduler = self.scheduler.lock().await;
-        let (pending_input, accepts_async_input_for_current_turn) = {
+        let (mut pending_input, accepts_async_input_for_current_turn) = {
             let mut active = self.active_turn.lock().await;
             match active.as_mut() {
                 Some(at) => {
