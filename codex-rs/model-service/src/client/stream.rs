@@ -497,7 +497,7 @@ where
     )
 }
 
-fn response_event_is_metadata(event: &ResponseEvent) -> bool {
+pub(super) fn response_event_is_metadata(event: &ResponseEvent) -> bool {
     matches!(
         event,
         ResponseEvent::ServerModel(_)

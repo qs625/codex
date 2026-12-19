@@ -1,4 +1,5 @@
 use super::*;
+use super::stream::response_event_is_metadata;
 use crate::responses_websocket_client::is_websocket_request_send_closed_error;
 use crate::responses_websocket_client::is_websocket_stream_disconnect_error;
 use model_service_api::ProviderRequestCompression;
@@ -1311,7 +1312,7 @@ async fn preflight_websocket_stream(
     let mut buffered_metadata = Vec::new();
     loop {
         match stream.next().await {
-            Some(Ok(event)) if websocket_preflight_event_is_metadata(&event) => {
+            Some(Ok(event)) if response_event_is_metadata(&event) => {
                 buffered_metadata.push(Ok(event));
             }
             Some(Err(err)) if is_websocket_stream_disconnect_error(&err) => {
@@ -1328,7 +1329,7 @@ async fn preflight_websocket_stream(
                 );
                 if first
                     .as_ref()
-                    .is_ok_and(|event| !websocket_preflight_event_is_metadata(event))
+                    .is_ok_and(|event| !response_event_is_metadata(event))
                 {
                     let now = Instant::now();
                     tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_first_event", logical_request_id = attempt_timing.context.logical_request_id, send_ordinal = attempt_timing.context.send_ordinal, total_first_event_ms = now.saturating_duration_since(attempt_timing.send_started).as_millis() as u64, post_send_first_event_ms = now.saturating_duration_since(attempt_timing.transport_ready).as_millis() as u64);
@@ -1349,16 +1350,6 @@ async fn preflight_websocket_stream(
             }
         }
     }
-}
-
-fn websocket_preflight_event_is_metadata(event: &ResponseEvent) -> bool {
-    matches!(
-        event,
-        ResponseEvent::ServerModel(_)
-            | ResponseEvent::ModelsEtag(_)
-            | ResponseEvent::ServerReasoningIncluded(_)
-            | ResponseEvent::RateLimits(_)
-    )
 }
 
 fn model_visible_image_index(input: &[ResponseItem]) -> model_service_api::ModelVisibleImageIndex {
