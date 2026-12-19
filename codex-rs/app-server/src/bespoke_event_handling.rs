@@ -638,24 +638,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                     id: event_turn_id.clone(),
                     review,
                 };
-                let started = ItemStartedNotification {
-                    thread_id: conversation_id.to_string(),
-                    turn_id: event_turn_id.clone(),
-                    started_at_ms: now_unix_timestamp_ms(),
-                    item: item.clone(),
-                };
-                outgoing
-                    .send_server_notification(ServerNotification::ItemStarted(started))
-                    .await;
-                let completed = ItemCompletedNotification {
-                    thread_id: conversation_id.to_string(),
-                    turn_id: event_turn_id.clone(),
-                    completed_at_ms: now_unix_timestamp_ms(),
-                    item,
-                };
-                outgoing
-                    .send_server_notification(ServerNotification::ItemCompleted(completed))
-                    .await;
+                emit_review_mode_item(conversation_id, &event_turn_id, item, &outgoing).await;
             }
             msg @ (EventMsg::ItemStarted(_)
             | EventMsg::ItemRetracted(_)
@@ -750,24 +733,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                     id: event_turn_id.clone(),
                     review,
                 };
-                let started = ItemStartedNotification {
-                    thread_id: conversation_id.to_string(),
-                    turn_id: event_turn_id.clone(),
-                    started_at_ms: now_unix_timestamp_ms(),
-                    item: item.clone(),
-                };
-                outgoing
-                    .send_server_notification(ServerNotification::ItemStarted(started))
-                    .await;
-                let completed = ItemCompletedNotification {
-                    thread_id: conversation_id.to_string(),
-                    turn_id: event_turn_id.clone(),
-                    completed_at_ms: now_unix_timestamp_ms(),
-                    item,
-                };
-                outgoing
-                    .send_server_notification(ServerNotification::ItemCompleted(completed))
-                    .await;
+                emit_review_mode_item(conversation_id, &event_turn_id, item, &outgoing).await;
             }
             EventMsg::ResponseItemCompleted(event) => {
                 if let Some(notification) = item_event_to_server_notification(
@@ -1017,6 +983,32 @@ pub(crate) async fn apply_bespoke_event_handling(
 
         _ => {}
     }
+}
+
+async fn emit_review_mode_item(
+    conversation_id: ThreadId,
+    event_turn_id: &str,
+    item: ThreadItem,
+    outgoing: &ThreadScopedOutgoingMessageSender,
+) {
+    let started = ItemStartedNotification {
+        thread_id: conversation_id.to_string(),
+        turn_id: event_turn_id.to_string(),
+        started_at_ms: now_unix_timestamp_ms(),
+        item: item.clone(),
+    };
+    outgoing
+        .send_server_notification(ServerNotification::ItemStarted(started))
+        .await;
+    let completed = ItemCompletedNotification {
+        thread_id: conversation_id.to_string(),
+        turn_id: event_turn_id.to_string(),
+        completed_at_ms: now_unix_timestamp_ms(),
+        item,
+    };
+    outgoing
+        .send_server_notification(ServerNotification::ItemCompleted(completed))
+        .await;
 }
 
 async fn reconcile_live_thread_name_projection(
