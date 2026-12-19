@@ -15,6 +15,7 @@
 // tool result; nothing may throw into the MCP transport.
 
 const { buildInterAgentInput } = require("./turnInput.cjs");
+const { errorResult, okResult } = require("./mcpResult.cjs");
 
 const SPAWN_AGENT_TOOL_NAME = "spawn_agent";
 const FOLLOWUP_TASK_TOOL_NAME = "followup_task";
@@ -191,22 +192,6 @@ const INTER_AGENT_TOOL_SPECS = [
 
 function isInterAgentToolName(name) {
   return INTER_AGENT_TOOL_NAMES.includes(name);
-}
-
-function okResult(payload) {
-  return {
-    isError: false,
-    content: [{ type: "text", text: JSON.stringify({ ok: true, ...payload }) }],
-    structuredContent: { ok: true, ...payload },
-  };
-}
-
-function errorResult(code, message) {
-  return {
-    isError: true,
-    content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code, message } }) }],
-    structuredContent: { ok: false, error: { code, message } },
-  };
 }
 
 function textParts(content) {

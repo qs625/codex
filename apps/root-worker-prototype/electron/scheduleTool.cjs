@@ -12,6 +12,7 @@
 // backend tool so the model sees identical behavior.
 
 const { compileSchedule, normalizeScheduleMessage } = require("./scheduleSpec.cjs");
+const { errorResult, okResult } = require("./mcpResult.cjs");
 
 const SCHEDULE_SUBSCRIBE_TOOL_NAME = "schedule_subscribe";
 const SCHEDULE_UNSUBSCRIBE_TOOL_NAME = "schedule_unsubscribe";
@@ -141,22 +142,6 @@ const scheduleListTool = {
 
 const SCHEDULE_TOOLS = [scheduleSubscribeTool, scheduleUnsubscribeTool, scheduleListTool];
 
-function scheduleErrorResult(code, message) {
-  return {
-    isError: true,
-    content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code, message } }) }],
-    structuredContent: { ok: false, error: { code, message } },
-  };
-}
-
-function scheduleOkResult(payload) {
-  return {
-    isError: false,
-    content: [{ type: "text", text: JSON.stringify({ ok: true, ...payload }) }],
-    structuredContent: { ok: true, ...payload },
-  };
-}
-
 function isScheduleToolName(name) {
   return (
     name === SCHEDULE_SUBSCRIBE_TOOL_NAME ||
@@ -169,10 +154,10 @@ function isScheduleToolName(name) {
 // server-resolved owning thread. Returns a complete MCP CallToolResult.
 function executeScheduleTool(name, input, { store, threadId }) {
   if (!store) {
-    return scheduleErrorResult("store_unavailable", "The client schedule store is unavailable.");
+    return errorResult("store_unavailable", "The client schedule store is unavailable.");
   }
   if (typeof threadId !== "string" || !threadId) {
-    return scheduleErrorResult("thread_required", "Core thread metadata is required.");
+    return errorResult("thread_required", "Core thread metadata is required.");
   }
   try {
     if (name === SCHEDULE_SUBSCRIBE_TOOL_NAME) {
@@ -181,7 +166,7 @@ function executeScheduleTool(name, input, { store, threadId }) {
       try {
         compiled = compileSchedule(spec);
       } catch (error) {
-        return scheduleErrorResult("invalid_schedule", error.message);
+        return errorResult("invalid_schedule", error.message);
       }
       const label = typeof input?.label === "string" && input.label.trim() ? input.label.trim() : null;
       const message = normalizeScheduleMessage(input?.message);
@@ -193,17 +178,17 @@ function executeScheduleTool(name, input, { store, threadId }) {
         message,
       });
       if (!outcome.ok) {
-        return scheduleErrorResult(outcome.error.code, outcome.error.message);
+        return errorResult(outcome.error.code, outcome.error.message);
       }
-      return scheduleOkResult(outcome.schedule);
+      return okResult(outcome.schedule);
     }
     if (name === SCHEDULE_UNSUBSCRIBE_TOOL_NAME) {
       const subscriptionId = input?.subscription_id;
       if (typeof subscriptionId !== "string" || !subscriptionId) {
-        return scheduleErrorResult("invalid_arguments", "subscription_id is required.");
+        return errorResult("invalid_arguments", "subscription_id is required.");
       }
       const unsubscribed = store.unsubscribe(threadId, subscriptionId);
-      return scheduleOkResult({ unsubscribed, subscription_id: subscriptionId });
+      return okResult({ unsubscribed, subscription_id: subscriptionId });
     }
     if (name === SCHEDULE_LIST_TOOL_NAME) {
       const schedules = store.listForThread(threadId).map((entry) => ({
@@ -213,11 +198,11 @@ function executeScheduleTool(name, input, { store, threadId }) {
         next_fire_at: new Date(entry.next_fire_at_ms).toISOString(),
         pending_delivery: entry.pending_delivery,
       }));
-      return scheduleOkResult({ schedules });
+      return okResult({ schedules });
     }
-    return scheduleErrorResult("unknown_tool", "Unknown schedule tool.");
+    return errorResult("unknown_tool", "Unknown schedule tool.");
   } catch (error) {
-    return scheduleErrorResult("internal_error", error?.message ?? String(error));
+    return errorResult("internal_error", error?.message ?? String(error));
   }
 }
 

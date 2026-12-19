@@ -1,5 +1,7 @@
 "use strict";
 
+const { errorResult, okResult } = require("./mcpResult.cjs");
+
 // Client-side `request_runtime_restart` tool.
 //
 // Published by the in-process `morpheus_browser` MCP server
@@ -37,22 +39,6 @@ function normalizeReason(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function restartOkResult(payload) {
-  return {
-    isError: false,
-    content: [{ type: "text", text: JSON.stringify({ ok: true, ...payload }) }],
-    structuredContent: { ok: true, ...payload },
-  };
-}
-
-function restartErrorResult(code, message) {
-  return {
-    isError: true,
-    content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code, message } }) }],
-    structuredContent: { ok: false, error: { code, message } },
-  };
-}
-
 /// Execute one `request_runtime_restart` call.
 ///
 /// Authorization is by the calling thread's agent path (never model-supplied):
@@ -71,13 +57,13 @@ async function executeRequestRuntimeRestartTool(
   { threadId, adapter } = {},
 ) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return restartErrorResult(
+    return errorResult(
       "invalid_arguments",
       "request_runtime_restart expects an object argument.",
     );
   }
   if (typeof threadId !== "string" || !threadId) {
-    return restartErrorResult(
+    return errorResult(
       "thread_required",
       "Core thread metadata is required.",
     );
@@ -92,7 +78,7 @@ async function executeRequestRuntimeRestartTool(
     agentPath = null;
   }
   if (agentPath !== AUTHORIZED_AGENT_PATH) {
-    return restartErrorResult(
+    return errorResult(
       "unauthorized",
       "Only the /self thread may request a Runtime restart.",
     );
@@ -101,7 +87,7 @@ async function executeRequestRuntimeRestartTool(
   const appExit = adapter?.appExit;
   if (typeof gracefulShutdownAppServer !== "function" ||
       typeof appExit !== "function") {
-    return restartErrorResult(
+    return errorResult(
       "unavailable",
       "Runtime restart is unavailable: app-server shutdown or payload exit is not wired.",
     );
@@ -111,7 +97,7 @@ async function executeRequestRuntimeRestartTool(
     gracefulShutdownAppServer,
     appExit,
   });
-  return restartOkResult({
+  return okResult({
     accepted: true,
     restarting: true,
     shutdown: "scheduled",
