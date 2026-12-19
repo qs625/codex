@@ -138,6 +138,7 @@ use turn_compact::pair_split_boundaries;
 use turn_compact::pending_input_exceeds_context_window;
 pub(crate) use turn_compact::recovery_trim_for_byte_budget;
 pub(crate) use turn_compact::replay_turn_scoped_injections_after_auto_compact;
+pub(crate) use turn_compact::send_controlled_context_window_error;
 use turn_compact::run_auto_compact;
 use turn_compact::run_pre_sampling_compact;
 use turn_compact::run_suffix_trimmed_context_limit_compact;
