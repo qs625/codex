@@ -73,7 +73,7 @@ pub(crate) async fn handle_exec_approval_request(
         requested_schema: json!({"type":"object","properties":{}}),
         thread_id,
         codex_elicitation: "exec-approval".to_string(),
-        codex_mcp_tool_call_id: tool_call_id.clone(),
+        codex_mcp_tool_call_id: tool_call_id,
         codex_event_id: event_id.clone(),
         codex_call_id: call_id,
         codex_command: command,
@@ -87,7 +87,7 @@ pub(crate) async fn handle_exec_approval_request(
             error!("{message}");
 
             outgoing
-                .send_error(request_id.clone(), ErrorData::invalid_params(message, None))
+                .send_error(request_id, ErrorData::invalid_params(message, None))
                 .await;
 
             return;

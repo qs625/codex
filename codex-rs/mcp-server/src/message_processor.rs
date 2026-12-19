@@ -76,9 +76,6 @@ impl MessageProcessor {
         installation_id: String,
     ) -> Self {
         let outgoing = Arc::new(outgoing);
-        let thread_state_db = state_db
-            .clone()
-            .map(|runtime| runtime as Arc<dyn state_api::StateDbRuntime>);
         let auth_manager = AuthManager::shared_from_config(
             config.as_ref(),
             /*enable_codex_api_key_env*/ false,
@@ -110,7 +107,7 @@ impl MessageProcessor {
                 empty_extension_registry(),
                 /*analytics_events_client*/ None,
                 thread_store_from_config(config.as_ref(), state_db.clone()),
-                thread_state_db.clone(),
+                state_db,
                 Arc::new(thread_store::DefaultLiveThreadFactory),
                 installation_id,
                 /*attestation_provider*/ None,
@@ -310,7 +307,7 @@ impl MessageProcessor {
                 ..Default::default()
             },
             instructions: None,
-            protocol_version: params.protocol_version.clone(),
+            protocol_version: params.protocol_version,
             server_info,
         }) {
             Ok(value) => value,
