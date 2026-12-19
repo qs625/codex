@@ -13,6 +13,9 @@
 // `browserMcpServer.cjs`), never from model arguments. `threadId` on
 // `set_model` only selects the target thread; omitted means the calling thread.
 
+const { okResult } = require("./mcpResult.cjs");
+const { boundedTrimmed: boundedString } = require("./textNormalize.cjs");
+
 const LIST_MODELS_TOOL_NAME = "list_models";
 const SET_MODEL_TOOL_NAME = "set_model";
 
@@ -98,14 +101,6 @@ function isModelToolName(name) {
   return name === LIST_MODELS_TOOL_NAME || name === SET_MODEL_TOOL_NAME;
 }
 
-function modelOkResult(payload) {
-  return {
-    isError: false,
-    content: [{ type: "text", text: JSON.stringify({ ok: true, ...payload }) }],
-    structuredContent: { ok: true, ...payload },
-  };
-}
-
 function modelErrorResult(code, message, extra) {
   const error = { code, message, ...(extra ?? {}) };
   return {
@@ -117,13 +112,6 @@ function modelErrorResult(code, message, extra) {
 
 function asObject(input) {
   return input && typeof input === "object" && !Array.isArray(input) ? input : null;
-}
-
-function boundedString(value, maxChars) {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > maxChars) return null;
-  return trimmed;
 }
 
 function optionalNullableString(value, maxChars) {
@@ -210,7 +198,7 @@ async function executeListModels(input, { adapter }) {
   try {
     const raw = await fetchAllModels(adapter, args.includeHidden === true);
     const models = raw.map(trimModel).filter((entry) => entry !== null);
-    return modelOkResult({ models });
+    return okResult({ models });
   } catch (error) {
     return modelErrorResult("app_server_error", appServerErrorMessage(error), {
       ...(error?.rpcCode != null ? { rpcCode: error.rpcCode } : {}),
@@ -308,7 +296,7 @@ async function executeSetModel(input, { threadId, adapter }) {
       reasoningEffort: reasoningEffort.value,
       serviceTier: serviceTier.value,
     });
-    return modelOkResult({
+    return okResult({
       threadId: targetThreadId,
       runConfig: result?.runConfig ?? null,
     });

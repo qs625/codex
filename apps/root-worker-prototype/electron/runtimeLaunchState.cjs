@@ -1,5 +1,6 @@
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { nullableTrimmed: normalizeString } = require("./textNormalize.cjs");
 
 async function writePayloadFailureEvidence({
   evidencePath = process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
@@ -48,10 +49,6 @@ async function writePayloadFailureEvidence({
     throw error;
   }
   return evidence;
-}
-
-function normalizeString(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 module.exports = {

@@ -216,7 +216,7 @@ export function modelRowDraft(row: ConfigWorkspaceModelOption): ModelRowDraft {
   return {
     index: row.index, model: row.model, provider: row.provider, remove: false,
     source: row.source ?? null,
-    contextWindow: contextInputValue(row.contextWindow),
+    contextWindow: retryInputValue(row.contextWindow),
   };
 }
 
@@ -229,10 +229,6 @@ export function parseContextInput(raw: string): number | null | "invalid" {
   if (!/^\d+$/.test(trimmed)) return "invalid";
   const value = Number(trimmed);
   return Number.isSafeInteger(value) && value > 0 ? value : "invalid";
-}
-
-function contextInputValue(value: number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value);
 }
 
 /// Per-row upper-limit check for a catalog override. `null` effective max means
@@ -305,7 +301,7 @@ export function buildWorkspaceWrite(
     }
     // Context edits go through `catalogModels`, addressed by the row's
     // (possibly renamed) `(provider, model)` pair. Empty clears the override.
-    const parsed = parseContextInput(row.contextWindow ?? contextInputValue(original.contextWindow));
+    const parsed = parseContextInput(row.contextWindow ?? retryInputValue(original.contextWindow));
     if (parsed !== "invalid" && parsed !== (original.contextWindow ?? null)) {
       catalogModels.push({ provider: row.provider, model: row.model, contextWindow: parsed });
     }
@@ -419,7 +415,7 @@ export function validateWorkspaceDraft(
     // Context window is validated for every row that carries one: an invalid
     // (non-integer / non-positive) value blocks save, and a catalog row is also
     // checked against its effective upper bound. Manual rows have no limit.
-    const parsed = parseContextInput(row.contextWindow ?? (original ? contextInputValue(original.contextWindow) : ""));
+    const parsed = parseContextInput(row.contextWindow ?? (original ? retryInputValue(original.contextWindow) : ""));
     if (parsed === "invalid") errors.push(configT("contextWindowMustBeAPositiveWholeNumber"));
     else if (parsed !== null && original && isCatalogRow(original)) {
       const limit = contextLimitError(original.catalogMaxContextWindow, parsed);

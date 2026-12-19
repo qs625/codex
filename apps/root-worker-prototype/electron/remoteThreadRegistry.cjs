@@ -10,15 +10,9 @@
 // ticket freshness, replacement, and server-request id scoping are testable
 // without a real sandbox.
 
+const { trimmed, typedError } = require("./textNormalize.cjs");
+
 const REMOTE_REQUEST_PREFIX = "remote:";
-
-function trimmed(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : "";
-}
-
-function typedError(code, message, extra = {}) {
-  return { ok: false, code, message, ...extra };
-}
 
 function createRemoteThreadRegistry(options = {}) {
   const entries = new Map();

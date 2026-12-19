@@ -8,6 +8,8 @@
 // the user's answers back. Nothing here is persisted: the client only brokers
 // one pending prompt and returns the typed answer payload.
 
+const { boundedTrimmed: boundedText } = require("./textNormalize.cjs");
+
 const REQUEST_USER_INPUT_TOOL_NAME = "request_user_input";
 
 const MAX_QUESTIONS = 3;
@@ -108,13 +110,6 @@ const requestUserInputTool = {
 
 function invalid(message) {
   return { error: message };
-}
-
-function boundedText(value, maxChars) {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > maxChars) return null;
-  return trimmed;
 }
 
 // Validate and normalize the model-supplied questions. Returns either

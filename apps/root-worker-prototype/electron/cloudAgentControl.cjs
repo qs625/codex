@@ -7,6 +7,7 @@
 // data.
 
 const { errorMessage } = require("./errorMessage.cjs");
+const { trimmed, typedError } = require("./textNormalize.cjs");
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 // Sandbox provisioning can take well over a minute (observed ~5-13s startup,
@@ -16,10 +17,6 @@ const SPAWN_TIMEOUT_MS = 180_000;
 const DEFAULT_MCP_PATH = "/mcp";
 const PROTOCOL_VERSION = "2025-06-18";
 const CONTROL_CONFIG_FILE = "cloud-control.json";
-
-function trimmed(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : "";
-}
 
 function readSecret(env, name) {
   const fileVar = `${name}_FILE`;
@@ -149,10 +146,6 @@ function resolveControlConfig(env = process.env) {
     };
   }
   return { ok: true, url, apiKey };
-}
-
-function typedError(code, message, extra = {}) {
-  return { ok: false, code, message, ...extra };
 }
 
 function extractSseJson(text, requestId) {
