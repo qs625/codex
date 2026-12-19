@@ -100,6 +100,4 @@ function registerThreadIdentity(store, thread, options = {}) {
 module.exports = {
   identityForThread,
   registerThreadIdentity,
-  spawnAgentPath,
-  spawnParentThreadId,
 };

@@ -722,14 +722,8 @@ async function closeAgent(args, deps) {
 }
 
 module.exports = {
-  CLOSE_AGENT_TOOL_NAME,
-  FOLLOWUP_TASK_TOOL_NAME,
   INTER_AGENT_TOOL_NAMES,
   INTER_AGENT_TOOL_SPECS,
-  LIST_AGENTS_TOOL_NAME,
-  MAX_AGENT_DEPTH,
-  READ_AGENT_TOOL_NAME,
-  SPAWN_AGENT_TOOL_NAME,
   executeInterAgentTool,
   isInterAgentToolName,
   toolLifecycleStatus,

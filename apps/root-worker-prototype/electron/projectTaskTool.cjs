@@ -370,7 +370,6 @@ function resolveCwd(explicitCwd, defaultCwd) {
 }
 
 module.exports = {
-  PROJECT_TASK_ACTIONS,
   PROJECT_TASK_TOOL_NAME,
   buildProjectTaskToolSpec,
   executeProjectTaskTool,

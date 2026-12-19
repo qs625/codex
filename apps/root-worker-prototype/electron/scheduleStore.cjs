@@ -385,4 +385,4 @@ function defaultGenerateId() {
   return require("node:crypto").randomUUID();
 }
 
-module.exports = { ScheduleStore, nextFutureFire };
+module.exports = { ScheduleStore };

@@ -63,4 +63,4 @@ async function readBoundedResourceText(filePath, limit = MAX_RESOURCE_BYTES) {
   }
 }
 
-module.exports = { previewWorkspaceResource, readBoundedResourceText, MAX_RESOURCE_BYTES };
+module.exports = { previewWorkspaceResource, readBoundedResourceText };

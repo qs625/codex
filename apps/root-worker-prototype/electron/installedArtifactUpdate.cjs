@@ -1108,10 +1108,7 @@ module.exports = {
   normalizeRuntimeCapsuleTree,
   resolveInstalledArtifactFileSystem,
   resolveRuntimeLauncherStateRoot,
-  stageComputerUseHelperApp,
   stagePayloadResources,
-  signComputerUseHelperBundle,
   signRuntimeBundleWithComputerUseHelper,
-  verifyComputerUseHelperBundle,
   verifyRuntimeBundleWithComputerUseHelper,
 };

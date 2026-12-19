@@ -223,9 +223,6 @@ function executeScheduleTool(name, input, { store, threadId }) {
 
 module.exports = {
   SCHEDULE_TOOLS,
-  SCHEDULE_SUBSCRIBE_TOOL_NAME,
-  SCHEDULE_UNSUBSCRIBE_TOOL_NAME,
-  SCHEDULE_LIST_TOOL_NAME,
   isScheduleToolName,
   executeScheduleTool,
 };

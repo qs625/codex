@@ -471,6 +471,4 @@ class InterAgentStore {
 
 module.exports = {
   InterAgentStore,
-  normalizeAgentPath,
-  normalizeTaskName,
 };

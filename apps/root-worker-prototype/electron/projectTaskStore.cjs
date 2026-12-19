@@ -784,11 +784,8 @@ function defaultGenerateId() {
 }
 
 module.exports = {
-  MAX_DECISION_PROMPT_CHARS,
   MAX_DESCRIPTION_CHARS,
-  MAX_PROGRESS_TEXT_CHARS,
   MAX_TITLE_CHARS,
-  PROJECT_TASK_STATUSES,
   ProjectTaskStore,
   SELF_PROJECT_ID,
   normalizeProjectPath,

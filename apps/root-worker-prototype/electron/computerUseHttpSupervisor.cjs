@@ -419,13 +419,11 @@ function waitForReadyLine(child, timeoutMs) {
 }
 
 module.exports = {
-  COMPUTER_USE_HEALTH_PATH,
   COMPUTER_USE_HTTP_HOST,
   COMPUTER_USE_HTTP_PATH,
   COMPUTER_USE_HTTP_PORT_ENV,
   COMPUTER_USE_HTTP_TOKEN_ENV,
   COMPUTER_USE_HTTP_URL_ENV,
   createComputerUseHttpSupervisor,
-  requestHelperHealth,
   reserveLoopbackPort,
 };
