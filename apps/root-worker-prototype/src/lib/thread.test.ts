@@ -965,6 +965,7 @@ test("buildLocalAgentSidebar keeps chat conversations out of the agent tree", ()
   assert.equal(alpha?.label, "Alpha chat");
   assert.equal(alpha?.path, "alpha");
   assert.equal(alpha?.children[0]?.threadId, "owner-a");
+  assert.equal(alpha?.children[0]?.path, "");
   assert.equal(alpha?.descendantCount, 1);
   assert.equal(sidebar.roots[1]?.path, "beta");
   // Chat roots live in the separate flat Chat section, ordered by updatedAt.
@@ -1469,7 +1470,9 @@ test("buildAgentTree stores placeholder descendant counts", () => {
   assert.equal(tree.length, 1);
   assert.equal(tree[0]?.isPlaceholder, true);
   assert.equal(tree[0]?.descendantCount, 1);
+  assert.equal(tree[0]?.path, "Starting worker…");
   assert.equal(tree[0]?.children[0]?.threadId, child.id);
+  assert.equal(tree[0]?.children[0]?.path, "");
   assert.equal(tree[0]?.children[0]?.descendantCount, 0);
 });
 
