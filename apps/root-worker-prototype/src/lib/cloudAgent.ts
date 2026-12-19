@@ -88,14 +88,6 @@ export type CloudAgentApi = {
   pollUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
 };
 
-function nullableText(value: unknown): string | null {
-  return stringOrNull(value);
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return objectOrNull(value) ?? {};
-}
-
 const RUNNING = new Set(["running", "active", "运行中"]);
 const STOPPED = new Set(["stopped", "stopping", "已停止"]);
 // Startup failures land here. `unknown` stays reserved for values the client
@@ -140,12 +132,12 @@ function normalizeIdentity(raw: unknown): CloudAgentIdentity {
 }
 
 export function normalizeRow(raw: unknown): CloudAgentRow {
-  const value = record(raw);
+  const value = objectOrNull(raw) ?? {};
   const { status, statusRaw } = normalizeStatus(value.status);
   const threadId = text(value.thread_id ?? value.threadId ?? value.id);
   return {
     threadId,
-    parentThreadId: nullableText(
+    parentThreadId: stringOrNull(
       value.parent_thread_id ?? value.parentThreadId ?? value.parent_instance_id ?? value.parentInstanceId,
     ),
     sandboxSessionId: text(value.sandbox_session_id ?? value.sandboxSessionId),
@@ -166,9 +158,9 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
       value.user_expired === true ||
       value.userExpired === true ||
       text(value.user_expiry_label ?? value.userExpiryLabel) === "已过期",
-    userExpiresAt: nullableText(value.user_expires_at ?? value.userExpiresAt),
+    userExpiresAt: stringOrNull(value.user_expires_at ?? value.userExpiresAt),
     createdAt: text(value.created_at ?? value.createdAt),
-    feishuUrl: nullableText(value.feishu_url ?? value.feishuUrl),
+    feishuUrl: stringOrNull(value.feishu_url ?? value.feishuUrl),
     errorCode: text(value.error_code ?? value.errorCode),
     errorMessage: text(value.error_message ?? value.errorMessage),
     messageDelivery:
@@ -182,7 +174,7 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
 }
 
 export function normalizeInstanceList(payload: unknown): CloudAgentRow[] {
-  const value = record(payload);
+  const value = objectOrNull(payload) ?? {};
   const list = Array.isArray(payload)
     ? payload
     : Array.isArray(value.instances)
@@ -194,7 +186,7 @@ export function normalizeInstanceList(payload: unknown): CloudAgentRow[] {
 }
 
 export function normalizeProfileList(payload: unknown): CloudAgentProfile[] {
-  const value = record(payload);
+  const value = objectOrNull(payload) ?? {};
   const list = Array.isArray(payload)
     ? payload
     : Array.isArray(value.profiles)
@@ -202,14 +194,14 @@ export function normalizeProfileList(payload: unknown): CloudAgentProfile[] {
       : [];
   return list
     .map((entry) => {
-      const profile = record(entry);
+      const profile = objectOrNull(entry) ?? {};
       return {
         name: text(profile.name ?? profile.profileName),
         appId: text(profile.appId ?? profile.app_id),
         botReady: profile.bot_ready === true || profile.botReady === true,
         userReady: profile.user_ready === true || profile.userReady === true,
         userExpiryLabel: text(profile.user_expiry_label ?? profile.userExpiryLabel),
-        expiresAt: nullableText(profile.expires_at ?? profile.expiresAt),
+        expiresAt: stringOrNull(profile.expires_at ?? profile.expiresAt),
       };
     })
     .filter((profile) => profile.name);
@@ -341,7 +333,7 @@ export function isValidAgentName(name: string): boolean {
 }
 
 export function deviceAuthFromPayload(payload: unknown): CloudAgentDeviceAuth {
-  const value = record(payload);
+  const value = objectOrNull(payload) ?? {};
   const state = text(value.state);
   const expires = Number(value.expires_in_sec ?? value.expiresInSec);
   return {
@@ -351,10 +343,10 @@ export function deviceAuthFromPayload(payload: unknown): CloudAgentDeviceAuth {
         : "idle",
     verificationUrl: text(value.verification_url ?? value.verificationUrl),
     userCode: text(value.user_code ?? value.userCode),
-    qrDataUrl: nullableText(value.qr_data_url ?? value.qrDataUrl),
+    qrDataUrl: stringOrNull(value.qr_data_url ?? value.qrDataUrl),
     expiresInSec: Number.isFinite(expires) ? Math.max(0, expires) : 0,
-    userName: nullableText(value.user_name ?? value.userName),
-    expiryLabel: nullableText(value.expiry_label ?? value.expiryLabel),
+    userName: stringOrNull(value.user_name ?? value.userName),
+    expiryLabel: stringOrNull(value.expiry_label ?? value.expiryLabel),
   };
 }
 

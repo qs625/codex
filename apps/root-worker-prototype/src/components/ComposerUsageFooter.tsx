@@ -4,6 +4,7 @@ import { buildGenerationUsageDisplay, type GenerationSampleDisplay } from "../li
 import { buildComposerContextUsage } from "../lib/contextUsage";
 import type { Thread } from "../types";
 import { useI18n } from "../i18n/react";
+import { formatCompactTokenCount } from "../lib/shared";
 import "../i18n/catalogs/usage";
 
 type UsagePanel = "context" | "cache" | "generation";
@@ -356,7 +357,5 @@ export function ComposerUsageFooter({
 
 function tokens(value: number | null) {
   if (value == null) return "—";
-  if (value >= 1_000_000) return `${Math.round(value / 100_000) / 10}M`;
-  if (value >= 1_000) return `${Math.round(value / 100) / 10}K`;
-  return String(value);
+  return formatCompactTokenCount(value);
 }
