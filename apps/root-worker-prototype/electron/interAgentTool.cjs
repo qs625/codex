@@ -56,7 +56,6 @@ const AGENT_NICKNAMES = [
   "Erdos", "Jason",
 ];
 
-const stringSchema = { type: "string" };
 const objectSchema = (properties, required) => ({
   type: "object",
   properties,

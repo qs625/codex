@@ -254,7 +254,6 @@ const {
   createAppRelaunchAdapter,
   createRendererCrashRecoveryController,
   createRendererRecoveryBudget,
-  createRendererReloadLifecycleAdapter,
   rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
 const { createAppServerSupervisor } = require("./appServerSupervisor.cjs");
@@ -725,12 +724,6 @@ const appRelaunch = createAppRelaunchAdapter({
   onFailure: resumeBrowserNavigationAfterQuitFailure,
   beforeExit: (reason) =>
     stopRootWorkerDirectChildren(reason ?? "application relaunch"),
-});
-const rendererReloadLifecycle = createRendererReloadLifecycleAdapter({
-  fullRelaunch: appRelaunch,
-  reloadWindows: reloadRendererWindows,
-  broadcastStatus: broadcastRuntimeStatus,
-  logger: console,
 });
 // Host supervision for the owned app-server child. An unexpected exit is
 // restarted with bounded backoff; exhausting the budget (or a fatal native
@@ -5231,23 +5224,6 @@ function requestFatalPayloadExit(error) {
   }
   fatalPayloadExitRequested = true;
   void handleStartupError(error);
-}
-
-async function reloadRendererWindows() {
-  let windowsReloaded = 0;
-  const reloads = [];
-  for (const window of windows) {
-    if (window.isDestroyed()) {
-      continue;
-    }
-    windowsReloaded += 1;
-    reloads.push(reloadWindowRenderer(window));
-  }
-  if (windowsReloaded === 0) {
-    throw new Error("No renderer windows are available to reload");
-  }
-  await Promise.all(reloads);
-  return { windowsReloaded };
 }
 
 function reloadWindowRenderer(window) {

@@ -345,5 +345,4 @@ module.exports = {
   recomputeNextFire,
   normalizeScheduleMessage,
   scheduleTriggerText,
-  boundedScheduleMessage,
 };

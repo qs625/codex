@@ -235,8 +235,5 @@ module.exports = {
   canonicalActiveSourceGeneration,
   createRuntimeLauncher,
   invokeLauncher,
-  normalizeSelectionResult,
-  normalizeStatusResult,
-  resolveRuntimeLauncherPath,
   resolveRuntimeLauncherStateRoot,
 };
