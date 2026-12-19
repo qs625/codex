@@ -160,8 +160,7 @@ pub fn build_exec_request(
             windows_sandbox_private_desktop,
         })
         .map(|request| {
-            let windows_sandbox_policy_cwd = AbsolutePathBuf::try_from(sandbox_cwd.to_path_buf())
-                .unwrap_or_else(|_| request.cwd.clone());
+            let windows_sandbox_policy_cwd = sandbox_cwd.clone();
             ExecRequest::from_sandbox_exec_request(
                 request,
                 options,

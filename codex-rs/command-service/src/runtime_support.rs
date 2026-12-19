@@ -74,11 +74,7 @@ impl SandboxAttemptExt for SandboxAttempt<'_> {
                 windows_sandbox_private_desktop: self.windows_sandbox_private_desktop,
             })
             .map(|request| {
-                let windows_sandbox_policy_cwd =
-                    utils_absolute_path::AbsolutePathBuf::try_from(
-                        self.sandbox_cwd.to_path_buf(),
-                    )
-                    .unwrap_or_else(|_| request.cwd.clone());
+                let windows_sandbox_policy_cwd = self.sandbox_cwd.clone();
                 crate::exec_request::ExecRequest::from_sandbox_exec_request(
                     request,
                     options,
