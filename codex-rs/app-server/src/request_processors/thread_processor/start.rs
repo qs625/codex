@@ -372,28 +372,7 @@ impl ThreadRequestProcessor {
             personality,
         );
         typesafe_overrides.ephemeral = ephemeral;
-        let listener_task_context = ListenerTaskContext {
-            live_thread_listener: Arc::clone(&self.live_thread_listener),
-            live_thread_inspection: Arc::clone(&self.live_thread_inspection),
-            live_thread_history: Arc::clone(&self.live_thread_history),
-            live_thread_presentation: Arc::clone(&self.live_thread_presentation),
-            thread_lifecycle_runtime: Arc::clone(&self.thread_lifecycle_runtime),
-            live_thread_command: Arc::clone(&self.live_thread_command),
-            live_thread_usage: Arc::clone(&self.live_thread_usage),
-            live_thread_goal: Arc::clone(&self.live_thread_goal),
-            live_thread_skill_watch: Arc::clone(&self.live_thread_skill_watch),
-            thread_state_manager: self.thread_state_manager.clone(),
-            outgoing: Arc::clone(&self.outgoing),
-            pending_thread_unloads: Arc::clone(&self.pending_thread_unloads),
-            thread_watch_manager: self.thread_watch_manager.clone(),
-            thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
-            close_agent_archive: Some(self.close_agent_archive_deps()),
-            codex_home: self.config.codex_home.to_path_buf(),
-            skills_watcher: Arc::clone(&self.skills_watcher),
-            thread_idle_unload_delay: std::time::Duration::from_secs(
-                self.config.thread_idle_unload_sec,
-            ),
-        };
+        let listener_task_context = self.listener_task_context();
         let request_trace = request_context.request_trace();
         let config_manager = self.config_manager.clone();
         let native_thread_creation = Arc::clone(&self.native_thread_creation);

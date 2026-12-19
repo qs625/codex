@@ -95,11 +95,10 @@ impl FileSubscriptionThreadHost for ThreadService {
         item: ResponseItem,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let _ = self
-                .append_live_thread_conversation_item(thread_id, item)
+            self.append_live_thread_conversation_item(thread_id, item)
                 .await
-                .map_err(|err| err.to_string())?;
-            Ok(())
+                .map(|_| ())
+                .map_err(|err| err.to_string())
         })
     }
 

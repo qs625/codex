@@ -19,7 +19,7 @@ pub(crate) async fn on_call_response(
     live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
 ) {
     let response = receiver.await;
-    let (response, _error) = match response {
+    let response = match response {
         Ok(Ok(value)) => decode_response(value),
         Ok(Err(err)) if is_turn_transition_server_request_error(&err) => return,
         Ok(Err(err)) => {
@@ -54,9 +54,9 @@ pub(crate) async fn on_call_response(
     }
 }
 
-fn decode_response(value: serde_json::Value) -> (DynamicToolCallResponse, Option<String>) {
+fn decode_response(value: serde_json::Value) -> DynamicToolCallResponse {
     match serde_json::from_value::<DynamicToolCallResponse>(value) {
-        Ok(response) => (response, None),
+        Ok(response) => response,
         Err(err) => {
             error!("failed to deserialize DynamicToolCallResponse: {err}");
             fallback_response("dynamic tool response was invalid")
@@ -64,14 +64,11 @@ fn decode_response(value: serde_json::Value) -> (DynamicToolCallResponse, Option
     }
 }
 
-fn fallback_response(message: &str) -> (DynamicToolCallResponse, Option<String>) {
-    (
-        DynamicToolCallResponse {
-            content_items: vec![DynamicToolCallOutputContentItem::InputText {
-                text: message.to_string(),
-            }],
-            success: false,
-        },
-        Some(message.to_string()),
-    )
+fn fallback_response(message: &str) -> DynamicToolCallResponse {
+    DynamicToolCallResponse {
+        content_items: vec![DynamicToolCallOutputContentItem::InputText {
+            text: message.to_string(),
+        }],
+        success: false,
+    }
 }
