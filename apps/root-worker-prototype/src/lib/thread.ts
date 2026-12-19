@@ -3846,7 +3846,7 @@ type TreeThreadLifecycleStatusClass =
 export function treeThreadLifecycleStatusClass(
   node: TreeNode,
 ): TreeThreadLifecycleStatusClass {
-  return node.thread ? selfTreeThreadLifecycleStatusClass(node.thread) : "todo";
+  return node.thread ? threadStatusClass(node.thread.lifecycleStatus) : "todo";
 }
 
 export function treeThreadLifecycleStatusLabel(
@@ -3878,45 +3878,6 @@ export function treeThreadLifecycleStatusLabelForNode(node: TreeNode) {
     return threadText()(lifecycleStatus.result.type === "errored" ? "failed" : "done");
   }
   return treeThreadLifecycleStatusLabel(treeThreadLifecycleStatusClass(node));
-}
-
-function selfTreeThreadLifecycleStatusClass(
-  thread: Thread,
-): TreeThreadLifecycleStatusClass {
-  if (thread.lifecycleStatus.type === "systemError") {
-    return "blocked";
-  }
-  if (thread.lifecycleStatus.type === "final") {
-    if (thread.lifecycleStatus.result.type === "errored") {
-      return "blocked";
-    }
-    return "done";
-  }
-  if (thread.lifecycleStatus.type === "waiting") {
-    if (thread.lifecycleStatus.reason === "command") {
-      return "waiting-eventtool";
-    }
-    if (thread.lifecycleStatus.reason === "child") {
-      return "waiting-subagent";
-    }
-    if (thread.lifecycleStatus.reason === "eventSubscription") {
-      return "waiting-subscription";
-    }
-    if (thread.lifecycleStatus.reason === "retrying") {
-      return "doing";
-    }
-    return "todo";
-  }
-  if (thread.lifecycleStatus.type === "active") {
-    if (thread.lifecycleStatus.activeFlags.includes("waitingOnApproval")) {
-      return "waiting-approval";
-    }
-    return "doing";
-  }
-  if (thread.lifecycleStatus.type === "initializing") {
-    return "doing";
-  }
-  return "done";
 }
 
 export function normalizeProjectCwd(cwd: string | null | undefined) {
