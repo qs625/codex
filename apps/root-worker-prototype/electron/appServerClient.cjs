@@ -610,7 +610,7 @@ function isAppServerChildRunning(child) {
   return Boolean(
     child &&
       child.exitCode == null &&
-      (child.signalCode == null || child.signalCode === undefined),
+      child.signalCode == null,
   );
 }
 
