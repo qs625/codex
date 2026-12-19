@@ -32,11 +32,7 @@ impl RuntimeActivityContext {
                     call_id: command.call_id.clone(),
                     label: command_label(&command.command),
                     tty: command.tty,
-                    notify_on: match command.notify_on {
-                        CommandNotificationFilter::Output => "output",
-                        CommandNotificationFilter::Exit => "exit",
-                    }
-                    .to_string(),
+                    notify_on: notify_on_label(command.notify_on).to_string(),
                     latest_output_tail: command.latest_output_tail.clone(),
                     output_truncated: command.replay_truncated
                         || command.latest_output_tail_truncated,
@@ -88,11 +84,15 @@ impl ContextualUserFragment for RuntimeActivityContext {
     }
 }
 
-fn render_running_command(command: &RunningCommandSnapshot) -> String {
-    let notify_on = match command.notify_on {
+fn notify_on_label(filter: CommandNotificationFilter) -> &'static str {
+    match filter {
         CommandNotificationFilter::Output => "output",
         CommandNotificationFilter::Exit => "exit",
-    };
+    }
+}
+
+fn render_running_command(command: &RunningCommandSnapshot) -> String {
+    let notify_on = notify_on_label(command.notify_on);
     let label = command_label(&command.command);
     let latest_output_tail = command.latest_output_tail.as_deref().map_or_else(
         String::new,

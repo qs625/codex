@@ -236,6 +236,38 @@ struct SpanLogContext {
     thread_id: Option<String>,
 }
 
+macro_rules! forward_visit_to_record_field {
+    () => {
+        fn record_i64(&mut self, field: &Field, value: i64) {
+            self.record_field(field, || value.to_string());
+        }
+
+        fn record_u64(&mut self, field: &Field, value: u64) {
+            self.record_field(field, || value.to_string());
+        }
+
+        fn record_bool(&mut self, field: &Field, value: bool) {
+            self.record_field(field, || value.to_string());
+        }
+
+        fn record_f64(&mut self, field: &Field, value: f64) {
+            self.record_field(field, || value.to_string());
+        }
+
+        fn record_str(&mut self, field: &Field, value: &str) {
+            self.record_field(field, || value.to_string());
+        }
+
+        fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
+            self.record_field(field, || value.to_string());
+        }
+
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            self.record_field(field, || format!("{value:?}"));
+        }
+    };
+}
+
 #[derive(Default)]
 struct SpanFieldVisitor {
     thread_id: Option<String>,
@@ -250,33 +282,7 @@ impl SpanFieldVisitor {
 }
 
 impl Visit for SpanFieldVisitor {
-    fn record_i64(&mut self, field: &Field, value: i64) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_u64(&mut self, field: &Field, value: u64) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_bool(&mut self, field: &Field, value: bool) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_f64(&mut self, field: &Field, value: f64) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_str(&mut self, field: &Field, value: &str) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        self.record_field(field, || format!("{value:?}"));
-    }
+    forward_visit_to_record_field!();
 }
 
 fn event_thread_id<S>(
@@ -418,33 +424,7 @@ impl MessageVisitor {
 }
 
 impl Visit for MessageVisitor {
-    fn record_i64(&mut self, field: &Field, value: i64) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_u64(&mut self, field: &Field, value: u64) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_bool(&mut self, field: &Field, value: bool) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_f64(&mut self, field: &Field, value: f64) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_str(&mut self, field: &Field, value: &str) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
-        self.record_field(field, || value.to_string());
-    }
-
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        self.record_field(field, || format!("{value:?}"));
-    }
+    forward_visit_to_record_field!();
 }
 
 #[cfg(test)]

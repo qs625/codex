@@ -108,7 +108,6 @@ mod agents_md;
 pub use agents_md::AgentsMdManager;
 pub use agents_md::DEFAULT_AGENTS_MD_FILENAME;
 pub use agents_md::LOCAL_AGENTS_MD_FILENAME;
-mod rollout;
 pub mod runtime_shell_model;
 mod runtime_shell_snapshot;
 pub mod spawn;
