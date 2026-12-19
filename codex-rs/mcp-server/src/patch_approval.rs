@@ -91,13 +91,9 @@ pub(crate) async fn handle_patch_approval_request(
         .await;
 
     // Listen for the response on a separate task so we don't block the main agent loop.
-    {
-        let codex = codex.clone();
-        let approval_id = approval_id.clone();
-        tokio::spawn(async move {
-            on_patch_approval_response(approval_id, on_response, codex).await;
-        });
-    }
+    tokio::spawn(async move {
+        on_patch_approval_response(approval_id, on_response, codex).await;
+    });
 }
 
 pub(crate) async fn on_patch_approval_response(

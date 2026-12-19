@@ -268,9 +268,8 @@ fn create_tool_input_schema(
 ) -> Arc<JsonObject> {
     #[expect(clippy::expect_used)]
     let schema_value = serde_json::to_value(&schema).expect(panic_message);
-    let mut schema_object = match schema_value {
-        serde_json::Value::Object(object) => object,
-        _ => panic!("tool schema should serialize to a JSON object"),
+    let serde_json::Value::Object(mut schema_object) = schema_value else {
+        unreachable!("tool schema should serialize to a JSON object");
     };
 
     // Prefer keeping the "core" JSON Schema keys while still preserving `$defs`

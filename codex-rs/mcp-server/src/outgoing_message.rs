@@ -119,7 +119,7 @@ impl OutgoingMessageSender {
 
         self.send_notification(OutgoingNotification {
             method: "codex/event".to_string(),
-            params: Some(params.clone()),
+            params: Some(params),
         })
         .await;
     }
