@@ -271,18 +271,7 @@ impl CommandExecRequestProcessor {
             &self.config.permissions.shell_environment_policy,
             /*thread_id*/ None,
         );
-        if let Some(env_overrides) = env_overrides {
-            for (key, value) in env_overrides {
-                match value {
-                    Some(value) => {
-                        env.insert(key, value);
-                    }
-                    None => {
-                        env.remove(&key);
-                    }
-                }
-            }
-        }
+        apply_env_overrides(&mut env, env_overrides);
         let timeout_ms = match timeout_ms {
             Some(timeout_ms) => match u64::try_from(timeout_ms) {
                 Ok(timeout_ms) => Some(timeout_ms),

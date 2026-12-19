@@ -606,6 +606,24 @@ pub(super) fn resolve_persisted_resume_cwd(
         })
 }
 
+pub(super) fn apply_env_overrides(
+    env: &mut HashMap<String, String>,
+    env_overrides: Option<HashMap<String, Option<String>>>,
+) {
+    if let Some(env_overrides) = env_overrides {
+        for (key, value) in env_overrides {
+            match value {
+                Some(value) => {
+                    env.insert(key, value);
+                }
+                None => {
+                    env.remove(&key);
+                }
+            }
+        }
+    }
+}
+
 async fn load_latest_config_for_request(
     config_manager: &ConfigManager,
     fallback_cwd: Option<PathBuf>,
@@ -3012,4 +3030,3 @@ mod build_api_turns_from_rollout_items_tests {
 }
 #[cfg(test)]
 use protocol::error::ProtocolResult;
-
