@@ -146,6 +146,25 @@ pub(crate) fn builtin_tool_call_display_event(
     }
 }
 
+#[cfg(test)]
+pub(crate) fn computer_act_input_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "scopeRef": {"type": "string"},
+            "action": {"type": "object", "additionalProperties": true},
+            "actions": {
+                "type": "array",
+                "items": {"type": "object", "additionalProperties": true},
+                "minItems": 1,
+                "maxItems": 16
+            }
+        },
+        "required": ["scopeRef"],
+        "additionalProperties": false
+    })
+}
+
 pub(crate) fn plan_apply_patch(
     action: ApplyPatchAction,
     policy: AskForApproval,

@@ -259,6 +259,7 @@ async fn dispatch_mcp_tool_call(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::computer_act_input_schema;
     use mcp_types::McpTool;
     use serde_json::json;
 
@@ -449,21 +450,7 @@ mod tests {
             computer_tool(
                 "computer.act",
                 "computer_act",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "scopeRef": {"type": "string"},
-                        "action": {"type": "object", "additionalProperties": true},
-                        "actions": {
-                            "type": "array",
-                            "items": {"type": "object", "additionalProperties": true},
-                            "minItems": 1,
-                            "maxItems": 16
-                        }
-                    },
-                    "required": ["scopeRef"],
-                    "additionalProperties": false
-                }),
+                computer_act_input_schema(),
             ),
             computer_tool(
                 "computer.stop",
