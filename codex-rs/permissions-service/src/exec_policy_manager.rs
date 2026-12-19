@@ -20,10 +20,10 @@ use tracing::instrument;
 
 use crate::ExecApprovalRequirement;
 use crate::ExecPolicyApprovalRequest;
+use crate::RULES_DIR_NAME;
 use crate::create_exec_approval_requirement_for_command;
 use crate::is_policy_match;
 
-const RULES_DIR_NAME: &str = "rules";
 const DEFAULT_POLICY_FILE: &str = "default.rules";
 
 pub struct ExecPolicyLoadResult {

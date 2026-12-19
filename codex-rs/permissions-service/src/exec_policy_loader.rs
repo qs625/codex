@@ -8,13 +8,13 @@ use config_state::ConfigLayerStack;
 use config_state::ConfigLayerStackOrdering;
 use config_types::ConfigLayerSource;
 use crate::PolicyParser;
+use crate::RULES_DIR_NAME;
 use permissions_service_api::Policy;
 use crate::ExecPolicyLoadResult;
 use crate::ExecPolicyLoader;
 use thiserror::Error;
 use tokio::fs;
 
-const RULES_DIR_NAME: &str = "rules";
 const RULE_EXTENSION: &str = "rules";
 
 #[derive(Debug, Error)]

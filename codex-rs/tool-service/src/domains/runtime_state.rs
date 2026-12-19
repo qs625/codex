@@ -4,9 +4,7 @@ use command_service_api::CommandNotificationFilter;
 use command_service_api::CommandServiceSessionState;
 use command_service_api::RunningCommandSnapshot;
 use protocol::ThreadId;
-use protocol::protocol::BuiltinToolCallDisplayEvent;
 use protocol::protocol::BuiltinToolCallStatus;
-use protocol::protocol::EventMsg;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -21,6 +19,7 @@ use tool_service_api::ToolName;
 
 use crate::context::TypedToolSpecRequest;
 use crate::support::function_tool_json_output;
+use crate::support::builtin_tool_call_display_event;
 use crate::support::parse_tool_arguments;
 use crate::planning::ToolSpec;
 use crate::planning::create_list_commands_tool;
@@ -48,7 +47,7 @@ pub(crate) async fn dispatch(
     session
         .emit_event(
             turn.as_ref(),
-            runtime_state_display_msg(
+            builtin_tool_call_display_event(
                 session.as_ref(),
                 turn.as_ref(),
                 &call.call_id,
@@ -68,7 +67,7 @@ pub(crate) async fn dispatch(
             session
                 .emit_event(
                     turn.as_ref(),
-                    runtime_state_display_msg(
+                    builtin_tool_call_display_event(
                         session.as_ref(),
                         turn.as_ref(),
                         &call.call_id,
@@ -85,7 +84,7 @@ pub(crate) async fn dispatch(
             session
                 .emit_event(
                     turn.as_ref(),
-                    runtime_state_display_msg(
+                    builtin_tool_call_display_event(
                         session.as_ref(),
                         turn.as_ref(),
                         &call.call_id,
@@ -159,33 +158,6 @@ impl From<RunningCommandSnapshot> for RunningCommandSummary {
             },
             cwd: command.cwd.to_string_lossy().to_string(),
             command_text: command.command,
-        }
-    }
-}
-
-fn runtime_state_display_msg(
-    session: &dyn ThreadContextCapability,
-    turn: &dyn ThreadRuntimeCapability,
-    call_id: &str,
-    tool: &str,
-    arguments: Value,
-    status: BuiltinToolCallStatus,
-    output: Option<Value>,
-) -> EventMsg {
-    let event = BuiltinToolCallDisplayEvent {
-        thread_id: session.conversation_id(),
-        turn_id: turn.runtime_turn_id_str().to_string(),
-        id: call_id.to_string(),
-        tool: tool.to_string(),
-        arguments,
-        status,
-        output,
-        lifecycle_at_ms: crate::support::now_unix_timestamp_ms(),
-    };
-    match status {
-        BuiltinToolCallStatus::InProgress => EventMsg::BuiltinToolCallStarted(event),
-        BuiltinToolCallStatus::Completed | BuiltinToolCallStatus::Failed => {
-            EventMsg::BuiltinToolCallCompleted(event)
         }
     }
 }

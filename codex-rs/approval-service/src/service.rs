@@ -270,7 +270,7 @@ async fn request_exec_command_approval(
                 request.reason,
             )
             .await;
-            reject_unapproved_exec_decision(decision, session_api.as_ref())?;
+            reject_unapproved_exec_decision(decision)?;
             Ok(ExecCommandApprovalOutcome::Preapproved)
         }
         ExecCommandApprovalRequirement::NeedsApproval {
@@ -354,16 +354,13 @@ async fn request_exec_command_approval(
                 .await
             };
 
-            reject_unapproved_exec_decision(decision, session_api.as_ref())?;
+            reject_unapproved_exec_decision(decision)?;
             Ok(ExecCommandApprovalOutcome::Preapproved)
         }
     }
 }
 
-fn reject_unapproved_exec_decision(
-    decision: ReviewDecision,
-    _session: &dyn ApprovalSessionCapability,
-) -> Result<(), String> {
+fn reject_unapproved_exec_decision(decision: ReviewDecision) -> Result<(), String> {
     match decision {
         ReviewDecision::Approved
         | ReviewDecision::ApprovedExecpolicyAmendment { .. }

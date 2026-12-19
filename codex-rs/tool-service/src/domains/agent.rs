@@ -3,7 +3,6 @@ use std::sync::Arc;
 use crate::planning::ToolSpec;
 use crate::planning::create_update_role_tool;
 use crate::planning::create_poll_event_tool;
-use protocol::protocol::BuiltinToolCallDisplayEvent;
 use protocol::protocol::BuiltinToolCallStatus;
 use protocol::protocol::EventMsg;
 use serde::Deserialize;
@@ -26,6 +25,8 @@ use tool_service_api::ToolPayload;
 
 use crate::context::TypedToolSpecRequest;
 use crate::support::function_tool_json_output;
+use crate::support::builtin_tool_call_display_event;
+use crate::support::parse_function_arguments as parse_arguments;
 
 // The inter-agent collaboration tools (spawn_agent / followup_task / list_agents
 // / read_agent / close_agent) were removed from the model-visible surface: thread
@@ -78,22 +79,15 @@ impl<'a> BuiltinToolDisplayLifecycle<'a> {
     }
 
     fn event(&self, status: BuiltinToolCallStatus, output: Option<serde_json::Value>) -> EventMsg {
-        let event = BuiltinToolCallDisplayEvent {
-            thread_id: self.session.conversation_id(),
-            turn_id: self.turn.runtime_turn_id_str().to_string(),
-            id: self.item_id.clone(),
-            tool: self.tool.to_string(),
-            arguments: self.arguments.clone(),
+        builtin_tool_call_display_event(
+            self.session,
+            self.turn,
+            &self.item_id,
+            self.tool,
+            self.arguments.clone(),
             status,
             output,
-            lifecycle_at_ms: crate::support::now_unix_timestamp_ms(),
-        };
-        match status {
-            BuiltinToolCallStatus::InProgress => EventMsg::BuiltinToolCallStarted(event),
-            BuiltinToolCallStatus::Completed | BuiltinToolCallStatus::Failed => {
-                EventMsg::BuiltinToolCallCompleted(event)
-            }
-        }
+        )
     }
 }
 
@@ -298,18 +292,10 @@ fn function_arguments(call: &ToolCall) -> Result<String, FunctionCallError> {
     }
 }
 
-fn parse_arguments<T>(arguments: &str) -> Result<T, FunctionCallError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    serde_json::from_str(arguments).map_err(|err| {
-        FunctionCallError::RespondToModel(format!("failed to parse function arguments: {err}"))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::protocol::BuiltinToolCallDisplayEvent;
 
     use thread_service::test_support;
 

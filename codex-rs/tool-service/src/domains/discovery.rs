@@ -233,6 +233,7 @@ fn build_mcp_search_text(info: &ToolInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::computer_act_input_schema;
     use mcp_types::McpTool;
     use serde_json::json;
 
@@ -291,21 +292,7 @@ mod tests {
             tool: McpTool::new(
                 "computer.act",
                 "Run one action or a bounded batch.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "scopeRef": {"type": "string"},
-                        "action": {"type": "object", "additionalProperties": true},
-                        "actions": {
-                            "type": "array",
-                            "items": {"type": "object", "additionalProperties": true},
-                            "minItems": 1,
-                            "maxItems": 16
-                        }
-                    },
-                    "required": ["scopeRef"],
-                    "additionalProperties": false
-                }),
+                computer_act_input_schema(),
             ),
             connector_id: None,
             connector_name: None,

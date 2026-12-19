@@ -10,6 +10,9 @@ use protocol::models::AdditionalPermissionProfile;
 use protocol::models::PermissionProfile;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AskForApproval;
+use protocol::protocol::BuiltinToolCallDisplayEvent;
+use protocol::protocol::BuiltinToolCallStatus;
+use protocol::protocol::EventMsg;
 use protocol::protocol::FileChange;
 use serde::Deserialize;
 use serde::Serialize;
@@ -89,11 +92,77 @@ where
     })
 }
 
+pub(crate) fn parse_function_arguments<T>(arguments: &str) -> Result<T, FunctionCallError>
+where
+    T: serde::de::DeserializeOwned,
+{
+    serde_json::from_str(arguments).map_err(|err| {
+        FunctionCallError::RespondToModel(format!("failed to parse function arguments: {err}"))
+    })
+}
+
+pub(crate) fn parse_function_arguments_with_base_path<T>(
+    arguments: &str,
+    base_path: &AbsolutePathBuf,
+) -> Result<T, FunctionCallError>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let _guard = utils_absolute_path::AbsolutePathBufGuard::new(base_path);
+    parse_function_arguments(arguments)
+}
+
 pub(crate) fn now_unix_timestamp_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64
+}
+
+pub(crate) fn builtin_tool_call_display_event(
+    session: &dyn thread_service_api::ThreadContextCapability,
+    turn: &dyn thread_service_api::ThreadRuntimeCapability,
+    id: &str,
+    tool: &str,
+    arguments: serde_json::Value,
+    status: BuiltinToolCallStatus,
+    output: Option<serde_json::Value>,
+) -> EventMsg {
+    let event = BuiltinToolCallDisplayEvent {
+        thread_id: session.conversation_id(),
+        turn_id: turn.runtime_turn_id_str().to_string(),
+        id: id.to_string(),
+        tool: tool.to_string(),
+        arguments,
+        status,
+        output,
+        lifecycle_at_ms: now_unix_timestamp_ms(),
+    };
+    match status {
+        BuiltinToolCallStatus::InProgress => EventMsg::BuiltinToolCallStarted(event),
+        BuiltinToolCallStatus::Completed | BuiltinToolCallStatus::Failed => {
+            EventMsg::BuiltinToolCallCompleted(event)
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn computer_act_input_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "scopeRef": {"type": "string"},
+            "action": {"type": "object", "additionalProperties": true},
+            "actions": {
+                "type": "array",
+                "items": {"type": "object", "additionalProperties": true},
+                "minItems": 1,
+                "maxItems": 16
+            }
+        },
+        "required": ["scopeRef"],
+        "additionalProperties": false
+    })
 }
 
 pub(crate) fn plan_apply_patch(

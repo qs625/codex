@@ -156,11 +156,10 @@ impl NetworkApprovalService {
 
         // New authorization belongs to the uniquely registered operation, never
         // whichever unrelated model turn happens to be active now.
-        let owner_call = self.resolve_single_active_call().await;
-        let Some(owner) = owner_call.as_ref() else {
+        let Some(owner_call) = self.resolve_single_active_call().await else {
             return NetworkDecision::deny(REASON_NOT_ALLOWED);
         };
-        let Some(turn) = session.active_turn_runtime_for_id(&owner.turn_id).await else {
+        let Some(turn) = session.active_turn_runtime_for_id(&owner_call.turn_id).await else {
             self.record_outcome_for_single_active_call(NetworkApprovalOutcome::DeniedByPolicy(
                 "Network approval origin is no longer active".to_string(),
             )).await;
@@ -197,9 +196,7 @@ impl NetworkApprovalService {
         };
         let guardian_approval_id = key.approval_id();
         let prompt_command = vec!["network-access".to_string(), target.clone()];
-        let command = owner_call
-            .as_ref()
-            .map_or_else(|| prompt_command.join(" "), |call| call.command.clone());
+        let command = owner_call.command.clone();
 
         if let Some(permission_request_decision) = session
             .run_permission_request_hooks(
@@ -218,13 +215,11 @@ impl NetworkApprovalService {
                     return NetworkDecision::Allow;
                 }
                 PermissionRequestDecision::Deny { message } => {
-                    if let Some(owner_call) = owner_call.as_ref() {
-                        self.record_call_outcome(
-                            &owner_call.registration_id,
-                            NetworkApprovalOutcome::DeniedByPolicy(message),
-                        )
-                        .await;
-                    }
+                    self.record_call_outcome(
+                        &owner_call.registration_id,
+                        NetworkApprovalOutcome::DeniedByPolicy(message),
+                    )
+                    .await;
                     pending.set_decision(PendingApprovalDecision::Deny).await;
                     self.runtime.remove_pending_approval(&key).await;
                     return NetworkDecision::deny(REASON_NOT_ALLOWED);
@@ -244,15 +239,12 @@ impl NetworkApprovalService {
                 review_id,
                 guardian::GuardianApprovalRequest::NetworkAccess {
                     id: guardian_approval_id.clone(),
-                    turn_id: owner_call.as_ref().map_or_else(
-                        || turn.runtime_turn_id_str().to_string(),
-                        |call| call.turn_id.clone(),
-                    ),
+                    turn_id: owner_call.turn_id.clone(),
                     target,
                     host: request.host,
                     protocol,
                     port: key.port(),
-                    trigger: owner_call.as_ref().map(|call| call.trigger.clone()),
+                    trigger: Some(owner_call.trigger.clone()),
                 },
                 Some(policy_denial_message.clone()),
             )
@@ -302,32 +294,28 @@ impl NetworkApprovalService {
                         &network_approval_context,
                     )
                     .await;
-                    if let Some(owner_call) = owner_call.as_ref() {
-                        self.record_call_outcome(
-                            &owner_call.registration_id,
-                            NetworkApprovalOutcome::DeniedByUser,
-                        )
-                        .await;
-                    }
+                    self.record_call_outcome(
+                        &owner_call.registration_id,
+                        NetworkApprovalOutcome::DeniedByUser,
+                    )
+                    .await;
                     cache_session_deny = true;
                     PendingApprovalDecision::Deny
                 }
             },
             ReviewDecision::Denied | ReviewDecision::Abort => {
                 if let Some(review_id) = guardian_review_id.as_deref() {
-                    if let Some(owner_call) = owner_call.as_ref() {
-                        let message = crate::guardian::guardian_rejection_message(
-                            session.as_ref(),
-                            review_id,
-                        )
-                        .await;
-                        self.record_call_outcome(
-                            &owner_call.registration_id,
-                            NetworkApprovalOutcome::DeniedByPolicy(message),
-                        )
-                        .await;
-                    }
-                } else if let Some(owner_call) = owner_call.as_ref() {
+                    let message = crate::guardian::guardian_rejection_message(
+                        session.as_ref(),
+                        review_id,
+                    )
+                    .await;
+                    self.record_call_outcome(
+                        &owner_call.registration_id,
+                        NetworkApprovalOutcome::DeniedByPolicy(message),
+                    )
+                    .await;
+                } else {
                     self.record_call_outcome(
                         &owner_call.registration_id,
                         NetworkApprovalOutcome::DeniedByUser,
@@ -337,15 +325,13 @@ impl NetworkApprovalService {
                 PendingApprovalDecision::Deny
             }
             ReviewDecision::TimedOut => {
-                if let Some(owner_call) = owner_call.as_ref() {
-                    self.record_call_outcome(
-                        &owner_call.registration_id,
-                        NetworkApprovalOutcome::DeniedByPolicy(
-                            crate::guardian::guardian_timeout_message(),
-                        ),
-                    )
-                    .await;
-                }
+                self.record_call_outcome(
+                    &owner_call.registration_id,
+                    NetworkApprovalOutcome::DeniedByPolicy(
+                        crate::guardian::guardian_timeout_message(),
+                    ),
+                )
+                .await;
                 PendingApprovalDecision::Deny
             }
         };

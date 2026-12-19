@@ -6,6 +6,8 @@ mod execpolicy_parser_error;
 mod network_approval;
 mod request_permissions;
 
+pub(crate) const RULES_DIR_NAME: &str = "rules";
+
 pub use permissions_service_api::ExecPolicyApprovalRequest;
 pub use exec_policy::create_exec_approval_requirement_for_command;
 pub use exec_policy::default_exec_approval_requirement;
