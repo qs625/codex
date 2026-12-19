@@ -150,15 +150,37 @@ impl thread_service_api::ToolRuntimeNetworkApprovalHandle for SessionToolNetwork
 pub(crate) fn map_network_trigger(
     trigger: thread_service_api::ToolRuntimeNetworkApprovalTrigger,
 ) -> guardian::GuardianNetworkAccessTrigger {
+    guardian_network_access_trigger(
+        trigger.call_id,
+        trigger.tool_name,
+        trigger.command,
+        trigger.cwd,
+        trigger.sandbox_permissions,
+        trigger.additional_permissions,
+        trigger.justification,
+        trigger.tty,
+    )
+}
+
+fn guardian_network_access_trigger(
+    call_id: String,
+    tool_name: String,
+    command: Vec<String>,
+    cwd: AbsolutePathBuf,
+    sandbox_permissions: protocol::models::SandboxPermissions,
+    additional_permissions: Option<protocol::models::AdditionalPermissionProfile>,
+    justification: Option<String>,
+    tty: Option<bool>,
+) -> guardian::GuardianNetworkAccessTrigger {
     guardian::GuardianNetworkAccessTrigger {
-        call_id: trigger.call_id,
-        tool_name: trigger.tool_name,
-        command: trigger.command,
-        cwd: trigger.cwd,
-        sandbox_permissions: trigger.sandbox_permissions,
-        additional_permissions: trigger.additional_permissions,
-        justification: trigger.justification,
-        tty: trigger.tty,
+        call_id,
+        tool_name,
+        command,
+        cwd,
+        sandbox_permissions,
+        additional_permissions,
+        justification,
+        tty,
     }
 }
 
@@ -1671,15 +1693,17 @@ impl ApprovalSessionCapability for Session {
                     host,
                     protocol,
                     port,
-                    trigger: trigger.map(|trigger| guardian::GuardianNetworkAccessTrigger {
-                        call_id: trigger.call_id,
-                        tool_name: trigger.tool_name,
-                        command: trigger.command,
-                        cwd: trigger.cwd,
-                        sandbox_permissions: trigger.sandbox_permissions,
-                        additional_permissions: trigger.additional_permissions,
-                        justification: trigger.justification,
-                        tty: trigger.tty,
+                    trigger: trigger.map(|trigger| {
+                        guardian_network_access_trigger(
+                            trigger.call_id,
+                            trigger.tool_name,
+                            trigger.command,
+                            trigger.cwd,
+                            trigger.sandbox_permissions,
+                            trigger.additional_permissions,
+                            trigger.justification,
+                            trigger.tty,
+                        )
                     }),
                 },
                 GuardianApprovalRequestPayload::McpToolCall {
