@@ -1,0 +1,47 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "ThreadRunConfig": {
+      "description": "Durable current run configuration for a thread.\n\nThe containing fact being absent means the thread has no persisted run configuration override. Once present, a `None` service tier is an explicit request to use the provider default.",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "modelProvider": {
+          "type": "string"
+        },
+        "reasoningEffort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serviceTier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "model",
+        "modelProvider"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "runConfig": {
+      "$ref": "#/definitions/ThreadRunConfig"
+    },
+    "threadId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "runConfig",
+    "threadId"
+  ],
+  "title": "ThreadRunConfigUpdatedNotification",
+  "type": "object"
+}
