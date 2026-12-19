@@ -984,38 +984,43 @@ impl MessageProcessor {
 
         match event {
             ThreadCreatedEvent::Started(thread_id) => {
-                self.try_attach_thread_listener(thread_id, connection_ids.to_vec())
+                self.thread_processor
+                    .try_attach_thread_listener(thread_id, connection_ids.to_vec())
                     .await;
-                self.emit_thread_started_notification_to_connections(thread_id, connection_ids)
+                self.thread_processor
+                    .emit_thread_started_notification_to_connections(thread_id, connection_ids)
                     .await;
             }
             ThreadCreatedEvent::Resumed(thread_id) => {
-                self.try_attach_thread_listener(thread_id, connection_ids.to_vec())
+                self.thread_processor
+                    .try_attach_thread_listener(thread_id, connection_ids.to_vec())
                     .await;
             }
             ThreadCreatedEvent::StatusChanged {
                 thread_id,
                 agent_status,
             } => {
-                self.emit_thread_status_changed_notification_to_connections(
-                    thread_id,
-                    agent_status,
-                    connection_ids,
-                )
-                .await;
+                self.thread_processor
+                    .emit_thread_status_changed_notification_to_connections(
+                        thread_id,
+                        agent_status,
+                        connection_ids,
+                    )
+                    .await;
             }
             ThreadCreatedEvent::LiveEvent {
                 thread_id,
                 turn_id,
                 event,
             } => {
-                self.emit_thread_live_event_notification_to_connections(
-                    thread_id,
-                    turn_id,
-                    event,
-                    connection_ids,
-                )
-                .await;
+                self.thread_processor
+                    .emit_thread_live_event_notification_to_connections(
+                        thread_id,
+                        turn_id,
+                        event,
+                        connection_ids,
+                    )
+                    .await;
             }
         }
     }
@@ -1050,58 +1055,6 @@ impl MessageProcessor {
     pub(crate) async fn send_initialize_notifications(&self) {
         self.initialize_processor
             .send_initialize_notifications()
-            .await;
-    }
-
-    pub(crate) async fn try_attach_thread_listener(
-        &self,
-        thread_id: ThreadId,
-        connection_ids: Vec<ConnectionId>,
-    ) {
-        self.thread_processor
-            .try_attach_thread_listener(thread_id, connection_ids)
-            .await;
-    }
-
-    pub(crate) async fn emit_thread_started_notification_to_connections(
-        &self,
-        thread_id: ThreadId,
-        connection_ids: &[ConnectionId],
-    ) {
-        self.thread_processor
-            .emit_thread_started_notification_to_connections(thread_id, connection_ids)
-            .await;
-    }
-
-    pub(crate) async fn emit_thread_status_changed_notification_to_connections(
-        &self,
-        thread_id: ThreadId,
-        authoritative_status: Option<protocol::protocol::AgentStatus>,
-        connection_ids: &[ConnectionId],
-    ) {
-        self.thread_processor
-            .emit_thread_status_changed_notification_to_connections(
-                thread_id,
-                authoritative_status,
-                connection_ids,
-            )
-            .await;
-    }
-
-    pub(crate) async fn emit_thread_live_event_notification_to_connections(
-        &self,
-        thread_id: ThreadId,
-        turn_id: String,
-        event: protocol::protocol::EventMsg,
-        connection_ids: &[ConnectionId],
-    ) {
-        self.thread_processor
-            .emit_thread_live_event_notification_to_connections(
-                thread_id,
-                turn_id,
-                event,
-                connection_ids,
-            )
             .await;
     }
 

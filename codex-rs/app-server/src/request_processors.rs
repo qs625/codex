@@ -92,6 +92,8 @@ use app_server_protocol::SandboxMode;
 use app_server_protocol::SendAddCreditsNudgeEmailParams;
 use app_server_protocol::SendAddCreditsNudgeEmailResponse;
 use app_server_protocol::ServerNotification;
+use app_server_protocol::item_event_to_server_notification;
+use app_server_protocol::item_event_to_server_notification_at;
 use app_server_protocol::ServerRequestResolvedNotification;
 use app_server_protocol::SkillsConfigWriteParams;
 use app_server_protocol::SkillsConfigWriteResponse;
@@ -261,6 +263,7 @@ use protocol::models::ResponseItem;
 use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AgentStatus;
+use protocol::protocol::EventMsg;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::McpAuthStatus as CoreMcpAuthStatus;
 use protocol::protocol::Op;
@@ -587,6 +590,56 @@ pub(super) fn thread_materialization_error(action: &str, err: ProtocolErr) -> JS
             invalid_request(message)
         }
         err => internal_error(format!("error {action} thread: {err}")),
+    }
+}
+
+pub(super) fn resolve_persisted_resume_cwd(
+    thread_id: ThreadId,
+    persisted_metadata: Option<&ThreadMetadata>,
+    stored_cwd: &Path,
+) -> Result<AbsolutePathBuf, JSONRPCErrorError> {
+    let repair_cwd = persisted_metadata
+        .map(|metadata| metadata.cwd.as_path())
+        .unwrap_or(stored_cwd);
+    AbsolutePathBuf::relative_to_current_dir(path_utils::normalize_for_native_workdir(repair_cwd))
+        .map_err(|err| {
+            internal_error(format!(
+                "failed to normalize persisted cwd for thread {thread_id}: {err}"
+            ))
+        })
+}
+
+pub(super) fn apply_env_overrides(
+    env: &mut HashMap<String, String>,
+    env_overrides: Option<HashMap<String, Option<String>>>,
+) {
+    if let Some(env_overrides) = env_overrides {
+        for (key, value) in env_overrides {
+            match value {
+                Some(value) => {
+                    env.insert(key, value);
+                }
+                None => {
+                    env.remove(&key);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn legacy_item_event_notification(
+    event: EventMsg,
+    thread_id: &str,
+    turn_id: &str,
+    now_ms: impl FnOnce() -> i64,
+) -> Option<ServerNotification> {
+    if matches!(
+        &event,
+        EventMsg::ImageGenerationBegin(_) | EventMsg::ImageGenerationEnd(_)
+    ) {
+        item_event_to_server_notification_at(event, thread_id, turn_id, now_ms())
+    } else {
+        item_event_to_server_notification(event, thread_id, turn_id)
     }
 }
 
@@ -2996,5 +3049,3 @@ mod build_api_turns_from_rollout_items_tests {
 }
 #[cfg(test)]
 use protocol::error::ProtocolResult;
-
-

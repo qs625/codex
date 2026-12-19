@@ -1385,18 +1385,11 @@ impl ThreadRequestProcessor {
                 .as_ref()
                 .and_then(|metadata| metadata.run_config.clone())
         });
-        let repair_cwd = persisted_metadata
-            .as_ref()
-            .map(|metadata| metadata.cwd.as_path())
-            .unwrap_or(stored_thread.cwd.as_path());
-        let stored_cwd = AbsolutePathBuf::relative_to_current_dir(
-            path_utils::normalize_for_native_workdir(repair_cwd),
-        )
-        .map_err(|err| {
-            internal_error(format!(
-                "failed to normalize persisted cwd for thread {thread_id}: {err}"
-            ))
-        })?;
+        let stored_cwd = super::super::resolve_persisted_resume_cwd(
+            thread_id,
+            persisted_metadata.as_ref(),
+            stored_thread.cwd.as_path(),
+        )?;
         let history = stored_thread.history.take().ok_or_else(|| {
             internal_error(format!("thread {thread_id} did not include persisted history"))
         })?;

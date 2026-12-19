@@ -20,6 +20,18 @@ pub fn dynamic_tool_to_responses_api_tool(
     )?))
 }
 
+pub fn dynamic_tool_to_tool_spec(tool: &DynamicToolSpec) -> Option<crate::ToolSpec> {
+    let output_tool = dynamic_tool_to_responses_api_tool(tool).ok()?;
+    Some(match tool.namespace.as_ref() {
+        Some(namespace) => crate::ToolSpec::Namespace(crate::ResponsesApiNamespace {
+            name: namespace.clone(),
+            description: crate::default_namespace_description(namespace),
+            tools: vec![crate::ResponsesApiNamespaceTool::Function(output_tool)],
+        }),
+        None => crate::ToolSpec::Function(output_tool),
+    })
+}
+
 pub fn mcp_tool_to_responses_api_tool(
     tool_name: &ToolName,
     tool: &McpTool,

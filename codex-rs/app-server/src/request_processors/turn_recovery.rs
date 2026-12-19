@@ -294,18 +294,11 @@ impl TurnRequestProcessor {
             None => None,
         };
         mark(&mut phases.resume.lap, &mut phases.resume.state_db);
-        let repair_cwd = persisted_metadata
-            .as_ref()
-            .map(|metadata| metadata.cwd.as_path())
-            .unwrap_or(stored_thread.cwd.as_path());
-        let stored_cwd = AbsolutePathBuf::relative_to_current_dir(
-            path_utils::normalize_for_native_workdir(repair_cwd),
-        )
-        .map_err(|err| {
-            internal_error(format!(
-                "failed to normalize persisted cwd for thread {thread_id}: {err}"
-            ))
-        })?;
+        let stored_cwd = resolve_persisted_resume_cwd(
+            thread_id,
+            persisted_metadata.as_ref(),
+            stored_thread.cwd.as_path(),
+        )?;
         let thread_history = InitialHistory::Resumed(ResumedHistory {
             conversation_id: thread_id,
             history: stored_thread

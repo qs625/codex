@@ -45,6 +45,7 @@ use crate::error_code::invalid_request;
 use crate::outgoing_message::ConnectionId;
 use crate::outgoing_message::ConnectionRequestId;
 use crate::outgoing_message::OutgoingMessageSender;
+use super::apply_env_overrides;
 
 #[derive(Clone)]
 pub(crate) struct ProcessExecRequestProcessor {
@@ -221,24 +222,6 @@ impl ProcessSpawnRequest {
             output_bytes_cap: output_bytes_cap.unwrap_or(Some(DEFAULT_OUTPUT_BYTES_CAP)),
             size: size.map(terminal_size_from_protocol).transpose()?,
         })
-    }
-}
-
-fn apply_env_overrides(
-    env: &mut HashMap<String, String>,
-    env_overrides: Option<HashMap<String, Option<String>>>,
-) {
-    if let Some(env_overrides) = env_overrides {
-        for (key, value) in env_overrides {
-            match value {
-                Some(value) => {
-                    env.insert(key, value);
-                }
-                None => {
-                    env.remove(&key);
-                }
-            }
-        }
     }
 }
 

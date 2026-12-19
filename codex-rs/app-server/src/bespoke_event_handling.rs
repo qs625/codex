@@ -70,7 +70,6 @@ use app_server_protocol::TurnStatus;
 use app_server_protocol::WarningNotification;
 use app_server_protocol::guardian_auto_approval_review_notification;
 use app_server_protocol::item_event_to_server_notification;
-use app_server_protocol::item_event_to_server_notification_at;
 use sandboxing_api::policy_transforms::intersect_permission_profiles;
 use shell_utils::shlex_join;
 use utils_absolute_path::AbsolutePathBuf;
@@ -659,23 +658,12 @@ pub(crate) async fn apply_bespoke_event_handling(
             | EventMsg::ImageGenerationEnd(_)
             | EventMsg::PatchApplyUpdated(_)
             | EventMsg::TerminalInteraction(_)) => {
-                let notification = if matches!(
+                let notification = crate::request_processors::legacy_item_event_notification(
                     msg,
-                    EventMsg::ImageGenerationBegin(_) | EventMsg::ImageGenerationEnd(_)
-                ) {
-                    item_event_to_server_notification_at(
-                        msg,
-                        &conversation_id.to_string(),
-                        &event_turn_id,
-                        now_unix_timestamp_ms(),
-                    )
-                } else {
-                    item_event_to_server_notification(
-                        msg,
-                        &conversation_id.to_string(),
-                        &event_turn_id,
-                    )
-                };
+                    &conversation_id.to_string(),
+                    &event_turn_id,
+                    now_unix_timestamp_ms,
+                );
                 if let Some(notification) = notification {
                     outgoing.send_server_notification(notification).await;
                 }

@@ -255,9 +255,7 @@ async fn prepare_apply_patch(
     call: &ToolCall,
 ) -> Result<(ApplyPatchAction, ResolvedApplyPatchEnvironment), FunctionCallError> {
     let ToolPayload::Custom { input: patch_input } = &call.payload else {
-        return Err(FunctionCallError::RespondToModel(
-            "apply_patch handler received unsupported payload".to_string(),
-        ));
+        return Err(unsupported_apply_patch_payload_error());
     };
 
     let args = apply_patch::parse_patch(patch_input).map_err(|parse_error| {
@@ -780,18 +778,18 @@ async fn effective_patch_permissions(
     )
 }
 
-pub(crate) fn apply_patch_payload_command(
-    payload: &ToolPayload,
-) -> Result<String, FunctionCallError> {
+fn apply_patch_payload_command(payload: &ToolPayload) -> Result<String, FunctionCallError> {
     match payload {
         ToolPayload::Custom { input } => Ok(input.clone()),
-        _ => Err(FunctionCallError::RespondToModel(
-            "apply_patch handler received unsupported payload".to_string(),
-        )),
+        _ => Err(unsupported_apply_patch_payload_error()),
     }
 }
 
-pub(crate) fn require_environment_id(
+fn unsupported_apply_patch_payload_error() -> FunctionCallError {
+    FunctionCallError::RespondToModel("apply_patch handler received unsupported payload".to_string())
+}
+
+fn require_environment_id(
     parsed_environment_id: Option<&str>,
     allow_environment_id: bool,
 ) -> Result<Option<String>, FunctionCallError> {
@@ -804,7 +802,7 @@ pub(crate) fn require_environment_id(
     }
 }
 
-pub(crate) fn file_paths_for_action(action: &ApplyPatchAction) -> Vec<AbsolutePathBuf> {
+fn file_paths_for_action(action: &ApplyPatchAction) -> Vec<AbsolutePathBuf> {
     let mut keys = Vec::new();
     let cwd = &action.cwd;
 

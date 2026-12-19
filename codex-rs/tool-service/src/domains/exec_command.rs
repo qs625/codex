@@ -79,11 +79,7 @@ pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
 }
 
 pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &ToolName) -> bool {
-    tool_name.namespace.is_none()
-        && matches!(
-            tool_name.name.as_str(),
-            EXEC_COMMAND_TOOL_NAME | LEGACY_SHELL_COMMAND_TOOL_NAME
-        )
+    is_exec_command_tool_name(tool_name)
 }
 
 #[allow(clippy::too_many_arguments)]
