@@ -209,16 +209,7 @@ impl MessageProcessor {
                     .await;
             }
             ClientRequest::CustomRequest(custom) => {
-                let method = custom.method.clone();
-                self.outgoing
-                    .send_error(
-                        request_id,
-                        ErrorData::new(
-                            ErrorCode::METHOD_NOT_FOUND,
-                            format!("method not found: {method}"),
-                            Some(json!({ "method": method })),
-                        ),
-                    )
+                self.handle_unsupported_request(request_id, &custom.method)
                     .await;
             }
         }
@@ -497,7 +488,6 @@ impl MessageProcessor {
         arguments: Option<rmcp::model::JsonObject>,
     ) {
         let arguments = arguments.map(serde_json::Value::Object);
-        tracing::info!("tools/call -> params: {:?}", arguments);
 
         // parse arguments
         let codex_tool_call_reply_param: ToolCallReplyParam = match arguments {
@@ -570,11 +560,8 @@ impl MessageProcessor {
         };
 
         // Spawn the long-running reply handler.
-        let prompt = codex_tool_call_reply_param.prompt.clone();
+        let prompt = codex_tool_call_reply_param.prompt;
         tokio::spawn({
-            let outgoing = outgoing.clone();
-            let running_requests_id_to_codex_uuid = running_requests_id_to_codex_uuid.clone();
-
             async move {
                 crate::codex_tool_runner::run_codex_tool_session_reply(
                     thread_id,

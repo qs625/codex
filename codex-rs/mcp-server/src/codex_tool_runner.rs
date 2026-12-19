@@ -38,11 +38,10 @@ pub(crate) fn create_call_tool_result_with_thread_id(
     text: String,
     is_error: Option<bool>,
 ) -> CallToolResult {
-    let content_text = text;
-    let content = vec![Content::text(content_text.clone())];
+    let content = vec![Content::text(text.clone())];
     let structured_content = json!({
         "threadId": thread_id,
-        "content": content_text,
+        "content": text,
     });
     CallToolResult {
         content,
@@ -106,7 +105,7 @@ pub async fn run_codex_tool_session(
         .await
         .insert(id.clone(), thread_id);
     let submission = Submission {
-        id: sub_id.clone(),
+        id: sub_id,
         op: Op::UserInput {
             environments: None,
             items: vec![UserInput::Text {
@@ -267,10 +266,8 @@ async fn run_codex_tool_session_inner(
                     }
                     EventMsg::Warning(_)
                     | EventMsg::GuardianWarning(_)
-                    | EventMsg::ModelVerification(_) => {
-                        continue;
-                    }
-                    EventMsg::GuardianAssessment(_) => {
+                    | EventMsg::ModelVerification(_)
+                    | EventMsg::GuardianAssessment(_) => {
                         continue;
                     }
                     EventMsg::ElicitationRequest(event) => {
@@ -320,10 +317,7 @@ async fn run_codex_tool_session_inner(
                     EventMsg::TurnComplete(TurnCompleteEvent {
                         last_agent_message, ..
                     }) => {
-                        let text = match last_agent_message {
-                            Some(msg) => msg,
-                            None => "".to_string(),
-                        };
+                        let text = last_agent_message.unwrap_or_default();
                         let result = create_call_tool_result_with_thread_id(
                             thread_id, text, /*is_error*/ None,
                         );
