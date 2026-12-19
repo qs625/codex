@@ -70,7 +70,7 @@ const invokeChannels = {
       readConfig batchWriteConfig readWorkspaceConfig readWorkspaceResource writeWorkspaceConfig readAccount
       getAndroidConnectionInfo:androidConnectionInfo startAccountLogin
       cancelAccountLogin listThreadProviders selectProjectDirectory selectLocalFile
-      listSkills listWorkflows createThread getSelfProject startSelfCommand
+      listSkills createThread getSelfProject startSelfCommand
       archiveThread deleteAgent setThreadRunConfig subscribeThread
       unsubscribeThread compactThread getThreadGoal setThreadGoal clearThreadGoal
       reportRendererContext reportRendererFatal reportRendererHealthy

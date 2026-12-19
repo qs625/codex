@@ -1,16 +1,13 @@
 import type { Thread, ThreadItem } from "../types";
+import { normalizeStatusToken } from "./shared";
 
 export type CommandExecutionItem = Extract<
   ThreadItem,
   { type: "commandExecution" }
 >;
 
-function normalizedCommandExecutionStatus(status: string) {
-  return status.trim().toLowerCase().replace(/[_-]/g, "");
-}
-
 export function isRunningCommandExecutionStatus(status: string) {
-  const normalized = normalizedCommandExecutionStatus(status);
+  const normalized = normalizeStatusToken(status);
   return normalized === "running" || normalized === "inprogress";
 }
 

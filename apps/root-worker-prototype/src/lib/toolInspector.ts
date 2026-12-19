@@ -1,5 +1,6 @@
 import type { Thread, ThreadItem } from "../types";
 import { inspectText } from "../i18n/catalogs/inspect";
+import { normalizeStatusToken } from "./shared";
 
 export type InspectableToolItem = Extract<
   ThreadItem,
@@ -328,16 +329,12 @@ function emptyOrValue(value: unknown): ToolInspectorResult {
   return { kind: "value", value };
 }
 
-function normalizedStatus(status: string) {
-  return status.trim().toLowerCase().replace(/[_-]/g, "");
-}
-
 function isRunningStatus(status: string) {
-  return RUNNING_STATUSES.has(normalizedStatus(status));
+  return RUNNING_STATUSES.has(normalizeStatusToken(status));
 }
 
 function isErrorStatus(status: string) {
-  return ERROR_STATUSES.has(normalizedStatus(status));
+  return ERROR_STATUSES.has(normalizeStatusToken(status));
 }
 
 function errorCode(value: unknown) {

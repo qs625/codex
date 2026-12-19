@@ -271,10 +271,6 @@ declare global {
         skills: unknown[];
         errors: string[];
       }>;
-      listWorkflows: (cwd?: string) => Promise<{
-        workflows: unknown[];
-        diagnostics: unknown[];
-      }>;
       createThread: (payload: {
         threadMode?: "chat" | "project";
         cwd?: string;

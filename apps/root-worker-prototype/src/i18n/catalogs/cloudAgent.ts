@@ -1,4 +1,4 @@
-import { getTranslator, registerCatalog } from "../index";
+import { registerCatalog } from "../index";
 export const en = {
   group: "CLOUD AGENTS",
   newAgent: "New cloud Agent",
@@ -122,13 +122,11 @@ export const en = {
   reuseUnavailable:
     "Reusing an existing bot is not available yet: the control service can only bind a bot with its app secret. Create a new bot for now.",
   botReady: "bot ready",
-  usedBy: "in use by {{name}}",
   authTitle: "Also authorize user identity",
   authBody:
     "With authorization the agent can read private chats and send as you. Without it, only the bot identity is used.",
   authScope: "Scopes: im:message, im:chat:readonly",
   authScan: "Scan with Feishu, or open the link",
-  authCode: "Verification code",
   authCopy: "Copy",
   authWaiting: "Waiting for authorization… link expires in {{time}}",
   authExpired: "The authorization link expired. The previous device code is no longer valid.",
@@ -177,8 +175,6 @@ export const en = {
   railBot: "Feishu bot",
   railName: "Name",
   railProfile: "profile",
-  railChangeBot: "Change",
-  railUnbindBot: "Unbind",
   railUser: "user identity",
   railUserNone: "Not authorized",
   railAuthorizeUser: "Authorize user identity",
@@ -194,12 +190,10 @@ export const en = {
   composerDisabled:
     "This instance is unavailable, so messages cannot be sent. Retry the start to continue.",
   send: "Send",
-  sending: "Sending…",
   sendFailed: "Message was not sent. Your text is kept; retry when ready.",
   conversationEmpty: "No messages yet.",
   conversationUnavailable:
     "Conversation history needs the control service thread read capability, which is pending.",
-  stopNote: "No stop / delete capability",
 } as const;
 
 export const zhCN = {
@@ -321,13 +315,11 @@ export const zhCN = {
   reuseUnavailable:
     "复用已有 bot 暂不可用：中心服务只能带 appSecret 绑定 bot。请先用「新建 bot」。",
   botReady: "bot 已就绪",
-  usedBy: "正用于 {{name}}",
   authTitle: "同时授权 user 身份",
   authBody:
     "授权后 agent 可以读私聊、以你的身份发消息；不授权时只使用 bot 身份。",
   authScope: "授权范围：im:message、im:chat:readonly",
   authScan: "用飞书扫码，或打开链接授权",
-  authCode: "验证码",
   authCopy: "复制",
   authWaiting: "等待授权… 链接 {{time}} 后失效",
   authExpired: "授权链接已过期，上次的 device code 已失效。",
@@ -376,8 +368,6 @@ export const zhCN = {
   railBot: "飞书 bot",
   railName: "名称",
   railProfile: "profile",
-  railChangeBot: "更换",
-  railUnbindBot: "解绑",
   railUser: "user 身份",
   railUserNone: "未授权",
   railAuthorizeUser: "授权 user 身份",
@@ -392,13 +382,10 @@ export const zhCN = {
   composerPlaceholder: "以本地身份给这个云端 agent 发指令…",
   composerDisabled: "实例不可用时不能发送；重试启动后可继续对话。",
   send: "发送",
-  sending: "发送中…",
   sendFailed: "消息未发送，内容已保留，可重试。",
   conversationEmpty: "还没有消息。",
   conversationUnavailable: "对话历史依赖中心服务的 thread 读取能力，目前待补齐。",
-  stopNote: "没有 stop / delete 能力",
 } satisfies Record<keyof typeof en, string>;
 
 declare module "../index" { interface MessageNamespaces { cloudAgent: typeof en } }
 registerCatalog("cloudAgent", en, zhCN);
-export const cloudAgentText = () => getTranslator("cloudAgent");

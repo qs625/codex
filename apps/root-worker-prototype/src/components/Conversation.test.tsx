@@ -2625,8 +2625,6 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
     styles,
     /\.message-row,[\s\S]*\.compact-row \{[\s\S]*width: 100%;[\s\S]*max-width: 100%;/,
   );
-  assert.match(styles, /\.tool-card \{[\s\S]*flex: 1 1 auto;/);
-  assert.match(styles, /\.tool-card \{[\s\S]*max-width: 100%;/);
   assert.match(
     styles,
     /\.tool-v3-row-main > strong,[\s\S]*text-overflow: ellipsis;/,
@@ -2637,11 +2635,6 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
     styles,
     /\.markdown-content code[\s\S]*overflow-wrap: anywhere;/,
   );
-  assert.match(styles, /\.tool-card-copy span[\s\S]*overflow-wrap: anywhere;/);
-  assert.match(
-    styles,
-    /\.tool-card-copy strong[\s\S]*overflow-wrap: anywhere;/,
-  );
   assert.match(styles, /\.artifact-card \{[\s\S]*max-width: 100%;/);
   assert.match(styles, /\.artifact-card-head \{[^}]*flex-wrap: wrap;/);
   assert.match(styles, /\.artifact-card-copy \{[^}]*flex: 1 1 220px;/);
@@ -2651,10 +2644,6 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
   );
   assert.match(styles, /\.artifact-preview-frame \{[\s\S]*min-height: 220px;/);
   assert.match(styles, /\.artifact-source pre[\s\S]*overflow-wrap: anywhere;/);
-  assert.match(styles, /\.tool-card-summary \{[^}]*flex-wrap: wrap;/);
-  assert.match(styles, /\.tool-card-item-head \{[^}]*flex-wrap: wrap;/);
-  assert.match(styles, /\.tool-card-copy \{[^}]*flex: 1 1 240px;/);
-  assert.match(styles, /\.tool-card-meta \{[^}]*flex: 0 0 auto;/);
   assert.match(styles, /\.tool-status-badge \{[^}]*white-space: nowrap;/);
   assert.match(styles, /\.tool-status-badge \{[^}]*text-overflow: ellipsis;/);
   assert.match(
@@ -2665,7 +2654,6 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
     styles,
     /\.tool-status-badge \{[^}]*overflow-wrap: anywhere;/,
   );
-  assert.match(styles, /\.tool-card-body pre[\s\S]*overflow-wrap: anywhere;/);
   assert.match(styles, /\.compact-card \{[\s\S]*flex: 1 1 auto;/);
   assert.match(
     styles,

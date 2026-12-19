@@ -1818,11 +1818,6 @@ ipcMain.handle("codex:bootstrap", async () => {
   ],
   ["codex:batchWriteConfig", "config/batchWrite", (payload) => payload],
   [
-    "codex:listWorkflows",
-    "workflow/list",
-    (cwd = defaultWorkspace) => ({ cwd }),
-  ],
-  [
     "codex:readAccount",
     "account/read",
     (payload = {}) => ({ refreshToken: Boolean(payload?.refreshToken) }),

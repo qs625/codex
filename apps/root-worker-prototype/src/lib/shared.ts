@@ -40,3 +40,11 @@ export function stringOrNull(value: unknown): string | null {
     ? value.trim()
     : null;
 }
+
+export function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function normalizeStatusToken(status: string): string {
+  return status.trim().toLowerCase().replace(/[_-]/g, "");
+}
