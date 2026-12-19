@@ -417,10 +417,7 @@ export function ApprovalRequestsPanel({
             {approvalRequestIcon(request.kind)}
           </div>
           <div className="approval-request-main">
-            <div className="approval-request-heading">
-              <strong>{request.title}</strong>
-              <span>{approvalRequestStatusLabel(request)}</span>
-            </div>
+            <ApprovalRequestHeading request={request} />
             <p>{request.detail}</p>
             {request.reason ? (
               <p className="approval-request-reason">{request.reason}</p>
@@ -506,10 +503,7 @@ function UrlElicitationCard({
         <OpenIcon />
       </div>
       <div className="approval-request-main">
-        <div className="approval-request-heading">
-          <strong>{request.title}</strong>
-          <span>{approvalRequestStatusLabel(request)}</span>
-        </div>
+        <ApprovalRequestHeading request={request} />
         <p>{request.detail}</p>
         {url && isExternalHttpUrl(url) ? (
           <p>
@@ -560,6 +554,15 @@ function UrlElicitationCard({
         </button>
       </div>
     </article>
+  );
+}
+
+function ApprovalRequestHeading({ request }: { request: ApprovalRequest }) {
+  return (
+    <div className="approval-request-heading">
+      <strong>{request.title}</strong>
+      <span>{approvalRequestStatusLabel(request)}</span>
+    </div>
   );
 }
 

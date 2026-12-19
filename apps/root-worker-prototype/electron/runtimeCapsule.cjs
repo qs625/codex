@@ -413,10 +413,7 @@ function requirePortableComponent(component, fullPath) {
     component === ".." ||
     component.endsWith(" ") ||
     component.endsWith(".") ||
-    [...component].some((character) => {
-      const code = character.charCodeAt(0);
-      return code < 0x20 || code > 0x7e || '<>:"|?*'.includes(character);
-    }) ||
+    !isPortableComponent(component) ||
     isWindowsReservedComponent(component)
   ) {
     throw new Error(
@@ -448,15 +445,19 @@ function requireSymlinkTarget(value, entryPath) {
       component.length === 0 ||
       component.endsWith(" ") ||
       component.endsWith(".") ||
-      [...component].some((character) => {
-        const code = character.charCodeAt(0);
-        return code < 0x20 || code > 0x7e || '<>:"|?*'.includes(character);
-      })
+      !isPortableComponent(component)
     ) {
       throw new Error(`Symlink target for ${entryPath} is not portable`);
     }
   }
   return value;
+}
+
+function isPortableComponent(component) {
+  return ![...component].some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 0x20 || code > 0x7e || '<>:"|?*'.includes(character);
+  });
 }
 
 function resolvePortableSymlinkTarget(entryPath, target) {

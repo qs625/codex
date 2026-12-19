@@ -3375,21 +3375,20 @@ export function FilePreviewPanel({
     preview,
     editState.mode,
   );
-  const showPreviewHeaderEditControls = filePreviewHeaderEditControlsVisible({
-    filePanelView,
+  const displayedPreviewInputs = {
     preview: showingGitDiffPreview ? null : preview,
     previewError: showingGitDiffPreview ? gitDiffErrorText : previewError,
     previewLoading: showingGitDiffPreview
       ? gitDiffPreviewLoading
       : previewLoading,
+  };
+  const showPreviewHeaderEditControls = filePreviewHeaderEditControlsVisible({
+    filePanelView,
+    ...displayedPreviewInputs,
   });
   const showOpenPreviewInBrowserAction = filePreviewOpenInBrowserActionVisible({
     filePanelView,
-    preview: showingGitDiffPreview ? null : preview,
-    previewError: showingGitDiffPreview ? gitDiffErrorText : previewError,
-    previewLoading: showingGitDiffPreview
-      ? gitDiffPreviewLoading
-      : previewLoading,
+    ...displayedPreviewInputs,
   });
   const threadRootPath =
     thread && !isChatCompatCwd(thread.cwd) ? thread.cwd : null;
