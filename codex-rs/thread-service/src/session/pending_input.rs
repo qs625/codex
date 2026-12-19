@@ -504,7 +504,7 @@ impl Session {
     )]
     pub async fn get_pending_input(&self) -> Vec<PendingInputItem> {
         let _scheduler = self.scheduler.lock().await;
-        let (pending_input, accepts_async_input_for_current_turn) = {
+        let (mut pending_input, accepts_async_input_for_current_turn) = {
             let mut active = self.active_turn.lock().await;
             match active.as_mut() {
                 Some(at) => {
@@ -525,15 +525,8 @@ impl Session {
             mailbox_rx.drain_incoming_to_pending();
             mailbox_rx.drain()
         };
-        if pending_input.is_empty() {
-            mailbox_items
-        } else if mailbox_items.is_empty() {
-            pending_input
-        } else {
-            let mut pending_input = pending_input;
-            pending_input.extend(mailbox_items);
-            pending_input
-        }
+        pending_input.extend(mailbox_items);
+        pending_input
     }
 
     /// Queue response items to be injected into the next active turn created for this session.

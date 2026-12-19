@@ -1524,18 +1524,15 @@ impl Session {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), turn_started) {
             timings.new_default_turn = Some(started.elapsed());
         }
+        let has_prior_user_turns = initial_history_has_prior_user_turns(&conversation_history);
         let is_subagent = {
-            let state = self.state.lock().await;
+            let mut state = self.state.lock().await;
+            state.set_next_turn_is_first(!has_prior_user_turns);
             state
                 .session_configuration
                 .session_source
                 .is_non_root_agent()
         };
-        let has_prior_user_turns = initial_history_has_prior_user_turns(&conversation_history);
-        {
-            let mut state = self.state.lock().await;
-            state.set_next_turn_is_first(!has_prior_user_turns);
-        }
         match conversation_history {
             InitialHistory::New | InitialHistory::Cleared => {
                 self.set_previous_turn_settings(/*previous_turn_settings*/ None)
@@ -2595,18 +2592,22 @@ impl Session {
         Config::load_config_with_layer_stack(
             LOCAL_FS.as_ref(),
             cfg,
-            ConfigOverrides {
-                cwd: Some(current_config.cwd.to_path_buf()),
-                codex_self_exe: current_config.codex_self_exe.clone(),
-                codex_linux_sandbox_exe: current_config.codex_linux_sandbox_exe.clone(),
-                main_execve_wrapper_exe: current_config.main_execve_wrapper_exe.clone(),
-                zsh_path: current_config.zsh_path.clone(),
-                ..Default::default()
-            },
+            Self::runtime_config_overrides(current_config),
             current_config.codex_home.clone(),
             config_layer_stack,
         )
         .await
+    }
+
+    fn runtime_config_overrides(current_config: &Config) -> ConfigOverrides {
+        ConfigOverrides {
+            cwd: Some(current_config.cwd.to_path_buf()),
+            codex_self_exe: current_config.codex_self_exe.clone(),
+            codex_linux_sandbox_exe: current_config.codex_linux_sandbox_exe.clone(),
+            main_execve_wrapper_exe: current_config.main_execve_wrapper_exe.clone(),
+            zsh_path: current_config.zsh_path.clone(),
+            ..Default::default()
+        }
     }
 
     async fn reload_project_config_for_cwd(current_config: &Config) -> std::io::Result<Config> {
@@ -2631,14 +2632,7 @@ impl Session {
         let refreshed_config = Config::load_config_with_layer_stack(
             LOCAL_FS.as_ref(),
             cfg,
-            ConfigOverrides {
-                cwd: Some(current_config.cwd.to_path_buf()),
-                codex_self_exe: current_config.codex_self_exe.clone(),
-                codex_linux_sandbox_exe: current_config.codex_linux_sandbox_exe.clone(),
-                main_execve_wrapper_exe: current_config.main_execve_wrapper_exe.clone(),
-                zsh_path: current_config.zsh_path.clone(),
-                ..Default::default()
-            },
+            Self::runtime_config_overrides(current_config),
             current_config.codex_home.clone(),
             config_layer_stack,
         )
@@ -2647,7 +2641,6 @@ impl Session {
         let current_layer_config: ConfigToml = current_config
             .config_layer_stack
             .effective_config()
-            
             .try_into()
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         let current_layer_instruction_files = current_layer_config

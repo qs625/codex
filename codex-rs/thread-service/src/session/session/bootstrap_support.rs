@@ -205,7 +205,10 @@ fn derive_session_mcp_startup_plan(
     }
 }
 
-#[allow(clippy::await_holding_invalid_type)]
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the startup cancellation guard is held across the manager fallback so a concurrent start cannot interleave"
+)]
 pub(super) async fn start_session_mcp_runtime(
     sess: &Arc<Session>,
     config: &Arc<Config>,
