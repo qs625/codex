@@ -163,6 +163,12 @@ function appServerErrorMessage(error) {
   return String(error ?? "app-server request failed");
 }
 
+function appServerErrorResult(error) {
+  return modelErrorResult("app_server_error", appServerErrorMessage(error), {
+    ...(error?.rpcCode != null ? { rpcCode: error.rpcCode } : {}),
+  });
+}
+
 async function fetchAllModels(adapter, includeHidden) {
   const models = [];
   let cursor = null;
@@ -200,9 +206,7 @@ async function executeListModels(input, { adapter }) {
     const models = raw.map(trimModel).filter((entry) => entry !== null);
     return okResult({ models });
   } catch (error) {
-    return modelErrorResult("app_server_error", appServerErrorMessage(error), {
-      ...(error?.rpcCode != null ? { rpcCode: error.rpcCode } : {}),
-    });
+    return appServerErrorResult(error);
   }
 }
 
@@ -266,9 +270,7 @@ async function executeSetModel(input, { threadId, adapter }) {
     try {
       catalog = await fetchAllModels(adapter, /*includeHidden*/ true);
     } catch (error) {
-      return modelErrorResult("app_server_error", appServerErrorMessage(error), {
-        ...(error?.rpcCode != null ? { rpcCode: error.rpcCode } : {}),
-      });
+      return appServerErrorResult(error);
     }
     const providers = new Set();
     for (const entry of catalog) {
@@ -301,9 +303,7 @@ async function executeSetModel(input, { threadId, adapter }) {
       runConfig: result?.runConfig ?? null,
     });
   } catch (error) {
-    return modelErrorResult("app_server_error", appServerErrorMessage(error), {
-      ...(error?.rpcCode != null ? { rpcCode: error.rpcCode } : {}),
-    });
+    return appServerErrorResult(error);
   }
 }
 
