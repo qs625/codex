@@ -783,7 +783,7 @@ impl UnifiedExecProcessManager {
             };
             entry.last_used = started_at;
             (
-                entry.command_wait_initial_timeout,
+                Duration::from_millis(command_service_api::DEFAULT_EXEC_INITIAL_WAIT_MS),
                 Arc::clone(&entry.process),
                 Arc::clone(&entry.notification_state),
                 entry.last_consumed_notification,
@@ -1237,9 +1237,6 @@ impl UnifiedExecProcessManager {
             last_used: started_at,
             notification_state: Arc::clone(&notification_state),
             last_consumed_notification: CommandNotificationSnapshot::default(),
-            command_wait_initial_timeout: Duration::from_millis(
-                command_service_api::DEFAULT_EXEC_INITIAL_WAIT_MS,
-            ),
         };
         let pruned_entry = {
             let mut store = self.process_store.lock().await;

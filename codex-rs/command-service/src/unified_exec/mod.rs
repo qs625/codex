@@ -241,7 +241,6 @@ struct ProcessEntry {
     last_used: tokio::time::Instant,
     notification_state: Arc<CommandNotificationState>,
     last_consumed_notification: CommandNotificationSnapshot,
-    command_wait_initial_timeout: std::time::Duration,
 }
 
 impl ProcessEntry {
