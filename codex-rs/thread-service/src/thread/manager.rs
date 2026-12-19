@@ -1690,9 +1690,7 @@ impl ThreadService {
     /// Threads that complete shutdown are removed from the manager; incomplete shutdowns
     /// remain tracked so callers can retry or inspect them later.
     pub async fn shutdown_all_threads_bounded(&self, timeout: Duration) -> ThreadShutdownReport {
-        let mut report = self.state.shutdown_native_threads_bounded(timeout).await;
-        sort_thread_shutdown_report(&mut report);
-        report
+        self.state.shutdown_native_threads_bounded(timeout).await
     }
 
     /// Fork an existing thread by snapshotting rollout history according to
