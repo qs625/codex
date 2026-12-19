@@ -483,9 +483,8 @@ function buildMonitorSummary(
     kind,
     label: monitorLabel(kind, args),
     detail: monitorDetail(kind, args, item.output),
-    status:
-      item.status === "completed" ? "Listening" : statusLabel(item.status),
-    statusLabel: item.status === "completed" ? analysisText()("listening") : localizedStatusLabel(item.status),
+    status: "Listening",
+    statusLabel: analysisText()("listening"),
     eventCount: 0,
     latestEvent: null,
     schedule,
