@@ -61,7 +61,7 @@ export function createUserInputRequestController({
     return { threadId: request.threadId };
   };
 
-  const handleResolved = (requestId: string) => {
+  const removeRequestById = (requestId: string) => {
     setRequests((current) => {
       if (!current[requestId]) {
         return current;
@@ -71,6 +71,8 @@ export function createUserInputRequestController({
       return next;
     });
   };
+
+  const handleResolved = removeRequestById;
 
   const clearThread = (threadId: string) => {
     setRequests((current) => removeRequestsByThread(current, [threadId]));
@@ -99,14 +101,7 @@ export function createUserInputRequestController({
     clearGlobalError();
     try {
       await action();
-      setRequests((current) => {
-        if (!current[requestId]) {
-          return current;
-        }
-        const next = { ...current };
-        delete next[requestId];
-        return next;
-      });
+      removeRequestById(requestId);
     } catch (error) {
       setRequests((current) =>
         current[requestId]
