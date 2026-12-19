@@ -15,7 +15,6 @@ use tracing::warn;
 pub use app_server_transport::AppServerTransport;
 pub(crate) use app_server_transport::CHANNEL_CAPACITY;
 pub(crate) use app_server_transport::ConnectionId;
-pub(crate) use app_server_transport::ConnectionOrigin;
 pub(crate) use app_server_transport::OutgoingMessage;
 pub(crate) use app_server_transport::QueuedOutgoingMessage;
 pub(crate) use app_server_transport::RemoteControlHandle;
@@ -38,7 +37,6 @@ pub(crate) struct ConnectionState {
 
 impl ConnectionState {
     pub(crate) fn new(
-        _origin: ConnectionOrigin,
         outbound_initialized: Arc<AtomicBool>,
         outbound_experimental_api_enabled: Arc<AtomicBool>,
         outbound_opted_out_notification_methods: Arc<RwLock<HashSet<String>>>,

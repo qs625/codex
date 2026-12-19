@@ -404,32 +404,9 @@ impl ThreadGoalRequestProcessor {
         &self,
         thread_id: ThreadId,
     ) -> Result<StateDbHandle, JSONRPCErrorError> {
-        if let Ok(live_info) = self
-            .live_thread_inspection
-            .live_thread_info(thread_id)
+        self.resolve_goal_mutation_materialization(thread_id)
             .await
-        {
-            if live_info.rollout_path.is_none() {
-                return Err(invalid_request(format!(
-                    "ephemeral thread does not support goals: {thread_id}"
-                )));
-            }
-        } else {
-            rollout::find_thread_path_by_id_str(
-                &self.config.codex_home,
-                &thread_id.to_string(),
-                self.state_db.as_deref(),
-            )
-            .await
-            .map_err(|err| {
-                internal_error(format!("failed to locate thread id {thread_id}: {err}"))
-            })?
-            .ok_or_else(|| thread_not_found_error(thread_id))?;
-        }
-
-        self.state_db
-            .clone()
-            .ok_or_else(|| internal_error("sqlite state db unavailable for thread goals"))
+            .map(|materialization| materialization.state_db)
     }
 
     async fn emit_thread_goal_snapshot(&self, thread_id: ThreadId) {

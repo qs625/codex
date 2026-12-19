@@ -959,9 +959,9 @@ pub async fn run_main_with_transport_options(
                         match event {
                             TransportEvent::ConnectionOpened {
                                 connection_id,
-                                origin,
                                 writer,
                                 disconnect_sender,
+                                ..
                             } => {
                                 let outbound_initialized = Arc::new(AtomicBool::new(false));
                                 let outbound_experimental_api_enabled =
@@ -989,7 +989,6 @@ pub async fn run_main_with_transport_options(
                                 connections.insert(
                                     connection_id,
                                     ConnectionState::new(
-                                        origin,
                                         outbound_initialized,
                                         outbound_experimental_api_enabled,
                                         outbound_opted_out_notification_methods,
