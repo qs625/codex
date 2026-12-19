@@ -335,7 +335,9 @@ mod tests {
                 code_mode_host: None,
             })
             .await;
-        assert!(result.is_ok(), "{result:?}");
+        if let Err(err) = result {
+            panic!("set_model should succeed: {err}");
+        }
         let snapshot = test_support::thread_config_snapshot_for_test(&session).await;
         assert_eq!(snapshot.model, "gpt-5");
         assert_eq!(snapshot.model_provider_id, "openai");
