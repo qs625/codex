@@ -19,6 +19,8 @@ mod remote_process;
 mod rpc;
 mod sandboxed_file_system;
 mod server;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 pub use client::ExecServerClient;
 pub use client::ExecServerError;

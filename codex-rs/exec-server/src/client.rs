@@ -957,6 +957,45 @@ mod tests {
             .expect("json-rpc line should write");
     }
 
+    fn spawn_initialized_server<F, Fut>(
+        server_reader: tokio::io::DuplexStream,
+        mut server_writer: tokio::io::DuplexStream,
+        after_initialized: F,
+    ) -> tokio::task::JoinHandle<()>
+    where
+        F: FnOnce(tokio::io::DuplexStream) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(server_reader).lines();
+            let initialize = read_jsonrpc_line(&mut lines).await;
+            let request = match initialize {
+                JSONRPCMessage::Request(request) if request.method == INITIALIZE_METHOD => request,
+                other => panic!("expected initialize request, got {other:?}"),
+            };
+            write_jsonrpc_line(
+                &mut server_writer,
+                JSONRPCMessage::Response(JSONRPCResponse {
+                    id: request.id,
+                    result: serde_json::to_value(InitializeResponse {
+                        session_id: "session-1".to_string(),
+                    })
+                    .expect("initialize response should serialize"),
+                }),
+            )
+            .await;
+
+            let initialized = read_jsonrpc_line(&mut lines).await;
+            match initialized {
+                JSONRPCMessage::Notification(notification)
+                    if notification.method == INITIALIZED_METHOD => {}
+                other => panic!("expected initialized notification, got {other:?}"),
+            }
+
+            after_initialized(server_writer).await;
+        })
+    }
+
     #[cfg(not(windows))]
     #[tokio::test]
     async fn connect_stdio_command_initializes_json_rpc_client() {
@@ -1165,38 +1204,17 @@ mod tests {
     #[tokio::test]
     async fn process_events_are_delivered_in_seq_order_when_notifications_are_reordered() {
         let (client_stdin, server_reader) = duplex(1 << 20);
-        let (mut server_writer, client_stdout) = duplex(1 << 20);
+        let (server_writer, client_stdout) = duplex(1 << 20);
         let (notifications_tx, mut notifications_rx) = mpsc::channel(16);
-        let server = tokio::spawn(async move {
-            let mut lines = BufReader::new(server_reader).lines();
-            let initialize = read_jsonrpc_line(&mut lines).await;
-            let request = match initialize {
-                JSONRPCMessage::Request(request) if request.method == INITIALIZE_METHOD => request,
-                other => panic!("expected initialize request, got {other:?}"),
-            };
-            write_jsonrpc_line(
-                &mut server_writer,
-                JSONRPCMessage::Response(JSONRPCResponse {
-                    id: request.id,
-                    result: serde_json::to_value(InitializeResponse {
-                        session_id: "session-1".to_string(),
-                    })
-                    .expect("initialize response should serialize"),
-                }),
-            )
-            .await;
-
-            let initialized = read_jsonrpc_line(&mut lines).await;
-            match initialized {
-                JSONRPCMessage::Notification(notification)
-                    if notification.method == INITIALIZED_METHOD => {}
-                other => panic!("expected initialized notification, got {other:?}"),
-            }
-
-            while let Some(message) = notifications_rx.recv().await {
-                write_jsonrpc_line(&mut server_writer, message).await;
-            }
-        });
+        let server = spawn_initialized_server(
+            server_reader,
+            server_writer,
+            move |mut server_writer| async move {
+                while let Some(message) = notifications_rx.recv().await {
+                    write_jsonrpc_line(&mut server_writer, message).await;
+                }
+            },
+        );
 
         let client = ExecServerClient::connect(
             JsonRpcConnection::from_stdio(
@@ -1308,37 +1326,16 @@ mod tests {
     #[tokio::test]
     async fn transport_disconnect_fails_sessions_and_rejects_new_sessions() {
         let (client_stdin, server_reader) = duplex(1 << 20);
-        let (mut server_writer, client_stdout) = duplex(1 << 20);
+        let (server_writer, client_stdout) = duplex(1 << 20);
         let (disconnect_tx, disconnect_rx) = oneshot::channel();
-        let server = tokio::spawn(async move {
-            let mut lines = BufReader::new(server_reader).lines();
-            let initialize = read_jsonrpc_line(&mut lines).await;
-            let request = match initialize {
-                JSONRPCMessage::Request(request) if request.method == INITIALIZE_METHOD => request,
-                other => panic!("expected initialize request, got {other:?}"),
-            };
-            write_jsonrpc_line(
-                &mut server_writer,
-                JSONRPCMessage::Response(JSONRPCResponse {
-                    id: request.id,
-                    result: serde_json::to_value(InitializeResponse {
-                        session_id: "session-1".to_string(),
-                    })
-                    .expect("initialize response should serialize"),
-                }),
-            )
-            .await;
-
-            let initialized = read_jsonrpc_line(&mut lines).await;
-            match initialized {
-                JSONRPCMessage::Notification(notification)
-                    if notification.method == INITIALIZED_METHOD => {}
-                other => panic!("expected initialized notification, got {other:?}"),
-            }
-
-            let _ = disconnect_rx.await;
-            drop(server_writer);
-        });
+        let server = spawn_initialized_server(
+            server_reader,
+            server_writer,
+            move |server_writer| async move {
+                let _ = disconnect_rx.await;
+                drop(server_writer);
+            },
+        );
 
         let client = ExecServerClient::connect(
             JsonRpcConnection::from_stdio(
@@ -1394,38 +1391,17 @@ mod tests {
     #[tokio::test]
     async fn wake_notifications_do_not_block_other_sessions() {
         let (client_stdin, server_reader) = duplex(1 << 20);
-        let (mut server_writer, client_stdout) = duplex(1 << 20);
+        let (server_writer, client_stdout) = duplex(1 << 20);
         let (notifications_tx, mut notifications_rx) = mpsc::channel(16);
-        let server = tokio::spawn(async move {
-            let mut lines = BufReader::new(server_reader).lines();
-            let initialize = read_jsonrpc_line(&mut lines).await;
-            let request = match initialize {
-                JSONRPCMessage::Request(request) if request.method == INITIALIZE_METHOD => request,
-                other => panic!("expected initialize request, got {other:?}"),
-            };
-            write_jsonrpc_line(
-                &mut server_writer,
-                JSONRPCMessage::Response(JSONRPCResponse {
-                    id: request.id,
-                    result: serde_json::to_value(InitializeResponse {
-                        session_id: "session-1".to_string(),
-                    })
-                    .expect("initialize response should serialize"),
-                }),
-            )
-            .await;
-
-            let initialized = read_jsonrpc_line(&mut lines).await;
-            match initialized {
-                JSONRPCMessage::Notification(notification)
-                    if notification.method == INITIALIZED_METHOD => {}
-                other => panic!("expected initialized notification, got {other:?}"),
-            }
-
-            while let Some(message) = notifications_rx.recv().await {
-                write_jsonrpc_line(&mut server_writer, message).await;
-            }
-        });
+        let server = spawn_initialized_server(
+            server_reader,
+            server_writer,
+            move |mut server_writer| async move {
+                while let Some(message) = notifications_rx.recv().await {
+                    write_jsonrpc_line(&mut server_writer, message).await;
+                }
+            },
+        );
 
         let client = ExecServerClient::connect(
             JsonRpcConnection::from_stdio(
