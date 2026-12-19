@@ -290,20 +290,12 @@ ON CONFLICT(id) DO NOTHING
     Ok(())
 }
 
-fn state_db_filename() -> String {
-    STATE_DB_FILENAME.to_string()
-}
-
 pub fn state_db_path(codex_home: &Path) -> PathBuf {
-    codex_home.join(state_db_filename())
-}
-
-fn logs_db_filename() -> String {
-    LOGS_DB_FILENAME.to_string()
+    codex_home.join(STATE_DB_FILENAME)
 }
 
 pub fn logs_db_path(codex_home: &Path) -> PathBuf {
-    codex_home.join(logs_db_filename())
+    codex_home.join(LOGS_DB_FILENAME)
 }
 
 /// Run SQLite's built-in integrity check against an existing database file.

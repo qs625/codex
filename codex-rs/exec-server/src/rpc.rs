@@ -250,15 +250,14 @@ impl RpcClient {
                 };
                 match event {
                     JsonRpcConnectionEvent::Message(message) => {
-                        if let Err(err) =
-                            handle_server_message(&pending_for_reader, &event_tx, message).await
+                        if handle_server_message(&pending_for_reader, &event_tx, message)
+                            .await
+                            .is_err()
                         {
-                            let _ = err;
                             break None;
                         }
                     }
-                    JsonRpcConnectionEvent::MalformedMessage { reason } => {
-                        let _ = reason;
+                    JsonRpcConnectionEvent::MalformedMessage { .. } => {
                         break None;
                     }
                     JsonRpcConnectionEvent::Disconnected { reason } => {

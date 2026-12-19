@@ -27,7 +27,6 @@ use protocol::protocol::SessionMetaLine;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadSource;
-use protocol::protocol::USER_MESSAGE_BEGIN;
 
 /// Returned page of thread (thread) summaries.
 #[derive(Debug, Default, PartialEq)]
@@ -1866,13 +1865,6 @@ fn is_skippable_head_envelope(trimmed: &str) -> bool {
     item_type == b"turn_context" || item_type == b"compacted"
 }
 
-fn strip_user_message_prefix(text: &str) -> &str {
-    match text.find(USER_MESSAGE_BEGIN) {
-        Some(idx) => text[idx + USER_MESSAGE_BEGIN.len()..].trim(),
-        None => text.trim(),
-    }
-}
-
 /// Returns `preview` after asserting that `discriminator` is registered as a
 /// preview source in [`EVENT_MSG_PREVIEW_DISCRIMINATORS`].
 ///
@@ -1895,19 +1887,7 @@ fn preview_source(discriminator: &'static str, preview: Option<String>) -> Optio
 fn event_msg_preview(event: &EventMsg) -> Option<String> {
     match event {
         EventMsg::UserMessage(user) => {
-            let message = strip_user_message_prefix(user.message.as_str());
-            let preview = if !message.is_empty() {
-                Some(message.to_string())
-            } else if user
-                .images
-                .as_ref()
-                .is_some_and(|images| !images.is_empty())
-                || !user.local_images.is_empty()
-            {
-                Some("[Image]".to_string())
-            } else {
-                None
-            };
+            let preview = state::user_message_preview(user);
             preview_source("user_message", preview)
         }
         EventMsg::ThreadGoalUpdated(event) => {

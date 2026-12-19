@@ -538,15 +538,7 @@ pub async fn reconcile_rollout(
         metadata.prefer_existing_git_info(&existing_metadata);
         metadata.prefer_existing_reconciled_run_config(&existing_metadata);
     }
-    match archived_only {
-        Some(true) if metadata.archived_at.is_none() => {
-            metadata.archived_at = Some(metadata.updated_at);
-        }
-        Some(false) => {
-            metadata.archived_at = None;
-        }
-        Some(true) | None => {}
-    }
+    apply_archived_only(&mut metadata, archived_only);
     if let Err(err) = ctx.upsert_thread(&metadata).await {
         warn!(
             "state db reconcile_rollout upsert failed {}: {err}",
@@ -620,15 +612,7 @@ pub async fn read_repair_rollout_path(
         let mut repaired = metadata.clone();
         repaired.rollout_path = rollout_path.to_path_buf();
         repaired.cwd = normalize_cwd_for_state_db(&repaired.cwd);
-        match archived_only {
-            Some(true) if repaired.archived_at.is_none() => {
-                repaired.archived_at = Some(repaired.updated_at);
-            }
-            Some(false) => {
-                repaired.archived_at = None;
-            }
-            Some(true) | None => {}
-        }
+        apply_archived_only(&mut repaired, archived_only);
         if repaired == metadata {
             return;
         }
@@ -728,6 +712,18 @@ pub async fn touch_thread_updated_at(
             warn!("state db touch_thread_updated_at failed during {stage} for {thread_id}: {err}");
             false
         })
+}
+
+fn apply_archived_only(metadata: &mut state_api::ThreadMetadata, archived_only: Option<bool>) {
+    match archived_only {
+        Some(true) if metadata.archived_at.is_none() => {
+            metadata.archived_at = Some(metadata.updated_at);
+        }
+        Some(false) => {
+            metadata.archived_at = None;
+        }
+        Some(true) | None => {}
+    }
 }
 
 #[cfg(test)]

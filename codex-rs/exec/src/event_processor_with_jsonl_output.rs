@@ -345,14 +345,18 @@ impl EventProcessorWithJsonOutput {
         })
     }
 
+    fn error_item_event(&self, message: String) -> ThreadEvent {
+        ThreadEvent::ItemCompleted(ItemCompletedEvent {
+            item: ExecThreadItem {
+                id: self.next_item_id(),
+                details: ThreadItemDetails::Error(ErrorItem { message }),
+            },
+        })
+    }
+
     pub fn collect_warning(&mut self, message: String) -> CollectedThreadEvents {
         CollectedThreadEvents {
-            events: vec![ThreadEvent::ItemCompleted(ItemCompletedEvent {
-                item: ExecThreadItem {
-                    id: self.next_item_id(),
-                    details: ThreadItemDetails::Error(ErrorItem { message }),
-                },
-            })],
+            events: vec![self.error_item_event(message)],
             status: ExecStatus::Running,
         }
     }
@@ -370,12 +374,7 @@ impl EventProcessorWithJsonOutput {
                     }
                     _ => notification.summary,
                 };
-                events.push(ThreadEvent::ItemCompleted(ItemCompletedEvent {
-                    item: ExecThreadItem {
-                        id: self.next_item_id(),
-                        details: ThreadItemDetails::Error(ErrorItem { message }),
-                    },
-                }));
+                events.push(self.error_item_event(message));
                 ExecStatus::Running
             }
             ServerNotification::Error(notification) => {
@@ -397,12 +396,7 @@ impl EventProcessorWithJsonOutput {
                     }
                     _ => notification.summary,
                 };
-                events.push(ThreadEvent::ItemCompleted(ItemCompletedEvent {
-                    item: ExecThreadItem {
-                        id: self.next_item_id(),
-                        details: ThreadItemDetails::Error(ErrorItem { message }),
-                    },
-                }));
+                events.push(self.error_item_event(message));
                 ExecStatus::Running
             }
             ServerNotification::HookStarted(_) | ServerNotification::HookCompleted(_) => {
@@ -430,17 +424,10 @@ impl EventProcessorWithJsonOutput {
                 ExecStatus::Running
             }
             ServerNotification::ModelRerouted(notification) => {
-                events.push(ThreadEvent::ItemCompleted(ItemCompletedEvent {
-                    item: ExecThreadItem {
-                        id: self.next_item_id(),
-                        details: ThreadItemDetails::Error(ErrorItem {
-                            message: format!(
-                                "model rerouted: {} -> {} ({:?})",
-                                notification.from_model, notification.to_model, notification.reason
-                            ),
-                        }),
-                    },
-                }));
+                events.push(self.error_item_event(format!(
+                    "model rerouted: {} -> {} ({:?})",
+                    notification.from_model, notification.to_model, notification.reason
+                )));
                 ExecStatus::Running
             }
             ServerNotification::ModelVerification(_) => ExecStatus::Running,
