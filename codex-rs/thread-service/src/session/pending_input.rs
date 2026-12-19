@@ -3,6 +3,7 @@ use super::thread_wait::ThreadWaitOutcome;
 use super::thread_wait::poll_event_result;
 use super::thread_wait::poll_event_timeout_result;
 use super::*;
+use crate::turn_timing::now_unix_timestamp_ms;
 
 impl Session {
     pub(crate) async fn sync_mailbox_pending_buffer(&self) {
@@ -150,7 +151,7 @@ impl Session {
             projected.response_input_item.into(),
             projected.model_input_provenance,
             uuid::Uuid::new_v4().to_string(),
-            unix_now_ms(),
+            now_unix_timestamp_ms(),
         );
         {
             let _scheduler = self.scheduler.lock().await;
@@ -794,13 +795,6 @@ fn user_input_preview(content: &[UserInput]) -> String {
         .find(|line| !line.is_empty())
         .unwrap_or("");
     first_line.chars().take(QUEUED_INPUT_PREVIEW_MAX_CHARS).collect()
-}
-
-fn unix_now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
 
 fn thread_wait_source_hint(source: ThreadWaitSource) -> String {

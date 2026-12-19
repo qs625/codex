@@ -92,10 +92,7 @@ pub(crate) async fn dispatch(
         arguments: arguments.clone(),
         status,
         output,
-        lifecycle_at_ms: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as i64,
+        lifecycle_at_ms: crate::support::now_unix_timestamp_ms(),
     };
     session
         .emit_event(
