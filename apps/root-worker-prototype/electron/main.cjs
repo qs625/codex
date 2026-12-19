@@ -626,14 +626,6 @@ const browserMcpAdapter = {
   },
   appExit: (code) =>
     exitPayloadAfterOwnedChildrenStopped(code, "Runtime restart"),
-  // Client MCP `list_models` / `set_model`: thin proxies over the same
-  // app-server RPCs the renderer IPC uses. No catalog copy, no extra state.
-  listModels: async ({ includeHidden = false, cursor } = {}) =>
-    appServerClient.request("model/list", {
-      includeHidden: Boolean(includeHidden),
-      ...(typeof cursor === "string" && cursor ? { cursor } : {}),
-    }),
-  setThreadRunConfig: (payload) => setThreadRunConfig(payload),
 };
 const browserMcpTools = createBrowserMcpTools(browserMcpAdapter);
 const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
@@ -5541,9 +5533,8 @@ function rememberThreadRuntime(threadId, runtime) {
   threadRuntimeById.set(threadId, runtime);
 }
 
-// Shared by the renderer IPC (`codex:setThreadRunConfig`) and the client MCP
-// `set_model` tool so both paths validate, persist, and update the cached
-// thread runtime identically.
+// Renderer IPC (`codex:setThreadRunConfig`): validate, persist, and update
+// the cached thread runtime for one thread.
 async function setThreadRunConfig(payload) {
   const model = typeof payload?.model === "string" ? payload.model.trim() : "";
   const modelProvider =

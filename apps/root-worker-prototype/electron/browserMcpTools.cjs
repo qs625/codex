@@ -31,11 +31,6 @@ const {
   executeRequestRuntimeRestartTool,
 } = require("./runtimeRestartTool.cjs");
 const {
-  MODEL_TOOLS,
-  isModelToolName,
-  executeModelTool,
-} = require("./modelTool.cjs");
-const {
   REQUEST_USER_INPUT_TOOL_NAME,
   requestUserInputTool,
   executeUserInputTool,
@@ -627,7 +622,6 @@ function createBrowserMcpTools(adapter) {
       replyTool,
       ...SCHEDULE_TOOLS,
       requestRuntimeRestartTool,
-      ...MODEL_TOOLS,
       requestUserInputTool,
     ],
     // Main-only restore seam: never part of model arguments or renderer IPC.
@@ -661,12 +655,6 @@ function createBrowserMcpTools(adapter) {
         // The tool returns a complete CallToolResult; pass it through as-is.
         return {
           mcpResult: await executeRequestRuntimeRestartTool(input, { threadId, adapter }),
-        };
-      }
-      if (isModelToolName(toolName)) {
-        // The tool returns a complete CallToolResult; pass it through as-is.
-        return {
-          mcpResult: await executeModelTool(toolName, input, { threadId, adapter }),
         };
       }
       if (toolName === REQUEST_USER_INPUT_TOOL_NAME) {
