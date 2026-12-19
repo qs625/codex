@@ -12,7 +12,6 @@ use crypto_box::SecretKey as Curve25519SecretKey;
 use ed25519_dalek::Signer as _;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::VerifyingKey;
-use ed25519_dalek::pkcs8::DecodePrivateKey;
 use ed25519_dalek::pkcs8::EncodePrivateKey;
 use jsonwebtoken::Algorithm;
 use jsonwebtoken::DecodingKey;
@@ -136,7 +135,9 @@ pub fn sign_task_registration_payload(
     key: AgentIdentityKey<'_>,
     timestamp: &str,
 ) -> Result<String> {
-    let signing_key = signing_key_from_private_key_pkcs8_base64(key.private_key_pkcs8_base64)?;
+    let signing_key = agent_identity_api::signing_key_from_private_key_pkcs8_base64(
+        key.private_key_pkcs8_base64,
+    )?;
     let payload = format!("{}:{timestamp}", key.agent_runtime_id);
     Ok(BASE64_STANDARD.encode(signing_key.sign(payload.as_bytes()).to_bytes()))
 }
@@ -197,7 +198,9 @@ pub fn decrypt_task_id_response(
     key: AgentIdentityKey<'_>,
     encrypted_task_id: &str,
 ) -> Result<String> {
-    let signing_key = signing_key_from_private_key_pkcs8_base64(key.private_key_pkcs8_base64)?;
+    let signing_key = agent_identity_api::signing_key_from_private_key_pkcs8_base64(
+        key.private_key_pkcs8_base64,
+    )?;
     let ciphertext = BASE64_STANDARD
         .decode(encrypted_task_id)
         .context("encrypted task id is not valid base64")?;
@@ -257,14 +260,6 @@ fn curve25519_secret_key_from_signing_key(signing_key: &SigningKey) -> Curve2551
 fn append_ssh_string(buf: &mut Vec<u8>, value: &[u8]) {
     buf.extend_from_slice(&(value.len() as u32).to_be_bytes());
     buf.extend_from_slice(value);
-}
-
-fn signing_key_from_private_key_pkcs8_base64(private_key_pkcs8_base64: &str) -> Result<SigningKey> {
-    let private_key = BASE64_STANDARD
-        .decode(private_key_pkcs8_base64)
-        .context("stored agent identity private key is not valid base64")?;
-    SigningKey::from_pkcs8_der(&private_key)
-        .context("stored agent identity private key is not valid PKCS#8")
 }
 
 #[cfg(test)]

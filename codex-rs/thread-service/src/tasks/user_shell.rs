@@ -22,7 +22,6 @@ use protocol::protocol::ExecCommandBeginEvent;
 use protocol::protocol::ExecCommandEndEvent;
 use protocol::protocol::ExecCommandSource;
 use protocol::protocol::ExecCommandStatus;
-use protocol::protocol::TurnStartedEvent;
 
 use super::SessionTask;
 use super::SessionTaskContext;
@@ -101,12 +100,7 @@ pub(crate) async fn execute_user_shell_command(
         // standalone lifecycle tasks (for example /shell, and review once it emits TurnStarted).
         // `/compact` is an intentional exception because compaction requests should not include
         // freshly reinjected context before the summary/replacement history is applied.
-        let event = EventMsg::TurnStarted(TurnStartedEvent {
-            turn_id: turn_context.sub_id.clone(),
-            started_at: turn_context.turn_timing_state.started_at_unix_secs().await,
-            model_context_window: turn_context.model_context_window(),
-            collaboration_mode_kind: turn_context.collaboration_mode.mode,
-        });
+        let event = EventMsg::TurnStarted(turn_context.turn_started_event().await);
         session.send_event(turn_context.as_ref(), event).await;
     }
 

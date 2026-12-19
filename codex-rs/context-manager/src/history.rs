@@ -1481,7 +1481,7 @@ pub fn preserve_relevant_model_context_quarantines(
     }
 }
 
-fn response_item_belongs_to_quarantine_target(
+pub fn response_item_belongs_to_quarantine_target(
     item: &ResponseItem,
     target: &ModelContextQuarantineReference,
 ) -> bool {

@@ -30,20 +30,17 @@ use hooks::run_post_compact_hooks;
 use hooks::run_pre_compact_hooks;
 use protocol::error::ProtocolErr;
 use protocol::error::ModelContextQuarantineReference;
-use protocol::error::ModelInputItemKind;
 use protocol::error::ProtocolResult;
 use protocol::items::ContextCompactionItem;
 use protocol::items::TurnItem;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
-use protocol::models::model_context_item_fingerprint;
 use protocol::protocol::ErrorInfo;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ItemCompletedEvent;
 use protocol::protocol::RolloutItem;
-use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::WarningEvent;
 use protocol::user_input::UserInput;
 use tokio_util::sync::CancellationToken;
@@ -190,12 +187,7 @@ pub(crate) async fn run_compact_task(
     cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
 ) -> ProtocolResult<()> {
-    let start_event = EventMsg::TurnStarted(TurnStartedEvent {
-        turn_id: turn_context.sub_id.clone(),
-        started_at: turn_context.turn_timing_state.started_at_unix_secs().await,
-        model_context_window: turn_context.model_context_window(),
-        collaboration_mode_kind: turn_context.collaboration_mode.mode,
-    });
+    let start_event = EventMsg::TurnStarted(turn_context.turn_started_event().await);
     sess.send_event(&turn_context, start_event).await;
     run_compact_task_inner(
         sess.clone(),
@@ -884,7 +876,9 @@ fn reconcile_model_context_quarantines(
         };
         replacement_snapshot
             .iter()
-            .any(|candidate| compact_item_belongs_to_target(candidate, &target))
+            .any(|candidate| {
+                context_manager::response_item_belongs_to_quarantine_target(candidate, &target)
+            })
     });
 
     let quarantines = previous_history
@@ -893,7 +887,9 @@ fn reconcile_model_context_quarantines(
     for (target, quarantine) in quarantines {
         let target_survives = replacement_history
             .iter()
-            .any(|item| compact_item_belongs_to_target(item, &target));
+            .any(|item| {
+                context_manager::response_item_belongs_to_quarantine_target(item, &target)
+            });
         let marker_survives = replacement_history.iter().any(|item| {
             matches!(
                 item,
@@ -914,73 +910,6 @@ fn quarantine_target(item: &ResponseItem) -> Option<ModelContextQuarantineRefere
         return None;
     };
     Some(target.clone())
-}
-
-fn compact_item_belongs_to_target(
-    item: &ResponseItem,
-    target: &ModelContextQuarantineReference,
-) -> bool {
-    let (kind, call_id) = match target {
-        ModelContextQuarantineReference::ToolTransaction { kind, call_id } => (*kind, call_id),
-        ModelContextQuarantineReference::ModelItem {
-            kind, fingerprint, ..
-        } => {
-            return item.model_input_item_kind() == Some(*kind)
-                && model_context_item_fingerprint(item).as_deref() == Some(fingerprint.as_str());
-        }
-    };
-    match (kind, item) {
-        (
-            ModelInputItemKind::FunctionCall,
-            ResponseItem::FunctionCall {
-                call_id: item_call_id,
-                ..
-            },
-        )
-        | (
-            ModelInputItemKind::CustomToolCall,
-            ResponseItem::CustomToolCall {
-                call_id: item_call_id,
-                ..
-            },
-        )
-        | (
-            ModelInputItemKind::FunctionCall | ModelInputItemKind::LocalShellCall,
-            ResponseItem::FunctionCallOutput {
-                call_id: item_call_id,
-                ..
-            },
-        )
-        | (
-            ModelInputItemKind::CustomToolCall,
-            ResponseItem::CustomToolCallOutput {
-                call_id: item_call_id,
-                ..
-            },
-        ) => item_call_id == call_id,
-        (
-            ModelInputItemKind::ToolSearchCall,
-            ResponseItem::ToolSearchCall {
-                call_id: Some(item_call_id),
-                ..
-            },
-        ) => item_call_id == call_id,
-        (
-            ModelInputItemKind::LocalShellCall,
-            ResponseItem::LocalShellCall {
-                call_id: Some(item_call_id),
-                ..
-            },
-        ) => item_call_id == call_id,
-        (
-            ModelInputItemKind::ToolSearchCall,
-            ResponseItem::ToolSearchOutput {
-                call_id: Some(item_call_id),
-                ..
-            },
-        ) => item_call_id == call_id,
-        _ => false,
-    }
 }
 
 // Only the isolated-sampling tests call this wrapper directly; production

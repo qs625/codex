@@ -340,12 +340,7 @@ impl SessionTask for ContinuationTask {
         _input: Vec<protocol::user_input::UserInput>, cancellation: CancellationToken,
     ) -> Option<String> {
         let session = context.clone_session();
-        session.send_event(&owner, protocol::protocol::EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
-            turn_id: owner.sub_id.clone(),
-            started_at: owner.turn_timing_state.started_at_unix_secs().await,
-            model_context_window: owner.model_context_window(),
-            collaboration_mode_kind: owner.collaboration_mode.mode,
-        })).await;
+        session.send_event(&owner, protocol::protocol::EventMsg::TurnStarted(owner.turn_started_event().await)).await;
         let operation = self.operation.lock().expect("continuation operation").take();
         let Some(mut operation) = operation else { return None };
         let cancelled = operation.cancel.clone();
