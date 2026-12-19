@@ -370,9 +370,7 @@ a,
 
 .workspace-tab-dot.todo,
 .workspace-tab-dot.inactive,
-.workspace-tab-dot.not-loaded,
-.workspace-tab-dot.completed,
-.workspace-tab-dot.complete {
+.workspace-tab-dot.completed {
   background: #a8a29e;
 }
 
@@ -397,12 +395,7 @@ a,
   background: #0891b2;
 }
 
-.workspace-tab-dot.waiting {
-  background: #0f766e;
-}
-
-.workspace-tab-dot.blocked,
-.workspace-tab-dot.failed {
+.workspace-tab-dot.blocked {
   background: #d97706;
 }
 
