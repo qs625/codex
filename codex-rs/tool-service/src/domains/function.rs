@@ -1,13 +1,10 @@
 use std::sync::Arc;
 
-use crate::planning::ResponsesApiNamespace;
-use crate::planning::ResponsesApiNamespaceTool;
 use crate::planning::ToolSpec;
 use crate::planning::ViewImageToolOptions;
 use crate::planning::create_request_permissions_tool;
 use crate::planning::create_view_image_tool;
-use crate::planning::default_namespace_description;
-use crate::planning::dynamic_tool_to_responses_api_tool;
+use crate::planning::dynamic_tool_to_tool_spec;
 use crate::planning::hosted_model_tool_specs;
 use crate::planning::request_permissions_tool_description;
 use sandboxing_api::policy_transforms::normalize_additional_permissions;
@@ -52,7 +49,7 @@ pub(crate) struct DynamicSpecsProjection {
 }
 
 pub(crate) fn project_dynamic_specs(dynamic_tools: &[DynamicToolSpec]) -> DynamicSpecsProjection {
-    project_dynamic_specs_with(dynamic_tools, dynamic_tool_to_spec)
+    project_dynamic_specs_with(dynamic_tools, dynamic_tool_to_tool_spec)
 }
 
 fn project_dynamic_specs_with(
@@ -316,18 +313,6 @@ fn tool_name_matches_dynamic_specs(tool_name: &ToolName, specs: &[DynamicToolSpe
         .any(|tool| tool_name_matches_dynamic_spec(tool_name, tool))
 }
 
-fn dynamic_tool_to_spec(tool: &DynamicToolSpec) -> Option<ToolSpec> {
-    let output_tool = dynamic_tool_to_responses_api_tool(tool).ok()?;
-    Some(match tool.namespace.as_ref() {
-        Some(namespace) => ToolSpec::Namespace(ResponsesApiNamespace {
-            name: namespace.clone(),
-            description: default_namespace_description(namespace),
-            tools: vec![ResponsesApiNamespaceTool::Function(output_tool)],
-        }),
-        None => ToolSpec::Function(output_tool),
-    })
-}
-
 struct ViewImageOutput {
     attachment_id: String,
     image_url: String,
@@ -440,7 +425,7 @@ mod tests {
 
         let projection = project_dynamic_specs_with(&tools, |tool| {
             calls.set(calls.get() + 1);
-            dynamic_tool_to_spec(tool)
+            dynamic_tool_to_tool_spec(tool)
         });
 
         assert_eq!(calls.get(), tools.len());

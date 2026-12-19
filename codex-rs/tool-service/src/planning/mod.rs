@@ -42,6 +42,7 @@ pub(crate) use mcp_schema_rejection::reset_registry_for_test;
 #[cfg(test)]
 pub(crate) use mcp_schema_rejection::take_schema_conversion_stats;
 pub(crate) use responses_api::dynamic_tool_to_responses_api_tool;
+pub(crate) use responses_api::dynamic_tool_to_tool_spec;
 pub(crate) use responses_api::mcp_tool_to_deferred_responses_api_tool;
 pub(crate) use responses_api::mcp_tool_to_responses_api_tool;
 pub(crate) use tool_definition::ToolDefinition;

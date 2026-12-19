@@ -1,5 +1,3 @@
-use crate::planning::ResponsesApiNamespace;
-use crate::planning::ResponsesApiNamespaceTool;
 use crate::planning::TOOL_SEARCH_DEFAULT_LIMIT;
 use crate::planning::TOOL_SEARCH_TOOL_NAME;
 use crate::planning::ToolSearchInfo;
@@ -7,7 +5,6 @@ use crate::planning::ToolSearchRuntime;
 use crate::planning::ToolSearchSourceInfo;
 use crate::planning::ToolSpec;
 use crate::planning::create_tool_search_tool;
-use crate::planning::dynamic_tool_to_responses_api_tool;
 use mcp_types::ToolInfo;
 use tool_service_api::AnyToolResult;
 use tool_service_api::FunctionCallError;
@@ -140,7 +137,7 @@ fn search_infos_from_parts(
     let mut infos = Vec::new();
 
     for tool in dynamic_tools {
-        let Some(spec) = dynamic_tool_to_spec(tool) else {
+        let Some(spec) = crate::planning::dynamic_tool_to_tool_spec(tool) else {
             continue;
         };
         if let Some(info) = ToolSearchInfo::from_spec(
@@ -169,18 +166,6 @@ fn search_infos_from_parts(
     }
 
     infos
-}
-
-fn dynamic_tool_to_spec(tool: &protocol::dynamic_tools::DynamicToolSpec) -> Option<ToolSpec> {
-    let output_tool = dynamic_tool_to_responses_api_tool(tool).ok()?;
-    Some(match tool.namespace.as_ref() {
-        Some(namespace) => ToolSpec::Namespace(ResponsesApiNamespace {
-            name: namespace.clone(),
-            description: crate::planning::default_namespace_description(namespace),
-            tools: vec![ResponsesApiNamespaceTool::Function(output_tool)],
-        }),
-        None => ToolSpec::Function(output_tool),
-    })
 }
 
 fn build_dynamic_search_text(tool: &protocol::dynamic_tools::DynamicToolSpec) -> String {
