@@ -103,17 +103,12 @@ impl RelayMessageFrame {
     }
 
     fn into_jsonrpc_message(self) -> Result<JSONRPCMessage, ExecServerError> {
-        let kind = self.validate()?;
-        if kind != RelayFrameBodyKind::Data {
+        let Some(relay_message_frame::Body::Data(data)) = self.body else {
             return Err(ExecServerError::Protocol(
                 "expected relay data message frame".to_string(),
             ));
-        }
-        let payload = match self.body {
-            Some(relay_message_frame::Body::Data(data)) => data.payload,
-            _ => Vec::new(),
         };
-        serde_json::from_slice(&payload).map_err(ExecServerError::Json)
+        serde_json::from_slice(&data.payload).map_err(ExecServerError::Json)
     }
 
     fn into_reset_reason(self) -> Option<String> {

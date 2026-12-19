@@ -136,14 +136,6 @@ impl SessionRegistry {
     }
 }
 
-impl Default for SessionRegistry {
-    fn default() -> Self {
-        Self {
-            sessions: Mutex::new(HashMap::new()),
-        }
-    }
-}
-
 impl SessionEntry {
     fn new(session_id: String, process: ProcessHandler, connection_id: ConnectionId) -> Self {
         Self {

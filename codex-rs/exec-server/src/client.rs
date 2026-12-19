@@ -23,6 +23,7 @@ use tokio::time::timeout;
 use tracing::debug;
 
 use crate::ProcessId;
+use crate::client_api::DEFAULT_REMOTE_EXEC_SERVER_CONNECT_TIMEOUT;
 use crate::client_api::DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT;
 use crate::client_api::ExecServerClientConnectOptions;
 use crate::client_api::ExecServerTransportParams;
@@ -84,8 +85,6 @@ use exec_server_api::HttpResponseBodyStream as ApiHttpResponseBodyStream;
 
 pub(crate) mod http_client;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(10);
 const PROCESS_EVENT_CHANNEL_CAPACITY: usize = 256;
 const PROCESS_EVENT_RETAINED_BYTES: usize = 1024 * 1024;
 
@@ -93,7 +92,7 @@ impl Default for ExecServerClientConnectOptions {
     fn default() -> Self {
         Self {
             client_name: "codex-core".to_string(),
-            initialize_timeout: INITIALIZE_TIMEOUT,
+            initialize_timeout: DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT,
             resume_session_id: None,
         }
     }
@@ -126,8 +125,8 @@ impl RemoteExecServerConnectArgs {
         Self {
             websocket_url,
             client_name,
-            connect_timeout: CONNECT_TIMEOUT,
-            initialize_timeout: INITIALIZE_TIMEOUT,
+            connect_timeout: DEFAULT_REMOTE_EXEC_SERVER_CONNECT_TIMEOUT,
+            initialize_timeout: DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT,
             resume_session_id: None,
         }
     }
@@ -739,13 +738,6 @@ impl Inner {
             .map(ExecServerError::Disconnected)
     }
 
-    fn set_disconnected(&self, message: String) -> Option<String> {
-        match self.disconnected.set(message.clone()) {
-            Ok(()) => Some(message),
-            Err(_) => None,
-        }
-    }
-
     fn get_session(&self, process_id: &ProcessId) -> Option<Arc<SessionState>> {
         self.sessions.load().get(process_id).cloned()
     }
@@ -805,12 +797,6 @@ fn is_transport_closed_error(error: &ExecServerError) -> bool {
     matches!(
         error,
         ExecServerError::Closed | ExecServerError::Disconnected(_)
-    ) || matches!(
-        error,
-        ExecServerError::Server {
-            code: -32000,
-            message,
-        } if message == "JSON-RPC transport closed"
     )
 }
 
@@ -818,11 +804,11 @@ fn record_disconnected(inner: &Arc<Inner>, message: String) -> String {
     // The first observer records the canonical disconnect reason. Session
     // draining stays with the reader task so it can preserve notification
     // ordering before publishing the terminal failure.
-    if let Some(message) = inner.set_disconnected(message.clone()) {
-        message
-    } else {
-        inner.disconnected.get().cloned().unwrap_or(message)
+    if let Some(existing) = inner.disconnected.get() {
+        return existing.clone();
     }
+    let _ = inner.disconnected.set(message.clone());
+    message
 }
 
 async fn fail_all_sessions(inner: &Arc<Inner>, message: String) {

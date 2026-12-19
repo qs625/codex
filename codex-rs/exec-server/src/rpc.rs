@@ -378,31 +378,32 @@ impl Drop for RpcClient {
     }
 }
 
-pub(crate) fn encode_server_message(
-    message: RpcServerOutboundMessage,
-) -> Result<JSONRPCMessage, serde_json::Error> {
+pub(crate) fn encode_server_message(message: RpcServerOutboundMessage) -> JSONRPCMessage {
     match message {
         RpcServerOutboundMessage::Response { request_id, result } => {
-            Ok(JSONRPCMessage::Response(JSONRPCResponse {
+            JSONRPCMessage::Response(JSONRPCResponse {
                 id: request_id,
                 result,
-            }))
+            })
         }
         RpcServerOutboundMessage::Error { request_id, error } => {
-            Ok(JSONRPCMessage::Error(JSONRPCError {
+            JSONRPCMessage::Error(JSONRPCError {
                 id: request_id,
                 error,
-            }))
+            })
         }
         RpcServerOutboundMessage::Notification(notification) => {
-            Ok(JSONRPCMessage::Notification(notification))
+            JSONRPCMessage::Notification(notification)
         }
     }
 }
 
+pub(crate) const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
+pub(crate) const NOT_FOUND_ERROR_CODE: i64 = -32004;
+
 pub(crate) fn invalid_request(message: String) -> JSONRPCErrorError {
     JSONRPCErrorError {
-        code: -32600,
+        code: INVALID_REQUEST_ERROR_CODE,
         data: None,
         message,
     }
@@ -426,7 +427,7 @@ pub(crate) fn invalid_params(message: String) -> JSONRPCErrorError {
 
 pub(crate) fn not_found(message: String) -> JSONRPCErrorError {
     JSONRPCErrorError {
-        code: -32004,
+        code: NOT_FOUND_ERROR_CODE,
         data: None,
         message,
     }

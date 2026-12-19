@@ -24,6 +24,8 @@ use crate::protocol::FsReadDirectoryParams;
 use crate::protocol::FsReadFileParams;
 use crate::protocol::FsRemoveParams;
 use crate::protocol::FsWriteFileParams;
+use crate::rpc::INVALID_REQUEST_ERROR_CODE;
+use crate::rpc::NOT_FOUND_ERROR_CODE;
 
 #[derive(Clone)]
 pub struct SandboxedFileSystem {
@@ -232,8 +234,8 @@ fn require_platform_sandbox(
 
 fn map_sandbox_error(error: JSONRPCErrorError) -> io::Error {
     match error.code {
-        -32004 => io::Error::new(io::ErrorKind::NotFound, error.message),
-        -32600 => io::Error::new(io::ErrorKind::InvalidInput, error.message),
+        NOT_FOUND_ERROR_CODE => io::Error::new(io::ErrorKind::NotFound, error.message),
+        INVALID_REQUEST_ERROR_CODE => io::Error::new(io::ErrorKind::InvalidInput, error.message),
         _ => io::Error::other(error.message),
     }
 }
