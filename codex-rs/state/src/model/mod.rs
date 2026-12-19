@@ -41,3 +41,10 @@ pub(crate) use thread_metadata::ThreadRow;
 pub(crate) use thread_metadata::datetime_to_epoch_millis;
 pub(crate) use thread_metadata::datetime_to_epoch_seconds;
 pub(crate) use thread_metadata::epoch_millis_to_datetime;
+
+pub(crate) fn epoch_seconds_to_datetime(
+    secs: i64,
+) -> anyhow::Result<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::<chrono::Utc>::from_timestamp(secs, 0)
+        .ok_or_else(|| anyhow::anyhow!("invalid unix timestamp: {secs}"))
+}

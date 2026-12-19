@@ -43,7 +43,7 @@ pub(crate) async fn dispatch(
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
     let _args: EmptyArgs = parse_tool_arguments(&call)?;
-    let arguments = display_arguments(&call)?;
+    let arguments = parse_tool_arguments::<Value>(&call)?;
     let tool_name = call.tool_name.name.clone();
     session
         .emit_event(
@@ -161,15 +161,6 @@ impl From<RunningCommandSnapshot> for RunningCommandSummary {
             command_text: command.command,
         }
     }
-}
-
-fn display_arguments(call: &ToolCall) -> Result<Value, FunctionCallError> {
-    serde_json::from_str(call.function_arguments()?).map_err(|err| {
-        FunctionCallError::RespondToModel(format!(
-            "failed to parse {} arguments: {err}",
-            call.tool_name
-        ))
-    })
 }
 
 fn runtime_state_display_msg(

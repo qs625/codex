@@ -30,7 +30,7 @@ impl BackfillState {
         let status: String = row.try_get("status")?;
         let last_success_at = row
             .try_get::<Option<i64>, _>("last_success_at")?
-            .map(epoch_seconds_to_datetime)
+            .map(super::epoch_seconds_to_datetime)
             .transpose()?;
         Ok(Self {
             status: BackfillStatus::parse(status.as_str())?,
@@ -65,9 +65,4 @@ impl BackfillStatus {
             _ => Err(anyhow::anyhow!("invalid backfill status: {value}")),
         }
     }
-}
-
-fn epoch_seconds_to_datetime(secs: i64) -> Result<DateTime<Utc>> {
-    DateTime::<Utc>::from_timestamp(secs, 0)
-        .ok_or_else(|| anyhow::anyhow!("invalid unix timestamp: {secs}"))
 }
