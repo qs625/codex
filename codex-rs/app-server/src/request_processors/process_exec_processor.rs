@@ -37,15 +37,14 @@ use tokio_util::sync::CancellationToken;
 use crate::command_exec::decode_delta_base64;
 use crate::command_exec::handle_process_resize;
 use crate::command_exec::handle_process_write;
+use crate::command_exec::EXEC_TIMEOUT_EXIT_CODE;
+use crate::command_exec::OUTPUT_CHUNK_SIZE_HINT;
 use crate::error_code::internal_error;
 use crate::error_code::invalid_params;
 use crate::error_code::invalid_request;
 use crate::outgoing_message::ConnectionId;
 use crate::outgoing_message::ConnectionRequestId;
 use crate::outgoing_message::OutgoingMessageSender;
-
-const EXEC_TIMEOUT_EXIT_CODE: i32 = 124;
-const OUTPUT_CHUNK_SIZE_HINT: usize = 64 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct ProcessExecRequestProcessor {
