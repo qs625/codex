@@ -1,6 +1,7 @@
 import "../i18n/catalogs/conversation";
 import { getTranslator } from "../i18n";
 import type { PendingUserInputRequest, UserInputQuestion } from "../types";
+import { text } from "./shared";
 
 export const USER_INPUT_NOTE_PREFIX = "user_note: ";
 
@@ -14,10 +15,6 @@ type RawQuestion = {
 };
 
 type RawOption = { label?: unknown; description?: unknown };
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
 
 /**
  * Project one wire request into the renderer's typed prompt. Unknown or

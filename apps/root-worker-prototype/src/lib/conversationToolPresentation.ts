@@ -3,6 +3,7 @@ import "../i18n/catalogs/conversation";
 import { getTranslator } from "../i18n";
 import { formatScheduleArgument } from "./scheduleDisplay";
 import { trimPath } from "./thread";
+import { normalizeStatusToken } from "./shared";
 import {
   formatMillisecondsDuration,
   formatSecondsDuration,
@@ -25,7 +26,7 @@ function displayCommandExecutionStatus(status: string | null | undefined) {
   if (!status) {
     return getTranslator("conversation")("commandRunning");
   }
-  const normalized = status.trim().toLowerCase().replace(/[_-]/g, "");
+  const normalized = normalizeStatusToken(status);
   return normalized === "inprogress" || normalized === "running"
     ? getTranslator("conversation")("commandRunning")
     : formatToolStatusLabel(status);

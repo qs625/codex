@@ -4,6 +4,8 @@
 // This module only normalizes payloads and formats the creation timestamp
 // (presentation only). It never derives expiry or status from the local clock.
 
+import { text } from "./shared";
+
 export type CloudAgentStatus = "running" | "stopped" | "failed" | "unknown";
 export type CloudAgentIdentity = "bot" | "bot+user" | "unknown";
 export type CloudAgentFilter = "all" | "running" | "needs_auth" | "stopped";
@@ -85,10 +87,6 @@ export type CloudAgentApi = {
   beginUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
   pollUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
 };
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
 
 function nullableText(value: unknown): string | null {
   const trimmed = text(value);
