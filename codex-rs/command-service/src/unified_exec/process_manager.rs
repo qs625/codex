@@ -497,7 +497,7 @@ fn fail_process_with_message(process: &UnifiedExecProcess, message: String) -> U
     }
 
     process.fail_and_terminate(message.clone());
-    UnifiedExecError::process_failed(process.failure_message().unwrap_or(message))
+    UnifiedExecError::process_failed(message)
 }
 
 fn unified_exec_options(

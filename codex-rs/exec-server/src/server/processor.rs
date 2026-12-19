@@ -65,13 +65,7 @@ async fn run_connection(
 
     let outbound_task = tokio::spawn(async move {
         while let Some(message) = outgoing_rx.recv().await {
-            let json_message = match encode_server_message(message) {
-                Ok(json_message) => json_message,
-                Err(err) => {
-                    warn!("failed to serialize exec-server outbound message: {err}");
-                    break;
-                }
-            };
+            let json_message = encode_server_message(message);
             if json_outgoing_tx.send(json_message).await.is_err() {
                 break;
             }

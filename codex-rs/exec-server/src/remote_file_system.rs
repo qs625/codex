@@ -21,9 +21,8 @@ use crate::protocol::FsReadDirectoryParams;
 use crate::protocol::FsReadFileParams;
 use crate::protocol::FsRemoveParams;
 use crate::protocol::FsWriteFileParams;
-
-const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
-const NOT_FOUND_ERROR_CODE: i64 = -32004;
+use crate::rpc::INVALID_REQUEST_ERROR_CODE;
+use crate::rpc::NOT_FOUND_ERROR_CODE;
 
 #[derive(Clone)]
 pub(crate) struct RemoteFileSystem {

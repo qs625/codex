@@ -158,14 +158,7 @@ impl ExecCommandRequest {
             justification: request.justification,
             notify_on: request.notify_on,
             output_notification_interval: request.output_notification_interval,
-            approval_mode: match request.approval_mode {
-                command_service_api::ExecCommandApprovalMode::ContinueInRuntime => {
-                    ExecCommandApprovalMode::ContinueInRuntime
-                }
-                command_service_api::ExecCommandApprovalMode::AlreadyApproved => {
-                    ExecCommandApprovalMode::AlreadyApproved
-                }
-            },
+            approval_mode: request.approval_mode,
             exec_approval_requirement: request.exec_approval_requirement,
         }
     }
