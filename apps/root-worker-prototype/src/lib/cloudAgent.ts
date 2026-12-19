@@ -6,10 +6,10 @@
 
 import { objectOrNull, stringOrNull, text } from "./shared";
 
-export type CloudAgentStatus = "running" | "stopped" | "failed" | "unknown";
-export type CloudAgentIdentity = "bot" | "bot+user" | "unknown";
+type CloudAgentStatus = "running" | "stopped" | "failed" | "unknown";
+type CloudAgentIdentity = "bot" | "bot+user" | "unknown";
 export type CloudAgentFilter = "all" | "running" | "needs_auth" | "stopped";
-export type CloudAgentTone = "ok" | "attention" | "stopped" | "failed" | "unknown";
+type CloudAgentTone = "ok" | "attention" | "stopped" | "failed" | "unknown";
 
 export type CloudAgentRow = {
   threadId: string;
@@ -110,7 +110,7 @@ const FAILED = new Set([
   "崩溃",
 ]);
 
-export function normalizeStatus(raw: unknown): {
+function normalizeStatus(raw: unknown): {
   status: CloudAgentStatus;
   statusRaw: string;
 } {
@@ -128,7 +128,7 @@ export function normalizeStatus(raw: unknown): {
   return { status: "unknown", statusRaw: value };
 }
 
-export function normalizeIdentity(raw: unknown): CloudAgentIdentity {
+function normalizeIdentity(raw: unknown): CloudAgentIdentity {
   const value = text(raw).toLowerCase();
   if (value === "bot") {
     return "bot";
@@ -250,7 +250,7 @@ export function cloudAgentIdentityLabel(row: CloudAgentRow): string {
   return "—";
 }
 
-export function isUserExpired(row: CloudAgentRow): boolean {
+function isUserExpired(row: CloudAgentRow): boolean {
   return row.identity === "bot+user" && row.userExpired;
 }
 

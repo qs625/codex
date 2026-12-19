@@ -2,7 +2,7 @@ import type { CacheUsageSnapshot } from "../types";
 import { getTranslator, localeStore } from "../i18n";
 import "../i18n/catalogs/usage";
 
-export type CacheUsageDisplay = {
+type CacheUsageDisplay = {
   label: string;
   title: string;
   explanation: string;

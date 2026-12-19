@@ -8,7 +8,7 @@ import { ChevronDownIcon } from "./icons";
 
 export type OpenRecordedPatch = (item: RecordedFileChange, index: number, trigger: HTMLElement) => void;
 
-export type PatchStatus = "inProgress" | "completed" | "failed" | "declined" | "unknown";
+type PatchStatus = "inProgress" | "completed" | "failed" | "declined" | "unknown";
 
 export function patchStatus(item: RecordedFileChange): PatchStatus {
   return ["inProgress", "completed", "failed", "declined"].includes(item.status)

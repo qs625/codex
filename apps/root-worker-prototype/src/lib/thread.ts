@@ -460,7 +460,7 @@ function parentAgentTreePath(normalizedPath: string): string | null {
   return `/${segments.slice(0, -1).join("/")}`;
 }
 
-export type ThreadTreeParentIndex = {
+type ThreadTreeParentIndex = {
   /**
    * Resolved tree parent per thread id (`null` means it is a root), used by the
    * id-keyed callers. When the same id appears more than once the last record
@@ -505,7 +505,7 @@ export type ThreadTreeParentIndex = {
 // on `buildThreadTreeParentIndex`: this is intentionally not reset per build.
 const warnedInvalidAgentPathThreadIds = new Set<string>();
 
-export function buildThreadTreeParentIndex(
+function buildThreadTreeParentIndex(
   threads: Thread[],
 ): ThreadTreeParentIndex {
   const pathToThreadId = new Map<string, string>();

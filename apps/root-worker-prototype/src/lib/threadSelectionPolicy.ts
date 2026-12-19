@@ -1,4 +1,4 @@
-export type ThreadSelectionAction = "none" | "readAndSubscribe";
+type ThreadSelectionAction = "none" | "readAndSubscribe";
 
 type ThreadSelectionPolicyInput = {
   selectedThreadId: string | null;
@@ -57,7 +57,7 @@ type ThreadReadSnapshotPolicyInput = {
   currentConversationEpoch: number;
 };
 
-export type ThreadReadSnapshotDecision =
+type ThreadReadSnapshotDecision =
   | "apply"
   | "conversationChanged"
   | "staleSelection"
@@ -187,7 +187,7 @@ export function isSelectedThreadLoading(
   return selectedThreadId !== null && loadingThreadIds.has(selectedThreadId);
 }
 
-export type CompactCompletionConvergenceAction =
+type CompactCompletionConvergenceAction =
   | "none"
   | "markStale"
   | "hydrate";

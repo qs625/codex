@@ -3,7 +3,7 @@
 // Kept free of React/DOM imports so both the console and catalog tests can use
 // it without pulling the component (and its CSS) into a node test.
 
-export type CloudAgentFailureCopyKey =
+type CloudAgentFailureCopyKey =
   | "errorNotConfigured"
   | "errorInvalidConfig"
   | "errorUnauthorized"

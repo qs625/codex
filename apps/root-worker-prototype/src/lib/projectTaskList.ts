@@ -81,7 +81,7 @@ export function clampProjectTaskTab(
 /** Rows per page in the analysis list. */
 export const PROJECT_TASK_LIST_PAGE_SIZE = 5;
 
-export type ProjectTaskListPage = {
+type ProjectTaskListPage = {
   /** 1-based page number, already clamped into range. */
   page: number;
   pageCount: number;
@@ -115,7 +115,7 @@ export function projectTaskListPage(
  * resets paging, leaving the project forgets both — are asserted as behaviour
  * instead of by grepping the component.
  */
-export type ProjectTaskListSelection = {
+type ProjectTaskListSelection = {
   tab: ProjectTaskStatus | null;
   page: number;
   taskId: string | null;
@@ -127,7 +127,7 @@ export const initialProjectTaskListSelection: ProjectTaskListSelection = {
   taskId: null,
 };
 
-export type ProjectTaskListAction =
+type ProjectTaskListAction =
   | { type: "select-tab"; tab: ProjectTaskStatus }
   | { type: "select-page"; page: number }
   | { type: "select-task"; taskId: string }

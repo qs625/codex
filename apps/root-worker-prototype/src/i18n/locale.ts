@@ -1,4 +1,4 @@
-export type LocalePreference = "system" | "en" | "zh-CN";
+type LocalePreference = "system" | "en" | "zh-CN";
 export type AppLocale = "en" | "zh-CN";
 export const LOCALE_STORAGE_KEY = "morpheus.ui.locale";
 
@@ -16,7 +16,7 @@ export function resolveSystemLocale(languages: readonly string[]): AppLocale {
   return "en";
 }
 
-export function platformLanguages(): readonly string[] {
+function platformLanguages(): readonly string[] {
   if (typeof navigator === "undefined") return [];
   return navigator.languages?.length ? navigator.languages : [navigator.language];
 }

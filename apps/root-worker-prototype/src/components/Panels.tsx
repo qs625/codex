@@ -1046,7 +1046,7 @@ export function resolveNewThreadProviderControls({
   };
 }
 
-export function resolveNewThreadProjectScopedOptions<T>({
+function resolveNewThreadProjectScopedOptions<T>({
   options,
   optionsProjectPath,
   projectPath,
