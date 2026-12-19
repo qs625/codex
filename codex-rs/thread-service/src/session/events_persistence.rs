@@ -216,25 +216,6 @@ impl Session {
         Ok(())
     }
 
-    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the display append so readers see a consistent snapshot")]
-    pub(super) async fn append_display_rollout_items_owned(&self, items: Vec<RolloutItem>) {
-        let mut display_items = self.display_rollout_items.lock().await;
-        for item in &items {
-            if let RolloutItem::EventMsg(EventMsg::ItemRetracted(retraction)) = item {
-                display_items.retain_events(|existing| {
-                    !rollout_item_contains_retracted_preview(existing, retraction)
-                });
-            }
-        }
-        let mut presentation = self.display_presentation.lock().await;
-        crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
-            &mut presentation,
-            &items,
-        );
-        presentation.updated_at = Utc::now().timestamp();
-        display_items.extend(items);
-    }
-
     pub(super) async fn emit_completed_model_item_display_event(
         &self,
         turn_context: &TurnContext,

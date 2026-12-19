@@ -13,6 +13,20 @@ use protocol::protocol::InjectedContextEnvelope;
 
 const MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
 
+enum DisplayRolloutAppend<'a> {
+    Borrowed(&'a [RolloutItem]),
+    Owned(Vec<RolloutItem>),
+}
+
+impl DisplayRolloutAppend<'_> {
+    fn items(&self) -> &[RolloutItem] {
+        match self {
+            Self::Borrowed(items) => items,
+            Self::Owned(items) => items,
+        }
+    }
+}
+
 pub(super) async fn load_prepared_recovery_segment<S>(
     path: &std::path::Path,
     state: S,
@@ -4020,22 +4034,35 @@ impl Session {
     }
 
     #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the display append so readers see a consistent snapshot")]
-    pub(crate) async fn append_display_rollout_items(&self, items: &[RolloutItem]) {
+    async fn append_display_rollout_items_impl(&self, items: DisplayRolloutAppend<'_>) {
         let mut display_items = self.display_rollout_items.lock().await;
-        for item in items {
+        for item in items.items() {
             if let RolloutItem::EventMsg(EventMsg::ItemRetracted(retraction)) = item {
                 display_items.retain_events(|existing| {
                     !rollout_item_contains_retracted_preview(existing, retraction)
                 });
             }
         }
-        display_items.extend_from_slice(items);
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
             &mut presentation,
-            items,
+            items.items(),
         );
         presentation.updated_at = Utc::now().timestamp();
+        match items {
+            DisplayRolloutAppend::Borrowed(items) => display_items.extend_from_slice(items),
+            DisplayRolloutAppend::Owned(items) => display_items.extend(items),
+        }
+    }
+
+    pub(crate) async fn append_display_rollout_items(&self, items: &[RolloutItem]) {
+        self.append_display_rollout_items_impl(DisplayRolloutAppend::Borrowed(items))
+            .await;
+    }
+
+    pub(super) async fn append_display_rollout_items_owned(&self, items: Vec<RolloutItem>) {
+        self.append_display_rollout_items_impl(DisplayRolloutAppend::Owned(items))
+            .await;
     }
 
     #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the checkpoint append so display state stays consistent")]
