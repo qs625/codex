@@ -22,7 +22,6 @@ use std::sync::atomic::AtomicBool;
 use thread_service::config::Config;
 use thread_service::config::ConfigBuilder;
 use thread_service::resolve_installation_id;
-use thread_service_api::ThreadCreatedEvent;
 
 use crate::analytics_utils::analytics_events_client_from_config;
 use crate::config_manager::ConfigManager;
@@ -1140,56 +1139,12 @@ pub async fn run_main_with_transport_options(
                                         initialized_connection_ids.push(*connection_id);
                                     }
                                 }
-                                match thread_created {
-                                    ThreadCreatedEvent::Started(thread_id) => {
-                                        processor
-                                            .try_attach_thread_listener(
-                                                thread_id,
-                                                initialized_connection_ids.clone(),
-                                            )
-                                            .await;
-                                        processor
-                                            .emit_thread_started_notification_to_connections(
-                                                thread_id,
-                                                &initialized_connection_ids,
-                                            )
-                                            .await;
-                                    }
-                                    ThreadCreatedEvent::Resumed(thread_id) => {
-                                        processor
-                                            .try_attach_thread_listener(
-                                                thread_id,
-                                                initialized_connection_ids.clone(),
-                                            )
-                                            .await;
-                                    }
-                                    ThreadCreatedEvent::StatusChanged {
-                                        thread_id,
-                                        agent_status,
-                                    } => {
-                                        processor
-                                            .emit_thread_status_changed_notification_to_connections(
-                                                thread_id,
-                                                agent_status,
-                                                &initialized_connection_ids,
-                                            )
-                                            .await;
-                                    }
-                                    ThreadCreatedEvent::LiveEvent {
-                                        thread_id,
-                                        turn_id,
-                                        event,
-                                    } => {
-                                        processor
-                                            .emit_thread_live_event_notification_to_connections(
-                                                thread_id,
-                                                turn_id,
-                                                event,
-                                                &initialized_connection_ids,
-                                            )
-                                            .await;
-                                    }
-                                }
+                                processor
+                                    .handle_thread_created_event(
+                                        thread_created,
+                                        &initialized_connection_ids,
+                                    )
+                                    .await;
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                                 // TODO(jif) handle lag.

@@ -88,7 +88,6 @@ pub use rollout::StateDbHandle;
 pub use state::log_db::LogDbLayer;
 use thread_service::config::Config;
 use thread_service::resolve_installation_id;
-use thread_service_api::ThreadCreatedEvent;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
@@ -521,56 +520,9 @@ async fn start_uninitialized(args: InProcessStartArgs) -> IoResult<InProcessClie
                                 } else {
                                     Vec::<ConnectionId>::new()
                                 };
-                                match thread_created {
-                                    ThreadCreatedEvent::Started(thread_id) => {
-                                        processor
-                                            .try_attach_thread_listener(
-                                                thread_id,
-                                                connection_ids.clone(),
-                                            )
-                                            .await;
-                                        processor
-                                            .emit_thread_started_notification_to_connections(
-                                                thread_id,
-                                                &connection_ids,
-                                            )
-                                            .await;
-                                    }
-                                    ThreadCreatedEvent::Resumed(thread_id) => {
-                                        processor
-                                            .try_attach_thread_listener(
-                                                thread_id,
-                                                connection_ids.clone(),
-                                            )
-                                            .await;
-                                    }
-                                    ThreadCreatedEvent::StatusChanged {
-                                        thread_id,
-                                        agent_status,
-                                    } => {
-                                        processor
-                                            .emit_thread_status_changed_notification_to_connections(
-                                                thread_id,
-                                                agent_status,
-                                                &connection_ids,
-                                            )
-                                            .await;
-                                    }
-                                    ThreadCreatedEvent::LiveEvent {
-                                        thread_id,
-                                        turn_id,
-                                        event,
-                                    } => {
-                                        processor
-                                            .emit_thread_live_event_notification_to_connections(
-                                                thread_id,
-                                                turn_id,
-                                                event,
-                                                &connection_ids,
-                                            )
-                                            .await;
-                                    }
-                                }
+                                processor
+                                    .handle_thread_created_event(thread_created, &connection_ids)
+                                    .await;
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                                 warn!("thread_created receiver lagged; skipping resync");
