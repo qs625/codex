@@ -28,7 +28,7 @@ type ConversationVirtualLayout = {
   rows: ConversationVirtualRow[];
 };
 
-export type ConversationVirtualRow =
+type ConversationVirtualRow =
   | { kind: "cell"; cellIndex: number }
   | { kind: "extra"; id: string };
 
@@ -81,7 +81,7 @@ export function estimateConversationCellHeight(cell: ConversationCell): number {
 /// measured) even though the cell objects are unchanged. Reusing the cached
 /// estimate for ref-identical cells turns that rebuild from an O(N) re-estimate
 /// into a cheap scan, which is the dominant cost on the scroll path.
-export type ConversationHeightEstimateCache = Map<
+type ConversationHeightEstimateCache = Map<
   string,
   { cell: ConversationCell; height: number }
 >;

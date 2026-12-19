@@ -1,7 +1,7 @@
 import { createContext } from "react";
 
 // Renderer-local, opt-in diagnostics. Reload after changing the exact-byte flag.
-export const CLIENT_PERFORMANCE_KEY = "morpheus:client-performance";
+const CLIENT_PERFORMANCE_KEY = "morpheus:client-performance";
 export function readClientPerformanceEnabled(): boolean {
   try {
     return typeof window !== "undefined" &&

@@ -82,7 +82,7 @@ export function inspectorContentParts(
   return projected;
 }
 
-export type CodeToken = { kind: "plain" | "comment" | "string" | "keyword" | "number"; text: string };
+type CodeToken = { kind: "plain" | "comment" | "string" | "keyword" | "number"; text: string };
 
 /** Bounded, lexical color only: no execution, HTML, formatting or parser recovery. */
 export function inspectorJavaScriptTokens(code: string): CodeToken[] {

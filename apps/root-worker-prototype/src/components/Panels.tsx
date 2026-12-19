@@ -40,6 +40,13 @@ import {
   type RetryRowState,
 } from "./RetryStatusCard";
 import {
+  formatGoalActionProgress,
+  formatGoalStatus,
+  getGoalPrimaryAction,
+  type GoalActionKind,
+} from "../lib/goalPresentation";
+import {
+  getRunModelKey,
   getRunModelLabel,
   resolveReasoningEffortForModel,
   type RunConfigSelection,
@@ -49,7 +56,7 @@ import {
   isRetryWaitCountdownActive,
   placeRetryRowAfterAnchor,
 } from "../lib/retryRowState";
-import { toErrorMessage } from "../lib/shared";
+import { formatCompactTokenCount, toErrorMessage } from "../lib/shared";
 import {
   MarkdownImageBasePathProvider,
   type OpenUserLink,
@@ -85,6 +92,7 @@ import type {
   AppDomAnnotationDraft,
   ConversationAnnotationDraft,
 } from "../lib/browserAnnotation";
+import { isAppDomAnnotationDraft } from "../lib/browserAnnotation";
 import type { ComposerDraft } from "../lib/composerDraft";
 import {
   buildComposerSlashSuggestions,
@@ -112,7 +120,6 @@ import type {
   TreeNode,
 } from "../types";
 
-type GoalActionKind = "set" | "pause" | "resume" | "clear";
 const EMPTY_MODEL_PROVIDERS: string[] = [];
 
 export function restoreAnnotationEditButtonFocus(
@@ -136,12 +143,6 @@ export function restoreAnnotationEditButtonFocus(
       button.focus();
     }
   });
-}
-
-function isAppDomAnnotationDraft(
-  annotation: ConversationAnnotationDraft,
-): annotation is AppDomAnnotationDraft {
-  return annotation.source.type === "app_dom";
 }
 
 function SidebarPanelImpl({
@@ -681,7 +682,7 @@ export function NewThreadPopover({
   );
   const selectedRunModel =
     runModels.find(
-      (modelOption) => getNewThreadModelKey(modelOption) === model,
+      (modelOption) => getRunModelKey(modelOption) === model,
     ) ??
     null;
   const taskNameError =
@@ -792,13 +793,13 @@ export function NewThreadPopover({
   const selectModel = (nextModelKey: string) => {
     const nextModel =
       runModels.find(
-        (modelOption) => getNewThreadModelKey(modelOption) === nextModelKey,
+        (modelOption) => getRunModelKey(modelOption) === nextModelKey,
       ) ?? null;
     if (!nextModel) {
       setModel("");
       return;
     }
-    setModel(getNewThreadModelKey(nextModel));
+    setModel(getRunModelKey(nextModel));
     setModelProvider(nextModel.modelProvider ?? "");
     setReasoningEffort(
       resolveReasoningEffortForModel(nextModel, reasoningEffort),
@@ -951,8 +952,8 @@ export function NewThreadPopover({
             </option>
             {selectableModels.map((modelOption) => (
               <option
-                key={getNewThreadModelKey(modelOption)}
-                value={getNewThreadModelKey(modelOption)}
+                key={getRunModelKey(modelOption)}
+                value={getRunModelKey(modelOption)}
               >
                 {getRunModelLabel(modelOption)}
               </option>
@@ -1051,7 +1052,7 @@ export function resolveNewThreadProviderControls({
   };
 }
 
-export function resolveNewThreadProjectScopedOptions<T>({
+function resolveNewThreadProjectScopedOptions<T>({
   options,
   optionsProjectPath,
   projectPath,
@@ -1082,10 +1083,6 @@ export function buildBlankChatThreadDraft(): NewThreadDraft {
 function optionalThreadStartParam(value: string | null | undefined) {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
-}
-
-function getNewThreadModelKey(model: RunModel) {
-  return `${model.modelProvider ?? ""}:${model.model}`;
 }
 
 export function isValidAgentPathSegment(segment: string) {
@@ -2351,16 +2348,16 @@ function GoalStrip({
     return null;
   }
 
-  const label = goal ? formatGoalStatus(goal.status) : tComposer("goalLabel");
+  const label = goal ? formatGoalStatus(goal.status, getTranslator("composer")) : tComposer("goalLabel");
   const objective = goal?.objective ?? tComposer("noGoal");
   const usage = goal ? formatGoalUsage(goal) : "";
-  const primaryAction = getGoalPrimaryAction(goal);
+  const primaryAction = getGoalPrimaryAction(goal, getTranslator("composer"));
 
   return (
     <section className="goal-strip" aria-label={tComposer("goal")}>
       <div className="goal-strip-main">
         <span className={`goal-status-badge ${goal?.status ?? "none"}`}>
-          {action ? formatGoalActionProgress(action) : label}
+          {action ? formatGoalActionProgress(action, getTranslator("composer")) : label}
         </span>
         <span className="goal-strip-objective" title={objective}>
           {objective}
@@ -2381,7 +2378,7 @@ function GoalStrip({
           onClick={primaryAction.kind === "pause" ? onPause : onResume}
         >
           {action === primaryAction.kind
-            ? formatGoalActionProgress(action)
+            ? formatGoalActionProgress(action, getTranslator("composer"))
             : primaryAction.label}
         </button>
       ) : null}
@@ -2398,75 +2395,16 @@ function GoalStrip({
   );
 }
 
-function getGoalPrimaryAction(goal: ThreadGoal | null) {
-  if (!goal) {
-    return null;
-  }
-
-  switch (goal.status) {
-    case "active":
-      return {
-        kind: "pause" as const,
-        label: getTranslator("composer")("pause"),
-        title: getTranslator("composer")("pauseGoal"),
-      };
-    case "paused":
-      return {
-        kind: "resume" as const,
-        label: getTranslator("composer")("resume"),
-        title: getTranslator("composer")("resumeGoal"),
-      };
-    case "budgetLimited":
-    case "complete":
-      return null;
-  }
-}
-
-function formatGoalActionProgress(action: GoalActionKind) {
-  switch (action) {
-    case "set":
-      return getTranslator("composer")("setting");
-    case "pause":
-      return getTranslator("composer")("pausing");
-    case "resume":
-      return getTranslator("composer")("resuming");
-    case "clear":
-      return getTranslator("composer")("cancelling");
-  }
-}
-
-function formatGoalStatus(status: ThreadGoal["status"]) {
-  switch (status) {
-    case "active":
-      return getTranslator("composer")("goalActive");
-    case "paused":
-      return getTranslator("composer")("goalPaused");
-    case "budgetLimited":
-      return getTranslator("composer")("budgetLimited");
-    case "complete":
-      return getTranslator("composer")("goalComplete");
-  }
-}
-
 function formatGoalUsage(goal: ThreadGoal) {
   if (goal.tokenBudget && goal.tokenBudget > 0) {
-    return getTranslator("composer")("goalTokenBudget", { used: formatCompactNumber(goal.tokensUsed), budget: formatCompactNumber(goal.tokenBudget) });
+    return getTranslator("composer")("goalTokenBudget", { used: formatCompactTokenCount(goal.tokensUsed), budget: formatCompactTokenCount(goal.tokenBudget) });
   }
   if (goal.tokensUsed > 0) {
-    return getTranslator("composer")("goalTokens", { used: formatCompactNumber(goal.tokensUsed) });
+    return getTranslator("composer")("goalTokens", { used: formatCompactTokenCount(goal.tokensUsed) });
   }
   return "";
 }
 
-function formatCompactNumber(value: number) {
-  if (value >= 1_000_000) {
-    return `${Math.round((value / 1_000_000) * 10) / 10}M`;
-  }
-  if (value >= 1_000) {
-    return `${Math.round(value / 100) / 10}K`;
-  }
-  return String(value);
-}
 
 export function ConversationSearchControls({
   activeResult,

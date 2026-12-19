@@ -8,7 +8,7 @@ import {
   type ProjectTaskBoardState,
 } from "../lib/projectTaskBoard";
 
-export type ProjectTaskClient = {
+type ProjectTaskClient = {
   snapshot: (payload: { cwd: string }) => Promise<unknown>;
   create: (payload: {
     cwd: string;

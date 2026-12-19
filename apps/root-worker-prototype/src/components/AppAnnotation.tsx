@@ -28,7 +28,10 @@ import type {
   AppDomAnnotationSelection,
   ConversationAnnotationDraft,
 } from "../lib/browserAnnotation";
-import { latestAppDomAnnotationDraft } from "../lib/browserAnnotation";
+import {
+  isAppDomAnnotationDraft,
+  latestAppDomAnnotationDraft,
+} from "../lib/browserAnnotation";
 import { displayUiError } from "../lib/shared";
 import { PencilIcon } from "./icons";
 
@@ -42,12 +45,6 @@ type AppAnnotationController = {
   overlayActive: boolean;
   overlays: ReactNode;
 };
-
-function isAppDomAnnotationDraft(
-  annotation: ConversationAnnotationDraft,
-): annotation is AppDomAnnotationDraft {
-  return annotation.source.type === "app_dom";
-}
 
 export function useAppAnnotationController({
   threadId,

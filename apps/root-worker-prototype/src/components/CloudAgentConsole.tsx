@@ -1631,7 +1631,7 @@ export function CloudAgentDetailView({
 
 const EMPTY_MATCHES: Set<string> = new Set();
 
-export function CloudAgentUnavailableAlert({
+function CloudAgentUnavailableAlert({
   row,
   onReload,
 }: {

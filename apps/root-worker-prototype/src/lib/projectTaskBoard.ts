@@ -7,7 +7,7 @@ import type {
 } from "../types";
 import { stringOrNull } from "./shared";
 
-export const PROJECT_TASK_COLUMNS: Array<{
+const PROJECT_TASK_COLUMNS: Array<{
   status: ProjectTaskStatus;
   titleKey: "columnTodo" | "columnDoing" | "columnDone";
 }> = [
@@ -208,7 +208,7 @@ export function projectTaskBoardStateFromSnapshot(
   return { status: "empty", ...base };
 }
 
-export function projectTaskTotal(tasks: ProjectTask[]) {
+function projectTaskTotal(tasks: ProjectTask[]) {
   return tasks.length;
 }
 

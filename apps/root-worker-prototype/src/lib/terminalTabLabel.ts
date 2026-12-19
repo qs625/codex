@@ -1,4 +1,4 @@
-export type TerminalTabLabelSource = {
+type TerminalTabLabelSource = {
   origin: "user" | "model";
   title?: string | null;
 };

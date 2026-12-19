@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 
-import type { AppServerRetryAttemptNotification } from "../types";
-
 /// Visual phase of the inline retry row. `waiting`/`cancelFailed` still own a
 /// live countdown; once that countdown elapses they collapse into the
 /// `inflight` presentation. The rest are terminal-ish display states.
-export type RetryRowPhase =
+type RetryRowPhase =
   | "waiting"
   | "stopping"
   | "interrupted"
@@ -95,7 +93,7 @@ export function formatRetryCount(
 /// `request` retries happen before the stream exists (connect / first-byte),
 /// so they read as "连接重试" and never imply partial response progress.
 /// `stream` (and absent, for old senders) keeps the existing "重试" wording.
-export function retryLead(
+function retryLead(
   scope: RetryRowState["scope"] | undefined,
   streamLead: string,
 ): string {
@@ -131,7 +129,7 @@ function useRemainingMs(nextAttemptAtMs: number | null | undefined, active: bool
   return Math.max(0, nextAttemptAtMs - now);
 }
 
-export type RetryRowModel = {
+type RetryRowModel = {
   /// Static prefix that is allowed to ellipsize first on narrow panels.
   prefix: string | null;
   /// Prefix of the dynamic portion, e.g. `重试 ` or `正在重试 · 第 `.

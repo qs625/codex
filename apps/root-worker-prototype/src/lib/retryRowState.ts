@@ -125,7 +125,7 @@ export function latestCompactCellId(
   return null;
 }
 
-export type RetryRowPlacement = {
+type RetryRowPlacement = {
   /// Cells to render: identical to the input unless the anchor cell absorbed
   /// entries after the retry, in which case it is split in two at the anchor.
   cells: ConversationCell[];

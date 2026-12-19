@@ -22,7 +22,7 @@ import { getRunModelLabel } from "./runConfig";
 /// `Context window (tokens)` input string so an empty field stays distinct from
 /// an explicit `0`. Context edits are addressed by `(provider, model)` and
 /// written through the backend's `catalogModels` mechanism.
-export type ModelRowDraft = ConfigWorkspaceWriteParams["models"][number] & {
+type ModelRowDraft = ConfigWorkspaceWriteParams["models"][number] & {
   source?: ConfigWorkspaceModelSource | null;
   contextWindow?: string;
 };
@@ -231,7 +231,7 @@ export function parseContextInput(raw: string): number | null | "invalid" {
   return Number.isSafeInteger(value) && value > 0 ? value : "invalid";
 }
 
-export function contextInputValue(value: number | null | undefined): string {
+function contextInputValue(value: number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value);
 }
 

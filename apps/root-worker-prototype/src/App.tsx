@@ -46,7 +46,6 @@ import { AuthFailureBanner } from "./components/AuthFailureBanner";
 import { useCloudAgentSnapshot } from "./lib/useCloudAgentSnapshot";
 import { CloudAgentSidebarGroup } from "./components/CloudAgentSidebar";
 import { createCloudAgentBridgeApi } from "./lib/cloudAgentBridge";
-import type { CloudAgentRow } from "./lib/cloudAgent";
 import { useI18n } from "./i18n/react";
 import type { AppProductError } from "./i18n/catalogs/app";
 import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
@@ -115,6 +114,7 @@ import { revokeComposerFile, selectedComposerFile } from "./lib/composerFiles";
 import type { OpenUserLink } from "./lib/markdown";
 import {
   editConversationAnnotationDraftComment,
+  isAppDomAnnotationDraft,
   upsertConversationAnnotationDraft,
   type AppDomAnnotationDraft,
   type BrowserAnnotationDraft,
@@ -488,12 +488,6 @@ function getWorkspaceTabThread(
     return null;
   }
   return threads.find((thread) => thread.id === tab.threadId) ?? null;
-}
-
-function isAppDomAnnotationDraft(
-  annotation: ConversationAnnotationDraft,
-): annotation is AppDomAnnotationDraft {
-  return annotation.source.type === "app_dom";
 }
 
 function App() {

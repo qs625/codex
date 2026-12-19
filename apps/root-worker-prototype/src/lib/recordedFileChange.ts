@@ -2,7 +2,7 @@ import type { ThreadItem } from "../types";
 import { logicalContentLines, parseUnifiedPatch, type PatchHunk, type PatchLine } from "./unifiedPatch";
 
 export type RecordedFileChange = Extract<ThreadItem, { type: "fileChange" }>;
-export type RecordedPatchFile = RecordedFileChange["changes"][number];
+type RecordedPatchFile = RecordedFileChange["changes"][number];
 export type PatchCounts = { added: number; removed: number };
 
 export function patchFileKind(file: RecordedPatchFile): "M" | "A" | "D" | "R" | "?" {

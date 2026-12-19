@@ -164,7 +164,7 @@ export function buildContextSectionPresentation(
 /// "agents" (Agent types) section is removed: the client neither renders nor
 /// validates it, and drops it from the Init Context view so historical threads
 /// look the same as new ones.
-export function isRemovedInitContextSection(section: {
+function isRemovedInitContextSection(section: {
   kind?: string;
   structured?: unknown;
 }): boolean {
@@ -193,7 +193,7 @@ export function withVisibleInitContextSections<
 /// Persisted agent-role facts (`InitContextAgentRoleFact`). `name` and
 /// `description` are both optional now that the role is a durable thread fact;
 /// legacy rollouts also carry `source`, which is ignored on purpose.
-export type InitContextAgentRoleFields = {
+type InitContextAgentRoleFields = {
   name: string | null;
   description: string | null;
 };

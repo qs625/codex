@@ -18,7 +18,6 @@ import {
   ChevronDownIcon,
   DocumentIcon,
   InitContextIcon,
-  GridIcon,
   GearIcon,
   OpenIcon,
   PencilIcon,
@@ -147,8 +146,6 @@ export {
 } from "./useFilePreviewEditController";
 export { resolvePreviewDefinitionPosition } from "./useFilePreviewDefinitionController";
 
-type GoalActionKind = "set" | "pause" | "resume" | "clear";
-
 type GitGraphVisualCommit = {
   commit: GitGraphCommit;
   rowIndex: number;
@@ -185,7 +182,13 @@ import { useI18n } from "../i18n/react";
 import { workspaceText } from "../i18n/catalogs/workspace";
 import { initText } from "../i18n/catalogs/initContext";
 import { filesText } from "../i18n/catalogs/files";
-import { displayUiError } from "../lib/shared";
+import {
+  formatGoalActionProgress,
+  formatGoalStatus,
+  getGoalPrimaryAction,
+  type GoalActionKind,
+} from "../lib/goalPresentation";
+import { displayUiError, formatCompactTokenCount } from "../lib/shared";
 
 function formatByteSize(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) {
@@ -205,13 +208,7 @@ function formatTokenCount(value: number | null) {
   if (!value || value <= 0) {
     return "0";
   }
-  if (value >= 1_000_000) {
-    return `${Math.round((value / 1_000_000) * 10) / 10}M`;
-  }
-  if (value >= 1_000) {
-    return `${Math.round(value / 100) / 10}K`;
-  }
-  return String(value);
+  return formatCompactTokenCount(value);
 }
 
 export function RightPanel({
@@ -2127,14 +2124,14 @@ function GoalDetailPanel({
   onResume: () => void;
 }) {
   const t = workspaceText();
-  const primaryAction = getGoalPrimaryAction(goal);
+  const primaryAction = getGoalPrimaryAction(goal, t);
 
   return (
     <section className="context-section-card goal-detail-card">
       <div className="context-section-header">
         <div>
           <h3 className="analysis-section-title">{t("goal")}</h3>
-          {goal ? <span className="context-inline-metric">{formatGoalStatus(goal.status)}</span> : null}
+          {goal ? <span className="context-inline-metric">{formatGoalStatus(goal.status, t)}</span> : null}
         </div>
         <div className="goal-detail-actions">
           {primaryAction ? (
@@ -2146,7 +2143,7 @@ function GoalDetailPanel({
               onClick={primaryAction.kind === "pause" ? onPause : onResume}
             >
               {action === primaryAction.kind
-                ? formatGoalActionProgress(action)
+                ? formatGoalActionProgress(action, t)
                 : primaryAction.label}
             </button>
           ) : null}
@@ -2179,59 +2176,6 @@ function GoalDetailPanel({
       ) : null}
     </section>
   );
-}
-
-function getGoalPrimaryAction(goal: ThreadGoal | null) {
-  const t = workspaceText();
-  if (!goal) {
-    return null;
-  }
-
-  switch (goal.status) {
-    case "active":
-      return {
-        kind: "pause" as const,
-        label: t("pause"),
-        title: t("pauseGoal"),
-      };
-    case "paused":
-      return {
-        kind: "resume" as const,
-        label: t("resume"),
-        title: t("resumeGoal"),
-      };
-    case "budgetLimited":
-    case "complete":
-      return null;
-  }
-}
-
-function formatGoalActionProgress(action: GoalActionKind) {
-  const t = workspaceText();
-  switch (action) {
-    case "set":
-      return t("setting");
-    case "pause":
-      return t("pausing");
-    case "resume":
-      return t("resuming");
-    case "clear":
-      return t("cancelling");
-  }
-}
-
-function formatGoalStatus(status: ThreadGoal["status"]) {
-  const t = workspaceText();
-  switch (status) {
-    case "active":
-      return t("goalActive");
-    case "paused":
-      return t("goalPaused");
-    case "budgetLimited":
-      return t("budgetLimited");
-    case "complete":
-      return t("goalComplete");
-  }
 }
 
 function formatGoalTokens(goal: ThreadGoal) {

@@ -24,7 +24,7 @@ type ConversationAnnotationUserInput = Extract<
   { type: "conversationAnnotation" }
 >;
 
-export type ThreadOrigin =
+type ThreadOrigin =
   | "cli"
   | "vscode"
   | "exec"
@@ -411,7 +411,7 @@ export type ThreadItem = ThreadItemTimestamps &
       }
   );
 
-export type ConversationArtifactSource =
+type ConversationArtifactSource =
   | {
       type: "inline";
       content: string;
@@ -452,7 +452,7 @@ export type ThreadWorkflowRunProgressKind =
   | "failed"
   | "aborted";
 
-export type ThreadWorkflowRunProgressEvent = {
+type ThreadWorkflowRunProgressEvent = {
   runId: string;
   workflowId: string;
   status: unknown;
@@ -631,7 +631,7 @@ export type ApprovalRequest = {
   availableDecisions: ApprovalDecision[];
 };
 
-export type UserInputOption = {
+type UserInputOption = {
   label: string;
   description: string;
 };
@@ -749,7 +749,7 @@ export type Thread = {
   pendingInput?: ThreadPendingInput | null;
 };
 
-export type ThreadPendingInputItem = {
+type ThreadPendingInputItem = {
   id: string;
   /** Backend-truncated single-line preview; render verbatim, never re-truncate. */
   preview: string;
@@ -1392,14 +1392,14 @@ export type ConfigWriteResponse = {
 };
 
 export type ConfigWorkspaceScope = "user" | "thread";
-export type ConfigWorkspaceContext = {
+type ConfigWorkspaceContext = {
   threadId: string | null;
   cwd: string | null;
   cwdIdentity: string | null;
   filesystem: string | null;
   unavailableReason: string | null;
 };
-export type ConfigWorkspaceTarget = {
+type ConfigWorkspaceTarget = {
   path: string;
   version: string;
   exists: boolean;
@@ -1463,7 +1463,7 @@ export type ConfigWorkspaceReadResponse = {
   instructions: ConfigWorkspaceResources;
   skills: ConfigWorkspaceResources;
 };
-export type ConfigWorkspaceResources = {
+type ConfigWorkspaceResources = {
   sources: Array<{ path: string; name: string; enabled: boolean }>;
   roots: string[];
   unavailableReason: string | null;
@@ -1510,7 +1510,7 @@ export type Account =
 
 // Mirrors the app-server protocol's `RefreshTokenFailedReason` enum
 // (codex-rs/app-server-protocol/schema/typescript/RefreshTokenFailedReason.ts).
-export type RefreshTokenFailedReason =
+type RefreshTokenFailedReason =
   | "expired"
   | "exhausted"
   | "revoked"

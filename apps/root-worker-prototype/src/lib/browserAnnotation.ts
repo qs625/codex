@@ -61,7 +61,7 @@ export type ConversationAnnotationDraft =
   | BrowserAnnotationDraft
   | AppDomAnnotationDraft;
 
-function isAppDomAnnotationDraft(
+export function isAppDomAnnotationDraft(
   annotation: ConversationAnnotationDraft,
 ): annotation is AppDomAnnotationDraft {
   return annotation.source.type === "app_dom";

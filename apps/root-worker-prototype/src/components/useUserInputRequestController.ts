@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "../i18n/react";
 
 import { toErrorMessage } from "../lib/shared";
+import { removeRequestsByThread } from "../lib/requestByThread";
 import {
   buildUserInputAnswers,
   normalizeUserInputRequest,
@@ -72,30 +73,11 @@ export function createUserInputRequestController({
   };
 
   const clearThread = (threadId: string) => {
-    setRequests((current) => {
-      const next = Object.fromEntries(
-        Object.entries(current).filter(
-          ([, request]) => request.threadId !== threadId,
-        ),
-      );
-      return Object.keys(next).length === Object.keys(current).length
-        ? current
-        : next;
-    });
+    setRequests((current) => removeRequestsByThread(current, [threadId]));
   };
 
   const removeThreads = (threadIds: Iterable<string>) => {
-    const threadIdSet = new Set(threadIds);
-    setRequests((current) => {
-      const next = Object.fromEntries(
-        Object.entries(current).filter(
-          ([, request]) => !threadIdSet.has(request.threadId),
-        ),
-      );
-      return Object.keys(next).length === Object.keys(current).length
-        ? current
-        : next;
-    });
+    setRequests((current) => removeRequestsByThread(current, threadIds));
   };
 
   const respond = async (

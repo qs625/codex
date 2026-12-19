@@ -28,7 +28,7 @@ type PendingHydration = {
   resolve: () => void;
 };
 
-export type ThreadHydrationGate = {
+type ThreadHydrationGate = {
   /** Announce a hydration that has not reached `loadThread` yet. */
   reserve(threadId: string): void;
   /** Announce a hydration read for `threadId` (or add a concurrent one). */
@@ -120,7 +120,7 @@ export function createThreadHydrationGate(): ThreadHydrationGate {
     },
   };
 }
-export type ThreadSubscriptionDeps = {
+type ThreadSubscriptionDeps = {
   isSubscribed(threadId: string): boolean;
   subscribeThread(threadId: string): Promise<{ thread?: unknown }>;
   /**
@@ -138,7 +138,7 @@ export type ThreadSubscriptionDeps = {
   lifecycleStatus(threadId: string): unknown;
 };
 
-export type ThreadSubscriptionCoordinator = {
+type ThreadSubscriptionCoordinator = {
   reserveHydration(threadId: string): void;
   beginHydration(threadId: string): void;
   finishHydration(threadId: string): void;

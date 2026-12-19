@@ -62,3 +62,13 @@ export function text(value: unknown): string {
 export function normalizeStatusToken(status: string): string {
   return status.trim().toLowerCase().replace(/[_-]/g, "");
 }
+
+export function formatCompactTokenCount(value: number): string {
+  if (value >= 1_000_000) {
+    return `${Math.round((value / 1_000_000) * 10) / 10}M`;
+  }
+  if (value >= 1_000) {
+    return `${Math.round(value / 100) / 10}K`;
+  }
+  return String(value);
+}
