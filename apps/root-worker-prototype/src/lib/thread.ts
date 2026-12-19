@@ -1490,10 +1490,10 @@ export function appendAgentDelta(
     return thread;
   }
   const appendDelta = (item: Extract<ThreadItem, { type: "agentMessage" }>) => {
-    return markStreamingAgentMessage({
+    return {
       ...item,
       text: item.text + delta,
-    });
+    };
   };
   const turns = hasTargetTurn
     ? thread.turns.map((turn) => {
@@ -1514,13 +1514,13 @@ export function appendAgentDelta(
         } else {
           items = [
             ...turn.items,
-            markStreamingAgentMessage({
+            {
               type: "agentMessage",
               id: itemId,
               text: delta,
               phase: null,
               memoryCitation: null,
-            } satisfies ThreadItem),
+            } satisfies ThreadItem,
           ];
         }
         return { ...turn, items };
@@ -1530,13 +1530,13 @@ export function appendAgentDelta(
         {
           id: targetTurnId,
           items: [
-            markStreamingAgentMessage({
+            {
               type: "agentMessage",
               id: itemId,
               text: delta,
               phase: null,
               memoryCitation: null,
-            } satisfies ThreadItem),
+            } satisfies ThreadItem,
           ],
           itemsView: "full" as const,
           status: "running" as const,
@@ -3454,12 +3454,6 @@ function pruneCompletedActiveCommandItems(
   return runningItems.length === activeCommandItems.length
     ? activeCommandItems
     : runningItems;
-}
-
-function markStreamingAgentMessage<
-  T extends Extract<ThreadItem, { type: "agentMessage" }>,
->(item: T) {
-  return item;
 }
 
 function mergeItemTimestamps(

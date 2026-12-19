@@ -3804,9 +3804,7 @@ function supportedGeneratedImageUrl(value: string | null | undefined) {
 }
 
 function resolveAgentPath(...paths: Array<unknown>) {
-  return (
-    paths.map(stringOrNull).find((path) => path && path.length > 0) ?? "unknown"
-  );
+  return paths.map(stringOrNull).find((path) => path !== null) ?? "unknown";
 }
 
 function isToolStatusInProgress(status: unknown) {
