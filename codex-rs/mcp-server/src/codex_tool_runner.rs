@@ -81,7 +81,7 @@ pub async fn run_codex_tool_session(
     let session_configured_event = Event {
         // Use a fake id value for now.
         id: "".to_string(),
-        msg: EventMsg::SessionConfigured(session_configured.clone()),
+        msg: EventMsg::SessionConfigured(session_configured),
     };
     outgoing
         .send_event_as_notification(
@@ -106,7 +106,7 @@ pub async fn run_codex_tool_session(
         op: Op::UserInput {
             environments: None,
             items: vec![UserInput::Text {
-                text: initial_prompt.clone(),
+                text: initial_prompt,
                 // MCP tool prompts are plain text with no UI element ranges.
                 text_elements: Vec::new(),
             }],

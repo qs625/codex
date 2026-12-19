@@ -97,8 +97,7 @@ impl OutgoingMessageSender {
     }
 
     /// This is used with the MCP server, but not the more general JSON-RPC app
-    /// server. Prefer [`OutgoingMessageSender::send_server_notification`] where
-    /// possible.
+    /// server.
     pub(crate) async fn send_event_as_notification(
         &self,
         event: &Event,
