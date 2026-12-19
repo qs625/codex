@@ -1416,16 +1416,7 @@ impl ThreadRequestProcessor {
                     "ephemeral threads do not support thread/turns/list".to_string(),
                 ));
             }
-            return self
-                .live_thread_history
-                .live_thread_display_snapshot(thread_id)
-                .await
-                .map(|snapshot| materialize_display_items(snapshot.items))
-                .map_err(|err| {
-                    ThreadReadViewError::Internal(format!(
-                        "failed to read authoritative live thread display snapshot: {err}"
-                    ))
-                });
+            return self.live_turns_list_history(thread_id).await;
         }
 
         match read_thread_history_items(self.thread_store.as_ref(), thread_id).await {
@@ -1462,6 +1453,13 @@ impl ThreadRequestProcessor {
             ));
         }
 
+        self.live_turns_list_history(thread_id).await
+    }
+
+    async fn live_turns_list_history(
+        &self,
+        thread_id: ThreadId,
+    ) -> Result<Vec<RolloutItem>, ThreadReadViewError> {
         self.live_thread_history
             .live_thread_display_snapshot(thread_id)
             .await
