@@ -170,13 +170,11 @@ class InterAgentStore {
     nickname = null,
     agentRole = null,
   }) {
-    const normalizedPath = normalizeAgentPath(agentPath);
-    if (!normalizedPath) {
-      return storeError("invalid_agent_path", "agentPath is not a valid agent path.");
+    const input = requireAgentInput(agentPath, threadId);
+    if (!input.ok) {
+      return input;
     }
-    if (typeof threadId !== "string" || !threadId.trim()) {
-      return storeError("invalid_thread", "threadId is required.");
-    }
+    const { normalizedPath } = input;
     try {
       // Race guard: a concurrent list backfill can bind this just-started
       // thread to a *derived root* path (parent_thread_id IS NULL) before
@@ -245,13 +243,11 @@ class InterAgentStore {
     nickname = null,
     agentRole = null,
   }) {
-    const normalizedPath = normalizeAgentPath(agentPath);
-    if (!normalizedPath) {
-      return storeError("invalid_agent_path", "agentPath is not a valid agent path.");
+    const input = requireAgentInput(agentPath, threadId);
+    if (!input.ok) {
+      return input;
     }
-    if (typeof threadId !== "string" || !threadId.trim()) {
-      return storeError("invalid_thread", "threadId is required.");
-    }
+    const { normalizedPath } = input;
     const taskName = normalizedPath.slice(normalizedPath.lastIndexOf("/") + 1);
     try {
       // `INSERT OR IGNORE` keeps identity immutable: an existing row (same
@@ -466,6 +462,17 @@ class InterAgentStore {
       // Already closed.
     }
   }
+}
+
+function requireAgentInput(agentPath, threadId) {
+  const normalizedPath = normalizeAgentPath(agentPath);
+  if (!normalizedPath) {
+    return storeError("invalid_agent_path", "agentPath is not a valid agent path.");
+  }
+  if (typeof threadId !== "string" || !threadId.trim()) {
+    return storeError("invalid_thread", "threadId is required.");
+  }
+  return { ok: true, normalizedPath };
 }
 
 module.exports = {

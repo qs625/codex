@@ -370,10 +370,7 @@ function rendererCrashRecoveryHtml({
   threadId,
 } = {}) {
   const normalizedMode = mode === "recovering" ? "recovering" : "safe";
-  const title =
-    normalizedMode === "recovering"
-      ? "Renderer stopped unexpectedly"
-      : "Renderer stopped unexpectedly";
+  const title = "Renderer stopped unexpectedly";
   const message =
     normalizedMode === "recovering"
       ? "Morpheus is reopening a safe workspace without the previous thread."
