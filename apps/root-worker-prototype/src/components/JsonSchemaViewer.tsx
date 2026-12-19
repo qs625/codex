@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n/react";
 import { inspectText } from "../i18n/catalogs/inspect";
+import { isRecord } from "../lib/shared";
 
 const MAX_SCHEMA_NODES = 500;
 const MAX_SCHEMA_DEPTH = 12;
@@ -287,8 +288,4 @@ function displayPrimitive(value: unknown) {
 
 function stringValue(value: unknown) {
   return typeof value === "string" ? value : null;
-}
-
-function isRecord(value: unknown): value is SchemaRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
