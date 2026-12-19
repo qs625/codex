@@ -10,6 +10,9 @@ use protocol::models::AdditionalPermissionProfile;
 use protocol::models::PermissionProfile;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AskForApproval;
+use protocol::protocol::BuiltinToolCallDisplayEvent;
+use protocol::protocol::BuiltinToolCallStatus;
+use protocol::protocol::EventMsg;
 use protocol::protocol::FileChange;
 use serde::Deserialize;
 use serde::Serialize;
@@ -114,6 +117,33 @@ pub(crate) fn now_unix_timestamp_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64
+}
+
+pub(crate) fn builtin_tool_call_display_event(
+    session: &dyn thread_service_api::ThreadContextCapability,
+    turn: &dyn thread_service_api::ThreadRuntimeCapability,
+    id: &str,
+    tool: &str,
+    arguments: serde_json::Value,
+    status: BuiltinToolCallStatus,
+    output: Option<serde_json::Value>,
+) -> EventMsg {
+    let event = BuiltinToolCallDisplayEvent {
+        thread_id: session.conversation_id(),
+        turn_id: turn.runtime_turn_id_str().to_string(),
+        id: id.to_string(),
+        tool: tool.to_string(),
+        arguments,
+        status,
+        output,
+        lifecycle_at_ms: now_unix_timestamp_ms(),
+    };
+    match status {
+        BuiltinToolCallStatus::InProgress => EventMsg::BuiltinToolCallStarted(event),
+        BuiltinToolCallStatus::Completed | BuiltinToolCallStatus::Failed => {
+            EventMsg::BuiltinToolCallCompleted(event)
+        }
+    }
 }
 
 pub(crate) fn plan_apply_patch(
