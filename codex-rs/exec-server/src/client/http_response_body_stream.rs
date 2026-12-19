@@ -334,12 +334,11 @@ impl Inner {
     ) -> Option<mpsc::Sender<HttpRequestBodyDeltaNotification>> {
         let _streams_write_guard = self.http_body_streams_write_lock.lock().await;
         let streams = self.http_body_streams.load();
-        let stream = streams.get(request_id).cloned();
-        stream.as_ref()?;
+        let stream = streams.get(request_id).cloned()?;
         let mut next_streams = streams.as_ref().clone();
         next_streams.remove(request_id);
         self.http_body_streams.store(Arc::new(next_streams));
-        stream
+        Some(stream)
     }
 
     async fn record_http_body_stream_failure(&self, request_id: &str, message: String) {
@@ -354,12 +353,11 @@ impl Inner {
     async fn take_http_body_stream_failure(&self, request_id: &str) -> Option<String> {
         let _streams_write_guard = self.http_body_streams_write_lock.lock().await;
         let failures = self.http_body_stream_failures.load();
-        let error = failures.get(request_id).cloned();
-        error.as_ref()?;
+        let error = failures.get(request_id).cloned()?;
         let mut next_failures = failures.as_ref().clone();
         next_failures.remove(request_id);
         self.http_body_stream_failures
             .store(Arc::new(next_failures));
-        error
+        Some(error)
     }
 }

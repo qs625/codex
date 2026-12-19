@@ -769,12 +769,11 @@ impl Inner {
     async fn remove_session(&self, process_id: &ProcessId) -> Option<Arc<SessionState>> {
         let _sessions_write_guard = self.sessions_write_lock.lock().await;
         let sessions = self.sessions.load();
-        let session = sessions.get(process_id).cloned();
-        session.as_ref()?;
+        let session = sessions.get(process_id).cloned()?;
         let mut next_sessions = sessions.as_ref().clone();
         next_sessions.remove(process_id);
         self.sessions.store(Arc::new(next_sessions));
-        session
+        Some(session)
     }
 
     async fn take_all_sessions(&self) -> HashMap<ProcessId, Arc<SessionState>> {
