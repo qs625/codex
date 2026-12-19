@@ -182,10 +182,6 @@ pub(crate) fn create_diff_consumer(
     Some(Box::<ApplyPatchArgumentDiffConsumer>::default())
 }
 
-pub(crate) fn supports_parallel(_request: &TypedToolSpecRequest<'_>, _call: &ToolCall) -> bool {
-    false
-}
-
 pub(crate) async fn dispatch(
     approval_api: Arc<dyn ApprovalServiceApi>,
     session: Arc<dyn ApprovalSessionCapability>,

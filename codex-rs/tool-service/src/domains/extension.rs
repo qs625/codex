@@ -6,7 +6,6 @@ use serde_json::Value;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
 use tool_service_api::AnyToolResult;
-use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
 use tool_service_api::HookToolName;
 use tool_service_api::PostToolUsePayload;
@@ -45,17 +44,6 @@ pub(crate) fn owns_tool_name(request: &TypedToolSpecRequest<'_>, tool_name: &Too
             contributor.tools(extension_tools.session_store, extension_tools.thread_store)
         })
         .any(|tool| tool.tool_name() == *tool_name)
-}
-
-pub(crate) fn create_diff_consumer(
-    _request: &TypedToolSpecRequest<'_>,
-    _tool_name: &ToolName,
-) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> {
-    None
-}
-
-pub(crate) fn supports_parallel(_request: &TypedToolSpecRequest<'_>, _call: &ToolCall) -> bool {
-    false
 }
 
 pub(crate) fn resolve_executor(

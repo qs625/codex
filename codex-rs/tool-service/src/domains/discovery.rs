@@ -10,7 +10,6 @@ use crate::planning::create_tool_search_tool;
 use crate::planning::dynamic_tool_to_responses_api_tool;
 use mcp_types::ToolInfo;
 use tool_service_api::AnyToolResult;
-use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
@@ -64,13 +63,6 @@ fn search_source_infos(
 pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &ToolName) -> bool {
     tool_name.namespace.is_none()
         && tool_name.name.as_str() == TOOL_SEARCH_TOOL_NAME
-}
-
-pub(crate) fn create_diff_consumer(
-    _request: &TypedToolSpecRequest<'_>,
-    _tool_name: &ToolName,
-) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> {
-    None
 }
 
 pub(crate) fn supports_parallel(_request: &TypedToolSpecRequest<'_>, _call: &ToolCall) -> bool {
