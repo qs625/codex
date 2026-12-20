@@ -68,27 +68,6 @@ pub trait McpAuthHeaderProvider: Send + Sync {
 
 pub type SharedMcpAuthHeaderProvider = Arc<dyn McpAuthHeaderProvider>;
 
-#[derive(Debug, Clone)]
-pub struct StaticMcpAuthHeaderProvider {
-    headers: HeaderMap,
-}
-
-impl StaticMcpAuthHeaderProvider {
-    pub fn new(headers: HeaderMap) -> Self {
-        Self { headers }
-    }
-
-    pub fn shared(headers: HeaderMap) -> SharedMcpAuthHeaderProvider {
-        Arc::new(Self::new(headers))
-    }
-}
-
-impl McpAuthHeaderProvider for StaticMcpAuthHeaderProvider {
-    fn to_auth_headers(&self) -> HeaderMap {
-        self.headers.clone()
-    }
-}
-
 /// Owned request for an MCP OAuth login flow.
 ///
 /// The request is intentionally host-neutral: it carries the server/login

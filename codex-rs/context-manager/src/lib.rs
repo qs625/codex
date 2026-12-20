@@ -28,7 +28,6 @@ pub use history::TokenUsageEstimate;
 pub use history::estimate_response_item_byte_costs;
 pub use history::estimate_response_item_model_visible_bytes;
 pub use history::estimate_response_item_wire_bytes;
-pub use history::is_codex_generated_item;
 pub use history::is_real_user_message_boundary;
 pub use history::is_user_turn_boundary;
 pub use history::preserve_relevant_model_context_quarantines;

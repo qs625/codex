@@ -407,24 +407,6 @@ mod tests {
         async fn list_all_mcp_tools(&self) -> Vec<mcp_types::ToolInfo> {
             Vec::new()
         }
-
-        async fn codex_apps_auth_snapshot(&self) -> Option<auth_types::RequestAuthSnapshot> {
-            None
-        }
-
-        async fn cached_accessible_connectors(
-            &self,
-            _auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
-        ) -> Option<Vec<connectors_api::AppInfo>> {
-            None
-        }
-
-        async fn fetch_accessible_connectors(
-            &self,
-            _auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
-        ) -> anyhow::Result<Vec<connectors_api::AppInfo>> {
-            Ok(Vec::new())
-        }
     }
 
     impl McpToolCallHost for FakeTopLevelHost {

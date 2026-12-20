@@ -453,11 +453,7 @@ impl ServerToolsCache {
 
     /// Cached tools for the in-process `listed_tools` fast path.
     pub(crate) fn load(&self) -> CachedToolsLoad {
-        match load_cached_tools(&self.context, self.schema_version) {
-            CachedToolsLoad::Hit(tools) => CachedToolsLoad::Hit(tools),
-            CachedToolsLoad::Missing => CachedToolsLoad::Missing,
-            CachedToolsLoad::Invalid => CachedToolsLoad::Invalid,
-        }
+        load_cached_tools(&self.context, self.schema_version)
     }
 
     /// Persist a freshly fetched catalog. Failures are intentionally silent.

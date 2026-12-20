@@ -65,14 +65,6 @@ impl JsonSchema {
         }
     }
 
-    pub fn any_of(variants: Vec<JsonSchema>, description: Option<String>) -> Self {
-        Self {
-            description,
-            any_of: Some(variants),
-            ..Default::default()
-        }
-    }
-
     pub fn boolean(description: Option<String>) -> Self {
         Self::typed(JsonSchemaPrimitiveType::Boolean, description)
     }

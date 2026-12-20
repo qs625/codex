@@ -1,7 +1,6 @@
 mod app_mentions;
 mod config_layers;
 pub mod config_rules;
-mod env_var_dependencies;
 pub mod injection;
 pub(crate) mod invocation_utils;
 mod manager;
@@ -13,15 +12,11 @@ pub mod render;
 /// Default plaintext sigil for tools and skills.
 pub const TOOL_MENTION_SIGIL: char = '$';
 
-pub use app_mentions::CollectedToolMentions;
 pub use app_mentions::collect_explicit_app_ids_from_messages;
-pub use app_mentions::collect_tool_mentions_from_messages_with_sigil;
 pub use app_mentions::filter_connectors_for_user_messages;
 pub use config_layers::SkillConfigLayerEntry;
 pub use config_layers::SkillConfigLayerStack;
 pub use config_layers::SkillConfigLayerStackOrdering;
-pub use env_var_dependencies::SkillDependencyInfo;
-pub use env_var_dependencies::collect_env_var_dependencies;
 pub use invocation_utils::build_implicit_skill_path_indexes;
 pub use invocation_utils::detect_implicit_skill_invocation_for_command;
 pub use manager::DisabledSkillService;

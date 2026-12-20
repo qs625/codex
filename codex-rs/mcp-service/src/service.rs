@@ -236,20 +236,6 @@ impl McpServiceApi for McpService {
         })
     }
 
-    fn list_accessible_and_enabled_connectors(
-        &self,
-        all_mcp_tools: &[ToolInfo],
-        config: &config_service::Config,
-    ) -> Vec<connectors_api::AppInfo> {
-        crate::with_app_enabled_state(
-            crate::accessible_connectors_from_mcp_tools(all_mcp_tools),
-            config,
-        )
-        .into_iter()
-        .filter(|connector| connector.is_accessible && connector.is_enabled)
-        .collect()
-    }
-
     fn fetch_accessible_connectors<'a>(
         &self,
         config: &'a config_service::Config,
@@ -462,20 +448,6 @@ impl McpServiceApi for McpService {
         })
     }
 
-    fn request_server_elicitation<'a>(
-        &self,
-        session: &'a dyn ThreadContextCapability,
-        turn: &'a dyn ThreadTurnCapability,
-        request_id: RequestId,
-        params: McpServerElicitationRequestParams,
-    ) -> McpRuntimeFuture<'a, Option<ElicitationResponse>> {
-        Box::pin(async move {
-            session
-                .request_mcp_server_elicitation(turn, request_id, params)
-                .await
-        })
-    }
-
     fn resolve_elicitation<'a>(
         &self,
         session: &'a dyn ThreadContextCapability,
@@ -516,22 +488,6 @@ impl McpServiceApi for McpService {
         session: &'a dyn ThreadContextCapability,
     ) -> McpRuntimeFuture<'a, ()> {
         Box::pin(async move { session.cancel_mcp_startup().await })
-    }
-
-    fn lookup_tool_metadata<'a>(
-        &self,
-        session: Arc<dyn ThreadContextCapability>,
-        turn: Arc<dyn ThreadRuntimeCapability>,
-        server: &'a str,
-        tool_name: &'a str,
-    ) -> McpRuntimeFuture<'a, Option<McpToolApprovalMetadata>> {
-        let host = ServiceMcpHost {
-            approval_api: Arc::clone(&self.approval_api),
-            session,
-            approval_session: None,
-            turn,
-        };
-        Box::pin(async move { crate::lookup_mcp_tool_metadata(&host, server, tool_name).await })
     }
 
     fn call_tool<'a>(
@@ -830,28 +786,6 @@ impl McpApprovedToolCallLifecycleHost for ServiceMcpHost {
 impl McpToolMetadataLookupHost for ServiceMcpHost {
     async fn list_all_mcp_tools(&self) -> Vec<ToolInfo> {
         self.session.list_all_mcp_tools().await
-    }
-
-    async fn codex_apps_auth_snapshot(&self) -> Option<auth_types::RequestAuthSnapshot> {
-        self.turn_view().auth_snapshot().await
-    }
-
-    async fn cached_accessible_connectors<'a>(
-        &'a self,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-    ) -> Option<Vec<connectors_api::AppInfo>> {
-        self.turn_view()
-            .cached_accessible_connectors_from_mcp_tools(auth_snapshot)
-            .await
-    }
-
-    async fn fetch_accessible_connectors<'a>(
-        &'a self,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-    ) -> anyhow::Result<Vec<connectors_api::AppInfo>> {
-        self.session
-            .fetch_accessible_connectors_from_mcp_tools(self.turn_view(), auth_snapshot)
-            .await
     }
 }
 
