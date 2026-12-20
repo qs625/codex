@@ -6,7 +6,6 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const {
-  APP_NAME,
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
   COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH,
