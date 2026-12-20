@@ -83,14 +83,6 @@ pub fn take_remote_model_catalog(
 }
 
 #[cfg(test)]
-pub(crate) fn clear_remote_model_catalogs() {
-    snapshots()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clear();
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;

@@ -3,6 +3,8 @@ use std::sync::Arc;
 use crate::planning::ToolSpec;
 use crate::planning::create_list_models_tool;
 use crate::planning::create_set_model_tool;
+use crate::planning::LIST_MODELS_TOOL_NAME;
+use crate::planning::SET_MODEL_TOOL_NAME;
 use protocol::protocol::BuiltinToolCallStatus;
 use protocol::protocol::EventMsg;
 use serde::Deserialize;
@@ -27,9 +29,6 @@ use crate::support::parse_function_arguments as parse_arguments;
 // Model tools act only on the calling thread/session. They deliberately accept
 // no thread id: a model can inspect and change its own run configuration, never
 // another thread's.
-const LIST_MODELS_TOOL_NAME: &str = "list_models";
-const SET_MODEL_TOOL_NAME: &str = "set_model";
-
 struct ModelToolDisplayLifecycle<'a> {
     session: &'a dyn ThreadContextCapability,
     turn: &'a dyn ThreadRuntimeCapability,

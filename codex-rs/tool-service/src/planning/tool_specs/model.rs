@@ -10,8 +10,8 @@ use crate::ResponsesApiTool;
 use crate::ToolSpec;
 use std::collections::BTreeMap;
 
-pub const LIST_MODELS_TOOL_NAME: &str = "list_models";
-pub const SET_MODEL_TOOL_NAME: &str = "set_model";
+pub(crate) const LIST_MODELS_TOOL_NAME: &str = "list_models";
+pub(crate) const SET_MODEL_TOOL_NAME: &str = "set_model";
 
 pub fn create_list_models_tool() -> ToolSpec {
     let properties = BTreeMap::from([(

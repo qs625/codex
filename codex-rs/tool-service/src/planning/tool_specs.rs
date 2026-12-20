@@ -23,6 +23,8 @@ pub use mcp_resource::create_list_mcp_resources_tool;
 pub use mcp_resource::create_read_mcp_resource_tool;
 pub use model::create_list_models_tool;
 pub use model::create_set_model_tool;
+pub(crate) use model::LIST_MODELS_TOOL_NAME;
+pub(crate) use model::SET_MODEL_TOOL_NAME;
 pub use multi_agents::create_update_role_tool;
 pub use multi_agents::create_poll_event_tool;
 pub use runtime_state::create_list_commands_tool;
