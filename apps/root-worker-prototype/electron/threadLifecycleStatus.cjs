@@ -95,27 +95,6 @@ function normalizeThreadLifecycleFinalStatus(result) {
   return { type: "completed" };
 }
 
-function isDoneThreadLifecycleStatus(status) {
-  if (status?.type === "notLoaded") {
-    return true;
-  }
-  if (status?.type === "waiting") {
-    return !["child", "command", "eventSubscription"].includes(status.reason);
-  }
-  if (status?.type === "final") {
-    return status.result?.type !== "errored";
-  }
-  if (
-    status?.type === "initializing" ||
-    status?.type === "active" ||
-    status?.type === "systemError"
-  ) {
-    return false;
-  }
-  return true;
-}
-
 module.exports = {
-  isDoneThreadLifecycleStatus,
   normalizeThreadLifecycleStatus,
 };

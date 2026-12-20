@@ -1,38 +1,3 @@
-function mergeThreadSnapshots(existing, next) {
-  const normalizedNext = normalizeThreadSnapshot(next);
-  if (!existing) {
-    return normalizedNext;
-  }
-
-  const turns = mergeTurns(existing.turns ?? [], normalizedNext.turns ?? []);
-  const tokenUsage =
-    normalizedNext.tokenUsage ??
-    existing.tokenUsage ??
-    existing.threadUsage?.tokenUsage ??
-    null;
-  const contextUsage =
-    normalizedNext.contextUsage ??
-    existing.contextUsage ??
-    existing.threadUsage?.contextUsage ??
-    null;
-
-  return {
-    ...existing,
-    ...normalizedNext,
-    threadUsage: {
-      tokenUsage: normalizedNext.threadUsage?.tokenUsage ?? tokenUsage,
-      contextUsage: normalizedNext.threadUsage?.contextUsage ?? contextUsage,
-    },
-    tokenUsage,
-    contextUsage,
-    turns,
-    activeSubscriptionItems:
-      normalizedNext.activeSubscriptionItems ?? existing.activeSubscriptionItems,
-    activeCommandItems:
-      normalizedNext.activeCommandItems ?? existing.activeCommandItems,
-  };
-}
-
 function normalizeThreadSnapshot(thread) {
   const turns = (thread.turns ?? []).reduce((normalizedTurns, turn) => {
     const normalizedTurn = normalizeTurnSnapshot(turn);
@@ -104,38 +69,6 @@ function normalizeTurnSnapshot(turn) {
     return turn;
   }
   return { ...turn, items };
-}
-
-function mergeTurns(existingTurns, nextTurns) {
-  const nextTurnIds = new Set(nextTurns.map((turn) => turn.id));
-  const existingTurnsById = firstTurnById(existingTurns);
-  const turns = nextTurns.map((turn) => {
-    const existingTurn = existingTurnsById.get(turn.id);
-    return existingTurn ? mergeTurn(existingTurn, turn) : turn;
-  });
-  const nextItemsIndex = buildTurnItemIndex(
-    turns.map((turn) => ({ turn, items: turn.items ?? [] })),
-  );
-  const nextItemsMatcher = createTurnItemMatcher(nextItemsIndex);
-
-  for (const turn of existingTurns) {
-    if (nextTurnIds.has(turn.id)) {
-      continue;
-    }
-    turns.push(...getRetainedUnmatchedTurn(turn, nextItemsMatcher));
-  }
-
-  return turns;
-}
-
-function firstTurnById(turns) {
-  const turnsById = new Map();
-  for (const turn of turns) {
-    if (!turnsById.has(turn.id)) {
-      turnsById.set(turn.id, turn);
-    }
-  }
-  return turnsById;
 }
 
 function getRetainedUnmatchedTurn(turn, matcher) {
@@ -297,6 +230,5 @@ function preferMoreCompleteText(existing, next) {
 }
 
 module.exports = {
-  mergeThreadSnapshots,
   normalizeThreadSnapshot,
 };

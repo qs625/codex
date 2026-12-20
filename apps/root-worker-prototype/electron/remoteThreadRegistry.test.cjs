@@ -121,7 +121,7 @@ test("connect returns the control service typed error and registers nothing", as
     message: "Sign in first.",
   });
   assert.equal(clients.length, 0);
-  assert.equal(registry.has("cloud-1"), false);
+  assert.equal(registry.status().threadIds.includes("cloud-1"), false);
 });
 
 test("a failed handshake removes the entry and stops the client", async () => {
@@ -140,7 +140,7 @@ test("a failed handshake removes the entry and stops the client", async () => {
   const result = await registry.connect("cloud-1");
   assert.equal(result.ok, false);
   assert.equal(result.code, "connect_failed");
-  assert.equal(registry.has("cloud-1"), false);
+  assert.equal(registry.status().threadIds.includes("cloud-1"), false);
   assert.equal(clients[0].stopped, true);
 });
 
@@ -189,7 +189,7 @@ test("an exit removes the thread entry and forwards the facts", async () => {
   });
   await registry.connect("cloud-1");
   clients[0].emit("exit", { reason: "socket closed" });
-  assert.equal(registry.has("cloud-1"), false);
+  assert.equal(registry.status().threadIds.includes("cloud-1"), false);
   assert.equal(exits.length, 1);
   assert.equal(exits[0].threadId, "cloud-1");
   assert.equal(exits[0].facts.reason, "socket closed");
@@ -284,7 +284,7 @@ test("disconnect and closeAll stop connections and clear their state", async () 
     disconnected: true,
   });
   assert.equal(clients[0].stopped, true);
-  assert.equal(registry.has("cloud-1"), false);
+  assert.equal(registry.status().threadIds.includes("cloud-1"), false);
   assert.deepEqual(await registry.disconnect("missing"), {
     ok: true,
     threadId: "missing",
@@ -376,5 +376,5 @@ test("disconnect during an in-flight connect stops the connection once it lands"
   await disconnecting;
   assert.equal(clients.length, 1);
   assert.equal(clients[0].stopped, true);
-  assert.equal(registry.has("cloud-1"), false);
+  assert.equal(registry.status().threadIds.includes("cloud-1"), false);
 });
