@@ -1,10 +1,7 @@
 //! Codex memory service implementation.
 //!
 //! This crate owns memory read-path prompt injection, memory citations,
-//! read-only memory MCP access, extension-facing memory tools, and the startup
-//! write/consolidation pipeline.
-
-pub mod mcp;
+//! and the startup write/consolidation pipeline.
 
 #[path = "write/control.rs"]
 mod control;
@@ -32,15 +29,6 @@ mod write_prompts;
 
 pub use control::clear_memory_roots_contents;
 pub use extensions::prune_old_extension_resources;
-pub use mcp::LIST_TOOL_NAME;
-pub use mcp::LocalMemoriesBackend;
-pub use mcp::MEMORY_TOOLS_NAMESPACE;
-pub use mcp::MemoriesBackend;
-pub use mcp::MemoriesBackendError;
-pub use mcp::READ_TOOL_NAME;
-pub use mcp::SEARCH_TOOL_NAME;
-pub use mcp::memory_extension_tool_name;
-pub use mcp::memory_extension_tools;
 pub use memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider;
 pub use memory_service_api::MemoryConsolidationAgent;
 pub use memory_service_api::MemoryReadFuture;

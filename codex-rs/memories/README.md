@@ -10,8 +10,6 @@ app-server composition root.
 - `codex-rs/memory-service` (`memory-service`) owns the read path:
   memory developer-instruction injection, memory citation parsing, and
   read-usage telemetry classification.
-- `codex-rs/memory-service` (`memory-service`) also owns the read-only memory
-  filesystem MCP server implementation.
 - `codex-rs/memory-service` (`memory-service`) owns the write path:
   Phase 1 and Phase 2 prompt rendering, filesystem artifact helpers,
   workspace diff helpers, and extension resource pruning.
