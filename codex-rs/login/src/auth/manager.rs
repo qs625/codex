@@ -1852,6 +1852,7 @@ impl AuthManager {
         Ok(result)
     }
 
+    #[cfg(test)]
     pub fn get_api_auth_mode(&self) -> Option<ApiAuthMode> {
         if self.has_external_api_key_auth() {
             return Some(ApiAuthMode::ApiKey);

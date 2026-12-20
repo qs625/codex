@@ -42,6 +42,7 @@ pub struct IdTokenInfo {
 }
 
 impl IdTokenInfo {
+    #[cfg(test)]
     pub fn get_chatgpt_plan_type(&self) -> Option<String> {
         self.chatgpt_plan_type.as_ref().map(|t| match t {
             PlanType::Known(plan) => plan.display_name().to_string(),
@@ -49,6 +50,7 @@ impl IdTokenInfo {
         })
     }
 
+    #[cfg(test)]
     pub fn get_chatgpt_plan_type_raw(&self) -> Option<String> {
         self.chatgpt_plan_type.as_ref().map(|t| match t {
             PlanType::Known(plan) => plan.raw_value().to_string(),

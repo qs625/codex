@@ -271,10 +271,12 @@ impl EnvironmentVariablePattern {
         self.pattern.iter().collect()
     }
 
+    #[cfg(test)]
     pub fn pattern_chars(&self) -> &[char] {
         &self.pattern
     }
 
+    #[cfg(test)]
     pub fn is_case_insensitive(&self) -> bool {
         self.case_insensitive
     }
@@ -781,6 +783,7 @@ impl CollaborationMode {
     /// the corresponding fields, while `None` values will preserve the original values.
     ///
     /// The `name` field in the mask is ignored as it's metadata for the mask itself.
+    #[cfg(test)]
     pub fn apply_mask(&self, mask: &CollaborationModeMask) -> Self {
         let settings = self.settings_ref();
         CollaborationMode {
