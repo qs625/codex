@@ -492,6 +492,7 @@ impl SessionThread {
     }
 
     /// Append raw Responses API items to the thread's model-visible history.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn inject_conversation_items(&self, items: Vec<ResponseItem>) -> ProtocolResult<()> {
         if items.is_empty() {
             return Err(ProtocolErr::InvalidRequest(
