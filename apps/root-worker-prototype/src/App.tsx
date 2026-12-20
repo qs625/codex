@@ -986,6 +986,21 @@ function App() {
     selectedThreadId,
   });
 
+  function reconcileRequestsCommitted(
+    hasPendingForThread: (threadId: string) => boolean,
+  ) {
+    for (const threadId of subscribedThreadIdsRef.current) {
+      if (threadId === selectedThreadIdRef.current) {
+        continue;
+      }
+      if (hasPendingForThread(threadId)) {
+        clearThreadUnsubscribeTimer(threadId);
+      } else {
+        scheduleThreadIdleUnsubscribe(threadId);
+      }
+    }
+  }
+
   const {
     cancel: cancelUserInputRequest,
     removeThreads: removeUserInputRequestThreads,
@@ -993,18 +1008,7 @@ function App() {
     selectedRequests: selectedUserInputRequests,
   } = useUserInputRequestController({
     clearGlobalError: () => setError(null),
-    onRequestsCommitted: (hasPendingForThread) => {
-      for (const threadId of subscribedThreadIdsRef.current) {
-        if (threadId === selectedThreadIdRef.current) {
-          continue;
-        }
-        if (hasPendingForThread(threadId)) {
-          clearThreadUnsubscribeTimer(threadId);
-        } else {
-          scheduleThreadIdleUnsubscribe(threadId);
-        }
-      }
-    },
+    onRequestsCommitted: reconcileRequestsCommitted,
     selectedThreadId,
   });
 
@@ -3581,17 +3585,17 @@ function App() {
   }
 
   function openAccountSettings() {
-    if (configWorkspaceRef.current) configWorkspaceRef.current.requestSection("account");
-    else {
-      try { localStorage.setItem("config-workspace:section", "account"); } catch { /* optional preference */ }
-    }
-    openConfigWorkspace();
+    openConfigSection("account");
   }
 
   function openApplicationSettings() {
-    if (configWorkspaceRef.current) configWorkspaceRef.current.requestSection("application");
+    openConfigSection("application");
+  }
+
+  function openConfigSection(section: "account" | "application") {
+    if (configWorkspaceRef.current) configWorkspaceRef.current.requestSection(section);
     else {
-      try { localStorage.setItem("config-workspace:section", "application"); } catch { /* optional preference */ }
+      try { localStorage.setItem("config-workspace:section", section); } catch { /* optional preference */ }
     }
     openConfigWorkspace();
   }
