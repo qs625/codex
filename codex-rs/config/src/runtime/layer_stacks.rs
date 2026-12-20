@@ -1,3 +1,4 @@
+#[cfg(test)]
 use config_state::ConfigLayerEntry;
 use config_state::ConfigLayerStack;
 use config_state::ConfigLayerStackOrdering;
@@ -7,6 +8,7 @@ use hooks_api::HookManagedHooksRequirement;
 use skill_service_api::SkillConfigLayerEntry;
 use skill_service_api::SkillConfigLayerStack;
 
+#[cfg(test)]
 use crate::Config;
 
 #[cfg(test)]
