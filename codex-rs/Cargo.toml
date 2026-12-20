@@ -168,7 +168,6 @@ arg0 = { path = "arg0" }
 async-utils = { path = "async-utils" }
 auth-types = { path = "auth-types" }
 openai-backend-client = { path = "openai-backend-client" }
-chatgpt = { path = "chatgpt" }
 transport-client = { path = "transport-client" }
 transport-client-types = { path = "client-types" }
 cloud-requirements = { path = "cloud-requirements" }
