@@ -2313,9 +2313,6 @@ dependencies = [
  "pretty_assertions",
  "schemars 0.8.22",
  "serde",
- "serde_json",
- "sha1",
- "tracing",
  "ts-rs",
 ]
 
