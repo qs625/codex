@@ -729,7 +729,6 @@ declare global {
         threadId: string;
         size: { rows: number; cols: number };
       }) => Promise<{ ok: true }>;
-      terminateTerminal: (tabId: string) => Promise<{ ok: true }>;
       subscribeBrowserState: (
         listener: (state: BrowserPanelState) => void,
       ) => () => void;
@@ -816,11 +815,6 @@ declare global {
         message: string;
         code?: number;
       }) => Promise<{ ok: boolean }>;
-      requestMicrophoneAccess: () => Promise<{
-        granted: boolean;
-        status: string;
-        platform: string;
-      }>;
       subscribe: (
         listener: (event: {
           type: "notification" | "request" | "status";

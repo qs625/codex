@@ -71,7 +71,7 @@ const invokeChannels = {
       readMarkdownImage
       readGitSnapshot readGitCommitFiles readGitCommitFileDiff readGitFileDiff
       lspDefinition lspStatus openLink sendMessage
-      interruptTurn respondServerRequest rejectServerRequest requestMicrophoneAccess
+      interruptTurn respondServerRequest rejectServerRequest
     `,
   ),
   ...invokeChannelGroup(
@@ -94,7 +94,7 @@ const invokeChannels = {
       getTerminalState:getState createTerminal:create selectTerminalTab:select
       focusTerminalCommand:focusCommand closeTerminalTab:close
       writeTerminal:write resizeTerminal:resize
-      updateTerminalPreferredSize:updatePreferredSize terminateTerminal:terminate
+      updateTerminalPreferredSize:updatePreferredSize
     `,
   ),
   ...invokeChannelGroup(
