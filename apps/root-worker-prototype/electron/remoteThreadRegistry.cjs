@@ -36,10 +36,6 @@ function createRemoteThreadRegistry(options = {}) {
     return entries.get(threadId)?.client ?? null;
   }
 
-  function has(threadId) {
-    return entries.has(threadId);
-  }
-
   function forgetServerRequests(threadId) {
     for (const [encoded, owner] of pendingServerRequests) {
       if (owner.threadId === threadId) {
@@ -259,7 +255,6 @@ function createRemoteThreadRegistry(options = {}) {
 
   return {
     clientFor,
-    has,
     connect,
     disconnect,
     closeAll,

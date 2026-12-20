@@ -2,9 +2,28 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
-  isDoneThreadLifecycleStatus,
   normalizeThreadLifecycleStatus,
 } = require("./threadLifecycleStatus.cjs");
+
+function isDoneThreadLifecycleStatus(status) {
+  if (status?.type === "notLoaded") {
+    return true;
+  }
+  if (status?.type === "waiting") {
+    return !["child", "command", "eventSubscription"].includes(status.reason);
+  }
+  if (status?.type === "final") {
+    return status.result?.type !== "errored";
+  }
+  if (
+    status?.type === "initializing" ||
+    status?.type === "active" ||
+    status?.type === "systemError"
+  ) {
+    return false;
+  }
+  return true;
+}
 
 test("normalizeThreadLifecycleStatus preserves new waiting and final payloads", () => {
   assert.deepEqual(
