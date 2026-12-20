@@ -1,5 +1,3 @@
-use chrono::DateTime;
-use chrono::Utc;
 use protocol::ThreadId;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::SandboxPolicy;
@@ -19,7 +17,6 @@ pub(super) struct ThreadMetadataOverlay {
     agent_role_description: Option<String>,
     agent_role_instructions: Option<String>,
     applied_base_instructions: Option<String>,
-    agent_path: Option<String>,
     root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     system_thread: Option<protocol::protocol::SystemThreadKind>,
 }
@@ -33,7 +30,6 @@ impl ThreadMetadataOverlay {
             agent_role_description: metadata.agent_role_description.clone(),
             agent_role_instructions: metadata.agent_role_instructions.clone(),
             applied_base_instructions: metadata.applied_base_instructions.clone(),
-            agent_path: None,
             root_thread_mode: metadata.root_thread_mode,
             system_thread: metadata.system_thread,
         }
@@ -57,9 +53,6 @@ impl ThreadMetadataOverlay {
         }
         if thread.applied_base_instructions.is_none() {
             thread.applied_base_instructions = self.applied_base_instructions;
-        }
-        if thread.agent_path.is_none() {
-            thread.agent_path = self.agent_path;
         }
         if thread.root_thread_mode.is_none() {
             thread.root_thread_mode = self.root_thread_mode;
@@ -244,10 +237,4 @@ where
     serde_json::from_str(value)
         .or_else(|_| serde_json::from_value(serde_json::Value::String(value.to_string())))
         .unwrap_or(default)
-}
-
-pub(super) fn parse_rfc3339_non_optional(value: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value)
-        .ok()
-        .map(|dt| dt.with_timezone(&Utc))
 }

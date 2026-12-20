@@ -1892,23 +1892,6 @@ impl DisplayRolloutItems {
         display
     }
 
-    /// Replace the mirror from full durable replay items (rollback). The full
-    /// payloads seed the durable-full index, then the owned copies are slimmed
-    /// exactly as the live display requires.
-    pub(super) fn from_full_replay(items: Vec<RolloutItem>) -> Self {
-        let mut display = Self::default();
-        display.record_durable_full_prepared_ids(&items);
-        let items = items
-            .into_iter()
-            .map(|mut item| {
-                slim_turn_context_payload(&mut item);
-                item
-            })
-            .collect::<Vec<_>>();
-        display.extend(items);
-        display
-    }
-
     /// Replace this mirror in place with a full replay, keeping the revision
     /// monotonic.
     ///
@@ -1918,7 +1901,16 @@ impl DisplayRolloutItems {
     /// be served.
     pub(super) fn replace_with_full_replay(&mut self, items: Vec<RolloutItem>) {
         let next_revision = next_display_revision();
-        let mut replacement = Self::from_full_replay(items);
+        let mut replacement = Self::default();
+        replacement.record_durable_full_prepared_ids(&items);
+        let items = items
+            .into_iter()
+            .map(|mut item| {
+                slim_turn_context_payload(&mut item);
+                item
+            })
+            .collect::<Vec<_>>();
+        replacement.extend(items);
         replacement.revision = next_revision;
         *self = replacement;
     }
