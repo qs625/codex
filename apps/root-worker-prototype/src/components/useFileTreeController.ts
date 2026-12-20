@@ -121,11 +121,13 @@ export function useFileTreeController({
           target,
           requestGeneration,
         );
-        if (
-          completion.ownsLoad &&
+        const hasSameFileTreeContext = () =>
           sessionTokenRef.current === sessionToken &&
           threadIdRef.current === requestThreadId &&
-          cwdRef.current === requestCwd
+          cwdRef.current === requestCwd;
+        if (
+          completion.ownsLoad &&
+          hasSameFileTreeContext()
         ) {
           setLoadingPath((current) => (current === target ? null : current));
           if (completion.refreshPending) {

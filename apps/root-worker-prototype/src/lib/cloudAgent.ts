@@ -359,7 +359,7 @@ export type CloudAgentTreeNode = {
 /// Groups cloud rows by their optional parent instance. Rows without a
 /// resolvable parent (the common case: the control service exposes no
 /// hierarchy) stay at the top level, so the sidebar falls back to a flat list
-/// under the virtual root.
+/// under its single `/` root row.
 export function buildCloudAgentTree(rows: readonly CloudAgentRow[]): CloudAgentTreeNode[] {
   const rowById = new Map(rows.map((row) => [row.threadId, row]));
   const childrenByParent = new Map<string, CloudAgentRow[]>();

@@ -64,6 +64,8 @@ pub(crate) use tool_specs::create_get_goal_tool;
 pub(crate) use tool_specs::create_list_commands_tool;
 pub(crate) use tool_specs::create_list_models_tool;
 pub(crate) use tool_specs::create_set_model_tool;
+pub(crate) use tool_specs::LIST_MODELS_TOOL_NAME;
+pub(crate) use tool_specs::SET_MODEL_TOOL_NAME;
 pub(crate) use tool_specs::create_list_mcp_resource_templates_tool;
 pub(crate) use tool_specs::create_list_mcp_resources_tool;
 pub(crate) use tool_specs::create_poll_event_tool;

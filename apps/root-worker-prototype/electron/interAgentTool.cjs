@@ -678,30 +678,26 @@ async function closeAgent(args, deps) {
     }
   }
   const alreadyClosed = [];
+  const alreadyClosedSuffix = () =>
+    alreadyClosed.length > 0
+      ? ` (already closed before the failure: ${alreadyClosed.join(", ")})`
+      : "";
   for (const target of [...descendants.reverse(), record]) {
     try {
       await archiveThread(target.threadId);
       const closed = store.close(target.agentPath);
       if (!closed || !closed.ok) {
-        const suffix =
-          alreadyClosed.length > 0
-            ? ` (already closed before the failure: ${alreadyClosed.join(", ")})`
-            : "";
         return errorResult(
           "close_failed",
-          `Archived ${target.agentPath} but could not record it as closed${suffix}: ${
+          `Archived ${target.agentPath} but could not record it as closed${alreadyClosedSuffix()}: ${
             closed?.error?.message ?? "unknown store error"
           }`,
         );
       }
     } catch (error) {
-      const suffix =
-        alreadyClosed.length > 0
-          ? ` (already closed before the failure: ${alreadyClosed.join(", ")})`
-          : "";
       return errorResult(
         "close_failed",
-        `Failed to close ${target.agentPath}${suffix}: ${
+        `Failed to close ${target.agentPath}${alreadyClosedSuffix()}: ${
           errorMessage(error)
         }`,
       );

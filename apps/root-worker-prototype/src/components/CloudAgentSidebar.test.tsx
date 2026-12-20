@@ -3,10 +3,19 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
-import type { CloudAgentRow } from "../lib/cloudAgent";
+import {
+  buildCloudAgentTree,
+  type CloudAgentRow,
+  type CloudAgentTreeNode,
+} from "../lib/cloudAgent";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
-const { CloudAgentSidebarGroup } = await import("./CloudAgentSidebar");
+const { CloudAgentSidebarGroup, resolveCloudAgentFocusableThreadId } =
+  await import("./CloudAgentSidebar");
+
+function makeNode(threadId: string, children: CloudAgentTreeNode[] = []): CloudAgentTreeNode {
+  return { row: makeRow(threadId, threadId), depth: 0, children };
+}
 
 function makeRow(
   threadId: string,
@@ -91,4 +100,40 @@ test("cloud sidebar tree rows are keyboard focusable with roving tabindex", () =
   const markup = renderSidebar(rows, "ready", null);
   assert.match(markup, /data-thread-id="parent"[^>]*tabindex="0"|tabindex="0"[^>]*data-thread-id="parent"/);
   assert.match(markup, /data-thread-id="child"[^>]*tabindex="-1"|tabindex="-1"[^>]*data-thread-id="child"/);
+});
+
+test("collapsed cloud parents fall back to the first visible roving target", () => {
+  const rows = [
+    makeRow("parent", "客服助手"),
+    makeRow("child", "报价子任务", "parent"),
+    makeRow("sibling", "发布机器人"),
+  ];
+  const tree = buildCloudAgentTree(rows);
+
+  assert.equal(
+    resolveCloudAgentFocusableThreadId(tree, new Set(), "child"),
+    "child",
+  );
+  assert.equal(
+    resolveCloudAgentFocusableThreadId(tree, new Set(["parent"]), "child"),
+    "parent",
+  );
+  assert.equal(
+    resolveCloudAgentFocusableThreadId(tree, new Set(["parent"]), "sibling"),
+    "sibling",
+  );
+  const nested = [
+    makeNode("parent", [
+      makeNode("child", [makeNode("grandchild")]),
+    ]),
+    makeNode("sibling"),
+  ];
+  assert.equal(
+    resolveCloudAgentFocusableThreadId(nested, new Set(["child"]), "grandchild"),
+    "child",
+  );
+  assert.equal(
+    resolveCloudAgentFocusableThreadId(nested, new Set(["parent"]), "grandchild"),
+    "parent",
+  );
 });
