@@ -2,7 +2,7 @@
 //!
 //! This crate owns memory citation parsing, memory path helpers, prompt-provider
 //! contracts, and startup/consolidation contracts consumed by composition roots.
-//! Filesystem, MCP, and pipeline implementations stay in `memory-service`.
+//! Filesystem and pipeline implementations stay in `memory-service`.
 
 pub mod citations;
 pub mod provider;
