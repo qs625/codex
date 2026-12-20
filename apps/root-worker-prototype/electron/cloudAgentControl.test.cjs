@@ -542,7 +542,6 @@ test("spawnInstance creates the instance then binds the new bot", async () => {
     fetchImpl,
   });
   const result = await api.spawnInstance({
-    newBot: true,
     appId: "cli_x",
     appSecret: "secret",
     profileName: "客服助手",
@@ -600,7 +599,6 @@ test("spawnInstance uses the bot setup web endpoint when a ready botSetupId is g
     name: "客服助手",
     description: "售前咨询",
     botSetupId: "setup-1",
-    newBot: true,
   });
   assert.equal(result.ok, true);
   assert.equal(result.structured.threadId, "thread-setup");
@@ -714,7 +712,6 @@ test("spawnInstance surfaces a bind failure as instance-created-but-unbound", as
     fetchImpl,
   });
   const result = await api.spawnInstance({
-    newBot: true,
     appId: "cli_x",
     appSecret: "secret",
   });
@@ -737,7 +734,6 @@ test("spawnInstance ignores a legacy initialInstruction and never sends input", 
     fetchImpl,
   });
   const result = await api.spawnInstance({
-    newBot: true,
     appId: "cli_x",
     appSecret: "secret",
     initialInstruction: "你好，请介绍你能做什么",
@@ -832,7 +828,6 @@ test("a config file added after startup still gives spawn its long timeout", asy
   let spawned;
   try {
     spawned = await api.spawnInstance({
-      newBot: true,
       appId: "cli_x",
       appSecret: "secret",
     });

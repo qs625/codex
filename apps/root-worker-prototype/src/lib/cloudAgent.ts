@@ -16,20 +16,16 @@ export type CloudAgentRow = {
   /** Optional client-visible parent instance id; absent means a root row. */
   parentThreadId?: string | null;
   sandboxSessionId: string;
-  endpointUrl: string;
   name: string;
-  description: string;
   botName: string;
   appId: string;
   profileName: string;
   identity: CloudAgentIdentity;
-  statusRaw: string;
   status: CloudAgentStatus;
   statusLabel: string;
   userExpiryLabel: string;
   /** Typed expiry flag: prefer the backend's `user_expired`, else its label. */
   userExpired: boolean;
-  userExpiresAt: string | null;
   createdAt: string;
   feishuUrl: string | null;
   errorCode: string;
@@ -43,7 +39,6 @@ export type CloudAgentProfile = {
   botReady: boolean;
   userReady: boolean;
   userExpiryLabel: string;
-  expiresAt: string | null;
 };
 
 export type CloudAgentDeviceAuth = {
@@ -102,7 +97,6 @@ export type CloudAgentSpawnInput = {
   appId?: string;
   appSecret?: string;
   botSetupId?: string;
-  newBot?: boolean;
 };
 
 export type CloudAgentApi = {
@@ -170,16 +164,13 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
       value.parent_thread_id ?? value.parentThreadId ?? value.parent_instance_id ?? value.parentInstanceId,
     ),
     sandboxSessionId: text(value.sandbox_session_id ?? value.sandboxSessionId),
-    endpointUrl: text(value.endpoint_url ?? value.endpointUrl),
     // The control service does not persist an agent name yet; never present the
     // thread id as if it were the user-chosen name.
     name: text(value.name ?? value.agent_name ?? value.agentName),
-    description: text(value.description),
     botName: text(value.bot_name ?? value.botName),
     appId: text(value.app_id ?? value.appId),
     profileName: text(value.profile_name ?? value.profileName),
     identity: normalizeIdentity(value.identity),
-    statusRaw,
     status,
     statusLabel: statusRaw,
     userExpiryLabel: text(value.user_expiry_label ?? value.userExpiryLabel),
@@ -187,7 +178,6 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
       value.user_expired === true ||
       value.userExpired === true ||
       text(value.user_expiry_label ?? value.userExpiryLabel) === "已过期",
-    userExpiresAt: stringOrNull(value.user_expires_at ?? value.userExpiresAt),
     createdAt: text(value.created_at ?? value.createdAt),
     feishuUrl: stringOrNull(value.feishu_url ?? value.feishuUrl),
     errorCode: text(value.error_code ?? value.errorCode),
@@ -230,7 +220,6 @@ export function normalizeProfileList(payload: unknown): CloudAgentProfile[] {
         botReady: profile.bot_ready === true || profile.botReady === true,
         userReady: profile.user_ready === true || profile.userReady === true,
         userExpiryLabel: text(profile.user_expiry_label ?? profile.userExpiryLabel),
-        expiresAt: stringOrNull(profile.expires_at ?? profile.expiresAt),
       };
     })
     .filter((profile) => profile.name);
@@ -259,16 +248,6 @@ export function cloudAgentTone(row: CloudAgentRow): CloudAgentTone {
 export function cloudAgentDotTone(row: CloudAgentRow): CloudAgentTone {
   const tone = cloudAgentTone(row);
   return tone === "failed" ? "stopped" : tone;
-}
-
-export function cloudAgentIdentityLabel(row: CloudAgentRow): string {
-  if (row.identity === "bot") {
-    return "bot";
-  }
-  if (row.identity === "bot+user") {
-    return row.userExpired ? "user 已过期" : "user 已授权";
-  }
-  return "—";
 }
 
 function isUserExpired(row: CloudAgentRow): boolean {

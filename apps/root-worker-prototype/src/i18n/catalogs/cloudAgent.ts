@@ -55,9 +55,6 @@ export const en = {
   emptyNoInstancesBody: "Create one to bind a Feishu bot and start a thread.",
   unnamedAgent: "Unnamed agent",
   unboundBot: "No bot bound",
-  sidebarUserExpired: "user · expired",
-  sidebarUserAuthorized: "user · {{label}}",
-  sidebarUserReady: "authorized",
   errorTitle: "Could not load cloud Agents",
   errorRetry: "Retry",
   errorNotConfigured:
@@ -252,9 +249,6 @@ export const zhCN = {
   emptyNoInstancesBody: "新建一个即可绑定飞书 bot 并启动 thread。",
   unnamedAgent: "未命名 Agent",
   unboundBot: "未绑定 bot",
-  sidebarUserExpired: "user · 已过期",
-  sidebarUserAuthorized: "user · {{label}}",
-  sidebarUserReady: "已授权",
   errorTitle: "云端 Agent 列表加载失败",
   errorRetry: "重试",
   errorNotConfigured:

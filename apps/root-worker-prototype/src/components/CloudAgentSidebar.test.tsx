@@ -27,14 +27,11 @@ function makeRow(
     threadId,
     parentThreadId: parentThreadId ?? null,
     sandboxSessionId: "session",
-    endpointUrl: "https://example.test",
     name,
-    description: "",
     botName: "bot",
     appId: "app",
     profileName: "profile",
     identity: "bot",
-    statusRaw: "running",
     status: "running",
     statusLabel: "running",
     createdAt: "2026-12-20T00:00:00Z",
@@ -206,9 +203,5 @@ test("cloud sidebar uses the local VS Code guide geometry and the shared centere
   assert.match(
     cloudCss,
     /\.cloud-agent-create-dialog-root \.cloud-agent-wizard-aside \{[\s\S]*display: none;/,
-  );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-create-dialog-root \.cloud-agent-confirm-layer \{[\s\S]*z-index: 96;/,
   );
 });

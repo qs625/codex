@@ -143,7 +143,6 @@ declare global {
         appId?: string;
         appSecret?: string;
         botSetupId?: string;
-        newBot?: boolean;
       }) => Promise<unknown>;
       startCloudAgentBotSetup: (name: string) => Promise<unknown>;
       pollCloudAgentBotSetup: (setupId: string) => Promise<unknown>;

@@ -157,7 +157,7 @@ test("creating a bot opens the authorization flow and shows a QR code", { timeou
     await waiting.waitFor();
     await waiting.locator("img").waitFor();
     assert.equal(await waiting.locator("img").count(), 1);
-    assert.equal(await page.locator(".cloud-agent-secret-field input").count(), 0);
+    assert.equal(await page.locator(".cloud-agent-bind input[type=\"password\"]").count(), 0);
     assert.equal(await page.getByRole("button", { name: "跳过，稍后绑定" }).isEnabled(), true);
     const created = page.locator(".cloud-agent-saved-bot");
     await created.waitFor();

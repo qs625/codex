@@ -60,8 +60,7 @@
 }
 
 .cloud-agent-secondary,
-.cloud-agent-primary,
-.cloud-agent-danger {
+.cloud-agent-primary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -88,15 +87,8 @@
   color: #fff;
 }
 
-.cloud-agent-danger {
-  border-color: #b91c1c;
-  background: #b91c1c;
-  color: #fff;
-}
-
 .cloud-agent-secondary:disabled,
-.cloud-agent-primary:disabled,
-.cloud-agent-danger:disabled {
+.cloud-agent-primary:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -730,10 +722,6 @@
   }
 }
 
-.cloud-agent-create-dialog-root .cloud-agent-confirm-layer {
-  z-index: 96;
-}
-
 /* Wizard */
 .cloud-agent-wizard-layer {
   position: absolute;
@@ -1028,30 +1016,6 @@
   background: #fafaf9;
 }
 
-.cloud-agent-new-bot ol {
-  margin: 0 0 10px;
-  padding-left: 18px;
-  color: #57534e;
-  font-size: 12.5px;
-  line-height: 1.9;
-}
-
-.cloud-agent-new-bot li.done {
-  color: #16a34a;
-}
-
-.cloud-agent-new-bot-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.cloud-agent-secret-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .cloud-agent-saved-bot {
   margin-top: 10px !important;
   color: #166534 !important;
@@ -1116,42 +1080,6 @@
 .cloud-agent-wizard-actions {
   display: flex;
   gap: 8px;
-}
-
-.cloud-agent-confirm-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(12, 12, 14, 0.32);
-}
-
-.cloud-agent-confirm {
-  width: min(360px, calc(100vw - 40px));
-  padding: 18px 20px;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.2);
-}
-
-.cloud-agent-confirm h3 {
-  margin: 0 0 6px;
-  font-size: 15px;
-}
-
-.cloud-agent-confirm p {
-  margin: 0;
-  color: #78716c;
-  font-size: 12.5px;
-}
-
-.cloud-agent-confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
 }
 
 /* User auth */
