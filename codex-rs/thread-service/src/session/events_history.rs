@@ -4197,6 +4197,7 @@ impl Session {
         state.replace_in_memory_history_for_compact_prefix(items);
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn reference_context_item(&self) -> Option<TurnContextItem> {
         let state = self.state.lock().await;
         state.reference_context_item()
