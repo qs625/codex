@@ -29,6 +29,7 @@ export function refreshCloudAuthStatus(): Promise<void> {
   const bridge =
     typeof window === "undefined" ? undefined : window.codexDesktop;
   if (!bridge?.cloudStatus) {
+    requestSequence += 1;
     publish({ state: "loggedOut", username: null });
     return Promise.resolve();
   }
@@ -107,6 +108,7 @@ export function useCloudAuthStatus(): CloudAuthStatus {
 /// Directly publish a known auth result (login/logout responses) so both the
 /// sidebar and the account page update without waiting for a round trip.
 export function setCloudAuthStatus(next: CloudAuthStatus) {
+  requestSequence += 1;
   snapshot = next;
   for (const listener of listeners) {
     listener();

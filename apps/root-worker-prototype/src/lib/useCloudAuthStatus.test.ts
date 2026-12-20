@@ -7,14 +7,18 @@ import {
   subscribeCloudAuthStatusForTests,
 } from "./useCloudAuthStatus";
 
-function installFakeWindow() {
+function installFakeWindow(
+  cloudStatus?: () => Promise<{ loggedIn: boolean; username: string | null }>,
+) {
   const listeners = new Map<string, Set<(event: Event) => void>>();
   const statusCalls: string[] = [];
   const fakeWindow = {
     codexDesktop: {
       cloudStatus: async () => {
         statusCalls.push("cloudStatus");
-        return { loggedIn: false, username: null };
+        return cloudStatus
+          ? cloudStatus()
+          : { loggedIn: false, username: null };
       },
     },
     addEventListener(type: string, listener: (event: Event) => void) {
@@ -65,6 +69,40 @@ test("broadcastCloudAuthChanged refreshes once when listeners are present", asyn
   } finally {
     unsubscribeFirst();
     unsubscribeSecond();
+    fake.restore();
+  }
+});
+
+test("a stale cloudStatus refresh cannot overwrite a direct auth status update", async () => {
+  let resolveStatus: (
+    value: { loggedIn: boolean; username: string | null },
+  ) => void = () => {};
+  const pendingStatus = new Promise<{
+    loggedIn: boolean;
+    username: string | null;
+  }>((resolve) => {
+    resolveStatus = resolve;
+  });
+  const fake = installFakeWindow(() => pendingStatus);
+  setCloudAuthStatusForTests({ state: "loading", username: null });
+  let notifications = 0;
+  const unsubscribe = subscribeCloudAuthStatusForTests(() => {
+    notifications += 1;
+  });
+  try {
+    await flushPromises();
+    assert.deepEqual(fake.statusCalls, ["cloudStatus"]);
+
+    setCloudAuthStatusForTests({ state: "loggedIn", username: "alice" });
+    assert.equal(notifications, 1);
+    notifications = 0;
+
+    resolveStatus({ loggedIn: false, username: null });
+    await flushPromises();
+
+    assert.equal(notifications, 0);
+  } finally {
+    unsubscribe();
     fake.restore();
   }
 });

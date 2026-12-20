@@ -2674,21 +2674,6 @@ ipcMain.handle(
   },
 );
 
-ipcMain.handle("codex:terminal:terminate", async (event, tabId) => {
-  const panel = terminalPanelForEvent(event);
-  const tab = requireTerminalTab(panel, tabId);
-  if (!terminalTabSupports(tab, "terminate")) {
-    throw new Error(
-      "Terminal termination is not supported by this execution environment",
-    );
-  }
-  await appServerClient.request(
-    "terminal/session/terminate",
-    terminalControlTarget(panel, tab),
-  );
-  return { ok: true };
-});
-
 ipcMain.handle("codex:readLocalFile", async (event, target, options = {}) => {
   const window = applicationWindowForEvent(windows, event);
   const selectedThreadId = window
@@ -2885,40 +2870,6 @@ ipcMain.handle("codex:userInput:cancel", async (_event, payload) => {
     return { ok: false, code: "invalid_arguments" };
   }
   return userInputBroker.cancel(requestId, "cancelled");
-});
-
-ipcMain.handle("codex:requestMicrophoneAccess", async () => {
-  if (process.platform !== "darwin") {
-    return {
-      granted: true,
-      status: "granted",
-      platform: process.platform,
-    };
-  }
-
-  const before = systemPreferences.getMediaAccessStatus("microphone");
-  if (before === "granted") {
-    return {
-      granted: true,
-      status: before,
-      platform: process.platform,
-    };
-  }
-  if (before === "denied" || before === "restricted") {
-    return {
-      granted: false,
-      status: before,
-      platform: process.platform,
-    };
-  }
-
-  const granted = await systemPreferences.askForMediaAccess("microphone");
-  const after = systemPreferences.getMediaAccessStatus("microphone");
-  return {
-    granted: granted || after === "not-determined",
-    status: after,
-    platform: process.platform,
-  };
 });
 
 let payloadWindowActivationPromise = null;
