@@ -8,6 +8,7 @@
 
 const { errorMessage } = require("./errorMessage.cjs");
 const { trimmed, typedError } = require("./textNormalize.cjs");
+const { requestControlJson } = require("./cloudControlHttp.cjs");
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 // Sandbox provisioning can take well over a minute (observed ~5-13s startup,
@@ -521,71 +522,13 @@ function mapThrownError(error) {
 /// Calls one console HTTP endpoint with the signed-in control session cookie.
 /// The cookie never leaves this process and never appears in a typed error.
 async function callControlHttp(pathname, options = {}) {
-  const { SESSION_COOKIE_NAME, controlWebBase, redactUrls } = require("./cloudAuth.cjs");
-  const env = options.env ?? process.env;
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const session = options.session ?? "";
-  if (!session) {
-    return typedError("login_required", "Sign in to the cloud service first.");
-  }
-  const config = options.config ?? resolveControlConfig(env);
-  if (!config.ok) {
-    return typedError(config.code, config.message ?? "control service is not configured", {
-      missing: config.missing,
-      ...(config.path ? { path: config.path } : {}),
-    });
-  }
-  const base = controlWebBase(config.url);
-  if (!base) {
-    return typedError("not_configured", "control service is not configured");
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response;
-  try {
-    response = await fetchImpl(`${base}${pathname}`, {
-      method: options.method ?? "GET",
-      headers: {
-        Accept: "application/json",
-        ...(options.body !== undefined
-          ? { "Content-Type": "application/json" }
-          : {}),
-        Cookie: `${SESSION_COOKIE_NAME}=${session}`,
-      },
-      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-      signal: controller.signal,
-    });
-  } catch (error) {
-    return typedError(
-      error?.name === "AbortError" ? "timeout" : "unreachable",
-      error?.name === "AbortError"
-        ? "control service did not respond in time"
-        : "Could not reach the control service",
-    );
-  } finally {
-    clearTimeout(timer);
-  }
-  let body = null;
-  try {
-    body = await response.json();
-  } catch {
-    body = null;
-  }
-  if (response.status === 401) {
-    return typedError("login_required", "Cloud sign-in is required or has expired. Sign in again.");
-  }
-  if (!response.ok) {
-    return typedError(
-      (body && typeof body.code === "string" && body.code) || "http_error",
-      redactUrls(
-        (body && typeof body.message === "string" && body.message) ||
-          `control service returned HTTP ${response.status}`,
-      ),
-      { status: response.status },
-    );
-  }
-  return { ok: true, data: body };
+  const response = await requestControlJson(pathname, {
+    ...options,
+    resolveConfig: resolveControlConfig,
+    timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    defaultErrorCode: "http_error",
+  });
+  return response.ok ? { ok: true, data: response.body } : response;
 }
 
 /// Calls one control tool. Always resolves; never throws.
