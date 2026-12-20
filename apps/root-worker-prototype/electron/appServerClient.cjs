@@ -584,7 +584,6 @@ module.exports = {
   prepareAppServerWorkspace,
   readTokenFile,
   resolveDefaultAppServerBinary,
-  resolveAppServerCommand,
   resolveAppServerLaunch,
   refreshMobileConnectionInfo,
   resolveLanEndpoint,
@@ -735,14 +734,6 @@ function runAppServerPreparationCommand(command, args, options = {}) {
     );
   }
   return result.stdout ?? "";
-}
-
-function resolveAppServerCommand(baseEnv = process.env) {
-  return (
-    baseEnv.APP_SERVER_CMD ??
-    baseEnv.CODEX_APP_SERVER_CMD ??
-    `${resolveDefaultAppServerBinary()} --listen stdio://`
-  );
 }
 
 function prepareAppServerWorkspace(env, options = {}) {

@@ -5186,59 +5186,6 @@ function requestFatalPayloadExit(error) {
   void handleStartupError(error);
 }
 
-function reloadWindowRenderer(window) {
-  return new Promise((resolve, reject) => {
-    const webContents = rootContentsForWindow(window);
-    if (webContents.isDestroyed()) {
-      reject(new Error("Renderer webContents is destroyed"));
-      return;
-    }
-    const cleanup = () => {
-      webContents.removeListener("did-finish-load", handleFinish);
-      webContents.removeListener("did-fail-load", handleFail);
-    };
-    const handleFinish = () => {
-      cleanup();
-      resolve();
-    };
-    const handleFail = (
-      _event,
-      _errorCode,
-      errorDescription,
-      _url,
-      isMainFrame,
-    ) => {
-      if (!isMainFrame) {
-        return;
-      }
-      cleanup();
-      reject(new Error(errorDescription || "Renderer reload failed"));
-    };
-    webContents.once("did-finish-load", handleFinish);
-    webContents.on("did-fail-load", handleFail);
-    try {
-      if (!isDev) {
-        void getRendererOutputCapture().then((capture) => {
-          const mode = capture?.entryMode(webContents, false);
-          return webContents.loadFile(
-            builtRendererPath(), mode ? { query: { rendererOutputTrace: mode } } : undefined,
-          );
-        }).catch((error) => {
-          cleanup();
-          reject(error);
-        });
-      } else if (typeof webContents.reloadIgnoringCache === "function") {
-        webContents.reloadIgnoringCache();
-      } else {
-        webContents.reload();
-      }
-    } catch (error) {
-      cleanup();
-      reject(error);
-    }
-  });
-}
-
 function getAutoResumeCoordinator() {
   if (!autoResumeCoordinator) {
     autoResumeCoordinator = createThreadAutoResumeCoordinator({
