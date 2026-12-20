@@ -939,10 +939,10 @@ async fn list_tools_for_server_matches_list_all_tools_filtered_to_that_server() 
 }
 
 /// Even when a cross-server name collision makes `normalize_tools_for_model`
-/// rename the apps tool, the apps section only reads connector metadata, so the
-/// derived connectors must still be identical to the full-listing subset.
+/// rename the apps tool, the single-server listing must keep the same tool
+/// identity as the full-listing subset.
 #[tokio::test]
-async fn list_tools_for_server_keeps_apps_connectors_under_cross_server_name_collision() {
+async fn list_tools_for_server_keeps_tool_identity_under_cross_server_name_collision() {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
@@ -998,11 +998,6 @@ async fn list_tools_for_server_keeps_apps_connectors_under_cross_server_name_col
     assert_ne!(
         single[0].callable_namespace, full_subset[0].callable_namespace,
         "fixture must exercise a cross-server rename"
-    );
-    assert_eq!(
-        crate::accessible_connectors_from_mcp_tools(&single),
-        crate::accessible_connectors_from_mcp_tools(&full_subset),
-        "connector metadata consumed by the apps section must be unchanged"
     );
 }
 

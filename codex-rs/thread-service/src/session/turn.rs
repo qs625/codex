@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -7,9 +6,7 @@ use std::sync::atomic::Ordering;
 use approval_service_api::is_guardian_reviewer_source;
 use feedback_api::feedback_tags;
 use features::Feature;
-use skill_service_api::SkillLoadOutcome;
 use skill_service_api::collect_explicit_app_ids_from_messages;
-use skill_service_api::filter_connectors_for_user_messages;
 use skill_service_api::injection::SkillInjections;
 use skill_service_api::injection::SkillInvocationType;
 use skill_service_api::injection::build_skill_injections;
@@ -24,7 +21,6 @@ use crate::client_common::PromptBuildParams;
 use crate::client_common::ResponseEvent;
 use crate::client_common::build_prompt;
 use crate::compact::InitialContextInjection;
-use crate::compact::collect_user_messages;
 use crate::emit_thread_skills_update;
 use crate::mentions::build_skill_name_counts;
 use crate::parse_turn_item;
@@ -468,9 +464,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         Arc::clone(&turn_context),
         Arc::downgrade(&session_capability),
         &initial_tool_input,
-        &explicitly_enabled_connectors,
-        skills_outcome,
-        Some(&skill_name_counts_lower),
         &cancellation_token,
     )
     .await
@@ -644,7 +637,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
 
     track_turn_resolved_config_analytics(&sess, &turn_context, &input).await;
 
-    let skills_outcome = Some(turn_context.turn_skills.outcome.as_ref());
     let mut last_agent_message: Option<String> = None;
     let mut stop_hook_active = false;
     let mut context_window_compact_recovery_attempts = 0;
@@ -817,9 +809,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 Arc::clone(&turn_context),
                 Arc::downgrade(&session_capability),
                 &sampling_request_input,
-                &explicitly_enabled_connectors,
-                skills_outcome,
-                Some(&skill_name_counts_lower),
                 &cancellation_token,
             )
             .await
@@ -843,8 +832,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             client_session: &mut *client_session,
             turn_metadata_header: turn_metadata_header.as_deref(),
             input: sampling_request_input,
-            explicitly_enabled_connectors: &explicitly_enabled_connectors,
-            skills_outcome,
             cancellation_token: cancellation_token.child_token(),
             assistant_message_display_id: None,
         })
@@ -1563,8 +1550,6 @@ pub(crate) async fn run_sampling_request(
         client_session,
         turn_metadata_header,
         input,
-        explicitly_enabled_connectors,
-        skills_outcome,
         cancellation_token,
         assistant_message_display_id,
     } = request;
@@ -1578,8 +1563,6 @@ pub(crate) async fn run_sampling_request(
         client_session,
         turn_metadata_header,
         input,
-        explicitly_enabled_connectors,
-        skills_outcome,
         cancellation_token,
         assistant_message_display_id,
     })
@@ -1598,8 +1581,6 @@ async fn run_sampling_request_inner(
         client_session,
         turn_metadata_header,
         input,
-        explicitly_enabled_connectors,
-        skills_outcome,
         cancellation_token,
         assistant_message_display_id,
     } = request;
@@ -1616,9 +1597,6 @@ async fn run_sampling_request_inner(
                 Arc::clone(&turn_context),
                 Arc::downgrade(&session_capability),
                 &input,
-                explicitly_enabled_connectors,
-                skills_outcome,
-                None,
                 &cancellation_token,
             )
             .await?,
@@ -2255,9 +2233,6 @@ pub(crate) async fn built_tools(
     turn_context: Arc<TurnContext>,
     session_capability: std::sync::Weak<dyn thread_service_api::ThreadContextCapability>,
     input: &[ResponseItem],
-    explicitly_enabled_connectors: &HashSet<String>,
-    skills_outcome: Option<&SkillLoadOutcome>,
-    precomputed_skill_name_counts_lower: Option<&HashMap<String, usize>>,
     cancellation_token: &CancellationToken,
 ) -> ProtocolResult<TurnToolInputs> {
     let mcp_connection_manager = sess.services.mcp_connection_manager.read().await;
@@ -2268,40 +2243,8 @@ pub(crate) async fn built_tools(
         .await
         .map_err(|_| ProtocolErr::TurnAborted)?;
     drop(mcp_connection_manager);
-    let mut effective_explicitly_enabled_connectors = explicitly_enabled_connectors.clone();
-    effective_explicitly_enabled_connectors.extend(sess.get_connector_selection().await);
-
-    // Accessible connector discovery was only ever sourced from the removed
-    // host-owned `codex_apps` server, so it is always empty now.
-    let connectors = sess
-        .services
-        .mcp_service
-        .list_accessible_connectors(&all_mcp_tools, &turn_context.config);
-
-    let explicitly_enabled = {
-        let skill_name_counts_lower =
-            borrow_or_build_skill_name_counts_lower(precomputed_skill_name_counts_lower, || {
-                skills_outcome.map_or_else(HashMap::new, |outcome| {
-                    build_skill_name_counts(&outcome.skills, &outcome.disabled_paths).1
-                })
-            });
-
-        let user_messages = collect_user_messages(input);
-        let user_message_refs = user_messages
-            .iter()
-            .map(std::convert::AsRef::as_ref)
-            .collect::<Vec<_>>();
-        filter_connectors_for_user_messages(
-            &connectors,
-            &user_message_refs,
-            &effective_explicitly_enabled_connectors,
-            skill_name_counts_lower.as_ref(),
-        )
-    };
     let mcp_tool_exposure = sess.services.mcp_service.build_tool_exposure(
         &all_mcp_tools,
-        Some(connectors.as_slice()),
-        explicitly_enabled.as_slice(),
         &turn_context.config,
         &turn_context.tools_config,
     );
@@ -2332,13 +2275,6 @@ pub(crate) async fn built_tools(
         deferred_mcp_tools,
         expose_model_visible_tools: true,
     })
-}
-
-fn borrow_or_build_skill_name_counts_lower(
-    precomputed: Option<&HashMap<String, usize>>,
-    build: impl FnOnce() -> HashMap<String, usize>,
-) -> Cow<'_, HashMap<String, usize>> {
-    precomputed.map_or_else(|| Cow::Owned(build()), Cow::Borrowed)
 }
 
 pub(crate) struct TurnToolInputs {
@@ -2797,8 +2733,6 @@ pub(crate) struct SamplingRequest<'a> {
     pub(crate) client_session: &'a mut dyn model_service_api::ModelTurnClientApi,
     pub(crate) turn_metadata_header: Option<&'a str>,
     pub(crate) input: Vec<ResponseItem>,
-    pub(crate) explicitly_enabled_connectors: &'a HashSet<String>,
-    pub(crate) skills_outcome: Option<&'a SkillLoadOutcome>,
     pub(crate) cancellation_token: CancellationToken,
     pub(crate) assistant_message_display_id: Option<String>,
 }

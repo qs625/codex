@@ -151,32 +151,13 @@ impl McpSkillDependencyHost for ServiceMcpSkillDependencyHost<'_> {
 }
 
 impl McpServiceApi for McpService {
-    fn list_accessible_connectors(
-        &self,
-        all_mcp_tools: &[ToolInfo],
-        config: &config_service::Config,
-    ) -> Vec<connectors_api::AppInfo> {
-        crate::with_app_enabled_state(
-            crate::accessible_connectors_from_mcp_tools(all_mcp_tools),
-            config,
-        )
-    }
-
     fn build_tool_exposure(
         &self,
         all_mcp_tools: &[ToolInfo],
-        connectors: Option<&[connectors_api::AppInfo]>,
-        explicitly_enabled_connectors: &[connectors_api::AppInfo],
         config: &config_service::Config,
         tools_config: &tool_config::ToolsConfig,
     ) -> McpToolExposure {
-        crate::build_mcp_tool_exposure(
-            all_mcp_tools,
-            connectors,
-            explicitly_enabled_connectors,
-            config,
-            tools_config,
-        )
+        crate::build_mcp_tool_exposure(all_mcp_tools, config, tools_config)
     }
 
     fn maybe_prompt_and_install_mcp_dependencies<'a>(

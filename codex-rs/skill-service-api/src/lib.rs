@@ -13,7 +13,6 @@ pub mod render;
 pub const TOOL_MENTION_SIGIL: char = '$';
 
 pub use app_mentions::collect_explicit_app_ids_from_messages;
-pub use app_mentions::filter_connectors_for_user_messages;
 pub use config_layers::SkillConfigLayerEntry;
 pub use config_layers::SkillConfigLayerStack;
 pub use config_layers::SkillConfigLayerStackOrdering;

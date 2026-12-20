@@ -383,7 +383,6 @@ async fn run_compact_task_inner_impl(
     client_session.begin_request_transport();
     // Reuse the owning turn's client session so sticky routing and websocket incremental
     // request state match an ordinary Responses request.
-    let explicitly_enabled_connectors = std::collections::HashSet::new();
     let turn_diff_tracker = Arc::new(tokio::sync::Mutex::new(
         thread_service_api::TurnDiffTracker::default(),
     ));
@@ -395,7 +394,6 @@ async fn run_compact_task_inner_impl(
         deferred_mcp_tools: Vec::new(),
         expose_model_visible_tools: false,
     });
-    let skills_outcome = Some(turn_context.turn_skills.outcome.as_ref());
     let mut isolated_compacted_message = None;
     let mut sampled_compacted_message = None;
     let mut summary_retry_issued = false;
@@ -469,8 +467,6 @@ async fn run_compact_task_inner_impl(
                 client_session,
                 turn_metadata_header: turn_metadata_header.as_deref(),
                 input: turn_input,
-                explicitly_enabled_connectors: &explicitly_enabled_connectors,
-                skills_outcome,
                 cancellation_token: cancellation_token.child_token(),
                 assistant_message_display_id: sampled_compacted_message
                     .is_none()
@@ -1619,10 +1615,6 @@ pub(crate) fn compaction_status_from_result<T>(result: &ProtocolResult<T>) -> Co
         Err(ProtocolErr::Interrupted | ProtocolErr::TurnAborted) => CompactionStatus::Interrupted,
         Err(_) => CompactionStatus::Failed,
     }
-}
-
-pub(crate) fn collect_user_messages(items: &[ResponseItem]) -> Vec<std::borrow::Cow<'_, str>> {
-    context_manager::collect_compaction_user_messages(items, Some(SUMMARY_PREFIX))
 }
 
 pub(crate) fn is_summary_message(message: &str) -> bool {

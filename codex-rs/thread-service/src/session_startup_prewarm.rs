@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -309,9 +308,6 @@ pub(crate) async fn schedule_startup_prewarm_inner(
         Arc::clone(&startup_turn_context),
         Arc::downgrade(&session_capability),
         &[],
-        &HashSet::new(),
-        /*skills_outcome*/ None,
-        /*precomputed_skill_name_counts_lower*/ None,
         &startup_cancellation_token,
     )
     .await?;

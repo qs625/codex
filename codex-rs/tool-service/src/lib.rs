@@ -563,8 +563,6 @@ mod dispatch_inventory_tests {
             .config;
         let exposure = mcp_service::build_mcp_tool_exposure(
             &mcp_tools,
-            None,
-            &[],
             &config,
             tools_config,
         );
