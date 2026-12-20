@@ -12,7 +12,6 @@ use tokio::process::ChildStdout;
 use tokio::sync::OnceCell;
 
 use anyhow::Context;
-use app_server_protocol::AppsListParams;
 use app_server_protocol::CancelLoginAccountParams;
 use app_server_protocol::ClientInfo;
 use app_server_protocol::ClientLifecycleRegisterParams;
@@ -27,7 +26,6 @@ use app_server_protocol::ConfigBatchWriteParams;
 use app_server_protocol::ConfigReadParams;
 use app_server_protocol::ConfigValueWriteParams;
 use app_server_protocol::ExperimentalFeatureListParams;
-use app_server_protocol::FeedbackUploadParams;
 use app_server_protocol::FsCopyParams;
 use app_server_protocol::FsCreateDirectoryParams;
 use app_server_protocol::FsGetMetadataParams;
@@ -55,17 +53,13 @@ use app_server_protocol::MockExperimentalMethodParams;
 use app_server_protocol::ModelListParams;
 use app_server_protocol::ModelProviderCapabilitiesReadParams;
 use app_server_protocol::ProcessKillParams;
-use app_server_protocol::ProcessResizePtyParams;
 use app_server_protocol::ProcessSpawnParams;
-use app_server_protocol::ProcessWriteStdinParams;
 use app_server_protocol::RequestId;
 use app_server_protocol::ReviewStartParams;
 use app_server_protocol::SendAddCreditsNudgeEmailParams;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::SkillsListParams;
-use app_server_protocol::ThreadApproveGuardianDeniedActionParams;
 use app_server_protocol::ThreadArchiveParams;
-use app_server_protocol::ThreadBackgroundTerminalsCleanParams;
 use app_server_protocol::ThreadClientRecoveryRecordParams;
 use app_server_protocol::ThreadCompactStartParams;
 use app_server_protocol::ThreadForkParams;
@@ -152,19 +146,6 @@ impl McpProcess {
 
     pub async fn new_without_managed_config(codex_home: &Path) -> anyhow::Result<Self> {
         Self::new_with_env(codex_home, &[(DISABLE_MANAGED_CONFIG_ENV_VAR, Some("1"))]).await
-    }
-
-    pub async fn new_without_managed_config_with_env(
-        codex_home: &Path,
-        env_overrides: &[(&str, Option<&str>)],
-    ) -> anyhow::Result<Self> {
-        let mut all_env_overrides = vec![(DISABLE_MANAGED_CONFIG_ENV_VAR, Some("1"))];
-        all_env_overrides.extend_from_slice(env_overrides);
-        Self::new_with_env(codex_home, &all_env_overrides).await
-    }
-
-    pub async fn new_with_args(codex_home: &Path, args: &[&str]) -> anyhow::Result<Self> {
-        Self::new_with_env_and_args(codex_home, &[], args).await
     }
 
     /// Creates a new MCP process, allowing tests to override or remove
@@ -370,14 +351,6 @@ impl McpProcess {
             .await
     }
 
-    /// Send a `feedback/upload` JSON-RPC request.
-    pub async fn send_feedback_upload_request(
-        &mut self,
-        params: FeedbackUploadParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("feedback/upload", params).await
-    }
-
     /// Send a `thread/start` JSON-RPC request.
     pub async fn send_thread_start_request(
         &mut self,
@@ -449,24 +422,6 @@ impl McpProcess {
         params: ThreadCompactStartParams,
     ) -> anyhow::Result<i64> {
         self.send_params_request("thread/compact/start", params)
-            .await
-    }
-
-    /// Send a `thread/backgroundTerminals/clean` JSON-RPC request.
-    pub async fn send_thread_background_terminals_clean_request(
-        &mut self,
-        params: ThreadBackgroundTerminalsCleanParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("thread/backgroundTerminals/clean", params)
-            .await
-    }
-
-    /// Send a `thread/approveGuardianDeniedAction` JSON-RPC request.
-    pub async fn send_thread_approve_guardian_denied_action_request(
-        &mut self,
-        params: ThreadApproveGuardianDeniedActionParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("thread/approveGuardianDeniedAction", params)
             .await
     }
 
@@ -581,11 +536,6 @@ impl McpProcess {
     pub async fn send_remote_control_disable_request(&mut self) -> anyhow::Result<i64> {
         self.send_request("remoteControl/disable", /*params*/ None)
             .await
-    }
-
-    /// Send an `app/list` JSON-RPC request.
-    pub async fn send_apps_list_request(&mut self, params: AppsListParams) -> anyhow::Result<i64> {
-        self.send_params_request("app/list", params).await
     }
 
     /// Send an `mcpServer/resource/read` JSON-RPC request.
@@ -720,22 +670,6 @@ impl McpProcess {
         params: ProcessSpawnParams,
     ) -> anyhow::Result<i64> {
         self.send_params_request("process/spawn", params).await
-    }
-
-    /// Send a `process/writeStdin` JSON-RPC request.
-    pub async fn send_process_write_stdin_request(
-        &mut self,
-        params: ProcessWriteStdinParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("process/writeStdin", params).await
-    }
-
-    /// Send a `process/resizePty` JSON-RPC request.
-    pub async fn send_process_resize_pty_request(
-        &mut self,
-        params: ProcessResizePtyParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("process/resizePty", params).await
     }
 
     /// Send a `process/kill` JSON-RPC request.

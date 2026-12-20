@@ -566,7 +566,7 @@ fn keeps_inter_agent_json_assistant_message_as_agent_message() {
 #[test]
 fn skips_unnamed_image_label_text() {
     let image_url = "data:image/png;base64,abc".to_string();
-    let label = protocol::models::image_open_tag_text();
+    let label = "<image>".to_string();
     let user_text = "Please review this image.".to_string();
 
     let item = ResponseItem::Message {
