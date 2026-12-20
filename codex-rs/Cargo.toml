@@ -31,7 +31,6 @@ members = [
     "cloud-requirements",
     "command-service",
     "command-service-api",
-    "connectors",
     "connectors-api",
     "config",
     "config-permissions",
@@ -184,7 +183,6 @@ config-toml = { path = "config-toml" }
 config-types = { path = "config-types" }
 context-manager = { path = "context-manager" }
 context-usage = { path = "context-usage" }
-connectors = { path = "connectors" }
 connectors-api = { path = "connectors-api" }
 skill-service-api = { path = "skill-service-api" }
 skill-service = { path = "skill-service" }

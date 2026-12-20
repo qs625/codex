@@ -925,23 +925,6 @@ impl Session {
             .await
     }
 
-    pub async fn fetch_accessible_connectors_from_mcp_tools(
-        &self,
-        turn: &TurnContext,
-        auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
-    ) -> anyhow::Result<Vec<connectors_api::AppInfo>> {
-        self.services
-            .mcp_service
-            .fetch_accessible_connectors(
-                turn.config.as_ref(),
-                auth_snapshot,
-                self.services.environment_manager.as_ref(),
-                self.services.mcp_auth_runtime.as_ref(),
-                self.services.mcp_connection_runtime_factory.as_ref(),
-            )
-            .await
-    }
-
     pub async fn persist_codex_app_tool_approval_for_turn(
         &self,
         turn: &TurnContext,

@@ -7,7 +7,6 @@ use config_service::Config;
 use connectors_api::AppInfo;
 use exec_server_api::ExecEnvironment;
 use mcp_service_api::McpAppUsageMetadata;
-use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
 use mcp_service_api::McpConnectionRuntimeStart;
 use mcp_service_api::McpConnectionRuntimeStartRequest;
@@ -81,34 +80,12 @@ pub trait McpServiceApi: Send + Sync + 'static {
         auth_context: Option<&'a mcp_types::AppsAuthContext>,
     ) -> McpRuntimeFuture<'a, HashMap<String, EffectiveMcpServer>>;
 
-    fn fetch_accessible_connectors<'a>(
-        &self,
-        config: &'a Config,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-        environment_provider: &'a dyn exec_server_api::ExecEnvironmentProvider,
-        mcp_auth_runtime: &'a dyn McpAuthRuntime,
-        mcp_connection_runtime_factory: &'a dyn McpConnectionRuntimeFactory,
-    ) -> McpRuntimeFuture<'a, anyhow::Result<Vec<AppInfo>>>;
-
     fn app_tool_policy(
         &self,
         config: &Config,
         metadata: Option<&mcp_types::McpToolApprovalMetadata>,
         tool_name: &str,
     ) -> thread_service_api::ThreadAppToolPolicy;
-
-    fn list_cached_accessible_connectors<'a>(
-        &self,
-        config: &'a Config,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-    ) -> McpRuntimeFuture<'a, Option<Vec<AppInfo>>>;
-
-    fn refresh_accessible_connectors_cache(
-        &self,
-        config: &Config,
-        connector_auth_context: Option<&mcp_types::AppsAuthContext>,
-        mcp_tools: &[mcp_types::ToolInfo],
-    );
 
     fn codex_apps_auth_context(
         &self,

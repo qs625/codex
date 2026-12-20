@@ -535,28 +535,6 @@ impl TurnContext {
             .app_tool_policy(&self.config, metadata, tool_name)
     }
 
-    pub async fn cached_accessible_connectors_from_mcp_tools(
-        &self,
-        auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
-    ) -> Option<Vec<connectors_api::AppInfo>> {
-        self.session_arc()
-            .services
-            .mcp_service
-            .list_cached_accessible_connectors(self.config.as_ref(), auth_snapshot)
-            .await
-    }
-
-    pub fn refresh_accessible_connectors_cache_from_mcp_tools(
-        &self,
-        connector_auth_context: Option<&mcp_types::AppsAuthContext>,
-        mcp_tools: &[mcp_types::ToolInfo],
-    ) {
-        self.session_arc()
-            .services
-            .mcp_service
-            .refresh_accessible_connectors_cache(&self.config, connector_auth_context, mcp_tools);
-    }
-
     pub(crate) fn chatgpt_base_url(&self) -> &str {
         &self.config.chatgpt_base_url
     }

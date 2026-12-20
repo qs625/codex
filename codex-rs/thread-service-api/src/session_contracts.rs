@@ -20,7 +20,6 @@ use crate::ThreadRuntimeStatus;
 use crate::ThreadShutdownReport;
 use code_mode_api::ExecuteRequest;
 use code_mode_api::RuntimeResponse;
-use connectors_api::AppInfo;
 use file_system::FileSystemSandboxContext;
 use sandboxing_api::ResolvedApplyPatchEnvironment;
 use sandboxing_api::ResolvedExecCommandEnvironment;
@@ -28,7 +27,6 @@ use sandboxing_api::SharedSandboxRuntime;
 use sandboxing_api::ToolSandboxContext;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_output_truncation::TruncationPolicy;
-use mcp_types::AppsAuthContext;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewerHandle;
 use mcp_types::McpServerElicitationRequestParams;
@@ -393,19 +391,6 @@ pub trait ThreadTurnCapability: Send + Sync + 'static {
         &'a self,
     ) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>>;
 
-    /// Cached accessible connectors visible to the active turn.
-    fn cached_accessible_connectors_from_mcp_tools<'a>(
-        &'a self,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-    ) -> SessionCapabilityFuture<'a, Option<Vec<AppInfo>>>;
-
-    /// Refresh the accessible connector cache derived from MCP tools.
-    fn refresh_accessible_connectors_cache_from_mcp_tools(
-        &self,
-        connector_auth_context: Option<&AppsAuthContext>,
-        mcp_tools: &[ToolInfo],
-    );
-
     /// App-tool policy for one Codex Apps tool under the active turn config.
     fn codex_app_tool_policy(
         &self,
@@ -557,23 +542,6 @@ where
         &'a self,
     ) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>> {
         self.as_ref().auth_snapshot()
-    }
-
-    fn cached_accessible_connectors_from_mcp_tools<'a>(
-        &'a self,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-    ) -> SessionCapabilityFuture<'a, Option<Vec<AppInfo>>> {
-        self.as_ref()
-            .cached_accessible_connectors_from_mcp_tools(auth_snapshot)
-    }
-
-    fn refresh_accessible_connectors_cache_from_mcp_tools(
-        &self,
-        connector_auth_context: Option<&AppsAuthContext>,
-        mcp_tools: &[ToolInfo],
-    ) {
-        self.as_ref()
-            .refresh_accessible_connectors_cache_from_mcp_tools(connector_auth_context, mcp_tools);
     }
 
     fn codex_app_tool_policy(
@@ -1271,13 +1239,6 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         server: &'a str,
         tool_name: &'a str,
     ) -> SessionCapabilityFuture<'a, config_types::AppToolApproval>;
-
-    /// Fetch accessible connectors derived from MCP tools for the current session.
-    fn fetch_accessible_connectors_from_mcp_tools<'a>(
-        &'a self,
-        turn: &'a dyn ThreadTurnCapability,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-    ) -> SessionCapabilityFuture<'a, anyhow::Result<Vec<AppInfo>>>;
 
     /// Persist approval for one Codex Apps tool and reload user config.
     fn persist_codex_app_tool_approval_for_turn<'a>(

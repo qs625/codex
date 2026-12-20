@@ -381,24 +381,6 @@ impl ThreadTurnCapability for TurnContext {
         Box::pin(async move { self.auth_snapshot().await })
     }
 
-    fn cached_accessible_connectors_from_mcp_tools<'a>(
-        &'a self,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-    ) -> SessionCapabilityFuture<'a, Option<Vec<connectors_api::AppInfo>>> {
-        Box::pin(async move {
-            self.cached_accessible_connectors_from_mcp_tools(auth_snapshot)
-                .await
-        })
-    }
-
-    fn refresh_accessible_connectors_cache_from_mcp_tools(
-        &self,
-        connector_auth_context: Option<&mcp_types::AppsAuthContext>,
-        mcp_tools: &[mcp_types::ToolInfo],
-    ) {
-        self.refresh_accessible_connectors_cache_from_mcp_tools(connector_auth_context, mcp_tools);
-    }
-
     fn codex_app_tool_policy(
         &self,
         metadata: Option<&mcp_types::McpToolApprovalMetadata>,
@@ -1234,20 +1216,6 @@ impl ThreadContextCapability for Session {
                 return config_types::AppToolApproval::Prompt;
             };
             self.custom_mcp_tool_approval_mode(turn, server, tool_name)
-                .await
-        })
-    }
-
-    fn fetch_accessible_connectors_from_mcp_tools<'a>(
-        &'a self,
-        turn: &'a dyn ThreadTurnCapability,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-    ) -> SessionCapabilityFuture<'a, anyhow::Result<Vec<connectors_api::AppInfo>>> {
-        Box::pin(async move {
-            let Some(turn) = turn_context(turn) else {
-                return Err(anyhow::anyhow!(invalid_turn_message()));
-            };
-            self.fetch_accessible_connectors_from_mcp_tools(turn, auth_snapshot)
                 .await
         })
     }

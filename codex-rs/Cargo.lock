@@ -2307,20 +2307,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "connectors"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "connectors-api",
- "pretty_assertions",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "urlencoding",
-]
-
-[[package]]
 name = "connectors-api"
 version = "0.0.0"
 dependencies = [
@@ -2394,7 +2380,6 @@ name = "context-manager"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
- "connectors-api",
  "image",
  "permissions-service-api",
  "pretty_assertions",
@@ -11329,7 +11314,6 @@ dependencies = [
  "config-service",
  "config-toml",
  "config-types",
- "connectors-api",
  "context-manager",
  "context-usage",
  "core_test_support",
@@ -11449,7 +11433,6 @@ dependencies = [
  "code-mode-api",
  "config-state",
  "config-types",
- "connectors-api",
  "features",
  "file-system",
  "git-info",
@@ -11861,7 +11844,6 @@ dependencies = [
  "command-service-api",
  "config-service",
  "config-types",
- "connectors-api",
  "context-manager",
  "extension-api",
  "features",
@@ -11922,7 +11904,6 @@ dependencies = [
 name = "tool-types"
 version = "0.0.0"
 dependencies = [
- "connectors-api",
  "pretty_assertions",
  "protocol",
  "serde",

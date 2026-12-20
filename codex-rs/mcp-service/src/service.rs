@@ -236,26 +236,6 @@ impl McpServiceApi for McpService {
         })
     }
 
-    fn fetch_accessible_connectors<'a>(
-        &self,
-        config: &'a config_service::Config,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-        environment_provider: &'a dyn exec_server_api::ExecEnvironmentProvider,
-        mcp_auth_runtime: &'a dyn mcp_service_api::McpAuthRuntime,
-        mcp_connection_runtime_factory: &'a dyn mcp_service_api::McpConnectionRuntimeFactory,
-    ) -> McpRuntimeFuture<'a, anyhow::Result<Vec<connectors_api::AppInfo>>> {
-        Box::pin(async move {
-            crate::list_accessible_connectors_from_mcp_tools(
-                config,
-                auth_snapshot,
-                environment_provider,
-                mcp_auth_runtime,
-                mcp_connection_runtime_factory,
-            )
-            .await
-        })
-    }
-
     fn app_tool_policy(
         &self,
         config: &config_service::Config,
@@ -273,29 +253,6 @@ impl McpServiceApi for McpService {
             enabled: policy.enabled,
             approval: policy.approval,
         }
-    }
-
-    fn list_cached_accessible_connectors<'a>(
-        &self,
-        config: &'a config_service::Config,
-        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
-    ) -> McpRuntimeFuture<'a, Option<Vec<connectors_api::AppInfo>>> {
-        Box::pin(async move {
-            crate::list_cached_accessible_connectors_from_mcp_tools(config, auth_snapshot).await
-        })
-    }
-
-    fn refresh_accessible_connectors_cache(
-        &self,
-        config: &config_service::Config,
-        connector_auth_context: Option<&mcp_types::AppsAuthContext>,
-        mcp_tools: &[ToolInfo],
-    ) {
-        crate::refresh_accessible_connectors_cache_from_mcp_tools(
-            config,
-            connector_auth_context,
-            mcp_tools,
-        );
     }
 
     fn codex_apps_auth_context(
