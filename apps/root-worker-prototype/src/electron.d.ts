@@ -139,12 +139,14 @@ declare global {
       spawnCloudAgentInstance: (input: {
         name: string;
         description: string;
-        initialInstruction: string;
-        profileName: string;
-        appId: string;
-        appSecret: string;
-        newBot: boolean;
+        profileName?: string;
+        appId?: string;
+        appSecret?: string;
+        botSetupId?: string;
+        newBot?: boolean;
       }) => Promise<unknown>;
+      startCloudAgentBotSetup: (name: string) => Promise<unknown>;
+      pollCloudAgentBotSetup: (setupId: string) => Promise<unknown>;
       sendCloudAgentInput: (threadId: string, text: string) => Promise<unknown>;
       readCloudAgentConversation: (threadId: string) => Promise<unknown>;
       beginCloudAgentUserAuth: (profileName: string) => Promise<unknown>;

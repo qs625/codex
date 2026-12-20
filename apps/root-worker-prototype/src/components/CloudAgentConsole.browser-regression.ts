@@ -148,22 +148,47 @@ test("expired authorization card focuses the regenerate action", { timeout: 90_0
   });
 });
 
-test("saving the bot hides the secret field but keeps start enabled", { timeout: 90_000 }, async () => {
+test("creating a bot opens the authorization flow and shows a QR code", { timeout: 90_000 }, async () => {
   await withHarness("wizard", 1280, async (page) => {
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
     await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
-    await page.getByRole("radio", { name: "新建 bot" }).check();
-    await page.locator("#cloud-agent-app-id").fill("cli_test_123");
-    await page.locator(".cloud-agent-secret-field input").fill("super-secret");
-    await page.getByRole("button", { name: "保存 bot" }).click();
-    const saved = page.locator(".cloud-agent-saved-bot");
-    await saved.waitFor();
-    assert.match(await saved.innerText(), /cli_test_123/);
-    // The secret input must be gone entirely, not merely masked.
+    await page.getByRole("button", { name: "创建并绑定飞书 bot" }).click();
+    const waiting = page.locator(".cloud-agent-auth-waiting");
+    await waiting.waitFor();
+    await waiting.locator("img").waitFor();
+    assert.equal(await waiting.locator("img").count(), 1);
     assert.equal(await page.locator(".cloud-agent-secret-field input").count(), 0);
-    assert.equal(await page.getByText("super-secret", { exact: true }).count(), 0);
-    const next = page.getByRole("button", { name: "下一步：确认启动" });
-    assert.equal(await next.isEnabled(), true);
+    assert.equal(await page.getByRole("button", { name: "跳过，稍后绑定" }).isEnabled(), true);
+    const created = page.locator(".cloud-agent-saved-bot");
+    await created.waitFor();
+    assert.match(await created.innerText(), /cli_created_bot/);
+    assert.equal(await page.getByRole("button", { name: "下一步：确认启动" }).isEnabled(), true);
+  });
+});
+
+test("canceling a dirty wizard closes immediately and skipping bot leaves it unbound", { timeout: 90_000 }, async () => {
+  await withHarness("console", 1280, async (page) => {
+    await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
+    await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
+    await page.getByRole("button", { name: "取消", exact: true }).click();
+    await page
+      .getByRole("heading", { name: "新建云端 Agent" })
+      .waitFor({ state: "detached" });
+
+    await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
+    await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
+    await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
+    await page.getByRole("button", { name: "跳过，稍后绑定" }).click();
+    assert.match(await page.locator(".cloud-agent-wizard").innerText(), /未绑定（稍后绑定）/);
+    await page.getByRole("button", { name: "启动 Agent" }).click();
+    const calls = await page.evaluate(
+      () => (window as unknown as { cloudAgentCalls: string[] }).cloudAgentCalls,
+    );
+    assert.deepEqual(calls, ["spawn"]);
+    const inputs = await page.evaluate(
+      () => (window as unknown as { cloudAgentSpawnInputs: unknown[] }).cloudAgentSpawnInputs,
+    );
+    assert.deepEqual(inputs, [{ name: "客服助手", description: "" }]);
   });
 });
 
@@ -198,11 +223,7 @@ test("a partial failure closes the wizard and warns on the list", { timeout: 90_
     await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
     await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
-    await page.getByRole("radio", { name: "新建 bot" }).check();
-    await page.locator("#cloud-agent-app-id").fill("cli_test_123");
-    await page.locator(".cloud-agent-secret-field input").fill("super-secret");
-    await page.getByRole("button", { name: "保存 bot" }).click();
-    await page.getByRole("button", { name: "下一步：确认启动" }).click();
+    await page.getByRole("button", { name: "跳过，稍后绑定" }).click();
     await page.getByRole("button", { name: "启动 Agent" }).click();
     const notice = page.locator(".cloud-agent-partial");
     await notice.waitFor();

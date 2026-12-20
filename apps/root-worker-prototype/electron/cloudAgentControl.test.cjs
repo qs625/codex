@@ -560,6 +560,146 @@ test("spawnInstance creates the instance then binds the new bot", async () => {
   });
 });
 
+test("spawnInstance creates an unbound instance when bot binding is skipped", async () => {
+  const { calls, fetchImpl } = cloudApiFetch({
+    spawnResult: { content: [], structuredContent: { threadId: "thread-unbound" } },
+    bindResult: { content: [], structuredContent: { ok: true } },
+  });
+  const api = createCloudAgentApi({
+    config: { ok: true, url: "https://control/mcp", apiKey: "k" },
+    fetchImpl,
+  });
+  const result = await api.spawnInstance({
+    name: "客服助手",
+    description: "售前咨询",
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.structured.threadId, "thread-unbound");
+  assert.deepEqual(
+    calls.map((call) => call.name),
+    ["spawn_instance"],
+  );
+});
+
+test("spawnInstance uses the bot setup web endpoint when a ready botSetupId is given", async () => {
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, init });
+    return jsonResponse({
+      ok: true,
+      threadId: "thread-setup",
+      warnings: ["missing_scope: im:message"],
+    });
+  };
+  const api = createCloudAgentApi({
+    config: { ok: true, url: "https://control.example/morpheus/mcp", apiKey: "k" },
+    getSession: () => "session-cookie",
+    fetchImpl,
+  });
+  const result = await api.spawnInstance({
+    name: "客服助手",
+    description: "售前咨询",
+    botSetupId: "setup-1",
+    newBot: true,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.structured.threadId, "thread-setup");
+  assert.deepEqual(result.structured.warnings, ["missing_scope: im:message"]);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances");
+  assert.equal(requests[0].init.method, "POST");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.deepEqual(JSON.parse(requests[0].init.body), {
+    name: "客服助手",
+    description: "售前咨询",
+    botSetupId: "setup-1",
+    newBot: true,
+  });
+});
+
+test("spawnInstance returns a partial success when the web bind stage fails", async () => {
+  const api = createCloudAgentApi({
+    config: { ok: true, url: "https://control.example/morpheus/mcp", apiKey: "k" },
+    getSession: () => "session-cookie",
+    fetchImpl: async () =>
+      jsonResponse({
+        ok: false,
+        code: "bot_setup_unknown",
+        message: "setup expired",
+        threadId: "thread-partial",
+        stage: "bind",
+      }),
+  });
+  const result = await api.spawnInstance({
+    name: "客服助手",
+    botSetupId: "setup-1",
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "bot_setup_unknown");
+  assert.equal(result.threadId, "thread-partial");
+  assert.equal(result.stage, "bind");
+});
+
+test("bot setup endpoints use the console session cookie and never leak it in errors", async () => {
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, init });
+    if (url.endsWith("/api/bots/new")) {
+      return jsonResponse({ ok: true, setupId: "setup-2", url: "https://feishu.example/verify" });
+    }
+    return jsonResponse({
+      ok: true,
+      state: "ready",
+      appId: "cli_ready",
+      profileName: "profile-ready",
+      warnings: [],
+    });
+  };
+  const api = createCloudAgentApi({
+    config: { ok: true, url: "https://control.example/morpheus/mcp", apiKey: "k" },
+    getSession: () => "session-cookie",
+    fetchImpl,
+  });
+  const started = await api.startBotSetup("客服助手");
+  assert.equal(started.ok, true);
+  assert.equal(started.structured.setupId, "setup-2");
+  assert.equal(started.structured.url, "https://feishu.example/verify");
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/bots/new");
+  assert.equal(requests[0].init.method, "POST");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.deepEqual(JSON.parse(requests[0].init.body), { name: "客服助手" });
+
+  const polled = await api.pollBotSetup("setup/2");
+  assert.equal(polled.ok, true);
+  assert.equal(polled.structured.state, "ready");
+  assert.equal(polled.structured.appId, "cli_ready");
+  assert.equal(
+    requests[1].url,
+    "https://control.example/morpheus/api/bots/new/setup%2F2",
+  );
+  assert.equal(requests[1].init.method, "GET");
+  assert.equal(requests[1].init.headers.Cookie, "morpheus_session=session-cookie");
+});
+
+test("bot setup requires a signed-in session", async () => {
+  let calls = 0;
+  const api = createCloudAgentApi({
+    config: { ok: true, url: "https://control/morpheus/mcp", apiKey: "k" },
+    getSession: () => "",
+    fetchImpl: async () => {
+      calls += 1;
+      return jsonResponse({});
+    },
+  });
+  const started = await api.startBotSetup("客服助手");
+  assert.equal(started.ok, false);
+  assert.equal(started.code, "login_required");
+  const polled = await api.pollBotSetup("setup-1");
+  assert.equal(polled.ok, false);
+  assert.equal(polled.code, "login_required");
+  assert.equal(calls, 0);
+});
+
 test("spawnInstance surfaces a bind failure as instance-created-but-unbound", async () => {
   const { fetchImpl } = cloudApiFetch({
     spawnResult: { content: [], structuredContent: { threadId: "thread-2" } },
@@ -587,41 +727,7 @@ test("spawnInstance surfaces a bind failure as instance-created-but-unbound", as
   assert.equal(result.stage, "bind");
 });
 
-test("spawnInstance refuses a new bot without credentials before spawning", async () => {
-  const { calls, fetchImpl } = cloudApiFetch({
-    spawnResult: { content: [], structuredContent: { threadId: "thread-x" } },
-    bindResult: { content: [], structuredContent: { ok: true } },
-  });
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-    fetchImpl,
-  });
-  const result = await api.spawnInstance({
-    newBot: true,
-    appId: "cli_x",
-    appSecret: "",
-  });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "bind_missing_credentials");
-  assert.deepEqual(calls, []);
-});
-
-test("spawnInstance refuses profile reuse before spawning anything", async () => {
-  const { calls, fetchImpl } = cloudApiFetch({
-    spawnResult: { content: [], structuredContent: { threadId: "thread-3" } },
-    bindResult: { content: [], structuredContent: { ok: true } },
-  });
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-    fetchImpl,
-  });
-  const result = await api.spawnInstance({ newBot: false, profileName: "已有 bot" });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "bind_reuse_unavailable");
-  assert.deepEqual(calls, []);
-});
-
-test("spawnInstance sends the initial instruction as the first user input", async () => {
+test("spawnInstance ignores a legacy initialInstruction and never sends input", async () => {
   const { calls, fetchImpl } = cloudApiFetch({
     spawnResult: { content: [], structuredContent: { threadId: "thread-4" } },
     bindResult: { content: [], structuredContent: { ok: true } },
@@ -639,34 +745,9 @@ test("spawnInstance sends the initial instruction as the first user input", asyn
   assert.equal(result.ok, true);
   assert.deepEqual(
     calls.map((call) => call.name),
-    ["spawn_instance", "lark_bind_profile", "send_input"],
-  );
-  assert.deepEqual(calls[2].args, {
-    threadId: "thread-4",
-    input: [{ type: "text", text: "你好，请介绍你能做什么" }],
-  });
-});
-
-test("spawnInstance leaves no input when the initial instruction is blank", async () => {
-  const { calls, fetchImpl } = cloudApiFetch({
-    spawnResult: { content: [], structuredContent: { threadId: "thread-5" } },
-    bindResult: { content: [], structuredContent: { ok: true } },
-  });
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-    fetchImpl,
-  });
-  const result = await api.spawnInstance({
-    newBot: true,
-    appId: "cli_x",
-    appSecret: "secret",
-    initialInstruction: "   ",
-  });
-  assert.equal(result.ok, true);
-  assert.deepEqual(
-    calls.map((call) => call.name),
     ["spawn_instance", "lark_bind_profile"],
   );
+  assert.equal(calls.some((call) => call.name === "send_input"), false);
 });
 
 test("a config file added after startup still gives spawn its long timeout", async () => {

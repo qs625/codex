@@ -70,18 +70,47 @@ export type CloudAgentFailure = {
 
 export type CloudAgentResult<T> = { ok: true; data: T } | CloudAgentFailure;
 
+export type CloudAgentBotSetupStart = {
+  setupId: string;
+  url: string;
+};
+
+export type CloudAgentBotSetupPollState =
+  | "pending"
+  | "ready"
+  | "expired"
+  | "failed";
+
+export type CloudAgentBotSetupPoll = {
+  state: CloudAgentBotSetupPollState;
+  appId: string;
+  profileName: string;
+  warnings: string[];
+  message: string;
+  code: string;
+};
+
+export type CloudAgentCreateResult = {
+  threadId: string;
+  warnings: string[];
+};
+
+export type CloudAgentSpawnInput = {
+  name: string;
+  description: string;
+  profileName?: string;
+  appId?: string;
+  appSecret?: string;
+  botSetupId?: string;
+  newBot?: boolean;
+};
+
 export type CloudAgentApi = {
   listInstances: () => Promise<CloudAgentResult<CloudAgentRow[]>>;
   listProfiles: () => Promise<CloudAgentResult<CloudAgentProfile[]>>;
-  spawnInstance: (input: {
-    name: string;
-    description: string;
-    initialInstruction: string;
-    profileName: string;
-    appId: string;
-    appSecret: string;
-    newBot: boolean;
-  }) => Promise<CloudAgentResult<{ threadId: string }>>;
+  spawnInstance: (input: CloudAgentSpawnInput) => Promise<CloudAgentResult<CloudAgentCreateResult>>;
+  startBotSetup: (name: string) => Promise<CloudAgentResult<CloudAgentBotSetupStart>>;
+  pollBotSetup: (setupId: string) => Promise<CloudAgentResult<CloudAgentBotSetupPoll>>;
   sendInput: (threadId: string, text: string) => Promise<CloudAgentResult<null>>;
   readConversation: (threadId: string) => Promise<CloudAgentResult<unknown>>;
   beginUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
@@ -347,6 +376,34 @@ export function deviceAuthFromPayload(payload: unknown): CloudAgentDeviceAuth {
     expiresInSec: Number.isFinite(expires) ? Math.max(0, expires) : 0,
     userName: stringOrNull(value.user_name ?? value.userName),
     expiryLabel: stringOrNull(value.expiry_label ?? value.expiryLabel),
+  };
+}
+
+export function botSetupStartFromPayload(payload: unknown): CloudAgentBotSetupStart {
+  const value = objectOrNull(payload) ?? {};
+  return {
+    setupId: text(value.setupId ?? value.setup_id),
+    url: text(value.url),
+  };
+}
+
+export function botSetupPollFromPayload(payload: unknown): CloudAgentBotSetupPoll {
+  const value = objectOrNull(payload) ?? {};
+  const rawState = text(value.state).toLowerCase();
+  const state: CloudAgentBotSetupPollState =
+    rawState === "pending" || rawState === "ready" || rawState === "expired"
+      ? rawState
+      : "failed";
+  const warnings = Array.isArray(value.warnings)
+    ? value.warnings.filter((item): item is string => typeof item === "string")
+    : [];
+  return {
+    state,
+    appId: text(value.appId ?? value.app_id),
+    profileName: text(value.profileName ?? value.profile_name),
+    warnings,
+    message: text(value.message),
+    code: text(value.code),
   };
 }
 

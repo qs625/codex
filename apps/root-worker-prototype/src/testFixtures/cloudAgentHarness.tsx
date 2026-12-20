@@ -111,11 +111,16 @@ const mode = new URLSearchParams(location.search).get("mode") ?? "list";
 const calls: string[] = [];
 (window as unknown as { cloudAgentCalls: string[] }).cloudAgentCalls = calls;
 
+const spawnInputs: unknown[] = [];
+(window as unknown as { cloudAgentSpawnInputs: unknown[] }).cloudAgentSpawnInputs =
+  spawnInputs;
+
 const api: CloudAgentApi = {
   listInstances: async () => ({ ok: true, data: rows }),
   listProfiles: async () => ({ ok: true, data: [] }),
-  spawnInstance: async () => {
+  spawnInstance: async (input) => {
     calls.push("spawn");
+    spawnInputs.push(input);
     if (mode === "wizardPartial" || mode === "consolePartial") {
       return {
         ok: false,
@@ -125,7 +130,31 @@ const api: CloudAgentApi = {
         stage: "bind",
       };
     }
-    return { ok: true, data: { threadId: "thread-new" } };
+    return { ok: true, data: { threadId: "thread-new", warnings: [] } };
+  },
+  startBotSetup: async () => {
+    calls.push("botStart");
+    return {
+      ok: true,
+      data: {
+        setupId: "setup-1",
+        url: "https://accounts.feishu.cn/oauth/v1/device/verify?user_code=TEST",
+      },
+    };
+  },
+  pollBotSetup: async () => {
+    calls.push("botPoll");
+    return {
+      ok: true,
+      data: {
+        state: "ready",
+        appId: "cli_created_bot",
+        profileName: "morpheus-bot-created",
+        warnings: [],
+        message: "",
+        code: "",
+      },
+    };
   },
   sendInput: async () => ({ ok: true, data: null }),
   readConversation: async () => ({ ok: true, data: null }),
