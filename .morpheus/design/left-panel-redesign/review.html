@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>左侧 Panel 整栏重设计 · review</title>
+<style>
+:root{--bg:#fafaf9;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.14);--text:#1d1d1f;--muted:#78716c;--accent:#3b6ef5;--ok:#16a34a;--r:14px}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:var(--bg);color:var(--text);font-family:"SF Pro Display","Segoe UI",sans-serif;font-size:14px;line-height:1.62;-webkit-font-smoothing:antialiased}
+.layout{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:22px 12px 32px;border-right:1px solid var(--line);background:rgba(250,250,249,.94)}
+nav.toc .brand{font-size:11px;letter-spacing:.04em;color:var(--muted);margin-bottom:14px;line-height:1.5}
+nav.toc ol{list-style:none;margin:0;padding:0}nav.toc li{margin:0 0 1px}
+nav.toc a{display:block;padding:5px 8px;border-radius:8px;color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.4}
+nav.toc a:hover{background:rgba(0,0,0,.05)}nav.toc a .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:7px}
+nav.toc .sep{height:1px;background:var(--line);margin:10px 6px}
+main{padding:30px 38px 92px;max-width:1120px}
+section{scroll-margin-top:18px;padding-bottom:28px;margin-bottom:28px;border-bottom:1px solid var(--line)}section:last-of-type{border-bottom:0}
+h1{font-size:21px;line-height:1.35;margin:0 0 7px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:15.5px;margin:0 0 5px;font-weight:650}h2 .n{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px;font-weight:500}
+h3{font-size:12.5px;margin:16px 0 5px;font-weight:650;color:var(--muted);letter-spacing:.02em}
+p{margin:6px 0}p.sub,.lead{color:var(--muted);font-size:13px}.lead{margin-bottom:16px}
+figure{margin:12px 0 0}
+button.shot{display:block;width:100%;padding:0;margin:0;border:1px solid var(--line2);border-radius:var(--r);background:#fff;cursor:zoom-in;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+button.shot:hover{border-color:rgba(0,0,0,.24)}button.shot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.shot img{display:block;width:100%;height:auto}
+figcaption{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap}
+.pair{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.pair-wide{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.label{font-size:11px;letter-spacing:.04em;color:var(--muted);margin:0 0 5px;font-weight:600}
+.note{border-left:2px solid var(--line2);padding:2px 0 2px 12px;color:var(--muted);font-size:13px;margin:12px 0}
+.refgap{border:1px dashed rgba(178,59,59,.4);border-radius:12px;padding:12px 14px;background:#fdf7f7;color:#7c3a3a;font-size:12.5px;line-height:1.55}.refgap b{display:block;margin-bottom:4px;font-size:12px}
+ul.tight{margin:5px 0;padding-left:18px}ul.tight li{margin:2px 0}
+code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:12px;background:rgba(0,0,0,.05);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:12.5px;margin:9px 0}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:650;font-size:11.5px;letter-spacing:.02em}.tablewrap{overflow-x:auto}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:5px;border:1px solid var(--line2);color:var(--muted)}.tag.ok{color:var(--ok);border-color:rgba(31,138,76,.35)}
+.refbox{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}.stepmeta{font-size:12px;color:var(--muted);margin:0 0 8px}
+dialog.review-lightbox{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100vw;height:100vh;overflow:hidden}
+dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
+.review-lightbox__dialog{position:relative;width:96vw;height:94vh;max-width:96vw;max-height:94vh;margin:3vh auto;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.review-lightbox__image{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:10px;background:#fff}
+.review-lightbox__caption{color:rgba(255,255,255,.84);font-size:12.5px;margin-top:10px;text-align:center;max-width:90vw}
+.review-lightbox__close{position:absolute;top:-6px;right:-6px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(20,20,22,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer}
+.review-lightbox__close:focus-visible{outline:2px solid #fff;outline-offset:2px}body.lb-open{overflow:hidden}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}nav.toc{position:sticky;top:0;height:auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}main{padding:20px 16px 72px}.pair,.pair-wide,.grid2{grid-template-columns:1fr}.review-lightbox__dialog{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}.review-lightbox__image{border-radius:0}.review-lightbox__close{top:8px;right:8px;width:44px;height:44px}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="设计步骤目录">
+<div class="brand">左侧 Panel · 整栏权威稿</div>
+<ol>
+<li><a href="#baseline"><span class="n">00</span>真实 baseline 与问题</a></li>
+<li><a href="#step-01"><span class="n">01</span>本地 tab · 默认展开</a></li>
+<li><a href="#step-02"><span class="n">02</span>折叠 + 对话列表</a></li>
+<li><a href="#step-03"><span class="n">03</span>+ 新建菜单</a></li>
+<li><a href="#step-04"><span class="n">04</span>新建 Thread 草稿</a></li>
+<li><a href="#step-05"><span class="n">05</span>云端 tab · 未登录</a></li>
+<li><a href="#step-06"><span class="n">06</span>云端 · 登录中</a></li>
+<li><a href="#step-07"><span class="n">07</span>云端 · 登录失败</a></li>
+<li><a href="#step-08"><span class="n">08</span>云端 · 已登录</a></li>
+<li><a href="#step-09"><span class="n">09</span>窄宽 + 长名滚动</a></li>
+<li><a href="#step-10"><span class="n">10</span>云端加载失败</a></li>
+</ol>
+<div class="sep"></div>
+<ol>
+<li><a href="#contract"><span class="n">C</span>交互 contract</a></li>
+<li><a href="#brief"><span class="n">B</span>实现 brief</a></li>
+<li><a href="#accept"><span class="n">A</span>验收矩阵</a></li>
+<li><a href="#refs"><span class="n">R</span>参考与缺口</a></li>
+</ol>
+</nav>
+<main>
+<h1>左侧 Panel 整栏重设计：本地 / 云端一个侧栏壳，两套内容</h1>
+<p class="lead">本稿替代旧 <code>.morpheus/design/agent-tree-redesign</code>（仅保留其树方向作局部参考，旧稿不再作为交付依据）。范围是整条左侧栏：顶部「本地 / 云端」分段 tab + 「+」、本地 Agent Tree、对话列表、「+」新建菜单、云端 tab 的账号条与云端 Agent 列表、底部「设置」，以及整栏的层级、间距、分隔、滚动与窄宽响应。</p>
+
+<section id="baseline" data-review-status="self-checked">
+<h2><span class="n">00</span>真实 baseline 与问题</h2>
+<p class="sub">当前安装态左侧栏（2026-12-20 截取，258px 宽）：本地 tab 有「本地」段 + <code>self</code> 根与 11 个后代（每节点两行：名称 + role、状态点 +「已完成 / 活跃」）、下方「对话 / 暂无对话。」、底部「设置」；云端 tab 为空态（只有「云端 AGENT —」）。</p>
+<div class="pair">
+<figure><p class="label">Baseline · 本地 tab（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-local-panel.png" data-caption="当前本地 tab：顶部 本地/云端 分段 + 新建按钮；节点两行（名称 + role、状态点 + 已完成/活跃），根节点带 11 计数；下方 对话 / 暂无对话。；底部 设置。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 690×2170"><img src="assets/baseline-local-panel.png" alt="Morpheus 当前左侧栏本地 tab 真实截图"></button><figcaption><span>真实 baseline</span><span class="src">690×2170</span></figcaption></figure>
+<figure><p class="label">Baseline · 云端 tab（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-cloud-panel.png" data-caption="当前云端 tab：空态，只有 云端 AGENT — 与 设置，没有账号条或登录入口。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 696×2094"><img src="assets/baseline-cloud-panel.png" alt="Morpheus 当前左侧栏云端 tab 真实截图"></button><figcaption><span>真实 baseline</span><span class="src">696×2094</span></figcaption></figure>
+</div>
+<h3>要解决的问题</h3>
+<ul class="tight">
+<li><b>树太吵</b>：每节点两行（role / 状态文字 / 计数），11 个节点占满整屏，parent→child 层级被淹没。</li>
+<li><b>「+」没有说明</b>：顶部 + 同时承担新建 Thread 与新建对话，入口靠猜。</li>
+<li><b>云端 tab 空</b>：没有账号条，也没有云端 Agent 列表的加载 / 失败 / 空态表达。</li>
+<li><b>对话区无操作</b>：有「对话」标题但没有新建入口，空态只有一行「暂无对话。」。</li>
+</ul>
+</section>
+
+<section id="step-01" data-review-step="1" data-review-status="self-checked">
+<h2><span class="n">01</span>本地 tab · 默认展开（整栏）</h2>
+<p class="sub">进入本地 tab：顶部「本地 / 云端」分段（本地选中为白底胶囊）+ 右侧「+」；「本地」段标签下是纯 parent→child 树，每节点只有一行（chevron + 名称），无 role、无状态点、无状态文字、无计数、无分组。当前线程 <code>ui_design_rebuild</code> = 加粗 + 名称前黑点 + 浅灰底 + 左侧 2px 黑条；悬停行 <code>ui_polish</code> 仅浅灰底。树下方细分割线 +「对话」标题（右侧小 +）+ 空态「暂无对话。」；底部「设置」固定。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-01-local-default.png" data-caption="本地 tab 默认展开整栏：顶部 本地/云端 分段 + +；本地树单行标签、当前线程高亮；对话 暂无对话。；设置 页脚。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-01-local-default.png" alt="本地 tab 默认展开整栏：顶部 本地/云端 分段 + +；本地树单行标签、当前线程高亮；对话 暂无对话。；设置 页脚。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · GitHub 文件树</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树：展开箭头 + 单行名称 + 缩进与细连接线。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树：展开箭头 + 单行名称 + 缩进与细连接线。"></button><p class="stepmeta"><b>采用：</b>单行名称、缩进 + 细连接线、左侧展开箭头，作为 Agent Tree 行样式与层级表达。<br><b>拒绝：</b>不引入文件图标、路径面包屑、状态列。</p></div>
+</div>
+</section>
+
+<section id="step-02" data-review-step="2" data-review-status="self-checked">
+<h2><span class="n">02</span>折叠子树 + 对话列表有内容</h2>
+<p class="sub">点 <code>self</code> 行首 chevron 折叠整棵子树，只收起子节点，不改当前线程与主区；折叠按 threadId 本地记忆。下方「对话」区显示 3 条单行对话（无状态点、无副标题）：选中项「报价流程梳理」= 加粗 + 浅灰底 + 左侧黑条，悬停项「SQL 排查记录」仅浅灰底。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-02-local-collapsed.png" data-caption="折叠 + 对话列表：self 折叠为单行（chevron 朝右），下方 对话 有 3 条单行对话，选中项高亮，悬停项浅灰底。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-02-local-collapsed.png" alt="折叠 + 对话列表：self 折叠为单行（chevron 朝右），下方 对话 有 3 条单行对话，选中项高亮，悬停项浅灰底。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Codex 左侧导航</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-sidebar.png" data-caption="Codex 桌面端左侧导航：折叠分组后条目收起，当前项高亮不变，列表单行。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-codex-sidebar.png"><img src="assets/ref-codex-sidebar.png" alt="Codex 桌面端左侧导航：折叠分组后条目收起，当前项高亮不变，列表单行。"></button><p class="stepmeta"><b>采用：</b>折叠只影响子树显示；列表项单行、选中高亮与悬停区分。<br><b>拒绝：</b>不做按状态分组、不在列表行内加状态点或计数。</p></div>
+</div>
+</section>
+
+<section id="step-03" data-review-step="3" data-review-status="self-checked">
+<h2><span class="n">03</span>「+」新建菜单：一个入口，两种新建</h2>
+<p class="sub">点顶部「+」展开菜单（按钮进入 active 浅灰底），菜单锚定在 + 下方，三项：新建 Thread / 新建对话 / 关闭。菜单浮在树上方，不改树内容；Esc、点外部或「关闭」收起。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-03-plus-menu.png" data-caption="+ 菜单展开：+ 按钮 active，下方白色圆角菜单三项：新建 Thread、新建对话、关闭；树与对话区不变。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-03-plus-menu.png" alt="+ 菜单展开：+ 按钮 active，下方白色圆角菜单三项：新建 Thread、新建对话、关闭；树与对话区不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 单一入口 + 菜单</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树/仓库页：单个 + 入口展开新建菜单，动作在菜单里选。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树/仓库页：单个 + 入口展开新建菜单，动作在菜单里选。"></button><p class="stepmeta"><b>采用：</b>一个 + 同时承载两种新建，菜单三项直接动作。<br><b>拒绝：</b>不在树和对话区各放一个含义不同的主按钮，不用弹窗墙。</p></div>
+</div>
+</section>
+
+<section id="step-04" data-review-step="4" data-review-status="self-checked">
+<h2><span class="n">04</span>新建 Thread 草稿：出现在树顶，提交后成为选中行</h2>
+<p class="sub">菜单点「新建 Thread」：在树顶部插入一行草稿（单行输入，蓝色 focus 边框，默认名「新 Thread」），其余行下移；Enter 提交后草稿变成树顶第一行并设为当前线程（加粗 + 黑点 + 黑条），Esc 取消移除草稿行。现有实现里这步会先打开 <code>NewThreadPopover</code> 对话框；本稿把它收进树顶一行，保持单行密度（见 R 节差异说明）。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-04-new-draft.png" data-caption="新建 Thread 草稿：树顶一行输入框（新 Thread，蓝色 focus 边框），self 及后代下移一行。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-04-new-draft.png" alt="新建 Thread 草稿：树顶一行输入框（新 Thread，蓝色 focus 边框），self 及后代下移一行。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 就地新建</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树/新建文件：新建项就地出现在列表顶部进入命名。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树/新建文件：新建项就地出现在列表顶部进入命名。"></button><p class="stepmeta"><b>采用：</b>新建草稿就地出现在树顶，单行输入，不挤占既有行。<br><b>拒绝：</b>不用全屏/居中大对话框；不把新建表单塞进对话区。</p></div>
+</div>
+</section>
+
+<section id="step-05" data-review-step="5" data-review-status="self-checked">
+<h2><span class="n">05</span>云端 tab · 未登录</h2>
+<p class="sub">切到云端 tab：顶部同一条「本地 / 云端」分段（云端选中）+ 同一「+」；下方第一块是账号条卡片（头像占位 / 未登录 / 登录后连接云端 Agent 与对话 / 黑色「登录」）；再下是「云端 AGENT」段与云端 Agent 列表（单行：状态点 + 名称；选中行浅灰底加粗）。未登录时列表仍可见但不发起连接。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-05-cloud-unlogged.png" data-caption="云端 tab 未登录：顶部 云端 选中；账号条卡片 未登录 + 黑色 登录；云端 AGENT 下 客服助手（绿点，选中）/ 发布机器人（灰点）；设置 页脚。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-05-cloud-unlogged.png" alt="云端 tab 未登录：顶部 云端 选中；账号条卡片 未登录 + 黑色 登录；云端 AGENT 下 客服助手（绿点，选中）/ 发布机器人（灰点）；设置 页脚。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 外部浏览器授权</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权：授权在系统浏览器完成，客户端只保留进行中/未登录状态与一个主操作。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权：授权在系统浏览器完成，客户端只保留进行中/未登录状态与一个主操作。"></button><p class="stepmeta"><b>采用：</b>账号条单卡片 + 单主按钮，登录动作交给系统浏览器。<br><b>拒绝：</b>不在侧栏放登录表单、二维码、设备码输入。</p></div>
+</div>
+</section>
+
+<section id="step-06" data-review-step="6" data-review-status="self-checked">
+<h2><span class="n">06</span>云端 · 登录中（仅账号条变化）</h2>
+<p class="sub">点「登录」调用 <code>window.morpheus.cloudLogin()</code>：账号条副行换为「正在登录…请在浏览器完成授权」，右侧主按钮变文字按钮「取消」；云端 Agent 列表与其余侧栏不变。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-06-cloud-pending.png" data-caption="云端登录中：账号条副行 正在登录…请在浏览器完成授权，右侧 取消；其余不变。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-06-cloud-pending.png" alt="云端登录中：账号条副行 正在登录…请在浏览器完成授权，右侧 取消；其余不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 外部浏览器授权（进行中）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权：客户端只显示进行中与取消，不嵌入登录页。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权：客户端只显示进行中与取消，不嵌入登录页。"></button><p class="stepmeta"><b>采用：</b>进行中只改账号条副行与按钮，列表保持可读。<br><b>拒绝：</b>不弹登录等待页，不显示授权 URL / state / session。</p></div>
+</div>
+</section>
+
+<section id="step-07" data-review-step="7" data-review-status="self-checked">
+<h2><span class="n">07</span>云端 · 登录失败（账号条内红字）</h2>
+<p class="sub"><code>cloudLogin()</code> 返回 typed 错误（timeout / state_mismatch / open_failed / not_configured / write_failed）时：账号条保持「未登录」，副行换为红色一句话（按 code 映射），右侧恢复黑色「登录」可直接重试。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-07-cloud-error.png" data-caption="云端登录失败：账号条副行红字 登录超时，请重试，右侧恢复黑色 登录；列表不变。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-07-cloud-error.png" alt="云端登录失败：账号条副行红字 登录超时，请重试，右侧恢复黑色 登录；列表不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 外部浏览器授权（失败原位重试）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 外部授权：失败在原位提示并可重新发起。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 外部授权：失败在原位提示并可重新发起。"></button><p class="stepmeta"><b>采用：</b>失败只在账号条原位出现并恢复主按钮。<br><b>拒绝：</b>不显示原始 message / URL / session / ticket，不弹 toast 墙。</p></div>
+</div>
+</section>
+
+<section id="step-08" data-review-step="8" data-review-status="self-checked">
+<h2><span class="n">08</span>云端 · 已登录（账号信息 + 退出）</h2>
+<p class="sub"><code>cloudStatus()</code> 返回 <code>loggedIn: true</code>：账号条头像换浅蓝底首字母，标题为 <code>username</code>，副行「已登录云端账号」，右侧文字按钮「退出登录」。列表行可点击打开对应云端对话；「+」在云端 tab 下打开云端新建入口（同菜单，隐藏「新建对话」）。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-08-cloud-loggedin.png" data-caption="云端已登录：账号条 浅蓝底 马 / 马诗麒 / 已登录云端账号 / 退出登录；云端 AGENT 列表不变。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-08-cloud-loggedin.png" alt="云端已登录：账号条 浅蓝底 马 / 马诗麒 / 已登录云端账号 / 退出登录；云端 AGENT 列表不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 侧栏内账号 + 列表分区</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-sidebar.png" data-caption="Codex 左侧导航：账号与列表在同一侧栏里分区，账号信息单行不抢列表空间。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-codex-sidebar.png"><img src="assets/ref-codex-sidebar.png" alt="Codex 左侧导航：账号与列表在同一侧栏里分区，账号信息单行不抢列表空间。"></button><p class="stepmeta"><b>采用：</b>账号信息收在单卡片，列表紧接其下，仍用同一侧栏壳。<br><b>拒绝：</b>不展示 session / savedAt / 连接明细；不把账号区做成独立页面。</p></div>
+</div>
+</section>
+
+<section id="step-09" data-review-step="9" data-review-status="self-checked">
+<h2><span class="n">09</span>窄宽 + 长列表：单行截断 + tooltip + 内部滚动</h2>
+<p class="sub">侧栏拖窄到约 200px 或名称很长时：树行仍保持单行，名称 <code>text-overflow: ellipsis</code> 截断；悬停或键盘聚焦显示完整名 tooltip（可溢出侧栏右缘）；树区域内部滚动（细滚动条），tab 分段、+、「对话」与「设置」固定不滚。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-09-narrow-long.png" data-caption="窄宽长列表：侧栏变窄，长线程名截断为省略号并显示完整名 tooltip；右侧细滚动条；行高不变。" data-source="image_gen 视觉稿 · 900×1536 · 非运行截图"><img src="assets/state-09-narrow-long.png" alt="窄宽长列表：侧栏变窄，长线程名截断为省略号并显示完整名 tooltip；右侧细滚动条；行高不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 窄侧栏截断与滚动</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树：窄侧栏内单行文件名截断，列表内部滚动。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树：窄侧栏内单行文件名截断，列表内部滚动。"></button><p class="stepmeta"><b>采用：</b>单行截断 + 内部滚动，行高与密度稳定。<br><b>拒绝：</b>不换行显示第二行、不在行内展开完整长名、不出现横向滚动条。</p></div>
+</div>
+</section>
+
+<section id="step-10" data-review-step="10" data-review-status="self-checked">
+<h2><span class="n">10</span>云端列表加载失败</h2>
+<p class="sub">云端 Agent 列表加载失败时：账号条不变，列表区原位显示红字「加载失败，请重试」+ 文字按钮「重试」，不弹窗、不清空已登录账号条；重试中列表区显示一行「加载中…」。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-10-cloud-error.png" data-caption="云端列表加载失败：账号条不变，列表区红字 加载失败，请重试 + 重试 链接。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-10-cloud-error.png" alt="云端列表加载失败：账号条不变，列表区红字 加载失败，请重试 + 重试 链接。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 失败原位重试</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 外部授权：失败原位提示并给出重试入口。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 外部授权：失败原位提示并给出重试入口。"></button><p class="stepmeta"><b>采用：</b>列表失败只在列表区原位表达，账号条独立不受影响。<br><b>拒绝：</b>不清空账号条、不弹错误页、不自动重试。</p></div>
+</div>
+</section>
+
+<section id="contract" data-review-status="self-checked">
+<h2><span class="n">C</span>交互 contract</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>范围</th><th>契约</th></tr></thead>
+<tbody>
+<tr><td>侧栏壳（固定不滚）</td><td>顶部：窗口拖动条 + 全局操作；「本地 / 云端」分段 tab（现有 <code>.sidebar-tab-list</code>，本地选中白底胶囊）+ 右侧「+」按钮（两个 tab 都显示，同一位置）。底部：「设置」入口（现有 <code>.sidebar-footer</code>，⌘,）。中间是唯一滚动区 <code>.tree-scroll</code>。</td></tr>
+<tr><td>本地 tab 结构</td><td>自上而下：「本地」段标签 → Agent Tree → 1px 分隔线 → 「对话」标题行（左标题 + 右小「+」）→ 对话列表（有内容时）或空态「暂无对话。」。树与对话列表在同一滚动区，整体滚动。</td></tr>
+<tr><td>Agent Tree（沿用 v2）</td><td>纯 parent→child 树；每节点一行 = chevron（仅有子节点行）+ 名称；无 role / agent type 副标题、无状态点、无状态文字、无计数、无状态分组与排序。层级用每层 16px 缩进 + 1px 竖连接线 + 短横肘线。当前线程 = 加粗 + 名称前 6px 黑点 + 浅灰圆角底 + 左侧 2px 黑条；悬停 = 仅浅灰底；focus-visible = 2px 黑色圆角 ring。点击行切换当前线程；点 chevron 只折叠/展开（<code>stopPropagation</code>），折叠状态按 threadId 本地记忆，默认展开。</td></tr>
+<tr><td>对话列表</td><td>与树同样的单行行样式：无状态点、无副标题；选中 = 加粗 + 浅灰底 + 左侧黑条，悬停 = 浅灰底；长名 ellipsis + tooltip；行尾悬停/聚焦显示删除（归档）按钮；空态一行灰字「暂无对话。」；标题行右侧「+」= 新建对话（与顶部「+」菜单里的「新建对话」同一动作）。</td></tr>
+<tr><td>「+」新建菜单</td><td>点「+」展开菜单（按钮 active 浅灰底，<code>aria-expanded</code>）；菜单锚定在 + 下方，白色圆角卡片，项：新建 Thread / 新建对话 / 关闭。云端 tab 下只保留「新建 Thread」（创建云端 Agent，走现有云端新建向导）与「关闭」。Esc、点外部、选「关闭」收起；↑/↓ 在项间移动，Enter 执行。</td></tr>
+<tr><td>新建 Thread 草稿</td><td>选「新建 Thread」后，在树顶插入一行草稿输入（单行、蓝色 focus 边框、默认名「新 Thread」）；Enter 提交 → 调现有新建 Thread 流程，成功后该行成为树顶第一行并设为当前线程；Esc 取消 → 移除草稿行。草稿行不参与折叠与计数。注：现有实现先弹 <code>NewThreadPopover</code> 对话框，本稿改为就地草稿行（见 R 节）。</td></tr>
+<tr><td>云端 tab 结构</td><td>自上而下：账号条卡片 → 「云端 AGENT」段标签 → 云端 Agent 列表。账号条卡片：头像（未登录灰底轮廓 / 已登录浅蓝底首字母）+ 主标题 + 副行 + 右侧单动作；数据源为现有 <code>cloudStatus()</code> / <code>cloudLogin()</code> / <code>cloudLogout()</code>，不新增 IPC，不把 session / ticket / jwt 带到 renderer。</td></tr>
+<tr><td>账号条四态</td><td>未登录：未登录 / 登录后连接云端 Agent 与对话 / 黑色「登录」。登录中：未登录 / 正在登录…请在浏览器完成授权 / 文字「取消」，<code>aria-busy</code>，禁重复触发。失败：未登录 / 红字按 code 映射（timeout→登录超时，请重试；state_mismatch→登录校验失败，请重试；open_failed→无法打开浏览器；not_configured→云端服务未配置；write_failed→无法保存登录状态；其余→登录失败，请重试）/ 黑色「登录」；<code>role="alert"</code>，不显示原始 message。已登录：首字母头像 / username / 已登录云端账号 / 文字「退出登录」；退出失败保留已登录 + 红字「退出失败，请重试」。</td></tr>
+<tr><td>云端 Agent 列表</td><td>单行：6px 状态点（绿=运行中、灰=已停止，沿用现有语义）+ 名称；选中 = 加粗 + 浅灰底（不加黑条，与本地当前线程区分：云端“选中”即打开该云端对话）；无副标题、无计数、无分组标题以外的层级。状态：加载中一行灰字「加载中…」；失败红字「加载失败，请重试」+ 文字「重试」；空态灰字「暂无云端 Agent。」；未登录时仍展示列表但不发起连接，点击行不连接。</td></tr>
+<tr><td>与配置页账号区关系</td><td>Config「账号」页（<code>.morpheus/design/cloud-login-config</code>）仍是登录主入口；侧栏账号条是同源 <code>cloudStatus()</code> 镜像 + 快捷登录，两处状态必须一致。本稿不重做 Config。</td></tr>
+<tr><td>滚动</td><td>只有中间 <code>.tree-scroll</code> 滚动；tab 分段、+、账号条随内容一起滚或固定在顶部？——契约：tab 分段 + + 固定；云端 tab 下账号条与列表同在滚动区（列表很长时账号条可滚出，保持列表空间）。底部「设置」固定。</td></tr>
+<tr><td>窄宽与响应式</td><td>侧栏 200–320px 可拖；窄到 200px 时：分段 tab 与 + 不换行，行高不变，名称 ellipsis 截断，chevron 与连接线位置固定，tooltip 可溢出侧栏右缘，无横向滚动条；悬停删除按钮窄宽时改为始终显示小号图标（或行尾固定 20px 占位），不挤压名称到不可读。</td></tr>
+<tr><td>键盘与 aria</td><td>分段 tab：<code>role="tablist"/"tab"</code> + <code>aria-selected</code>，←/→ 切换；树：<code>role="tree"</code> / <code>treeitem</code> + <code>aria-level/expanded/selected</code> + roving tabindex，↑/↓/←/→/Enter/Space/Home/End；菜单：<code>role="menu"/"menuitem"</code>，↑/↓/Enter/Esc；账号条按钮 Tab 可达，focus-visible 2px 蓝色圆角 ring；草稿输入 Enter 提交 / Esc 取消。</td></tr>
+</tbody></table></div>
+<div class="note">不改主区对话 UI、云端新建向导内部、Config 工作区、设置弹窗；不改云端连接与登录的 IPC / 主进程逻辑。</div>
+</section>
+
+<section id="brief" data-review-status="self-checked">
+<h2><span class="n">B</span>实现 brief</h2>
+<ul class="tight">
+<li><code>Panels.tsx</code> 侧栏壳保持：<code>.sidebar-global-chrome</code> → <code>.sidebar-section-header</code>（tab 分段 + <code>.sidebar-create-thread-button</code>）→ <code>.tree-scroll</code> → <code>.sidebar-footer</code>。删除云端 tab 下隐藏 + 的分支，云端 tab 同样显示 +。</li>
+<li><code>AgentTree.tsx</code>：按 v2 方向改行渲染——单行 flex（16px chevron 位 + 名称 <code>flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis</code>）；删除 role 文本、状态点、状态文字、根计数、按状态分组/排序逻辑；保留缩进与连接线；当前线程样式 / 悬停 / focus-visible 按 C 节；折叠 state 按 threadId 存 localStorage。</li>
+<li><code>ChatSection</code>：标题行加右侧小 +（<code>aria-label="新建对话"</code>，与顶部 + 菜单「新建对话」同一回调）；行去掉 <code>.chat-inline-status</code> 状态点与 role；选中行沿用当前线程样式；空态「暂无对话。」保留。</li>
+<li>新建菜单：把现有 <code>isCreateMenuOpen</code> 的触发体从仅弹对话框改为先渲染菜单 <code>role="menu"</code>（新建 Thread / 新建对话 / 关闭；云端 tab 仅 新建 Thread / 关闭）；选「新建 Thread」后进入草稿行（<code>draftThreadName</code> state 放在树组件顶部渲染为第一行 input），Enter 调现有 submitNewThreadDraft；Esc 清空。若评估工作量过大，可保留现有 <code>NewThreadPopover</code> 对话框作为第一阶段，草稿行作为第二阶段（见 R 节）。</li>
+<li>云端 tab：在 <code>VirtualRootRow</code> 位置替换为账号条组件（复用 <code>cloud-login-config</code> 的卡片状态机：<code>idle | pending | error(code) | loggedIn(username)</code>，调用现有 <code>window.morpheus.cloudStatus/cloudLogin/cloudLogout</code>）；其下保留现有 <code>CloudAgentSidebar</code> 列表，去掉副标题行与计数，行内只留状态点 + 名称；补加载中 / 失败 + 重试 / 空态三种列表状态。</li>
+<li>样式：段标签 11px 灰；行高 32px；行圆角 8px；选中底 <code>rgba(0,0,0,.06)</code>；hover 底 <code>rgba(0,0,0,.04)</code>；左侧黑条 2px；对话区与树之间 1px 分隔线（左右各 12px 边距）；底部设置栏顶部 1px 分隔线。</li>
+<li>窄宽：侧栏最小宽 200px；标题/名称均 <code>min-width:0</code> + ellipsis；tooltip 用 fixed 定位允许溢出；删除按钮窄宽下常显。</li>
+<li>不改 <code>electron/cloudAuth.cjs</code>、<code>preload.cjs</code>、<code>main.cjs</code>、<code>electron.d.ts</code>。</li>
+</ul>
+</section>
+
+<section id="accept" data-review-status="self-checked">
+<h2><span class="n">A</span>验收矩阵</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>#</th><th>验收项</th><th>验收方式</th><th>对应设计</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>本地 tab：树每节点单行（chevron + 名称），无 role / 状态点 / 状态文字 / 计数 / 状态分组；当前线程、悬停、focus 三态可区分</td><td>安装态截图 + DOM</td><td>步骤 01</td></tr>
+<tr><td>2</td><td>折叠只收子树不改当前线程；折叠按 threadId 本地记忆</td><td>安装态交互</td><td>步骤 02</td></tr>
+<tr><td>3</td><td>对话列表单行无状态点，选中/悬停可区分，空态「暂无对话。」，标题行 + 可新建对话</td><td>安装态截图 + 交互</td><td>步骤 02</td></tr>
+<tr><td>4</td><td>顶部 + 在两 tab 都显示，点开菜单（新建 Thread / 新建对话 / 关闭；云端仅新建 Thread / 关闭），Esc 与点外部可关</td><td>安装态交互 + 键盘</td><td>步骤 03</td></tr>
+<tr><td>5</td><td>新建 Thread 草稿行出现在树顶，Enter 提交后成为选中行，Esc 取消移除</td><td>安装态交互</td><td>步骤 04</td></tr>
+<tr><td>6</td><td>云端 tab：账号条四态（未登录 / 登录中 / 失败红字映射 / 已登录）+ 退出；不出现 URL / session / ticket / 原始 message</td><td>安装态真实登录 + 故障注入</td><td>步骤 05–08</td></tr>
+<tr><td>7</td><td>云端 Agent 列表：单行状态点 + 名称；加载中 / 失败 + 重试 / 空态三态；失败不清空账号条</td><td>安装态 + 故障注入</td><td>步骤 10</td></tr>
+<tr><td>8</td><td>窄宽 200px：单行不换行、ellipsis + tooltip、内部滚动、无横向滚动；设置固定底部</td><td>窄窗 + 长名 fixture</td><td>步骤 09</td></tr>
+<tr><td>9</td><td>键盘与 aria：tab ←/→、树 ↑↓←→ Enter Space Home End、菜单 ↑↓ Enter Esc；aria tree / menu / alert / busy 正确</td><td>键盘走查 + DOM</td><td>C</td></tr>
+<tr><td>10</td><td>侧栏账号条与 Config「账号」页同源 cloudStatus，状态一致</td><td>双入口走查</td><td>C</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="refs" data-review-status="self-checked">
+<h2><span class="n">R</span>参考与缺口</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>参考</th><th>真实来源</th><th>采用</th><th>拒绝</th></tr></thead>
+<tbody>
+<tr><td>GitHub 文件树</td><td><code>ref-github-tree.png</code></td><td>单行名称 + 缩进细连接线 + 就地新建</td><td>文件图标、路径面包屑、状态列</td></tr>
+<tr><td>Codex 桌面端左侧导航</td><td><code>ref-codex-sidebar.png</code></td><td>折叠分组、当前项高亮、账号与列表分区</td><td>时间列、品牌配色、多分组标题</td></tr>
+<tr><td>Microsoft 设备代码授权</td><td><code>ref-ms-device.png</code></td><td>外部浏览器授权、进行中 / 失败原位重试</td><td>设备码输入、应用内登录页</td></tr>
+</tbody></table></div>
+<div class="refgap"><b>证据缺口与残余风险</b>
+1）10 张状态图为 image_gen 视觉稿（基于真实左侧栏 baseline 局部编辑），非运行截图；真实 baseline 为安装态截图（本地 690×2170、云端 696×2094）。概念图省略了部分真实外壳细节（窗口拖动条上的全局标注按钮、云端 tab 实际空态布局），实现以真实组件为准。<br>
+2）步骤 04 概念图画的是「树顶就地草稿行」；现有代码点击新建 Thread 打开的是 <code>NewThreadPopover</code> 对话框。实现可先保留对话框（步骤 04 只保证「新建入口在 + 菜单里」），草稿行作为二期；若坚持一期就地草稿行，需要改 <code>submitNewThreadDraft</code> 调用路径并保留错误提示位置。<br>
+3）取消云端登录没有对应 IPC：主进程 <code>cloudLogin()</code> 会继续等到回调或 3 分钟超时；之后若成功写入，下次 <code>cloudStatus()</code> 刷新才变已登录。需真正中止则另立任务加 cancel 通道。<br>
+4）云端列表的加载中 / 失败态依赖现有 <code>CloudAgentSidebar</code> 的数据源是否暴露 loading/error；当前安装态云端 tab 为空态，实现时若数据源无错误信号，需补一个只读状态，不改协议。<br>
+5）本稿不改主区对话 UI、云端新建向导内部、Config 工作区、设置弹窗；旧 <code>.morpheus/design/agent-tree-redesign</code> 的树方向仅作局部参考，已被本稿替代。<br>
+6）状态图中的「+ 菜单」为新建菜单概念；现有实现 <code>+</code> 直接打开 <code>NewThreadDialog</code>，需按 C 节改为菜单优先。
+</div>
+<div class="note">自检：2 张真实 baseline、10 张 image_gen 状态图、3 张真实参考截图、1 个共享 lightbox；不设独立 reviewer；不把概念图当作运行态验收。</div>
+</section>
+</main>
+</div>
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览"><div class="review-lightbox__dialog"><button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button><img class="review-lightbox__image" src="assets/state-01-local-default.png" alt="设计稿图片预览"><p class="review-lightbox__caption"></p></div></dialog>
+<script>
+(function(){var dlg=document.getElementById('review-lightbox'),img=dlg.querySelector('.review-lightbox__image'),cap=dlg.querySelector('.review-lightbox__caption'),closeBtn=dlg.querySelector('.review-lightbox__close'),last=null;function open(btn){var src=btn.getAttribute('data-morpheus-review-image'),inner=btn.querySelector('img');if(!inner||inner.getAttribute('src')!==src)return;last=btn;img.src=src;img.alt=inner.getAttribute('alt')||'';var c=btn.getAttribute('data-caption')||'',s=btn.getAttribute('data-source')||'';cap.textContent=s?c+' · '+s:c;document.body.classList.add('lb-open');if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');closeBtn.focus();}function close(){if(typeof dlg.close==='function'&&dlg.open)dlg.close();else dlg.removeAttribute('open');document.body.classList.remove('lb-open');if(last){last.focus();last=null;}}document.querySelectorAll('button.shot[data-morpheus-review-image]').forEach(function(btn){btn.addEventListener('click',function(e){e.preventDefault();open(btn);});btn.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();open(btn);}});});closeBtn.addEventListener('click',close);dlg.addEventListener('cancel',function(e){e.preventDefault();close();});dlg.addEventListener('click',function(e){if(e.target===dlg)close();});})();
+</script>
+</body>
+</html>
