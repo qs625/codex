@@ -203,7 +203,6 @@ struct ModelClientState {
     window_generation: AtomicU64,
     installation_id: String,
     api_runtime_factory: SharedApiRuntimeFactory,
-    model_provider_factory: SharedModelProviderFactory,
     provider: SharedModelProvider,
     /// Optional dedicated provider for standalone image generation. When
     /// unset, image requests reuse the model provider.
@@ -231,7 +230,6 @@ impl std::fmt::Debug for ModelClientState {
             .field("window_generation", &self.window_generation)
             .field("installation_id", &self.installation_id)
             .field("api_runtime_factory", &"<api runtime factory>")
-            .field("model_provider_factory", &"<model provider factory>")
             .field("provider", &self.provider)
             .field("provider_identity", &self.provider_identity)
             .field("auth_env_telemetry", &self.auth_env_telemetry)
