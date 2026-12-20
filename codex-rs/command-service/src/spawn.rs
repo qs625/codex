@@ -25,7 +25,7 @@ pub(crate) async fn spawn_child_async(request: SpawnChildRequest<'_>) -> std::io
         arg0,
         cwd,
         network_sandbox_policy,
-        mut env,
+        env,
     } = request;
 
     trace!(

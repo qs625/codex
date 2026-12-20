@@ -1437,7 +1437,7 @@ impl Session {
     pub(crate) async fn new_turn_from_configuration(
         &self,
         sub_id: String,
-        mut session_configuration: SessionConfiguration,
+        session_configuration: SessionConfiguration,
         final_output_json_schema: Option<Option<Value>>,
         turn_environments: ResolvedTurnEnvironments,
         mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
