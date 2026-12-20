@@ -660,7 +660,7 @@ export function CloudAgentCreateWizard({
   onClose: () => void;
   /// `failure` is set only for a partial success (instance exists, bind/send
   /// failed) so the list can warn instead of silently reporting success.
-  onCreated: (failure?: CloudAgentFailure) => void;
+  onCreated: (failure?: CloudAgentFailure, threadId?: string) => void;
 }) {
   const { t } = useI18n("cloudAgent");
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -684,6 +684,7 @@ export function CloudAgentCreateWizard({
     draft.appSecret.trim().length > 0 ||
     draft.profileName.trim().length > 0;
   const nameValid = isValidAgentName(draft.name);
+  const nameEmpty = draft.name.trim().length === 0;
   const showNameError = nameTouched && !nameValid;
   const selectedProfile =
     profiles.find((profile) => profile.name === draft.profileName) ?? null;
@@ -790,14 +791,14 @@ export function CloudAgentCreateWizard({
     });
     setStarting(false);
     if (result.ok) {
-      onCreated();
+      onCreated(undefined, result.data.threadId);
       return;
     }
     // A partial failure already created the instance. Close the wizard so the
     // user cannot spawn a duplicate; the list shows the new instance plus a
     // warning that the bot binding or initial instruction did not complete.
     if (result.threadId) {
-      onCreated(result);
+      onCreated(result, result.threadId);
       return;
     }
     setStartFailure(result);
@@ -882,7 +883,7 @@ export function CloudAgentCreateWizard({
                 />
                 {showNameError ? (
                   <small id="cloud-agent-name-error" className="cloud-agent-field-error">
-                    {t("nameError")}
+                    {nameEmpty ? t("nameRequired") : t("nameError")}
                   </small>
                 ) : (
                   <small>{t("nameHint")}</small>

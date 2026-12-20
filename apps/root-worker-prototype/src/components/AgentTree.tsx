@@ -27,6 +27,7 @@ export function AgentTreeNode({
   onToggle,
   onOpenMenu,
   selectedThreadId,
+  focusableThreadId,
 }: {
   collapsedSet: Set<string>;
   deletingThreadIds: Set<string>;
@@ -37,6 +38,7 @@ export function AgentTreeNode({
   onToggle: (threadId: string) => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
   selectedThreadId: string | null;
+  focusableThreadId?: string | null;
 }) {
   const { t: tConversation } = useI18n("conversation");
   const count = node.descendantCount;
@@ -78,12 +80,19 @@ export function AgentTreeNode({
       className={`tree-node ${isVisualRoot ? "tree-node-root" : ""}`}
       style={{ "--depth": depth } as CSSProperties}
       onContextMenu={openContextMenu}
+      role="none"
     >
       <button
         type="button"
+        role="treeitem"
+        aria-level={depth + 1}
+        aria-expanded={hasChildren ? !isCollapsed : undefined}
+        aria-selected={node.threadId === selectedThreadId}
+        tabIndex={node.threadId === focusableThreadId ? 0 : -1}
         className={`tree-node-button ${node.threadId === selectedThreadId ? "selected" : ""} ${isDeleting ? "deleting" : ""}`}
         data-thread-id={node.threadId}
         aria-label={accessibleLabel}
+        title={node.label}
         disabled={isDeleting}
         onContextMenu={openContextMenu}
         onClick={() => {
@@ -140,7 +149,7 @@ export function AgentTreeNode({
         </button>
       ) : null}
       {hasChildren && !isCollapsed ? (
-        <div className="tree-node-children">
+        <div className="tree-node-children" role="group">
           {node.children.map((child) => (
             <AgentTreeNode
               key={child.key}
@@ -153,6 +162,7 @@ export function AgentTreeNode({
               onToggle={onToggle}
               onOpenMenu={onOpenMenu}
               selectedThreadId={selectedThreadId}
+              focusableThreadId={focusableThreadId}
             />
           ))}
         </div>

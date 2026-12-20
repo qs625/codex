@@ -17,11 +17,12 @@ import {
   type ProviderRetryField,
 } from "../lib/configWorkspace";
 import { ConfigResources } from "./ConfigResources";
+import { ConfigAccount } from "./ConfigAccount";
 import { SettingsPanel } from "./SettingsPanel";
 import { CopyIcon, OpenIcon, PlusIcon, RefreshIcon, TrashIcon, XIcon } from "./icons";
 import "./ConfigWorkspace.css";
 
-type Section = "config" | "providers" | "instructions" | "compact" | "skills" | "application";
+type Section = "account" | "config" | "providers" | "instructions" | "compact" | "skills" | "application";
 type Phase = "loading" | "ready" | "saving" | "readError" | "savedNeedsRead";
 type Navigation =
   | { kind: "context"; scope: ConfigWorkspaceScope }
@@ -55,9 +56,9 @@ function providerSelectionKey(snapshot: ConfigWorkspaceReadResponse, row: Config
 function message(error: unknown) {
   return error instanceof Error ? error.message : () => configT("configurationCouldNotBeReadRetryTheRead");
 }
-const sections: Section[] = ["config", "providers", "instructions", "compact", "skills", "application"];
+const sections: Section[] = ["account", "config", "providers", "instructions", "compact", "skills", "application"];
 const PROVIDER_MODEL_VISIBLE_ROWS = 20;
-const sectionLabels = () => ({ config: "Config", providers: configT("providers"), instructions: configT("instructions"), compact: "Compact", skills: configT("skills"), application: configT("application") });
+const sectionLabels = () => ({ account: configT("account"), config: "Config", providers: configT("providers"), instructions: configT("instructions"), compact: "Compact", skills: configT("skills"), application: configT("application") });
 const initialSection = () => {
   const value = preference("section", "config");
   return sections.includes(value as Section) ? value as Section : "config";
@@ -84,6 +85,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const [scope, setScope] = useState<ConfigWorkspaceScope>(() =>
     initialSection() !== "providers" && props.selectedThreadId && preference("scope", "user") === "thread" ? "thread" : "user");
   const [section, setSection] = useState<Section>(initialSection);
+  const sectionRef = useRef(section);
+  sectionRef.current = section;
   const [pending, setPendingState] = useState<Navigation | null>(null);
   const [editor, setEditor] = useState<string | null>(null);
   const [providerTarget, setProviderTarget] = useState<HTMLDivElement | null>(null);
@@ -232,14 +235,27 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     const desiredScope = nav?.kind === "context" ? nav.scope
       : nav?.kind === "section" && nav.section === "providers" ? "user" : scopeRef.current;
     const latest = { threadId: selectedRef.current, scope: desiredScope };
-    if (phaseRef.current === "loading"
+    if (phaseRef.current === "loading" || !snapshotRef.current
       || latest.threadId !== lastReadRef.current.threadId || latest.scope !== lastReadRef.current.scope
       || latest.threadId !== requestRef.current.threadId || latest.scope !== requestRef.current.scope) {
       void load(latest, nav ?? undefined);
     } else finishNavigation(nav);
   }
   function navigate(nav: Navigation) {
+    if (nav.kind === "section" && nav.section === "account") {
+      finishNavigation(nav);
+      return;
+    }
     if (operation.current || phaseRef.current === "savedNeedsRead" || pendingRef.current) return;
+    if (sectionRef.current === "account" && !snapshotRef.current && nav.kind === "section") {
+      finishNavigation(nav);
+      const desiredScope = nav.section === "providers" ? "user" : scopeRef.current;
+      void load(
+        { threadId: selectedRef.current, scope: desiredScope },
+        nav,
+      );
+      return;
+    }
     if (nav.kind === "provider" || nav.kind === "addProvider") {
       if (!conflictRef.current) finishNavigation(nav);
       return;
@@ -253,7 +269,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       if (!conflictRef.current) finishNavigation(nav);
       return;
     }
-    if (dirtyNow()) {
+    if (dirtyNow() && !(nav.kind === "section" && nav.section === "account")) {
       previousFocus.current = document.activeElement instanceof HTMLElement
         && root.current?.contains(document.activeElement) ? document.activeElement : null;
       setPending(nav);
@@ -317,6 +333,10 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     requestSection: (section) => actions.current.navigate({ kind: "section", section }),
   }));
   useEffect(() => {
+    if (initialSection() === "account") {
+      setPhase("ready");
+      return () => { ++sequence.current; };
+    }
     const request = { threadId: selectedRef.current, scope: scopeRef.current };
     void load(request);
     return () => { ++sequence.current; };
@@ -325,6 +345,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   useEffect(() => {
     if (previousSelected.current === props.selectedThreadId) return;
     previousSelected.current = props.selectedThreadId;
+    if (sectionRef.current === "account") return;
     actions.current.navigate({ kind: "context", scope: scopeRef.current });
   }, [props.selectedThreadId]);
   const previousModels = useRef(modelCatalogSignature(props.models));
@@ -387,6 +408,9 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   useEffect(() => {
     if (props.isActive && showValidation) errorSummary.current?.focus();
   }, [showValidation, props.isActive]);
+  useEffect(() => {
+    if (section === "account") setPending(null);
+  }, [section]);
   const editorChange = editor ? draft.providers[editor] : null;
   const editorOriginal = snapshot?.providers.find((row) => providerSelectionKey(snapshot, row) === editor) ?? null;
   const isRetryField = (key: string): key is ProviderRetryField =>
@@ -768,8 +792,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     </div>;
   }
 
-  return <section ref={root} className="config-workspace-shell" aria-label={configT("configurationWorkspace")}><div className="config-workspace">
-    {section === "application" ? <div className="config-workspace-scopes">{configT("application")}</div> : <div className="config-workspace-scopes" role="tablist" aria-label={configT("writeLayer")} aria-orientation="horizontal" onKeyDown={(event) => {
+  return <section ref={root} className="config-workspace-shell" aria-label={configT("configurationWorkspace")}><div className={`config-workspace${section === "account" ? " config-workspace-account" : ""}`}>
+    {section === "account" ? null : section === "application" ? <div className="config-workspace-scopes">{configT("application")}</div> : <div className="config-workspace-scopes" role="tablist" aria-label={configT("writeLayer")} aria-orientation="horizontal" onKeyDown={(event) => {
       if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
       event.preventDefault();
       const next = scope === "user" && props.selectedThreadId ? "thread" : "user";
@@ -788,27 +812,28 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         (event.currentTarget.querySelector(`[data-section="${next}"]`) as HTMLButtonElement | null)?.focus();
         navigate({ kind: "section", section: next });
       }}>
-        {sections.map((item) => <button key={item} id={`config-section-${item}`} aria-controls="config-section-panel" data-section={item} type="button" role="tab" aria-selected={section === item} tabIndex={section === item ? 0 : -1} disabled={busy || Boolean(pending) || conflict} onClick={() => navigate({ kind: "section", section: item })}>{sectionLabel[item]}</button>)}
+        {sections.map((item) => <button key={item} id={`config-section-${item}`} aria-controls="config-section-panel" data-section={item} type="button" role="tab" aria-selected={section === item} tabIndex={section === item ? 0 : -1} disabled={item !== "account" && (busy || Boolean(pending) || conflict)} onClick={() => navigate({ kind: "section", section: item })}>{sectionLabel[item]}</button>)}
       </div>
     </aside>
     <div className="config-workspace-body">
-      {scope === "thread" && section !== "application" && <header className="config-workspace-header">
+      {scope === "thread" && section !== "application" && section !== "account" && <header className="config-workspace-header">
         <div className="config-context-thread"><span>{configT("thread")} {boundThread ?? configT("noneSelected")}</span> {boundThread && <button type="button" className="config-link" onClick={() => props.onShowThread(boundThread)}>{configT("showThread")}</button>}</div>
         <div className="config-workspace-path">{configT("configCwd")} {snapshot?.context.cwd ?? configT("unavailable")}</div>
         <small>{configT("filesystem")} {snapshot?.context.filesystem ?? configT("unavailable")}</small>
       </header>}
-      {detached && <div className="config-workspace-detached">{configT("draftFor")} {boundThread ?? configT("noThread")} {configT("currentSelection")} {props.selectedThreadId ?? configT("none")} <button type="button" disabled={busy} onClick={() => navigate({ kind: "context", scope })}>{configT("useCurrentThread")}</button></div>}
+      {detached && section !== "account" && <div className="config-workspace-detached">{configT("draftFor")} {boundThread ?? configT("noThread")} {configT("currentSelection")} {props.selectedThreadId ?? configT("none")} <button type="button" disabled={busy} onClick={() => navigate({ kind: "context", scope })}>{configT("useCurrentThread")}</button></div>}
       <div id="config-section-panel" className={`config-workspace-scroll${section === "providers" ? " config-workspace-provider-scroll" : section === "instructions" || section === "skills" ? " config-workspace-resource-scroll" : ""}`} role="tabpanel" aria-labelledby={`config-section-${section}`}>
+        {section === "account" && <ConfigAccount />}
         {section === "config" && <>
           <h2>{scope === "user" ? configT("userConfig") : configT("currentThreadConfigurationContext")}</h2>
           {snapshot?.target && <div className="config-workspace-target"><span>{configT("target")} {snapshot.target.path} {configT("sharedFile")}</span>{snapshot.target.exists && <button type="button" className="config-link" disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(snapshot.target!.path)}>{configT("openSourceFile")}</button>}</div>}
         </>}
-        {busy && <p role="status">{phase === "saving" ? configT("savingReadingBackTheOriginalTarget") : phase === "savedNeedsRead" ? configT("savedPreviewUnavailable") : configT("loadingConfiguration", { target: lastReadRef.current.threadId ?? configT("userDefaults") })}</p>}
-        {notice && <p className="config-workspace-notice" role="status">{notice()}</p>}
-        {error && <div className="config-workspace-error" role="alert" ref={errorSummary} tabIndex={-1}>{typeof error === "function" ? error() : error}</div>}
-        {phase === "readError" && <button type="button" className="config-open-file" title={configT("retryRead")} aria-label={configT("retryRead")} onClick={() => void load(lastReadRef.current)}><RefreshIcon /></button>}
-        {phase === "savedNeedsRead" && <button type="button" className="config-open-file" title={configT("retryReadOnly")} aria-label={configT("retryReadOnly")} onClick={() => void retrySavedRead()}><RefreshIcon /></button>}
-        {conflict && <div className="config-workspace-conflict" role="alert">
+        {section !== "account" && busy && <p role="status">{phase === "saving" ? configT("savingReadingBackTheOriginalTarget") : phase === "savedNeedsRead" ? configT("savedPreviewUnavailable") : configT("loadingConfiguration", { target: lastReadRef.current.threadId ?? configT("userDefaults") })}</p>}
+        {section !== "account" && notice && <p className="config-workspace-notice" role="status">{notice()}</p>}
+        {section !== "account" && error && <div className="config-workspace-error" role="alert" ref={errorSummary} tabIndex={-1}>{typeof error === "function" ? error() : error}</div>}
+        {section !== "account" && phase === "readError" && <button type="button" className="config-open-file" title={configT("retryRead")} aria-label={configT("retryRead")} onClick={() => void load(lastReadRef.current)}><RefreshIcon /></button>}
+        {section !== "account" && phase === "savedNeedsRead" && <button type="button" className="config-open-file" title={configT("retryReadOnly")} aria-label={configT("retryReadOnly")} onClick={() => void retrySavedRead()}><RefreshIcon /></button>}
+        {section !== "account" && conflict && <div className="config-workspace-conflict" role="alert">
           <strong>{configT("theConfigurationChangedYourDraftAndOriginalVersionAreKept")}</strong>
           <p>{configT("saveIsBlockedReloadAndDiscardTheDraftToUseTheNewBaseline")}</p>
           <button type="button" onClick={() => setError(null)}>{configT("keepDraft")}</button>
@@ -824,7 +849,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           <button type="button" disabled={busy} onClick={() => { const nav = pendingRef.current; discardDraft(); setConflict(false); conflictRef.current = false; continueNavigation(nav); }}>{configT("discardAndContinue")}</button>
           <button type="button" disabled={!canSubmit} onClick={() => void save(pendingRef.current)}>{configT("saveAndContinue")}</button>
         </div>}
-        {showValidation && errors.length > 0 && <div id="config-validation-errors" ref={errorSummary} tabIndex={-1} className="config-workspace-error" role="alert"><strong>{configT("fixTheseValuesBeforeSaving")}</strong><ul>{errors.map((item) => <li key={item}>{item}</li>)}</ul></div>}
+        {section !== "account" && showValidation && errors.length > 0 && <div id="config-validation-errors" ref={errorSummary} tabIndex={-1} className="config-workspace-error" role="alert"><strong>{configT("fixTheseValuesBeforeSaving")}</strong><ul>{errors.map((item) => <li key={item}>{item}</li>)}</ul></div>}
         {(section === "config" || section === "providers") && snapshot && <>
           {!snapshot.target && <p role="status">{snapshot.context.unavailableReason ?? configT("noEligibleWritableLayerWasResolved")}</p>}
           {snapshot.target?.readonlyReason && <p role="status">{snapshot.target.readonlyReason}</p>}
@@ -884,9 +909,9 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           </details>}
         </>}
         <div ref={setApplicationTarget} hidden={section !== "application"} />
-        <SettingsPanel accountOnly embeddedSection={!props.isActive ? null : section === "providers" && editorOriginal?.id === "openai" && !editorOriginal.origin ? "provider" : section === "application" ? "application" : null}
+        {section !== "account" && <SettingsPanel accountOnly embeddedSection={!props.isActive ? null : section === "providers" && editorOriginal?.id === "openai" && !editorOriginal.origin ? "provider" : section === "application" ? "application" : null}
           embeddedTarget={section === "providers" ? providerTarget : applicationTarget}
-          workspacePath={snapshot?.context.cwd ?? ""} onClose={() => {}} />
+          workspacePath={snapshot?.context.cwd ?? ""} onClose={() => {}} />}
         {section === "compact" && <div className="config-workspace-resource">
           <div className="config-compact-heading">
             <h3>Compact</h3>

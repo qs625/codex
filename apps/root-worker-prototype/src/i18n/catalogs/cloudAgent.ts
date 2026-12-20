@@ -2,6 +2,13 @@ import { registerCatalog } from "../index";
 export const en = {
   group: "CLOUD AGENTS",
   newAgent: "New cloud Agent",
+  sidebarEmpty: "No cloud Agents yet.",
+  sidebarError: "Failed to load. Try again.",
+  sidebarLoggedOut: "Not signed in · Sign in to view cloud Agents",
+  sidebarGoAccount: "Account settings",
+  sidebarLoggedIn: "Signed in · {{username}}",
+  sidebarLoggedInAnonymous: "Signed in",
+  sidebarAccountSettings: "Account settings",
   title: "Cloud Agent",
   subtitle:
     "Instances run in TAE Sandbox; the control service sia.cp.morpheus_control receives Feishu messages through each agent's bot.",
@@ -83,6 +90,7 @@ export const en = {
   nameLabel: "Name",
   nameHint:
     "1–40 characters. The control service does not persist agent names yet, so the list falls back to \"Unnamed agent\" until it does.",
+  nameRequired: "Enter a name.",
   nameError: "Enter a name of 1–40 characters.",
   descriptionLabel: "Description",
   optional: "optional",
@@ -199,6 +207,13 @@ export const en = {
 export const zhCN = {
   group: "云端 AGENT",
   newAgent: "新建云端 Agent",
+  sidebarEmpty: "暂无云端 Agent。",
+  sidebarError: "加载失败，请重试",
+  sidebarLoggedOut: "未登录 · 登录后查看云端 Agent",
+  sidebarGoAccount: "去账号设置",
+  sidebarLoggedIn: "已登录 · {{username}}",
+  sidebarLoggedInAnonymous: "已登录",
+  sidebarAccountSettings: "账号设置",
   title: "云端 Agent",
   subtitle:
     "实例运行在 TAE Sandbox，经中心服务 sia.cp.morpheus_control 通过飞书 bot 接待用户。",
@@ -277,6 +292,7 @@ export const zhCN = {
   nameLabel: "名称",
   nameHint:
     "1–40 字。中心服务暂不持久化 Agent 名称，列表会显示「未命名 Agent」直到后端支持。",
+  nameRequired: "请输入名称",
   nameError: "请输入 1–40 字的名称。",
   descriptionLabel: "说明",
   optional: "可选",

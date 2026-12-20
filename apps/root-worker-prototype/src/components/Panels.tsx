@@ -1,4 +1,5 @@
 import "../i18n/catalogs/composer";
+import "../i18n/catalogs/cloudAgent";
 import { useI18n } from "../i18n/react";
 import { getTranslator } from "../i18n";
 import { formatNumber } from "../i18n";
@@ -62,8 +63,8 @@ import {
   type OpenUserLink,
 } from "../lib/markdown";
 import {
+  ChevronDownIcon,
   GearIcon,
-  GridIcon,
   OpenIcon,
   PlusIcon,
   SearchIcon,
@@ -77,10 +78,9 @@ import {
   isRootThread,
   isThreadThinking,
   getInterruptibleTurn,
-  treeThreadLifecycleStatusClass,
-  treeThreadLifecycleStatusLabel,
   trimPath,
 } from "../lib/thread";
+import { useCloudAuthStatus } from "../lib/useCloudAuthStatus";
 import {
   buildConversationSearchResultsAsync,
   emptyConversationSearchResponse,
@@ -158,6 +158,8 @@ function SidebarPanelImpl({
   onSelectSidebarTab,
   onSelectThread,
   onOpenSettings,
+  onOpenAccountSettings,
+  onOpenCloudAgentCreate,
   settingsAction,
   sidebarTab,
   onSubmitNewThreadDraft,
@@ -181,6 +183,8 @@ function SidebarPanelImpl({
   onSelectSidebarTab: (tab: SidebarTab) => void;
   onSelectThread: (threadId: string) => void;
   onOpenSettings: () => void;
+  onOpenAccountSettings?: () => void;
+  onOpenCloudAgentCreate?: () => void;
   settingsAction?: ReactNode;
   sidebarTab: SidebarTab;
   onSubmitNewThreadDraft: (draft: NewThreadDraft) => void;
@@ -192,10 +196,47 @@ function SidebarPanelImpl({
   workspacePath: string;
 }) {
   const { t: tComposer } = useI18n("composer");
+  const { t: tCloudAgent } = useI18n("cloudAgent");
+  const cloudAuth = useCloudAuthStatus();
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const [localRootCollapsed, setLocalRootCollapsed] = useState(() =>
+    readRootCollapsed("local"),
+  );
+  const [cloudRootCollapsed, setCloudRootCollapsed] = useState(() =>
+    readRootCollapsed("cloud"),
+  );
   const treeScrollRef = useRef<HTMLDivElement | null>(null);
+  const createButtonRef = useRef<HTMLButtonElement | null>(null);
   const submitNewThreadDraftRef = useRef(onSubmitNewThreadDraft);
   submitNewThreadDraftRef.current = onSubmitNewThreadDraft;
+  const closeCreateMenu = useCallback(() => {
+    setIsCreateMenuOpen(false);
+    window.setTimeout(() => createButtonRef.current?.focus(), 0);
+  }, []);
+  const toggleLocalRoot = useCallback(() => {
+    setLocalRootCollapsed((current) => {
+      const next = !current;
+      storeRootCollapsed("local", next);
+      return next;
+    });
+  }, []);
+  const toggleCloudRoot = useCallback(() => {
+    setCloudRootCollapsed((current) => {
+      const next = !current;
+      storeRootCollapsed("cloud", next);
+      return next;
+    });
+  }, []);
+  const openLocalCreate = useCallback(() => {
+    setIsCreateMenuOpen(true);
+  }, []);
+  const openCloudCreate = useCallback(() => {
+    if (cloudAuth.state !== "loggedIn") {
+      onOpenAccountSettings?.();
+      return;
+    }
+    onOpenCloudAgentCreate?.();
+  }, [cloudAuth.state, onOpenAccountSettings, onOpenCloudAgentCreate]);
   const existingThreadPaths = localSidebar.roots
     .map((root) => root.thread?.cwd ?? "")
     .filter(Boolean);
@@ -208,11 +249,9 @@ function SidebarPanelImpl({
     };
   }
   const existingPaths = existingPathsRef.current?.paths ?? [];
-  const closeCreateMenu = useCallback(() => {
-    setIsCreateMenuOpen(false);
-  }, []);
   const submitNewThreadDraft = useCallback((draft: NewThreadDraft) => {
     setIsCreateMenuOpen(false);
+    window.setTimeout(() => createButtonRef.current?.focus(), 0);
     submitNewThreadDraftRef.current(draft);
   }, []);
 
@@ -228,6 +267,21 @@ function SidebarPanelImpl({
     selectedRow?.scrollIntoView({ block: "nearest" });
   }, [selectedThreadId, sidebarTab]);
 
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const onTabKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+        return;
+      }
+      event.preventDefault();
+      const nextTab: SidebarTab = sidebarTab === "local" ? "cloud" : "local";
+      onSelectSidebarTab(nextTab);
+      const index = nextTab === "local" ? 0 : 1;
+      tabRefs.current[index]?.focus();
+    },
+    [onSelectSidebarTab, sidebarTab],
+  );
+
   return (
     <aside className="sidebar">
       <div className="sidebar-global-chrome">
@@ -235,13 +289,22 @@ function SidebarPanelImpl({
         <div className="sidebar-global-actions">{globalAction}</div>
       </div>
       <div className="sidebar-section-header sidebar-tree-header">
-        <div className="sidebar-tab-list" role="tablist" aria-label={tComposer("sidebarTabs")}>
-          {(["local", "cloud"] as const).map((tab) => (
+        <div
+          className="sidebar-tab-list"
+          role="tablist"
+          aria-label={tComposer("sidebarTabs")}
+          onKeyDown={onTabKeyDown}
+        >
+          {(["local", "cloud"] as const).map((tab, index) => (
             <button
               key={tab}
+              ref={(element) => {
+                tabRefs.current[index] = element;
+              }}
               type="button"
               role="tab"
               aria-selected={sidebarTab === tab}
+              tabIndex={sidebarTab === tab ? 0 : -1}
               className={`sidebar-tab${sidebarTab === tab ? " selected" : ""}`}
               onClick={() => onSelectSidebarTab(tab)}
             >
@@ -249,38 +312,16 @@ function SidebarPanelImpl({
             </button>
           ))}
         </div>
-        {sidebarTab === "local" ? (
-          <div className="sidebar-actions">
-            <button
-              type="button"
-              className="sidebar-action-button sidebar-create-thread-button"
-              onClick={() => setIsCreateMenuOpen((current) => !current)}
-              aria-label={tComposer("newThread")}
-              aria-controls="new-thread-popover"
-              aria-expanded={isCreateMenuOpen}
-              title={tComposer("newThread")}
-            >
-              <PlusIcon />
-            </button>
-            {isCreateMenuOpen ? (
-              <MemoizedNewThreadDialog
-                existingProjectPaths={existingPaths}
-                onCancel={closeCreateMenu}
-                onSubmit={submitNewThreadDraft}
-                runModels={runModels}
-                runModelsError={runModelsError}
-                runModelsLoading={runModelsLoading}
-                workspacePath={workspacePath}
-              />
-            ) : null}
-          </div>
-        ) : null}
       </div>
 
       <div className="tree-scroll" ref={treeScrollRef}>
         {sidebarTab === "local" ? (
           <SidebarTreeContent
             localSidebar={localSidebar}
+            rootCollapsed={localRootCollapsed}
+            onToggleRoot={toggleLocalRoot}
+            onCreateLocal={openLocalCreate}
+            createButtonRef={createButtonRef}
             collapsedSet={collapsedSet}
             deletingThreadIds={deletingThreadIds}
             isCreatingChatThread={isCreatingChatThread}
@@ -294,11 +335,62 @@ function SidebarPanelImpl({
           />
         ) : (
           <section className="sidebar-cloud-tab">
-            <VirtualRootRow label={tComposer("cloudTab")} />
-            {cloudAgentGroup}
+            <div
+              className="sidebar-cloud-tree"
+              role="tree"
+              aria-label={tComposer("cloudAgentTree")}
+            >
+              <SidebarRootRow
+                tab="cloud"
+                label={tComposer("cloudTab")}
+                collapsed={cloudRootCollapsed}
+                onToggle={toggleCloudRoot}
+                onCreate={openCloudCreate}
+                createLabel={tCloudAgent("newAgent")}
+              />
+              {!cloudRootCollapsed ? (
+                cloudAuth.state === "loading" ? (
+                  <p className="sidebar-cloud-status">{tCloudAgent("loading")}</p>
+                ) : cloudAuth.state === "loggedIn" ? (
+                  cloudAgentGroup
+                ) : (
+                  <div className="sidebar-cloud-signed-out">
+                    <span>{tCloudAgent("sidebarLoggedOut")}</span>
+                    <button
+                      type="button"
+                      className="sidebar-cloud-account-link"
+                      onClick={onOpenAccountSettings}
+                    >
+                      {tCloudAgent("sidebarGoAccount")}
+                    </button>
+                  </div>
+                )
+              ) : null}
+            </div>
           </section>
         )}
       </div>
+
+      {sidebarTab === "cloud" && cloudAuth.state !== "loading" ? (
+        <div className="sidebar-cloud-account">
+          <span className="sidebar-cloud-account-status">
+            {cloudAuth.state === "loggedIn"
+              ? cloudAuth.username?.trim()
+                ? tCloudAgent("sidebarLoggedIn", { username: cloudAuth.username })
+                : tCloudAgent("sidebarLoggedInAnonymous")
+              : tCloudAgent("sidebarLoggedOut")}
+          </span>
+          <button
+            type="button"
+            className="sidebar-cloud-account-link"
+            onClick={onOpenAccountSettings}
+          >
+            {cloudAuth.state === "loggedIn"
+              ? tCloudAgent("sidebarAccountSettings")
+              : tCloudAgent("sidebarGoAccount")}
+          </button>
+        </div>
+      ) : null}
 
       {settingsAction ?? <button
         type="button"
@@ -312,35 +404,98 @@ function SidebarPanelImpl({
         </div>
         <span className="sidebar-footer-shortcut">⌘,</span>
       </button>}
+      {isCreateMenuOpen ? (
+        <MemoizedNewThreadDialog
+          existingProjectPaths={existingPaths}
+          onCancel={closeCreateMenu}
+          onSubmit={submitNewThreadDraft}
+          runModels={runModels}
+          runModelsError={runModelsError}
+          runModelsLoading={runModelsLoading}
+          workspacePath={workspacePath}
+        />
+      ) : null}
     </aside>
   );
 }
 
-/// A non-interactive virtual root at the top of each sidebar tab. It cannot be
-/// selected, collapsed, or opened from a context menu; it only anchors the
-/// parent→child tree rendered underneath it.
-function VirtualRootRow({ label }: { label: string }) {
+const ROOT_COLLAPSED_STORAGE_PREFIX = "morpheus:sidebar-root-collapsed:";
+
+function readRootCollapsed(tab: SidebarTab): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(`${ROOT_COLLAPSED_STORAGE_PREFIX}${tab}`) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function storeRootCollapsed(tab: SidebarTab, collapsed: boolean) {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      `${ROOT_COLLAPSED_STORAGE_PREFIX}${tab}`,
+      collapsed ? "true" : "false",
+    );
+  } catch {
+    /* preferences are optional */
+  }
+}
+
+/// The single "/" root row at the top of each sidebar tab: chevron collapses
+/// the whole tree, and the trailing "+" is the only create entry point.
+export function SidebarRootRow({
+  tab,
+  label,
+  collapsed,
+  onToggle,
+  onCreate,
+  createLabel,
+  createButtonRef,
+}: {
+  tab: SidebarTab;
+  label: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  onCreate: () => void;
+  createLabel: string;
+  createButtonRef?: RefObject<HTMLButtonElement | null>;
+}) {
   return (
     <div
-      className="tree-node tree-node-root tree-virtual-root"
-      style={{ "--depth": 0 } as CSSProperties}
-      data-virtual-root="true"
+      className={`sidebar-root-row${collapsed ? " collapsed" : ""}`}
+      role="treeitem"
+      aria-level={1}
+      aria-expanded={!collapsed}
+      data-sidebar-root={tab}
     >
-      <div className="tree-node-button tree-virtual-root-button">
-        <span className="tree-node-leading">
-          <span className="tree-spacer" />
-          <span className="tree-agent-column">
-            <span className="tree-agent-icon project-agent-icon">
-              <GridIcon />
-            </span>
-          </span>
+      <button
+        type="button"
+        className="sidebar-root-toggle"
+        aria-label={label}
+        aria-expanded={!collapsed}
+        onClick={onToggle}
+      >
+        <span className={`sidebar-root-chevron${collapsed ? " collapsed" : ""}`}>
+          <ChevronDownIcon />
         </span>
-        <span className="tree-node-copy">
-          <span className="tree-node-identity">
-            <strong title={label}>{label}</strong>
-          </span>
-        </span>
-      </div>
+        <strong className="sidebar-root-slash">/</strong>
+        <span className="sidebar-root-tag">{label}</span>
+      </button>
+      <button
+        ref={createButtonRef}
+        type="button"
+        className="sidebar-root-add"
+        aria-label={createLabel}
+        title={createLabel}
+        onClick={onCreate}
+      >
+        <PlusIcon />
+      </button>
     </div>
   );
 }
@@ -364,6 +519,10 @@ export { SidebarPanelImpl };
 /// callbacks are all stabilized by the parent for this to take effect.
 const SidebarTreeContent = memo(function SidebarTreeContent({
   localSidebar,
+  rootCollapsed,
+  onToggleRoot,
+  onCreateLocal,
+  createButtonRef,
   collapsedSet,
   deletingThreadIds,
   isCreatingChatThread,
@@ -376,6 +535,10 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   selectedThreadId,
 }: {
   localSidebar: LocalAgentSidebar;
+  rootCollapsed: boolean;
+  onToggleRoot: () => void;
+  onCreateLocal: () => void;
+  createButtonRef?: RefObject<HTMLButtonElement | null>;
   collapsedSet: Set<string>;
   deletingThreadIds: Set<string>;
   isCreatingChatThread: boolean;
@@ -388,31 +551,120 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   selectedThreadId: string | null;
 }) {
   const { t: tComposer } = useI18n("composer");
+  const treeRef = useRef<HTMLDivElement | null>(null);
+  const focusableThreadId = useMemo(() => {
+    const firstVisible = (nodes: TreeNode[]): string | null => {
+      for (const node of nodes) {
+        if (node.threadId === selectedThreadId) return selectedThreadId;
+        if (!collapsedSet.has(node.threadId)) {
+          const child = firstVisible(node.children);
+          if (child) return child;
+        }
+      }
+      return null;
+    };
+    return (
+      firstVisible(localSidebar.roots) ??
+      (selectedThreadId &&
+      localSidebar.roots.some((root) => root.threadId === selectedThreadId)
+        ? selectedThreadId
+        : null) ??
+      localSidebar.roots[0]?.threadId ??
+      null
+    );
+  }, [collapsedSet, localSidebar.roots, selectedThreadId]);
+  const onTreeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      const items = [
+        ...(treeRef.current?.querySelectorAll<HTMLButtonElement>(
+          ".sidebar-root-toggle, .tree-node-button:not(:disabled)",
+        ) ?? []),
+      ].filter((item) => item.getClientRects().length > 0);
+      if (items.length === 0) {
+        return;
+      }
+      const index = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        items[Math.min(items.length - 1, index + 1)]?.focus();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        items[Math.max(0, index - 1)]?.focus();
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        items[0]?.focus();
+      } else if (event.key === "End") {
+        event.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        const current = items[index];
+        const threadId = current?.dataset.threadId;
+        if (!threadId) {
+          if (event.key === "ArrowLeft") {
+            items[0]?.focus();
+          }
+          return;
+        }
+        const isCollapsed = collapsedSet.has(threadId);
+        if (event.key === "ArrowLeft" && !isCollapsed) {
+          onToggleTreeNode(threadId);
+        } else if (event.key === "ArrowRight" && isCollapsed) {
+          onToggleTreeNode(threadId);
+        }
+      }
+    },
+    [collapsedSet, onToggleTreeNode],
+  );
   return (
     <>
-      <section className="local-agent-tree" aria-label={tComposer("localTab")}>
-        <VirtualRootRow label={tComposer("localTab")} />
-        {localSidebar.roots.length > 0 ? (
-          localSidebar.roots.map((root) => (
-            <AgentTreeNode
-              key={root.key}
-              collapsedSet={collapsedSet}
-              deletingThreadIds={deletingThreadIds}
-              depth={1}
-              node={root}
-              onArchive={onArchiveRootThread}
-              onSelect={onSelectThread}
-              onToggle={onToggleTreeNode}
-              onOpenMenu={onOpenMenu}
-              selectedThreadId={selectedThreadId}
-            />
-          ))
-        ) : (
-          <div className="empty-card">
-            <p>{tComposer("noThreads")}</p>
+      <div
+        ref={treeRef}
+        className="sidebar-local-tree"
+        role="tree"
+        aria-label={tComposer("localAgentTree")}
+        onKeyDown={onTreeKeyDown}
+      >
+        <SidebarRootRow
+          tab="local"
+          label={tComposer("localTab")}
+          collapsed={rootCollapsed}
+          onToggle={onToggleRoot}
+          onCreate={onCreateLocal}
+          createLabel={tComposer("newLocalAgent")}
+          createButtonRef={createButtonRef}
+        />
+        <section
+          className="local-agent-tree"
+          aria-label={tComposer("localTab")}
+          role="group"
+          hidden={rootCollapsed}
+        >
+          <div className="agent-tree-list" role="none">
+            {localSidebar.roots.length > 0 ? (
+              localSidebar.roots.map((root) => (
+                <AgentTreeNode
+                  key={root.key}
+                  collapsedSet={collapsedSet}
+                  deletingThreadIds={deletingThreadIds}
+                  depth={1}
+                  node={root}
+                  onArchive={onArchiveRootThread}
+                  onSelect={onSelectThread}
+                  onToggle={onToggleTreeNode}
+                  onOpenMenu={onOpenMenu}
+                  selectedThreadId={selectedThreadId}
+                  focusableThreadId={focusableThreadId}
+                />
+              ))
+            ) : (
+              <div className="empty-card">
+                <p>{tComposer("noThreads")}</p>
+              </div>
+            )}
           </div>
-        )}
-      </section>
+        </section>
+      </div>
       <ChatSection
         chatNodes={localSidebar.chats}
         isCreatingChatThread={isCreatingChatThread}
@@ -465,8 +717,6 @@ function ChatSection({
       <div className="chat-list">
         {chatNodes.length > 0 ? (
           chatNodes.map((node) => {
-            const statusClass = treeThreadLifecycleStatusClass(node);
-            const statusLabel = treeThreadLifecycleStatusLabel(statusClass);
             return (
               <div
                 key={node.key}
@@ -487,11 +737,6 @@ function ChatSection({
                   onClick={() => onSelectThread(node.threadId)}
                   title={node.label}
                 >
-                  <span
-                    className={`tree-inline-status chat-inline-status ${statusClass}`}
-                    title={statusLabel}
-                    aria-label={statusLabel}
-                  />
                   <span className="chat-row-label">{node.label}</span>
                 </button>
                 <button

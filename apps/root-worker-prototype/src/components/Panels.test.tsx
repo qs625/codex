@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { localeStore } from "../i18n";
+import { setCloudAuthStatusForTests } from "../lib/useCloudAuthStatus";
 import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -23,6 +24,7 @@ const {
   NewThreadPopover,
   SidebarPanel,
   SidebarPanelImpl,
+  SidebarRootRow,
   TreeContextMenu,
   buildBlankChatThreadDraft,
   buildNewThreadDraft,
@@ -1400,7 +1402,7 @@ test("new thread defaults preserve manual task path edits", () => {
   });
 });
 
-test("SidebarPanel renders local/cloud tabs with local default and a non-interactive virtual root", () => {
+test("SidebarPanel renders full-width local/cloud tabs, a single / root row with the create button, and the local tree", () => {
   const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
     makeNode(
       makeSubagentThread("owner-alpha", "/work/alpha", "owner_dev", "root-alpha"),
@@ -1421,9 +1423,16 @@ test("SidebarPanel renders local/cloud tabs with local default and a non-interac
   assert.match(markup, /role="tablist"/);
   assert.match(markup, /role="tab" aria-selected="true"[^>]*>Local/);
   assert.match(markup, /role="tab" aria-selected="false"[^>]*>Cloud/);
-  assert.match(markup, /data-virtual-root="true"/);
-  assert.match(markup, /aria-label="New thread"/);
-  assert.match(markup, /class="sidebar-action-button sidebar-create-thread-button"/);
+  assert.match(markup, /class="sidebar-root-row"[^>]*data-sidebar-root="local"/);
+  assert.match(markup, /class="sidebar-root-slash">\/<\/strong>/);
+  assert.match(markup, /aria-label="New local Agent"/);
+  assert.match(markup, /class="sidebar-root-add"/);
+  // The old tab-row "+" and its sidebar-actions wrapper are gone.
+  assert.doesNotMatch(markup, /sidebar-actions/);
+  assert.doesNotMatch(markup, /sidebar-create-thread-button/);
+  // The root row is a single tree with the tree items below it.
+  assert.match(markup, /role="tree"[^>]*aria-label="Local Agent tree"/);
+  assert.match(markup, /role="treeitem"[^>]*aria-level="2"[^>]*aria-selected="false"/);
   assert.doesNotMatch(markup, /Projects/);
   assert.doesNotMatch(markup, /projectCount|projects ·|chats/);
   assert.match(markup, /class="tree-node " style="--depth:1"[\s\S]*owner_dev/);
@@ -1513,8 +1522,8 @@ test("SidebarPanel tab buttons and new-thread button invoke their callbacks", ()
     return rendered.element;
   }
   renderToStaticMarkup(<SidebarHarness />);
-  const cloudTab = findElementByAriaLabel(rendered.element, "Agent sources");
-  assert.ok(cloudTab);
+  const tabList = findElementByAriaLabel(rendered.element, "Agent sources");
+  assert.ok(tabList);
   const tabButtons: React.ReactElement<ReactElementProps>[] = [];
   const collectTabs = (node: React.ReactNode) => {
     if (!React.isValidElement(node)) return;
@@ -1526,21 +1535,83 @@ test("SidebarPanel tab buttons and new-thread button invoke their callbacks", ()
   assert.equal(tabButtons.length, 2);
   (tabButtons[1]!.props.onClick as () => void)();
   assert.deepEqual(selectedTabs, ["cloud"]);
-  const createButton = findElementByAriaLabel(rendered.element, "New thread");
+  const created: boolean[] = [];
+  const rootRow = renderToStaticMarkup(
+    <SidebarRootRow
+      tab="local"
+      label="Local"
+      collapsed={false}
+      onToggle={() => {}}
+      onCreate={() => created.push(true)}
+      createLabel="New local Agent"
+    />,
+  );
+  const createButton = findElementByAriaLabel(
+    <button
+      type="button"
+      aria-label="New local Agent"
+      onClick={() => created.push(true)}
+    />,
+    "New local Agent",
+  );
   assert.ok(createButton);
-  assert.equal(typeof createButton.props.onClick, "function");
+  (createButton.props.onClick as () => void)();
+  assert.deepEqual(created, [true]);
+  assert.match(rootRow, /aria-label="New local Agent"/);
 });
 
-test("SidebarPanel cloud tab shows only the cloud group under the virtual root", () => {
+test("SidebarPanel cloud tab shows the signed-out state and account entry when not logged in", () => {
+  setCloudAuthStatusForTests({ state: "loggedOut", username: null });
   const markup = renderSidebar(makeLocalSidebar(), {
     sidebarTab: "cloud",
     cloudAgentGroup: <div data-cloud-group="true">cloud rows</div>,
   });
 
-  assert.match(markup, /data-virtual-root="true"/);
-  assert.match(markup, /data-cloud-group="true"/);
+  assert.match(markup, /data-sidebar-root="cloud"/);
+  assert.match(markup, /class="sidebar-root-slash">\/<\/strong>/);
+  assert.match(markup, /class="sidebar-cloud-signed-out"/);
+  assert.match(markup, /class="sidebar-cloud-account"/);
+  assert.doesNotMatch(markup, /data-cloud-group="true"/);
   assert.doesNotMatch(markup, /class="local-agent-tree"/);
   assert.doesNotMatch(markup, /aria-label="New thread"/);
+});
+
+test("SidebarPanel cloud tab renders the cloud tree and account status when logged in", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("zh-CN");
+  setCloudAuthStatusForTests({ state: "loggedIn", username: "马诗麒" });
+  try {
+    const markup = renderSidebar(makeLocalSidebar(), {
+      sidebarTab: "cloud",
+      cloudAgentGroup: <div data-cloud-group="true">cloud rows</div>,
+    });
+    assert.match(markup, /data-cloud-group="true"/);
+    assert.match(markup, /已登录 · 马诗麒/);
+    assert.match(markup, /账号设置/);
+    assert.match(markup, /aria-label="新建云端 Agent"/);
+    assert.doesNotMatch(markup, /class="sidebar-cloud-signed-out"/);
+  } finally {
+    setCloudAuthStatusForTests({ state: "loggedOut", username: null });
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("SidebarPanel local tab keeps the single root row and hides the tree when collapsed", () => {
+  const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
+    makeNode(
+      makeSubagentThread("owner-alpha", "/work/alpha", "owner_dev", "root-alpha"),
+    ),
+  ]);
+  const markup = renderSidebar(makeLocalSidebar([root]));
+  assert.match(markup, /class="sidebar-root-toggle"[^>]*aria-expanded="true"/);
+  assert.match(markup, /class="local-agent-tree" aria-label="Local"/);
+  assert.match(markup, /owner_dev/);
+  // The root cannot be selected as a thread and has no data-thread-id.
+  const rootRow = markup.slice(
+    markup.indexOf('data-sidebar-root="local"'),
+    markup.indexOf('class="local-agent-tree"'),
+  );
+  assert.doesNotMatch(rootRow, /data-thread-id/);
 });
 
 test("SidebarPanel local tab shows an empty state and keeps collapsed subagents hidden", () => {
