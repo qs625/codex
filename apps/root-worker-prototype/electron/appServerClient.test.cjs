@@ -179,54 +179,6 @@ function writeComputerUseHelperApp(appPath, marker = "helper", bundleId) {
   fs.writeFileSync(executablePath, marker, { mode: 0o755 });
 }
 
-function fakeSignedMachO({ code = "helper-code", signature = "signature" } = {}) {
-  const codeContent = Buffer.isBuffer(code) ? code : Buffer.from(String(code));
-  const signatureContent = Buffer.isBuffer(signature)
-    ? signature
-    : Buffer.from(String(signature));
-  const headerSize = 32;
-  const commandSize = 16;
-  const signatureOffset = headerSize + commandSize + codeContent.length;
-  const content = Buffer.alloc(signatureOffset + signatureContent.length);
-  content.writeUInt32LE(0xfeedfacf, 0);
-  content.writeUInt32LE(0x01000007, 4);
-  content.writeUInt32LE(3, 8);
-  content.writeUInt32LE(2, 12);
-  content.writeUInt32LE(1, 16);
-  content.writeUInt32LE(commandSize, 20);
-  content.writeUInt32LE(0, 24);
-  content.writeUInt32LE(0, 28);
-  content.writeUInt32LE(0x1d, headerSize);
-  content.writeUInt32LE(commandSize, headerSize + 4);
-  content.writeUInt32LE(signatureOffset, headerSize + 8);
-  content.writeUInt32LE(signatureContent.length, headerSize + 12);
-  codeContent.copy(content, headerSize + commandSize);
-  signatureContent.copy(content, signatureOffset);
-  return content;
-}
-
-function writeRuntimePayload(root, marker = "release-helper") {
-  const appPath = path.join(root, "Root Worker Runtime.app");
-  const resourcesPath = path.join(appPath, "Contents", "Resources");
-  const payloadExecutable = path.join(
-    appPath,
-    "Contents",
-    "MacOS",
-    "Root Worker Runtime",
-  );
-  fs.mkdirSync(path.dirname(payloadExecutable), { recursive: true });
-  fs.writeFileSync(payloadExecutable, "#!/bin/sh\n", { mode: 0o755 });
-  writeComputerUseHelperApp(
-    path.join(
-      resourcesPath,
-      "computer-use-helper",
-      "Root Worker Computer Use.app",
-    ),
-    marker,
-  );
-  return { payloadExecutable, resourcesPath };
-}
-
 function networkInterfaces(address) {
   return {
     en0: [

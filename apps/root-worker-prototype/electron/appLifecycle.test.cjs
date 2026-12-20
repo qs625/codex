@@ -1,10 +1,5 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
 const test = require("node:test");
-const { EventEmitter } = require("node:events");
-const { AppServerClient } = require("./appServerClient.cjs");
 
 const {
   createAppRelaunchAdapter,
@@ -433,38 +428,3 @@ test("renderer crash recovery shell bounds evidence and exposes explicit control
   assert.doesNotMatch(html, /r{1000}/);
   assert.doesNotMatch(html, /x{1000}/);
 });
-
-const COMPUTER_USE_HELPER_APP_NAME = "Root Worker Computer Use";
-const COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER =
-  "com.openai.root-worker-prototype.computer-use.dev";
-
-function writeComputerUseHelperApp(appPath, marker = "helper") {
-  const contentsDir = path.join(appPath, "Contents");
-  const executable = path.join(
-    contentsDir,
-    "MacOS",
-    COMPUTER_USE_HELPER_APP_NAME,
-  );
-  fs.mkdirSync(path.dirname(executable), { recursive: true });
-  fs.writeFileSync(
-    path.join(contentsDir, "Info.plist"),
-    `<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0">
-<dict>
-  <key>CFBundleIdentifier</key>
-  <string>${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}</string>
-  <key>CFBundleExecutable</key>
-  <string>${COMPUTER_USE_HELPER_APP_NAME}</string>
-</dict>
-</plist>
-`,
-  );
-  fs.writeFileSync(executable, marker, { mode: 0o755 });
-}
-
-function readComputerUseHelperExecutable(appPath) {
-  return fs.readFileSync(
-    path.join(appPath, "Contents", "MacOS", COMPUTER_USE_HELPER_APP_NAME),
-    "utf8",
-  );
-}

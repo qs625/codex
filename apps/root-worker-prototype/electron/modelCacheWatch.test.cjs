@@ -138,24 +138,57 @@ test("a provider cache write cannot affect another provider's file", async () =>
 test("defers writes inside the echo window instead of dropping them", async () => {
   const fake = fakeWatcher();
   let changes = 0;
+  let now = 0;
+  const timers = new Map();
+  let nextTimerId = 0;
+  const scheduleTimeout = (callback, delay) => {
+    const timer = { id: ++nextTimerId, callback, at: now + delay };
+    timers.set(timer.id, timer);
+    return timer;
+  };
+  const cancelTimeout = (timer) => {
+    if (timer) {
+      timers.delete(timer.id);
+    }
+  };
+  const advance = async (ms) => {
+    const target = now + ms;
+    while (true) {
+      const due = [...timers.values()]
+        .filter((timer) => timer.at <= target)
+        .sort((left, right) => left.at - right.at || left.id - right.id)[0];
+      if (!due) {
+        break;
+      }
+      timers.delete(due.id);
+      now = due.at;
+      due.callback();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    now = target;
+  };
   const watcher = createModelCacheWatcher({
     directory: "/tmp/models",
     fs: fake,
     debounceMs: 5,
     quietMs: 40,
+    now: () => now,
+    setTimeout: scheduleTimeout,
+    clearTimeout: cancelTimeout,
     onChanged: () => {
       changes += 1;
     },
   });
 
   fake.emit("models_cache.json");
-  await delay(15);
+  await advance(5);
   assert.equal(changes, 1);
   // A write inside the echo window is deferred, not lost.
   fake.emit("models_cache.json");
-  await delay(15);
+  await advance(5);
   assert.equal(changes, 1);
-  await delay(40);
+  await advance(40);
   assert.equal(changes, 2);
 
   watcher.close();

@@ -16,7 +16,6 @@ import type {
   RightPanelView,
   Thread,
   ThreadLifecycleStatus,
-  ThreadWorkflowRunProgressKind,
 } from "../types";
 import { CHAT_COMPAT_CWD_BASENAME } from "../lib/chatCompat";
 import type { RuntimeRestartProgress } from "../lib/runtimeRestartProgress";
@@ -1084,34 +1083,6 @@ function makeThread(
         durationMs: 0,
       },
     ],
-  };
-}
-
-function makeWorkflowProgressItem(
-  kind: ThreadWorkflowRunProgressKind,
-  overrides: Partial<
-    Extract<
-      Thread["turns"][number]["items"][number],
-      { type: "workflowRunProgress" }
-    >["event"]
-  > = {},
-): Extract<
-  Thread["turns"][number]["items"][number],
-  { type: "workflowRunProgress" }
-> {
-  return {
-    id: `workflow-${kind}-${overrides.runId ?? "wf_1"}`,
-    type: "workflowRunProgress",
-    event: {
-      runId: "wf_1",
-      workflowId: "feature-dev",
-      status: kind,
-      runnerStatus: kind === "started" || kind === "resumed" ? "running" : kind,
-      kind,
-      message: `${kind} message`,
-      updatedAt: 1_785_737_385,
-      ...overrides,
-    },
   };
 }
 

@@ -21,6 +21,9 @@ function createModelCacheWatcher({
   retryMs = 5_000,
   onChanged,
   logger = console,
+  now = () => Date.now(),
+  setTimeout: scheduleTimeout = setTimeout,
+  clearTimeout: cancelTimeout = clearTimeout,
 }) {
   let watcher = null;
   let debounceTimer = null;
@@ -34,21 +37,21 @@ function createModelCacheWatcher({
 
   function clearDebounce() {
     if (debounceTimer) {
-      clearTimeout(debounceTimer);
+      cancelTimeout(debounceTimer);
       debounceTimer = null;
     }
   }
 
   function clearRetry() {
     if (retryTimer) {
-      clearTimeout(retryTimer);
+      cancelTimeout(retryTimer);
       retryTimer = null;
     }
   }
 
   function clearDeferred() {
     if (deferredTimer) {
-      clearTimeout(deferredTimer);
+      cancelTimeout(deferredTimer);
       deferredTimer = null;
     }
   }
@@ -59,24 +62,24 @@ function createModelCacheWatcher({
     if (closed) {
       return;
     }
-    const now = Date.now();
-    if (now < quietUntil) {
+    const currentTime = now();
+    if (currentTime < quietUntil) {
       // Never discard a real external write just because it landed inside the
       // echo window. Defer it until the window closes; a refresh-triggered
       // write then re-lists once more and finds a fresh cache, so this settles
       // instead of looping.
       if (!deferredTimer) {
-        deferredTimer = setTimeout(() => {
+        deferredTimer = scheduleTimeout(() => {
           deferredTimer = null;
           emitChanged();
-        }, quietUntil - now);
+        }, quietUntil - currentTime);
         deferredTimer.unref?.();
       }
       return;
     }
     // A re-list can make app-server persist the cache again. Suppress the
     // immediate echo so that write cannot drive an unbounded refresh loop.
-    quietUntil = now + quietMs;
+    quietUntil = currentTime + quietMs;
     try {
       onChanged();
     } catch (error) {
@@ -106,9 +109,9 @@ function createModelCacheWatcher({
       });
     }
     if (debounceTimer) {
-      clearTimeout(debounceTimer);
+      cancelTimeout(debounceTimer);
     }
-    debounceTimer = setTimeout(
+    debounceTimer = scheduleTimeout(
       filename == null
         ? () => {
             void verifyCacheChangedThenEmit();
@@ -212,7 +215,7 @@ function createModelCacheWatcher({
     if (closed || retryTimer) {
       return;
     }
-    retryTimer = setTimeout(() => {
+    retryTimer = scheduleTimeout(() => {
       retryTimer = null;
       start();
     }, retryMs);
