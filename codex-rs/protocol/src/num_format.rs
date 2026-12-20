@@ -30,6 +30,7 @@ pub fn format_with_separators(n: i64) -> String {
     formatted
 }
 
+#[cfg(test)]
 fn format_scaled(n: i64, scale: i64, frac_digits: u32) -> String {
     let factor = 10_i64.pow(frac_digits);
     let value = n as f64 / scale as f64;
@@ -49,6 +50,7 @@ fn format_scaled(n: i64, scale: i64, frac_digits: u32) -> String {
     )
 }
 
+#[cfg(test)]
 fn format_si_suffix_inner(n: i64) -> String {
     let n = n.max(0);
     if n < 1000 {
@@ -80,6 +82,7 @@ fn format_si_suffix_inner(n: i64) -> String {
 ///   - 999 -> "999"
 ///   - 1200 -> "1.20K"
 ///   - 123456789 -> "123M"
+#[cfg(test)]
 pub fn format_si_suffix(n: i64) -> String {
     format_si_suffix_inner(n)
 }

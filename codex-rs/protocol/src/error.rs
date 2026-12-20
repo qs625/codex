@@ -8,12 +8,15 @@ use crate::network_policy::NetworkPolicyDecisionPayload;
 use crate::protocol::ErrorInfo;
 use crate::protocol::ErrorEvent;
 use crate::protocol::RateLimitSnapshot;
+#[cfg(test)]
 use crate::protocol::TruncationPolicy;
 use chrono::DateTime;
 use chrono::Datelike;
 use chrono::Local;
 use chrono::Utc;
+#[cfg(test)]
 use utils_string::truncate_middle_chars;
+#[cfg(test)]
 use utils_string::truncate_middle_with_token_budget;
 use http::StatusCode;
 use schemars::JsonSchema;
@@ -28,6 +31,7 @@ use ts_rs::TS;
 pub type ProtocolResult<T> = std::result::Result<T, ProtocolErr>;
 
 /// Limit UI error messages to a reasonable size while keeping useful context.
+#[cfg(test)]
 const ERROR_MESSAGE_UI_MAX_BYTES: usize = 2 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, TS)]
@@ -539,6 +543,7 @@ fn truncate_with_ellipsis(text: &str, max_bytes: usize) -> String {
     truncated
 }
 
+#[cfg(test)]
 fn truncate_text(content: &str, policy: TruncationPolicy) -> String {
     match policy {
         TruncationPolicy::Bytes(bytes) => truncate_middle_chars(content, bytes),
@@ -718,6 +723,7 @@ impl std::fmt::Display for EnvVarError {
     }
 }
 
+#[cfg(test)]
 pub fn get_error_message_ui(e: &ProtocolErr) -> String {
     let message = match e {
         ProtocolErr::Sandbox(SandboxErr::Denied { output, .. }) => {
