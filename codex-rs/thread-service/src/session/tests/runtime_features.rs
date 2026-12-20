@@ -2380,6 +2380,7 @@ async fn unlocked_turn_build_does_not_block_resume_metadata() {
             None,
             None,
             None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         ),
     )
@@ -2500,6 +2501,7 @@ async fn turn_rebuilds_when_resume_metadata_changes_model_mid_build() {
         .apply_persisted_resume_metadata(
             resume_config.clone(),
             resume_config.cwd.clone(),
+            None,
             None,
             None,
             None,
@@ -4027,6 +4029,7 @@ async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding
             None,
             None,
             None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Skip,
         )
         .await
@@ -4199,6 +4202,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
             None,
             None,
             None,
+            None,
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -4214,6 +4218,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
+            None,
             None,
             None,
             None,
@@ -4234,6 +4239,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
+            None,
             None,
             None,
             None,
@@ -4341,6 +4347,7 @@ async fn resume_metadata_rebuild_hooks_policy_republishes_hook_runtime() {
         .apply_persisted_resume_metadata(
             config.clone(),
             config.cwd.clone(),
+            None,
             None,
             None,
             None,

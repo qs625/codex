@@ -420,6 +420,8 @@ pub struct StoredThread {
     pub agent_role_description: Option<String>,
     /// Developer instructions of the thread's durable agent role.
     pub agent_role_instructions: Option<String>,
+    /// Base instructions currently applied to the thread's model context.
+    pub applied_base_instructions: Option<String>,
     /// Optional canonical path for thread-spawn sub-agents.
     pub agent_path: Option<String>,
     /// Optional Git metadata captured for the thread.
@@ -634,6 +636,13 @@ pub struct ThreadMetadataPatch {
         with = "optional_option"
     )]
     pub agent_role_instructions: ClearableField<String>,
+    /// Base instructions currently applied to the thread.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "optional_option"
+    )]
+    pub applied_base_instructions: ClearableField<String>,
     /// Optional canonical agent path.
     #[serde(
         default,
@@ -728,6 +737,9 @@ impl ThreadMetadataPatch {
         if next.agent_role_instructions.is_some() {
             self.agent_role_instructions = next.agent_role_instructions;
         }
+        if next.applied_base_instructions.is_some() {
+            self.applied_base_instructions = next.applied_base_instructions;
+        }
         if next.agent_path.is_some() {
             self.agent_path = next.agent_path;
         }
@@ -787,6 +799,7 @@ impl ThreadMetadataPatch {
             && self.agent_role.is_none()
             && self.agent_role_description.is_none()
             && self.agent_role_instructions.is_none()
+            && self.applied_base_instructions.is_none()
             && self.agent_path.is_none()
             && self.cwd.is_none()
             && self.cli_version.is_none()
@@ -837,6 +850,7 @@ mod tests {
             agent_role: Some(None),
             agent_role_description: Some(None),
             agent_role_instructions: Some(None),
+            applied_base_instructions: Some(None),
             agent_path: Some(None),
             ..Default::default()
         };
@@ -848,6 +862,7 @@ mod tests {
         assert_eq!(value["agent_role"], json!(null));
         assert_eq!(value["agent_role_description"], json!(null));
         assert_eq!(value["agent_role_instructions"], json!(null));
+        assert_eq!(value["applied_base_instructions"], json!(null));
         assert_eq!(value["agent_path"], json!(null));
 
         let decoded: ThreadMetadataPatch =
@@ -858,6 +873,7 @@ mod tests {
         assert_eq!(decoded.agent_role, Some(None));
         assert_eq!(decoded.agent_role_description, Some(None));
         assert_eq!(decoded.agent_role_instructions, Some(None));
+        assert_eq!(decoded.applied_base_instructions, Some(None));
         assert_eq!(decoded.agent_path, Some(None));
     }
 

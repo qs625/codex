@@ -262,7 +262,7 @@ async fn non_openai_llm_provider_without_image_provider_hides_image_generation()
 }
 
 #[tokio::test]
-async fn update_role_persists_durable_role_and_applies_on_next_turn() {
+async fn update_role_persists_pending_role_and_applies_after_compact() {
     let (mut session, _turn_context) = make_session_and_context().await;
     // The local thread store only persists metadata updates when it is backed by
     // the state DB (production always wires one), so attach one here: the test
@@ -288,7 +288,7 @@ async fn update_role_persists_durable_role_and_applies_on_next_turn() {
         .await
         .expect("update role should persist");
     assert_eq!(result.description, "Owns the feature end to end.");
-    assert_eq!(result.effective, "next_turn");
+    assert_eq!(result.effective, "next_compact");
 
     // The durable facts are persisted on the thread row (SQLite), independent of
     // any live-session cache.
@@ -304,6 +304,13 @@ async fn update_role_persists_durable_role_and_applies_on_next_turn() {
     assert_eq!(
         persisted.agent_role_instructions.as_deref(),
         Some("You are the feature owner. Deliver the change and verify it.")
+    );
+    assert!(
+        persisted
+            .applied_base_instructions
+            .as_deref()
+            .is_none_or(|base| !base.contains("You are the feature owner.")),
+        "update_role must not apply pending base before compaction"
     );
     let stored = session
         .live_thread_for_persistence("test read")
@@ -322,7 +329,7 @@ async fn update_role_persists_durable_role_and_applies_on_next_turn() {
         Some("You are the feature owner. Deliver the change and verify it.")
     );
 
-    // The next turn uses the durable instructions and ignores role files.
+    // The next turn keeps the previous base instructions until compaction.
     let session_configuration = {
         let state = session.state.lock().await;
         state.session_configuration.clone()
@@ -340,20 +347,36 @@ async fn update_role_persists_durable_role_and_applies_on_next_turn() {
             TurnContextPurpose::Interactive,
         )
         .await;
-    assert_eq!(
-        next_turn.developer_instructions.as_deref(),
-        Some("You are the feature owner. Deliver the change and verify it.")
-    );
     let base_instructions = session.base_instructions_for_turn(&next_turn).await;
     assert!(
-        base_instructions.contains("# Agent Role: Owns the feature end to end.")
-            && base_instructions.contains("You are the feature owner. Deliver the change and verify it."),
-        "expected durable role description and instructions in base instructions, got {base_instructions:?}"
+        !base_instructions.contains("You are the feature owner.")
+            && !base_instructions.contains("# Agent Role:"),
+        "update_role must keep the current request base stable before compaction, got {base_instructions:?}"
+    );
+
+    session
+        .replace_compacted_history(
+            vec![],
+            vec![],
+            None,
+            protocol::protocol::CompactedItem {
+                message: "compact".to_string(),
+                replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            },
+            None,
+        )
+        .await
+        .expect("compact succeeds");
+    let compacted_base = session.base_instructions_for_turn(&next_turn).await;
+    assert_eq!(
+        compacted_base,
+        "You are the feature owner. Deliver the change and verify it."
     );
 }
 
 #[tokio::test]
-async fn update_role_applies_to_live_session_and_keeps_previous_instructions_out() {
+async fn update_role_keeps_only_latest_pending_until_compact() {
     let (mut session, _turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
 
@@ -397,12 +420,29 @@ async fn update_role_applies_to_live_session_and_keeps_previous_instructions_out
             TurnContextPurpose::Interactive,
         )
         .await;
-    let developer_instructions = next_turn
-        .developer_instructions
-        .as_deref()
-        .expect("durable role instructions");
-    assert!(developer_instructions.contains("Durable role instructions v2."));
-    assert!(!developer_instructions.contains("Durable role instructions v1."));
+    assert!(
+        !session
+            .base_instructions_for_turn(&next_turn)
+            .await
+            .contains("Durable role instructions v2.")
+    );
+    session
+        .replace_compacted_history(
+            vec![],
+            vec![],
+            None,
+            protocol::protocol::CompactedItem {
+                message: "compact".to_string(),
+                replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            },
+            None,
+        )
+        .await
+        .expect("compact succeeds");
+    let base_instructions = session.base_instructions_for_turn(&next_turn).await;
+    assert_eq!(base_instructions, "Durable role instructions v2.");
+    assert!(!base_instructions.contains("Durable role instructions v1."));
 }
 
 /// The resume/fork reconstruction turn passes `TurnContextPurpose::Reconstruction`
@@ -591,8 +631,8 @@ async fn fresh_turn_context_keeps_durable_agent_role_without_role_files() {
     );
     let base_instructions = session.base_instructions_for_turn(&next_turn).await;
     assert!(
-        base_instructions.contains("Reload developer instructions v1."),
-        "expected durable role instructions in base instructions, got {base_instructions:?}"
+        !base_instructions.contains("Reload developer instructions v1."),
+        "a pending role must not change the current base before compaction, got {base_instructions:?}"
     );
 }
 

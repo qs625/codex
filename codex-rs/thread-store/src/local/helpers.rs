@@ -312,6 +312,7 @@ pub(super) fn stored_thread_from_rollout_item(
         agent_role: item.agent_role,
         agent_role_description: None,
         agent_role_instructions: None,
+        applied_base_instructions: None,
         agent_path: item.agent_path,
         git_info,
         approval_mode: AskForApproval::OnRequest,

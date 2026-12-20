@@ -8,8 +8,8 @@ metadata:
 # Define Your Agent Role
 
 An **agent role** is a durable fact stored on your thread: a one-line
-`description` of what you are for, plus `instructions` — the developer guidance
-that shapes how you work. It survives turns, compaction and resume, and the
+`description` of what you are for, plus `instructions` — the base instructions
+that shape how you work. It survives turns, compaction and resume, and the
 description is what other agents see when they list agents.
 
 ## How to set it
@@ -19,13 +19,15 @@ Call the `update_role` tool with two arguments:
 - `description` — one short sentence describing this agent's job. Keep it
   concrete: it is shown in agent lists so other agents can tell what you are
   for.
-- `instructions` — the standing developer instructions for this agent. State
+- `instructions` — the standing base instructions for this agent. State
   what the agent is for and how it should behave. Keep it focused; this is not
   a place for task-specific notes.
 
-The role is written to this thread's durable state and applied to the live
-session. It takes effect on your **next turn** — no restart is needed, and
-nothing is written to `$MORPHEUS_HOME/agents` or any file on disk.
+The role is written to this thread's durable state immediately. Its
+`instructions` become the thread's base instructions only after the **next
+successful compaction**, so the current request keeps its existing base
+instructions and prefix cache until then. No restart is needed, and nothing is
+written to `$MORPHEUS_HOME/agents` or any file on disk.
 
 ## When to update
 

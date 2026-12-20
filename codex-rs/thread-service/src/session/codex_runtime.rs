@@ -801,6 +801,11 @@ impl Codex {
             .base_instructions
             .clone()
             .or_else(|| conversation_history.get_base_instructions().map(|s| s.text))
+            .or_else(|| {
+                root_agent_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.applied_base_instructions.clone())
+            })
             .unwrap_or_else(|| model_info.get_model_instructions(config.personality));
 
         // Respect thread-start tools. When missing (resumed/forked threads), read from the db

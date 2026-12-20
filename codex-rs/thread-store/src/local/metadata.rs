@@ -18,6 +18,7 @@ pub(super) struct ThreadMetadataOverlay {
     agent_role: Option<String>,
     agent_role_description: Option<String>,
     agent_role_instructions: Option<String>,
+    applied_base_instructions: Option<String>,
     agent_path: Option<String>,
     root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     system_thread: Option<protocol::protocol::SystemThreadKind>,
@@ -31,6 +32,7 @@ impl ThreadMetadataOverlay {
             agent_role: metadata.agent_role.clone(),
             agent_role_description: metadata.agent_role_description.clone(),
             agent_role_instructions: metadata.agent_role_instructions.clone(),
+            applied_base_instructions: metadata.applied_base_instructions.clone(),
             agent_path: None,
             root_thread_mode: metadata.root_thread_mode,
             system_thread: metadata.system_thread,
@@ -52,6 +54,9 @@ impl ThreadMetadataOverlay {
         }
         if thread.agent_role_instructions.is_none() {
             thread.agent_role_instructions = self.agent_role_instructions;
+        }
+        if thread.applied_base_instructions.is_none() {
+            thread.applied_base_instructions = self.applied_base_instructions;
         }
         if thread.agent_path.is_none() {
             thread.agent_path = self.agent_path;
@@ -138,6 +143,7 @@ pub(super) async fn stored_thread_from_sqlite_metadata_with_forked_from_id(
         agent_role: metadata.agent_role,
         agent_role_description: metadata.agent_role_description,
         agent_role_instructions: metadata.agent_role_instructions,
+        applied_base_instructions: metadata.applied_base_instructions,
         agent_path: None,
         git_info: git_info_from_parts(
             metadata.git_sha,
@@ -177,6 +183,9 @@ pub(super) fn apply_sqlite_metadata_overlay_to_rollout_thread(
     }
     if thread.agent_role_instructions.is_none() {
         thread.agent_role_instructions = metadata.agent_role_instructions;
+    }
+    if thread.applied_base_instructions.is_none() {
+        thread.applied_base_instructions = metadata.applied_base_instructions;
     }
     if thread.root_thread_mode.is_none() {
         thread.root_thread_mode = metadata.root_thread_mode;
@@ -219,6 +228,9 @@ pub(super) fn prefer_rollout_summary_with_sqlite_metadata(
     if rollout_thread.agent_role_instructions.is_none() {
         rollout_thread.agent_role_instructions = sqlite_thread.agent_role_instructions;
     }
+    // SQLite is the durable current-state index for the applied base, so it
+    // wins over the rollout summary even when the rollout carries one.
+    rollout_thread.applied_base_instructions = sqlite_thread.applied_base_instructions;
     if rollout_thread.skills.is_empty() {
         rollout_thread.skills = sqlite_thread.skills;
     }

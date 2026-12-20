@@ -1857,34 +1857,8 @@ pub(super) fn developer_instructions_contains_section(
             .is_some_and(|developer_instructions| developer_instructions.contains(section))
 }
 
-pub(super) fn append_developer_instructions_section(
-    developer_instructions: &mut Option<String>,
-    section: String,
-) {
-    let section = section.trim();
-    if section.is_empty() {
-        return;
-    }
-    match developer_instructions {
-        Some(existing) if !existing.trim().is_empty() => {
-            existing.push_str("\n\n");
-            existing.push_str(section);
-        }
-        _ => {
-            *developer_instructions = Some(section.to_string());
-        }
-    }
-}
-
 fn format_agent_role_init_context_section(role: &AgentRoleDeveloperInstructions) -> String {
-    let heading = role
-        .description
-        .as_deref()
-        .map(str::trim)
-        .filter(|description| !description.is_empty())
-        .or_else(|| role.role_name.as_deref().map(str::trim).filter(|name| !name.is_empty()))
-        .unwrap_or("Agent Role");
-    format!("# Agent Role: {heading}\n\n{}", role.instructions.trim())
+    role.instructions.trim().to_string()
 }
 
 #[cfg(test)]
@@ -2117,12 +2091,9 @@ impl Session {
         Some(AvailableSkillsInstructions::from(available_skills).render())
     }
 
-    /// The thread's durable agent role, read from its persisted session facts.
-    ///
-    /// The role is a thread-persisted fact (description + instructions written
-    /// by `update_role`). It is never resolved from role files, so compact,
-    /// resume and ordinary turns all read the same snapshot. A thread that has
-    /// not had a role assigned returns `None`.
+    /// The thread's durable agent role display facts. `instructions` is the
+    /// latest role requested by `update_role` and may be pending until compact;
+    /// the model-facing base instructions come from the applied base instead.
     async fn current_agent_role_developer_instructions(
         &self,
         _turn_context: &TurnContext,
@@ -2154,32 +2125,12 @@ impl Session {
         })
     }
 
-    /// Resolve the base instructions for this turn, folding the agent role into
-    /// the top-level `instructions` field instead of a `developer` input message.
+    /// Resolve the base instructions for this turn. Agent role instructions are
+    /// applied to this field only after a successful compaction.
     pub(crate) async fn base_instructions_for_turn(&self, turn_context: &TurnContext) -> String {
-        let (base, session_source) = {
-            let state = self.state.lock().await;
-            (
-                state.session_configuration.base_instructions.clone(),
-                state.session_configuration.session_source.clone(),
-            )
-        };
-        let Some(role) = self
-            .current_agent_role_developer_instructions(turn_context, &session_source)
-            .await
-        else {
-            return base;
-        };
-        let role_instructions = role.instructions.trim();
-        if role_instructions.is_empty() || base.contains(role_instructions) {
-            return base;
-        }
-        let section = format_agent_role_init_context_section(&role);
-        if base.trim().is_empty() {
-            section
-        } else {
-            format!("{base}\n\n{section}")
-        }
+        let _ = turn_context;
+        let state = self.state.lock().await;
+        state.session_configuration.base_instructions.clone()
     }
 
     pub(crate) async fn reference_context_item_for_turn(
@@ -3071,6 +3022,18 @@ impl Session {
         // proxy, MCP) are not finished yet.
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let mut state = self.state.lock().await;
+        let previous_base_instructions = state.session_configuration.base_instructions.clone();
+        if let Some(pending) = state
+            .session_configuration
+            .agent_role_instructions
+            .as_deref()
+            .map(str::trim)
+            .filter(|pending| !pending.is_empty())
+            .map(str::to_string)
+            && state.session_configuration.base_instructions.trim() != pending
+        {
+            state.session_configuration.base_instructions = pending;
+        }
         state.session_configuration.user_instructions = UserInstructionsAssembly::restored(
             user_instructions,
             reference_context_item
@@ -3078,6 +3041,11 @@ impl Session {
                 .and_then(|item| item.init_context_snapshot.as_ref())
                 .map(|snapshot| snapshot.contextual_user_sections.clone()),
         );
+        let applied_base_instructions = state
+            .session_configuration
+            .base_instructions
+            .clone();
+        let applied_base_changed = applied_base_instructions != previous_base_instructions;
         // `user_instructions` feeds the per-turn context, so a turn built
         // concurrently must not publish stale instructions. Under the lock this
         // path has no unlocked side effects, so assignment and commit advance
@@ -3091,6 +3059,24 @@ impl Session {
             Some(compact_window_start),
         );
         drop(state);
+        if applied_base_changed && let Some(live_thread) = self.live_thread() {
+            if let Err(err) = live_thread
+                .update_metadata(
+                    thread_store_api::ThreadMetadataPatch {
+                        applied_base_instructions: Some(Some(applied_base_instructions.clone())),
+                        ..Default::default()
+                    },
+                    /*include_archived*/ true,
+                )
+                .await
+            {
+                tracing::warn!(
+                    thread_id = %self.conversation_id,
+                    error = %err,
+                    "failed to persist applied base instructions after compaction"
+                );
+            }
+        }
         self.services.model_client_api.advance_window_generation();
         if let Some(RolloutItem::EventMsg(EventMsg::TokenCount(event))) = checkpoint_items.last() {
             let turn_id = event.cache_usage.as_ref().and_then(|checkpoint| checkpoint.turn_id.clone());
@@ -3537,15 +3523,19 @@ impl Session {
         // Agent role text is carried by the top-level `instructions` field.
         // Keep the guardian policy prompt out of the aggregated developer bundle so it
         // stays isolated as its own top-level developer message for guardian subagents.
+        let role_matches_developer_instructions = agent_role_instructions
+            .as_ref()
+            .is_some_and(|role| {
+                turn_context
+                    .developer_instructions
+                    .as_deref()
+                    .is_some_and(|developer| developer.trim() == role.instructions.trim())
+            });
         if !separate_guardian_developer_message
             && let Some(developer_instructions) = turn_context.developer_instructions.as_deref()
             && !developer_instructions.is_empty()
         {
-            let developer_instructions_trimmed = developer_instructions.trim();
-            let is_exact_agent_role_instructions = agent_role_instructions
-                .as_ref()
-                .is_some_and(|role| developer_instructions_trimmed == role.instructions.trim());
-            if is_exact_agent_role_instructions {
+            if role_matches_developer_instructions {
                 if let Some(role) = agent_role_instructions.as_ref() {
                     push_display_only_init_context_section(
                         &mut display_section_drafts,
@@ -3889,8 +3879,11 @@ impl Session {
                 channel: Some(draft.role.to_string()),
                 placement: Some("initialContext".to_string()),
                 order: Some(order as u32),
-                label: turn_items::injected_context_section_label(draft.role, &draft.text)
-                    .to_string(),
+                label: match draft.kind {
+                    "agentRole" | "guardianAgentRole" => "Agent Role",
+                    _ => turn_items::injected_context_section_label(draft.role, &draft.text),
+                }
+                .to_string(),
                 text: draft.text,
                 structured: draft.structured,
             })
@@ -3982,23 +3975,6 @@ impl Session {
             .await;
         let mut reference_context_item = turn_context.to_turn_context_item();
         reference_context_item.user_instructions = user_instructions.combined();
-        // Agent role text travels in the top-level `instructions` field, but the
-        // persisted reference baseline must still retain it as a developer
-        // section so a later resume/compact can reconstruct the same context.
-        // Mirror `record_initial_context_and_set_reference_context_item`, which
-        // folds the loaded role into `developer_instructions`; this only affects
-        // the durable baseline, not the model-visible prompt sections.
-        if let Some(role) = assembled.agent_role_instructions.as_ref()
-            && !developer_instructions_contains_section(
-                reference_context_item.developer_instructions.as_deref(),
-                &role.instructions,
-            )
-        {
-            append_developer_instructions_section(
-                &mut reference_context_item.developer_instructions,
-                role.instructions.clone(),
-            );
-        }
         let mut initialization_display_item = assembled.display_item;
         let mut response_items = assembled.response_items;
         // Compact rebuilds the fresh initial context while servers are already

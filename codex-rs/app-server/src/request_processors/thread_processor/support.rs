@@ -786,13 +786,18 @@ pub(crate) fn stored_thread_root_agent_metadata(thread: &StoredThread) -> Option
     if thread.source.is_non_root_agent() {
         return None;
     }
-    if thread.agent_role.is_none() {
+    if thread.agent_role.is_none()
+        && thread.agent_role_description.is_none()
+        && thread.agent_role_instructions.is_none()
+        && thread.applied_base_instructions.is_none()
+    {
         return None;
     }
     Some(AgentMetadata {
         agent_role: thread.agent_role.clone(),
         agent_role_description: thread.agent_role_description.clone(),
         agent_role_instructions: thread.agent_role_instructions.clone(),
+        applied_base_instructions: thread.applied_base_instructions.clone(),
         ..Default::default()
     })
 }
@@ -808,7 +813,8 @@ pub(crate) fn stored_thread_root_agent_metadata_with_persisted(
     let mut metadata = stored_thread_root_agent_metadata(thread).unwrap_or_default();
     let mut has_metadata = metadata.agent_role.is_some()
         || metadata.agent_role_description.is_some()
-        || metadata.agent_role_instructions.is_some();
+        || metadata.agent_role_instructions.is_some()
+        || metadata.applied_base_instructions.is_some();
     if let Some(persisted_metadata) = persisted_metadata {
         if let Some(agent_role) = persisted_metadata.agent_role.as_ref() {
             metadata.agent_role = Some(agent_role.clone());
@@ -820,6 +826,10 @@ pub(crate) fn stored_thread_root_agent_metadata_with_persisted(
         }
         if let Some(instructions) = persisted_metadata.agent_role_instructions.as_ref() {
             metadata.agent_role_instructions = Some(instructions.clone());
+            has_metadata = true;
+        }
+        if let Some(applied_base) = persisted_metadata.applied_base_instructions.as_ref() {
+            metadata.applied_base_instructions = Some(applied_base.clone());
             has_metadata = true;
         }
     }

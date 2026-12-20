@@ -148,6 +148,6 @@ fn update_role_tool_requires_description_and_instructions_and_reports_effective_
     );
     assert_eq!(
         output_schema["properties"]["effective"]["enum"],
-        json!(["next_turn"])
+        json!(["next_compact"])
     );
 }

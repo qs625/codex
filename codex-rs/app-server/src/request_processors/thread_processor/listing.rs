@@ -3757,6 +3757,7 @@ mod tests {
             agent_role: None,
             agent_role_description: None,
             agent_role_instructions: None,
+            applied_base_instructions: None,
             git_info: None,
             approval_mode: AskForApproval::OnRequest,
             sandbox_policy: SandboxPolicy::new_read_only_policy(),

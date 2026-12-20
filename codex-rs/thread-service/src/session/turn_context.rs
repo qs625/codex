@@ -1460,13 +1460,6 @@ impl Session {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_started) {
             timings.turn_build_config = Some(started.elapsed());
         }
-        // The thread's durable agent role is the single source of truth for its
-        // developer instructions. Role files are never re-read here: the durable
-        // snapshot is applied as-is so edits to files cannot change a thread's
-        // role, and compact/resume keep the same text.
-        if let Some(instructions) = session_configuration.agent_role_instructions.clone() {
-            session_configuration.developer_instructions = Some(instructions);
-        }
         let model_info_started = timings.as_ref().map(|_| std::time::Instant::now());
         let model_info = self
             .services

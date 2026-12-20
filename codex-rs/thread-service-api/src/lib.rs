@@ -460,6 +460,7 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
         root_agent_role: Option<String>,
         root_agent_role_description: Option<String>,
         root_agent_role_instructions: Option<String>,
+        root_applied_base_instructions: Option<String>,
         hooks_policy: LiveThreadHooksPolicy,
     ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 
@@ -719,6 +720,7 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
         root_agent_role: Option<String>,
         root_agent_role_description: Option<String>,
         root_agent_role_instructions: Option<String>,
+        root_applied_base_instructions: Option<String>,
         hooks_policy: LiveThreadHooksPolicy,
     ) -> impl Future<Output = ConstraintResult<()>> + Send + '_;
 

@@ -712,6 +712,8 @@ fn stored_thread_from_state(
             .and_then(|metadata| metadata.agent_role_description.clone().flatten()),
         agent_role_instructions: metadata
             .and_then(|metadata| metadata.agent_role_instructions.clone().flatten()),
+        applied_base_instructions: metadata
+            .and_then(|metadata| metadata.applied_base_instructions.clone().flatten()),
         agent_path: metadata.and_then(|metadata| metadata.agent_path.clone().flatten()),
         git_info: metadata.and_then(git_info_from_patch),
         approval_mode: metadata

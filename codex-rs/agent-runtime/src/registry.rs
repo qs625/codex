@@ -59,6 +59,8 @@ pub struct AgentMetadata {
     pub agent_role_description: Option<String>,
     /// Developer instructions of the thread's durable agent role, when known.
     pub agent_role_instructions: Option<String>,
+    /// Base instructions currently applied to the thread's model context.
+    pub applied_base_instructions: Option<String>,
     pub agent_mode: AgentMode,
     pub counted: bool,
 }

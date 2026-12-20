@@ -108,6 +108,7 @@ pub fn prepare_thread_spawn_plan(
         agent_role,
         agent_role_description: None,
         agent_role_instructions: None,
+        applied_base_instructions: None,
         agent_mode,
         counted: true,
     };
