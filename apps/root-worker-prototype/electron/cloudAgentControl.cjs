@@ -693,14 +693,9 @@ function createCloudAgentApi(options = {}) {
   const callSpawn = (tool, args) =>
     call(tool, args, { timeoutMs: SPAWN_TIMEOUT_MS });
 
-  async function callStructured(tool, args) {
-    const result = await call(tool, args);
-    return result;
-  }
-
   return {
-    listInstances: () => callStructured("list_instances", {}),
-    listProfiles: () => callStructured("lark_list_profiles", {}),
+    listInstances: () => call("list_instances", {}),
+    listProfiles: () => call("lark_list_profiles", {}),
     spawnInstance: async (input) => {
       const appId = trimmed(input?.appId);
       const appSecret = typeof input?.appSecret === "string" ? input.appSecret : "";
@@ -764,7 +759,7 @@ function createCloudAgentApi(options = {}) {
         });
       }
       if (appId && appSecret) {
-        const bound = await callStructured("lark_bind_profile", {
+        const bound = await call("lark_bind_profile", {
           threadId,
           appId,
           appSecret,
@@ -816,18 +811,18 @@ function createCloudAgentApi(options = {}) {
       };
     },
     sendInput: (threadId, text) =>
-      callStructured("send_input", {
+      call("send_input", {
         threadId,
         input: [{ type: "text", text }],
       }),
     // The design's "retry start" maps to one spawn_instance call; there is no
     // delete/rebuild tool, so this always creates a fresh instance.
     readConversation: (threadId) =>
-      callStructured("read_thread", { threadId, includeTurns: true }),
+      call("read_thread", { threadId, includeTurns: true }),
     beginUserAuth: (profileName) =>
-      callStructured("lark_auth_login", { profile: profileName }),
+      call("lark_auth_login", { profile: profileName }),
     pollUserAuth: (profileName) =>
-      callStructured("lark_auth_poll", { profile: profileName }),
+      call("lark_auth_poll", { profile: profileName }),
   };
 }
 

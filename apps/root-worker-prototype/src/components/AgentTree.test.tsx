@@ -606,32 +606,20 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
   );
 });
 
-test("Done indicators use the shared light neutral token in every row state", () => {
+test("Done indicators use the shared light neutral token and removed tree status CSS stays absent", () => {
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
   assert.match(css, /--tree-status-neutral-indicator: #a8a29e;/);
   assert.match(
     css,
-    /\.tree-inline-status\.done \{\s*background: var\(--tree-status-neutral-indicator\);\s*\}/,
-  );
-  assert.match(
-    css,
     /\.status-dot\.done \{\s*background: var\(--tree-status-neutral-indicator\);\s*\}/,
   );
-  assert.doesNotMatch(css, /\.tree-inline-status\.done\s*\{[^}]*#4b5563/);
-  assert.doesNotMatch(
-    css,
-    /\.(?:selected|contains-selected)[^{,]*\.tree-inline-status|:(?:hover|focus|focus-within)[^{,]*\.tree-inline-status/,
-  );
+  assert.doesNotMatch(css, /\.tree-inline-status\b/);
 });
 
-test("Active and waiting indicators remain static while preserving status colors", () => {
+test("Active and waiting status-dot indicators remain static while preserving status colors", () => {
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   const statusSelectors = [
-    ".tree-inline-status.doing",
-    ".tree-inline-status.waiting-subagent",
-    ".tree-inline-status.waiting-eventtool",
-    ".tree-inline-status.waiting-subscription",
     ".status-dot.doing",
     ".status-dot.waiting-subagent",
     ".status-dot.waiting-eventtool",
@@ -648,6 +636,7 @@ test("Active and waiting indicators remain static while preserving status colors
   }
 
   assertSelectorsHaveNoAnimation(css, statusSelectors);
+  assert.doesNotMatch(css, /\.tree-inline-status\b/);
   assert.doesNotMatch(
     css,
     /@keyframes (?:status-pulse|tree-status-waiting-pulse)/,
