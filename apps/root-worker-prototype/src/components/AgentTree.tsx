@@ -1,13 +1,14 @@
 import "../i18n/catalogs/conversation";
+import "../i18n/catalogs/composer";
 import { useI18n } from "../i18n/react";
 import type { CSSProperties, MouseEvent } from "react";
 
 import {
-  treeThreadLifecycleStatusClass,
+  isRootThread,
   treeThreadLifecycleStatusLabelForNode,
 } from "../lib/thread";
 import type { TreeMenuState, TreeNode } from "../types";
-import { ChevronDownIcon, RobotIcon, TrashIcon } from "./icons";
+import { ChevronDownIcon, TrashIcon } from "./icons";
 
 export function formatAgentTreeDisplayLabel(label: string) {
   if (!label.startsWith("/")) {
@@ -22,7 +23,8 @@ export function AgentTreeNode({
   deletingThreadIds,
   node,
   depth,
-  onArchive,
+  onArchiveRootThread,
+  onArchiveThread,
   onSelect,
   onToggle,
   onOpenMenu,
@@ -33,7 +35,8 @@ export function AgentTreeNode({
   deletingThreadIds: Set<string>;
   node: TreeNode;
   depth: number;
-  onArchive: (threadId: string) => void;
+  onArchiveRootThread: (threadId: string) => void;
+  onArchiveThread: (threadId: string) => void;
   onSelect: (threadId: string) => void;
   onToggle: (threadId: string) => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
@@ -41,18 +44,21 @@ export function AgentTreeNode({
   focusableThreadId?: string | null;
 }) {
   const { t: tConversation } = useI18n("conversation");
+  const { t: tComposer } = useI18n("composer");
   const count = node.descendantCount;
   const isCollapsed = collapsedSet.has(node.threadId);
   const hasChildren = node.children.length > 0;
   const isVisualRoot = depth === 0;
   const isDeleting = deletingThreadIds.has(node.threadId);
-  const statusClass = treeThreadLifecycleStatusClass(node);
+  const isSelected = node.threadId === selectedThreadId;
   const statusLabel = node.isPlaceholder
     ? node.path
     : treeThreadLifecycleStatusLabelForNode(node);
   const displayLabel = node.isPlaceholder
     ? node.label
     : formatAgentTreeDisplayLabel(node.label);
+  // Status and descendant counts stay in the accessible name, while the
+  // visible row is the single-line VS Code-style chevron + name.
   const accessibleLabel = [
     node.label,
     statusLabel,
@@ -61,6 +67,14 @@ export function AgentTreeNode({
   ]
     .filter(Boolean)
     .join(", ");
+  const isRootRow =
+    depth === 1 || Boolean(node.thread && isRootThread(node.thread));
+  const deleteLabel = isRootRow
+    ? tConversation("deleteThreadNamed", { name: node.label })
+    : count > 0
+      ? tComposer("deleteAgentTree")
+      : tComposer("deleteAgent");
+  const archiveNode = isRootRow ? onArchiveRootThread : onArchiveThread;
   const openContextMenu = (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
@@ -82,72 +96,66 @@ export function AgentTreeNode({
       onContextMenu={openContextMenu}
       role="none"
     >
-      <button
-        type="button"
-        role="treeitem"
-        aria-level={depth + 1}
-        aria-expanded={hasChildren ? !isCollapsed : undefined}
-        aria-selected={node.threadId === selectedThreadId}
-        tabIndex={node.threadId === focusableThreadId ? 0 : -1}
-        className={`tree-node-button ${node.threadId === selectedThreadId ? "selected" : ""} ${isDeleting ? "deleting" : ""}`}
-        data-thread-id={node.threadId}
-        aria-label={accessibleLabel}
-        title={node.label}
-        disabled={isDeleting}
-        onContextMenu={openContextMenu}
-        onClick={() => {
-          if (!node.isPlaceholder) {
-            onSelect(node.threadId);
-          }
-        }}
-      >
-        <span className="tree-node-leading">
-          {hasChildren ? (
-            <span
-              className={`tree-toggle ${isCollapsed ? "collapsed" : ""}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggle(node.threadId);
-              }}
-            >
-              <ChevronDownIcon />
-            </span>
-          ) : (
-            <span className="tree-spacer" />
-          )}
-          <span className="tree-agent-column">
-            <span className="tree-agent-icon">
-              <RobotIcon />
-            </span>
-            <span
-              className={`tree-inline-status ${statusClass}`}
-              title={statusLabel}
-              aria-label={statusLabel}
-            />
-          </span>
-        </span>
-        <span className="tree-node-copy">
-          <span className="tree-node-identity">
-            <strong title={node.label}>{displayLabel}</strong>
-          </span>
-          <span className="tree-node-status">{statusLabel}</span>
-        </span>
-        {count > 0 ? <span className="tree-count">{count}</span> : null}
-      </button>
-      {node.thread && depth === 1 ? (
+      <div className="tree-node-row">
         <button
           type="button"
-          className="tree-delete-button"
-          aria-label={tConversation("deleteThreadNamed", { name: node.label })}
-          title={tConversation("deleteThreadNamed", { name: node.label })}
-          onClick={(event) => {
-            event.stopPropagation();
-            onArchive(node.threadId);
+          role="treeitem"
+          aria-level={depth + 1}
+          aria-expanded={hasChildren ? !isCollapsed : undefined}
+          aria-selected={isSelected}
+          tabIndex={node.threadId === focusableThreadId ? 0 : -1}
+          className={`tree-node-button ${isSelected ? "selected" : ""} ${isDeleting ? "deleting" : ""}`}
+          data-thread-id={node.threadId}
+          aria-label={accessibleLabel}
+          title={node.label}
+          disabled={isDeleting}
+          onContextMenu={openContextMenu}
+          onClick={() => {
+            if (!node.isPlaceholder) {
+              onSelect(node.threadId);
+            }
           }}
         >
-          <TrashIcon />
+          <span className="tree-node-leading">
+            {hasChildren ? (
+              <span
+                className={`tree-toggle ${isCollapsed ? "collapsed" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggle(node.threadId);
+                }}
+              >
+                <ChevronDownIcon />
+              </span>
+            ) : (
+              <span className="tree-spacer" />
+            )}
+          </span>
+          <span className="tree-node-copy">
+            <span className="tree-node-identity">
+              {isSelected ? (
+                <span className="tree-node-selected-dot" aria-hidden="true" />
+              ) : null}
+              <strong title={node.label}>{displayLabel}</strong>
+            </span>
+          </span>
         </button>
-      ) : null}
+        {node.thread && !node.isPlaceholder ? (
+          <button
+            type="button"
+            className="tree-delete-button"
+            aria-label={deleteLabel}
+            title={deleteLabel}
+            disabled={isDeleting}
+            onClick={(event) => {
+              event.stopPropagation();
+              archiveNode(node.threadId);
+            }}
+          >
+            <TrashIcon />
+          </button>
+        ) : null}
+      </div>
       {hasChildren && !isCollapsed ? (
         <div className="tree-node-children" role="group">
           {node.children.map((child) => (
@@ -157,7 +165,8 @@ export function AgentTreeNode({
               deletingThreadIds={deletingThreadIds}
               depth={depth + 1}
               node={child}
-              onArchive={onArchive}
+              onArchiveRootThread={onArchiveRootThread}
+              onArchiveThread={onArchiveThread}
               onSelect={onSelect}
               onToggle={onToggle}
               onOpenMenu={onOpenMenu}

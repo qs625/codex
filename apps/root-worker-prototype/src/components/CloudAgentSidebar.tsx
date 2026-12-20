@@ -154,7 +154,11 @@ function CloudAgentNode({
   const isSelected = row.threadId === selectedThreadId;
   const name = row.name || t("unnamedAgent");
   return (
-    <div className="cloud-agent-sidebar-node" role="none">
+    <div
+      className="cloud-agent-sidebar-node"
+      style={{ "--cloud-depth": node.depth } as CSSProperties}
+      role="none"
+    >
       <button
         type="button"
         role="treeitem"
@@ -163,7 +167,6 @@ function CloudAgentNode({
         aria-selected={isSelected}
         tabIndex={row.threadId === focusableThreadId ? 0 : -1}
         className={`cloud-agent-sidebar-row${isSelected ? " selected" : ""}`}
-        style={{ "--cloud-depth": node.depth } as CSSProperties}
         data-thread-id={row.threadId}
         onClick={() => onSelect(row.threadId)}
         title={name}

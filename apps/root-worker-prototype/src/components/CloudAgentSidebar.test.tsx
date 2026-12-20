@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
@@ -84,6 +85,12 @@ test("cloud sidebar renders a single-line parent/child tree with selected state 
   assert.doesNotMatch(markup, /cloud-agent-sidebar-sub/);
   assert.doesNotMatch(markup, /cloud-agent-dot/);
   assert.doesNotMatch(markup, /cloud-agent-sidebar-head/);
+  // Cloud rows render chevron + name only and expose no delete button: the
+  // cloud control API has no delete/stop endpoint.
+  assert.doesNotMatch(markup, /tree-delete-button/);
+  assert.doesNotMatch(markup, /cloud-agent-sidebar-status/);
+  assert.match(markup, /class="cloud-agent-sidebar-list"/);
+  assert.match(markup, /class="cloud-agent-sidebar-children"/);
 });
 
 test("cloud sidebar tree rows are keyboard focusable with roving tabindex", () => {
@@ -91,4 +98,72 @@ test("cloud sidebar tree rows are keyboard focusable with roving tabindex", () =
   const markup = renderSidebar(rows, "ready", null);
   assert.match(markup, /data-thread-id="parent"[^>]*tabindex="0"|tabindex="0"[^>]*data-thread-id="parent"/);
   assert.match(markup, /data-thread-id="child"[^>]*tabindex="-1"|tabindex="-1"[^>]*data-thread-id="child"/);
+});
+
+test("cloud sidebar uses the local VS Code guide geometry and the shared centered popup frame", () => {
+  const cloudCss = readFileSync(
+    new URL("./CloudAgentConsole.css", import.meta.url),
+    "utf8",
+  );
+  const appCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+
+  // Same 16px depth step and per-node guide/elbow geometry as the local tree.
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-list::before \{[\s\S]*left: 14px;[\s\S]*top: -22px;[\s\S]*height: 22px;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-node \{[\s\S]*--cloud-guide-x: calc\(14px \+ var\(--cloud-depth, 0\) \* 16px\);/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-node::before \{[\s\S]*left: var\(--cloud-guide-x\);[\s\S]*top: 0;[\s\S]*bottom: 0;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-node:last-child::before \{[\s\S]*bottom: auto;[\s\S]*height: 16px;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-node::after \{[\s\S]*left: var\(--cloud-guide-x\);[\s\S]*top: 16px;[\s\S]*width: 6px;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-children::before \{[\s\S]*left: calc\(14px \+ \(var\(--cloud-depth, 0\) \+ 1\) \* 16px\);[\s\S]*top: -16px;[\s\S]*height: 16px;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-row \{[\s\S]*width: calc\(100% - var\(--cloud-guide-x\) - 6px\);[\s\S]*margin-left: calc\(var\(--cloud-guide-x\) \+ 6px\);/,
+  );
+
+  // Local and cloud add dialogs share one centered ~600px popup frame.
+  assert.match(
+    appCss,
+    /\.new-thread-dialog-layer \{[\s\S]*position: fixed;[\s\S]*inset: 0;[\s\S]*place-items: center;[\s\S]*padding: 16px;[\s\S]*background: rgba\(12, 12, 14, 0\.32\);/,
+  );
+  assert.match(
+    appCss,
+    /\.new-thread-dialog-shell \{[\s\S]*width: min\(600px, calc\(100vw - 32px\)\);[\s\S]*max-height: min\(720px, calc\(100vh - 32px\)\);[\s\S]*overflow: auto;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-create-dialog-root \.cloud-agent-wizard-layer \{[\s\S]*position: fixed;[\s\S]*inset: 0;[\s\S]*z-index: 95;[\s\S]*align-items: flex-start;[\s\S]*justify-content: center;[\s\S]*padding: 16px;[\s\S]*background: rgba\(12, 12, 14, 0\.32\);/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-create-dialog-root \.cloud-agent-wizard \{[\s\S]*width: min\(600px, calc\(100vw - 32px\)\);[\s\S]*max-height: min\(720px, calc\(100vh - 32px\)\);[\s\S]*margin: auto;[\s\S]*overflow: auto;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-create-dialog-root \.cloud-agent-wizard-body \{[\s\S]*grid-template-columns: minmax\(0, 1fr\);/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-create-dialog-root \.cloud-agent-wizard-aside \{[\s\S]*display: none;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-create-dialog-root \.cloud-agent-confirm-layer \{[\s\S]*z-index: 96;/,
+  );
 });

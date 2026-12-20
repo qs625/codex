@@ -115,6 +115,7 @@ const counters = {
 const noop = () => {};
 const STABLE_SIDEBAR_HANDLERS = {
   onArchiveRootThread: noop,
+  onArchiveThread: noop,
   onArchiveChatThread: noop,
   onCreateChatThread: noop,
   onOpenMenu: noop,
