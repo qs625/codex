@@ -62,6 +62,7 @@ pub use mention_syntax::TOOL_MENTION_SIGIL;
 pub use utils::path_utils;
 pub mod personality_migration;
 #[doc(hidden)]
+#[cfg(test)]
 mod prompt_debug;
 mod mentions {
     pub(crate) use skill_service_api::build_skill_name_counts;
