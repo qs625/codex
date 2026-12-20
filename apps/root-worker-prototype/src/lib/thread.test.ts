@@ -857,7 +857,7 @@ function makeTreeNode(
   return {
     key: thread?.id ?? "placeholder",
     label: thread?.name ?? thread?.id ?? "placeholder",
-    path: thread?.path ?? "/root",
+    ...(thread === null ? { placeholderStatus: "Starting worker…" } : {}),
     thread,
     threadId: thread?.id ?? "placeholder",
     isPlaceholder: thread === null,
@@ -963,11 +963,10 @@ test("buildLocalAgentSidebar keeps chat conversations out of the agent tree", ()
   );
   const alpha = sidebar.roots.find((root) => root.threadId === "project-a");
   assert.equal(alpha?.label, "Alpha chat");
-  assert.equal(alpha?.path, "alpha");
   assert.equal(alpha?.children[0]?.threadId, "owner-a");
-  assert.equal(alpha?.children[0]?.path, "");
+  assert.equal(alpha?.placeholderStatus, undefined);
   assert.equal(alpha?.descendantCount, 1);
-  assert.equal(sidebar.roots[1]?.path, "beta");
+  assert.equal(sidebar.roots[1]?.placeholderStatus, undefined);
   // Chat roots live in the separate flat Chat section, ordered by updatedAt.
   assert.deepEqual(
     sidebar.chats.map((node) => node.threadId),
@@ -992,10 +991,11 @@ test("buildLocalAgentSidebar shows cwd folder name as root subtitle and puts cha
 
   const projectRoot = sidebar.roots.find((root) => root.threadId === "project");
   const chatRoot = sidebar.chats.find((root) => root.threadId === "compat-chat");
-  assert.equal(projectRoot?.path, "repo");
+  assert.equal(projectRoot?.placeholderStatus, undefined);
   assert.equal(projectRoot?.label, "Project chat");
   assert.equal(sidebar.roots.length, 1);
   assert.equal(chatRoot?.label, "查看 Claude tools");
+  assert.equal(chatRoot?.placeholderStatus, undefined);
 });
 
 test("buildLocalAgentSidebar orders chat conversations by updatedAt without nesting", () => {
@@ -1141,7 +1141,7 @@ test("buildLocalAgentSidebar separates same-cwd roots without project grouping",
     sidebar.roots.map((root) => root.threadId),
     ["alpha-root", "beta-root"],
   );
-  assert.ok(sidebar.roots.every((root) => root.path === "project"));
+  assert.ok(sidebar.roots.every((root) => root.placeholderStatus === undefined));
 });
 
 test("buildSidebarNavigationIndex exposes only expandable parents and ancestor reveal", () => {
@@ -1470,9 +1470,9 @@ test("buildAgentTree stores placeholder descendant counts", () => {
   assert.equal(tree.length, 1);
   assert.equal(tree[0]?.isPlaceholder, true);
   assert.equal(tree[0]?.descendantCount, 1);
-  assert.equal(tree[0]?.path, "Starting worker…");
+  assert.equal(tree[0]?.placeholderStatus, "Starting worker…");
   assert.equal(tree[0]?.children[0]?.threadId, child.id);
-  assert.equal(tree[0]?.children[0]?.path, "");
+  assert.equal(tree[0]?.children[0]?.placeholderStatus, undefined);
   assert.equal(tree[0]?.children[0]?.descendantCount, 0);
 });
 

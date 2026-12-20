@@ -975,7 +975,8 @@ export type AppServerRetryAttemptNotification = {
 export type TreeNode = {
   key: string;
   label: string;
-  path: string;
+  /** Placeholder rows only: localized status shown as their accessible label. */
+  placeholderStatus?: string;
   thread: Thread | null;
   threadId: string;
   isPlaceholder: boolean;

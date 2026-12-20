@@ -114,7 +114,7 @@ const api: CloudAgentApi = {
         stage: "bind",
       };
     }
-    return { ok: true, data: { threadId: "thread-new", warnings: [] } };
+    return { ok: true, data: { threadId: "thread-new" } };
   },
   startBotSetup: async () => {
     calls.push("botStart");
