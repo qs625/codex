@@ -2046,7 +2046,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
- "tracing",
  "uuid",
  "v8",
 ]
@@ -2330,7 +2329,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
- "tempfile",
  "tracing",
  "ts-rs",
 ]
@@ -3796,14 +3794,10 @@ dependencies = [
  "file-watcher",
  "pretty_assertions",
  "protocol",
- "schemars 0.8.22",
- "serde",
- "serde_json",
  "tempfile",
  "tokio",
  "tracing",
  "utils-pty",
- "uuid",
 ]
 
 [[package]]
@@ -10880,7 +10874,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "chrono",
- "pretty_assertions",
  "protocol",
  "serde",
  "serde_json",

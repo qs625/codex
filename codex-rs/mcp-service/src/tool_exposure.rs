@@ -37,8 +37,8 @@ pub fn build_mcp_tool_exposure(
             direct_tools.push(tool.clone());
             continue;
         }
-        // codex_apps is a synthesized server pending removal (see task
-        // 62b5e939); keep it out of direct exposure regardless of config.
+        // The host-owned codex_apps server has been removed; keep any leftover
+        // codex_apps tools out of direct exposure regardless of config.
         if tool.server_name == CODEX_APPS_MCP_SERVER_NAME {
             deferred_tools.push(tool.clone());
             continue;
