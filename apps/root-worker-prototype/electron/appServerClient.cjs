@@ -645,7 +645,7 @@ function buildAppServerEnvironment(baseEnv = process.env, environmentOptions = {
     },
   );
   env.HOME = home;
-  env.MORPHEUS_HOME = resolveMorpheusHome(baseEnv);
+  env.MORPHEUS_HOME = resolveMorpheusHome(env);
   for (const name of [
     "MORPHEUS_COMPUTER_USE_HELPER_MODE",
     "MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE",
