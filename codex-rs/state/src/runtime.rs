@@ -299,6 +299,7 @@ pub fn logs_db_path(codex_home: &Path) -> PathBuf {
 }
 
 /// Run SQLite's built-in integrity check against an existing database file.
+#[cfg(test)]
 pub async fn sqlite_integrity_check(path: &Path) -> anyhow::Result<Vec<String>> {
     let options = SqliteConnectOptions::new()
         .filename(path)

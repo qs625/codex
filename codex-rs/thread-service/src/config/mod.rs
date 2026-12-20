@@ -30,7 +30,6 @@ pub use config_service::hook_config_layer_stack_from_config_layer_stack;
 pub use config_service::load_config_as_toml_with_cli_and_load_options;
 pub use config_service::load_config_as_toml_with_cli_and_load_options_and_layer_loader;
 pub use config_service::load_config_as_toml_with_cli_and_loader_overrides;
-pub use config_service::load_config_as_toml_with_cli_overrides;
 pub use config_service::log_dir;
 pub use config_service::resolve_oss_provider;
 pub use config_service::resolve_profile_v2_config_path;

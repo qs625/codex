@@ -1,9 +1,7 @@
 use login::AuthManager;
-use login::AuthMethod;
 use login::model_provider_auth_manager;
 use model_service_api::ModelProviderInfo;
 use model_service_api::SharedModelProviderAuthManager;
-use model_service_api::auth_provider_from_auth_snapshot;
 pub(crate) use model_service_api::resolve_provider_auth;
 
 /// Returns the provider-scoped auth manager when this provider uses command-backed auth.
@@ -19,10 +17,6 @@ pub(crate) fn auth_manager_for_provider(
         }
         None => auth_manager,
     }
-}
-
-pub fn auth_provider_from_auth(auth: &AuthMethod) -> model_service_api::SharedAuthProvider {
-    auth_provider_from_auth_snapshot(&auth.request_auth_snapshot())
 }
 
 #[cfg(test)]

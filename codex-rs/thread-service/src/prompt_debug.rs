@@ -1,84 +1,17 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use approval_service_api::ApprovalServiceApi;
 use approval_service_api::is_guardian_reviewer_source;
-use exec_server_api::ExecEnvironmentProvider;
-use mcp_service_api::McpAuthRuntime;
-use mcp_service_api::McpConnectionRuntimeFactory;
-use model_service_api::SharedModelProviderFactory;
 use protocol::error::ProtocolResult;
 use protocol::models::ResponseItem;
 use protocol::models::BaseInstructions;
-use protocol::protocol::SessionSource;
 use protocol::user_input::UserInput;
-use thread_store_api::LiveThreadFactory;
-use thread_store_api::ThreadStore;
 use tokio_util::sync::CancellationToken;
 
 use crate::client_common::PromptBuildParams;
 use crate::client_common::build_prompt;
-use crate::config::Config;
-use crate::resolve_installation_id;
 use crate::session::session::Session;
 use crate::session::turn::built_tools;
-use crate::state_db_bridge::StateDbHandle;
-use crate::thread::ThreadAuthRuntimes;
-use crate::thread::ThreadService;
-use extension_api::empty_extension_registry;
-
-/// Build the model-visible `input` list for a single debug turn.
-#[doc(hidden)]
-#[allow(clippy::too_many_arguments)]
-pub async fn build_prompt_input(
-    mut config: Config,
-    input: Vec<UserInput>,
-    state_db: Option<StateDbHandle>,
-    environment_provider: Arc<dyn ExecEnvironmentProvider>,
-    thread_store: Arc<dyn ThreadStore>,
-    live_thread_factory: Arc<dyn LiveThreadFactory>,
-    auth_runtimes: ThreadAuthRuntimes,
-    model_provider_factory: SharedModelProviderFactory,
-    approval_service: Arc<dyn ApprovalServiceApi>,
-    tool_service: Arc<crate::ToolServiceApi>,
-    mcp_auth_runtime: Arc<dyn McpAuthRuntime>,
-    mcp_connection_runtime_factory: Arc<dyn McpConnectionRuntimeFactory>,
-) -> ProtocolResult<Vec<ResponseItem>> {
-    config.ephemeral = true;
-
-    let installation_id = resolve_installation_id(&config.codex_home).await?;
-    let thread_service = ThreadService::new_with_mcp_auth_runtime(
-        &config,
-        auth_runtimes,
-        SessionSource::Exec,
-        environment_provider,
-        empty_extension_registry(),
-        /*analytics_events_client*/ None,
-        thread_store,
-        state_db.clone(),
-        live_thread_factory,
-        installation_id,
-        /*attestation_provider*/ None,
-        model_provider_factory,
-        Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
-        Arc::new(command_service::CommandService::new()),
-        Arc::clone(&approval_service),
-        Arc::new(goal_service::GoalService),
-        tool_service,
-        Arc::new(mcp_service::McpService::new(approval_service)),
-        mcp_auth_runtime,
-        mcp_connection_runtime_factory,
-    );
-    let thread = thread_service.start_thread(config).await?;
-
-    let output =
-        build_prompt_input_from_session(Arc::clone(&thread.thread.codex.session), input).await;
-    let shutdown = thread.thread.shutdown_and_wait().await;
-    let _removed = thread_service.remove_thread(&thread.thread_id).await;
-
-    shutdown?;
-    output
-}
 
 pub(crate) async fn build_prompt_input_from_session(
     sess: Arc<Session>,

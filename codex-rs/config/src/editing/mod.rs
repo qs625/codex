@@ -14,8 +14,3 @@ pub use user_edit::keymap_bindings_edit;
 pub use user_edit::model_availability_nux_count_edits;
 pub use user_edit::session_picker_view_edit;
 pub use user_edit::set_project_trust_level_in_document;
-pub use user_edit::status_line_items_edit;
-pub use user_edit::status_line_use_colors_edit;
-pub use user_edit::syntax_theme_edit;
-pub use user_edit::terminal_title_items_edit;
-pub use user_edit::tui_pet_edit;

@@ -9,6 +9,7 @@ use skill_service_api::SkillConfigLayerStack;
 
 use crate::Config;
 
+#[cfg(test)]
 pub fn child_uses_parent_exec_policy(parent_config: &Config, child_config: &Config) -> bool {
     fn exec_policy_config_folders(config: &Config) -> Vec<crate::AbsolutePathBuf> {
         config
