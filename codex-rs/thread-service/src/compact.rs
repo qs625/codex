@@ -1617,10 +1617,6 @@ pub(crate) fn compaction_status_from_result<T>(result: &ProtocolResult<T>) -> Co
     }
 }
 
-pub(crate) fn collect_user_messages(items: &[ResponseItem]) -> Vec<std::borrow::Cow<'_, str>> {
-    context_manager::collect_compaction_user_messages(items, Some(SUMMARY_PREFIX))
-}
-
 pub(crate) fn is_summary_message(message: &str) -> bool {
     context_manager::is_compaction_summary_message(message, Some(SUMMARY_PREFIX))
 }
