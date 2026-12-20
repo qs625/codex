@@ -77,7 +77,6 @@ pub mod legacy_core {
     pub use sandboxing::grant_read_root_non_elevated;
     pub use thread_service::DEFAULT_AGENTS_MD_FILENAME;
     pub use thread_service::LOCAL_AGENTS_MD_FILENAME;
-    pub use thread_service::web_search_detail;
 
     pub mod config {
         pub use thread_service::config::*;

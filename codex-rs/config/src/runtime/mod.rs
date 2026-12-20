@@ -130,13 +130,13 @@ pub use builder::ConfigBuilder;
 pub use builder::load_config_as_toml_with_cli_and_load_options;
 pub use builder::load_config_as_toml_with_cli_and_load_options_and_layer_loader;
 pub use builder::load_config_as_toml_with_cli_and_loader_overrides;
-pub use builder::load_config_as_toml_with_cli_overrides;
 pub use builder::resolve_profile_v2_config_path;
 pub use config_types::CONFIG_TOML_FILE;
 pub use config_types::Constrained;
 pub use config_types::ConstraintError;
 pub use config_types::ConstraintResult;
 pub use network_proxy_api::NetworkProxyAuditMetadata;
+#[cfg(test)]
 pub use layer_stacks::child_uses_parent_exec_policy;
 pub use layer_stacks::hook_config_layer_stack_from_config_layer_stack;
 pub use layer_stacks::skill_config_layer_stack_from_config_layer_stack;

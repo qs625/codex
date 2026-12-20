@@ -234,6 +234,7 @@ pub use runtime::TerminalResizeReflowMaxRows;
 pub use runtime::ThreadStoreConfig;
 pub use runtime::build_effective_session_config_from_session_overlay;
 pub use runtime::build_per_turn_config_from_session_overlay;
+#[cfg(test)]
 pub use runtime::child_uses_parent_exec_policy;
 pub use runtime::deserialize_config_toml_with_base;
 pub use runtime::find_codex_home;
@@ -241,7 +242,6 @@ pub use runtime::hook_config_layer_stack_from_config_layer_stack;
 pub use runtime::load_config_as_toml_with_cli_and_load_options;
 pub use runtime::load_config_as_toml_with_cli_and_load_options_and_layer_loader;
 pub use runtime::load_config_as_toml_with_cli_and_loader_overrides;
-pub use runtime::load_config_as_toml_with_cli_overrides;
 pub use runtime::log_dir;
 pub use runtime::resolve_oss_provider;
 pub use runtime::resolve_profile_v2_config_path;

@@ -84,7 +84,6 @@ pub use model_service_api::resolve_provider_auth;
 pub use model_service_api::unauthenticated_auth_provider;
 pub use models_client::ModelsClient;
 pub use protocol::account::ProviderAccount;
-pub use provider_auth_support::auth_provider_from_auth;
 pub use provider_runtime::DefaultModelProviderFactory;
 pub use provider_runtime::create_model_provider;
 pub use provider_runtime::create_model_provider_for_id;

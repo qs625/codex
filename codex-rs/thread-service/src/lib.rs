@@ -63,8 +63,6 @@ pub use utils::path_utils;
 pub mod personality_migration;
 #[doc(hidden)]
 mod prompt_debug;
-#[doc(hidden)]
-pub use prompt_debug::build_prompt_input;
 mod mentions {
     pub(crate) use skill_service_api::build_skill_name_counts;
 }
@@ -103,7 +101,6 @@ pub use thread::ThreadRuntimeStatus;
 pub use thread::ThreadService;
 pub use thread::ThreadShutdownReport;
 pub use web_search::web_search_action_detail;
-pub use web_search::web_search_detail;
 mod agents_md;
 pub use agents_md::AgentsMdManager;
 pub use agents_md::DEFAULT_AGENTS_MD_FILENAME;
