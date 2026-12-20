@@ -288,16 +288,6 @@ pub fn warn_skipped_hook_handler_once(key: &str, message: impl FnOnce() -> Strin
     log_once_at(tracing::Level::WARN, key, message)
 }
 
-/// Like [`warn_skipped_hook_handler_once`], but emits at INFO.
-///
-/// Use this for expected, no-user-action diagnostics (for example a plugin
-/// author's over-long `interface.defaultPrompt` or an out-of-root marketplace
-/// path) where a WARN would only add noise. Deduplication is shared with the
-/// WARN variant, so a given key is still reported at most once per process.
-pub fn info_skipped_hook_handler_once(key: &str, message: impl FnOnce() -> String) -> bool {
-    log_once_at(tracing::Level::INFO, key, message)
-}
-
 /// Like [`warn_skipped_hook_handler_once`], but emits at DEBUG.
 ///
 /// Use this for skipped handlers that are *known* but not this layer's

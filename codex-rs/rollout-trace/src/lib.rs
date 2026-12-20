@@ -31,10 +31,8 @@ pub use model::*;
 pub use reducer::replay_bundle;
 /// Hot-path trace schema and writer API. Re-exported for compatibility; new
 /// runtime code should depend on `rollout-trace-api` directly.
-pub use rollout_trace_api::AgentResultTracePayload;
 pub use rollout_trace_api::CODEX_ROLLOUT_TRACE_ROOT_ENV;
 pub use rollout_trace_api::CodeCellTraceContext;
-pub use rollout_trace_api::CompactionCheckpointTracePayload;
 pub use rollout_trace_api::CompactionTraceAttempt;
 pub use rollout_trace_api::CompactionTraceContext;
 pub use rollout_trace_api::InferenceTraceAttempt;

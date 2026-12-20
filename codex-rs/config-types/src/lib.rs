@@ -48,7 +48,6 @@ pub use hooks::ManagedHooksRequirementsToml;
 pub use hooks::MatcherGroup;
 pub use hooks::SkippedHookHandler;
 pub use hooks::debug_skipped_hook_handler_once;
-pub use hooks::info_skipped_hook_handler_once;
 pub use hooks::is_host_owned_skipped_hook_handler;
 pub use hooks::warn_skipped_hook_handler_once;
 pub use mcp::AppToolApproval;
