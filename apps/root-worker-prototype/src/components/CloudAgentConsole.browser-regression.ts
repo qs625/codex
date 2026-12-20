@@ -238,9 +238,3 @@ test("a partial failure closes the wizard and warns on the list", { timeout: 90_
     assert.equal(calls.filter((call) => call === "spawn").length, 1);
   });
 });
-
-test("sidebar create request opens the wizard on first mount", { timeout: 90_000 }, async () => {
-  await withHarness("consolePending", 1280, async (page) => {
-    await page.getByRole("heading", { name: "新建云端 Agent" }).waitFor();
-  });
-});

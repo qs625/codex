@@ -87,7 +87,6 @@ export type CloudAgentBotSetupPoll = {
 
 export type CloudAgentCreateResult = {
   threadId: string;
-  warnings: string[];
 };
 
 export type CloudAgentSpawnInput = {

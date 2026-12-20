@@ -138,15 +138,11 @@ export function CloudAgentConsole({
   snapshot,
   selectedThreadId,
   onSelectThread,
-  createPending = false,
-  onCreateConsumed,
 }: {
   api: CloudAgentApi;
   snapshot: CloudAgentSnapshot;
   selectedThreadId: string | null;
   onSelectThread: (threadId: string | null) => void;
-  createPending?: boolean;
-  onCreateConsumed?: () => void;
 }) {
   const [wizardOpen, setWizardOpen] = useState(false);
   const wizardOpenerRef = useRef<HTMLElement | null>(null);
@@ -161,24 +157,6 @@ export function CloudAgentConsole({
       onSelectThread(null);
     }
   }, [onSelectThread, selected, selectedThreadId, snapshot.state]);
-
-  // A create request from the sidebar is a one-shot flag the console consumes,
-  // so the first mount (tab created and wizard requested in the same click)
-  // still opens the wizard.
-  useEffect(() => {
-    if (!createPending) {
-      return;
-    }
-    onCreateConsumed?.();
-    wizardOpenerRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    setWizardOpen(true);
-    // Only the pending flag should drive this; a fresh callback identity on
-    // parent re-render must not re-open the wizard.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [createPending]);
 
   const openWizard = useCallback(() => {
     wizardOpenerRef.current =

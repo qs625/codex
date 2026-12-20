@@ -1436,8 +1436,8 @@ test("SidebarPanel renders full-width local/cloud tabs, a single / root row with
   assert.match(markup, /role="treeitem"[^>]*aria-level="2"[^>]*aria-selected="false"/);
   assert.doesNotMatch(markup, /Projects/);
   assert.doesNotMatch(markup, /projectCount|projects ·|chats/);
-  assert.match(markup, /class="tree-node " style="--depth:1"[\s\S]*owner_dev/);
-  assert.match(markup, /class="tree-node " style="--depth:2"[\s\S]*reviewer/);
+  assert.match(markup, /class="tree-node" style="--depth:1"[\s\S]*owner_dev/);
+  assert.match(markup, /class="tree-node" style="--depth:2"[\s\S]*reviewer/);
   assert.match(markup, /aria-label="Delete thread Alpha chat"/);
   assert.doesNotMatch(markup, /aria-label="Delete thread owner_dev"/);
   // Every local thread row (root + subagents) gets its own hover delete button.

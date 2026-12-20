@@ -587,7 +587,6 @@ test("spawnInstance uses the bot setup web endpoint when a ready botSetupId is g
     return jsonResponse({
       ok: true,
       threadId: "thread-setup",
-      warnings: ["missing_scope: im:message"],
     });
   };
   const api = createCloudAgentApi({
@@ -602,7 +601,7 @@ test("spawnInstance uses the bot setup web endpoint when a ready botSetupId is g
   });
   assert.equal(result.ok, true);
   assert.equal(result.structured.threadId, "thread-setup");
-  assert.deepEqual(result.structured.warnings, ["missing_scope: im:message"]);
+  assert.equal("warnings" in result.structured, false);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, "https://control.example/morpheus/api/instances");
   assert.equal(requests[0].init.method, "POST");

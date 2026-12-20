@@ -107,7 +107,7 @@ function renderNode(
       collapsedSet={new Set(options?.collapsed ?? [])}
       deletingThreadIds={new Set(options?.deleting ?? [])}
       node={node}
-      depth={options?.depth ?? 0}
+      depth={options?.depth ?? 1}
       onArchiveRootThread={() => {}}
       onArchiveThread={() => {}}
       onSelect={() => {}}
@@ -141,41 +141,6 @@ test("AgentTree keeps localized status and descendant counts in the accessible n
   } finally { localeStore.setPreference(previousLocale); }
 });
 
-function assertSelectorsHaveNoAnimation(
-  css: string,
-  targetSelectors: string[],
-) {
-  for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const [, selectorList, declarations] = rule;
-    if (!/animation(?:-[a-z-]+)?\s*:/.test(declarations)) {
-      continue;
-    }
-
-    for (const selector of selectorList.split(",")) {
-      const rightmostCompound =
-        selector
-          .trim()
-          .split(/\s+|[>+~]/)
-          .at(-1) ?? "";
-      const rightmostClasses = new Set(
-        [...rightmostCompound.matchAll(/\.([_a-zA-Z][\w-]*)/g)].map(
-          (match) => match[1],
-        ),
-      );
-      for (const targetSelector of targetSelectors) {
-        const targetClasses = [
-          ...targetSelector.matchAll(/\.([_a-zA-Z][\w-]*)/g),
-        ].map((match) => match[1]);
-        assert.equal(
-          targetClasses.every((className) => rightmostClasses.has(className)),
-          false,
-          `${targetSelector} must not declare a CSS animation`,
-        );
-      }
-    }
-  }
-}
-
 test("AgentTreeNode renders a single-line row with selected dot and no visible status, icon, or count", () => {
   const child = makeNode(
     "child-with-a-long-node-name",
@@ -206,9 +171,9 @@ test("AgentTreeNode renders a single-line row with selected dot and no visible s
     selectedThreadId: child.threadId,
   });
 
-  assert.match(markup, /class="tree-node " style="--depth:1"/);
-  assert.match(markup, /class="tree-node " style="--depth:2"/);
-  assert.match(markup, /class="tree-node " style="--depth:3"/);
+  assert.match(markup, /class="tree-node" style="--depth:1"/);
+  assert.match(markup, /class="tree-node" style="--depth:2"/);
+  assert.match(markup, /class="tree-node" style="--depth:3"/);
   assert.match(markup, /class="tree-node-button selected /);
   assert.match(markup, /class="tree-node-selected-dot" aria-hidden="true"/);
   assert.match(
@@ -445,8 +410,7 @@ test("local root rows keep depth-one single-line layout and a delete action", ()
   assert.equal(rootNode.path, "project");
   const markup = renderNode(rootNode, { depth: 1 });
 
-  assert.match(markup, /class="tree-node " style="--depth:1"/);
-  assert.doesNotMatch(markup, /class="tree-node tree-node-root"/);
+  assert.match(markup, /class="tree-node" style="--depth:1"/);
   assert.match(
     markup,
     /class="tree-node-identity"[\s\S]*<strong title="Canonical project">Canonical project<\/strong>[\s\S]*<\/span>/,
@@ -560,10 +524,6 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
   // first node's guide segment.
   assert.match(
     css,
-    /\.sidebar \.tree-node-root::before,[\s\S]*\.sidebar \.tree-node-root::after \{[\s\S]*display: none;/,
-  );
-  assert.match(
-    css,
     /\.sidebar \.tree-node::before \{[\s\S]*display: block;[\s\S]*left: var\(--tree-guide-x\);[\s\S]*top: 0;[\s\S]*bottom: 0;[\s\S]*width: 1px;/,
   );
   assert.match(
@@ -606,36 +566,12 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
   );
 });
 
-test("Done indicators use the shared light neutral token and removed tree status CSS stays absent", () => {
+test("Removed tree status CSS stays absent", () => {
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
-  assert.match(css, /--tree-status-neutral-indicator: #a8a29e;/);
-  assert.match(
-    css,
-    /\.status-dot\.done \{\s*background: var\(--tree-status-neutral-indicator\);\s*\}/,
-  );
-  assert.doesNotMatch(css, /\.tree-inline-status\b/);
-});
-
-test("Active and waiting status-dot indicators remain static while preserving status colors", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  const statusSelectors = [
-    ".status-dot.doing",
-    ".status-dot.waiting-subagent",
-    ".status-dot.waiting-eventtool",
-    ".status-dot.waiting-subscription",
-  ];
-
-  for (const selector of statusSelectors) {
-    const escapedSelector = selector.replaceAll(".", "\\.");
-    assert.match(css, new RegExp(`${escapedSelector} \\{[^}]*background:`));
-    assert.doesNotMatch(
-      css,
-      new RegExp(`${escapedSelector} \\{[^}]*(?:animation|transition):`),
-    );
-  }
-
-  assertSelectorsHaveNoAnimation(css, statusSelectors);
+  assert.doesNotMatch(css, /--tree-status-neutral-indicator/);
+  assert.doesNotMatch(css, /\.status-dot(?:\.[\w-]+)?\s*\{/);
+  assert.doesNotMatch(css, /\.tree-node-root\b/);
   assert.doesNotMatch(css, /\.tree-inline-status\b/);
   assert.doesNotMatch(
     css,
