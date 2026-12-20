@@ -133,13 +133,29 @@ export function resolveCloudAgentFocusableThreadId(
   collapsed: ReadonlySet<string>,
   selectedThreadId: string | null,
 ): string | null {
+  const containsThread = (
+    nodes: CloudAgentTreeNode[],
+    threadId: string,
+  ): boolean =>
+    nodes.some(
+      (node) =>
+        node.row.threadId === threadId ||
+        containsThread(node.children, threadId),
+    );
   const firstVisible = (nodes: CloudAgentTreeNode[]): string | null => {
     for (const node of nodes) {
       if (node.row.threadId === selectedThreadId) return selectedThreadId;
-      if (!collapsed.has(node.row.threadId)) {
-        const child = firstVisible(node.children);
-        if (child) return child;
+      if (collapsed.has(node.row.threadId)) {
+        if (
+          selectedThreadId !== null &&
+          containsThread(node.children, selectedThreadId)
+        ) {
+          return node.row.threadId;
+        }
+        continue;
       }
+      const child = firstVisible(node.children);
+      if (child) return child;
     }
     return null;
   };
