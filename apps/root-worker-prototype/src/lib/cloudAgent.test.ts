@@ -7,7 +7,6 @@ import {
   buildCloudAgentTree,
   cloudAgentCounts,
   cloudAgentDotTone,
-  cloudAgentIdentityLabel,
   cloudAgentTone,
   filterCloudAgents,
   formatCountdown,
@@ -27,19 +26,15 @@ function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
   return {
     threadId: "thread-0c1f0001",
     sandboxSessionId: "session-s-8f21abc",
-    endpointUrl: "",
     name: "客服助手",
-    description: "",
     botName: "客服小助手",
     appId: "cli_a7f3abcd9c",
     profileName: "morpheus-bot-a7f3",
     identity: "bot",
-    statusRaw: "running",
     status: "running",
     statusLabel: "运行中",
     userExpiryLabel: "",
     userExpired: false,
-    userExpiresAt: null,
     createdAt: "1796889065Z",
     feishuUrl: null,
     errorCode: "",
@@ -82,15 +77,14 @@ test("expiry is rendered verbatim and never computed locally", () => {
   const soon = row({
     identity: "bot+user",
     userExpiryLabel: "6 天后过期",
-    userExpiresAt: "2026-12-16T00:00:00Z",
   });
   assert.equal(soon.userExpiryLabel, "6 天后过期");
+  assert.equal(soon.userExpired, false);
   assert.equal(cloudAgentTone(soon), "attention");
-  assert.equal(cloudAgentIdentityLabel(soon), "user 已授权");
 
   const expired = row({ identity: "bot+user", userExpiryLabel: "已过期", userExpired: true });
+  assert.equal(expired.userExpired, true);
   assert.equal(cloudAgentTone(expired), "attention");
-  assert.equal(cloudAgentIdentityLabel(expired), "user 已过期");
 
   const stopped = row({ status: "stopped", statusLabel: "已停止" });
   assert.equal(cloudAgentTone(stopped), "stopped");

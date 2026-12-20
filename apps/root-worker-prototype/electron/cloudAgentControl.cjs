@@ -717,10 +717,6 @@ function createCloudAgentApi(options = {}) {
         );
       }
       if (botSetupId) {
-        const session = getSession();
-        if (!session) {
-          return typedError("login_required", "Sign in to the cloud service first.");
-        }
         const response = await callControlHttp("/api/instances", {
           ...options,
           method: "POST",
@@ -730,7 +726,7 @@ function createCloudAgentApi(options = {}) {
             botSetupId,
             newBot: true,
           },
-          session,
+          session: getSession(),
           timeoutMs: SPAWN_TIMEOUT_MS,
         });
         if (!response.ok) {
@@ -785,15 +781,11 @@ function createCloudAgentApi(options = {}) {
       return spawned;
     },
     startBotSetup: async (name) => {
-      const session = getSession();
-      if (!session) {
-        return typedError("login_required", "Sign in to the cloud service first.");
-      }
       const response = await callControlHttp("/api/bots/new", {
         ...options,
         method: "POST",
         body: { ...(trimmed(name) ? { name: trimmed(name) } : {}) },
-        session,
+        session: getSession(),
       });
       if (!response.ok) {
         return response;
@@ -810,13 +802,9 @@ function createCloudAgentApi(options = {}) {
       if (!id) {
         return typedError("invalid_setup_id", "A bot setup id is required.");
       }
-      const session = getSession();
-      if (!session) {
-        return typedError("login_required", "Sign in to the cloud service first.");
-      }
       const response = await callControlHttp(
         `/api/bots/new/${encodeURIComponent(id)}`,
-        { ...options, method: "GET", session },
+        { ...options, method: "GET", session: getSession() },
       );
       if (!response.ok) {
         return response;

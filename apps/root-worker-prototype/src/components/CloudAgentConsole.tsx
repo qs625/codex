@@ -10,7 +10,6 @@ import {
   useState,
 } from "react";
 import {
-  type CloudAgentBotSetupPoll,
   cloudAgentCounts,
   cloudAgentDotTone,
   cloudAgentTone,
@@ -698,6 +697,12 @@ export function CloudAgentCreateWizard({
   const selectedProfile =
     profiles.find((profile) => profile.name === draft.profileName) ?? null;
 
+  const closeWizard = useCallback(() => {
+    botPollTokenRef.current += 1;
+    startSessionRef.current += 1;
+    onClose();
+  }, [onClose]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Tab") {
@@ -727,13 +732,11 @@ export function CloudAgentCreateWizard({
         return;
       }
       event.preventDefault();
-      botPollTokenRef.current += 1;
-      startSessionRef.current += 1;
-      onClose();
+      closeWizard();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [closeWizard]);
 
   useEffect(() => {
     if (step !== 2) {
@@ -769,12 +772,6 @@ export function CloudAgentCreateWizard({
     setDraft((current) => ({ ...current, ...patch }));
   }
 
-  function closeWizard() {
-    botPollTokenRef.current += 1;
-    startSessionRef.current += 1;
-    onClose();
-  }
-
   function skipBot() {
     if (bot.state !== "ready") {
       botPollTokenRef.current += 1;
@@ -800,7 +797,7 @@ export function CloudAgentCreateWizard({
           });
           return;
         }
-        const status: CloudAgentBotSetupPoll = result.data;
+        const status = result.data;
         if (status.state === "pending") {
           setBot((current) => ({ ...current, state: "pending" }));
           pollBot(token, setupId, url);
@@ -898,7 +895,7 @@ export function CloudAgentCreateWizard({
     setStartFailure(null);
     const bindBot =
       draft.mode === "new" && bot.state === "ready" && bot.setupId
-        ? { botSetupId: bot.setupId, newBot: true }
+        ? { botSetupId: bot.setupId }
         : {};
     const result = await api.spawnInstance({
       name: draft.name.trim(),
