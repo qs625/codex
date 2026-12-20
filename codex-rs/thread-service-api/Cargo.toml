@@ -19,7 +19,6 @@ config-state = { workspace = true }
 code-mode-api = { workspace = true }
 apply-patch = { workspace = true }
 auth-types = { workspace = true }
-connectors-api = { workspace = true }
 permissions-service-api = { workspace = true }
 features = { workspace = true }
 file-system = { workspace = true }

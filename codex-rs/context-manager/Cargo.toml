@@ -13,7 +13,6 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
-connectors-api = { workspace = true }
 skill-service-api = { workspace = true }
 permissions-service-api = { workspace = true }
 protocol = { workspace = true }

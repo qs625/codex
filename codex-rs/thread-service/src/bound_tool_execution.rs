@@ -111,14 +111,10 @@ impl ThreadTurnCapability for BoundTurnCapabilities {
         fn tool_call_mcp_elicitation_enabled(&self) -> bool;
         fn mcp_turn_metadata(&self) -> Option<serde_json::Value>;
         fn mcp_sandbox_state(&self) -> mcp_types::SandboxState;
-        fn refresh_accessible_connectors_cache_from_mcp_tools(&self, auth: Option<&mcp_types::AppsAuthContext>, tools: &[mcp_types::ToolInfo]) -> ();
         fn codex_app_tool_policy(&self, metadata: Option<&mcp_types::McpToolApprovalMetadata>, tool_name: &str) -> ThreadAppToolPolicy;
     }
     fn auth_snapshot<'a>(&'a self) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>> {
         ThreadTurnCapability::auth_snapshot(self.authority.as_ref())
-    }
-    fn cached_accessible_connectors_from_mcp_tools<'a>(&'a self, auth: Option<&'a auth_types::RequestAuthSnapshot>) -> SessionCapabilityFuture<'a, Option<Vec<connectors_api::AppInfo>>> {
-        ThreadTurnCapability::cached_accessible_connectors_from_mcp_tools(self.authority.as_ref(), auth)
     }
     fn session_collaboration_mode<'a>(&'a self) -> SessionCapabilityFuture<'a, ModeKind> {
         ThreadTurnCapability::session_collaboration_mode(self.authority.as_ref())

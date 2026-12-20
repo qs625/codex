@@ -48,7 +48,6 @@ command-service-api = { workspace = true }
 transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true }
 config-service = { workspace = true }
-connectors-api = { workspace = true }
 config-permissions = { workspace = true }
 config-toml = { workspace = true }
 config-types = { workspace = true }
