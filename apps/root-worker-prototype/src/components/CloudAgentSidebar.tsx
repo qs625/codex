@@ -1,17 +1,22 @@
 import "../i18n/catalogs/cloudAgent";
-import type { CSSProperties } from "react";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useI18n } from "../i18n/react";
 
 import {
   buildCloudAgentTree,
-  cloudAgentDotTone,
   type CloudAgentRow,
   type CloudAgentTreeNode,
 } from "../lib/cloudAgent";
-import { PlusIcon } from "./icons";
-import "./CloudAgentConsole.css";
+import { ChevronDownIcon } from "./icons";
 
-/// The sidebar group is imported eagerly by App so the third group exists on
+/// The sidebar group is imported eagerly by App so the cloud tree exists on
 /// first paint. It deliberately does not import the console/detail views, which
 /// would drag the conversation renderer into the main bundle.
 export function CloudAgentSidebarGroup({
@@ -19,116 +24,184 @@ export function CloudAgentSidebarGroup({
   state,
   selectedThreadId,
   onSelect,
-  onCreate,
+  onRetry,
 }: {
   rows: CloudAgentRow[];
   state: "loading" | "ready" | "error";
   selectedThreadId: string | null;
   onSelect: (threadId: string) => void;
-  onCreate: () => void;
+  onRetry?: () => void;
 }) {
   const { t } = useI18n("cloudAgent");
-  const tree = buildCloudAgentTree(rows);
+  const tree = useMemo(() => buildCloudAgentTree(rows), [rows]);
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const treeRef = useRef<HTMLDivElement | null>(null);
+  const toggle = useCallback((threadId: string) => {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(threadId)) next.delete(threadId);
+      else next.add(threadId);
+      return next;
+    });
+  }, []);
+  const onKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      const items = [
+        ...(treeRef.current?.querySelectorAll<HTMLButtonElement>(
+          ".cloud-agent-sidebar-row",
+        ) ?? []),
+      ].filter((item) => item.getClientRects().length > 0);
+      if (items.length === 0) return;
+      const index = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        items[Math.min(items.length - 1, index + 1)]?.focus();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        items[Math.max(0, index - 1)]?.focus();
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        items[0]?.focus();
+      } else if (event.key === "End") {
+        event.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        const threadId = items[index]?.dataset.threadId;
+        if (!threadId) return;
+        const isCollapsed = collapsed.has(threadId);
+        if (event.key === "ArrowLeft" && !isCollapsed) toggle(threadId);
+        else if (event.key === "ArrowRight" && isCollapsed) toggle(threadId);
+      }
+    },
+    [collapsed, toggle],
+  );
+
+  const focusableThreadId = useMemo(() => {
+    const firstRow = (nodes: CloudAgentTreeNode[]): string | null => {
+      for (const node of nodes) {
+        if (node.row.threadId === selectedThreadId) return selectedThreadId;
+        const child = firstRow(node.children);
+        if (child) return child;
+      }
+      return null;
+    };
+    return firstRow(tree) ?? tree[0]?.row.threadId ?? null;
+  }, [selectedThreadId, tree]);
+
   return (
-    <section className="cloud-agent-sidebar" aria-label={t("group")}>
-      <div className="cloud-agent-sidebar-head">
-        <span>{t("group")}</span>
-        <button
-          type="button"
-          className="cloud-agent-sidebar-add"
-          aria-label={t("newAgent")}
-          title={t("newAgent")}
-          onClick={onCreate}
+    <section className="cloud-agent-sidebar" aria-label={t("group")} role="group">
+      {state === "loading" && tree.length === 0 ? (
+        <p className="cloud-agent-sidebar-status">{t("loading")}</p>
+      ) : state === "error" && tree.length === 0 ? (
+        <p className="cloud-agent-sidebar-error" role="alert">
+          <span>{t("sidebarError")}</span>
+          {onRetry ? (
+            <button
+              type="button"
+              className="cloud-agent-sidebar-retry"
+              onClick={onRetry}
+            >
+              {t("errorRetry")}
+            </button>
+          ) : null}
+        </p>
+      ) : tree.length === 0 ? (
+        <p className="cloud-agent-sidebar-status">{t("sidebarEmpty")}</p>
+      ) : (
+        <div
+          ref={treeRef}
+          className="cloud-agent-sidebar-list"
+          role="none"
+          onKeyDown={onKeyDown}
         >
-          <PlusIcon />
-        </button>
-      </div>
-      <div className="cloud-agent-sidebar-list">
-        {tree.length === 0 ? (
-          <p className="cloud-agent-sidebar-empty">
-            {state === "loading"
-              ? t("loading")
-              : state === "error"
-                ? t("errorTitle")
-                : "—"}
-          </p>
-        ) : (
-          tree.map((node) => (
+          {tree.map((node) => (
             <CloudAgentNode
               key={node.row.threadId}
               node={node}
+              collapsed={collapsed}
+              focusableThreadId={focusableThreadId}
               selectedThreadId={selectedThreadId}
               onSelect={onSelect}
+              onToggle={toggle}
             />
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
 
 function CloudAgentNode({
   node,
+  collapsed,
+  focusableThreadId,
   selectedThreadId,
   onSelect,
+  onToggle,
 }: {
   node: CloudAgentTreeNode;
+  collapsed: Set<string>;
+  focusableThreadId: string | null;
   selectedThreadId: string | null;
   onSelect: (threadId: string) => void;
+  onToggle: (threadId: string) => void;
 }) {
   const { t } = useI18n("cloudAgent");
   const row = node.row;
+  const hasChildren = node.children.length > 0;
+  const isCollapsed = collapsed.has(row.threadId);
+  const isSelected = row.threadId === selectedThreadId;
+  const name = row.name || t("unnamedAgent");
   return (
-    <>
+    <div className="cloud-agent-sidebar-node" role="none">
       <button
         type="button"
-        className={`cloud-agent-sidebar-row${
-          row.threadId === selectedThreadId ? " selected" : ""
-        }`}
+        role="treeitem"
+        aria-level={node.depth + 2}
+        aria-expanded={hasChildren ? !isCollapsed : undefined}
+        aria-selected={isSelected}
+        tabIndex={row.threadId === focusableThreadId ? 0 : -1}
+        className={`cloud-agent-sidebar-row${isSelected ? " selected" : ""}`}
         style={{ "--cloud-depth": node.depth } as CSSProperties}
-        aria-level={node.depth + 1}
+        data-thread-id={row.threadId}
         onClick={() => onSelect(row.threadId)}
-        title={row.name || t("unnamedAgent")}
+        title={name}
       >
-        <span
-          className={
-            node.depth > 0
-              ? "cloud-agent-sidebar-branch"
-              : "cloud-agent-sidebar-toggle-spacer"
-          }
-          aria-hidden="true"
-        />
-        <span
-          className={`cloud-agent-dot ${cloudAgentDotTone(row)}`}
-          aria-hidden="true"
-        />
-        <span className="cloud-agent-sidebar-copy">
-          <span className="cloud-agent-sidebar-name">
-            {row.name || t("unnamedAgent")}
+        {hasChildren ? (
+          <span
+            className={`cloud-agent-sidebar-chevron${isCollapsed ? " collapsed" : ""}`}
+            aria-hidden="true"
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggle(row.threadId);
+            }}
+          >
+            <ChevronDownIcon />
           </span>
-          <span className="cloud-agent-sidebar-sub">
-            {row.identity === "bot+user"
-              ? row.userExpired
-                ? t("sidebarUserExpired")
-                : t("sidebarUserAuthorized", {
-                    label: row.userExpiryLabel || t("sidebarUserReady"),
-                  })
-              : `bot · ${row.botName || "—"}`}
-          </span>
-        </span>
+        ) : (
+          <span className="cloud-agent-sidebar-chevron-spacer" aria-hidden="true" />
+        )}
+        {isSelected ? (
+          <span className="cloud-agent-sidebar-selected-dot" aria-hidden="true" />
+        ) : null}
+        <span className="cloud-agent-sidebar-name">{name}</span>
       </button>
-      {node.children.length > 0 ? (
-        <div className="cloud-agent-sidebar-children">
+      {hasChildren && !isCollapsed ? (
+        <div className="cloud-agent-sidebar-children" role="group">
           {node.children.map((child) => (
             <CloudAgentNode
               key={child.row.threadId}
               node={child}
+              collapsed={collapsed}
+              focusableThreadId={focusableThreadId}
               selectedThreadId={selectedThreadId}
               onSelect={onSelect}
+              onToggle={onToggle}
             />
           ))}
         </div>
       ) : null}
-    </>
+    </div>
   );
 }

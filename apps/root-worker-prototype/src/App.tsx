@@ -45,7 +45,9 @@ import { AppPreferences } from "./components/AppPreferences";
 import { AuthFailureBanner } from "./components/AuthFailureBanner";
 import { useCloudAgentSnapshot } from "./lib/useCloudAgentSnapshot";
 import { CloudAgentSidebarGroup } from "./components/CloudAgentSidebar";
+import "./components/CloudAgentConsole.css";
 import { createCloudAgentBridgeApi } from "./lib/cloudAgentBridge";
+import { refreshCloudAuthStatus } from "./lib/useCloudAuthStatus";
 import { useI18n } from "./i18n/react";
 import type { AppProductError } from "./i18n/catalogs/app";
 import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
@@ -335,6 +337,13 @@ const CloudAgentConsole = lazy(async () => {
   return { default: module.CloudAgentConsole };
 });
 
+// The sidebar cloud "+" dialog reuses the create wizard from the console
+// module, so it is also loaded on demand.
+const CloudAgentCreateDialog = lazy(async () => {
+  const module = await import("./components/CloudAgentCreateDialog");
+  return { default: module.CloudAgentCreateDialog };
+});
+
 // The tool inspector only mounts after the user opens a specific tool result,
 // so it must not be part of the first-paint chunk.
 const ToolInspectorPanel = lazy(async () => {
@@ -524,7 +533,8 @@ function App() {
   const cloudAgentApi = cloudAgentApiRef.current;
   const [cloudAgentSelectedThreadId, setCloudAgentSelectedThreadId] =
     useState<string | null>(null);
-  const [cloudAgentCreatePending, setCloudAgentCreatePending] = useState(false);
+  const [cloudAgentCreateDialogOpen, setCloudAgentCreateDialogOpen] =
+    useState(false);
   const cloudAgentSnapshot = useCloudAgentSnapshot(cloudAgentApi);
   const [errorState, setError] = useState<string | AppProductError | UiError | null>(null);
   const error = appErrorText(errorState);
@@ -3570,9 +3580,12 @@ function App() {
     });
   }
 
-  function openCloudAgentCreator() {
-    openCloudAgents();
-    setCloudAgentCreatePending(true);
+  function openAccountSettings() {
+    if (configWorkspaceRef.current) configWorkspaceRef.current.requestSection("account");
+    else {
+      try { localStorage.setItem("config-workspace:section", "account"); } catch { /* optional preference */ }
+    }
+    openConfigWorkspace();
   }
 
   function openApplicationSettings() {
@@ -4462,6 +4475,7 @@ function App() {
     selectThread,
     toggleTreeNode,
     openConfigWorkspace,
+    openAccountSettings,
     submitNewThreadDraft,
     openApplicationSettings,
   };
@@ -4491,6 +4505,15 @@ function App() {
   const sidebarOnOpenSettings = useCallback(() => {
     sidebarHandlersRef.current.openConfigWorkspace();
   }, []);
+  const sidebarOnOpenAccountSettings = useCallback(() => {
+    sidebarHandlersRef.current.openAccountSettings();
+  }, []);
+  const sidebarOnOpenCloudAgentCreate = useCallback(() => {
+    setCloudAgentCreateDialogOpen(true);
+  }, []);
+  useEffect(() => {
+    void refreshCloudAuthStatus();
+  }, [sidebarTab]);
   const sidebarOnSubmitNewThreadDraft = useCallback((draft: NewThreadDraft) => {
     void sidebarHandlersRef.current.submitNewThreadDraft(draft);
   }, []);
@@ -4760,7 +4783,7 @@ function App() {
                   setCloudAgentSelectedThreadId(threadId);
                   openCloudAgents();
                 }}
-                onCreate={openCloudAgentCreator}
+                onRetry={cloudAgentSnapshot.reload}
               />
             </Suspense>
           }
@@ -4775,6 +4798,8 @@ function App() {
           onSelectSidebarTab={setSidebarTab}
           onSelectThread={sidebarOnSelectThread}
           onOpenSettings={sidebarOnOpenSettings}
+          onOpenAccountSettings={sidebarOnOpenAccountSettings}
+          onOpenCloudAgentCreate={sidebarOnOpenCloudAgentCreate}
           settingsAction={sidebarSettingsAction}
           sidebarTab={sidebarTab}
           onSubmitNewThreadDraft={sidebarOnSubmitNewThreadDraft}
@@ -4785,6 +4810,22 @@ function App() {
           selectedThreadId={selectedThreadId}
           workspacePath={workspace}
         />
+        {cloudAgentCreateDialogOpen ? (
+          <Suspense fallback={null}>
+            <CloudAgentCreateDialog
+              api={cloudAgentApi}
+              onClose={() => setCloudAgentCreateDialogOpen(false)}
+              onCreated={(failure, threadId) => {
+                setCloudAgentCreateDialogOpen(false);
+                if (threadId) {
+                  setCloudAgentSelectedThreadId(threadId);
+                }
+                openCloudAgents();
+                cloudAgentSnapshot.reload();
+              }}
+            />
+          </Suspense>
+        ) : null}
         <div
           className="panel-resizer"
           role="separator"
@@ -5004,8 +5045,6 @@ function App() {
                     snapshot={cloudAgentSnapshot}
                     selectedThreadId={cloudAgentSelectedThreadId}
                     onSelectThread={setCloudAgentSelectedThreadId}
-                    createPending={cloudAgentCreatePending}
-                    onCreateConsumed={() => setCloudAgentCreatePending(false)}
                   />
                 </Suspense>
               </div>

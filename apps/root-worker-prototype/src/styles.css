@@ -10565,3 +10565,358 @@ button.input-fact-content {
 .retry-inline__count.is-neutral {
   color: #78716c;
 }
+
+/* Left panel redesign: full-width segmented tabs, single "/" root row,
+   single-line trees, and a fixed account/settings footer. */
+.sidebar-section-header.sidebar-tree-header {
+  display: block;
+  min-height: 0;
+  padding: 8px 10px 6px;
+  border-bottom: 0;
+}
+
+.sidebar-tab-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: rgba(28, 25, 23, 0.06);
+}
+
+.sidebar-tab {
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-tab.selected {
+  background: #ffffff;
+  color: #18181b;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+.sidebar-tab:focus-visible {
+  outline: 2px solid #3b6ef5;
+  outline-offset: 1px;
+}
+
+.sidebar .tree-scroll {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px 10px 12px;
+}
+
+.sidebar-root-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-bottom: 4px;
+  padding: 0 6px 0 4px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.sidebar-root-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-root-toggle:focus-visible,
+.sidebar-root-add:focus-visible {
+  outline: 2px solid #3b6ef5;
+  outline-offset: 1px;
+}
+
+.sidebar-root-chevron {
+  display: inline-grid;
+  flex: 0 0 16px;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: #57534e;
+}
+
+.sidebar-root-chevron svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sidebar-root-chevron.collapsed {
+  transform: rotate(-90deg);
+}
+
+.sidebar-root-slash {
+  flex: 0 0 auto;
+  color: #18181b;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sidebar-root-tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 1px 7px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.06);
+  color: #78716c;
+  font-size: 11px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-root-add {
+  display: inline-grid;
+  flex: 0 0 24px;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  background: #ffffff;
+  color: #18181b;
+  cursor: pointer;
+}
+
+.sidebar-root-add svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sidebar-root-add:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.agent-tree-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.local-agent-tree[hidden] {
+  display: none;
+}
+
+/* Tree rows: keep the status/icon/count rendering, add the selected bar and
+   connector line required by the redesign. */
+.sidebar .tree-node::before {
+  display: block;
+  left: calc(var(--depth) * 18px + 6px);
+  top: 16px;
+  bottom: 2px;
+  width: 1px;
+  background: rgba(16, 24, 40, 0.08);
+}
+
+.sidebar .tree-node:last-child::before {
+  bottom: 14px;
+}
+
+.sidebar .tree-node > .tree-node-button {
+  position: relative;
+  min-height: 32px;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.sidebar .tree-node > .tree-node-button.selected {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.sidebar .tree-node > .tree-node-button.selected::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: #18181b;
+}
+
+.sidebar .tree-node > .tree-node-button.selected .tree-node-identity strong {
+  font-weight: 700;
+}
+
+.sidebar .tree-node > .tree-node-button:focus-visible {
+  outline: 2px solid #3b6ef5;
+  outline-offset: 1px;
+}
+
+.sidebar .tree-node-button:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.sidebar .tree-node-leading {
+  align-items: center;
+  min-width: 40px;
+}
+
+.sidebar .tree-agent-column {
+  flex-direction: row;
+  gap: 4px;
+}
+
+.sidebar .tree-node-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.sidebar .tree-node-identity strong {
+  font-size: 13px;
+}
+
+.sidebar .tree-node-status {
+  font-size: 11px;
+  color: #78716c;
+}
+
+.chat-section {
+  margin-top: 8px;
+  padding: 10px 0 8px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.chat-list-header {
+  min-height: 30px;
+  padding: 0 4px 4px 4px;
+}
+
+.chat-list-title {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.chat-create-button {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chat-list-row-shell {
+  position: relative;
+  min-height: 32px;
+  border-radius: 8px;
+}
+
+.chat-list-row-shell.selected {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.chat-list-row-shell.selected::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: #18181b;
+}
+
+.chat-list-row {
+  min-height: 32px;
+  padding: 4px 8px 4px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.chat-list-row-shell.selected .chat-row-label {
+  font-weight: 700;
+}
+
+.chat-list-row:focus-visible {
+  outline: 2px solid #3b6ef5;
+  outline-offset: 1px;
+}
+
+.sidebar-footer {
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.sidebar-cloud-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 8px 14px 4px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  color: #78716c;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sidebar-cloud-account-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-cloud-account-link {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1d4ed8;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sidebar-cloud-account-link:hover {
+  text-decoration: underline;
+}
+
+.sidebar-cloud-account-link:focus-visible {
+  outline: 2px solid #3b6ef5;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.sidebar-cloud-signed-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  color: #78716c;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sidebar-cloud-status {
+  margin: 0;
+  padding: 8px 10px;
+  color: #78716c;
+  font-size: 12px;
+  line-height: 1.5;
+}

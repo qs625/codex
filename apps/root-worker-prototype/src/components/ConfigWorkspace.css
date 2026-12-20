@@ -148,6 +148,26 @@
 .config-workspace-footer-status { line-height: 1.5; }
 .config-workspace-footer-error { color: #b42318; }
 .config-workspace-footer > div { display: flex; gap: 8px; }
+
+/* Account section: no scope tabs or save footer, a single card on the right. */
+.config-workspace-account { grid-template-rows: minmax(0, 1fr); }
+.config-workspace-account .config-workspace-nav { grid-row: 1; }
+.config-workspace-account .config-workspace-body { grid-row: 1; }
+.config-account { max-width: 720px; }
+.config-account h2 { margin: 10px 0 16px; }
+.config-account-card { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 12px; background: #fff; }
+.config-account-avatar { flex: 0 0 40px; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: #e7e5e4; color: #a8a29e; }
+.config-account-avatar svg { width: 20px; height: 20px; }
+.config-account-avatar.signed-in { background: #dbeafe; color: #1d4ed8; font-size: 16px; font-weight: 650; }
+.config-account-copy { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.config-account-copy strong { font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-account-hint { font-size: 13px; color: #78716c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-account-hint.error { color: #b42318; }
+.config-account-action { flex: 0 0 auto; }
+.config-account-primary { min-height: 32px; padding: 6px 16px; border: 1px solid #1d1d1f !important; border-radius: 8px !important; background: #1d1d1f !important; color: #fff !important; font-weight: 600; white-space: nowrap; }
+.config-account-text-button { min-height: 32px; padding: 6px 10px; border: 0 !important; border-radius: 8px; background: transparent !important; color: #57534e !important; font-weight: 500; white-space: nowrap; }
+.config-account-text-button:hover { background: rgba(0, 0, 0, 0.05) !important; }
+.config-account-text-button:disabled { opacity: 0.55; }
 .config-workspace-footer .primary { background: #155eef; color: #fff; border-color: #155eef; }
 .config-workspace-resource pre { margin: 14px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 12px; border-top: 1px solid #e7e9ed; padding: 14px 0; }
 .config-compact-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
