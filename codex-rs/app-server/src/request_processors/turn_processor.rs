@@ -488,6 +488,12 @@ impl TurnRequestProcessor {
             if inter_agent_chars > MAX_USER_INPUT_TEXT_CHARS {
                 return Err(Self::input_too_large_error(inter_agent_chars));
             }
+            self.ensure_input_conversation_listener(
+                thread_uuid,
+                request_id.connection_id,
+                "connection closed before inter-agent input",
+            )
+            .await?;
             for item in inter_agent_items {
                 let app_server_protocol::UserInput::InterAgent {
                     author,
@@ -527,6 +533,14 @@ impl TurnRequestProcessor {
             // The queue path validates the input against the active turn and
             // owns the "stay unconsumed until the next turn" contract.
             self.ensure_thread_loaded_for_input(thread_uuid).await?;
+            // An idle thread starts a turn immediately from queued input too,
+            // so attach the listener before submit just like turn start.
+            self.ensure_input_conversation_listener(
+                thread_uuid,
+                request_id.connection_id,
+                "connection closed before queued input",
+            )
+            .await?;
             self.queue_input_inner(
                 &request_id,
                 thread_uuid,
@@ -1365,6 +1379,26 @@ impl TurnRequestProcessor {
             connection_id,
         )
         .await
+    }
+
+    async fn ensure_input_conversation_listener(
+        &self,
+        conversation_id: ThreadId,
+        connection_id: ConnectionId,
+        connection_closed_message: &'static str,
+    ) -> Result<(), JSONRPCErrorError> {
+        // Input paths that can wake an idle/cold thread outside turn_start_inner
+        // must attach before submit so TurnStarted/TurnComplete reach
+        // thread_watch_manager and broadcast status immediately.
+        match self
+            .ensure_conversation_listener(conversation_id, connection_id)
+            .await?
+        {
+            EnsureConversationListenerResult::Attached => Ok(()),
+            EnsureConversationListenerResult::ConnectionClosed => {
+                Err(invalid_request(connection_closed_message))
+            }
+        }
     }
 }
 

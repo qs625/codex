@@ -4,18 +4,27 @@ use anyhow::Result;
 use app_server::INPUT_TOO_LARGE_ERROR_CODE;
 use app_server::INVALID_PARAMS_ERROR_CODE;
 use app_server_protocol::JSONRPCError;
+use app_server_protocol::JSONRPCMessage;
 use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadInputParams;
 use app_server_protocol::ThreadInputResponse;
+use app_server_protocol::ThreadLifecycleActiveFlag;
+use app_server_protocol::ThreadLifecycleFinalStatus;
+use app_server_protocol::ThreadLifecycleStatus;
+use app_server_protocol::ThreadLoadedListParams;
+use app_server_protocol::ThreadLoadedListResponse;
 use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
+use app_server_protocol::ThreadStatusChangedNotification;
+use app_server_protocol::ThreadUnsubscribeParams;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
 use app_test_support::create_final_assistant_message_sse_response;
+use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::create_mock_responses_server_sequence;
 use app_test_support::create_mock_responses_server_sequence_unchecked;
 use app_test_support::create_shell_command_sse_response;
@@ -26,6 +35,7 @@ use tempfile::TempDir;
 use tokio::time::timeout;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const COLD_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 fn text_input(text: &str) -> Vec<V2UserInput> {
     vec![V2UserInput::Text {
@@ -47,6 +57,109 @@ async fn start_thread(mcp: &mut McpProcess) -> Result<ThreadStartResponse> {
     )
     .await??;
     to_response::<ThreadStartResponse>(thread_resp)
+}
+
+fn create_config_toml_with_idle_unload(
+    codex_home: &std::path::Path,
+    server_uri: &str,
+) -> std::io::Result<()> {
+    let config_toml = codex_home.join("config.toml");
+    std::fs::write(
+        config_toml,
+        format!(
+            r#"
+model = "mock-model"
+approval_policy = "never"
+sandbox_mode = "read-only"
+
+model_provider = "mock_provider"
+
+[agents]
+thread_idle_unload_sec = 1
+
+[model_providers.mock_provider]
+name = "Mock provider for test"
+base_url = "{server_uri}/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+"#
+        ),
+    )
+}
+
+async fn wait_for_thread_unloaded(mcp: &mut McpProcess, thread_id: &str) -> Result<()> {
+    let deadline = std::time::Instant::now() + COLD_READ_TIMEOUT;
+    while std::time::Instant::now() < deadline {
+        let list_id = mcp
+            .send_thread_loaded_list_request(ThreadLoadedListParams::default())
+            .await?;
+        let list_resp: JSONRPCResponse = timeout(
+            COLD_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(list_id)),
+        )
+        .await??;
+        let loaded: ThreadLoadedListResponse = to_response(list_resp)?;
+        if !loaded.data.iter().any(|id| id == thread_id) {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    anyhow::bail!("thread {thread_id} never became cold")
+}
+
+async fn wait_for_active_then_final_status(
+    mcp: &mut McpProcess,
+    thread_id: &str,
+) -> Result<(bool, bool)> {
+    let mut saw_active = false;
+    let mut saw_final = false;
+    let deadline = tokio::time::Instant::now() + DEFAULT_READ_TIMEOUT;
+    while tokio::time::Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message = match timeout(remaining, mcp.read_next_message()).await {
+            Ok(Ok(message)) => message,
+            _ => break,
+        };
+        let JSONRPCMessage::Notification(JSONRPCNotification {
+            method,
+            params: Some(params),
+        }) = message
+        else {
+            continue;
+        };
+        if method != "thread/status/changed" {
+            continue;
+        }
+        let notification: ThreadStatusChangedNotification = serde_json::from_value(params)?;
+        if notification.thread_id != thread_id {
+            continue;
+        }
+        match notification.lifecycle_status {
+            ThreadLifecycleStatus::Active { active_flags }
+                if active_flags == vec![ThreadLifecycleActiveFlag::Running] =>
+            {
+                saw_active = true;
+            }
+            ThreadLifecycleStatus::Final {
+                result:
+                    ThreadLifecycleFinalStatus::Completed { .. }
+                    | ThreadLifecycleFinalStatus::Errored { .. }
+                    | ThreadLifecycleFinalStatus::Interrupted
+                    | ThreadLifecycleFinalStatus::Cancelled
+                    | ThreadLifecycleFinalStatus::Shutdown,
+            } => {
+                if saw_active {
+                    saw_final = true;
+                }
+            }
+            _ => {}
+        }
+        if saw_active && saw_final {
+            break;
+        }
+    }
+    Ok((saw_active, saw_final))
 }
 
 #[tokio::test]
@@ -97,6 +210,106 @@ async fn thread_input_on_idle_thread_starts_a_turn() -> Result<()> {
         mcp.read_stream_until_notification_message("turn/completed"),
     )
     .await??;
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_input_inter_agent_on_cold_thread_broadcasts_active_then_final() -> Result<()> {
+    let tmp = TempDir::new()?;
+    let codex_home = tmp.path().join("codex_home");
+    std::fs::create_dir(&codex_home)?;
+
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    create_config_toml_with_idle_unload(&codex_home, &server.uri())?;
+
+    let mut mcp = McpProcess::new_without_managed_config(&codex_home).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let ThreadStartResponse { thread, .. } = start_thread(&mut mcp).await?;
+
+    mcp.send_thread_unsubscribe_request(ThreadUnsubscribeParams {
+        thread_id: thread.id.clone(),
+    })
+    .await?;
+    wait_for_thread_unloaded(&mut mcp, &thread.id).await?;
+
+    let input_req = mcp
+        .send_thread_input_request(ThreadInputParams {
+            thread_id: thread.id.clone(),
+            input: vec![V2UserInput::InterAgent {
+                author: "/self/owner".to_string(),
+                recipient: "/self".to_string(),
+                operation: "followup_task".to_string(),
+                content: "wake up".to_string(),
+            }],
+            queue_for_next_turn: false,
+            ..Default::default()
+        })
+        .await?;
+    let input_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(input_req)),
+    )
+    .await??;
+    let input: ThreadInputResponse = to_response(input_resp)?;
+    assert!(
+        input.turn.is_none(),
+        "inter-agent-only thread/input must remain turn-agnostic"
+    );
+
+    let (saw_active, saw_final) = wait_for_active_then_final_status(&mut mcp, &thread.id).await?;
+
+    assert!(
+        saw_active,
+        "cold inter-agent followup must broadcast Active"
+    );
+    assert!(saw_final, "cold inter-agent followup must broadcast Final");
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_input_queued_on_cold_thread_broadcasts_active_then_final() -> Result<()> {
+    let tmp = TempDir::new()?;
+    let codex_home = tmp.path().join("codex_home");
+    std::fs::create_dir(&codex_home)?;
+
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    create_config_toml_with_idle_unload(&codex_home, &server.uri())?;
+
+    let mut mcp = McpProcess::new_without_managed_config(&codex_home).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let ThreadStartResponse { thread, .. } = start_thread(&mut mcp).await?;
+
+    mcp.send_thread_unsubscribe_request(ThreadUnsubscribeParams {
+        thread_id: thread.id.clone(),
+    })
+    .await?;
+    wait_for_thread_unloaded(&mut mcp, &thread.id).await?;
+
+    let input_req = mcp
+        .send_thread_input_request(ThreadInputParams {
+            thread_id: thread.id.clone(),
+            input: text_input("wake up"),
+            queue_for_next_turn: true,
+            ..Default::default()
+        })
+        .await?;
+    let input_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(input_req)),
+    )
+    .await??;
+    let input: ThreadInputResponse = to_response(input_resp)?;
+    assert!(
+        input.turn.is_some(),
+        "queued input on an idle thread starts and returns its owning turn"
+    );
+
+    let (saw_active, saw_final) = wait_for_active_then_final_status(&mut mcp, &thread.id).await?;
+
+    assert!(saw_active, "cold queued input must broadcast Active");
+    assert!(saw_final, "cold queued input must broadcast Final");
 
     Ok(())
 }
