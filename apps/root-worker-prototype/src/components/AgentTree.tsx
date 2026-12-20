@@ -51,7 +51,7 @@ export function AgentTreeNode({
   const isDeleting = deletingThreadIds.has(node.threadId);
   const isSelected = node.threadId === selectedThreadId;
   const statusLabel = node.isPlaceholder
-    ? node.path
+    ? node.placeholderStatus ?? node.label
     : treeThreadLifecycleStatusLabelForNode(node);
   const displayLabel = node.isPlaceholder
     ? node.label

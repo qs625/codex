@@ -54,7 +54,7 @@ export function buildAgentTree(
     return {
       key: threadId,
       label: thread ? getTreeNodeLabel(thread) : trimThreadId(threadId),
-      path: thread ? "" : "Starting worker…",
+      ...(thread ? {} : { placeholderStatus: "Starting worker…" }),
       thread,
       threadId,
       isPlaceholder: thread === null,
@@ -129,7 +129,7 @@ export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {
     return {
       key: threadId,
       label: thread ? getThreadLabel(thread) : trimThreadId(threadId),
-      path: thread ? "" : "Starting worker…",
+      ...(thread ? {} : { placeholderStatus: "Starting worker…" }),
       thread,
       threadId,
       isPlaceholder: thread === null,
@@ -142,17 +142,12 @@ export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {
     .sort(compareLocalRootThreads)
     .map((thread) => {
       const node = buildNode(thread.id);
-      const cwd = normalizeProjectCwd(thread.cwd);
       return {
         ...node,
         // Root rows are titled by the thread name when present (new threads
         // are named by their task name), falling back to the canonical agent
         // path. There is no project grouping above them.
         label: thread.name?.trim() || node.label,
-        path:
-          cwd && !isChatCompatCwd(cwd)
-            ? projectLabelFromCwd(cwd)
-            : "",
       };
     });
 
@@ -163,7 +158,6 @@ export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {
       return {
         ...node,
         label: getChatThreadLabel(thread),
-        path: thread.preview || getThreadPresenceLabel(thread),
       };
     });
 

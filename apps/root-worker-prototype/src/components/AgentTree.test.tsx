@@ -65,7 +65,6 @@ function makeNode(
   return {
     key: id,
     label: options?.label ?? `/${id}`,
-    path: role,
     thread,
     threadId: id,
     isPlaceholder: false,
@@ -351,7 +350,7 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
   const placeholder: TreeNode = {
     key: "pending",
     label: "pending",
-    path: "Starting worker…",
+    placeholderStatus: "Starting worker…",
     thread: null,
     threadId: "pending",
     isPlaceholder: true,
@@ -407,7 +406,7 @@ test("local root rows keep depth-one single-line layout and a delete action", ()
   const rootNode = sidebar.roots[0];
   assert.ok(rootNode);
   assert.equal(rootNode.label, "Canonical project");
-  assert.equal(rootNode.path, "project");
+  assert.equal(rootNode.placeholderStatus, undefined);
   const markup = renderNode(rootNode, { depth: 1 });
 
   assert.match(markup, /class="tree-node" style="--depth:1"/);

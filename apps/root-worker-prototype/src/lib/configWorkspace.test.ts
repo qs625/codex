@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
   buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
-  mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseContextInput, parseRetryInput, providerFields, retryFieldErrors,
+  mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseContextInput, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
   snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
 
@@ -242,15 +242,15 @@ test("provider base URL validation accepts HTTP(S) and rejects secret-bearing or
 });
 
 test("retry inputs distinguish 0 (unlimited) from empty (clear) and reject non-integers", () => {
-  assert.equal(parseRetryInput("0"), 0);
-  assert.equal(parseRetryInput("5"), 5);
-  assert.equal(parseRetryInput(""), null);
-  assert.equal(parseRetryInput("   "), null);
-  assert.equal(parseRetryInput("1.5"), "invalid");
-  assert.equal(parseRetryInput("-1"), "invalid");
-  assert.equal(parseRetryInput("abc"), "invalid");
+  assert.equal(parseNonNegativeIntegerInput("0"), 0);
+  assert.equal(parseNonNegativeIntegerInput("5"), 5);
+  assert.equal(parseNonNegativeIntegerInput(""), null);
+  assert.equal(parseNonNegativeIntegerInput("   "), null);
+  assert.equal(parseNonNegativeIntegerInput("1.5"), "invalid");
+  assert.equal(parseNonNegativeIntegerInput("-1"), "invalid");
+  assert.equal(parseNonNegativeIntegerInput("abc"), "invalid");
   // `Number("") === 0`; the parser must not treat empty as unlimited.
-  assert.notEqual(parseRetryInput(""), 0);
+  assert.notEqual(parseNonNegativeIntegerInput(""), 0);
   // `0` stays 0 on the wire, empty clears to null, text fields clear on "".
   assert.equal(normalizeProviderFieldValue("requestMaxRetries", 0), 0);
   assert.equal(normalizeProviderFieldValue("requestMaxRetries", null), null);

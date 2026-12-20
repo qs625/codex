@@ -30,7 +30,6 @@ const {
   buildNewThreadDraft,
   defaultNewThreadStartParams,
   isValidAgentPathSegment,
-  isValidNewThreadAgentPath,
   resolveNewThreadProviderControls,
   resolveNewThreadStartParamsForProject,
   restoreAnnotationEditButtonFocus,
@@ -99,7 +98,6 @@ function makeNode(thread: Thread, children: TreeNode[] = []): TreeNode {
   return {
     key: thread.id,
     label: thread.name ?? thread.id,
-    path: thread.preview || "Complete",
     thread,
     threadId: thread.id,
     isPlaceholder: false,
@@ -1332,6 +1330,16 @@ test("new thread agent path validation matches backend path rules", () => {
   ] as const) {
     assert.equal(isValidAgentPathSegment(segment), expected);
   }
+
+  const isValidNewThreadAgentPath = (path: string) => {
+    if (!path.startsWith("/")) return false;
+    if (path === "/" || path.endsWith("/")) return false;
+    const segments = path.split("/").slice(1);
+    const root = segments[0];
+    return root === "root"
+      ? segments.slice(1).every(isValidAgentPathSegment)
+      : segments.every(isValidAgentPathSegment);
+  };
 
   for (const [path, expected] of [
     ["/root", true],

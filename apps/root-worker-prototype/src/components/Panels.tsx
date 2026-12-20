@@ -338,11 +338,7 @@ function SidebarPanelImpl({
           />
         ) : (
           <section className="sidebar-cloud-tab">
-            <div
-              className="sidebar-cloud-tree"
-              role="tree"
-              aria-label={tComposer("cloudAgentTree")}
-            >
+            <div role="tree" aria-label={tComposer("cloudAgentTree")}>
               <SidebarRootRow
                 tab="cloud"
                 label={tComposer("cloudTab")}
@@ -1333,21 +1329,6 @@ function optionalThreadStartParam(value: string | null | undefined) {
 
 export function isValidAgentPathSegment(segment: string) {
   return /^[a-z0-9_]+$/.test(segment) && segment !== "root";
-}
-
-export function isValidNewThreadAgentPath(path: string) {
-  if (!path.startsWith("/")) {
-    return false;
-  }
-  if (path === "/" || path.endsWith("/")) {
-    return false;
-  }
-  const segments = path.split("/").slice(1);
-  const root = segments[0];
-  if (root === "root") {
-    return segments.slice(1).every(isValidAgentPathSegment);
-  }
-  return segments.every(isValidAgentPathSegment);
 }
 
 export function defaultNewThreadStartParams(projectPath: string) {
