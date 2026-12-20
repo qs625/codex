@@ -88,6 +88,10 @@ pub struct ThreadMetadata {
     pub agent_role_description: Option<String>,
     /// Developer instructions of the thread's durable agent role.
     pub agent_role_instructions: Option<String>,
+    /// Base instructions currently applied to this thread. `update_role` writes
+    /// the pending role instructions separately; this value advances only after
+    /// a successful compaction.
+    pub applied_base_instructions: Option<String>,
     /// The model provider identifier.
     pub model_provider: String,
     /// The latest observed model for the thread.
@@ -155,6 +159,8 @@ pub struct ThreadMetadataBuilder {
     pub agent_role_description: Option<String>,
     /// Developer instructions of the session's durable agent role.
     pub agent_role_instructions: Option<String>,
+    /// Base instructions currently applied to the session.
+    pub applied_base_instructions: Option<String>,
     /// The model provider identifier, if known.
     pub model_provider: Option<String>,
     /// The working directory for the thread.
@@ -196,6 +202,7 @@ impl ThreadMetadataBuilder {
             agent_role: None,
             agent_role_description: None,
             agent_role_instructions: None,
+            applied_base_instructions: None,
             model_provider: None,
             cwd: PathBuf::new(),
             cli_version: None,
@@ -231,6 +238,7 @@ impl ThreadMetadataBuilder {
             agent_role: self.agent_role.clone(),
             agent_role_description: self.agent_role_description.clone(),
             agent_role_instructions: self.agent_role_instructions.clone(),
+            applied_base_instructions: self.applied_base_instructions.clone(),
             model_provider: self
                 .model_provider
                 .clone()
@@ -291,6 +299,10 @@ impl ThreadMetadata {
         if self.agent_role_instructions.is_none() {
             self.agent_role_instructions
                 .clone_from(&existing.agent_role_instructions);
+        }
+        if self.applied_base_instructions.is_none() {
+            self.applied_base_instructions
+                .clone_from(&existing.applied_base_instructions);
         }
     }
 
@@ -385,6 +397,9 @@ impl ThreadMetadata {
         }
         if self.agent_role_instructions != other.agent_role_instructions {
             diffs.push("agent_role_instructions");
+        }
+        if self.applied_base_instructions != other.applied_base_instructions {
+            diffs.push("applied_base_instructions");
         }
         if self.model_provider != other.model_provider {
             diffs.push("model_provider");

@@ -2341,20 +2341,6 @@ async fn thread_read_after_auto_compaction_preserves_init_context_without_dup_li
     let workspace = TempDir::new()?;
     let project_config_dir = workspace.path().join(".morpheus");
     std::fs::create_dir_all(&project_config_dir)?;
-    let agents_dir = project_config_dir.join("agents");
-    std::fs::create_dir_all(&agents_dir)?;
-    std::fs::write(
-        agents_dir.join("compact-role.agent.md"),
-        format!(
-            r#"---
-name: compact-role
-description: Compact role fixture.
----
-
-{ROLE_BODY}
-"#
-        ),
-    )?;
     let instruction_dir = workspace.path().join("instructions");
     std::fs::create_dir_all(&instruction_dir)?;
     std::fs::write(
@@ -2503,8 +2489,8 @@ instruction_files = [
     assert!(
         thread_visible_texts(&thread)
             .iter()
-            .any(|text| text.contains(ROLE_BODY)),
-        "thread/read should preserve agent role body in injected init context after compaction, got {:?}",
+            .all(|text| !text.contains(ROLE_BODY)),
+        "role files must not be discovered into injected init context, got {:?}",
         thread_visible_texts(&thread)
     );
 

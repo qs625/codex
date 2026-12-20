@@ -79,6 +79,8 @@ impl ThreadMetadataSync {
                 .map(Some),
             agent_role_description: params.metadata.root_agent_role_description.clone().map(Some),
             agent_role_instructions: params.metadata.root_agent_role_instructions.clone().map(Some),
+            applied_base_instructions: (!params.base_instructions.text.trim().is_empty())
+                .then(|| Some(params.base_instructions.text.clone())),
             agent_path: params
                 .metadata
                 .root_agent_path
@@ -230,6 +232,12 @@ impl ThreadMetadataSync {
                     if let Some(agent_role) = meta_line.meta.agent_role.clone() {
                         update.agent_role = Some(Some(agent_role));
                     }
+                    if let Some(base_instructions) = meta_line.meta.base_instructions.as_ref()
+                        && !base_instructions.text.trim().is_empty()
+                    {
+                        update.applied_base_instructions =
+                            Some(Some(base_instructions.text.clone()));
+                    }
                     if let Some(model_provider) = meta_line.meta.model_provider.clone()
                         && !model_provider.is_empty()
                     {
@@ -373,6 +381,7 @@ fn update_has_metadata_facts(update: &ThreadMetadataPatch) -> bool {
         || update.agent_role.is_some()
         || update.agent_role_description.is_some()
         || update.agent_role_instructions.is_some()
+        || update.applied_base_instructions.is_some()
         || update.agent_path.is_some()
         || update.cwd.is_some()
         || update.cli_version.is_some()

@@ -73,6 +73,7 @@ pub(super) async fn update_thread_metadata(
     let title = patch.title;
     let git_info = patch.git_info;
     let subscriptions = patch.subscriptions;
+    let applied_base_instructions = patch.applied_base_instructions;
     if let Some(memory_mode) = patch.memory_mode {
         apply_thread_memory_mode(resolved_rollout_path.path.as_path(), thread_id, memory_mode)
             .await?;
@@ -82,6 +83,14 @@ pub(super) async fn update_thread_metadata(
             resolved_rollout_path.path.as_path(),
             thread_id,
             subscriptions.as_slice(),
+        )
+        .await?;
+    }
+    if let Some(applied_base_instructions) = applied_base_instructions {
+        apply_thread_applied_base_to_rollout(
+            resolved_rollout_path.path.as_path(),
+            thread_id,
+            applied_base_instructions,
         )
         .await?;
     }
@@ -275,6 +284,7 @@ async fn write_metadata_update(
         builder.agent_role = patch.agent_role.clone().flatten();
         builder.agent_role_description = patch.agent_role_description.clone().flatten();
         builder.agent_role_instructions = patch.agent_role_instructions.clone().flatten();
+        builder.applied_base_instructions = patch.applied_base_instructions.clone().flatten();
         builder.cwd = patch.cwd.clone().map(normalize_cwd).unwrap_or_default();
         builder.cli_version = patch.cli_version.clone();
         let mut metadata = builder.build(store.config.default_model_provider_id.as_str());
@@ -350,6 +360,9 @@ async fn write_metadata_update(
     }
     if let Some(agent_role_instructions) = patch.agent_role_instructions {
         metadata.agent_role_instructions = agent_role_instructions;
+    }
+    if let Some(applied_base_instructions) = patch.applied_base_instructions {
+        metadata.applied_base_instructions = applied_base_instructions;
     }
     if let Some(cwd) = patch.cwd {
         metadata.cwd = normalize_cwd(cwd);
@@ -493,6 +506,7 @@ fn needs_rollout_compatibility_update(patch: &ThreadMetadataPatch) -> bool {
     if patch.memory_mode.is_none()
         && patch.git_info.is_none()
         && patch.subscriptions.is_none()
+        && patch.applied_base_instructions.is_none()
     {
         return false;
     }
@@ -741,6 +755,40 @@ async fn apply_thread_subscriptions_to_rollout(
         .await
         .map_err(|err| ThreadStoreError::Internal {
             message: format!("failed to set thread subscriptions: {err}"),
+        })
+}
+
+async fn apply_thread_applied_base_to_rollout(
+    rollout_path: &Path,
+    thread_id: ThreadId,
+    applied_base_instructions: Option<String>,
+) -> ThreadStoreResult<()> {
+    let Some(applied_base_instructions) = applied_base_instructions
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+    else {
+        return Ok(());
+    };
+    let mut session_meta = read_session_meta_line(rollout_path)
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to set applied base instructions: {err}"),
+        })?;
+    if session_meta.meta.id != thread_id {
+        return Err(ThreadStoreError::Internal {
+            message: format!(
+                "failed to set applied base instructions: rollout session metadata id mismatch: expected {thread_id}, found {}",
+                session_meta.meta.id
+            ),
+        });
+    }
+    session_meta.meta.base_instructions = Some(protocol::models::BaseInstructions {
+        text: applied_base_instructions,
+    });
+    append_rollout_item_to_path(rollout_path, &RolloutItem::SessionMeta(session_meta))
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to set applied base instructions: {err}"),
         })
 }
 

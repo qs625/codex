@@ -3636,6 +3636,7 @@ mod thread_processor_behavior_tests {
             agent_role: None,
             agent_role_description: None,
             agent_role_instructions: None,
+            applied_base_instructions: None,
             git_info: None,
             approval_mode: AskForApproval::OnRequest,
             sandbox_policy: SandboxPolicy::new_read_only_policy(),
@@ -3689,6 +3690,7 @@ mod thread_processor_behavior_tests {
             agent_role: Some("explorer".to_string()),
             agent_role_description: None,
             agent_role_instructions: None,
+            applied_base_instructions: None,
             agent_path: Some("/root/researcher".to_string()),
             thread_status,
             ..stored_thread_fixture(created_at, created_at)

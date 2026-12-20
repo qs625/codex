@@ -1995,6 +1995,7 @@ impl Session {
         root_agent_role: Option<String>,
         root_agent_role_description: Option<String>,
         root_agent_role_instructions: Option<String>,
+        applied_base_instructions: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
         let call_started = Instant::now();
@@ -2003,7 +2004,9 @@ impl Session {
         let settings_lock_wait = settings_lock_started.elapsed();
         let durable_role_present = root_agent_role_description.is_some()
             || root_agent_role_instructions.is_some();
-        let update_root_agent_metadata = root_agent_role.is_some() || durable_role_present;
+        let update_root_agent_metadata =
+            root_agent_role.is_some() || durable_role_present || applied_base_instructions.is_some();
+        let caller_overrode_base_instructions = resume_config.base_instructions.is_some();
         let instr_started = Instant::now();
         let resume_user_instructions = AgentsMdManager::new(&resume_config)
             .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
@@ -2059,11 +2062,13 @@ impl Session {
                     root_agent_role_description.clone();
                 next_configuration.agent_role_instructions =
                     root_agent_role_instructions.clone();
-                if root_agent_role_instructions.is_some() {
-                    next_configuration.developer_instructions =
-                        root_agent_role_instructions.clone();
-                }
             }
+            if !caller_overrode_base_instructions
+                && let Some(applied_base_instructions) = applied_base_instructions.as_ref()
+            {
+                next_configuration.base_instructions = applied_base_instructions.clone();
+            }
+            let effective_base_instructions = next_configuration.base_instructions.clone();
             next_configuration.user_instructions = resume_user_instructions;
             next_configuration.compact_prompt = resume_config.compact_prompt.clone();
             next_configuration.personality = resume_config.personality;
@@ -2104,6 +2109,7 @@ impl Session {
                     metadata.agent_role_description = root_agent_role_description.clone();
                     metadata.agent_role_instructions = root_agent_role_instructions.clone();
                 }
+                metadata.applied_base_instructions = Some(effective_base_instructions);
                 metadata
             });
             if let Some(root_agent_metadata) = root_agent_metadata {
@@ -2497,13 +2503,13 @@ impl Session {
         Ok(())
     }
 
-    /// Persist this thread's durable agent role (description + developer
-    /// instructions) and apply it to the live session so the next turn uses it.
+    /// Persist this thread's durable agent role (description + base
+    /// instructions) as pending state for the next successful compaction.
     ///
     /// The durable facts are stored on the thread metadata row; no role file is
     /// read or written, and the previous role's config layer (model, approval,
     /// etc.) is untouched. Compact and resume read the same durable fields.
-    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update and state locks are held in fixed order so the agent-role snapshot is consistent for the next turn")]
+    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update and state locks are held in fixed order so the pending agent-role snapshot is consistent")]
     pub(crate) async fn update_role_for_next_turn(
         &self,
         description: String,
@@ -2537,10 +2543,8 @@ impl Session {
             .map_err(|err| err.to_string())?;
         live_thread.flush().await.map_err(|err| err.to_string())?;
 
-        let (previous_config, new_config) = {
+        {
             let mut state = self.state.lock().await;
-            let previous_config =
-                Self::build_effective_session_config(&state.session_configuration);
             let mut root_agent_metadata = state
                 .session_configuration
                 .root_agent_metadata
@@ -2564,21 +2568,13 @@ impl Session {
 
             state.session_configuration.agent_role_description = Some(description.clone());
             state.session_configuration.agent_role_instructions = Some(instructions.clone());
-            state.session_configuration.developer_instructions = Some(instructions.clone());
             state.session_configuration.root_agent_metadata = Some(root_agent_metadata);
-            state.bump_settings_revision();
-
-            let new_config = Self::build_effective_session_config(&state.session_configuration);
-            (previous_config, new_config)
-        };
-        self.emit_config_changed_contributors(Some(&previous_config), Some(&new_config));
-        self.services.skill_service.clear_cache();
-        self.bump_settings_revision_after_commit().await;
+        }
 
         Ok(thread_service_api::ThreadUpdateRoleResult {
             description,
             instructions,
-            effective: "next_turn".to_string(),
+            effective: "next_compact".to_string(),
         })
     }
 

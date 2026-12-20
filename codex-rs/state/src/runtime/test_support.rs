@@ -70,6 +70,7 @@ pub(super) fn test_thread_metadata(
         agent_role: None,
         agent_role_description: None,
         agent_role_instructions: None,
+        applied_base_instructions: None,
         model_provider: "test-provider".to_string(),
         model: Some("gpt-5".to_string()),
         reasoning_effort: Some(ReasoningEffort::MEDIUM),

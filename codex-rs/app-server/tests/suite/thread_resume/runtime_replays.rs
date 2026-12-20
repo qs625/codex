@@ -1214,6 +1214,7 @@ description: Decoy role file.
     metadata.agent_role = None;
     metadata.agent_role_description = Some(ROLE_DESCRIPTION.to_string());
     metadata.agent_role_instructions = Some(ROLE_BODY.to_string());
+    metadata.applied_base_instructions = Some(ROLE_BODY.to_string());
     state_db.upsert_thread(&metadata).await?;
 
     let mut secondary = McpProcess::new(codex_home.path()).await?;
@@ -1263,8 +1264,8 @@ description: Decoy role file.
         request.body_json()
     );
     assert!(
-        request.body_contains_text(ROLE_DESCRIPTION),
-        "expected resumed model context to include the durable role description, got {:?}",
+        !request.body_contains_text(ROLE_DESCRIPTION),
+        "role description is display-only and must not be injected into model context, got {:?}",
         request.body_json()
     );
     assert!(
@@ -1531,6 +1532,7 @@ description: Decoy role file.
     metadata.agent_role = None;
     metadata.agent_role_description = Some("Durable compact role.".to_string());
     metadata.agent_role_instructions = Some(ROLE_BODY.to_string());
+    metadata.applied_base_instructions = Some(ROLE_BODY.to_string());
     metadata.model = Some("gpt-5.4".to_string());
     metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::HIGH);
     state_db.upsert_thread(&metadata).await?;
@@ -1666,6 +1668,7 @@ async fn turn_start_lazy_resume_keeps_durable_role_without_role_files() -> Resul
         .expect("thread metadata should be persisted");
     metadata.agent_role_description = Some("Lazy resume durable role.".to_string());
     metadata.agent_role_instructions = Some(ROLE_BODY.to_string());
+    metadata.applied_base_instructions = Some(ROLE_BODY.to_string());
     state_db.upsert_thread(&metadata).await?;
     rewrite_rollout_session_meta_cwd(rollout_path.as_path(), codex_home.path())?;
 

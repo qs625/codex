@@ -2921,6 +2921,7 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
         root_agent_role: Option<String>,
         root_agent_role_description: Option<String>,
         root_agent_role_instructions: Option<String>,
+        root_applied_base_instructions: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
@@ -2938,6 +2939,7 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
                 root_agent_role,
                 root_agent_role_description,
                 root_agent_role_instructions,
+                root_applied_base_instructions,
                 hooks_policy,
             )
             .await;
@@ -3416,6 +3418,7 @@ delegate_thread_service_state_runtime! {
             root_agent_role: Option<String>,
             root_agent_role_description: Option<String>,
             root_agent_role_instructions: Option<String>,
+            root_applied_base_instructions: Option<String>,
             hooks_policy: thread_service_api::LiveThreadHooksPolicy,
         ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
 

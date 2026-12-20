@@ -230,6 +230,7 @@ async fn thread_archive_missing_rollout_file_with_metadata_is_idempotent_success
             agent_role: None,
             agent_role_description: None,
             agent_role_instructions: None,
+            applied_base_instructions: None,
                 model_provider: "mock_provider".to_string(),
             model: Some("mock-model".to_string()),
             reasoning_effort: None,

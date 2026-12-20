@@ -310,6 +310,7 @@ INSERT INTO threads (
     agent_role,
     agent_role_description,
     agent_role_instructions,
+    applied_base_instructions,
     model_provider,
     model,
     reasoning_effort,
@@ -331,7 +332,7 @@ INSERT INTO threads (
     subscriptions,
     thread_status,
     title_initialized
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO NOTHING
             "#,
         )
@@ -353,6 +354,7 @@ ON CONFLICT(id) DO NOTHING
         .bind(metadata.agent_role.as_deref())
         .bind(metadata.agent_role_description.as_deref())
         .bind(metadata.agent_role_instructions.as_deref())
+        .bind(metadata.applied_base_instructions.as_deref())
         .bind(metadata.model_provider.as_str())
         .bind(metadata.model.as_deref())
         .bind(
@@ -575,6 +577,7 @@ INSERT INTO threads (
     agent_role,
     agent_role_description,
     agent_role_instructions,
+    applied_base_instructions,
     model_provider,
     model,
     reasoning_effort,
@@ -596,7 +599,7 @@ INSERT INTO threads (
     subscriptions,
     thread_status,
     title_initialized
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     rollout_path = excluded.rollout_path,
     created_at = excluded.created_at,
@@ -611,6 +614,7 @@ ON CONFLICT(id) DO UPDATE SET
     agent_role = excluded.agent_role,
     agent_role_description = excluded.agent_role_description,
     agent_role_instructions = excluded.agent_role_instructions,
+    applied_base_instructions = excluded.applied_base_instructions,
     model_provider = excluded.model_provider,
     model = excluded.model,
     reasoning_effort = excluded.reasoning_effort,
@@ -653,6 +657,7 @@ ON CONFLICT(id) DO UPDATE SET
         .bind(metadata.agent_role.as_deref())
         .bind(metadata.agent_role_description.as_deref())
         .bind(metadata.agent_role_instructions.as_deref())
+        .bind(metadata.applied_base_instructions.as_deref())
         .bind(metadata.model_provider.as_str())
         .bind(metadata.model.as_deref())
         .bind(
@@ -1082,6 +1087,7 @@ SELECT
     threads.agent_role,
     threads.agent_role_description,
     threads.agent_role_instructions,
+    threads.applied_base_instructions,
     threads.model_provider,
     threads.model,
     threads.reasoning_effort,

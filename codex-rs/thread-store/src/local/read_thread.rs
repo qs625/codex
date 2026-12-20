@@ -1022,6 +1022,12 @@ fn stored_thread_from_meta_line_with_skills(
         // SQLite metadata overlay supplies them on the read/list paths.
         agent_role_description: None,
         agent_role_instructions: None,
+        applied_base_instructions: meta_line
+            .meta
+            .base_instructions
+            .as_ref()
+            .map(|base| base.text.clone())
+            .filter(|text| !text.trim().is_empty()),
         agent_path: None,
         git_info: meta_line.git,
         approval_mode: AskForApproval::OnRequest,

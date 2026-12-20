@@ -983,8 +983,7 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
             .sections
             .iter()
             .any(|section| section.label == "Agent Role"
-                && section.text.contains("# Agent Role: Project PM role.")
-                && section.text.contains(agent_file_instructions)
+                && section.text == agent_file_instructions
                 && section.kind == "agentRole"
                 && matches!(
                     section.structured,
@@ -1009,12 +1008,13 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
         .reference_context_item()
         .await
         .expect("expected reference context item");
-    let reference_developer_instructions = reference_context_item
-        .developer_instructions
-        .expect("expected persisted developer instructions");
     assert!(
-        reference_developer_instructions.contains(agent_file_instructions),
-        "expected reference context to persist agent role instructions, got {reference_developer_instructions:?}"
+        reference_context_item
+            .developer_instructions
+            .as_deref()
+            .is_none_or(|text| !text.contains(agent_file_instructions)),
+        "agent role is not duplicated into developer instructions, got {:?}",
+        reference_context_item.developer_instructions
     );
 }
 
@@ -1060,9 +1060,8 @@ async fn durable_only_update_role_exposes_agent_role_and_ignores_role_files() {
     assert!(
         agent_role
             .text
-            .contains("# Agent Role: Durable description from update_role.")
-            && agent_role.text.contains("Durable role body."),
-        "expected the durable description heading and role body, got {agent_role:?}"
+            .contains("Durable role body."),
+        "expected the durable role body in the display section, got {agent_role:?}"
     );
     assert_eq!(
         agent_role.structured,
@@ -1081,11 +1080,11 @@ async fn durable_only_update_role_exposes_agent_role_and_ignores_role_files() {
         "init context must not emit an available-agents section, got {injected_context:?}"
     );
     assert!(
-        session
+        !session
             .base_instructions_for_turn(&turn_context)
             .await
             .contains("Durable role body."),
-        "top-level instructions must carry the durable role body"
+        "update_role must not change the current base before compaction"
     );
 
     // Compact re-reads the same durable facts and never the role file.
@@ -1102,7 +1101,7 @@ async fn durable_only_update_role_exposes_agent_role_and_ignores_role_files() {
     assert!(
         compact_role
             .text
-            .contains("# Agent Role: Durable description from update_role.")
+            .contains("Durable role body.")
             && !compact_role.text.contains("File description must not win."),
         "compact must use durable role facts only, got {compact_role:?}"
     );
@@ -1235,7 +1234,6 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
     assert!(
         fresh.initialization_display_item.sections.iter().any(|section| {
             section.label == "Agent Role"
-                && section.text.contains("# Agent Role: Compact role.")
                 && section.text.contains(agent_file_instructions)
         }),
         "expected the compact display item to keep the agent role section, got {:?}",
@@ -1261,17 +1259,41 @@ async fn update_role_survives_compact_and_resume_metadata() {
     assert!(
         snapshot.initialization_display_item.sections.iter().any(|section| {
             section.label == "Agent Role"
-                && section.text.contains(description)
-                && section.text.contains(instructions)
+                && section.text == instructions
+                && matches!(
+                    section.structured,
+                    Some(protocol::protocol::InitContextStructured::AgentRole(
+                        protocol::protocol::InitContextAgentRoleFact {
+                            description: Some(ref role_description),
+                            ..
+                        }
+                    )) if role_description == description
+                )
         }),
         "compact display item must keep the durable role, got {:?}",
         snapshot.initialization_display_item
     );
     let base_instructions = session.base_instructions_for_turn(&turn_context).await;
     assert!(
-        base_instructions.contains(instructions),
-        "compact base instructions must keep the durable role, got {base_instructions:?}"
+        !base_instructions.contains(instructions),
+        "pending role must not apply before a successful compact, got {base_instructions:?}"
     );
+    session
+        .replace_compacted_history(
+            vec![],
+            vec![],
+            None,
+            protocol::protocol::CompactedItem {
+                message: "compact".to_string(),
+                replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            },
+            None,
+        )
+        .await
+        .expect("compact succeeds");
+    let compacted_base = session.base_instructions_for_turn(&turn_context).await;
+    assert_eq!(compacted_base, instructions);
 
     // A cold resume applies the same durable facts from thread metadata.
     session
@@ -1280,6 +1302,7 @@ async fn update_role_survives_compact_and_resume_metadata() {
             turn_context.config.cwd.clone(),
             None,
             Some(description.to_string()),
+            Some(instructions.to_string()),
             Some(instructions.to_string()),
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
@@ -1347,7 +1370,6 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
             .sections
             .iter()
             .any(|section| section.label == "Agent Role"
-                && section.text.contains("# Agent Role: Loaded root role.")
                 && section.text.contains(agent_file_instructions)),
         "expected compact initial context to use the durable root agent role, got {injected_context:?}"
     );
@@ -1384,8 +1406,8 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
             .reference_context_item
             .developer_instructions
             .as_deref()
-            .is_some_and(|text| text.contains(agent_file_instructions)),
-        "expected reference context to retain durable root role instructions, got {:?}",
+            .is_none_or(|text| !text.contains(agent_file_instructions)),
+        "agent role should not be duplicated into reference developer instructions, got {:?}",
         snapshot.reference_context_item.developer_instructions
     );
 }
@@ -2276,11 +2298,19 @@ async fn assert_compact_checkpoint_failure_does_not_advance_state(
             Some(baseline_reference_context.clone()),
         )
         .await;
-    {
+    let baseline_base_instructions = {
         let mut state = session.state.lock().await;
         state.session_configuration.user_instructions =
             UserInstructionsAssembly::restored(Some("baseline instructions".to_string()), None);
-    }
+        state.session_configuration.base_instructions.clone()
+    };
+    session
+        .update_role_for_next_turn(
+            "Pending role.".to_string(),
+            "pending role instructions must not apply on failed compact".to_string(),
+        )
+        .await
+        .expect("update role");
     let mut tools =
         crate::session::events_history::compaction_tools_display_item(&[]).expect("tools item");
     let TurnItem::InjectedContext(item) = &mut tools else {
@@ -2335,6 +2365,16 @@ async fn assert_compact_checkpoint_failure_does_not_advance_state(
             .combined()
             .as_deref(),
         Some("baseline instructions")
+    );
+    assert_eq!(
+        session
+            .state
+            .lock()
+            .await
+            .session_configuration
+            .base_instructions,
+        baseline_base_instructions,
+        "failed compact must not apply pending role instructions"
     );
     assert_eq!(
         serde_json::to_value(session.live_display_snapshot().await.items)
@@ -2756,8 +2796,8 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
     );
     let initial_base = session.base_instructions_for_turn(&context).await;
     assert!(
-        initial_base.contains("# Agent Role: Role one.") && initial_base.contains("role v1"),
-        "expected top-level instructions to carry the agent role, got {initial_base:?}"
+        !initial_base.contains("role v1") && !initial_base.contains("# Agent Role:"),
+        "pending role must not alter base instructions before compaction, got {initial_base:?}"
     );
     session
         .record_context_updates_and_set_reference_context_item(&context)
@@ -2791,8 +2831,8 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
     assert_eq!(session.clone_history().await.raw_items().len(), before);
     let base_instructions = session.base_instructions_for_turn(&context).await;
     assert!(
-        base_instructions.contains("role v1"),
-        "expected top-level instructions to keep the durable agent role, got {base_instructions:?}"
+        !base_instructions.contains("role v1"),
+        "ordinary context updates must keep the applied base stable, got {base_instructions:?}"
     );
     outcome.skills[0].description = "skill v2".into();
     context.turn_skills = TurnSkillsContext::new(Arc::new(outcome));
@@ -3054,13 +3094,10 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
     );
     let base_instructions = session.base_instructions_for_turn(&turn_context).await;
     assert!(
-        base_instructions.contains("# Agent Role: Ordinary role.")
-            && base_instructions.contains("role instructions v2"),
-        "expected refreshed agent role in top-level instructions, got {base_instructions:?}"
-    );
-    assert!(
-        !base_instructions.contains("role instructions v1"),
-        "expected stale agent role instructions to be gone, got {base_instructions:?}"
+        !base_instructions.contains("role instructions v1")
+            && !base_instructions.contains("role instructions v2")
+            && !base_instructions.contains("# Agent Role:"),
+        "update_role must stay pending until compact, got {base_instructions:?}"
     );
 }
 
@@ -3087,6 +3124,7 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
             Some("resume-role".to_string()),
             Some("Resume role.".to_string()),
             Some("resume role instructions".to_string()),
+            Some("resume role instructions".to_string()),
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
@@ -3112,11 +3150,7 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
         "agent role must stay out of the model-visible input history: {text}"
     );
     let base_instructions = session.base_instructions_for_turn(turn_context.as_ref()).await;
-    assert!(
-        base_instructions.contains("# Agent Role: Resume role.")
-            && base_instructions.contains("resume role instructions"),
-        "expected resumed agent role in top-level instructions, got {base_instructions:?}"
-    );
+    assert_eq!(base_instructions, "resume role instructions");
 }
 
 

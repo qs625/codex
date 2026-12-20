@@ -621,17 +621,6 @@ impl ThreadRequestProcessor {
             )
         });
         let resume_is_chat = resume_is_typed_chat;
-        // A thread that carries durable role instructions never re-reads the
-        // role file on resume: the snapshot is authoritative, so the role name
-        // must not gate the resume even if the role definition was removed.
-        let durable_role_instructions = resume_source_thread
-            .as_ref()
-            .and_then(|thread| thread.agent_role_instructions.clone())
-            .or_else(|| {
-                persisted_metadata
-                    .as_ref()
-                    .and_then(|metadata| metadata.agent_role_instructions.clone())
-            });
         let resume_root_thread_mode = persisted_metadata
             .as_ref()
             .and_then(|metadata| metadata.root_thread_mode)
@@ -661,12 +650,7 @@ impl ThreadRequestProcessor {
         )
         .await
         {
-            Ok(mut config) => {
-                if let Some(instructions) = durable_role_instructions.clone() {
-                    config.developer_instructions = Some(instructions);
-                }
-                config
-            }
+            Ok(config) => config,
             Err(error) => {
                 self.outgoing.send_error(request_id, error).await;
                 return Ok(());
@@ -1426,11 +1410,7 @@ impl ThreadRequestProcessor {
         let stored_agent_role = stored_thread.agent_role.clone();
         let stored_role_description = stored_thread.agent_role_description.clone();
         let stored_role_instructions = stored_thread.agent_role_instructions.clone();
-        let durable_role_instructions = stored_role_instructions.clone().or_else(|| {
-            persisted_metadata
-                .as_ref()
-                .and_then(|metadata| metadata.agent_role_instructions.clone())
-        });
+        let stored_applied_base_instructions = stored_thread.applied_base_instructions.clone();
         let mut request_overrides = None;
         let mut typesafe_overrides = self.build_thread_config_overrides(
             /*model*/ None, /*model_provider*/ None, /*service_tier*/ None,
@@ -1537,9 +1517,6 @@ impl ThreadRequestProcessor {
         )
         .await?;
         let mut config = config;
-        if let Some(instructions) = durable_role_instructions {
-            config.developer_instructions = Some(instructions);
-        }
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_load_started) {
             let elapsed = started.elapsed();
             if projected {
@@ -1593,6 +1570,10 @@ impl ThreadRequestProcessor {
                         .as_ref()
                         .and_then(|metadata| metadata.agent_role_instructions.clone())
                         .or_else(|| stored_role_instructions.clone()),
+                    persisted_metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.applied_base_instructions.clone())
+                        .or_else(|| stored_applied_base_instructions.clone()),
                     // A read-only refresh publishes the same session settings.
                     // Only turn admission consumes the hook runtime, so it
                     // rebuilds hooks on its own path and freshness is unchanged.
@@ -2161,6 +2142,27 @@ impl ThreadRequestProcessor {
             .load_for_cwd(request_overrides, typesafe_overrides, history_cwd)
             .await
             .map_err(|err| config_load_error(&err))?;
+        let mut config = config;
+        // The source thread's applied base is durable thread state, not the
+        // current config layer: carry it into the fork even when this request
+        // supplied no explicit override.
+        let source_applied_base = match self.state_db.as_ref() {
+            Some(state_db) => state_db
+                .get_thread(source_thread_id)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|metadata| metadata.applied_base_instructions),
+            None => None,
+        };
+        if config.base_instructions.is_none()
+            && let Some(applied_base) =
+                source_applied_base.or_else(|| source_thread.applied_base_instructions.clone())
+            && !applied_base.trim().is_empty()
+        {
+            config.base_instructions = Some(applied_base);
+        }
+        let fork_agent_metadata = stored_thread_root_agent_metadata(&source_thread);
 
         let fallback_model_provider = config.model_provider_id.clone();
         let instruction_sources = Self::instruction_sources_from_config(&config).await;
@@ -2175,7 +2177,7 @@ impl ThreadRequestProcessor {
                     history: history_items.clone(),
                     rollout_path: source_thread.rollout_path.clone(),
                 }),
-                None,
+                fork_agent_metadata,
                 fork_root_thread_mode,
                 thread_source.map(Into::into),
                 /*persist_extended_history*/ false,

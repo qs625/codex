@@ -1528,17 +1528,6 @@ impl Session {
         let turn_item_started = timings.as_ref().map(|_| std::time::Instant::now());
         let mut turn_context_item = turn_context.to_turn_context_item();
         turn_context_item.user_instructions = assembled.user_instructions.combined();
-        if let Some(role) = assembled.agent_role_instructions.as_ref()
-            && !developer_instructions_contains_section(
-                turn_context_item.developer_instructions.as_deref(),
-                &role.instructions,
-            )
-        {
-            append_developer_instructions_section(
-                &mut turn_context_item.developer_instructions,
-                role.instructions.clone(),
-            );
-        }
         turn_context_item.init_context_snapshot = Some(assembled.snapshot);
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), turn_item_started) {
             timings.initial_context_turn_item = Some(started.elapsed());

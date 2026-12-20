@@ -64,6 +64,11 @@ fn apply_session_meta_from_item(metadata: &mut ThreadMetadata, meta_line: &Sessi
     metadata.root_thread_mode = meta_line.meta.root_thread_mode;
     metadata.agent_nickname = meta_line.meta.agent_nickname.clone();
     metadata.agent_role = meta_line.meta.agent_role.clone();
+    if let Some(base) = meta_line.meta.base_instructions.as_ref()
+        && !base.text.trim().is_empty()
+    {
+        metadata.applied_base_instructions = Some(base.text.clone());
+    }
     if let Some(provider) = meta_line.meta.model_provider.as_deref() {
         metadata.model_provider = provider.to_string();
     }
@@ -613,6 +618,7 @@ mod tests {
             agent_role: None,
             agent_role_description: None,
             agent_role_instructions: None,
+            applied_base_instructions: None,
             model_provider: "openai".to_string(),
             model: None,
             reasoning_effort: None,

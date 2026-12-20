@@ -230,19 +230,18 @@ impl InitialHistory {
     }
 
     pub fn get_base_instructions(&self) -> Option<BaseInstructions> {
-        // TODO: SessionMeta should (in theory) always be first in the history, so we can probably only check the first item?
         match self {
             InitialHistory::New | InitialHistory::Cleared => None,
             InitialHistory::Resumed(resumed) => {
-                resumed.history.iter().find_map(|item| match item {
-                    RolloutItem::SessionMeta(meta_line) => meta_line.meta.base_instructions.clone(),
-                    _ => None,
-                })
+                last_base_instructions_for_thread(&resumed.history, resumed.conversation_id)
             }
-            InitialHistory::Forked(items) => items.iter().find_map(|item| match item {
-                RolloutItem::SessionMeta(meta_line) => meta_line.meta.base_instructions.clone(),
-                _ => None,
-            }),
+            InitialHistory::Forked(items) => {
+                let owner_id = items.iter().find_map(|item| match item {
+                    RolloutItem::SessionMeta(meta_line) => Some(meta_line.meta.id),
+                    _ => None,
+                });
+                owner_id.and_then(|owner_id| last_base_instructions_for_thread(items, owner_id))
+            }
         }
     }
 
@@ -273,6 +272,28 @@ impl InitialHistory {
             }
         }
     }
+}
+
+fn last_base_instructions_for_thread(
+    items: &[RolloutItem],
+    thread_id: ThreadId,
+) -> Option<BaseInstructions> {
+    items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            RolloutItem::SessionMeta(meta_line)
+                if meta_line.meta.id == thread_id
+                    && meta_line
+                        .meta
+                        .base_instructions
+                        .as_ref()
+                        .is_some_and(|base| !base.text.trim().is_empty()) =>
+            {
+                meta_line.meta.base_instructions.clone()
+            }
+            _ => None,
+        })
 }
 
 fn session_cwd_from_items(items: &[RolloutItem]) -> Option<PathBuf> {
