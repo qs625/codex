@@ -834,9 +834,8 @@ mod tests {
         );
     }
 
-    /// A provider that reads a shared, mutable token on every call — the same
-    /// shape as the live codex_apps provider (read the current credential per
-    /// request, never a build-time snapshot).
+    /// A provider that reads a shared, mutable token on every call (read the
+    /// current credential per request, never a build-time snapshot).
     struct SwappableProvider {
         token: Arc<Mutex<String>>,
     }
@@ -910,11 +909,11 @@ mod tests {
         }
     }
 
-    /// Key integration test for the live codex_apps provider: the SAME adapter
-    /// (same transport, same provider instance) must carry the new credential
-    /// on the next request after the token is swapped — without rebuilding the
-    /// child. A static build-time snapshot would keep sending the old token and
-    /// fail this test.
+    /// Key integration test for a rotating auth header provider: the SAME
+    /// adapter (same transport, same provider instance) must carry the new
+    /// credential on the next request after the token is swapped — without
+    /// rebuilding the child. A static build-time snapshot would keep sending
+    /// the old token and fail this test.
     #[tokio::test]
     async fn same_adapter_reads_swapped_token_on_next_request() {
         let token = Arc::new(Mutex::new("token-A".to_string()));
