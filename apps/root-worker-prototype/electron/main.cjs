@@ -252,8 +252,8 @@ const {
   ensureDefaultWorkspace,
   isPackagedApp,
   resolveDefaultWorkspace,
-  resolvePrototypeMorpheusHome,
 } = require("./workspace.cjs");
+const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 const { showSystemNotification } = require("./systemNotification.cjs");
 const {
   createAppRelaunchAdapter,
@@ -818,12 +818,12 @@ const backendDirectoryWatchManager = createBackendDirectoryWatchManager({
 const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
 let bootstrapRuntimeRecovery = null;
-const bootstrapRecoveryLogger = createBootstrapRecoveryLogger(resolvePrototypeMorpheusHome());
+const bootstrapRecoveryLogger = createBootstrapRecoveryLogger(resolveMorpheusHome());
 // Local model catalogs are written by app-server. The client only watches the
 // cache directory and asks renderers to re-run `model/list`; it never parses or
 // copies cache contents, so app-server stays the single catalog authority.
 const modelCacheWatcher = createModelCacheWatcher({
-  directory: resolvePrototypeMorpheusHome(),
+  directory: resolveMorpheusHome(),
   onChanged: () => broadcast("codex:models:changed", { reason: "cache-file" }),
 });
 app.on("will-quit", () => modelCacheWatcher.close());
@@ -941,7 +941,7 @@ let rendererOutputCapture;
 function getRendererOutputCapture() {
   return rendererOutputCapture ??= isDev
     ? Promise.resolve(null)
-    : createRendererOutputCapture(resolvePrototypeMorpheusHome()).then((capture) => {
+    : createRendererOutputCapture(resolveMorpheusHome()).then((capture) => {
         appServerClient.onThreadReadSent = capture?.recordThreadRead;
         return capture;
       });

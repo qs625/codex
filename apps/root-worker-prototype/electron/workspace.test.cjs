@@ -11,7 +11,6 @@ const {
   morpheusSourceInstructionPath,
   removeMorpheusSourceInstructionIfManagedSync,
   resolveDefaultWorkspace,
-  resolvePrototypeMorpheusHome,
 } = require("./workspace.cjs");
 
 test("resolveDefaultWorkspace defaults under MORPHEUS_HOME root_workspace", () => {
@@ -20,25 +19,6 @@ test("resolveDefaultWorkspace defaults under MORPHEUS_HOME root_workspace", () =
   });
 
   assert.equal(workspace, "/tmp/prototype-home/root_workspace");
-});
-
-test("resolvePrototypeMorpheusHome trims MORPHEUS_HOME and falls back to HOME", () => {
-  assert.equal(
-    resolvePrototypeMorpheusHome({ MORPHEUS_HOME: "  /tmp/custom-home  ", HOME: "/Users/alice" }),
-    "/tmp/custom-home",
-  );
-  assert.equal(
-    resolvePrototypeMorpheusHome({ MORPHEUS_HOME: "   ", HOME: "  /Users/alice  " }),
-    path.join("/Users/alice", ".morpheus"),
-  );
-  assert.equal(
-    resolvePrototypeMorpheusHome({ MORPHEUS_HOME: "", HOME: "/Users/alice" }),
-    path.join("/Users/alice", ".morpheus"),
-  );
-  assert.equal(
-    resolvePrototypeMorpheusHome({ HOME: "" }),
-    path.join(os.homedir(), ".morpheus"),
-  );
 });
 
 test("ensureDefaultWorkspace creates missing default workspace directory", async () => {

@@ -1,12 +1,12 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { resolvePrototypeMorpheusHome } = require("./workspace.cjs");
+const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 
 const SELF_PROJECT_ID = "/self";
 const SELF_PROJECT_FILE_NAME = "self-project.json";
 
 function selfProjectPath(env = process.env) {
-  return path.join(resolvePrototypeMorpheusHome(env), SELF_PROJECT_FILE_NAME);
+  return path.join(resolveMorpheusHome(env), SELF_PROJECT_FILE_NAME);
 }
 
 function resolveFsOptions(options = {}) {

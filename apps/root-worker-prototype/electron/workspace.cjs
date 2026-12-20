@@ -10,10 +10,6 @@ const MORPHEUS_SOURCE_INSTRUCTION_FILE_NAME = "morpheus-source-workspace.md";
 const MORPHEUS_SOURCE_INSTRUCTION_MARKER =
   "<!-- managed-by-morpheus-source-workspace -->";
 
-function resolvePrototypeMorpheusHome(env = process.env) {
-  return resolveMorpheusHome(env);
-}
-
 function resolveDefaultWorkspace(env = process.env, options = {}) {
   if (env.ROOT_WORKER_WORKSPACE) {
     if (
@@ -29,7 +25,7 @@ function resolveDefaultWorkspace(env = process.env, options = {}) {
   }
   if (isPackagedApp(options)) {
     const sourceWorkspace = path.join(
-      resolvePrototypeMorpheusHome(env),
+      resolveMorpheusHome(env),
       PACKAGED_SOURCE_WORKSPACE_DIR_NAME,
     );
     if (isSourceWorkspaceSync(sourceWorkspace, options)) {
@@ -43,7 +39,7 @@ function resolveDefaultWorkspace(env = process.env, options = {}) {
 }
 
 function resolveOperationalWorkspace(env = process.env) {
-  return path.join(resolvePrototypeMorpheusHome(env), "root_workspace");
+  return path.join(resolveMorpheusHome(env), "root_workspace");
 }
 
 function isSourceWorkspaceSync(workspace, options = {}) {
@@ -138,7 +134,7 @@ function readManagedSourceInstructionSync(instructionPath, existsSync, readFileS
 
 function morpheusSourceInstructionPath(env = process.env) {
   return path.join(
-    resolvePrototypeMorpheusHome(env),
+    resolveMorpheusHome(env),
     MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME,
     MORPHEUS_SOURCE_INSTRUCTION_FILE_NAME,
   );
@@ -179,5 +175,4 @@ module.exports = {
   removeMorpheusSourceInstructionIfManagedSync,
   resolveDefaultWorkspace,
   resolveOperationalWorkspace,
-  resolvePrototypeMorpheusHome,
 };
