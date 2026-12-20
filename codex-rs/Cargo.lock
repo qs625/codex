@@ -6728,7 +6728,6 @@ dependencies = [
  "auth-types",
  "config-service",
  "config-types",
- "connectors-api",
  "exec-server-api",
  "exec-server-protocol",
  "features",

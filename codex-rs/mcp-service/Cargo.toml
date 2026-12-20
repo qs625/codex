@@ -22,7 +22,6 @@ auth-types = { workspace = true }
 transport-client-identity = { workspace = true }
 config-service = { workspace = true }
 config-types = { workspace = true }
-connectors-api = { workspace = true }
 skill-service-api = { workspace = true }
 exec-server-api = { workspace = true }
 features = { workspace = true }

@@ -12,7 +12,6 @@ mod app_tools;
 mod connection_manager;
 mod mcp_server_tools_cache;
 mod mcp_tools_cache;
-mod connectors;
 mod elicitation;
 mod elicitation_review;
 #[cfg(test)]
@@ -36,13 +35,11 @@ mod tools;
 
 pub use app_tools::AppToolPolicy;
 pub use app_tools::app_tool_policy;
-pub use app_tools::with_app_enabled_state;
 pub use connection_manager::DefaultMcpConnectionRuntimeFactory;
 pub use connection_manager::McpConnectionManager;
 pub use push_channel::run_push_channel;
 pub use push_channel::PushChannelConfig;
 pub use rmcp_client::mcp_input_source_for_server;
-pub use connectors::accessible_connectors_from_mcp_tools;
 pub use elicitation_review::GuardianElicitationReview;
 pub use elicitation_review::guardian_elicitation_review_request;
 pub use elicitation_review::mcp_elicitation_request_id;

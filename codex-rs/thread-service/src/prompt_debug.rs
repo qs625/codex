@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use approval_service_api::ApprovalServiceApi;
@@ -106,9 +105,6 @@ pub(crate) async fn build_prompt_input_from_session(
         Arc::clone(&turn_context),
         Arc::downgrade(&session_capability),
         &prompt_input,
-        &HashSet::new(),
-        Some(turn_context.turn_skills.outcome.as_ref()),
-        None,
         &CancellationToken::new(),
     )
     .await?;

@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use approval_service_api::ApprovalSessionCapability;
 use config_service::Config;
-use connectors_api::AppInfo;
 use exec_server_api::ExecEnvironment;
 use mcp_service_api::McpAppUsageMetadata;
 use mcp_service_api::McpConnectionRuntimeFactory;
@@ -37,17 +36,9 @@ use tool_config::ToolsConfig;
 
 /// Global MCP service API consumed by tool-service.
 pub trait McpServiceApi: Send + Sync + 'static {
-    fn list_accessible_connectors(
-        &self,
-        all_mcp_tools: &[mcp_types::ToolInfo],
-        config: &Config,
-    ) -> Vec<AppInfo>;
-
     fn build_tool_exposure(
         &self,
         all_mcp_tools: &[mcp_types::ToolInfo],
-        connectors: Option<&[AppInfo]>,
-        explicitly_enabled_connectors: &[AppInfo],
         config: &Config,
         tools_config: &ToolsConfig,
     ) -> McpToolExposure;

@@ -2,7 +2,6 @@ use config_service::Config;
 use config_service::AppsRequirementsToml;
 use config_types::AppToolApproval;
 use config_types::AppsConfigToml;
-use connectors_api::AppInfo;
 use mcp_types::ToolAnnotations;
 use serde::Deserialize;
 
@@ -46,32 +45,6 @@ pub fn app_tool_policy(
         annotations,
         managed_approval,
     )
-}
-
-pub fn with_app_enabled_state(mut connectors: Vec<AppInfo>, config: &Config) -> Vec<AppInfo> {
-    let user_apps_config = read_user_apps_config(config);
-    let requirements_apps_config = config.config_layer_stack.requirements_toml().apps.as_ref();
-    if user_apps_config.is_none() && requirements_apps_config.is_none() {
-        return connectors;
-    }
-
-    for connector in &mut connectors {
-        if let Some(apps_config) = user_apps_config.as_ref()
-            && (apps_config.default.is_some()
-                || apps_config.apps.contains_key(connector.id.as_str()))
-        {
-            connector.is_enabled = app_is_enabled(apps_config, Some(connector.id.as_str()));
-        }
-
-        if requirements_apps_config
-            .and_then(|apps| apps.apps.get(connector.id.as_str()))
-            .is_some_and(|app| app.enabled == Some(false))
-        {
-            connector.is_enabled = false;
-        }
-    }
-
-    connectors
 }
 
 fn read_apps_config(config: &Config) -> Option<AppsConfigToml> {

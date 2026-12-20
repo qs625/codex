@@ -2013,9 +2013,6 @@ impl Session {
             Arc::clone(&turn_context),
             Arc::downgrade(&session_capability),
             &[],
-            &std::collections::HashSet::new(),
-            Some(turn_context.turn_skills.outcome.as_ref()),
-            None,
             &CancellationToken::new(),
         )
         .await

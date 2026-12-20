@@ -5110,8 +5110,6 @@ async fn sampling_request_preserves_context_window_error_from_stream_start() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -5150,8 +5148,6 @@ async fn sampling_request_retries_websocket_once_then_uses_http() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -5196,8 +5192,6 @@ async fn sampling_request_keeps_retrying_http_until_success() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -5811,8 +5805,6 @@ async fn hidden_http_fallback_failure_retries_http_until_success() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -5850,7 +5842,6 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
     let cancellation_for_request = cancellation_token.clone();
     let cancellation_for_observer = cancellation_token.clone();
     let turn_diff_tracker = Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new()));
-    let explicitly_enabled_connectors = std::collections::HashSet::new();
 
     let request =
         crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
@@ -5865,8 +5856,6 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &explicitly_enabled_connectors,
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: cancellation_for_request,
             assistant_message_display_id: None,
         });
@@ -5923,8 +5912,6 @@ async fn sampling_request_preserves_context_window_error_from_stream_event() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -6160,8 +6147,6 @@ async fn sampling_request_retracts_and_retries_when_no_item_reached_done() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -6246,8 +6231,6 @@ async fn sampling_request_rejects_response_completed_with_an_unfinished_item() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -6313,8 +6296,6 @@ async fn sampling_request_without_prepared_display_identity_skips_audit() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -6437,8 +6418,6 @@ async fn sampling_request_continues_from_done_checkpoint_without_partial_payload
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -6567,8 +6546,6 @@ async fn assert_retraction_persistence_failure(
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -6670,8 +6647,6 @@ async fn sampling_request_does_not_continue_from_non_durable_done_item() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -6720,8 +6695,6 @@ async fn ephemeral_turn_does_not_fail_on_missing_tools_audit_backend() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -6779,8 +6752,6 @@ async fn live_backend_tools_audit_append_failure_still_errors() {
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         })
@@ -6846,9 +6817,6 @@ async fn compact_turn_hides_model_visible_tools_without_affecting_regular_turns(
         Arc::clone(&turn_context),
         Arc::downgrade(&session_capability),
         &[],
-        &std::collections::HashSet::new(),
-        None,
-        None,
         &CancellationToken::new(),
     )
     .await
@@ -9946,8 +9914,6 @@ async fn reasoning_header_failed_and_cancelled_attempts_preserve_local_baseline(
                         turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
                         client_session: &mut client, turn_metadata_header: None,
                         input: Vec::new(),
-                        explicitly_enabled_connectors: &std::collections::HashSet::new(),
-                        skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
                         cancellation_token: cancellation_token.clone(),
                         assistant_message_display_id: None,
                     },
@@ -10465,8 +10431,6 @@ async fn run_retry_budget_sampling(
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         }),
@@ -10553,8 +10517,6 @@ async fn sampling_request_with_unlimited_retries_stops_at_the_watchdog_deadline(
             client_session: &mut client,
             turn_metadata_header: None,
             input: Vec::new(),
-            explicitly_enabled_connectors: &std::collections::HashSet::new(),
-            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
             cancellation_token: CancellationToken::new(),
             assistant_message_display_id: None,
         }),
@@ -10613,8 +10575,6 @@ async fn successful_retry_resets_the_watchdog_streak() {
         client_session: &mut client,
         turn_metadata_header: None,
         input: Vec::new(),
-        explicitly_enabled_connectors: &std::collections::HashSet::new(),
-        skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
         cancellation_token: CancellationToken::new(),
         assistant_message_display_id: None,
     })
@@ -10666,7 +10626,6 @@ async fn unlimited_retry_backoff_still_honors_cancellation() {
             }
         }
     };
-    let explicitly_enabled_connectors = std::collections::HashSet::new();
     let sampling = crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
         tool_inputs_override: Some(test_tool_inputs(
             Arc::clone(&session),
@@ -10679,8 +10638,6 @@ async fn unlimited_retry_backoff_still_honors_cancellation() {
         client_session: &mut client,
         turn_metadata_header: None,
         input: Vec::new(),
-        explicitly_enabled_connectors: &explicitly_enabled_connectors,
-        skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
         cancellation_token,
         assistant_message_display_id: None,
     });

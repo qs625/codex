@@ -1,4 +1,3 @@
-use connectors_api::AppInfo;
 use config_service::Config;
 use config_types::McpToolExposurePolicy;
 use mcp_service_api::McpToolExposure;
@@ -25,8 +24,6 @@ use tool_config::ToolsConfig;
 ///
 pub fn build_mcp_tool_exposure(
     all_mcp_tools: &[McpToolInfo],
-    _connectors: Option<&[AppInfo]>,
-    _explicitly_enabled_connectors: &[AppInfo],
     config: &Config,
     _tools_config: &ToolsConfig,
 ) -> McpToolExposure {
@@ -231,7 +228,7 @@ mod tests {
         let mcp_tools = numbered_mcp_tools("rmcp", 5);
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
 
         assert!(exposure.direct_tools.is_empty());
         assert_eq!(
@@ -248,7 +245,7 @@ mod tests {
         let mcp_tools = numbered_mcp_tools("unconfigured", 3);
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
 
         assert!(exposure.direct_tools.is_empty());
         assert_eq!(
@@ -264,7 +261,7 @@ mod tests {
         let mcp_tools = numbered_mcp_tools("rmcp", 250);
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
 
         // Always is zero-regression: every tool is direct regardless of count,
         // and nothing is deferred.
@@ -297,7 +294,7 @@ mod tests {
         mcp_tools.push(browser.clone());
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
 
         let direct = tool_names(&exposure.direct_tools);
         assert!(
@@ -325,7 +322,7 @@ mod tests {
         let mcp_tools = numbered_mcp_tools("rmcp", 5);
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
 
         assert!(exposure.direct_tools.is_empty());
         assert_eq!(
@@ -349,7 +346,7 @@ mod tests {
         let mcp_tools = vec![apps_tool];
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
 
         assert!(
             exposure.direct_tools.is_empty(),
@@ -373,7 +370,7 @@ mod tests {
         mcp_tools.extend(numbered_mcp_tools("beta", 4));
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
 
         let direct = tool_names(&exposure.direct_tools);
         let deferred = tool_names(exposure.deferred_tools.as_ref().unwrap());
@@ -395,7 +392,7 @@ mod tests {
         let original = serde_json::to_value(&tools).unwrap();
 
         let exposure =
-            build_mcp_tool_exposure(&tools, None, &[], &config, &tools_config);
+            build_mcp_tool_exposure(&tools, &config, &tools_config);
 
         assert_eq!(
             serde_json::to_value(exposure.deferred_tools.as_ref().unwrap()).unwrap(),
