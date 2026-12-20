@@ -42,21 +42,13 @@ function createInvokeApi(channels) {
 }
 
 function invokeChannelGroup(prefix, entries) {
-  const normalizedEntries =
-    typeof entries === "string" ? entries.trim().split(/\s+/) : entries;
   return Object.fromEntries(
-    normalizedEntries.map((entry) => {
-      let methodName;
-      let channelName;
-      if (Array.isArray(entry)) {
-        [methodName, channelName = methodName] = entry;
-      } else {
-        const separatorIndex = entry.indexOf(":");
-        methodName =
-          separatorIndex < 0 ? entry : entry.slice(0, separatorIndex);
-        channelName =
-          separatorIndex < 0 ? entry : entry.slice(separatorIndex + 1);
-      }
+    entries.trim().split(/\s+/).map((entry) => {
+      const separatorIndex = entry.indexOf(":");
+      const methodName =
+        separatorIndex < 0 ? entry : entry.slice(0, separatorIndex);
+      const channelName =
+        separatorIndex < 0 ? entry : entry.slice(separatorIndex + 1);
       return [methodName, `${prefix}${channelName}`];
     }),
   );

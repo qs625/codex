@@ -1333,10 +1333,6 @@ body.macos-window-chrome
   white-space: nowrap;
 }
 
-.chat-inline-status {
-  margin-left: 1px;
-}
-
 .chat-delete-button {
   display: inline-flex;
   align-items: center;
@@ -1480,10 +1476,6 @@ body.macos-window-chrome
   opacity: 0.65;
 }
 
-.tree-node-button.contains-selected {
-  background: rgba(28, 25, 23, 0.04);
-}
-
 .tree-node-leading {
   display: flex;
   align-items: flex-start;
@@ -1527,104 +1519,14 @@ body.macos-window-chrome
   white-space: nowrap;
 }
 
-.tree-node-status {
-  display: block;
-  margin-top: 0;
-  color: #78716c;
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .tree-node-children {
   position: relative;
-}
-
-.tree-count {
-  flex: 0 0 auto;
-  min-width: 20px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(28, 25, 23, 0.08);
-  color: #57534e;
-  font-size: 10px;
-  text-align: center;
 }
 
 .tree-spacer {
   display: inline-block;
   width: 14px;
   height: 14px;
-}
-
-.tree-agent-column {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  min-width: 18px;
-}
-
-.tree-agent-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid rgba(16, 24, 40, 0.14);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
-  color: #57534e;
-}
-
-.tree-agent-icon svg {
-  width: 10px;
-  height: 10px;
-  stroke-width: 2;
-}
-
-.tree-inline-status {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  background: var(--tree-status-neutral-indicator);
-}
-
-.tree-inline-status.todo {
-  background: var(--tree-status-neutral-indicator);
-}
-
-.tree-inline-status.doing {
-  background: #16a34a;
-}
-
-.tree-inline-status.waiting-approval {
-  color: #ca8a04;
-  background: #ca8a04;
-}
-
-.tree-inline-status.waiting-subagent {
-  color: #2563eb;
-  background: #2563eb;
-}
-
-.tree-inline-status.waiting-eventtool {
-  color: #9333ea;
-  background: #9333ea;
-}
-
-.tree-inline-status.waiting-subscription {
-  color: #0891b2;
-  background: #0891b2;
-}
-
-.tree-inline-status.blocked {
-  background: #d97706;
-}
-
-.tree-inline-status.done {
-  background: var(--tree-status-neutral-indicator);
 }
 
 .status-dot {
@@ -7189,11 +7091,6 @@ button.input-fact-content {
 
 .tree-node::before {
   display: none;
-}
-
-.tree-agent-icon {
-  border: 0;
-  background: rgba(255, 255, 255, 0.58);
 }
 
 /* UI polish: right panel content keeps structure without extra 1px separator lines. */
