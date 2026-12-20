@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
   buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
-  mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseContextInput, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
+  mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
   snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
 

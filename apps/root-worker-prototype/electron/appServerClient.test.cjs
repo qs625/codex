@@ -161,24 +161,6 @@ function computerUseHelperInfoPlist(bundleId = "com.openai.root-worker-prototype
 `;
 }
 
-function writeComputerUseHelperApp(appPath, marker = "helper", bundleId) {
-  const executablePath = path.join(
-    appPath,
-    "Contents",
-    "MacOS",
-    "Root Worker Computer Use",
-  );
-  fs.mkdirSync(path.dirname(executablePath), { recursive: true });
-  fs.mkdirSync(path.join(appPath, "Contents", "Resources"), {
-    recursive: true,
-  });
-  fs.writeFileSync(
-    path.join(appPath, "Contents", "Info.plist"),
-    computerUseHelperInfoPlist(bundleId),
-  );
-  fs.writeFileSync(executablePath, marker, { mode: 0o755 });
-}
-
 function networkInterfaces(address) {
   return {
     en0: [

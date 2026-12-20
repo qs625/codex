@@ -10,7 +10,6 @@ import {
   buildSettingsConfigState,
   createProviderRegistryEntry,
   getUnsetDraftValue,
-  isModelOptionsDirty,
   isProviderRegistryDirty,
   isSettingsDirty,
   resetModelOptionDrafts,
