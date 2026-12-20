@@ -21,9 +21,14 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { resolveControlConfig } = require("./cloudAgentControl.cjs");
+const {
+  SESSION_COOKIE_NAME,
+  controlWebBase,
+  redactUrls,
+  requestControlJson,
+} = require("./cloudControlHttp.cjs");
 
 const LOGIN_FILE_NAME = "cloud-login.json";
-const SESSION_COOKIE_NAME = "morpheus_session";
 const DEFAULT_LOGIN_TIMEOUT_MS = 3 * 60_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 20_000;
 
@@ -45,20 +50,6 @@ function cloudLoginPath(env = process.env) {
     ".morpheus",
   );
   return path.join(home, LOGIN_FILE_NAME);
-}
-
-/// Strips the `/mcp` MCP suffix so the same configured control URL can address
-/// the web routes (`/api/auth/client/start`, `/api/instances/{id}/connect`).
-function controlWebBase(rawUrl) {
-  let base = trimmed(rawUrl);
-  if (!base) {
-    return "";
-  }
-  base = base.replace(/\/+$/, "");
-  if (base.endsWith("/mcp")) {
-    base = base.slice(0, -"/mcp".length).replace(/\/+$/, "");
-  }
-  return base;
 }
 
 function writeLoginFile(filePath, record) {
@@ -85,15 +76,6 @@ function writeLoginFile(filePath, record) {
     }
     throw error;
   }
-}
-
-/// Removes query strings from any URL-like text before it can reach a message.
-/// `wsUrl` carries the user's ByteCloud JWT in `?jwt_token=`.
-function redactUrls(text) {
-  return String(text ?? "").replace(
-    /((?:^|[?&])(?:jwt_token|ticket|token|session)=)[^&\s"'`]+/gi,
-    "$1<redacted>",
-  );
 }
 
 function createCloudAuth(options = {}) {
@@ -288,52 +270,23 @@ async function requestConnectTicket(options = {}) {
   if (!threadId) {
     return typedError("invalid_thread_id", "A thread id is required to connect.");
   }
-  if (!sessionValue) {
-    return typedError("login_required", "Sign in to the cloud service first.");
-  }
-  const config = options.config ?? resolveControlConfig(env);
-  const base = resolveControlBase(config);
-  if (typeof base !== "string") return base;
-  const url = `${base}/api/instances/${encodeURIComponent(threadId)}/connect`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response;
-  try {
-    response = await fetchImpl(url, {
+  const response = await requestControlJson(
+    `/api/instances/${encodeURIComponent(threadId)}/connect`,
+    {
+      env,
+      fetchImpl,
+      timeoutMs,
+      session: sessionValue,
+      config: options.config,
+      resolveConfig: resolveControlConfig,
       method: "POST",
-      headers: {
-        Accept: "application/json",
-        Cookie: `${SESSION_COOKIE_NAME}=${sessionValue}`,
-      },
-      signal: controller.signal,
-    });
-  } catch (error) {
-    return typedError(
-      error?.name === "AbortError" ? "timeout" : "unreachable",
-      error?.name === "AbortError"
-        ? "control service did not respond in time"
-        : "Could not reach the control service",
-    );
-  } finally {
-    clearTimeout(timer);
-  }
-  let body = null;
-  try {
-    body = await response.json();
-  } catch {
-    body = null;
-  }
-  if (response.status === 401) {
-    return typedError("login_required", "Cloud sign-in is required or has expired. Sign in again.");
-  }
+      defaultErrorCode: "connect_failed",
+    },
+  );
   if (!response.ok) {
-    const code =
-      (body && typeof body.code === "string" && body.code) || "connect_failed";
-    const message =
-      (body && typeof body.message === "string" && body.message) ||
-      `control service returned HTTP ${response.status}`;
-    return typedError(code, redactUrls(message), { status: response.status });
+    return response;
   }
+  const body = response.body;
   const wsUrl = trimmed(body?.wsUrl);
   const ticket = trimmed(body?.ticket);
   if (!wsUrl || !ticket) {
