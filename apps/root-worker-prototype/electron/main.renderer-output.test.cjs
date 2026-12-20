@@ -38,13 +38,10 @@ test("actual main entry callers grant the first primary document only", async ()
     builtRendererPath: () => "/fixture/index.html", ensureBuiltRenderer: async () => {},
   });
   const entry = src.slice(src.indexOf("async function loadRendererEntry("), src.indexOf("function normalizeRendererGeneration("));
-  const reloadAt = src.indexOf("function reloadWindowRenderer(");
-  const reload = src.slice(reloadAt, src.indexOf("\n}", reloadAt) + 2);
   const creation = src.slice(src.indexOf("async function createWindow("), src.indexOf("async function validateBrowserRestoreThread("));
-  await vm.runInContext(`${creation}\n${entry}\n${reload}\n(async () => {
+  await vm.runInContext(`${creation}\n${entry}\n(async () => {
     const primary = await restoreBrowserStartupWindows();
     await rendererRecoveryByWindowId.get(primary.id).reloadRenderer({generation:2});
-    await reloadWindowRenderer(primary);
   })()`, ctx);
-  assert.deepEqual(loads, ["2", undefined, undefined, undefined]);
+  assert.deepEqual(loads, ["2", undefined, undefined]);
 });

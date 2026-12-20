@@ -245,20 +245,6 @@ function createRemoteThreadRegistry(options = {}) {
     return { ok: true, closed: current.length };
   }
 
-  /// Rejects a server request the renderer cannot answer (unsupported or no
-  /// renderer), routing it to the connection that issued it.
-  async function rejectServerRequest(threadId, requestId, message) {
-    const client = clientFor(threadId);
-    if (!client) {
-      return;
-    }
-    try {
-      await client.rejectServerRequest(requestId, message);
-    } catch {
-      // The connection may already be gone; nothing else to answer.
-    }
-  }
-
   function status() {
     return {
       threadIds: [...entries.keys()],
@@ -281,7 +267,6 @@ function createRemoteThreadRegistry(options = {}) {
     scopeServerRequest,
     resolveServerRequestId,
     scopeResolvedNotification,
-    rejectServerRequest,
   };
 }
 

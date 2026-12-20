@@ -15,7 +15,6 @@ const {
   prepareAppServerWorkspace,
   refreshMobileConnectionInfo,
   resolveDefaultAppServerBinary,
-  resolveAppServerCommand,
   resolveAppServerLaunch,
   resolveLanEndpoint,
   readTokenFile,
@@ -367,23 +366,19 @@ test("app-server environment ignores CODEX_HOME for MORPHEUS_HOME", () => {
   assert.ok(env.MORPHEUS_HOME.endsWith("/.morpheus"));
 });
 
-test("app-server command keeps APP_SERVER_CMD priority over CODEX_APP_SERVER_CMD", () => {
-  assert.equal(
-    resolveAppServerCommand({
-      APP_SERVER_CMD: "/custom/app-server --listen stdio://",
-      CODEX_APP_SERVER_CMD: "/other/app-server --listen stdio://",
-    }),
-    "/custom/app-server --listen stdio://",
-  );
+test("app-server launch keeps APP_SERVER_CMD priority over CODEX_APP_SERVER_CMD", async () => {
+  const launch = await resolveAppServerLaunch({
+    APP_SERVER_CMD: "/custom/app-server --listen stdio://",
+    CODEX_APP_SERVER_CMD: "/other/app-server --listen stdio://",
+  });
+  assert.equal(launch.command, "/custom/app-server --listen stdio://");
 });
 
-test("app-server command accepts CODEX_APP_SERVER_CMD when APP_SERVER_CMD is absent", () => {
-  assert.equal(
-    resolveAppServerCommand({
-      CODEX_APP_SERVER_CMD: "/custom/codex-app-server --listen stdio://",
-    }),
-    "/custom/codex-app-server --listen stdio://",
-  );
+test("app-server launch accepts CODEX_APP_SERVER_CMD when APP_SERVER_CMD is absent", async () => {
+  const launch = await resolveAppServerLaunch({
+    CODEX_APP_SERVER_CMD: "/custom/codex-app-server --listen stdio://",
+  });
+  assert.equal(launch.command, "/custom/codex-app-server --listen stdio://");
 });
 
 test("default app-server binary prefers packaged resources", () => {
