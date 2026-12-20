@@ -149,9 +149,6 @@ export function createCloudAgentBridgeApi(
         ),
         (structured) => {
           const value = (structured ?? {}) as Record<string, unknown>;
-          const warnings = Array.isArray(value.warnings)
-            ? value.warnings.filter((item): item is string => typeof item === "string")
-            : [];
           return {
             threadId:
               typeof value.threadId === "string"
@@ -159,7 +156,6 @@ export function createCloudAgentBridgeApi(
                 : typeof value.thread_id === "string"
                   ? value.thread_id
                   : "",
-            warnings,
           };
         },
       ),

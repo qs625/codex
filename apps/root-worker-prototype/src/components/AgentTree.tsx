@@ -48,7 +48,6 @@ export function AgentTreeNode({
   const count = node.descendantCount;
   const isCollapsed = collapsedSet.has(node.threadId);
   const hasChildren = node.children.length > 0;
-  const isVisualRoot = depth === 0;
   const isDeleting = deletingThreadIds.has(node.threadId);
   const isSelected = node.threadId === selectedThreadId;
   const statusLabel = node.isPlaceholder
@@ -91,7 +90,7 @@ export function AgentTreeNode({
 
   return (
     <div
-      className={`tree-node ${isVisualRoot ? "tree-node-root" : ""}`}
+      className="tree-node"
       style={{ "--depth": depth } as CSSProperties}
       onContextMenu={openContextMenu}
       role="none"

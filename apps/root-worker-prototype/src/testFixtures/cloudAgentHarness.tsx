@@ -227,20 +227,6 @@ function Harness() {
       </div>
     );
   }
-  if (mode === "consolePending") {
-    return (
-      <div className="cloud-agent-console">
-        <CloudAgentConsole
-          api={api}
-          snapshot={{ rows, state: "ready", failure: null, reload: () => calls.push("reload") }}
-          selectedThreadId={null}
-          onSelectThread={() => {}}
-          createPending
-          onCreateConsumed={() => calls.push("consumed")}
-        />
-      </div>
-    );
-  }
   if (mode === "consolePartial") {
     return (
       <div className="cloud-agent-console">

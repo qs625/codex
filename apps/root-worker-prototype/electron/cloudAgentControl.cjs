@@ -744,7 +744,7 @@ function createCloudAgentApi(options = {}) {
         }
         return {
           ok: true,
-          structured: { threadId, warnings: Array.isArray(data.warnings) ? data.warnings : [] },
+          structured: { threadId },
           content: [],
         };
       }
