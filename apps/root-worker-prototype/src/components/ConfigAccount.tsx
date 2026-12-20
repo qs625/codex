@@ -3,7 +3,6 @@ import { configT } from "../i18n/catalogs/config";
 import { useI18n } from "../i18n/react";
 import {
   broadcastCloudAuthChanged,
-  refreshCloudAuthStatus,
   setCloudAuthStatus,
   useCloudAuthStatus,
 } from "../lib/useCloudAuthStatus";
@@ -34,8 +33,9 @@ export function ConfigAccount() {
   const [loggingOut, setLoggingOut] = useState(false);
   const requestRef = useRef(0);
 
+  // Refresh is owned by the shared useCloudAuthStatus store (first subscriber,
+  // sidebar tab switches, window focus, and explicit broadcasts).
   useEffect(() => {
-    void refreshCloudAuthStatus();
     return () => {
       requestRef.current += 1;
     };

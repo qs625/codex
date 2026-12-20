@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
@@ -54,4 +55,17 @@ test("cloud login errors map typed codes to localized copy and never echo raw me
   } finally {
     localeStore.setPreference(previous);
   }
+});
+
+test("ConfigAccount does not refresh auth on mount; the shared store owns refreshes", () => {
+  const source = readFileSync(
+    new URL("./ConfigAccount.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(source, /refreshCloudAuthStatus/);
+  // Cleanup still invalidates in-flight login requests on unmount.
+  assert.match(source, /requestRef\.current \+= 1/);
+  // Direct login/logout results still update the shared store and broadcast.
+  assert.match(source, /setCloudAuthStatus\(/);
+  assert.match(source, /broadcastCloudAuthChanged\(\)/);
 });
