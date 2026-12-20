@@ -89,7 +89,6 @@ state = { workspace = true }
 thread-service-api = { workspace = true }
 thread-store = { workspace = true }
 thread-store-api = { workspace = true }
-tool-config = { workspace = true }
 tool-service = { workspace = true }
 tool-service-api = { workspace = true }
 turn-metadata = { workspace = true }
@@ -125,7 +124,6 @@ skill-service = { workspace = true, features = ["test-support"] }
 thread-service = { workspace = true, features = ["test-support"] }
 utils-cargo-bin = { workspace = true }
 core_test_support = { workspace = true }
-flate2 = { workspace = true }
 hmac = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
@@ -140,7 +138,6 @@ serial_test = { workspace = true }
 sha2 = { workspace = true }
 shlex = { workspace = true }
 sqlx = { workspace = true }
-tar = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { workspace = true }
 tracing-opentelemetry = { workspace = true }

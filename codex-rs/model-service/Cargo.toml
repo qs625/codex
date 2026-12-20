@@ -15,7 +15,6 @@ workspace = true
 
 [dependencies]
 async-trait = { workspace = true }
-async-channel = { workspace = true }
 model-service-api = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 aws-auth = { workspace = true }
