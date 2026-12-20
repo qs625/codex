@@ -22,6 +22,7 @@ const path = require("node:path");
 const { resolveControlConfig } = require("./cloudAgentControl.cjs");
 const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 const {
+  DEFAULT_TIMEOUT_MS,
   SESSION_COOKIE_NAME,
   controlWebBase,
   redactUrls,
@@ -30,7 +31,7 @@ const {
 
 const LOGIN_FILE_NAME = "cloud-login.json";
 const DEFAULT_LOGIN_TIMEOUT_MS = 3 * 60_000;
-const DEFAULT_CONNECT_TIMEOUT_MS = 20_000;
+const DEFAULT_CONNECT_TIMEOUT_MS = DEFAULT_TIMEOUT_MS;
 
 function resolveControlBase(config) {
   if (!config.ok) {

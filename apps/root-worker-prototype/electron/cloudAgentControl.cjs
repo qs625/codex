@@ -8,10 +8,9 @@
 
 const { errorMessage } = require("./errorMessage.cjs");
 const { trimmed, typedError } = require("./textNormalize.cjs");
-const { requestControlJson } = require("./cloudControlHttp.cjs");
+const { DEFAULT_TIMEOUT_MS, requestControlJson } = require("./cloudControlHttp.cjs");
 const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 
-const DEFAULT_TIMEOUT_MS = 20_000;
 // Sandbox provisioning can take well over a minute (observed ~5-13s startup,
 // plus queueing). Give spawn its own budget so a slow start is not reported as
 // a failure that the user then retries into a duplicate instance.

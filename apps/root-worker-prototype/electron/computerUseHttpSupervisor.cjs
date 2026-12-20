@@ -427,5 +427,4 @@ module.exports = {
   COMPUTER_USE_HTTP_TOKEN_ENV,
   COMPUTER_USE_HTTP_URL_ENV,
   createComputerUseHttpSupervisor,
-  reserveLoopbackPort,
 };

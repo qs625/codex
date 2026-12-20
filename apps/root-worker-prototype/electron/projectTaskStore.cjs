@@ -1,6 +1,7 @@
 "use strict";
 
 const { errorMessage } = require("./errorMessage.cjs");
+const { SELF_PROJECT_ID } = require("./selfProject.cjs");
 const { defaultGenerateId, storeError } = require("./storeResult.cjs");
 
 // Client-owned project task store.
@@ -21,10 +22,6 @@ const { defaultGenerateId, storeError } = require("./storeResult.cjs");
 const path = require("node:path");
 
 const PROJECT_TASK_STATUSES = ["todo", "doing", "done"];
-
-// Project id for the managed `/self` project. Project identity is the first
-// agent-path segment, so `/self` and every `/self/*` sub-agent share this id.
-const SELF_PROJECT_ID = "/self";
 
 const MAX_TITLE_CHARS = 200;
 const MAX_DESCRIPTION_CHARS = 4000;
@@ -792,9 +789,6 @@ class ProjectTaskStore {
 }
 
 module.exports = {
-  MAX_DESCRIPTION_CHARS,
-  MAX_TITLE_CHARS,
   ProjectTaskStore,
-  SELF_PROJECT_ID,
   normalizeProjectPath,
 };
