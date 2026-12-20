@@ -235,7 +235,7 @@ impl NativeAgentRuntime for ThreadService {
         Box::pin(async move {
             let turn = turn_context(turn)?;
             session(turn.as_ref())
-                .update_role_for_next_turn(description, instructions)
+                .update_role_for_next_compact(description, instructions)
                 .await
                 .map_err(FunctionCallError::RespondToModel)
         })

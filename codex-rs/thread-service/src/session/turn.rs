@@ -1626,7 +1626,7 @@ async fn run_sampling_request_inner(
     };
 
     let base_instructions = BaseInstructions {
-        text: sess.base_instructions_for_turn(turn_context.as_ref()).await,
+        text: sess.base_instructions_for_turn().await,
     };
     client_session.begin_request_transport();
     let mut retries = 0u64;

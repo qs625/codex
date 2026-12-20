@@ -1037,7 +1037,7 @@ async fn durable_only_update_role_exposes_agent_role_and_ignores_role_files() {
     let (mut session, turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
     session
-        .update_role_for_next_turn(
+        .update_role_for_next_compact(
             "Durable description from update_role.".to_string(),
             "Durable role body.".to_string(),
         )
@@ -1081,7 +1081,7 @@ async fn durable_only_update_role_exposes_agent_role_and_ignores_role_files() {
     );
     assert!(
         !session
-            .base_instructions_for_turn(&turn_context)
+            .base_instructions_for_turn()
             .await
             .contains("Durable role body."),
         "update_role must not change the current base before compaction"
@@ -1248,7 +1248,7 @@ async fn update_role_survives_compact_and_resume_metadata() {
     let description = "Owns the durable role after compaction.";
     let instructions = "Durable role body that must survive compaction and resume.";
     session
-        .update_role_for_next_turn(description.to_string(), instructions.to_string())
+        .update_role_for_next_compact(description.to_string(), instructions.to_string())
         .await
         .expect("update role");
 
@@ -1273,7 +1273,7 @@ async fn update_role_survives_compact_and_resume_metadata() {
         "compact display item must keep the durable role, got {:?}",
         snapshot.initialization_display_item
     );
-    let base_instructions = session.base_instructions_for_turn(&turn_context).await;
+    let base_instructions = session.base_instructions_for_turn().await;
     assert!(
         !base_instructions.contains(instructions),
         "pending role must not apply before a successful compact, got {base_instructions:?}"
@@ -1292,7 +1292,7 @@ async fn update_role_survives_compact_and_resume_metadata() {
         )
         .await
         .expect("compact succeeds");
-    let compacted_base = session.base_instructions_for_turn(&turn_context).await;
+    let compacted_base = session.base_instructions_for_turn().await;
     assert_eq!(compacted_base, instructions);
 
     // A cold resume applies the same durable facts from thread metadata.
@@ -2305,7 +2305,7 @@ async fn assert_compact_checkpoint_failure_does_not_advance_state(
         state.session_configuration.base_instructions.clone()
     };
     session
-        .update_role_for_next_turn(
+        .update_role_for_next_compact(
             "Pending role.".to_string(),
             "pending role instructions must not apply on failed compact".to_string(),
         )
@@ -2794,7 +2794,7 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
         !initial_text.contains("role v1"),
         "agent role must stay out of the model-visible input history: {initial_text}"
     );
-    let initial_base = session.base_instructions_for_turn(&context).await;
+    let initial_base = session.base_instructions_for_turn().await;
     assert!(
         !initial_base.contains("role v1") && !initial_base.contains("# Agent Role:"),
         "pending role must not alter base instructions before compaction, got {initial_base:?}"
@@ -2829,7 +2829,7 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
         .record_context_updates_and_set_reference_context_item(&context)
         .await;
     assert_eq!(session.clone_history().await.raw_items().len(), before);
-    let base_instructions = session.base_instructions_for_turn(&context).await;
+    let base_instructions = session.base_instructions_for_turn().await;
     assert!(
         !base_instructions.contains("role v1"),
         "ordinary context updates must keep the applied base stable, got {base_instructions:?}"
@@ -3067,7 +3067,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
         state.set_reference_context_item(Some(previous_context_item));
     }
     session
-        .update_role_for_next_turn(
+        .update_role_for_next_compact(
             "Ordinary role.".to_string(),
             "role instructions v2".to_string(),
         )
@@ -3092,7 +3092,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
         !text.contains("# Agent Role: ordinary-role") && !text.contains("role instructions v"),
         "agent role must stay out of the model-visible input history: {text}"
     );
-    let base_instructions = session.base_instructions_for_turn(&turn_context).await;
+    let base_instructions = session.base_instructions_for_turn().await;
     assert!(
         !base_instructions.contains("role instructions v1")
             && !base_instructions.contains("role instructions v2")
@@ -3149,7 +3149,7 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
         !text.contains("# Agent Role: resume-role") && !text.contains("resume role instructions"),
         "agent role must stay out of the model-visible input history: {text}"
     );
-    let base_instructions = session.base_instructions_for_turn(turn_context.as_ref()).await;
+    let base_instructions = session.base_instructions_for_turn().await;
     assert_eq!(base_instructions, "resume role instructions");
 }
 

@@ -2510,7 +2510,7 @@ impl Session {
     /// read or written, and the previous role's config layer (model, approval,
     /// etc.) is untouched. Compact and resume read the same durable fields.
     #[expect(clippy::await_holding_invalid_type, reason = "the settings-update and state locks are held in fixed order so the pending agent-role snapshot is consistent")]
-    pub(crate) async fn update_role_for_next_turn(
+    pub(crate) async fn update_role_for_next_compact(
         &self,
         description: String,
         instructions: String,

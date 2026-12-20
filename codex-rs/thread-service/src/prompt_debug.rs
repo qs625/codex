@@ -113,7 +113,7 @@ pub(crate) async fn build_prompt_input_from_session(
     )
     .await?;
     let base_instructions = BaseInstructions {
-        text: sess.base_instructions_for_turn(&turn_context).await,
+        text: sess.base_instructions_for_turn().await,
     };
     let prompt = build_prompt(PromptBuildParams {
         input: prompt_input,
