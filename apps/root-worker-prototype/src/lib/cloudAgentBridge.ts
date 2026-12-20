@@ -4,27 +4,24 @@
 // invents data. A missing bridge (older capsule) degrades to `unreachable`.
 
 import {
+  botSetupPollFromPayload,
+  botSetupStartFromPayload,
   deviceAuthFromPayload,
   normalizeInstanceList,
   normalizeProfileList,
   type CloudAgentApi,
   type CloudAgentFailure,
   type CloudAgentResult,
+  type CloudAgentSpawnInput,
 } from "./cloudAgent";
 import { toErrorMessage } from "./shared";
 
 type Bridge = {
   listCloudAgentInstances?: () => Promise<unknown>;
   listCloudAgentProfiles?: () => Promise<unknown>;
-  spawnCloudAgentInstance?: (input: {
-    name: string;
-    description: string;
-    initialInstruction: string;
-    profileName: string;
-    appId: string;
-    appSecret: string;
-    newBot: boolean;
-  }) => Promise<unknown>;
+  spawnCloudAgentInstance?: (input: CloudAgentSpawnInput) => Promise<unknown>;
+  startCloudAgentBotSetup?: (name: string) => Promise<unknown>;
+  pollCloudAgentBotSetup?: (setupId: string) => Promise<unknown>;
   sendCloudAgentInput?: (threadId: string, text: string) => Promise<unknown>;
   readCloudAgentConversation?: (threadId: string) => Promise<unknown>;
   beginCloudAgentUserAuth?: (profileName: string) => Promise<unknown>;
@@ -152,6 +149,9 @@ export function createCloudAgentBridgeApi(
         ),
         (structured) => {
           const value = (structured ?? {}) as Record<string, unknown>;
+          const warnings = Array.isArray(value.warnings)
+            ? value.warnings.filter((item): item is string => typeof item === "string")
+            : [];
           return {
             threadId:
               typeof value.threadId === "string"
@@ -159,8 +159,27 @@ export function createCloudAgentBridgeApi(
                 : typeof value.thread_id === "string"
                   ? value.thread_id
                   : "",
+            warnings,
           };
         },
+      ),
+    startBotSetup: async (name) =>
+      projectRequired(
+        await invoke(() =>
+          bridge?.startCloudAgentBotSetup
+            ? bridge.startCloudAgentBotSetup(name)
+            : Promise.resolve(undefined),
+        ),
+        botSetupStartFromPayload,
+      ),
+    pollBotSetup: async (setupId) =>
+      map(
+        await invoke(() =>
+          bridge?.pollCloudAgentBotSetup
+            ? bridge.pollCloudAgentBotSetup(setupId)
+            : Promise.resolve(undefined),
+        ),
+        botSetupPollFromPayload,
       ),
     sendInput: async (threadId, text) =>
       map(

@@ -518,6 +518,76 @@ function mapThrownError(error) {
   );
 }
 
+/// Calls one console HTTP endpoint with the signed-in control session cookie.
+/// The cookie never leaves this process and never appears in a typed error.
+async function callControlHttp(pathname, options = {}) {
+  const { SESSION_COOKIE_NAME, controlWebBase, redactUrls } = require("./cloudAuth.cjs");
+  const env = options.env ?? process.env;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const session = options.session ?? "";
+  if (!session) {
+    return typedError("login_required", "Sign in to the cloud service first.");
+  }
+  const config = options.config ?? resolveControlConfig(env);
+  if (!config.ok) {
+    return typedError(config.code, config.message ?? "control service is not configured", {
+      missing: config.missing,
+      ...(config.path ? { path: config.path } : {}),
+    });
+  }
+  const base = controlWebBase(config.url);
+  if (!base) {
+    return typedError("not_configured", "control service is not configured");
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  try {
+    response = await fetchImpl(`${base}${pathname}`, {
+      method: options.method ?? "GET",
+      headers: {
+        Accept: "application/json",
+        ...(options.body !== undefined
+          ? { "Content-Type": "application/json" }
+          : {}),
+        Cookie: `${SESSION_COOKIE_NAME}=${session}`,
+      },
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    return typedError(
+      error?.name === "AbortError" ? "timeout" : "unreachable",
+      error?.name === "AbortError"
+        ? "control service did not respond in time"
+        : "Could not reach the control service",
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (response.status === 401) {
+    return typedError("login_required", "Cloud sign-in is required or has expired. Sign in again.");
+  }
+  if (!response.ok) {
+    return typedError(
+      (body && typeof body.code === "string" && body.code) || "http_error",
+      redactUrls(
+        (body && typeof body.message === "string" && body.message) ||
+          `control service returned HTTP ${response.status}`,
+      ),
+      { status: response.status },
+    );
+  }
+  return { ok: true, data: body };
+}
+
 /// Calls one control tool. Always resolves; never throws.
 async function callControlTool(tool, args, options = {}) {
   const config = options.config ?? resolveControlConfig(options.env ?? process.env);
@@ -548,6 +618,7 @@ async function callControlTool(tool, args, options = {}) {
 
 function createCloudAgentApi(options = {}) {
   const env = options.env ?? process.env;
+  const getSession = options.getSession ?? (() => "");
   const clients = new Map();
   let cachedConfig = null;
   let cachedStamp = null;
@@ -634,25 +705,57 @@ function createCloudAgentApi(options = {}) {
       const appId = trimmed(input?.appId);
       const appSecret = typeof input?.appSecret === "string" ? input.appSecret : "";
       const profileName = trimmed(input?.profileName);
-      const initialInstruction = trimmed(input?.initialInstruction);
+      const botSetupId = trimmed(input?.botSetupId);
       // The control service's spawn_instance only takes `cwd` today, so the bot
-      // binding is a second, explicit call. Reusing an existing profile cannot
-      // be expressed without its secret, so fail before spawning rather than
-      // leaving an unbound instance behind. A new bot without credentials would
-      // also spawn an unbound instance, so reject that up front.
-      if (input?.newBot && (!appId || !appSecret)) {
+      // binding is a second, explicit call. No credentials means an unbound
+      // instance, which is valid: binding can be done later from the console.
+      if (botSetupId && (appId || appSecret)) {
         return typedError(
-          "bind_missing_credentials",
-          "新建 bot 需要 AppID 与 AppSecret；缺少凭据时不会启动实例。",
+          "conflicting_bot_source",
+          "Send either botSetupId or appId + appSecret, not both.",
           { tool: "lark_bind_profile" },
         );
       }
-      if (!input?.newBot && !appSecret) {
-        return typedError(
-          "bind_reuse_unavailable",
-          "复用已有 profile 需要中心服务提供按 profile 绑定的工具；当前 lark_bind_profile 必须带 appSecret。",
-          { tool: "lark_bind_profile" },
-        );
+      if (botSetupId) {
+        const session = getSession();
+        if (!session) {
+          return typedError("login_required", "Sign in to the cloud service first.");
+        }
+        const response = await callControlHttp("/api/instances", {
+          ...options,
+          method: "POST",
+          body: {
+            name: trimmed(input?.name),
+            description: trimmed(input?.description),
+            botSetupId,
+            newBot: true,
+          },
+          session,
+          timeoutMs: SPAWN_TIMEOUT_MS,
+        });
+        if (!response.ok) {
+          return response;
+        }
+        const data = response.data ?? {};
+        if (data.ok === false) {
+          return typedError(
+            trimmed(data.code) || "bind_failed",
+            trimmed(data.message) || "bot binding failed",
+            {
+              threadId: trimmed(data.threadId) || undefined,
+              stage: trimmed(data.stage) || "bind",
+            },
+          );
+        }
+        const threadId = trimmed(data.threadId);
+        if (!threadId) {
+          return typedError("invalid_response", "control service returned no threadId");
+        }
+        return {
+          ok: true,
+          structured: { threadId, warnings: Array.isArray(data.warnings) ? data.warnings : [] },
+          content: [],
+        };
       }
       const spawned = await callSpawn("spawn_instance", {});
       if (!spawned.ok) {
@@ -679,22 +782,50 @@ function createCloudAgentApi(options = {}) {
           );
         }
       }
-      // The design treats the initial instruction as the first user input of the
-      // new thread; `spawn_instance` only starts the instance, so send it here.
-      if (initialInstruction) {
-        const sent = await callStructured("send_input", {
-          threadId,
-          input: [{ type: "text", text: initialInstruction }],
-        });
-        if (!sent.ok) {
-          return typedError(
-            sent.code,
-            `实例已创建（thread ${threadId}），但初始指令发送失败：${sent.message}`,
-            { tool: "send_input", threadId, stage: "send" },
-          );
-        }
-      }
       return spawned;
+    },
+    startBotSetup: async (name) => {
+      const session = getSession();
+      if (!session) {
+        return typedError("login_required", "Sign in to the cloud service first.");
+      }
+      const response = await callControlHttp("/api/bots/new", {
+        ...options,
+        method: "POST",
+        body: { ...(trimmed(name) ? { name: trimmed(name) } : {}) },
+        session,
+      });
+      if (!response.ok) {
+        return response;
+      }
+      const setupId = trimmed(response.data?.setupId);
+      const url = trimmed(response.data?.url);
+      if (!setupId || !url) {
+        return typedError("invalid_response", "control service returned no bot setup");
+      }
+      return { ok: true, structured: { setupId, url }, content: [] };
+    },
+    pollBotSetup: async (setupId) => {
+      const id = trimmed(setupId);
+      if (!id) {
+        return typedError("invalid_setup_id", "A bot setup id is required.");
+      }
+      const session = getSession();
+      if (!session) {
+        return typedError("login_required", "Sign in to the cloud service first.");
+      }
+      const response = await callControlHttp(
+        `/api/bots/new/${encodeURIComponent(id)}`,
+        { ...options, method: "GET", session },
+      );
+      if (!response.ok) {
+        return response;
+      }
+      return {
+        ok: true,
+        structured: response.data ?? {},
+        content: [],
+      };
     },
     sendInput: (threadId, text) =>
       callStructured("send_input", {

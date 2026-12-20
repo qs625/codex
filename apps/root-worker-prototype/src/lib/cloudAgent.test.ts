@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  botSetupPollFromPayload,
+  botSetupStartFromPayload,
   buildCloudAgentTree,
   cloudAgentCounts,
   cloudAgentDotTone,
@@ -152,6 +154,24 @@ test("profile payload keeps readiness flags and never exposes secrets", () => {
   assert.equal(profiles.length, 1);
   assert.equal(profiles[0]!.botReady, true);
   assert.equal(profiles[0]!.userReady, false);
+});
+
+test("bot setup payloads normalize start and poll states", () => {
+  assert.deepEqual(
+    botSetupStartFromPayload({ setupId: "setup-1", url: "https://feishu.example/verify" }),
+    { setupId: "setup-1", url: "https://feishu.example/verify" },
+  );
+  assert.deepEqual(botSetupPollFromPayload({ state: "ready", appId: "cli_ready" }), {
+    state: "ready",
+    appId: "cli_ready",
+    profileName: "",
+    warnings: [],
+    message: "",
+    code: "",
+  });
+  assert.equal(botSetupPollFromPayload({ state: "denied", message: "no" }).state, "failed");
+  assert.equal(botSetupPollFromPayload({ state: "expired" }).state, "expired");
+  assert.deepEqual(botSetupPollFromPayload({ state: "pending", warnings: ["a", 1] }).warnings, ["a"]);
 });
 
 test("helpers: name validation, short ids, countdown, creation time", () => {

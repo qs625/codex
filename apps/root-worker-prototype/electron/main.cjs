@@ -1854,10 +1854,21 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
 // typed results so the UI can distinguish "not shipped yet" from "offline".
 {
   const { createCloudAgentApi } = require("./cloudAgentControl.cjs");
-  const cloudAgentApi = createCloudAgentApi();
+  const cloudAgentApi = createCloudAgentApi({
+    getSession: () => {
+      const session = cloudAuth.session();
+      return session.ok ? session.session : "";
+    },
+  });
   registerIpcHandler("codex:cloudAgent:instances", () => cloudAgentApi.listInstances());
   registerIpcHandler("codex:cloudAgent:profiles", () => cloudAgentApi.listProfiles());
   registerIpcHandler("codex:cloudAgent:spawn", (input) => cloudAgentApi.spawnInstance(input));
+  registerIpcHandler("codex:cloudAgent:botSetupStart", (name) =>
+    cloudAgentApi.startBotSetup(name),
+  );
+  registerIpcHandler("codex:cloudAgent:botSetupPoll", (setupId) =>
+    cloudAgentApi.pollBotSetup(setupId),
+  );
   registerIpcHandler("codex:cloudAgent:send", (threadId, text) =>
     cloudAgentApi.sendInput(threadId, text),
   );
