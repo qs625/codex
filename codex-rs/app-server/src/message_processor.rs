@@ -77,7 +77,6 @@ use login::auth::ExternalAuthTokens;
 use login::model_provider_auth_manager;
 use terminal_detection::user_agent;
 use exec_server_api::ExecEnvironmentProvider;
-use protocol::ThreadId;
 use protocol::protocol::SessionSource;
 use protocol::protocol::W3cTraceContext;
 use rollout::StateDbHandle;

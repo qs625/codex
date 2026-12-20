@@ -1276,7 +1276,6 @@ pub(super) struct AssembledInitContext {
     pub(super) display_item: InjectedContextItem,
     pub(super) snapshot: InitContextSnapshot,
     pub(super) user_instructions: UserInstructionsAssembly,
-    pub(super) agent_role_instructions: Option<AgentRoleDeveloperInstructions>,
 }
 
 /// Opt-in segment timings for `build_initial_context_with_overrides`.
@@ -3926,7 +3925,6 @@ impl Session {
             display_item,
             snapshot,
             user_instructions,
-            agent_role_instructions,
         }
     }
 
