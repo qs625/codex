@@ -78,16 +78,12 @@ export function CloudAgentSidebarGroup({
   );
 
   const focusableThreadId = useMemo(() => {
-    const firstRow = (nodes: CloudAgentTreeNode[]): string | null => {
-      for (const node of nodes) {
-        if (node.row.threadId === selectedThreadId) return selectedThreadId;
-        const child = firstRow(node.children);
-        if (child) return child;
-      }
-      return null;
-    };
-    return firstRow(tree) ?? tree[0]?.row.threadId ?? null;
-  }, [selectedThreadId, tree]);
+    return resolveCloudAgentFocusableThreadId(
+      tree,
+      collapsed,
+      selectedThreadId,
+    );
+  }, [collapsed, selectedThreadId, tree]);
 
   return (
     <section className="cloud-agent-sidebar" aria-label={t("group")} role="group">
@@ -130,6 +126,24 @@ export function CloudAgentSidebarGroup({
       )}
     </section>
   );
+}
+
+export function resolveCloudAgentFocusableThreadId(
+  tree: CloudAgentTreeNode[],
+  collapsed: ReadonlySet<string>,
+  selectedThreadId: string | null,
+): string | null {
+  const firstVisible = (nodes: CloudAgentTreeNode[]): string | null => {
+    for (const node of nodes) {
+      if (node.row.threadId === selectedThreadId) return selectedThreadId;
+      if (!collapsed.has(node.row.threadId)) {
+        const child = firstVisible(node.children);
+        if (child) return child;
+      }
+    }
+    return null;
+  };
+  return firstVisible(tree) ?? tree[0]?.row.threadId ?? null;
 }
 
 function CloudAgentNode({
