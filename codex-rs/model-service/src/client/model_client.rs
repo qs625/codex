@@ -146,7 +146,6 @@ impl ModelClient {
                 window_generation: AtomicU64::new(0),
                 installation_id,
                 api_runtime_factory,
-                model_provider_factory,
                 provider: model_provider,
                 image_provider,
                 provider_identity,
