@@ -1,5 +1,3 @@
-use auth_types::RequestAuthSnapshot;
-use connectors_api::AppInfo;
 use mcp_service_api::McpAppUsageMetadata;
 use mcp_types::MCP_TOOL_CODEX_APPS_META_KEY;
 use mcp_types::McpToolApprovalMetadata;
@@ -9,25 +7,11 @@ use mcp_types::openai_file_input_params_for_server;
 
 /// Host capabilities needed to look up MCP tool metadata.
 ///
-/// Implementations own the concrete MCP manager, auth runtime, connector cache,
-/// and network-backed connector fetch. The MCP runtime owns the decision flow
-/// for when those capabilities are used and how they become approval metadata.
+/// Implementations own the concrete MCP manager. The MCP runtime owns the
+/// decision flow for when those capabilities are used and how they become
+/// approval metadata.
 pub trait McpToolMetadataLookupHost {
     fn list_all_mcp_tools(&self) -> impl std::future::Future<Output = Vec<ToolInfo>> + Send;
-
-    fn codex_apps_auth_snapshot(
-        &self,
-    ) -> impl std::future::Future<Output = Option<RequestAuthSnapshot>> + Send;
-
-    fn cached_accessible_connectors<'a>(
-        &'a self,
-        auth_snapshot: Option<&'a RequestAuthSnapshot>,
-    ) -> impl std::future::Future<Output = Option<Vec<AppInfo>>> + Send + 'a;
-
-    fn fetch_accessible_connectors<'a>(
-        &'a self,
-        auth_snapshot: Option<&'a RequestAuthSnapshot>,
-    ) -> impl std::future::Future<Output = anyhow::Result<Vec<AppInfo>>> + Send + 'a;
 }
 
 pub fn find_mcp_tool_info<'a>(
@@ -38,17 +22,6 @@ pub fn find_mcp_tool_info<'a>(
     tools
         .iter()
         .find(|tool_info| tool_info.server_name == server && tool_info.tool.name == tool_name)
-}
-
-pub fn connector_description_for_tool(
-    connectors: &[AppInfo],
-    connector_id: Option<&str>,
-) -> Option<String> {
-    let connector_id = connector_id?;
-    connectors
-        .iter()
-        .find(|connector| connector.id == connector_id)
-        .and_then(|connector| connector.description.clone())
 }
 
 pub fn build_mcp_tool_approval_metadata(
@@ -86,13 +59,8 @@ pub async fn lookup_mcp_tool_metadata(
 ) -> Option<McpToolApprovalMetadata> {
     let tools = host.list_all_mcp_tools().await;
     let tool_info = find_mcp_tool_info(&tools, server, tool_name)?.clone();
-    let connector_description = None;
 
-    Some(build_mcp_tool_approval_metadata(
-        server,
-        &tool_info,
-        connector_description,
-    ))
+    Some(build_mcp_tool_approval_metadata(server, &tool_info, None))
 }
 
 pub fn lookup_mcp_app_usage_metadata(
@@ -110,13 +78,9 @@ pub fn lookup_mcp_app_usage_metadata(
 mod tests {
     use super::*;
     use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
-    use auth_types::AuthMode;
-    use auth_types::BearerRequestAuthSnapshot;
-    use auth_types::RequestAuthSnapshot;
     use mcp_types::McpTool;
     use mcp_types::ToolAnnotations;
     use pretty_assertions::assert_eq;
-    use std::sync::Mutex;
 
     fn tool_info(
         server: &str,
@@ -165,91 +129,19 @@ mod tests {
         }
     }
 
-    fn app_info(id: &str, description: Option<&str>) -> AppInfo {
-        AppInfo {
-            id: id.to_string(),
-            name: id.to_string(),
-            description: description.map(str::to_string),
-            logo_url: None,
-            logo_url_dark: None,
-            distribution_channel: None,
-            branding: None,
-            app_metadata: None,
-            labels: None,
-            install_url: None,
-            is_accessible: true,
-            is_enabled: true,
-        }
-    }
-
     struct FakeMetadataLookupHost {
         tools: Vec<ToolInfo>,
-        auth_snapshot: Option<RequestAuthSnapshot>,
-        cached_connectors: Option<Vec<AppInfo>>,
-        fetched_connectors: Vec<AppInfo>,
-        auth_count: Mutex<usize>,
-        cache_count: Mutex<usize>,
-        fetch_count: Mutex<usize>,
     }
 
     impl FakeMetadataLookupHost {
         fn new(tools: Vec<ToolInfo>) -> Self {
-            Self {
-                tools,
-                auth_snapshot: Some(RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
-                    auth_mode: AuthMode::Chatgpt,
-                    token: None,
-                    account_id: Some("account".to_string()),
-                    chatgpt_user_id: Some("user".to_string()),
-                    is_workspace_account: false,
-                    is_fedramp_account: false,
-                })),
-                cached_connectors: None,
-                fetched_connectors: Vec::new(),
-                auth_count: Mutex::new(0),
-                cache_count: Mutex::new(0),
-                fetch_count: Mutex::new(0),
-            }
-        }
-
-        fn with_fetched_connectors(mut self, connectors: Vec<AppInfo>) -> Self {
-            self.fetched_connectors = connectors;
-            self
-        }
-
-        fn counts(&self) -> (usize, usize, usize) {
-            (
-                *self.auth_count.lock().expect("auth count lock"),
-                *self.cache_count.lock().expect("cache count lock"),
-                *self.fetch_count.lock().expect("fetch count lock"),
-            )
+            Self { tools }
         }
     }
 
     impl McpToolMetadataLookupHost for FakeMetadataLookupHost {
         async fn list_all_mcp_tools(&self) -> Vec<ToolInfo> {
             self.tools.clone()
-        }
-
-        async fn codex_apps_auth_snapshot(&self) -> Option<RequestAuthSnapshot> {
-            *self.auth_count.lock().expect("auth count lock") += 1;
-            self.auth_snapshot.clone()
-        }
-
-        async fn cached_accessible_connectors(
-            &self,
-            _auth_snapshot: Option<&RequestAuthSnapshot>,
-        ) -> Option<Vec<AppInfo>> {
-            *self.cache_count.lock().expect("cache count lock") += 1;
-            self.cached_connectors.clone()
-        }
-
-        async fn fetch_accessible_connectors(
-            &self,
-            _auth_snapshot: Option<&RequestAuthSnapshot>,
-        ) -> anyhow::Result<Vec<AppInfo>> {
-            *self.fetch_count.lock().expect("fetch count lock") += 1;
-            Ok(self.fetched_connectors.clone())
         }
     }
 
@@ -312,27 +204,6 @@ mod tests {
     }
 
     #[test]
-    fn connector_description_matches_by_connector_id() {
-        let connectors = vec![
-            app_info("mail", Some("Mail connector")),
-            app_info("calendar", Some("Calendar connector")),
-        ];
-
-        assert_eq!(
-            connector_description_for_tool(&connectors, Some("calendar")).as_deref(),
-            Some("Calendar connector")
-        );
-        assert_eq!(
-            connector_description_for_tool(&connectors, Some("missing")),
-            None
-        );
-        assert_eq!(
-            connector_description_for_tool(&connectors, /*connector_id*/ None),
-            None
-        );
-    }
-
-    #[test]
     fn app_usage_metadata_uses_matching_tool_connector() {
         let tools = vec![
             tool_info(
@@ -360,20 +231,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn metadata_lookup_for_custom_server_does_not_query_connectors() {
+    async fn metadata_lookup_for_custom_server_returns_no_connector_description() {
         let host = FakeMetadataLookupHost::new(vec![tool_info(
             "custom_server",
             "search",
             /*connector_id*/ None,
             /*connector_name*/ None,
-        )])
-        .with_fetched_connectors(vec![app_info("calendar", Some("Fetched Calendar"))]);
+        )]);
 
         let metadata = lookup_mcp_tool_metadata(&host, "custom_server", "search")
             .await
             .expect("metadata");
 
         assert_eq!(metadata.connector_description, None);
-        assert_eq!(host.counts(), (0, 0, 0));
     }
 }

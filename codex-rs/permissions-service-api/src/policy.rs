@@ -56,10 +56,6 @@ impl Policy {
         &self.rules_by_program
     }
 
-    pub fn network_rules(&self) -> &[NetworkRule] {
-        &self.network_rules
-    }
-
     pub fn host_executables(&self) -> &HashMap<String, Arc<[AbsolutePathBuf]>> {
         &self.host_executables_by_name
     }

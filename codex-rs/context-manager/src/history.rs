@@ -1440,16 +1440,6 @@ fn is_model_generated_item(item: &ResponseItem) -> bool {
     }
 }
 
-pub fn is_codex_generated_item(item: &ResponseItem) -> bool {
-    matches!(
-        item,
-        ResponseItem::FunctionCallOutput { .. }
-            | ResponseItem::ToolSearchOutput { .. }
-            | ResponseItem::CustomToolCallOutput { .. }
-            | ResponseItem::ModelContextQuarantine { .. }
-    ) || matches!(item, ResponseItem::Message { role, .. } if role == "developer")
-}
-
 pub fn preserve_relevant_model_context_quarantines(
     previous_items: &[ResponseItem],
     retained_items: &mut Vec<ResponseItem>,

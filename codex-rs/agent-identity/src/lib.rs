@@ -11,7 +11,6 @@ pub use agent_identity_api::AgentIdentityKey;
 use crypto_box::SecretKey as Curve25519SecretKey;
 use ed25519_dalek::Signer as _;
 use ed25519_dalek::SigningKey;
-use ed25519_dalek::VerifyingKey;
 use ed25519_dalek::pkcs8::EncodePrivateKey;
 use jsonwebtoken::Algorithm;
 use jsonwebtoken::DecodingKey;
@@ -35,7 +34,6 @@ const AGENT_IDENTITY_JWT_ISSUER: &str = "https://chatgpt.com/codex-backend/agent
 
 pub struct GeneratedAgentKeyMaterial {
     pub private_key_pkcs8_base64: String,
-    pub public_key_ssh: String,
 }
 
 /// Claims carried by an Agent Identity JWT.
@@ -222,7 +220,6 @@ pub fn generate_agent_key_material() -> Result<GeneratedAgentKeyMaterial> {
 
     Ok(GeneratedAgentKeyMaterial {
         private_key_pkcs8_base64: BASE64_STANDARD.encode(private_key_pkcs8.as_bytes()),
-        public_key_ssh: encode_ssh_ed25519_public_key(&signing_key.verifying_key()),
     })
 }
 
@@ -240,13 +237,6 @@ pub fn agent_identity_jwks_url(chatgpt_base_url: &str) -> String {
     }
 }
 
-pub fn encode_ssh_ed25519_public_key(verifying_key: &VerifyingKey) -> String {
-    let mut blob = Vec::with_capacity(4 + 11 + 4 + 32);
-    append_ssh_string(&mut blob, b"ssh-ed25519");
-    append_ssh_string(&mut blob, verifying_key.as_bytes());
-    format!("ssh-ed25519 {}", BASE64_STANDARD.encode(blob))
-}
-
 fn curve25519_secret_key_from_signing_key(signing_key: &SigningKey) -> Curve25519SecretKey {
     let digest = Sha512::digest(signing_key.to_bytes());
     let mut secret_key = [0u8; 32];
@@ -255,11 +245,6 @@ fn curve25519_secret_key_from_signing_key(signing_key: &SigningKey) -> Curve2551
     secret_key[31] &= 127;
     secret_key[31] |= 64;
     Curve25519SecretKey::from(secret_key)
-}
-
-fn append_ssh_string(buf: &mut Vec<u8>, value: &[u8]) {
-    buf.extend_from_slice(&(value.len() as u32).to_be_bytes());
-    buf.extend_from_slice(value);
 }
 
 #[cfg(test)]

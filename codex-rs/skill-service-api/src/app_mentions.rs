@@ -11,16 +11,9 @@ use crate::injection::extract_tool_mentions_with_sigil;
 use crate::injection::tool_kind_for_path;
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct CollectedToolMentions {
-    pub plain_names: HashSet<String>,
-    pub paths: HashSet<String>,
-}
-
-pub fn collect_tool_mentions_from_messages_with_sigil(
-    messages: &[String],
-    sigil: char,
-) -> CollectedToolMentions {
-    collect_tool_mentions_from_message_refs(messages.iter().map(String::as_str), sigil)
+struct CollectedToolMentions {
+    plain_names: HashSet<String>,
+    paths: HashSet<String>,
 }
 
 fn collect_tool_mentions_from_message_refs<'a>(

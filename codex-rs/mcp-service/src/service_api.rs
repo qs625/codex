@@ -19,8 +19,6 @@ use mcp_types::EffectiveMcpServer;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewRequest;
 use mcp_types::ElicitationReviewerHandle;
-use mcp_types::McpServerElicitationRequestParams;
-use mcp_types::McpToolApprovalMetadata;
 use openai_files_api::OpenAiFileUploader;
 use protocol::mcp::ListResourceTemplatesResult;
 use protocol::mcp::ListResourcesResult;
@@ -82,12 +80,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         config: &'a Config,
         auth_context: Option<&'a mcp_types::AppsAuthContext>,
     ) -> McpRuntimeFuture<'a, HashMap<String, EffectiveMcpServer>>;
-
-    fn list_accessible_and_enabled_connectors(
-        &self,
-        all_mcp_tools: &[mcp_types::ToolInfo],
-        config: &Config,
-    ) -> Vec<AppInfo>;
 
     fn fetch_accessible_connectors<'a>(
         &self,
@@ -174,14 +166,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         tool_name: &'a str,
     ) -> McpRuntimeFuture<'a, anyhow::Result<()>>;
 
-    fn request_server_elicitation<'a>(
-        &self,
-        session: &'a dyn ThreadContextCapability,
-        turn: &'a dyn ThreadTurnCapability,
-        request_id: RequestId,
-        params: McpServerElicitationRequestParams,
-    ) -> McpRuntimeFuture<'a, Option<ElicitationResponse>>;
-
     fn resolve_elicitation<'a>(
         &self,
         session: &'a dyn ThreadContextCapability,
@@ -207,14 +191,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         &self,
         session: &'a dyn ThreadContextCapability,
     ) -> McpRuntimeFuture<'a, ()>;
-
-    fn lookup_tool_metadata<'a>(
-        &self,
-        session: Arc<dyn ThreadContextCapability>,
-        turn: Arc<dyn ThreadRuntimeCapability>,
-        server: &'a str,
-        tool_name: &'a str,
-    ) -> McpRuntimeFuture<'a, Option<McpToolApprovalMetadata>>;
 
     #[allow(clippy::too_many_arguments)]
     fn call_tool<'a>(
