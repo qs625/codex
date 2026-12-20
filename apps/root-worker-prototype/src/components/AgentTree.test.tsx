@@ -171,9 +171,9 @@ test("AgentTreeNode renders a single-line row with selected dot and no visible s
     selectedThreadId: child.threadId,
   });
 
-  assert.match(markup, /class="tree-node " style="--depth:1"/);
-  assert.match(markup, /class="tree-node " style="--depth:2"/);
-  assert.match(markup, /class="tree-node " style="--depth:3"/);
+  assert.match(markup, /class="tree-node" style="--depth:1"/);
+  assert.match(markup, /class="tree-node" style="--depth:2"/);
+  assert.match(markup, /class="tree-node" style="--depth:3"/);
   assert.match(markup, /class="tree-node-button selected /);
   assert.match(markup, /class="tree-node-selected-dot" aria-hidden="true"/);
   assert.match(
@@ -410,7 +410,7 @@ test("local root rows keep depth-one single-line layout and a delete action", ()
   assert.equal(rootNode.path, "project");
   const markup = renderNode(rootNode, { depth: 1 });
 
-  assert.match(markup, /class="tree-node " style="--depth:1"/);
+  assert.match(markup, /class="tree-node" style="--depth:1"/);
   assert.match(
     markup,
     /class="tree-node-identity"[\s\S]*<strong title="Canonical project">Canonical project<\/strong>[\s\S]*<\/span>/,
