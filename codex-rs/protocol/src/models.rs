@@ -1350,10 +1350,6 @@ const LOCAL_IMAGE_OPEN_TAG_PREFIX: &str = "<image name=";
 const LOCAL_IMAGE_OPEN_TAG_SUFFIX: &str = ">";
 const LOCAL_IMAGE_ATTACHMENT_SEPARATOR: &str = " attachment_id=";
 
-pub fn image_open_tag_text() -> String {
-    IMAGE_OPEN_TAG.to_string()
-}
-
 pub fn new_image_attachment_id() -> String {
     format!("img-{}", uuid::Uuid::new_v4().simple())
 }
