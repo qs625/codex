@@ -165,7 +165,6 @@ image = { workspace = true, features = ["jpeg", "png", "webp"] }
 libc = { workspace = true }
 opentelemetry = { workspace = true }
 pretty_assertions = { workspace = true }
-reqwest = { workspace = true, features = ["json", "stream"] }
 test-case = "3.3.1"
 opentelemetry_sdk = { workspace = true, features = [
     "experimental_metrics_custom_reader",

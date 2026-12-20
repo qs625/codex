@@ -559,13 +559,7 @@ mod dispatch_inventory_tests {
                 "mcp__morpheus_browser__",
             ),
         ];
-        let tools_config = thread_service::test_support::code_mode_tool_spec_request(&session, &turn)
-            .config;
-        let exposure = mcp_service::build_mcp_tool_exposure(
-            &mcp_tools,
-            &config,
-            tools_config,
-        );
+        let exposure = mcp_service::build_mcp_tool_exposure(&mcp_tools, &config);
         assert_eq!(
             exposure.direct_tools.len(),
             mcp_tools.len(),

@@ -32,7 +32,6 @@ use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
 use thread_service_api::ThreadTurnCapability;
 use tokio_util::sync::CancellationToken;
-use tool_config::ToolsConfig;
 
 /// Global MCP service API consumed by tool-service.
 pub trait McpServiceApi: Send + Sync + 'static {
@@ -40,7 +39,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         &self,
         all_mcp_tools: &[mcp_types::ToolInfo],
         config: &Config,
-        tools_config: &ToolsConfig,
     ) -> McpToolExposure;
 
     fn maybe_prompt_and_install_mcp_dependencies<'a>(

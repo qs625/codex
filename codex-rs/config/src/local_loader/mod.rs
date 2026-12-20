@@ -520,7 +520,7 @@ async fn load_config_toml_for_required_layer(
     Ok(create_entry(toml_value))
 }
 
-fn validate_config_toml_strictly(
+pub(super) fn validate_config_toml_strictly(
     toml_file: &Path,
     contents: &str,
     value: &TomlValue,

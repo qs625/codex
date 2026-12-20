@@ -2243,11 +2243,10 @@ pub(crate) async fn built_tools(
         .await
         .map_err(|_| ProtocolErr::TurnAborted)?;
     drop(mcp_connection_manager);
-    let mcp_tool_exposure = sess.services.mcp_service.build_tool_exposure(
-        &all_mcp_tools,
-        &turn_context.config,
-        &turn_context.tools_config,
-    );
+    let mcp_tool_exposure = sess
+        .services
+        .mcp_service
+        .build_tool_exposure(&all_mcp_tools, &turn_context.config);
     // Promote deferred servers the model has already loaded. A server counts as
     // loaded only when this history has a `ToolSearchCall{server}` *and* the
     // matching `ToolSearchOutput` for the same `call_id` (see

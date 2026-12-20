@@ -6,7 +6,6 @@ use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::COMPUTER_USE_MCP_SERVER_NAME;
 use mcp_types::ToolInfo as McpToolInfo;
 use std::ops::Deref;
-use tool_config::ToolsConfig;
 
 /// Split every MCP tool into the `direct` and `deferred` buckets using each
 /// server's configured [`McpToolExposurePolicy`].
@@ -25,7 +24,6 @@ use tool_config::ToolsConfig;
 pub fn build_mcp_tool_exposure(
     all_mcp_tools: &[McpToolInfo],
     config: &Config,
-    _tools_config: &ToolsConfig,
 ) -> McpToolExposure {
     let mut direct_tools = Vec::new();
     let mut deferred_tools = Vec::new();
@@ -85,20 +83,12 @@ mod tests {
     use config_service::ConfigBuilder;
     use config_types::McpServerConfig;
     use config_types::McpServerTransportConfig;
-    use features::Features;
     use mcp_types::McpTool;
     use mcp_types::ToolInfo as McpToolInfo;
-    use model_service::test_support::construct_model_info_offline_for_tests;
     use pretty_assertions::assert_eq;
-    use protocol::config_types::WebSearchMode;
-    use protocol::config_types::WindowsSandboxLevel;
-    use protocol::models::PermissionProfile;
-    use protocol::protocol::SessionSource;
     use std::collections::HashMap;
     use std::collections::HashSet;
     use tempfile::tempdir;
-    use tool_config::ToolsConfig;
-    use tool_config::ToolsConfigParams;
 
     #[test]
     fn exposure_public_paths_share_type_identity() {
@@ -200,35 +190,14 @@ mod tests {
         config
     }
 
-    async fn tools_config() -> ToolsConfig {
-        let config = test_config_with_servers(Vec::new()).await;
-        let model_info =
-            construct_model_info_offline_for_tests("gpt-5.4", &config.to_models_manager_config());
-        let features = Features::with_defaults();
-        let available_models = Vec::new();
-        ToolsConfig::new(&ToolsConfigParams {
-            model_info: &model_info,
-            available_models: &available_models,
-            features: &features,
-            provider_capabilities: model_service_api::ProviderCapabilities::default(),
-            image_generation_available: false,
-            web_search_mode: Some(WebSearchMode::Cached),
-            web_search_mode_explicitly_configured: false,
-            session_source: SessionSource::Cli,
-            permission_profile: &PermissionProfile::Disabled,
-            windows_sandbox_level: WindowsSandboxLevel::Disabled,
-        })
-    }
-
     #[tokio::test]
     async fn deferred_is_the_default_policy() {
         // Server present in config without explicit policy defaults to deferred.
         let config = test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Deferred)]).await;
-        let tools_config = tools_config().await;
         let mcp_tools = numbered_mcp_tools("rmcp", 5);
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config);
 
         assert!(exposure.direct_tools.is_empty());
         assert_eq!(
@@ -241,11 +210,10 @@ mod tests {
     async fn unknown_server_defaults_to_deferred() {
         // A tool whose server is absent from config still defaults to deferred.
         let config = test_config_with_servers(Vec::new()).await;
-        let tools_config = tools_config().await;
         let mcp_tools = numbered_mcp_tools("unconfigured", 3);
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config);
 
         assert!(exposure.direct_tools.is_empty());
         assert_eq!(
@@ -257,11 +225,10 @@ mod tests {
     #[tokio::test]
     async fn always_server_exposes_every_tool_directly() {
         let config = test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Always)]).await;
-        let tools_config = tools_config().await;
         let mcp_tools = numbered_mcp_tools("rmcp", 250);
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config);
 
         // Always is zero-regression: every tool is direct regardless of count,
         // and nothing is deferred.
@@ -276,7 +243,6 @@ mod tests {
         // still be direct, otherwise they silently fall back to the Deferred
         // default and never reach the model's tool table.
         let config = test_config_with_servers(Vec::new()).await;
-        let tools_config = tools_config().await;
         let mut mcp_tools = numbered_mcp_tools("rmcp", 4);
         let computer_use = make_mcp_tool(
             mcp_types::COMPUTER_USE_MCP_SERVER_NAME,
@@ -294,7 +260,7 @@ mod tests {
         mcp_tools.push(browser.clone());
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config);
 
         let direct = tool_names(&exposure.direct_tools);
         assert!(
@@ -318,11 +284,10 @@ mod tests {
         // explicit Deferred policy is still honored.
         let config =
             test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Deferred)]).await;
-        let tools_config = tools_config().await;
         let mcp_tools = numbered_mcp_tools("rmcp", 5);
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config);
 
         assert!(exposure.direct_tools.is_empty());
         assert_eq!(
@@ -336,7 +301,6 @@ mod tests {
         let config =
             test_config_with_servers(vec![(CODEX_APPS_MCP_SERVER_NAME, McpToolExposurePolicy::Always)])
                 .await;
-        let tools_config = tools_config().await;
         let apps_tool = make_mcp_tool(
             CODEX_APPS_MCP_SERVER_NAME,
             "calendar_create_event",
@@ -346,7 +310,7 @@ mod tests {
         let mcp_tools = vec![apps_tool];
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config);
 
         assert!(
             exposure.direct_tools.is_empty(),
@@ -365,12 +329,11 @@ mod tests {
             ("beta", McpToolExposurePolicy::Deferred),
         ])
         .await;
-        let tools_config = tools_config().await;
         let mut mcp_tools = numbered_mcp_tools("alpha", 3);
         mcp_tools.extend(numbered_mcp_tools("beta", 4));
 
         let exposure =
-            build_mcp_tool_exposure(&mcp_tools, &config, &tools_config);
+            build_mcp_tool_exposure(&mcp_tools, &config);
 
         let direct = tool_names(&exposure.direct_tools);
         let deferred = tool_names(exposure.deferred_tools.as_ref().unwrap());
@@ -382,7 +345,6 @@ mod tests {
     #[tokio::test]
     async fn exposure_preserves_order_and_payloads() {
         let config = test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Deferred)]).await;
-        let tools_config = tools_config().await;
         let mut tools = numbered_mcp_tools("rmcp", 2);
         tools[0].tool.input_schema = serde_json::json!({
             "type": "object",
@@ -392,7 +354,7 @@ mod tests {
         let original = serde_json::to_value(&tools).unwrap();
 
         let exposure =
-            build_mcp_tool_exposure(&tools, &config, &tools_config);
+            build_mcp_tool_exposure(&tools, &config);
 
         assert_eq!(
             serde_json::to_value(exposure.deferred_tools.as_ref().unwrap()).unwrap(),

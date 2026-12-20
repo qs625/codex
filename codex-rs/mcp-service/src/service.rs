@@ -155,9 +155,8 @@ impl McpServiceApi for McpService {
         &self,
         all_mcp_tools: &[ToolInfo],
         config: &config_service::Config,
-        tools_config: &tool_config::ToolsConfig,
     ) -> McpToolExposure {
-        crate::build_mcp_tool_exposure(all_mcp_tools, config, tools_config)
+        crate::build_mcp_tool_exposure(all_mcp_tools, config)
     }
 
     fn maybe_prompt_and_install_mcp_dependencies<'a>(

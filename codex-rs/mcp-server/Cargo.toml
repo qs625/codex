@@ -40,7 +40,6 @@ protocol = { workspace = true }
 rollout = { workspace = true }
 sandboxing = { workspace = true }
 shell-utils = { workspace = true }
-state-api = { workspace = true }
 command-service = { workspace = true }
 thread-service = { workspace = true }
 terminal-detection = { workspace = true }

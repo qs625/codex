@@ -2,14 +2,11 @@
 use super::macos::ManagedAdminConfigLayer;
 #[cfg(target_os = "macos")]
 use super::macos::load_managed_admin_config_layer;
-use crate::local_loader::strict_config::config_error_from_ignored_toml_value_fields;
 use config_state::config_error_from_toml;
 use config_state::io_error_from_config_error;
 use crate::loader::LoaderOverrides;
-use config_toml::config_toml::ConfigToml;
 use file_system::ExecutorFileSystem;
 use utils_absolute_path::AbsolutePathBuf;
-use utils_absolute_path::AbsolutePathBufGuard;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
@@ -110,7 +107,18 @@ pub(super) async fn read_config_from_path(
         Ok(contents) => match toml::from_str::<TomlValue>(&contents) {
             Ok(value) => {
                 if strict_config {
-                    validate_config_toml_strictly(path, &contents, &value)?;
+                    let Some(base_dir) = path.as_path().parent() else {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!("Config file {} has no parent directory", path.display()),
+                        ));
+                    };
+                    super::validate_config_toml_strictly(
+                        path.as_path(),
+                        &contents,
+                        &value,
+                        base_dir,
+                    )?;
                 }
                 Ok(Some(value))
             }
@@ -137,33 +145,6 @@ pub(super) async fn read_config_from_path(
             Err(err)
         }
     }
-}
-
-fn validate_config_toml_strictly(
-    path: &AbsolutePathBuf,
-    contents: &str,
-    value: &TomlValue,
-) -> io::Result<()> {
-    let Some(base_dir) = path.as_path().parent() else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("Config file {} has no parent directory", path.display()),
-        ));
-    };
-    let _guard = AbsolutePathBufGuard::new(base_dir);
-    if let Some(config_error) = config_error_from_ignored_toml_value_fields::<ConfigToml>(
-        path.as_path(),
-        contents,
-        value.clone(),
-    ) {
-        return Err(io_error_from_config_error(
-            io::ErrorKind::InvalidData,
-            config_error,
-            /*source*/ None,
-        ));
-    }
-
-    Ok(())
 }
 
 /// Return the default managed config path.
