@@ -10,6 +10,7 @@ const { createInterface } = require("node:readline");
 const { EventEmitter } = require("node:events");
 const { buildDesktopEnvironment, currentResourcesPath } = require("./environment.cjs");
 const { ensureMorpheusHomeDefaults } = require("./homeDefaults.cjs");
+const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 const {
   ensureMorpheusSourceInstructionSync,
   ensureWorkspaceExistsSync,
@@ -644,7 +645,7 @@ function buildAppServerEnvironment(baseEnv = process.env, environmentOptions = {
     },
   );
   env.HOME = home;
-  env.MORPHEUS_HOME = baseEnv.MORPHEUS_HOME ?? resolvePrototypeMorpheusHome(env);
+  env.MORPHEUS_HOME = resolveMorpheusHome(env);
   for (const name of [
     "MORPHEUS_COMPUTER_USE_HELPER_MODE",
     "MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE",
@@ -927,7 +928,7 @@ async function buildMobileConnectionLaunch(baseEnv = process.env, options = {}) 
       },
     };
   }
-  const morpheusHome = options.morpheusHome ?? resolvePrototypeMorpheusHome(baseEnv);
+  const morpheusHome = options.morpheusHome ?? resolveMorpheusHome(baseEnv);
   const tokenFile =
     options.tokenFile ??
     path.join(morpheusHome, "root-worker-mobile-ws-token");
@@ -1321,10 +1322,6 @@ function findWorkspacePath(relativePath, options = {}) {
     }
   }
   return null;
-}
-
-function resolvePrototypeMorpheusHome(baseEnv = process.env) {
-  return path.join(baseEnv.HOME ?? os.homedir(), ".morpheus");
 }
 
 function shellQuote(value) {

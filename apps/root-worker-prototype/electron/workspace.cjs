@@ -1,8 +1,8 @@
 const path = require("node:path");
 const fsSync = require("node:fs");
 const fs = require("node:fs/promises");
-const os = require("node:os");
 const { currentResourcesPath } = require("./environment.cjs");
+const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 
 const PACKAGED_SOURCE_WORKSPACE_DIR_NAME = "source_workspace";
 const MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME = "instructions";
@@ -11,7 +11,7 @@ const MORPHEUS_SOURCE_INSTRUCTION_MARKER =
   "<!-- managed-by-morpheus-source-workspace -->";
 
 function resolvePrototypeMorpheusHome(env = process.env) {
-  return env.MORPHEUS_HOME ?? path.join(os.homedir(), ".morpheus");
+  return resolveMorpheusHome(env);
 }
 
 function resolveDefaultWorkspace(env = process.env, options = {}) {
