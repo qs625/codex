@@ -64,7 +64,6 @@ utils-cli = { workspace = true }
 utils-pty = { workspace = true }
 openai-backend-client = { workspace = true }
 file-search = { workspace = true }
-chatgpt = { workspace = true }
 login = { workspace = true, features = ["model-provider-auth"] }
 memory-service = { workspace = true }
 memory-service-api = { workspace = true }

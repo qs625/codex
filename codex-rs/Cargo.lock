@@ -467,7 +467,6 @@ dependencies = [
  "auth-types",
  "axum",
  "base64 0.22.1",
- "chatgpt",
  "chrono",
  "clap",
  "cloud-requirements",
@@ -1891,21 +1890,6 @@ dependencies = [
  "cfg-if",
  "encoding_rs",
  "memchr",
-]
-
-[[package]]
-name = "chatgpt"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "auth-types",
- "config-types",
- "connectors",
- "connectors-api",
- "login",
- "model-service",
- "pretty_assertions",
- "serde",
 ]
 
 [[package]]
