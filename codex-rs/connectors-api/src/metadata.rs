@@ -1,36 +1,29 @@
 use crate::AppInfo;
 
-pub fn connector_display_label(connector: &AppInfo) -> String {
-    connector.name.clone()
-}
-
 pub fn connector_mention_slug(connector: &AppInfo) -> String {
-    crate::connector_name_slug(&connector.name)
+    connector_name_slug(&connector.name)
 }
 
-pub fn connector_install_url(name: &str, connector_id: &str) -> String {
-    crate::connector_install_url(name, connector_id)
-}
-
-pub fn sanitize_name(name: &str) -> String {
-    crate::connector_name_slug(name).replace("-", "_")
-}
-
-pub(crate) fn sort_connectors_by_accessibility_and_name(connectors: &mut [AppInfo]) {
-    connectors.sort_by(|left, right| {
-        right
-            .is_accessible
-            .cmp(&left.is_accessible)
-            .then_with(|| left.name.cmp(&right.name))
-            .then_with(|| left.id.cmp(&right.id))
-    });
+fn connector_name_slug(name: &str) -> String {
+    let mut normalized = String::with_capacity(name.len());
+    for character in name.chars() {
+        if character.is_ascii_alphanumeric() {
+            normalized.push(character.to_ascii_lowercase());
+        } else {
+            normalized.push('-');
+        }
+    }
+    let normalized = normalized.trim_matches('-');
+    if normalized.is_empty() {
+        "app".to_string()
+    } else {
+        normalized.to_string()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::connector_display_label;
     use super::connector_mention_slug;
-    use super::sanitize_name;
     use crate::AppInfo;
     use pretty_assertions::assert_eq;
 
@@ -65,31 +58,6 @@ mod tests {
             (large_name.as_str(), large_slug.as_str()),
         ] {
             assert_eq!(connector_mention_slug(&connector(name)), expected);
-        }
-    }
-
-    #[test]
-    fn display_label_is_owned_and_preserves_name() {
-        let input = connector(" Google Calendar ");
-        let mut label = connector_display_label(&input);
-        assert_eq!(label, " Google Calendar ");
-        label.clear();
-        label.push_str("Changed");
-        assert_eq!(input.name, " Google Calendar ");
-        assert_eq!(label, "Changed");
-    }
-
-    #[test]
-    fn sanitize_name_preserves_callable_slug_boundaries() {
-        for (name, expected) in [
-            ("", "app"),
-            (" .. ", "app"),
-            ("É💡", "app"),
-            (" A--B__C ", "a__b__c"),
-            ("Google Calendar", "google_calendar"),
-            ("A0", "a0"),
-        ] {
-            assert_eq!(sanitize_name(name), expected);
         }
     }
 }
