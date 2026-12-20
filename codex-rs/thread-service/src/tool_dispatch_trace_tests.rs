@@ -139,7 +139,15 @@ async fn bound_dispatch_trace_keeps_execution_owner_and_original_cell_on_success
     let origin = Arc::new(origin);
     let _ = origin.self_weak.set(Arc::downgrade(&origin));
     let owner = session.new_default_turn_with_sub_id("distinct-execution".into()).await;
-    session.services.rollout_thread_trace.record_codex_turn_started(&owner.sub_id);
+    session.services.rollout_thread_trace.record_codex_turn_event(
+        &owner.sub_id,
+        &protocol::protocol::EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
+            turn_id: owner.sub_id.clone(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: protocol::config_types::ModeKind::Default,
+        }),
+    );
     for (call_id, tool_name, success) in [
         ("bound-success", "list_commands", true),
         ("bound-failure", "missing_tool", false),
@@ -347,7 +355,15 @@ fn attach_test_trace(session: &mut Session, turn: &TurnContext, root: &Path) -> 
             sandbox_policy: "danger-full-access".to_string(),
         },
     )?;
-    rollout_thread_trace.record_codex_turn_started(turn.sub_id.as_str());
+    rollout_thread_trace.record_codex_turn_event(
+        turn.sub_id.as_str(),
+        &protocol::protocol::EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
+            turn_id: turn.sub_id.clone(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: protocol::config_types::ModeKind::Default,
+        }),
+    );
     session.services.rollout_thread_trace = rollout_thread_trace;
     Ok(())
 }

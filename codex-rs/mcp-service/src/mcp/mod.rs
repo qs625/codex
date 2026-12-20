@@ -34,8 +34,6 @@ pub use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 pub use mcp_types::AppsAuthContext;
 pub use mcp_types::McpPermissionPromptAutoApproveContext;
 pub use mcp_types::mcp_permission_prompt_is_auto_approved;
-const MCP_TOOL_NAME_PREFIX: &str = "mcp";
-const MCP_TOOL_NAME_DELIMITER: &str = "__";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum McpSnapshotDetail {
@@ -48,12 +46,6 @@ impl McpSnapshotDetail {
     fn include_resources(self) -> bool {
         matches!(self, Self::Full)
     }
-}
-
-pub fn qualified_mcp_tool_name_prefix(server_name: &str) -> String {
-    sanitize_responses_api_tool_name(&format!(
-        "{MCP_TOOL_NAME_PREFIX}{MCP_TOOL_NAME_DELIMITER}{server_name}{MCP_TOOL_NAME_DELIMITER}"
-    ))
 }
 
 pub async fn read_mcp_resource(

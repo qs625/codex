@@ -129,7 +129,6 @@ pub use crate::loader::ProjectConfig;
 pub use builder::ConfigBuilder;
 pub use builder::load_config_as_toml_with_cli_and_load_options;
 pub use builder::load_config_as_toml_with_cli_and_load_options_and_layer_loader;
-pub use builder::load_config_as_toml_with_cli_and_loader_overrides;
 pub use builder::resolve_profile_v2_config_path;
 pub use config_types::CONFIG_TOML_FILE;
 pub use config_types::Constrained;

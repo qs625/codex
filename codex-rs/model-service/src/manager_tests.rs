@@ -1792,11 +1792,11 @@ async fn successful_remote_refresh_records_slugs_for_provider() {
         .await
         .expect("refresh succeeds");
 
-    let snapshot = crate::remote_catalog::latest_remote_model_catalog(codex_home.path(), "traex")
+    let snapshot = crate::remote_catalog::take_remote_model_catalog(codex_home.path(), "traex")
         .expect("successful remote refresh must be recorded");
     assert_eq!(snapshot.slugs, vec!["fresh-a", "fresh-b"]);
     assert!(
-        crate::remote_catalog::latest_remote_model_catalog(codex_home.path(), "other").is_none()
+        crate::remote_catalog::take_remote_model_catalog(codex_home.path(), "other").is_none()
     );
 }
 
@@ -1815,7 +1815,7 @@ async fn failed_or_empty_remote_refresh_does_not_record_slugs() {
         .await
         .expect_err("failing endpoint must not record a catalog");
     assert!(
-        crate::remote_catalog::latest_remote_model_catalog(codex_home.path(), "traex").is_none()
+        crate::remote_catalog::take_remote_model_catalog(codex_home.path(), "traex").is_none()
     );
 
     let empty = TestModelsEndpoint::new(vec![vec![]]);
@@ -1830,7 +1830,7 @@ async fn failed_or_empty_remote_refresh_does_not_record_slugs() {
         .await
         .expect("empty response is still a successful refresh");
     assert!(
-        crate::remote_catalog::latest_remote_model_catalog(codex_home.path(), "traex").is_none(),
+        crate::remote_catalog::take_remote_model_catalog(codex_home.path(), "traex").is_none(),
         "an empty remote list is not proof that every configured model disappeared"
     );
 }
