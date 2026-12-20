@@ -73,6 +73,24 @@ test("broadcastCloudAuthChanged refreshes once when listeners are present", asyn
   }
 });
 
+test("only the first subscriber triggers a refresh", async () => {
+  const fake = installFakeWindow();
+  setCloudAuthStatusForTests({ state: "loading", username: null });
+  const unsubscribeFirst = subscribeCloudAuthStatusForTests(() => {});
+  try {
+    await flushPromises();
+    assert.deepEqual(fake.statusCalls, ["cloudStatus"]);
+
+    const unsubscribeSecond = subscribeCloudAuthStatusForTests(() => {});
+    await flushPromises();
+    assert.deepEqual(fake.statusCalls, ["cloudStatus"]);
+    unsubscribeSecond();
+  } finally {
+    unsubscribeFirst();
+    fake.restore();
+  }
+});
+
 test("a stale cloudStatus refresh cannot overwrite a direct auth status update", async () => {
   let resolveStatus: (
     value: { loggedIn: boolean; username: string | null },

@@ -105,7 +105,7 @@ const api: CloudAgentApi = {
   spawnInstance: async (input) => {
     calls.push("spawn");
     spawnInputs.push(input);
-    if (mode === "wizardPartial" || mode === "consolePartial") {
+    if (mode === "consolePartial") {
       return {
         ok: false,
         code: "invalid_app_secret",
@@ -212,17 +212,6 @@ function Harness() {
           api={api}
           onClose={() => {}}
           onCreated={() => {}}
-        />
-      </div>
-    );
-  }
-  if (mode === "wizardPartial") {
-    return (
-      <div className="cloud-agent-console">
-        <CloudAgentCreateWizard
-          api={api}
-          onClose={() => calls.push("closed")}
-          onCreated={() => calls.push("created")}
         />
       </div>
     );
