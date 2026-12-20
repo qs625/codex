@@ -1516,7 +1516,6 @@ impl ThreadRequestProcessor {
             live_snapshot.as_ref().map(|snapshot| snapshot.session_layers.as_slice()),
         )
         .await?;
-        let mut config = config;
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_load_started) {
             let elapsed = started.elapsed();
             if projected {
