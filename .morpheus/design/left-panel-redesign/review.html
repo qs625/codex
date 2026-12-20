@@ -55,14 +55,15 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <li><a href="#baseline"><span class="n">00</span>真实 baseline 与问题</a></li>
 <li><a href="#step-01"><span class="n">01</span>本地 tab · 默认展开</a></li>
 <li><a href="#step-02"><span class="n">02</span>折叠 + 对话列表</a></li>
-<li><a href="#step-03"><span class="n">03</span>+ 新建菜单</a></li>
-<li><a href="#step-04"><span class="n">04</span>新建 Thread 草稿</a></li>
+<li><a href="#step-03"><span class="n">03</span>本地 Add 弹窗</a></li>
+<li><a href="#step-04"><span class="n">04</span>本地 Add · 校验错误</a></li>
 <li><a href="#step-05"><span class="n">05</span>云端 tab · 未登录</a></li>
-<li><a href="#step-06"><span class="n">06</span>云端 · 登录中</a></li>
-<li><a href="#step-07"><span class="n">07</span>云端 · 登录失败</a></li>
-<li><a href="#step-08"><span class="n">08</span>云端 · 已登录</a></li>
-<li><a href="#step-09"><span class="n">09</span>窄宽 + 长名滚动</a></li>
-<li><a href="#step-10"><span class="n">10</span>云端加载失败</a></li>
+<li><a href="#step-06"><span class="n">06</span>云端 tab · 已登录</a></li>
+<li><a href="#step-07"><span class="n">07</span>云端 Add · 步骤 1</a></li>
+<li><a href="#step-08"><span class="n">08</span>云端 Add · 校验错误</a></li>
+<li><a href="#step-09"><span class="n">09</span>云端 Add · 步骤 2</a></li>
+<li><a href="#step-10"><span class="n">10</span>云端 Add · 步骤 3</a></li>
+<li><a href="#step-11"><span class="n">11</span>窄宽 + 长名滚动</a></li>
 </ol>
 <div class="sep"></div>
 <ol>
@@ -73,112 +74,123 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 </ol>
 </nav>
 <main>
-<h1>左侧 Panel 整栏重设计：本地 / 云端一个侧栏壳，两套内容</h1>
-<p class="lead">本稿替代旧 <code>.morpheus/design/agent-tree-redesign</code>（仅保留其树方向作局部参考，旧稿不再作为交付依据）。范围是整条左侧栏：顶部「本地 / 云端」分段 tab + 「+」、本地 Agent Tree、对话列表、「+」新建菜单、云端 tab 的账号条与云端 Agent 列表、底部「设置」，以及整栏的层级、间距、分隔、滚动与窄宽响应。</p>
+<h1>左侧 Panel 整栏重设计：一个 / root，两套 Add 流程</h1>
+<p class="lead">本稿替代旧 <code>.morpheus/design/agent-tree-redesign</code>（仅保留其树方向作局部参考，旧稿不再作为交付依据）。整条左侧栏只有一套壳：顶部满宽「本地 / 云端」分段 tab → 唯一 <code>/</code> root 节点（右侧带 <code>+</code>）→ 该 tab 的 Agent Tree → 底部「设置」。本地与云端各自从自己的 <code>/</code> root 展开整棵树；<code>+</code> 只放在 root 行上，本地 Add 与云端 Add 是两个不同流程、两个不同弹窗。云端登录/账号 UI 不在侧栏，侧栏只保留一行连接状态与「去账号设置」入口，登录与退出在 Config「账号」页完成。</p>
 
 <section id="baseline" data-review-status="self-checked">
 <h2><span class="n">00</span>真实 baseline 与问题</h2>
-<p class="sub">当前安装态左侧栏（2026-12-20 截取，258px 宽）：本地 tab 有「本地」段 + <code>self</code> 根与 11 个后代（每节点两行：名称 + role、状态点 +「已完成 / 活跃」）、下方「对话 / 暂无对话。」、底部「设置」；云端 tab 为空态（只有「云端 AGENT —」）。</p>
+<p class="sub">当前安装态左侧栏（2026-12-20 截取）：本地 tab 顶部是「本地 / 云端」分段 + 右侧独立「+」；「本地」段标签下是 <code>self</code> 根与 11 个后代（每节点两行：名称 + role、状态点 +「已完成 / 活跃」，根带 11 计数）；下方「对话 / 暂无对话。」；底部「设置」。云端 tab 为空态（只有「云端 AGENT —」）。点「+」打开的是本地新建 Thread 对话框。</p>
 <div class="pair">
-<figure><p class="label">Baseline · 本地 tab（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-local-panel.png" data-caption="当前本地 tab：顶部 本地/云端 分段 + 新建按钮；节点两行（名称 + role、状态点 + 已完成/活跃），根节点带 11 计数；下方 对话 / 暂无对话。；底部 设置。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 690×2170"><img src="assets/baseline-local-panel.png" alt="Morpheus 当前左侧栏本地 tab 真实截图"></button><figcaption><span>真实 baseline</span><span class="src">690×2170</span></figcaption></figure>
-<figure><p class="label">Baseline · 云端 tab（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-cloud-panel.png" data-caption="当前云端 tab：空态，只有 云端 AGENT — 与 设置，没有账号条或登录入口。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 696×2094"><img src="assets/baseline-cloud-panel.png" alt="Morpheus 当前左侧栏云端 tab 真实截图"></button><figcaption><span>真实 baseline</span><span class="src">696×2094</span></figcaption></figure>
+<figure><p class="label">Baseline · 本地 tab（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-local-panel.png" data-caption="当前本地 tab：分段 tab + 右侧 +；self 根与 11 个后代（两行：名称+role、状态点+已完成/活跃，根带计数 11）；对话 / 暂无对话。；设置。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 690×2170"><img src="assets/baseline-local-panel.png" alt="Morpheus 当前左侧栏本地 tab 真实截图"></button><figcaption><span>真实 baseline</span><span class="src">690×2170</span></figcaption></figure>
+<figure><p class="label">Baseline · 云端 tab（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-cloud-panel.png" data-caption="当前云端 tab：空态，只有 云端 AGENT — 与 设置，没有账号状态或登录入口。" data-source="Morpheus 安装态 app-ui 截图裁剪 · 2026-12-20 · 696×2094"><img src="assets/baseline-cloud-panel.png" alt="Morpheus 当前左侧栏云端 tab 真实截图"></button><figcaption><span>真实 baseline</span><span class="src">696×2094</span></figcaption></figure>
 </div>
+<figure><p class="label">Baseline · 当前「+」打开的本地新建 Thread 对话框（真实截图）</p><button type="button" class="shot" data-morpheus-review-image="assets/baseline-local-add-dialog.png" data-caption="当前安装态点 + 打开的本地新建 Thread 对话框（居中模态）：工作目录、Agent 名称、路径预览、threadProvider、modelProvider、model、reasoningEffort、serviceTier、取消 / 创建或打开。" data-source="Morpheus 安装态 app-ui 截图 · 2026-12-20 · 1728×1085"><img src="assets/baseline-local-add-dialog.png" alt="Morpheus 当前本地新建 Thread 对话框真实截图"></button><figcaption><span>真实 baseline</span><span class="src">1728×1085</span></figcaption></figure>
 <h3>要解决的问题</h3>
 <ul class="tight">
-<li><b>树太吵</b>：每节点两行（role / 状态文字 / 计数），11 个节点占满整屏，parent→child 层级被淹没。</li>
-<li><b>「+」没有说明</b>：顶部 + 同时承担新建 Thread 与新建对话，入口靠猜。</li>
-<li><b>云端 tab 空</b>：没有账号条，也没有云端 Agent 列表的加载 / 失败 / 空态表达。</li>
-<li><b>对话区无操作</b>：有「对话」标题但没有新建入口，空态只有一行「暂无对话。」。</li>
+<li><b>tab 行留白</b>：分段 tab 只占左侧一部分，右边空一块再放 +，tab 与内容不连贯。</li>
+<li><b>两套根</b>：本地是 <code>self</code> 根，云端是「云端 AGENT」分组，没有统一的 <code>/</code> root。</li>
+<li><b>+ 位置与语义</b>：+ 放在 tab 行，且本地 / 云端共用一个对话框，云端新建没有独立入口与流程。</li>
+<li><b>云端登录错位</b>：云端登录/账号 UI 已在 Config「账号」页，侧栏不应再前置登录卡片。</li>
+<li><b>树太吵</b>：两行节点（role / 状态 / 计数）淹没 parent→child 层级。</li>
 </ul>
 </section>
 
 <section id="step-01" data-review-step="1" data-review-status="self-checked">
-<h2><span class="n">01</span>本地 tab · 默认展开（整栏）</h2>
-<p class="sub">进入本地 tab：顶部「本地 / 云端」分段（本地选中为白底胶囊）+ 右侧「+」；「本地」段标签下是纯 parent→child 树，每节点只有一行（chevron + 名称），无 role、无状态点、无状态文字、无计数、无分组。当前线程 <code>ui_design_rebuild</code> = 加粗 + 名称前黑点 + 浅灰底 + 左侧 2px 黑条；悬停行 <code>ui_polish</code> 仅浅灰底。树下方细分割线 +「对话」标题（右侧小 +）+ 空态「暂无对话。」；底部「设置」固定。</p>
+<h2><span class="n">01</span>本地 tab · 默认展开：满宽 tab + / root</h2>
+<p class="sub">切到本地 tab：顶部「本地 / 云端」分段铺满整行（本地为白底胶囊，无右侧留白、无独立 +）；下方从唯一 <code>/</code> root 行开始——chevron + 粗体 <code>/</code> + 小灰标签「本地」，行最右是 <code>+</code>（新建本地 Agent）。root 下是纯 parent→child 树，每节点单行（chevron + 名称），无 role、无状态点/文字、无计数、无分组。当前线程 <code>ui_design_rebuild</code> = 加粗 + 黑点 + 浅灰底 + 左侧 2px 黑条；悬停行 <code>ui_polish</code> 仅浅灰底。树下方细分割线 +「对话」标题（右侧小 +）+ 空态「暂无对话。」；底部「设置」固定。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-01-local-default.png" data-caption="本地 tab 默认展开整栏：顶部 本地/云端 分段 + +；本地树单行标签、当前线程高亮；对话 暂无对话。；设置 页脚。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-01-local-default.png" alt="本地 tab 默认展开整栏：顶部 本地/云端 分段 + +；本地树单行标签、当前线程高亮；对话 暂无对话。；设置 页脚。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-01-local-default.png" data-caption="本地 tab 默认展开：满宽 本地/云端 分段（本地选中）；/ 本地 root 行右侧 +；root 下单行树（self 展开，ui_design_rebuild 当前高亮，ui_polish 悬停）；对话 / 暂无对话。；设置 页脚。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-01-local-default.png" alt="本地 tab 默认展开：满宽 本地/云端 分段（本地选中）；/ 本地 root 行右侧 +；root 下单行树（self 展开，ui_design_rebuild 当前高亮，ui_polish 悬停）；对话 / 暂无对话。；设置 页脚。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
 <div class="refbox"><h3>参考 · GitHub 文件树</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树：展开箭头 + 单行名称 + 缩进与细连接线。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树：展开箭头 + 单行名称 + 缩进与细连接线。"></button><p class="stepmeta"><b>采用：</b>单行名称、缩进 + 细连接线、左侧展开箭头，作为 Agent Tree 行样式与层级表达。<br><b>拒绝：</b>不引入文件图标、路径面包屑、状态列。</p></div>
 </div>
 </section>
 
 <section id="step-02" data-review-step="2" data-review-status="self-checked">
-<h2><span class="n">02</span>折叠子树 + 对话列表有内容</h2>
-<p class="sub">点 <code>self</code> 行首 chevron 折叠整棵子树，只收起子节点，不改当前线程与主区；折叠按 threadId 本地记忆。下方「对话」区显示 3 条单行对话（无状态点、无副标题）：选中项「报价流程梳理」= 加粗 + 浅灰底 + 左侧黑条，悬停项「SQL 排查记录」仅浅灰底。</p>
+<h2><span class="n">02</span>折叠 root + 对话列表有内容</h2>
+<p class="sub">点 <code>/</code> root 行首 chevron 折叠整棵树，只收起子节点、不改当前线程与主区；折叠按 tab 本地记忆（本地 root 与云端 root 各自记住）。下方「对话」区显示 3 条单行对话（无状态点、无副标题）：选中项「报价流程梳理」= 加粗 + 浅灰底 + 左侧黑条，悬停项「SQL 排查记录」仅浅灰底。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-02-local-collapsed.png" data-caption="折叠 + 对话列表：self 折叠为单行（chevron 朝右），下方 对话 有 3 条单行对话，选中项高亮，悬停项浅灰底。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-02-local-collapsed.png" alt="折叠 + 对话列表：self 折叠为单行（chevron 朝右），下方 对话 有 3 条单行对话，选中项高亮，悬停项浅灰底。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
-<div class="refbox"><h3>参考 · Codex 左侧导航</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-sidebar.png" data-caption="Codex 桌面端左侧导航：折叠分组后条目收起，当前项高亮不变，列表单行。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-codex-sidebar.png"><img src="assets/ref-codex-sidebar.png" alt="Codex 桌面端左侧导航：折叠分组后条目收起，当前项高亮不变，列表单行。"></button><p class="stepmeta"><b>采用：</b>折叠只影响子树显示；列表项单行、选中高亮与悬停区分。<br><b>拒绝：</b>不做按状态分组、不在列表行内加状态点或计数。</p></div>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-02-local-collapsed.png" data-caption="折叠 + 对话列表：/ root 折叠为单行（chevron 朝右，右侧仍保留 +），下方 对话 3 条单行对话，选中项高亮，悬停项浅灰底。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-02-local-collapsed.png" alt="折叠 + 对话列表：/ root 折叠为单行（chevron 朝右，右侧仍保留 +），下方 对话 3 条单行对话，选中项高亮，悬停项浅灰底。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · Codex 左侧导航</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-sidebar.png" data-caption="Codex 桌面端左侧导航：折叠后条目收起，当前项高亮不变，列表单行。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-codex-sidebar.png"><img src="assets/ref-codex-sidebar.png" alt="Codex 桌面端左侧导航：折叠后条目收起，当前项高亮不变，列表单行。"></button><p class="stepmeta"><b>采用：</b>折叠只影响子树显示；列表项单行、选中高亮与悬停区分。<br><b>拒绝：</b>不做按状态分组、不在列表行内加状态点或计数。</p></div>
 </div>
 </section>
 
 <section id="step-03" data-review-step="3" data-review-status="self-checked">
-<h2><span class="n">03</span>「+」新建菜单：一个入口，两种新建</h2>
-<p class="sub">点顶部「+」展开菜单（按钮进入 active 浅灰底），菜单锚定在 + 下方，三项：新建 Thread / 新建对话 / 关闭。菜单浮在树上方，不改树内容；Esc、点外部或「关闭」收起。</p>
+<h2><span class="n">03</span>本地 Add：root 行 + 打开「新建 Thread」</h2>
+<p class="sub">点本地 root 行的 <code>+</code>（按钮 active 浅灰底）：打开本地 Add 弹窗「新建 Thread」——沿用现有 <code>NewThreadPopover</code> 字段：工作目录（可打开文件夹选择）、Agent 名称、路径预览、threadProvider、modelProvider + model、reasoningEffort + serviceTier，底部「取消 / 创建或打开」。这是本地专用流程，与云端 Add 完全分开。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-03-plus-menu.png" data-caption="+ 菜单展开：+ 按钮 active，下方白色圆角菜单三项：新建 Thread、新建对话、关闭；树与对话区不变。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-03-plus-menu.png" alt="+ 菜单展开：+ 按钮 active，下方白色圆角菜单三项：新建 Thread、新建对话、关闭；树与对话区不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
-<div class="refbox"><h3>参考 · 单一入口 + 菜单</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树/仓库页：单个 + 入口展开新建菜单，动作在菜单里选。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树/仓库页：单个 + 入口展开新建菜单，动作在菜单里选。"></button><p class="stepmeta"><b>采用：</b>一个 + 同时承载两种新建，菜单三项直接动作。<br><b>拒绝：</b>不在树和对话区各放一个含义不同的主按钮，不用弹窗墙。</p></div>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-03-local-add-dialog.png" data-caption="本地 Add 弹窗：/ root 行 + 为 active，右侧白色圆角弹窗「新建 Thread」，字段：工作目录、Agent 名称、路径预览、threadProvider、modelProvider+model、reasoningEffort+serviceTier，底部 取消 / 创建或打开。" data-source="image_gen 视觉稿 · 1536×1024 · 非运行截图"><img src="assets/state-03-local-add-dialog.png" alt="本地 Add 弹窗：/ root 行 + 为 active，右侧白色圆角弹窗「新建 Thread」，字段：工作目录、Agent 名称、路径预览、threadProvider、modelProvider+model、reasoningEffort+serviceTier，底部 取消 / 创建或打开。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1536×1024 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 独立新建流程（标题 + 表单 + 主按钮）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-vercel-new.png" data-caption="Vercel New Project：新建入口打开独立流程，标题 + 说明 + 表单字段 + 主按钮。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-vercel-new.png"><img src="assets/ref-vercel-new.png" alt="Vercel New Project：新建入口打开独立流程，标题 + 说明 + 表单字段 + 主按钮。"></button><p class="stepmeta"><b>采用：</b>独立弹窗承载完整新建流程，字段单列、底部主/次按钮。<br><b>拒绝：</b>不把新建表单塞进树行或对话区，不与云端新建共用同一个弹窗。</p></div>
 </div>
 </section>
 
 <section id="step-04" data-review-step="4" data-review-status="self-checked">
-<h2><span class="n">04</span>新建 Thread 草稿：出现在树顶，提交后成为选中行</h2>
-<p class="sub">菜单点「新建 Thread」：在树顶部插入一行草稿（单行输入，蓝色 focus 边框，默认名「新 Thread」），其余行下移；Enter 提交后草稿变成树顶第一行并设为当前线程（加粗 + 黑点 + 黑条），Esc 取消移除草稿行。现有实现里这步会先打开 <code>NewThreadPopover</code> 对话框；本稿把它收进树顶一行，保持单行密度（见 R 节差异说明）。</p>
+<h2><span class="n">04</span>本地 Add · 校验错误（原位提示）</h2>
+<p class="sub">Agent 名称填了非法值（大写/空格）：输入框红框 + 下方红字「Agent 名称只能包含小写字母、数字和下划线，且不能为 root。」，路径预览同步显示 <code>/Owner Task</code>，主按钮「创建或打开」禁用；不关闭弹窗、不丢已填内容。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-04-new-draft.png" data-caption="新建 Thread 草稿：树顶一行输入框（新 Thread，蓝色 focus 边框），self 及后代下移一行。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-04-new-draft.png" alt="新建 Thread 草稿：树顶一行输入框（新 Thread，蓝色 focus 边框），self 及后代下移一行。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
-<div class="refbox"><h3>参考 · 就地新建</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树/新建文件：新建项就地出现在列表顶部进入命名。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树/新建文件：新建项就地出现在列表顶部进入命名。"></button><p class="stepmeta"><b>采用：</b>新建草稿就地出现在树顶，单行输入，不挤占既有行。<br><b>拒绝：</b>不用全屏/居中大对话框；不把新建表单塞进对话区。</p></div>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-04-local-add-error.png" data-caption="本地 Add 校验错误：Agent 名称红框 + 红字错误，路径预览 /Owner Task，创建或打开 按钮禁用（浅灰）。" data-source="image_gen 视觉稿 · 1536×1024 · 非运行截图"><img src="assets/state-04-local-add-error.png" alt="本地 Add 校验错误：Agent 名称红框 + 红字错误，路径预览 /Owner Task，创建或打开 按钮禁用（浅灰）。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1536×1024 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 字段级校验与禁用主按钮</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-vercel-new.png" data-caption="Vercel New Project：字段不满足条件时主按钮禁用，错误在字段附近提示。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-vercel-new.png"><img src="assets/ref-vercel-new.png" alt="Vercel New Project：字段不满足条件时主按钮禁用，错误在字段附近提示。"></button><p class="stepmeta"><b>采用：</b>错误在字段下方原位红字，主按钮禁用直到合法。<br><b>拒绝：</b>不弹 toast、不清空表单、不在提交后才报错。</p></div>
 </div>
 </section>
 
 <section id="step-05" data-review-step="5" data-review-status="self-checked">
-<h2><span class="n">05</span>云端 tab · 未登录</h2>
-<p class="sub">切到云端 tab：顶部同一条「本地 / 云端」分段（云端选中）+ 同一「+」；下方第一块是账号条卡片（头像占位 / 未登录 / 登录后连接云端 Agent 与对话 / 黑色「登录」）；再下是「云端 AGENT」段与云端 Agent 列表（单行：状态点 + 名称；选中行浅灰底加粗）。未登录时列表仍可见但不发起连接。</p>
+<h2><span class="n">05</span>云端 tab · 未登录：同一 / root，无登录卡片</h2>
+<p class="sub">切到云端 tab：同一条满宽分段（云端选中）；下方仍是唯一 <code>/</code> root 行（标签「云端」，右侧 <code>+</code>）。未登录时 root 下不展示 Agent 列表，只一行灰字「未登录 · 登录后查看云端 Agent」+ 蓝色文字链接「去账号设置」（跳到 Config「账号」页）。侧栏不出现头像、登录按钮、登录表单或账号卡片；底部固定一行「未登录 · 登录后查看云端 Agent / 去账号设置」保持可发现。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-05-cloud-unlogged.png" data-caption="云端 tab 未登录：顶部 云端 选中；账号条卡片 未登录 + 黑色 登录；云端 AGENT 下 客服助手（绿点，选中）/ 发布机器人（灰点）；设置 页脚。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-05-cloud-unlogged.png" alt="云端 tab 未登录：顶部 云端 选中；账号条卡片 未登录 + 黑色 登录；云端 AGENT 下 客服助手（绿点，选中）/ 发布机器人（灰点）；设置 页脚。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
-<div class="refbox"><h3>参考 · 外部浏览器授权</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权：授权在系统浏览器完成，客户端只保留进行中/未登录状态与一个主操作。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权：授权在系统浏览器完成，客户端只保留进行中/未登录状态与一个主操作。"></button><p class="stepmeta"><b>采用：</b>账号条单卡片 + 单主按钮，登录动作交给系统浏览器。<br><b>拒绝：</b>不在侧栏放登录表单、二维码、设备码输入。</p></div>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-05-cloud-unlogged.png" data-caption="云端 tab 未登录：满宽分段 云端 选中；/ 云端 root 行右侧 +；root 下仅一行 未登录 · 登录后查看云端 Agent + 蓝色 去账号设置；无登录卡片；底部 设置 页脚。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-05-cloud-unlogged.png" alt="云端 tab 未登录：满宽分段 云端 选中；/ 云端 root 行右侧 +；root 下仅一行 未登录 · 登录后查看云端 Agent + 蓝色 去账号设置；无登录卡片；底部 设置 页脚。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 登录交给外部流程，客户端只留状态与入口</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 外部授权：登录在浏览器 / 账号页完成，客户端只保留状态与入口。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 外部授权：登录在浏览器 / 账号页完成，客户端只保留状态与入口。"></button><p class="stepmeta"><b>采用：</b>侧栏只保留一行状态 + 一个「去账号设置」入口。<br><b>拒绝：</b>不在侧栏前置登录卡片、头像、登录按钮或表单。</p></div>
 </div>
 </section>
 
 <section id="step-06" data-review-step="6" data-review-status="self-checked">
-<h2><span class="n">06</span>云端 · 登录中（仅账号条变化）</h2>
-<p class="sub">点「登录」调用 <code>window.morpheus.cloudLogin()</code>：账号条副行换为「正在登录…请在浏览器完成授权」，右侧主按钮变文字按钮「取消」；云端 Agent 列表与其余侧栏不变。</p>
+<h2><span class="n">06</span>云端 tab · 已登录：同一 / root 下的云端 Agent 树</h2>
+<p class="sub"><code>cloudStatus()</code> 已登录时：<code>/</code> root 下按 parent→child 展示云端 Agent 树（单行：chevron + 名称；无副标题、无计数、无状态点）。当前打开的云端 Agent <code>客服助手</code> = 加粗 + 黑点 + 浅灰底 + 左侧黑条；其子节点 <code>报价子任务</code> 缩进一级；<code>发布机器人</code> 同级。底部固定一行「已登录 · 马诗麒 / 账号设置」（只读状态 + 链接到 Config 账号页，不在这里做登录/退出）。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-06-cloud-pending.png" data-caption="云端登录中：账号条副行 正在登录…请在浏览器完成授权，右侧 取消；其余不变。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-06-cloud-pending.png" alt="云端登录中：账号条副行 正在登录…请在浏览器完成授权，右侧 取消；其余不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
-<div class="refbox"><h3>参考 · 外部浏览器授权（进行中）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 设备代码授权：客户端只显示进行中与取消，不嵌入登录页。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权：客户端只显示进行中与取消，不嵌入登录页。"></button><p class="stepmeta"><b>采用：</b>进行中只改账号条副行与按钮，列表保持可读。<br><b>拒绝：</b>不弹登录等待页，不显示授权 URL / state / session。</p></div>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-06-cloud-loggedin.png" data-caption="云端 tab 已登录：/ 云端 root 行下是云端 Agent 树（客服助手 展开且当前高亮、报价子任务 子节点、发布机器人 同级）；底部一行 已登录 · 马诗麒 + 蓝色 账号设置；设置 页脚。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-06-cloud-loggedin.png" alt="云端 tab 已登录：/ 云端 root 行下是云端 Agent 树（客服助手 展开且当前高亮、报价子任务 子节点、发布机器人 同级）；底部一行 已登录 · 马诗麒 + 蓝色 账号设置；设置 页脚。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 侧栏内账号状态 + 列表分区</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-sidebar.png" data-caption="Codex 左侧导航：账号与列表在同一侧栏里分区，账号信息单行不抢列表空间。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-codex-sidebar.png"><img src="assets/ref-codex-sidebar.png" alt="Codex 左侧导航：账号与列表在同一侧栏里分区，账号信息单行不抢列表空间。"></button><p class="stepmeta"><b>采用：</b>账号状态压缩成底部一行，列表紧接 root 之下，仍用同一侧栏壳。<br><b>拒绝：</b>不在侧栏展示 session / 过期时间 / 连接明细；不做账号卡片。</p></div>
 </div>
 </section>
 
 <section id="step-07" data-review-step="7" data-review-status="self-checked">
-<h2><span class="n">07</span>云端 · 登录失败（账号条内红字）</h2>
-<p class="sub"><code>cloudLogin()</code> 返回 typed 错误（timeout / state_mismatch / open_failed / not_configured / write_failed）时：账号条保持「未登录」，副行换为红色一句话（按 code 映射），右侧恢复黑色「登录」可直接重试。</p>
+<h2><span class="n">07</span>云端 Add · 步骤 1：基本信息</h2>
+<p class="sub">点云端 root 行的 <code>+</code>（active）：打开云端专用弹窗「新建云端 Agent」——顶部三步条「1 基本信息 · 2 绑定飞书 bot · 3 确认启动」；步骤 1 字段：名称、说明（可选）、初始指令（可选，留空则实例启动后等待第一条消息）；底部「取消 / 下一步：绑定飞书 bot」。与本地 Add 是两个不同弹窗、不同字段集。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-07-cloud-error.png" data-caption="云端登录失败：账号条副行红字 登录超时，请重试，右侧恢复黑色 登录；列表不变。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-07-cloud-error.png" alt="云端登录失败：账号条副行红字 登录超时，请重试，右侧恢复黑色 登录；列表不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
-<div class="refbox"><h3>参考 · 外部浏览器授权（失败原位重试）</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 外部授权：失败在原位提示并可重新发起。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 外部授权：失败在原位提示并可重新发起。"></button><p class="stepmeta"><b>采用：</b>失败只在账号条原位出现并恢复主按钮。<br><b>拒绝：</b>不显示原始 message / URL / session / ticket，不弹 toast 墙。</p></div>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-07-cloud-add-step1.png" data-caption="云端 Add 步骤 1：/ 云端 root 行 + 为 active；弹窗 新建云端 Agent，三步条步骤 1 激活，字段 名称/说明/初始指令，底部 取消 / 下一步：绑定飞书 bot。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-07-cloud-add-step1.png" alt="云端 Add 步骤 1：/ 云端 root 行 + 为 active；弹窗 新建云端 Agent，三步条步骤 1 激活，字段 名称/说明/初始指令，底部 取消 / 下一步：绑定飞书 bot。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 分步新建流程</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-vercel-new.png" data-caption="Vercel New Project：多步新建流程用步骤条 + 单列表单 + 底部主按钮推进。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-vercel-new.png"><img src="assets/ref-vercel-new.png" alt="Vercel New Project：多步新建流程用步骤条 + 单列表单 + 底部主按钮推进。"></button><p class="stepmeta"><b>采用：</b>三步条 + 单列字段 + 底部主/次按钮；名称必填先校验。<br><b>拒绝：</b>不与本地 Add 共用弹窗或字段；不把飞书绑定混进步骤 1。</p></div>
 </div>
 </section>
 
 <section id="step-08" data-review-step="8" data-review-status="self-checked">
-<h2><span class="n">08</span>云端 · 已登录（账号信息 + 退出）</h2>
-<p class="sub"><code>cloudStatus()</code> 返回 <code>loggedIn: true</code>：账号条头像换浅蓝底首字母，标题为 <code>username</code>，副行「已登录云端账号」，右侧文字按钮「退出登录」。列表行可点击打开对应云端对话；「+」在云端 tab 下打开云端新建入口（同菜单，隐藏「新建对话」）。</p>
+<h2><span class="n">08</span>云端 Add · 步骤 1 校验错误</h2>
+<p class="sub">名称留空点「下一步」：名称输入框红框 + 下方红字「请输入名称」，主按钮「下一步：绑定飞书 bot」禁用；说明与初始指令保持可填（占位提示），弹窗不关闭。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-08-cloud-loggedin.png" data-caption="云端已登录：账号条 浅蓝底 马 / 马诗麒 / 已登录云端账号 / 退出登录；云端 AGENT 列表不变。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-08-cloud-loggedin.png" alt="云端已登录：账号条 浅蓝底 马 / 马诗麒 / 已登录云端账号 / 退出登录；云端 AGENT 列表不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
-<div class="refbox"><h3>参考 · 侧栏内账号 + 列表分区</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-codex-sidebar.png" data-caption="Codex 左侧导航：账号与列表在同一侧栏里分区，账号信息单行不抢列表空间。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-codex-sidebar.png"><img src="assets/ref-codex-sidebar.png" alt="Codex 左侧导航：账号与列表在同一侧栏里分区，账号信息单行不抢列表空间。"></button><p class="stepmeta"><b>采用：</b>账号信息收在单卡片，列表紧接其下，仍用同一侧栏壳。<br><b>拒绝：</b>不展示 session / savedAt / 连接明细；不把账号区做成独立页面。</p></div>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-08-cloud-add-error.png" data-caption="云端 Add 校验错误：名称输入框红框 + 红字 请输入名称；下一步：绑定飞书 bot 按钮禁用（浅灰）。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-08-cloud-add-error.png" alt="云端 Add 校验错误：名称输入框红框 + 红字 请输入名称；下一步：绑定飞书 bot 按钮禁用（浅灰）。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 字段级校验与禁用主按钮</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-vercel-new.png" data-caption="Vercel New Project：必填未填时主按钮禁用，错误在字段下方。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-vercel-new.png"><img src="assets/ref-vercel-new.png" alt="Vercel New Project：必填未填时主按钮禁用，错误在字段下方。"></button><p class="stepmeta"><b>采用：</b>名称必填，错误原位红字，主按钮禁用。<br><b>拒绝：</b>不弹 toast、不清空已填字段。</p></div>
 </div>
 </section>
 
 <section id="step-09" data-review-step="9" data-review-status="self-checked">
-<h2><span class="n">09</span>窄宽 + 长列表：单行截断 + tooltip + 内部滚动</h2>
-<p class="sub">侧栏拖窄到约 200px 或名称很长时：树行仍保持单行，名称 <code>text-overflow: ellipsis</code> 截断；悬停或键盘聚焦显示完整名 tooltip（可溢出侧栏右缘）；树区域内部滚动（细滚动条），tab 分段、+、「对话」与「设置」固定不滚。</p>
+<h2><span class="n">09</span>云端 Add · 步骤 2：绑定飞书 bot</h2>
+<p class="sub">步骤 1 合法后进入步骤 2：步骤条「1 基本信息 ✓ · 2 绑定飞书 bot（激活）· 3 确认启动」；两个单选卡：「新建 bot」（在飞书开放平台创建企业自建应用，再粘贴 App ID 与 App Secret）与「复用已有 bot」（复用已有 profile 的 bot 凭据与 user 授权）；底部「上一步 / 取消 / 下一步：确认启动」。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-09-narrow-long.png" data-caption="窄宽长列表：侧栏变窄，长线程名截断为省略号并显示完整名 tooltip；右侧细滚动条；行高不变。" data-source="image_gen 视觉稿 · 778×2022 · 非运行截图"><img src="assets/state-09-narrow-long.png" alt="窄宽长列表：侧栏变窄，长线程名截断为省略号并显示完整名 tooltip；右侧细滚动条；行高不变。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
-<div class="refbox"><h3>参考 · 窄侧栏截断与滚动</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树：窄侧栏内单行文件名截断，列表内部滚动。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树：窄侧栏内单行文件名截断，列表内部滚动。"></button><p class="stepmeta"><b>采用：</b>单行截断 + 内部滚动，行高与密度稳定。<br><b>拒绝：</b>不换行显示第二行、不在行内展开完整长名、不出现横向滚动条。</p></div>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-09-cloud-add-step2.png" data-caption="云端 Add 步骤 2：步骤条 2 激活；两张单选卡 新建 bot（选中）/ 复用已有 bot（未选）；底部 上一步 / 取消 / 下一步：确认启动。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-09-cloud-add-step2.png" alt="云端 Add 步骤 2：步骤条 2 激活；两张单选卡 新建 bot（选中）/ 复用已有 bot（未选）；底部 上一步 / 取消 / 下一步：确认启动。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 外部创建后回填凭据</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 外部授权：bot 凭据在飞书开放平台创建后回到应用粘贴。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 外部授权：bot 凭据在飞书开放平台创建后回到应用粘贴。"></button><p class="stepmeta"><b>采用：</b>两张单选卡整卡可点，选中高亮；步骤条显示已完成 / 当前 / 未到。<br><b>拒绝：</b>不复制飞书创建页；不在步骤 2 展示 user 授权二维码（沿用云端 Agent 管理页的后续步骤）。</p></div>
 </div>
 </section>
 
 <section id="step-10" data-review-step="10" data-review-status="self-checked">
-<h2><span class="n">10</span>云端列表加载失败</h2>
-<p class="sub">云端 Agent 列表加载失败时：账号条不变，列表区原位显示红字「加载失败，请重试」+ 文字按钮「重试」，不弹窗、不清空已登录账号条；重试中列表区显示一行「加载中…」。</p>
+<h2><span class="n">10</span>云端 Add · 步骤 3：确认并启动</h2>
+<p class="sub">步骤 2 选好后进入步骤 3：步骤条「1 ✓ · 2 ✓ · 3 确认启动（激活）」；摘要卡六行：名称 / 说明 / 初始指令 / 飞书 bot / 身份 / 中心服务；底部「上一步 / 取消 / 启动 Agent」。启动后弹窗关闭，新 Agent 以子节点形式出现在云端 root 下并设为当前。</p>
 <div class="pair-wide">
-<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-10-cloud-error.png" data-caption="云端列表加载失败：账号条不变，列表区红字 加载失败，请重试 + 重试 链接。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-10-cloud-error.png" alt="云端列表加载失败：账号条不变，列表区红字 加载失败，请重试 + 重试 链接。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
-<div class="refbox"><h3>参考 · 失败原位重试</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-ms-device.png" data-caption="Microsoft 外部授权：失败原位提示并给出重试入口。" data-source="真实参考截图 · 原归档 cloud-thread-conversation/assets/ref-ms-device.png"><img src="assets/ref-ms-device.png" alt="Microsoft 外部授权：失败原位提示并给出重试入口。"></button><p class="stepmeta"><b>采用：</b>列表失败只在列表区原位表达，账号条独立不受影响。<br><b>拒绝：</b>不清空账号条、不弹错误页、不自动重试。</p></div>
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-10-cloud-add-step3.png" data-caption="云端 Add 步骤 3：步骤条 3 激活；摘要卡六行（名称 报价助手、说明、初始指令 未填写、飞书 bot 客服小助手 · cli_a7f3…9c、身份 bot、中心服务 sia.cp.morpheus_control）；底部 上一步 / 取消 / 启动 Agent。" data-source="image_gen 视觉稿 · 1024×1536 · 非运行截图"><img src="assets/state-10-cloud-add-step3.png" alt="云端 Add 步骤 3：步骤条 3 激活；摘要卡六行（名称 报价助手、说明、初始指令 未填写、飞书 bot 客服小助手 · cli_a7f3…9c、身份 bot、中心服务 sia.cp.morpheus_control）；底部 上一步 / 取消 / 启动 Agent。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 1024×1536 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 确认摘要后执行</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-vercel-new.png" data-caption="Vercel New Project：确认页汇总将要创建的内容后再执行主操作。" data-source="真实参考截图 · 原归档 cloud-agent-console/assets/ref-vercel-new.png"><img src="assets/ref-vercel-new.png" alt="Vercel New Project：确认页汇总将要创建的内容后再执行主操作。"></button><p class="stepmeta"><b>采用：</b>只读摘要卡 + 主按钮执行；可回上一步修改。<br><b>拒绝：</b>不展示 session / 密钥 / 完整 appId；不在确认页再放编辑字段。</p></div>
+</div>
+</section>
+
+<section id="step-11" data-review-step="11" data-review-status="self-checked">
+<h2><span class="n">11</span>窄宽 + 长列表：单行截断 + tooltip + 内部滚动</h2>
+<p class="sub">侧栏拖窄到约 200px 或名称很长时：满宽分段不换行、root 行与树行仍保持单行，名称 <code>text-overflow: ellipsis</code> 截断；悬停或键盘聚焦显示完整名 tooltip（可贴边显示）；树区域内部滚动（细滚动条），tab 分段、root 行、<code>+</code>、「对话」与「设置」固定不滚。</p>
+<div class="pair-wide">
+<figure><p class="label">动作后状态</p><button type="button" class="shot" data-morpheus-review-image="assets/state-11-narrow-long.png" data-caption="窄宽长列表：整张即窄侧栏；满宽分段、/ 本地 root 行 +；长线程名截断并显示完整 tooltip；右侧细滚动条；下方 对话 / 暂无对话。 与 设置 页脚可见。" data-source="image_gen 视觉稿 · 778×2022 · 非运行截图"><img src="assets/state-11-narrow-long.png" alt="窄宽长列表：整张即窄侧栏；满宽分段、/ 本地 root 行 +；长线程名截断并显示完整 tooltip；右侧细滚动条；下方 对话 / 暂无对话。 与 设置 页脚可见。"></button><figcaption><span>状态图</span><span class="src">image_gen 视觉稿 · 778×2022 · 非运行截图</span></figcaption></figure>
+<div class="refbox"><h3>参考 · 窄侧栏截断与滚动</h3><button type="button" class="shot" data-morpheus-review-image="assets/ref-github-tree.png" data-caption="GitHub 文件树：窄侧栏内单行文件名截断，列表内部滚动。" data-source="真实参考截图 · 原归档 agent-tree-redesign/assets/ref-github-tree.png"><img src="assets/ref-github-tree.png" alt="GitHub 文件树：窄侧栏内单行文件名截断，列表内部滚动。"></button><p class="stepmeta"><b>采用：</b>单行截断 + 内部滚动，行高与密度稳定。<br><b>拒绝：</b>不换行显示第二行、不在行内展开完整长名、不出现横向滚动条。</p></div>
 </div>
 </section>
 
@@ -187,33 +199,31 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <div class="tablewrap"><table>
 <thead><tr><th>范围</th><th>契约</th></tr></thead>
 <tbody>
-<tr><td>侧栏壳（固定不滚）</td><td>顶部：窗口拖动条 + 全局操作；「本地 / 云端」分段 tab（现有 <code>.sidebar-tab-list</code>，本地选中白底胶囊）+ 右侧「+」按钮（两个 tab 都显示，同一位置）。底部：「设置」入口（现有 <code>.sidebar-footer</code>，⌘,）。中间是唯一滚动区 <code>.tree-scroll</code>。</td></tr>
-<tr><td>本地 tab 结构</td><td>自上而下：「本地」段标签 → Agent Tree → 1px 分隔线 → 「对话」标题行（左标题 + 右小「+」）→ 对话列表（有内容时）或空态「暂无对话。」。树与对话列表在同一滚动区，整体滚动。</td></tr>
-<tr><td>Agent Tree（沿用 v2）</td><td>纯 parent→child 树；每节点一行 = chevron（仅有子节点行）+ 名称；无 role / agent type 副标题、无状态点、无状态文字、无计数、无状态分组与排序。层级用每层 16px 缩进 + 1px 竖连接线 + 短横肘线。当前线程 = 加粗 + 名称前 6px 黑点 + 浅灰圆角底 + 左侧 2px 黑条；悬停 = 仅浅灰底；focus-visible = 2px 黑色圆角 ring。点击行切换当前线程；点 chevron 只折叠/展开（<code>stopPropagation</code>），折叠状态按 threadId 本地记忆，默认展开。</td></tr>
-<tr><td>对话列表</td><td>与树同样的单行行样式：无状态点、无副标题；选中 = 加粗 + 浅灰底 + 左侧黑条，悬停 = 浅灰底；长名 ellipsis + tooltip；行尾悬停/聚焦显示删除（归档）按钮；空态一行灰字「暂无对话。」；标题行右侧「+」= 新建对话（与顶部「+」菜单里的「新建对话」同一动作）。</td></tr>
-<tr><td>「+」新建菜单</td><td>点「+」展开菜单（按钮 active 浅灰底，<code>aria-expanded</code>）；菜单锚定在 + 下方，白色圆角卡片，项：新建 Thread / 新建对话 / 关闭。云端 tab 下只保留「新建 Thread」（创建云端 Agent，走现有云端新建向导）与「关闭」。Esc、点外部、选「关闭」收起；↑/↓ 在项间移动，Enter 执行。</td></tr>
-<tr><td>新建 Thread 草稿</td><td>选「新建 Thread」后，在树顶插入一行草稿输入（单行、蓝色 focus 边框、默认名「新 Thread」）；Enter 提交 → 调现有新建 Thread 流程，成功后该行成为树顶第一行并设为当前线程；Esc 取消 → 移除草稿行。草稿行不参与折叠与计数。注：现有实现先弹 <code>NewThreadPopover</code> 对话框，本稿改为就地草稿行（见 R 节）。</td></tr>
-<tr><td>云端 tab 结构</td><td>自上而下：账号条卡片 → 「云端 AGENT」段标签 → 云端 Agent 列表。账号条卡片：头像（未登录灰底轮廓 / 已登录浅蓝底首字母）+ 主标题 + 副行 + 右侧单动作；数据源为现有 <code>cloudStatus()</code> / <code>cloudLogin()</code> / <code>cloudLogout()</code>，不新增 IPC，不把 session / ticket / jwt 带到 renderer。</td></tr>
-<tr><td>账号条四态</td><td>未登录：未登录 / 登录后连接云端 Agent 与对话 / 黑色「登录」。登录中：未登录 / 正在登录…请在浏览器完成授权 / 文字「取消」，<code>aria-busy</code>，禁重复触发。失败：未登录 / 红字按 code 映射（timeout→登录超时，请重试；state_mismatch→登录校验失败，请重试；open_failed→无法打开浏览器；not_configured→云端服务未配置；write_failed→无法保存登录状态；其余→登录失败，请重试）/ 黑色「登录」；<code>role="alert"</code>，不显示原始 message。已登录：首字母头像 / username / 已登录云端账号 / 文字「退出登录」；退出失败保留已登录 + 红字「退出失败，请重试」。</td></tr>
-<tr><td>云端 Agent 列表</td><td>单行：6px 状态点（绿=运行中、灰=已停止，沿用现有语义）+ 名称；选中 = 加粗 + 浅灰底（不加黑条，与本地当前线程区分：云端“选中”即打开该云端对话）；无副标题、无计数、无分组标题以外的层级。状态：加载中一行灰字「加载中…」；失败红字「加载失败，请重试」+ 文字「重试」；空态灰字「暂无云端 Agent。」；未登录时仍展示列表但不发起连接，点击行不连接。</td></tr>
-<tr><td>与配置页账号区关系</td><td>Config「账号」页（<code>.morpheus/design/cloud-login-config</code>）仍是登录主入口；侧栏账号条是同源 <code>cloudStatus()</code> 镜像 + 快捷登录，两处状态必须一致。本稿不重做 Config。</td></tr>
-<tr><td>滚动</td><td>只有中间 <code>.tree-scroll</code> 滚动；tab 分段、+、账号条随内容一起滚或固定在顶部？——契约：tab 分段 + + 固定；云端 tab 下账号条与列表同在滚动区（列表很长时账号条可滚出，保持列表空间）。底部「设置」固定。</td></tr>
-<tr><td>窄宽与响应式</td><td>侧栏 200–320px 可拖；窄到 200px 时：分段 tab 与 + 不换行，行高不变，名称 ellipsis 截断，chevron 与连接线位置固定，tooltip 可溢出侧栏右缘，无横向滚动条；悬停删除按钮窄宽时改为始终显示小号图标（或行尾固定 20px 占位），不挤压名称到不可读。</td></tr>
-<tr><td>键盘与 aria</td><td>分段 tab：<code>role="tablist"/"tab"</code> + <code>aria-selected</code>，←/→ 切换；树：<code>role="tree"</code> / <code>treeitem</code> + <code>aria-level/expanded/selected</code> + roving tabindex，↑/↓/←/→/Enter/Space/Home/End；菜单：<code>role="menu"/"menuitem"</code>，↑/↓/Enter/Esc；账号条按钮 Tab 可达，focus-visible 2px 蓝色圆角 ring；草稿输入 Enter 提交 / Esc 取消。</td></tr>
+<tr><td>侧栏壳（固定不滚）</td><td>顶部：窗口拖动条 + 全局操作。其下：「本地 / 云端」满宽分段 tab（两等分铺满整行，选中为白底胶囊，<code>role="tablist"/"tab"</code> + <code>aria-selected</code>，←/→ 切换）；tab 行不再放 <code>+</code>，也不留右侧空白。中间唯一滚动区 <code>.tree-scroll</code>。底部固定：「设置」入口（<code>.sidebar-footer</code>，⌘,）。</td></tr>
+<tr><td>唯一 / root</td><td>每个 tab 的第一行都是 <code>/</code> root 节点：chevron（展开/折叠整棵树）+ 粗体 <code>/</code> + 小灰标签（本地 / 云端）+ 行最右 <code>+</code> 按钮。root 行不可被选为当前线程；<code>+</code> 只存在于 root 行，不再出现在 tab 行、对话标题或树的其他位置（对话区「新建对话」用对话标题行的小 +，见下）。root 的展开/折叠按 tab 记忆（local / cloud 各自一个布尔）。</td></tr>
+<tr><td>本地 Agent Tree</td><td>root 下沿用 v2：纯 parent→child；每节点一行 = chevron（仅有子节点行）+ 名称；无 role / agent type 副标题、无状态点、无状态文字、无计数、无状态分组与排序。层级用每层 16px 缩进 + 1px 竖连接线 + 短横肘线。当前线程 = 加粗 + 名称前 6px 黑点 + 浅灰圆角底 + 左侧 2px 黑条；悬停 = 仅浅灰底；focus-visible = 2px 黑色圆角 ring。点 chevron 只折叠/展开（<code>stopPropagation</code>），折叠状态按 threadId 本地记忆，默认展开。root 下第一层为现有 <code>self</code> 及其后代。</td></tr>
+<tr><td>本地 Add（新建 Thread）</td><td>点本地 root 行 <code>+</code> → 打开本地专用弹窗「新建 Thread」（沿用现有 <code>NewThreadPopover</code> 字段与校验）：工作目录（可打开文件夹选择）、Agent 名称、路径预览、threadProvider、modelProvider + model、reasoningEffort + serviceTier；底部「取消 / 创建或打开」。校验：Agent 名称为空或非法（非小写字母/数字/下划线，或为 root）时字段红框 + 红字「Agent 名称只能包含小写字母、数字和下划线，且不能为 root。」，主按钮禁用。Esc / 点遮罩 / 取消关闭，不丢已填内容（取消即关闭）。提交后弹窗关闭，新 Thread 出现在本地树中并设为当前线程。</td></tr>
+<tr><td>云端 tab · 未登录</td><td>同一 <code>/</code> root（标签「云端」），root 下不显示 Agent 列表；只显示一行灰字「未登录 · 登录后查看云端 Agent」+ 蓝色文字链接「去账号设置」，点击切换到 Config 工作区的「账号」页（<code>.morpheus/design/cloud-login-config</code>）。侧栏底部固定一行同样的状态 + 链接。侧栏不出现头像、登录按钮、登录表单、二维码、退出按钮。云端 root 的 <code>+</code> 在未登录时点击 → 不打开云端 Add 弹窗，改为高亮底部状态行并把焦点移到「去账号设置」链接（或直接跳到 Config「账号」页）。</td></tr>
+<tr><td>云端 tab · 已登录</td><td><code>cloudStatus()</code> 返回 <code>loggedIn: true</code> 时，<code>/</code> root 下按 parent→child 展示云端 Agent 树：每行单行 = chevron（有子节点时）+ 名称；无副标题、无计数、无状态点。当前打开的云端 Agent = 加粗 + 黑点 + 浅灰底 + 左侧黑条（与本地当前线程同一套样式）；点击行打开对应云端对话。底部固定一行「已登录 · &lt;username&gt; / 账号设置」：username 只读，账号设置链接到 Config「账号」页；登录/退出都在 Config 账号页完成，这里不提供退出按钮。加载中：root 下一行灰字「加载中…」；失败：root 下红字「加载失败，请重试」+ 文字「重试」；空：root 下灰字「暂无云端 Agent。」。</td></tr>
+<tr><td>云端 Add（新建云端 Agent）</td><td>点云端 root 行 <code>+</code> → 打开云端专用弹窗「新建云端 Agent」（与本地 Add 不是同一个弹窗、不共用字段）：三步条「1 基本信息 · 2 绑定飞书 bot · 3 确认启动」。步骤 1：名称（必填）、说明（可选）、初始指令（可选，留空则实例启动后等待第一条消息）；名称为空或超长时红框 + 红字「请输入名称」，主按钮「下一步：绑定飞书 bot」禁用。步骤 2：单选卡「新建 bot」/「复用已有 bot」；底部「上一步 / 取消 / 下一步：确认启动」。步骤 3：摘要卡（名称 / 说明 / 初始指令 / 飞书 bot / 身份 / 中心服务）+「上一步 / 取消 / 启动 Agent」；启动后弹窗关闭，新 Agent 出现在云端 root 下并设为当前。Esc / 取消 / 点遮罩关闭；步骤 1 有输入后关闭需确认一次（放弃已填内容？）。云端 Add 的完整绑定与授权细节沿用 <code>.morpheus/design/cloud-agent-console</code>，本稿只定入口、弹窗骨架与步骤 1–3 的呈现。</td></tr>
+<tr><td>对话区（仅本地 tab）</td><td>树下方 1px 分隔线 → 「对话」标题行（左标题 + 右小 +，<code>aria-label="新建对话"</code>，与现有 <code>onCreateChatThread</code> 同一动作）→ 对话列表（单行、无状态点、选中/悬停同树行样式、长名 ellipsis + tooltip、行尾删除）或空态「暂无对话。」。云端 tab 不显示对话区。</td></tr>
+<tr><td>滚动</td><td>只有中间 <code>.tree-scroll</code> 滚动；分段 tab、root 行、底部状态行与「设置」固定不滚。树与对话列表在同一滚动区整体滚动。</td></tr>
+<tr><td>窄宽与响应式</td><td>侧栏 200–320px 可拖；200px 时：满宽分段不换行，root 行 + 与名称不重叠，名称 ellipsis 截断，chevron 与连接线位置固定，tooltip 贴边完整显示，无横向滚动条；行高 32px 不变。</td></tr>
+<tr><td>键盘与 aria</td><td>分段 tab ←/→；树 <code>role="tree"/"treeitem"</code> + <code>aria-level/expanded/selected</code> + roving tabindex，↑/↓/←/→/Enter/Space/Home/End；root 行 <code>aria-level="1"</code>，<code>+</code> 为独立按钮 <code>aria-label="新建本地 Agent"</code> / <code>"新建云端 Agent"</code>；弹窗 <code>role="dialog" aria-modal="true"</code>，Esc 关闭，focus trap，关闭后焦点回 <code>+</code>；账号链接 Tab 可达；focus-visible 2px 蓝色圆角 ring；错误红字 <code>role="alert"</code>。</td></tr>
 </tbody></table></div>
-<div class="note">不改主区对话 UI、云端新建向导内部、Config 工作区、设置弹窗；不改云端连接与登录的 IPC / 主进程逻辑。</div>
+<div class="note">不改主区对话 UI、云端新建向导的绑定/授权细节（沿用 cloud-agent-console）、Config 工作区（沿用 cloud-login-config）、设置弹窗；不改云端连接与登录的 IPC / 主进程逻辑。</div>
 </section>
 
 <section id="brief" data-review-status="self-checked">
 <h2><span class="n">B</span>实现 brief</h2>
 <ul class="tight">
-<li><code>Panels.tsx</code> 侧栏壳保持：<code>.sidebar-global-chrome</code> → <code>.sidebar-section-header</code>（tab 分段 + <code>.sidebar-create-thread-button</code>）→ <code>.tree-scroll</code> → <code>.sidebar-footer</code>。删除云端 tab 下隐藏 + 的分支，云端 tab 同样显示 +。</li>
-<li><code>AgentTree.tsx</code>：按 v2 方向改行渲染——单行 flex（16px chevron 位 + 名称 <code>flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis</code>）；删除 role 文本、状态点、状态文字、根计数、按状态分组/排序逻辑；保留缩进与连接线；当前线程样式 / 悬停 / focus-visible 按 C 节；折叠 state 按 threadId 存 localStorage。</li>
-<li><code>ChatSection</code>：标题行加右侧小 +（<code>aria-label="新建对话"</code>，与顶部 + 菜单「新建对话」同一回调）；行去掉 <code>.chat-inline-status</code> 状态点与 role；选中行沿用当前线程样式；空态「暂无对话。」保留。</li>
-<li>新建菜单：把现有 <code>isCreateMenuOpen</code> 的触发体从仅弹对话框改为先渲染菜单 <code>role="menu"</code>（新建 Thread / 新建对话 / 关闭；云端 tab 仅 新建 Thread / 关闭）；选「新建 Thread」后进入草稿行（<code>draftThreadName</code> state 放在树组件顶部渲染为第一行 input），Enter 调现有 submitNewThreadDraft；Esc 清空。若评估工作量过大，可保留现有 <code>NewThreadPopover</code> 对话框作为第一阶段，草稿行作为第二阶段（见 R 节）。</li>
-<li>云端 tab：在 <code>VirtualRootRow</code> 位置替换为账号条组件（复用 <code>cloud-login-config</code> 的卡片状态机：<code>idle | pending | error(code) | loggedIn(username)</code>，调用现有 <code>window.morpheus.cloudStatus/cloudLogin/cloudLogout</code>）；其下保留现有 <code>CloudAgentSidebar</code> 列表，去掉副标题行与计数，行内只留状态点 + 名称；补加载中 / 失败 + 重试 / 空态三种列表状态。</li>
-<li>样式：段标签 11px 灰；行高 32px；行圆角 8px；选中底 <code>rgba(0,0,0,.06)</code>；hover 底 <code>rgba(0,0,0,.04)</code>；左侧黑条 2px；对话区与树之间 1px 分隔线（左右各 12px 边距）；底部设置栏顶部 1px 分隔线。</li>
-<li>窄宽：侧栏最小宽 200px；标题/名称均 <code>min-width:0</code> + ellipsis；tooltip 用 fixed 定位允许溢出；删除按钮窄宽下常显。</li>
+<li><code>Panels.tsx</code> 侧栏壳：<code>.sidebar-section-header</code> 只保留满宽 <code>.sidebar-tab-list</code>（去掉右侧 <code>.sidebar-actions</code> / <code>.sidebar-create-thread-button</code> 在 tab 行的位置）；<code>.tree-scroll</code> 顶部渲染 <code>RootRow</code>（chevron + <code>/</code> + 标签 + 右侧 <code>+</code>），随后渲染该 tab 的内容（本地：树 + 对话区；云端：状态行 + 云端树）。</li>
+<li><code>AgentTree.tsx</code>：按 v2 改行渲染——单行 flex（16px chevron 位 + 名称 <code>flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis</code>）；删除 role、状态点、状态文字、根计数、按状态分组/排序；保留缩进与连接线；当前线程 / 悬停 / focus-visible 按 C 节；折叠 state 按 threadId 存 localStorage；<code>/</code> root 展开/折叠按 tab 存 localStorage。</li>
+<li>本地 Add：复用现有 <code>NewThreadDialog</code> / <code>NewThreadPopover</code>，入口改为 root 行 <code>+</code>；保留全部字段与 <code>canCreate</code> 校验与错误文案（<code>invalidAgentName</code> 等）。</li>
+<li>云端 Add：新增 <code>CloudAgentCreateDialog</code>（或复用云端 Agent 管理页的向导组件，若已抽出）：<code>role="dialog" aria-modal="true"</code>，三步 state（1 基本信息 / 2 绑定飞书 bot / 3 确认启动）；步骤 1 名称必填校验；步骤 2 两张 radio 卡（新建 bot / 复用已有 bot）；步骤 3 摘要卡；提交调用现有云端新建 API；与本地 Add 不同组件、不同标题。</li>
+<li>云端 tab：删除现有 <code>VirtualRootRow</code> + <code>cloudAgentGroup</code> 的「云端 AGENT」分组标题；<code>cloudStatus()</code> 未登录 → root 下状态行 + 「去账号设置」链接（调现有打开 Config 并切到 <code>account</code> section 的入口，参见 cloud-login-config 实现）；已登录 → <code>CloudAgentSidebar</code> 列表改为单行无副标题，套进树缩进（root 下第一层为顶层 Agent，children 缩进一级）；底部固定状态行「已登录 · username / 账号设置」。</li>
+<li><code>ChatSection</code>：标题行加右侧小 +；行去掉状态点与 role；空态保留「暂无对话。」。</li>
+<li>样式：分段 tab 满宽 <code>display:grid;grid-template-columns:1fr 1fr</code>；root 行高 36px、浅灰底 <code>rgba(0,0,0,.04)</code>、圆角 8px、<code>+</code> 24px 方形按钮；行高 32px；选中底 <code>rgba(0,0,0,.06)</code>；hover 底 <code>rgba(0,0,0,.04)</code>；左侧黑条 2px；对话区与树之间 1px 分隔线；底部设置栏顶部 1px 分隔线。</li>
 <li>不改 <code>electron/cloudAuth.cjs</code>、<code>preload.cjs</code>、<code>main.cjs</code>、<code>electron.d.ts</code>。</li>
 </ul>
 </section>
@@ -223,16 +233,17 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <div class="tablewrap"><table>
 <thead><tr><th>#</th><th>验收项</th><th>验收方式</th><th>对应设计</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>本地 tab：树每节点单行（chevron + 名称），无 role / 状态点 / 状态文字 / 计数 / 状态分组；当前线程、悬停、focus 三态可区分</td><td>安装态截图 + DOM</td><td>步骤 01</td></tr>
-<tr><td>2</td><td>折叠只收子树不改当前线程；折叠按 threadId 本地记忆</td><td>安装态交互</td><td>步骤 02</td></tr>
-<tr><td>3</td><td>对话列表单行无状态点，选中/悬停可区分，空态「暂无对话。」，标题行 + 可新建对话</td><td>安装态截图 + 交互</td><td>步骤 02</td></tr>
-<tr><td>4</td><td>顶部 + 在两 tab 都显示，点开菜单（新建 Thread / 新建对话 / 关闭；云端仅新建 Thread / 关闭），Esc 与点外部可关</td><td>安装态交互 + 键盘</td><td>步骤 03</td></tr>
-<tr><td>5</td><td>新建 Thread 草稿行出现在树顶，Enter 提交后成为选中行，Esc 取消移除</td><td>安装态交互</td><td>步骤 04</td></tr>
-<tr><td>6</td><td>云端 tab：账号条四态（未登录 / 登录中 / 失败红字映射 / 已登录）+ 退出；不出现 URL / session / ticket / 原始 message</td><td>安装态真实登录 + 故障注入</td><td>步骤 05–08</td></tr>
-<tr><td>7</td><td>云端 Agent 列表：单行状态点 + 名称；加载中 / 失败 + 重试 / 空态三态；失败不清空账号条</td><td>安装态 + 故障注入</td><td>步骤 10</td></tr>
-<tr><td>8</td><td>窄宽 200px：单行不换行、ellipsis + tooltip、内部滚动、无横向滚动；设置固定底部</td><td>窄窗 + 长名 fixture</td><td>步骤 09</td></tr>
-<tr><td>9</td><td>键盘与 aria：tab ←/→、树 ↑↓←→ Enter Space Home End、菜单 ↑↓ Enter Esc；aria tree / menu / alert / busy 正确</td><td>键盘走查 + DOM</td><td>C</td></tr>
-<tr><td>10</td><td>侧栏账号条与 Config「账号」页同源 cloudStatus，状态一致</td><td>双入口走查</td><td>C</td></tr>
+<tr><td>1</td><td>分段 tab 满宽铺满整行，右侧无空白、无 +；tab 与下方 root 行紧凑衔接</td><td>安装态截图 + DOM</td><td>步骤 01</td></tr>
+<tr><td>2</td><td>本地 / 云端各自从唯一 <code>/</code> root 行开始展示整棵 Agent Tree；root 行右侧有 <code>+</code>，其他位置不再有新建 Thread 的 +</td><td>安装态截图</td><td>步骤 01 / 05 / 06</td></tr>
+<tr><td>3</td><td>本地树每节点单行（chevron + 名称），无 role / 状态点 / 状态文字 / 计数 / 状态分组；当前线程、悬停、focus 三态可区分</td><td>安装态截图 + DOM</td><td>步骤 01</td></tr>
+<tr><td>4</td><td>折叠 root / 节点只收子树不改当前线程；按 tab / threadId 本地记忆</td><td>安装态交互</td><td>步骤 02</td></tr>
+<tr><td>5</td><td>对话列表单行无状态点，选中/悬停可区分，空态「暂无对话。」，标题行 + 可新建对话</td><td>安装态截图 + 交互</td><td>步骤 02</td></tr>
+<tr><td>6</td><td>点本地 root <code>+</code> 打开「新建 Thread」弹窗（现有字段）；非法 Agent 名称原位红字 + 主按钮禁用；Esc/取消关闭</td><td>安装态交互</td><td>步骤 03–04</td></tr>
+<tr><td>7</td><td>云端未登录：侧栏无登录卡片/按钮/表单；root 下仅状态行 +「去账号设置」；点击跳 Config「账号」页；未登录点 root <code>+</code> 不打开云端 Add</td><td>安装态交互</td><td>步骤 05</td></tr>
+<tr><td>8</td><td>云端已登录：root 下按 parent→child 展示云端 Agent 树（单行、无副标题/计数/状态点）；底部状态行 + 账号设置；加载中/失败重试/空态三态</td><td>安装态 + 故障注入</td><td>步骤 06</td></tr>
+<tr><td>9</td><td>点云端 root <code>+</code> 打开「新建云端 Agent」弹窗（与本地弹窗不同）；步骤 1 名称必填校验、步骤 2 新建/复用 bot、步骤 3 摘要 + 启动；启动后新 Agent 出现在云端 root 下</td><td>安装态交互</td><td>步骤 07–10</td></tr>
+<tr><td>10</td><td>窄宽 200px：满宽分段、root 行与树行单行不换行，ellipsis + tooltip，内部滚动，无横向滚动；设置固定底部</td><td>窄窗 + 长名 fixture</td><td>步骤 11</td></tr>
+<tr><td>11</td><td>键盘与 aria：tab ←/→、树 ↑↓←→ Enter Space Home End、弹窗 Esc + focus trap + 焦点返回；aria tree / dialog / alert 正确</td><td>键盘走查 + DOM</td><td>C</td></tr>
 </tbody></table></div>
 </section>
 
@@ -241,19 +252,20 @@ dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
 <div class="tablewrap"><table>
 <thead><tr><th>参考</th><th>真实来源</th><th>采用</th><th>拒绝</th></tr></thead>
 <tbody>
-<tr><td>GitHub 文件树</td><td><code>ref-github-tree.png</code></td><td>单行名称 + 缩进细连接线 + 就地新建</td><td>文件图标、路径面包屑、状态列</td></tr>
-<tr><td>Codex 桌面端左侧导航</td><td><code>ref-codex-sidebar.png</code></td><td>折叠分组、当前项高亮、账号与列表分区</td><td>时间列、品牌配色、多分组标题</td></tr>
-<tr><td>Microsoft 设备代码授权</td><td><code>ref-ms-device.png</code></td><td>外部浏览器授权、进行中 / 失败原位重试</td><td>设备码输入、应用内登录页</td></tr>
+<tr><td>GitHub 文件树</td><td><code>ref-github-tree.png</code></td><td>单行名称 + 缩进细连接线 + 折叠</td><td>文件图标、路径面包屑、状态列</td></tr>
+<tr><td>Codex 桌面端左侧导航</td><td><code>ref-codex-sidebar.png</code></td><td>折叠分组、当前项高亮、账号状态与列表分区</td><td>时间列、品牌配色、多分组标题</td></tr>
+<tr><td>Microsoft 设备代码授权</td><td><code>ref-ms-device.png</code></td><td>登录/授权交给外部流程，客户端只留状态与入口</td><td>设备码输入、应用内登录页</td></tr>
+<tr><td>Vercel New Project</td><td><code>ref-vercel-new.png</code></td><td>独立新建流程弹窗：标题 + 字段 + 主按钮 / 分步推进</td><td>模板网格、Git 导入</td></tr>
 </tbody></table></div>
 <div class="refgap"><b>证据缺口与残余风险</b>
-1）10 张状态图为 image_gen 视觉稿（基于真实左侧栏 baseline 局部编辑），非运行截图；真实 baseline 为安装态截图（本地 690×2170、云端 696×2094）。概念图省略了部分真实外壳细节（窗口拖动条上的全局标注按钮、云端 tab 实际空态布局），实现以真实组件为准。<br>
-2）步骤 04 概念图画的是「树顶就地草稿行」；现有代码点击新建 Thread 打开的是 <code>NewThreadPopover</code> 对话框。实现可先保留对话框（步骤 04 只保证「新建入口在 + 菜单里」），草稿行作为二期；若坚持一期就地草稿行，需要改 <code>submitNewThreadDraft</code> 调用路径并保留错误提示位置。<br>
-3）取消云端登录没有对应 IPC：主进程 <code>cloudLogin()</code> 会继续等到回调或 3 分钟超时；之后若成功写入，下次 <code>cloudStatus()</code> 刷新才变已登录。需真正中止则另立任务加 cancel 通道。<br>
-4）云端列表的加载中 / 失败态依赖现有 <code>CloudAgentSidebar</code> 的数据源是否暴露 loading/error；当前安装态云端 tab 为空态，实现时若数据源无错误信号，需补一个只读状态，不改协议。<br>
-5）本稿不改主区对话 UI、云端新建向导内部、Config 工作区、设置弹窗；旧 <code>.morpheus/design/agent-tree-redesign</code> 的树方向仅作局部参考，已被本稿替代。<br>
-6）状态图中的「+ 菜单」为新建菜单概念；现有实现 <code>+</code> 直接打开 <code>NewThreadDialog</code>，需按 C 节改为菜单优先。
+1）11 张状态图为 image_gen 视觉稿（基于真实左侧栏 baseline 局部编辑），非运行截图；3 张真实 baseline 为安装态截图（本地 690×2170、云端 696×2094、本地 Add 对话框 1728×1085）。概念图省略了真实外壳细节（窗口拖动条上的全局标注按钮、云端 tab 实际空态布局），实现以真实组件为准。<br>
+2）概念图里 root 行的 <code>/</code> 与标签为视觉示意；实现时 root 行文本固定为 <code>/</code>，右侧小标签用「本地」/「云端」，不显示其他计数或状态。<br>
+3）云端 Add 弹窗的步骤 2 / 3 只画到「新建 bot / 复用已有 bot」与摘要卡；完整的飞书开放平台引导、user 授权二维码与过期处理沿用 <code>.morpheus/design/cloud-agent-console</code>，实现时直接复用其组件与文案。<br>
+4）云端 root 的 <code>+</code> 在未登录时点击的处理（高亮状态行 / 直接跳 Config 账号页）二选一，需用户确认；本稿默认直接跳 Config「账号」页。<br>
+5）云端列表的加载中 / 失败重试态依赖现有 <code>CloudAgentSidebar</code> 数据源是否暴露 loading / error；当前安装态云端 tab 为空态，若数据源无错误信号需补只读状态，不改协议。<br>
+6）本稿不改主区对话 UI、Config 工作区、设置弹窗；旧 <code>.morpheus/design/agent-tree-redesign</code> 的树方向仅作局部参考，已被本稿替代；云端账号登录/退出在 Config「账号」页（<code>.morpheus/design/cloud-login-config</code>）。
 </div>
-<div class="note">自检：2 张真实 baseline、10 张 image_gen 状态图、3 张真实参考截图、1 个共享 lightbox；不设独立 reviewer；不把概念图当作运行态验收。</div>
+<div class="note">自检：3 张真实 baseline、11 张 image_gen 状态图、4 张真实参考截图、1 个共享 lightbox；不设独立 reviewer；不把概念图当作运行态验收。</div>
 </section>
 </main>
 </div>
