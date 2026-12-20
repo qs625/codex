@@ -1,8 +1,6 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawn, spawnSync } = require("node:child_process");
-const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -181,105 +179,6 @@ function readHelperExecutable(appPath) {
     path.join(appPath, "Contents", "MacOS", COMPUTER_USE_HELPER_APP_NAME),
     "utf8",
   );
-}
-
-function writeLineJson(input, message) {
-  input.write(`${JSON.stringify(message)}\n`);
-}
-
-async function waitForLineJsonResponses(child, count) {
-  const responses = [];
-  let stdoutBuffer = "";
-  let stderr = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (chunk) => {
-    stdoutBuffer += chunk;
-    while (stdoutBuffer.includes("\n")) {
-      const newline = stdoutBuffer.indexOf("\n");
-      const line = stdoutBuffer.slice(0, newline);
-      stdoutBuffer = stdoutBuffer.slice(newline + 1);
-      if (line.trim()) {
-        responses.push(JSON.parse(line));
-      }
-    }
-  });
-  child.stderr.on("data", (chunk) => {
-    stderr += chunk;
-  });
-
-  const startedAt = Date.now();
-  while (responses.length < count) {
-    if (child.exitCode !== null) {
-      throw new Error(
-        `helper exited before ${count} responses; exit=${child.exitCode}; stderr=${stderr}`,
-      );
-    }
-    if (Date.now() - startedAt > 5000) {
-      throw new Error(
-        `timed out waiting for ${count} helper responses; received=${responses.length}; stderr=${stderr}`,
-      );
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  return responses;
-}
-
-async function waitForChildExit(child) {
-  if (child.exitCode !== null) {
-    return;
-  }
-  await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(new Error("timed out waiting for helper process to exit"));
-    }, 5000);
-    child.once("exit", () => {
-      clearTimeout(timeout);
-      resolve();
-    });
-    child.once("error", (error) => {
-      clearTimeout(timeout);
-      reject(error);
-    });
-  });
-}
-
-function handleFakeSwiftc(command, args) {
-  if (command !== "swiftc") {
-    return false;
-  }
-  assert.ok(args.some((arg) => arg.endsWith("computerUseMacNative.swift")));
-  assert.ok(args.includes("-framework"));
-  assert.ok(args.includes("AppKit"));
-  assert.ok(args.includes("ApplicationServices"));
-  assert.ok(args.includes("ScreenCaptureKit"));
-  assert.ok(args.includes("Security"));
-  const outputIndex = args.indexOf("-o");
-  assert.notEqual(outputIndex, -1);
-  const targetPath = args[outputIndex + 1];
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.writeFileSync(targetPath, "native-helper", { mode: 0o755 });
-  return true;
-}
-
-function copyFakePackagerExtraResources(args, payload) {
-  const resourcesDir = path.join(payload, "Contents", "Resources");
-  fs.mkdirSync(resourcesDir, { recursive: true });
-  for (const arg of args) {
-    if (!arg.startsWith("--extra-resource=")) {
-      continue;
-    }
-    const source = arg.slice("--extra-resource=".length);
-    fs.cpSync(source, path.join(resourcesDir, path.basename(source)), {
-      recursive: true,
-      dereference: false,
-      verbatimSymlinks: true,
-    });
-  }
-}
-
-function capsulePath(...segments) {
-  return segments.join("/");
 }
 
 function assertStrictHelperIdentityVerification(command, args, target) {
