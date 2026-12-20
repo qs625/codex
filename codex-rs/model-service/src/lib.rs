@@ -66,7 +66,6 @@ pub use compact_client::CompactClient;
 pub use deps::ModelService;
 pub use deps::ModelServiceDeps;
 pub use deps::ModelServiceRuntimeDeps;
-pub use deps::default_http_client;
 pub use memories_client::MemoriesClient;
 pub use model_service_api::BearerAuthProvider;
 pub use model_service_api::BearerAuthProvider as CoreAuthProvider;

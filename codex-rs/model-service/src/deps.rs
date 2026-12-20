@@ -285,10 +285,6 @@ impl HttpClientApi for DefaultHttpClient {
     }
 }
 
-pub fn default_http_client() -> SharedHttpClientApi {
-    Arc::new(DefaultHttpClient::new())
-}
-
 fn request_with_provider_defaults(
     mut request: Request,
     provider: &model_service_api::Provider,

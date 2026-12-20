@@ -133,11 +133,15 @@ fn provider(url: &str) -> ModelProviderInfo {
 }
 
 fn client(state: &Arc<Recording>) -> ModelClient {
+    client_with_provider(state, provider("https://ark-cn-beijing.bytedance.net/api/v3"))
+}
+
+fn client_with_provider(state: &Arc<Recording>, provider: ModelProviderInfo) -> ModelClient {
     ModelClient::new(
         None, SessionId::new(), ThreadId::new(), "fixture".to_string(),
         Arc::new(RecordingFactory(Arc::clone(state))),
         Arc::new(crate::DefaultModelProviderFactory),
-        provider("https://ark-cn-beijing.bytedance.net/api/v3"), SessionSource::Exec,
+        provider, SessionSource::Exec,
         None, HashMap::new(), false, false, None, None,
     )
 }
@@ -480,11 +484,12 @@ async fn ark_cache_provider_switch_retains_non_ark_real_http_wire() {
     drop(ark);
     prompt.input.push(tool_output());
     let other_provider = provider("https://example.test/v1");
-    let mut other = client.new_session_for_provider(None, other_provider.clone());
+    let other_client = client_with_provider(&state, other_provider.clone());
+    let mut other = other_client.new_session();
     consume(&mut other, &prompt).await.unwrap();
     let api_provider = api::model_provider_info_to_api_provider(&other_provider, None);
     let tools = [json!({"type":"function","name":"lookup","parameters":{"type":"object"}})];
-    let expected = other.client.build_responses_request(
+    let expected = other_client.build_responses_request(
         &api_provider, &prompt, Some(&tools), &model(),
         Some(ReasoningEffortConfig::MEDIUM), ReasoningSummaryConfig::None, None,
     ).unwrap();

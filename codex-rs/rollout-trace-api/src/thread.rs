@@ -5,7 +5,6 @@
 //! thread-local event methods here avoids repeatedly plumbing `thread_id`
 //! through session code.
 
-use protocol::protocol::AgentStatus;
 use protocol::protocol::EventMsg;
 use protocol::protocol::SessionSource;
 use serde::Serialize;
@@ -19,8 +18,6 @@ use uuid::Uuid;
 use crate::AgentThreadId;
 use crate::CodeCellTraceContext;
 use crate::TurnId;
-use crate::CompactionId;
-use crate::CompactionTraceContext;
 use crate::InferenceTraceContext;
 use crate::McpCallTraceContext;
 use crate::RawPayloadKind;
@@ -61,14 +58,6 @@ pub struct ThreadStartedTraceMetadata {
     pub provider_name: String,
     pub approval_policy: String,
     pub sandbox_policy: String,
-}
-
-/// Trace-only payload for a child completion notification delivered to its parent.
-#[derive(Serialize)]
-pub struct AgentResultTracePayload<'a> {
-    pub child_agent_path: &'a str,
-    pub message: &'a str,
-    pub status: &'a AgentStatus,
 }
 
 /// No-op capable trace handle for one thread in a rollout bundle.
@@ -252,47 +241,6 @@ impl ThreadTraceContext {
         append_event_warn_best_effort(&context.writer, &context.thread_id, &codex_turn_id, payload);
     }
 
-    /// Emits the v2 child-to-parent completion message as an explicit graph edge.
-    ///
-    /// The notification is runtime delivery from a completed child turn into
-    /// the parent's mailbox, not a tool call executed by the child. Recording it
-    /// directly preserves timing and source without making the reducer infer
-    /// the edge from a later parent prompt snapshot.
-    pub fn record_agent_result_interaction(
-        &self,
-        child_codex_turn_id: impl Into<TurnId>,
-        parent_thread_id: impl Into<AgentThreadId>,
-        payload: &AgentResultTracePayload<'_>,
-    ) {
-        let ThreadTraceContextState::Enabled(context) = &self.state else {
-            return;
-        };
-        let child_codex_turn_id = child_codex_turn_id.into();
-        let parent_thread_id = parent_thread_id.into();
-        let carried_payload = write_json_payload_warn_best_effort(
-            &context.writer,
-            RawPayloadKind::AgentResult,
-            payload,
-        );
-        let context_turn_id = child_codex_turn_id.clone();
-        append_event_warn_best_effort(
-            &context.writer,
-            &context.thread_id,
-            &context_turn_id,
-            RawTraceEventPayload::AgentResultObserved {
-                edge_id: format!(
-                    "edge:agent_result:{}:{child_codex_turn_id}:{parent_thread_id}",
-                    context.thread_id
-                ),
-                child_thread_id: context.thread_id.clone(),
-                child_codex_turn_id,
-                parent_thread_id,
-                message: payload.message.to_string(),
-                carried_payload,
-            },
-        );
-    }
-
     /// Emits a turn-start lifecycle event.
     ///
     /// Most production turn lifecycle wiring lives outside this PR layer, but
@@ -381,32 +329,6 @@ impl ThreadTraceContext {
             Arc::clone(&context.writer),
             context.thread_id.clone(),
             codex_turn_id.into(),
-            model.into(),
-            provider_name.into(),
-        )
-    }
-
-    /// Builds remote-compaction trace context for one checkpoint.
-    ///
-    /// Rollout tracing currently has a first-class checkpoint model only for remote compaction.
-    /// The compact endpoint is a model-facing request whose output replaces live history, so it
-    /// needs both request/response attempt events and a later checkpoint event when processed
-    /// replacement history is installed.
-    pub fn compaction_trace_context(
-        &self,
-        codex_turn_id: impl Into<TurnId>,
-        compaction_id: impl Into<CompactionId>,
-        model: impl Into<String>,
-        provider_name: impl Into<String>,
-    ) -> CompactionTraceContext {
-        let ThreadTraceContextState::Enabled(context) = &self.state else {
-            return CompactionTraceContext::disabled();
-        };
-        CompactionTraceContext::enabled(
-            Arc::clone(&context.writer),
-            context.thread_id.clone(),
-            codex_turn_id.into(),
-            compaction_id.into(),
             model.into(),
             provider_name.into(),
         )
