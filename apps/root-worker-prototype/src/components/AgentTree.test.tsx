@@ -77,6 +77,22 @@ function makeNode(
   };
 }
 
+function findElementByClassName(
+  node: React.ReactNode,
+  className: string,
+): React.ReactElement<{ [key: string]: unknown; className?: string }> | null {
+  if (!React.isValidElement(node)) return null;
+  const element = node as React.ReactElement<{ [key: string]: unknown; className?: string }>;
+  if (typeof element.props.className === "string" && element.props.className.split(" ").includes(className)) {
+    return element;
+  }
+  let found: React.ReactElement<{ [key: string]: unknown; className?: string }> | null = null;
+  React.Children.forEach(element.props.children as React.ReactNode, (child) => {
+    if (!found) found = findElementByClassName(child, className);
+  });
+  return found;
+}
+
 function renderNode(
   node: TreeNode,
   options?: {
@@ -92,7 +108,8 @@ function renderNode(
       deletingThreadIds={new Set(options?.deleting ?? [])}
       node={node}
       depth={options?.depth ?? 0}
-      onArchive={() => {}}
+      onArchiveRootThread={() => {}}
+      onArchiveThread={() => {}}
       onSelect={() => {}}
       onToggle={() => {}}
       onOpenMenu={() => {}}
@@ -101,7 +118,7 @@ function renderNode(
   );
 }
 
-test("AgentTree accessible lifecycle and descendant counts follow locale while raw labels and nodes stay unchanged", () => {
+test("AgentTree keeps localized status and descendant counts in the accessible name only, with no visible status DOM", () => {
   const node = makeNode("raw-owner", { type: "active", activeFlags: ["running"] },
     [makeNode("raw-child", { type: "waiting", reason: "command" })]);
   const raw = JSON.stringify(node);
@@ -111,8 +128,14 @@ test("AgentTree accessible lifecycle and descendant counts follow locale while r
       localeStore.setPreference(locale);
       const markup = renderNode(node);
       assert.match(markup, locale === "en" ? /1 descendant/ : /1 个后代 Agent/);
-      assert.match(markup, locale === "en" ? /aria-label="Active"/ : /aria-label="活跃"/);
+      assert.match(markup, locale === "en" ? /, Active, 1 descendant/ : /, 活跃, 1 个后代 Agent/);
       assert.ok(markup.includes("/raw-owner"));
+      // Visible single-line row: chevron + name only.
+      assert.doesNotMatch(markup, /tree-inline-status/);
+      assert.doesNotMatch(markup, /tree-node-status/);
+      assert.doesNotMatch(markup, /tree-count/);
+      assert.doesNotMatch(markup, /tree-agent-icon/);
+      assert.doesNotMatch(markup, /RobotIcon|robot-icon/);
       assert.equal(JSON.stringify(node), raw);
     }
   } finally { localeStore.setPreference(previousLocale); }
@@ -153,7 +176,7 @@ function assertSelectorsHaveNoAnimation(
   }
 }
 
-test("AgentTreeNode separates identity and lifecycle status while reserving count space", () => {
+test("AgentTreeNode renders a single-line row with selected dot and no visible status, icon, or count", () => {
   const child = makeNode(
     "child-with-a-long-node-name",
     { type: "active", activeFlags: ["running"] },
@@ -187,21 +210,22 @@ test("AgentTreeNode separates identity and lifecycle status while reserving coun
   assert.match(markup, /class="tree-node " style="--depth:2"/);
   assert.match(markup, /class="tree-node " style="--depth:3"/);
   assert.match(markup, /class="tree-node-button selected /);
+  assert.match(markup, /class="tree-node-selected-dot" aria-hidden="true"/);
   assert.match(
     markup,
     /class="tree-node-identity"[\s\S]*<strong title="\/root\/owner_with_a_long_node_name_that_must_truncate">owner_with_a_long_node_name_that_must_truncate<\/strong>[\s\S]*<\/span>/,
   );
   assert.doesNotMatch(markup, /class="tree-node-role"/);
   assert.doesNotMatch(markup, /feature-owner-with-a-long-role-name/);
-  assert.match(
-    markup,
-    /class="tree-node-status">Active<\/span>[\s\S]*class="tree-count">2<\/span>/,
-  );
+  // No visible status text, status dot, robot icon, or descendant count.
+  assert.doesNotMatch(markup, /class="tree-node-status"/);
+  assert.doesNotMatch(markup, /class="tree-count"/);
+  assert.doesNotMatch(markup, /tree-inline-status/);
+  assert.doesNotMatch(markup, /tree-agent-icon/);
   assert.match(
     markup,
     /aria-label="\/root\/owner_with_a_long_node_name_that_must_truncate, Active, 2 descendants"/,
   );
-  assert.match(markup, /tree-inline-status doing[^>]*aria-label="Active"/);
 });
 
 test("AgentTreeNode shows local path segments while preserving canonical identity", () => {
@@ -294,7 +318,7 @@ test("formatAgentTreeDisplayLabel handles roots, trailing slashes, and ordinary 
   assert.equal(formatAgentTreeDisplayLabel("Project Alpha"), "Project Alpha");
 });
 
-test("AgentTreeNode lifecycle text and status dot share the typed status label", () => {
+test("AgentTreeNode keeps the typed lifecycle status only in the accessible name, never as visible status text or dot", () => {
   const cases: Array<[ThreadLifecycleStatus, string, string]> = [
     [{ type: "active", activeFlags: ["running"] }, "doing", "Active"],
     [
@@ -333,14 +357,11 @@ test("AgentTreeNode lifecycle text and status dot share the typed status label",
     const markup = renderNode(makeNode(statusClass, lifecycleStatus));
     assert.match(
       markup,
-      new RegExp(
-        `tree-inline-status ${statusClass}[^>]*aria-label="${statusLabel}"`,
-      ),
+      new RegExp(`aria-label="[^"]*${statusLabel}`),
     );
-    assert.match(
-      markup,
-      new RegExp(`class="tree-node-status">${statusLabel}</span>`),
-    );
+    assert.doesNotMatch(markup, /tree-inline-status/);
+    assert.doesNotMatch(markup, /class="tree-node-status"/);
+    assert.doesNotMatch(markup, new RegExp(`>${statusLabel}<`));
   }
 });
 
@@ -359,10 +380,7 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
     collapsed,
     /aria-label="\/owner, Waiting on subagent, 1 descendant, Deleting"/,
   );
-  assert.match(
-    collapsed,
-    /class="tree-node-status">Waiting on subagent<\/span>/,
-  );
+  assert.doesNotMatch(collapsed, /class="tree-node-status"/);
   assert.doesNotMatch(collapsed, /\/reviewer/);
 
   const placeholder: TreeNode = {
@@ -379,10 +397,8 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
 
   assert.match(placeholderMarkup, /aria-label="pending, Starting worker…"/);
   assert.match(placeholderMarkup, /<strong title="pending">pending<\/strong>/);
-  assert.match(
-    placeholderMarkup,
-    /class="tree-node-status">Starting worker…<\/span>/,
-  );
+  assert.doesNotMatch(placeholderMarkup, /class="tree-node-status"/);
+  assert.doesNotMatch(placeholderMarkup, /class="tree-delete-button"/);
   assert.doesNotMatch(placeholderMarkup, /class="tree-node-role"/);
 });
 
@@ -409,7 +425,7 @@ test("AgentTreeNode expands one level without recursively opening descendants", 
   assert.doesNotMatch(markup, /\/grandchild/);
 });
 
-test("local root rows keep depth-one layout, cwd subtitle, and single-line identity", () => {
+test("local root rows keep depth-one single-line layout and a delete action", () => {
   const projectRoot = {
     ...makeThread(
       "project-root",
@@ -437,12 +453,13 @@ test("local root rows keep depth-one layout, cwd subtitle, and single-line ident
   );
   assert.doesNotMatch(markup, /class="tree-node-role"/);
   assert.doesNotMatch(markup, /project-pm/);
-  assert.match(markup, /class="tree-node-status">Active<\/span>/);
+  assert.doesNotMatch(markup, /class="tree-node-status"/);
   assert.match(markup, /aria-label="Canonical project, Active"/);
   assert.match(markup, /class="tree-delete-button"/);
+  assert.match(markup, /aria-label="Delete thread Canonical project"/);
 });
 
-test("local subagent rows do not expose root delete action", () => {
+test("local subagent rows expose the agent delete button routed to onArchiveThread, not root archive", () => {
   const root = {
     ...makeThread("root", { type: "final", result: { type: "completed" } }),
     source: "cli" as const,
@@ -463,21 +480,111 @@ test("local subagent rows do not expose root delete action", () => {
   const sidebar = buildLocalAgentSidebar([root, child]);
   const childNode = sidebar.roots[0]?.children[0];
   assert.ok(childNode);
-  const markup = renderNode(childNode, { depth: 2 });
-  assert.doesNotMatch(markup, /class="tree-delete-button"/);
+  const archivedRoots: string[] = [];
+  const archivedAgents: string[] = [];
+  const rendered: { element: React.ReactNode } = { element: null };
+  function Harness() {
+    rendered.element = AgentTreeNode({
+      collapsedSet: new Set(),
+      deletingThreadIds: new Set(),
+      node: childNode,
+      depth: 2,
+      onArchiveRootThread: (threadId) => archivedRoots.push(threadId),
+      onArchiveThread: (threadId) => archivedAgents.push(threadId),
+      onSelect: () => {},
+      onToggle: () => {},
+      onOpenMenu: () => {},
+      selectedThreadId: null,
+    });
+    return rendered.element;
+  }
+  const markup = renderToStaticMarkup(<Harness />);
+  assert.match(markup, /class="tree-delete-button"/);
+  assert.match(markup, /aria-label="Delete Agent"/);
+  const deleteButton = findElementByClassName(rendered.element, "tree-delete-button");
+  assert.ok(deleteButton);
+  (deleteButton.props.onClick as (event: { stopPropagation: () => void }) => void)({
+    stopPropagation: () => {},
+  });
+  assert.deepEqual(archivedRoots, []);
+  assert.deepEqual(archivedAgents, ["child"]);
 });
 
-test("thread tree depth and truncation use one stable layout formula", () => {
+test("local root rows route the delete button to onArchiveRootThread", () => {
+  const rootNode = makeNode(
+    "root-alpha",
+    { type: "final", result: { type: "completed" } },
+    [makeNode("owner-alpha", { type: "final", result: { type: "completed" } })],
+    { label: "Alpha project" },
+  );
+  const archivedRoots: string[] = [];
+  const archivedAgents: string[] = [];
+  const rendered: { element: React.ReactNode } = { element: null };
+  function Harness() {
+    rendered.element = AgentTreeNode({
+      collapsedSet: new Set(),
+      deletingThreadIds: new Set(),
+      node: rootNode,
+      depth: 1,
+      onArchiveRootThread: (threadId) => archivedRoots.push(threadId),
+      onArchiveThread: (threadId) => archivedAgents.push(threadId),
+      onSelect: () => {},
+      onToggle: () => {},
+      onOpenMenu: () => {},
+      selectedThreadId: null,
+    });
+    return rendered.element;
+  }
+  const markup = renderToStaticMarkup(<Harness />);
+  assert.match(markup, /aria-label="Delete thread Alpha project"/);
+  const deleteButton = findElementByClassName(rendered.element, "tree-delete-button");
+  assert.ok(deleteButton);
+  (deleteButton.props.onClick as (event: { stopPropagation: () => void }) => void)({
+    stopPropagation: () => {},
+  });
+  assert.deepEqual(archivedRoots, ["root-alpha"]);
+  assert.deepEqual(archivedAgents, []);
+});
+
+test("thread tree depth, VS Code guide geometry, and single-line truncation use one stable formula", () => {
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
-  assert.match(css, /\.tree-node \{[\s\S]*--tree-depth-step: 18px;/);
+  assert.match(css, /\.sidebar \.tree-node \{[\s\S]*--tree-depth-step: 16px;/);
   assert.match(
     css,
-    /\.tree-node \{[\s\S]*--tree-depth-offset: calc\(var\(--depth\) \* var\(--tree-depth-step\)\);/,
+    /\.sidebar \.tree-node \{[\s\S]*--tree-guide-x: calc\(14px \+ \(var\(--depth\) - 1\) \* var\(--tree-depth-step\)\);/,
+  );
+  // Every node owns its guide segment at its own chevron center, ending at
+  // its elbow when it is the last sibling. The root container and each
+  // children group only bridge from the parent chevron center down to their
+  // first node's guide segment.
+  assert.match(
+    css,
+    /\.sidebar \.tree-node-root::before,[\s\S]*\.sidebar \.tree-node-root::after \{[\s\S]*display: none;/,
   );
   assert.match(
     css,
-    /\.tree-node:not\(\.tree-node-root\) > \.tree-node-button \{[\s\S]*width: calc\(100% - var\(--tree-depth-offset\)\);[\s\S]*margin-left: var\(--tree-depth-offset\);/,
+    /\.sidebar \.tree-node::before \{[\s\S]*display: block;[\s\S]*left: var\(--tree-guide-x\);[\s\S]*top: 0;[\s\S]*bottom: 0;[\s\S]*width: 1px;/,
+  );
+  assert.match(
+    css,
+    /\.sidebar \.tree-node:last-child::before \{[\s\S]*bottom: auto;[\s\S]*height: 16px;/,
+  );
+  assert.match(
+    css,
+    /\.sidebar \.local-agent-tree\.has-roots::before \{[\s\S]*left: 14px;[\s\S]*top: -22px;[\s\S]*height: 22px;/,
+  );
+  assert.match(
+    css,
+    /\.sidebar \.tree-node-children::before \{[\s\S]*left: calc\(var\(--tree-guide-x\) \+ var\(--tree-depth-step\)\);[\s\S]*top: -16px;[\s\S]*height: 16px;/,
+  );
+  assert.match(
+    css,
+    /\.sidebar \.tree-node::after \{[\s\S]*left: var\(--tree-guide-x\);[\s\S]*top: 16px;[\s\S]*width: 6px;/,
+  );
+  assert.match(
+    css,
+    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*width: calc\(100% - var\(--tree-guide-x\) - 6px\);[\s\S]*margin-left: calc\(var\(--tree-guide-x\) \+ 6px\);/,
   );
   assert.doesNotMatch(
     css,
@@ -485,10 +592,18 @@ test("thread tree depth and truncation use one stable layout formula", () => {
   );
   assert.match(
     css,
-    /\.tree-node-identity strong \{[\s\S]*flex: 0 1 auto;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap;/,
+    /\.sidebar \.tree-node-identity strong \{[\s\S]*flex: 0 1 auto;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap;/,
   );
   assert.doesNotMatch(css, /\.tree-node-role \{/);
-  assert.match(css, /\.tree-count \{[\s\S]*flex: 0 0 auto;/);
+  // Every tree row reserves the right gutter for the hover delete button.
+  assert.match(
+    css,
+    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*padding: 4px 30px 4px 2px;/,
+  );
+  assert.match(
+    css,
+    /\.sidebar \.tree-node > \.tree-node-row:hover > \.tree-delete-button,[\s\S]*opacity: 1;/,
+  );
 });
 
 test("Done indicators use the shared light neutral token in every row state", () => {

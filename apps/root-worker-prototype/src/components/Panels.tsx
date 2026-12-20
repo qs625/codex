@@ -152,6 +152,7 @@ function SidebarPanelImpl({
   isCreatingChatThread,
   localSidebar,
   onArchiveRootThread,
+  onArchiveThread,
   onArchiveChatThread,
   onCreateChatThread,
   onOpenMenu,
@@ -177,6 +178,7 @@ function SidebarPanelImpl({
   isCreatingChatThread: boolean;
   localSidebar: LocalAgentSidebar;
   onArchiveRootThread: (threadId: string) => void;
+  onArchiveThread: (threadId: string) => void;
   onArchiveChatThread: (threadId: string) => void;
   onCreateChatThread: () => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
@@ -326,6 +328,7 @@ function SidebarPanelImpl({
             deletingThreadIds={deletingThreadIds}
             isCreatingChatThread={isCreatingChatThread}
             onArchiveRootThread={onArchiveRootThread}
+            onArchiveThread={onArchiveThread}
             onArchiveChatThread={onArchiveChatThread}
             onCreateChatThread={onCreateChatThread}
             onOpenMenu={onOpenMenu}
@@ -531,6 +534,7 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   deletingThreadIds,
   isCreatingChatThread,
   onArchiveRootThread,
+  onArchiveThread,
   onArchiveChatThread,
   onCreateChatThread,
   onOpenMenu,
@@ -547,6 +551,7 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   deletingThreadIds: Set<string>;
   isCreatingChatThread: boolean;
   onArchiveRootThread: (threadId: string) => void;
+  onArchiveThread: (threadId: string) => void;
   onArchiveChatThread: (threadId: string) => void;
   onCreateChatThread: () => void;
   onOpenMenu: (menu: TreeMenuState | null) => void;
@@ -631,7 +636,7 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
           createButtonRef={createButtonRef}
         />
         <section
-          className="local-agent-tree"
+          className={`local-agent-tree${localSidebar.roots.length > 0 ? " has-roots" : ""}`}
           aria-label={tComposer("localTab")}
           role="group"
           hidden={rootCollapsed}
@@ -645,7 +650,8 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
                   deletingThreadIds={deletingThreadIds}
                   depth={1}
                   node={root}
-                  onArchive={onArchiveRootThread}
+                  onArchiveRootThread={onArchiveRootThread}
+                  onArchiveThread={onArchiveThread}
                   onSelect={onSelectThread}
                   onToggle={onToggleTreeNode}
                   onOpenMenu={onOpenMenu}

@@ -140,6 +140,7 @@ function renderSidebar(
       isCreatingChatThread={options?.isCreatingChatThread ?? false}
       localSidebar={sidebar}
       onArchiveRootThread={() => {}}
+      onArchiveThread={() => {}}
       onArchiveChatThread={() => {}}
       onCreateChatThread={() => {}}
       onOpenMenu={() => {}}
@@ -1439,7 +1440,11 @@ test("SidebarPanel renders full-width local/cloud tabs, a single / root row with
   assert.match(markup, /class="tree-node " style="--depth:2"[\s\S]*reviewer/);
   assert.match(markup, /aria-label="Delete thread Alpha chat"/);
   assert.doesNotMatch(markup, /aria-label="Delete thread owner_dev"/);
-  assert.match(markup, /class="local-agent-tree"/);
+  // Every local thread row (root + subagents) gets its own hover delete button.
+  assert.match(markup, /aria-label="Delete Subagent Tree"/);
+  assert.match(markup, /aria-label="Delete Agent"/);
+  assert.match(markup, /class="tree-node-row"/);
+  assert.match(markup, /class="local-agent-tree has-roots"/);
   // The Chat section is a separate region below the agent tree.
   assert.match(markup, /class="chat-section"/);
   assert.match(markup, /aria-label="New chat"/);
@@ -1457,7 +1462,7 @@ test("SidebarPanel keeps chat conversations in a separate Chat section below the
   const chatNode = makeNode(makeThread("chat-1", "/chat/cwd", "General Q&A"));
   const markup = renderSidebar(makeLocalSidebar([projectRoot], [chatNode]));
 
-  const treeStart = markup.indexOf('class="local-agent-tree"');
+  const treeStart = markup.indexOf('class="local-agent-tree');
   const chatStart = markup.indexOf('class="chat-section"');
   assert.ok(treeStart >= 0 && chatStart > treeStart);
   // The agent tree holds only project/agent roots — no chat rows.
@@ -1504,6 +1509,7 @@ test("SidebarPanel tab buttons and new-thread button invoke their callbacks", ()
       isCreatingChatThread: false,
       localSidebar: makeLocalSidebar([root]),
       onArchiveRootThread: () => {},
+      onArchiveThread: () => {},
       onArchiveChatThread: () => {},
       onCreateChatThread: () => {},
       onOpenMenu: () => {},
@@ -1604,12 +1610,12 @@ test("SidebarPanel local tab keeps the single root row and hides the tree when c
   ]);
   const markup = renderSidebar(makeLocalSidebar([root]));
   assert.match(markup, /class="sidebar-root-toggle"[^>]*aria-expanded="true"/);
-  assert.match(markup, /class="local-agent-tree" aria-label="Local"/);
+  assert.match(markup, /class="local-agent-tree has-roots" aria-label="Local"/);
   assert.match(markup, /owner_dev/);
   // The root cannot be selected as a thread and has no data-thread-id.
   const rootRow = markup.slice(
     markup.indexOf('data-sidebar-root="local"'),
-    markup.indexOf('class="local-agent-tree"'),
+    markup.indexOf('class="local-agent-tree has-roots"'),
   );
   assert.doesNotMatch(rootRow, /data-thread-id/);
 });
@@ -1630,6 +1636,8 @@ test("SidebarPanel local tab shows an empty state and keeps collapsed subagents 
 
   assert.match(emptyMarkup, /No threads yet\./);
   assert.doesNotMatch(emptyMarkup, /No projects/);
+  // The root guide stub is only drawn when the local tree has roots.
+  assert.match(emptyMarkup, /class="local-agent-tree" aria-label="Local"/);
   assert.match(collapsedMarkup, /aria-expanded="false"/);
   assert.doesNotMatch(collapsedMarkup, /owner_dev/);
   assert.match(selectedMarkup, /data-thread-id="owner-alpha"[^>]*class="[^"]*selected|class="[^"]*selected[^"]*"[^>]*data-thread-id="owner-alpha"/);

@@ -483,34 +483,71 @@
 }
 
 .cloud-agent-sidebar-list {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
+}
+
+/* Same VS Code-style guides as the local tree: every node owns its guide
+   segment at its parent's chevron center and draws its own short elbow; a
+   last sibling stops at its elbow. The list and each children group only
+   bridge from the parent chevron center down to their first node's guide. */
+.cloud-agent-sidebar-list::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: -22px;
+  height: 22px;
+  width: 1px;
+  background: rgba(16, 24, 40, 0.14);
 }
 
 .cloud-agent-sidebar-node {
   position: relative;
+  --cloud-guide-x: calc(14px + var(--cloud-depth, 0) * 16px);
 }
 
 .cloud-agent-sidebar-node::before {
   content: "";
   position: absolute;
-  top: 16px;
+  left: var(--cloud-guide-x);
+  top: 0;
   bottom: 0;
-  left: 14px;
   width: 1px;
-  background: rgba(16, 24, 40, 0.08);
+  background: rgba(16, 24, 40, 0.14);
 }
 
 .cloud-agent-sidebar-node:last-child::before {
-  bottom: 14px;
+  bottom: auto;
+  height: 16px;
+}
+
+.cloud-agent-sidebar-node::after {
+  content: "";
+  position: absolute;
+  left: var(--cloud-guide-x);
+  top: 16px;
+  width: 6px;
+  height: 1px;
+  background: rgba(16, 24, 40, 0.14);
 }
 
 .cloud-agent-sidebar-children {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
+}
+
+.cloud-agent-sidebar-children::before {
+  content: "";
+  position: absolute;
+  left: calc(14px + (var(--cloud-depth, 0) + 1) * 16px);
+  top: -16px;
+  height: 16px;
+  width: 1px;
+  background: rgba(16, 24, 40, 0.14);
 }
 
 .cloud-agent-sidebar-row {
@@ -518,10 +555,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
+  width: calc(100% - var(--cloud-guide-x) - 6px);
   min-height: 32px;
+  margin-left: calc(var(--cloud-guide-x) + 6px);
   box-sizing: border-box;
-  padding: 4px 8px 4px calc(8px + var(--cloud-depth, 0) * 16px);
+  padding: 4px 8px 4px 2px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -571,8 +609,8 @@
   position: absolute;
   top: 5px;
   bottom: 5px;
-  left: 0;
-  width: 2px;
+  left: -10px;
+  width: 3px;
   border-radius: 2px;
   background: #18181b;
 }
@@ -628,9 +666,68 @@
   text-decoration: underline;
 }
 
+/* Sidebar cloud "+" dialog: same centered popup frame as the local New Thread
+   dialog (600px, capped height, internal scroll), single-column wizard. */
 .cloud-agent-create-dialog-root .cloud-agent-wizard-layer {
   position: fixed;
+  inset: 0;
   z-index: 95;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgba(12, 12, 14, 0.32);
+  overflow: auto;
+}
+
+.cloud-agent-create-dialog-root .cloud-agent-wizard {
+  flex: 0 0 auto;
+  width: min(600px, calc(100vw - 32px));
+  max-height: min(720px, calc(100vh - 32px));
+  margin: auto;
+  box-sizing: border-box;
+  padding: 20px 24px 18px;
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.24);
+  overflow: auto;
+}
+
+.cloud-agent-create-dialog-root .cloud-agent-wizard-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cloud-agent-create-dialog-root .cloud-agent-wizard-aside {
+  display: none;
+}
+
+.cloud-agent-create-dialog-root .cloud-agent-steps {
+  gap: 6px;
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.cloud-agent-create-dialog-root .cloud-agent-step {
+  min-width: 0;
+  flex: 0 0 auto;
+}
+
+.cloud-agent-create-dialog-root .cloud-agent-step + .cloud-agent-step::before {
+  width: 14px;
+  margin-right: 0;
+}
+
+.cloud-agent-create-dialog-root .cloud-agent-step-button {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* Narrow viewports wrap the three steps; drop the inter-step connector so a
+   wrapped step never starts with a dangling dash. */
+@media (max-width: 520px) {
+  .cloud-agent-create-dialog-root .cloud-agent-step + .cloud-agent-step::before {
+    display: none;
+  }
 }
 
 .cloud-agent-create-dialog-root .cloud-agent-confirm-layer {

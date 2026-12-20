@@ -672,14 +672,28 @@ body.macos-window-chrome
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(28, 25, 23, 0.18);
+  background: rgba(12, 12, 14, 0.32);
 }
 
+/* Unified popup frame shared with the cloud create dialog: centered card,
+   ~600px wide, capped height with internal scrolling. */
 .new-thread-dialog-shell {
-  width: min(420px, calc(100vw - 32px));
+  width: min(600px, calc(100vw - 32px));
   max-height: min(720px, calc(100vh - 32px));
   overflow: auto;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.24);
   outline: none;
+}
+
+.new-thread-dialog-shell > .sidebar-create-popover {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: none;
+  padding: 20px 24px 18px;
 }
 
 .self-command-layer {
@@ -10606,7 +10620,7 @@ button.input-fact-content {
   gap: 6px;
   min-height: 36px;
   margin-bottom: 4px;
-  padding: 0 6px 0 4px;
+  padding: 0 6px 0 0;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.04);
 }
@@ -10618,7 +10632,7 @@ button.input-fact-content {
   gap: 6px;
   min-width: 0;
   height: 32px;
-  padding: 0 4px;
+  padding: 0 4px 0 6px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -10698,72 +10712,173 @@ button.input-fact-content {
 .agent-tree-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
 }
 
 .local-agent-tree[hidden] {
   display: none;
 }
 
-/* Tree rows: keep the status/icon/count rendering, add the selected bar and
-   connector line required by the redesign. */
+/* VS Code-style single-line tree. Each node owns its guide segment at its
+   parent's chevron center and draws its own short elbow; a last sibling stops
+   at its elbow so the guide never runs past an expanded subtree. Containers
+   only bridge from the parent chevron center down to their first child's guide
+   segment, so collapse/expand, root collapse, tab switches and deep subtrees
+   always restore identical geometry.
+
+   Geometry: tree-scroll content starts 10px inside the sidebar; the root
+   toggle has 6px left padding and a 16px chevron, so the root chevron center
+   sits at 14px from the content edge. Each depth step is 16px = 6px elbow +
+   2px padding + half of the 16px chevron, so a child's chevron center lands
+   exactly on its own guide (and 16px right of its parent's guide). */
+.sidebar .tree-node {
+  --tree-depth-step: 16px;
+  --tree-guide-x: calc(14px + (var(--depth) - 1) * var(--tree-depth-step));
+}
+
 .sidebar .tree-node::before {
+  content: "";
+  position: absolute;
   display: block;
-  left: calc(var(--depth) * 18px + 6px);
-  top: 16px;
-  bottom: 2px;
+  left: var(--tree-guide-x);
+  top: 0;
+  bottom: 0;
   width: 1px;
-  background: rgba(16, 24, 40, 0.08);
+  background: rgba(16, 24, 40, 0.14);
 }
 
+/* The last sibling's guide ends at its own elbow; it must not run beside the
+   subtree that follows it. Non-last siblings keep the guide full-height so it
+   reaches the next sibling. */
 .sidebar .tree-node:last-child::before {
-  bottom: 14px;
+  bottom: auto;
+  height: 16px;
 }
 
-.sidebar .tree-node > .tree-node-button {
+/* Each node's short horizontal elbow from the parent's vertical guide. */
+.sidebar .tree-node::after {
+  content: "";
+  position: absolute;
+  left: var(--tree-guide-x);
+  top: 16px;
+  width: 6px;
+  height: 1px;
+  background: rgba(16, 24, 40, 0.14);
+}
+
+/* The virtual depth-0 wrapper has no elbow or guide of its own. */
+.sidebar .tree-node-root::before,
+.sidebar .tree-node-root::after {
+  display: none;
+}
+
+.sidebar .local-agent-tree {
   position: relative;
-  min-height: 32px;
-  align-items: center;
-  padding: 4px 8px;
-  border-radius: 8px;
 }
 
-.sidebar .tree-node > .tree-node-button.selected {
+/* Root guide stub: starts under the "/" chevron center (22px above this
+   section, since the 36px root row + 4px gap puts the chevron center there)
+   and meets the first top-level node's own guide segment at the section top. */
+.sidebar .local-agent-tree.has-roots::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: -22px;
+  height: 22px;
+  width: 1px;
+  background: rgba(16, 24, 40, 0.14);
+}
+
+.sidebar .tree-node-children {
+  position: relative;
+}
+
+/* Child guide stub: starts at the parent chevron center (16px above this
+   group) and meets the first child's own guide segment at the group top. */
+.sidebar .tree-node-children::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--tree-guide-x) + var(--tree-depth-step));
+  top: -16px;
+  height: 16px;
+  width: 1px;
+  background: rgba(16, 24, 40, 0.14);
+}
+
+.sidebar .tree-node-row {
+  position: relative;
+}
+
+.sidebar .tree-node > .tree-node-row > .tree-node-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% - var(--tree-guide-x) - 6px);
+  min-height: 32px;
+  margin-left: calc(var(--tree-guide-x) + 6px);
+  padding: 4px 30px 4px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+/* Highlight starts after the elbow so the connector stays visible on the
+   selected/hovered row, matching the VS Code tree. */
+.sidebar .tree-node > .tree-node-row > .tree-node-button:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.sidebar .tree-node > .tree-node-row > .tree-node-button.selected {
   background: rgba(0, 0, 0, 0.06);
 }
 
-.sidebar .tree-node > .tree-node-button.selected::before {
+/* Selected bar sits just left of the guide, like the reference tree. */
+.sidebar .tree-node > .tree-node-row > .tree-node-button.selected::before {
   content: "";
   position: absolute;
   top: 5px;
   bottom: 5px;
-  left: 0;
-  width: 2px;
+  left: -10px;
+  width: 3px;
   border-radius: 2px;
   background: #18181b;
 }
 
-.sidebar .tree-node > .tree-node-button.selected .tree-node-identity strong {
+.sidebar .tree-node > .tree-node-row > .tree-node-button.selected .tree-node-identity strong {
   font-weight: 700;
 }
 
-.sidebar .tree-node > .tree-node-button:focus-visible {
+.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible {
   outline: 2px solid #3b6ef5;
   outline-offset: 1px;
 }
 
-.sidebar .tree-node-button:hover {
-  background: rgba(0, 0, 0, 0.04);
+.sidebar .tree-node > .tree-node-row > .tree-node-button:disabled {
+  cursor: progress;
+  opacity: 0.65;
 }
 
 .sidebar .tree-node-leading {
+  flex: 0 0 16px;
   align-items: center;
-  min-width: 40px;
+  gap: 0;
+  min-width: 0;
 }
 
-.sidebar .tree-agent-column {
-  flex-direction: row;
-  gap: 4px;
+.sidebar .tree-toggle,
+.sidebar .tree-spacer {
+  width: 16px;
+  height: 16px;
+}
+
+.sidebar .tree-toggle svg {
+  width: 13px;
+  height: 13px;
 }
 
 .sidebar .tree-node-copy {
@@ -10771,15 +10886,45 @@ button.input-fact-content {
   flex-direction: column;
   justify-content: center;
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sidebar .tree-node-identity {
+  align-items: center;
+  gap: 6px;
 }
 
 .sidebar .tree-node-identity strong {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.sidebar .tree-node-status {
-  font-size: 11px;
-  color: #78716c;
+.sidebar .tree-node-selected-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #18181b;
+}
+
+/* All thread rows (root + every subagent) reveal the delete button on hover or
+   keyboard focus; the name column reserves the right gutter so it never covers
+   the label. */
+.sidebar .tree-node > .tree-node-row:hover > .tree-delete-button,
+.sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-delete-button,
+.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-delete-button,
+.sidebar .tree-node > .tree-node-row > .tree-delete-button:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sidebar .tree-node > .tree-node-row > .tree-delete-button {
+  top: 4px;
+  right: 6px;
 }
 
 .chat-section {
