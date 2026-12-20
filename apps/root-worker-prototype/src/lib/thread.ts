@@ -76,10 +76,10 @@ export function buildAgentTree(
 }
 
 /// Builds the local sidebar data in two separate sections:
-/// - `roots`: the agent tree. Every parentless project root agent becomes a
-///   child of the sidebar's virtual root, and subagents nest under their
-///   client-owned parent edge. There is no project grouping: the cwd folder
-///   name is only a root-row subtitle (cwdLabel).
+/// - `roots`: the local agent tree. Parentless root agents render as top-level
+///   rows under the sidebar's single `/` root row, and subagents nest under
+///   their client-owned parent edge. There is no project grouping or cwd
+///   subtitle.
 /// - `chats`: plain chat conversations (no project cwd / chat-compat cwd),
 ///   kept apart from the agent tree and ordered by most recent activity.
 export function buildLocalAgentSidebar(threads: Thread[]): LocalAgentSidebar {

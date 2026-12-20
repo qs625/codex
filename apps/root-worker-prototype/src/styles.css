@@ -1382,22 +1382,6 @@ body.macos-window-chrome
   box-shadow: none;
 }
 
-.tree-virtual-root {
-  cursor: default;
-  user-select: none;
-}
-
-.tree-virtual-root-button {
-  cursor: default;
-}
-
-.tree-virtual-root-button .tree-node-identity strong {
-  color: #78716c;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
 .tree-delete-button {
   position: absolute;
   top: 7px;

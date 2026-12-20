@@ -269,7 +269,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       if (!conflictRef.current) finishNavigation(nav);
       return;
     }
-    if (dirtyNow() && !(nav.kind === "section" && nav.section === "account")) {
+    if (dirtyNow()) {
       previousFocus.current = document.activeElement instanceof HTMLElement
         && root.current?.contains(document.activeElement) ? document.activeElement : null;
       setPending(nav);

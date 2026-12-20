@@ -986,7 +986,7 @@ export type TreeNode = {
 export type SidebarTab = "local" | "cloud";
 
 export type LocalAgentSidebar = {
-  /** Parentless local root agents (projects/subagents), ordered for display under the virtual root. */
+  /** Parentless local root agents (projects/subagents), ordered for display under the sidebar's single `/` root row. */
   roots: TreeNode[];
   /**
    * Chat conversations (no project cwd / chat-compat cwd), kept apart from the

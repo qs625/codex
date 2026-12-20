@@ -421,12 +421,16 @@ function SidebarPanelImpl({
 
 const ROOT_COLLAPSED_STORAGE_PREFIX = "morpheus:sidebar-root-collapsed:";
 
+function rootCollapsedStorageKey(tab: SidebarTab): string {
+  return `${ROOT_COLLAPSED_STORAGE_PREFIX}${tab}`;
+}
+
 function readRootCollapsed(tab: SidebarTab): boolean {
   if (typeof window === "undefined") {
     return false;
   }
   try {
-    return window.localStorage.getItem(`${ROOT_COLLAPSED_STORAGE_PREFIX}${tab}`) === "true";
+    return window.localStorage.getItem(rootCollapsedStorageKey(tab)) === "true";
   } catch {
     return false;
   }
@@ -438,7 +442,7 @@ function storeRootCollapsed(tab: SidebarTab, collapsed: boolean) {
   }
   try {
     window.localStorage.setItem(
-      `${ROOT_COLLAPSED_STORAGE_PREFIX}${tab}`,
+      rootCollapsedStorageKey(tab),
       collapsed ? "true" : "false",
     );
   } catch {
@@ -563,15 +567,7 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
       }
       return null;
     };
-    return (
-      firstVisible(localSidebar.roots) ??
-      (selectedThreadId &&
-      localSidebar.roots.some((root) => root.threadId === selectedThreadId)
-        ? selectedThreadId
-        : null) ??
-      localSidebar.roots[0]?.threadId ??
-      null
-    );
+    return firstVisible(localSidebar.roots) ?? localSidebar.roots[0]?.threadId ?? null;
   }, [collapsedSet, localSidebar.roots, selectedThreadId]);
   const onTreeKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -679,7 +675,7 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
 });
 
 /// Plain chat conversations, kept in a separate section below the agent tree
-/// (never mixed into the virtual-root tree as root rows).
+/// (never mixed into the agent tree as root rows).
 function ChatSection({
   chatNodes,
   isCreatingChatThread = false,
