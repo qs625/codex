@@ -272,8 +272,16 @@ pub(super) fn stored_thread_from_rollout_item(
     let thread_id = item
         .thread_id
         .or_else(|| thread_id_from_rollout_path(item.path.as_path()))?;
-    let created_at = parse_rfc3339(item.created_at.as_deref()).unwrap_or_else(Utc::now);
-    let updated_at = parse_rfc3339(item.updated_at.as_deref()).unwrap_or(created_at);
+    let created_at = item
+        .created_at
+        .as_deref()
+        .and_then(parse_rfc3339)
+        .unwrap_or_else(Utc::now);
+    let updated_at = item
+        .updated_at
+        .as_deref()
+        .and_then(parse_rfc3339)
+        .unwrap_or(created_at);
     let archived_at = archived.then_some(updated_at);
     let git_info = git_info_from_parts(
         item.git_sha.clone(),
@@ -336,8 +344,8 @@ pub(super) fn set_thread_name_from_title(thread: &mut StoredThread, title: Strin
     thread.name = Some(title);
 }
 
-fn parse_rfc3339(value: Option<&str>) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value?)
+pub(super) fn parse_rfc3339(value: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value)
         .ok()
         .map(|dt| dt.with_timezone(&Utc))
 }

@@ -17,12 +17,12 @@ use state::ThreadMetadata;
 use std::path::PathBuf;
 
 use super::LocalThreadStore;
+use super::helpers::parse_rfc3339;
 use super::helpers::matching_rollout_file_name;
 use super::helpers::rollout_path_is_archived;
 use super::helpers::stored_thread_from_rollout_item;
 use super::live_writer;
 use super::metadata::apply_sqlite_metadata_overlay_to_rollout_thread;
-use super::metadata::parse_rfc3339_non_optional;
 use super::metadata::prefer_rollout_summary_with_sqlite_metadata;
 use super::metadata::read_sqlite_metadata;
 use super::metadata::stored_thread_from_sqlite_metadata;
@@ -986,7 +986,7 @@ fn stored_thread_from_meta_line_with_skills(
     archived: bool,
     skills: Vec<ThreadSkill>,
 ) -> StoredThread {
-    let created_at = parse_rfc3339_non_optional(&meta_line.meta.timestamp).unwrap_or_else(Utc::now);
+    let created_at = parse_rfc3339(&meta_line.meta.timestamp).unwrap_or_else(Utc::now);
     let updated_at = std::fs::metadata(path.as_path())
         .ok()
         .and_then(|meta| meta.modified().ok())
@@ -2601,7 +2601,7 @@ mod tests {
         assert_eq!(thread.model_provider, "rollout-provider");
         assert_eq!(
             thread.created_at,
-            parse_rfc3339_non_optional("2025-01-03T12:00:00Z").unwrap()
+            parse_rfc3339("2025-01-03T12:00:00Z").unwrap()
         );
         assert!(thread.updated_at >= thread.created_at);
         assert_eq!(thread.archived_at, None);

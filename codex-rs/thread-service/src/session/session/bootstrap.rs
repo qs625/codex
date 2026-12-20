@@ -7,20 +7,6 @@ use super::bootstrap_support::stored_head_split;
 use super::*;
 
 impl Session {
-    pub async fn with_cached_approval<K, F, Fut>(
-        &self,
-        tool_name: &str,
-        keys: Vec<K>,
-        fetch: F,
-    ) -> protocol::protocol::ReviewDecision
-    where
-        K: serde::Serialize,
-        F: FnOnce() -> Fut,
-        Fut: std::future::Future<Output = protocol::protocol::ReviewDecision>,
-    {
-        approval_support_impl::with_cached_approval(&self.services, tool_name, keys, fetch).await
-    }
-
     #[expect(clippy::await_holding_invalid_type, reason = "the state lock is held across the skill merge and display update so thread skills change atomically")]
     pub(crate) async fn merge_thread_skills(
         &self,
