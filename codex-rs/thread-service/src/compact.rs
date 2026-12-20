@@ -925,7 +925,7 @@ async fn run_isolated_compact_sampling_inner(
     usage_observer: Option<Arc<dyn model_service_api::ModelUsageObserver>>,
 ) -> ProtocolResult<String> {
     let base_instructions = protocol::models::BaseInstructions {
-        text: sess.base_instructions_for_turn(turn_context).await,
+        text: sess.base_instructions_for_turn().await,
     };
     let prompt = build_prompt(PromptBuildParams {
         input,

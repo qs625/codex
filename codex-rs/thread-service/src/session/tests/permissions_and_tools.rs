@@ -281,7 +281,7 @@ async fn update_role_persists_pending_role_and_applies_after_compact() {
     attach_thread_persistence(&mut session).await;
 
     let result = session
-        .update_role_for_next_turn(
+        .update_role_for_next_compact(
             "Owns the feature end to end.".to_string(),
             "You are the feature owner. Deliver the change and verify it.".to_string(),
         )
@@ -347,7 +347,7 @@ async fn update_role_persists_pending_role_and_applies_after_compact() {
             TurnContextPurpose::Interactive,
         )
         .await;
-    let base_instructions = session.base_instructions_for_turn(&next_turn).await;
+    let base_instructions = session.base_instructions_for_turn().await;
     assert!(
         !base_instructions.contains("You are the feature owner.")
             && !base_instructions.contains("# Agent Role:"),
@@ -368,7 +368,7 @@ async fn update_role_persists_pending_role_and_applies_after_compact() {
         )
         .await
         .expect("compact succeeds");
-    let compacted_base = session.base_instructions_for_turn(&next_turn).await;
+    let compacted_base = session.base_instructions_for_turn().await;
     assert_eq!(
         compacted_base,
         "You are the feature owner. Deliver the change and verify it."
@@ -381,14 +381,14 @@ async fn update_role_keeps_only_latest_pending_until_compact() {
     attach_thread_persistence(&mut session).await;
 
     session
-        .update_role_for_next_turn(
+        .update_role_for_next_compact(
             "Role v1".to_string(),
             "Durable role instructions v1.".to_string(),
         )
         .await
         .expect("first update_role");
     session
-        .update_role_for_next_turn(
+        .update_role_for_next_compact(
             "Role v2".to_string(),
             "Durable role instructions v2.".to_string(),
         )
@@ -422,7 +422,7 @@ async fn update_role_keeps_only_latest_pending_until_compact() {
         .await;
     assert!(
         !session
-            .base_instructions_for_turn(&next_turn)
+            .base_instructions_for_turn()
             .await
             .contains("Durable role instructions v2.")
     );
@@ -440,7 +440,7 @@ async fn update_role_keeps_only_latest_pending_until_compact() {
         )
         .await
         .expect("compact succeeds");
-    let base_instructions = session.base_instructions_for_turn(&next_turn).await;
+    let base_instructions = session.base_instructions_for_turn().await;
     assert_eq!(base_instructions, "Durable role instructions v2.");
     assert!(!base_instructions.contains("Durable role instructions v1."));
 }
@@ -629,7 +629,7 @@ async fn fresh_turn_context_keeps_durable_agent_role_without_role_files() {
         next_turn.developer_instructions.as_deref(),
         Some("Reload developer instructions v1.")
     );
-    let base_instructions = session.base_instructions_for_turn(&next_turn).await;
+    let base_instructions = session.base_instructions_for_turn().await;
     assert!(
         !base_instructions.contains("Reload developer instructions v1."),
         "a pending role must not change the current base before compaction, got {base_instructions:?}"

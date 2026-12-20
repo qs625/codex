@@ -1857,10 +1857,6 @@ pub(super) fn developer_instructions_contains_section(
             .is_some_and(|developer_instructions| developer_instructions.contains(section))
 }
 
-fn format_agent_role_init_context_section(role: &AgentRoleDeveloperInstructions) -> String {
-    role.instructions.trim().to_string()
-}
-
 #[cfg(test)]
 pub(crate) fn initial_tools_display_item(
     prepared_tools_json: &[serde_json::Value],
@@ -2096,8 +2092,6 @@ impl Session {
     /// the model-facing base instructions come from the applied base instead.
     async fn current_agent_role_developer_instructions(
         &self,
-        _turn_context: &TurnContext,
-        _session_source: &SessionSource,
     ) -> Option<AgentRoleDeveloperInstructions> {
         let (instructions, description, role_name) = {
             let state = self.state.lock().await;
@@ -2127,8 +2121,7 @@ impl Session {
 
     /// Resolve the base instructions for this turn. Agent role instructions are
     /// applied to this field only after a successful compaction.
-    pub(crate) async fn base_instructions_for_turn(&self, turn_context: &TurnContext) -> String {
-        let _ = turn_context;
+    pub(crate) async fn base_instructions_for_turn(&self) -> String {
         let state = self.state.lock().await;
         state.session_configuration.base_instructions.clone()
     }
@@ -3514,10 +3507,7 @@ impl Session {
         let separate_guardian_developer_message = is_guardian_reviewer_source(&session_source);
         let agent_role_instructions = match agent_role_instructions_override {
             Some(instructions) => instructions.clone(),
-            None => {
-                self.current_agent_role_developer_instructions(turn_context, &session_source)
-                    .await
-            }
+            None => self.current_agent_role_developer_instructions().await,
         };
         laps.agent_role = laps.lap();
         // Agent role text is carried by the top-level `instructions` field.
@@ -3541,7 +3531,7 @@ impl Session {
                         &mut display_section_drafts,
                         "developer",
                         "agentRole",
-                        format_agent_role_init_context_section(role),
+                        role.instructions.trim().to_string(),
                         Some(InitContextStructured::AgentRole(
                             protocol::protocol::InitContextAgentRoleFact {
                                 name: role.role_name.clone(),
@@ -3572,7 +3562,7 @@ impl Session {
                 &mut display_section_drafts,
                 "developer",
                 "agentRole",
-                format_agent_role_init_context_section(agent_role_instructions),
+                agent_role_instructions.instructions.trim().to_string(),
                 Some(InitContextStructured::AgentRole(
                     protocol::protocol::InitContextAgentRoleFact {
                         name: agent_role_instructions.role_name.clone(),
@@ -3959,12 +3949,8 @@ impl Session {
                     "failed to refresh configured instruction files for compact: {err}"
                 ))
             })?;
-        let session_source = {
-            let state = self.state.lock().await;
-            state.session_configuration.session_source.clone()
-        };
         let agent_role_instructions = self
-            .current_agent_role_developer_instructions(turn_context, &session_source)
+            .current_agent_role_developer_instructions()
             .await;
         let assembled = self
             .build_initial_context_with_overrides(
