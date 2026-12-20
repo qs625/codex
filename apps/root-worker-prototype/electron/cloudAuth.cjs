@@ -17,10 +17,10 @@ const { trimmed, typedError } = require("./textNormalize.cjs");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
-const os = require("node:os");
 const path = require("node:path");
 
 const { resolveControlConfig } = require("./cloudAgentControl.cjs");
+const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 const {
   SESSION_COOKIE_NAME,
   controlWebBase,
@@ -45,11 +45,7 @@ function resolveControlBase(config) {
 
 /// `$MORPHEUS_HOME/cloud-login.json`, mirroring `controlConfigPath`.
 function cloudLoginPath(env = process.env) {
-  const home = trimmed(env.MORPHEUS_HOME) || path.join(
-    trimmed(env.HOME) || os.homedir(),
-    ".morpheus",
-  );
-  return path.join(home, LOGIN_FILE_NAME);
+  return path.join(resolveMorpheusHome(env), LOGIN_FILE_NAME);
 }
 
 function writeLoginFile(filePath, record) {

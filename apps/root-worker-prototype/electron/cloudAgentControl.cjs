@@ -9,6 +9,7 @@
 const { errorMessage } = require("./errorMessage.cjs");
 const { trimmed, typedError } = require("./textNormalize.cjs");
 const { requestControlJson } = require("./cloudControlHttp.cjs");
+const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 // Sandbox provisioning can take well over a minute (observed ~5-13s startup,
@@ -52,11 +53,10 @@ function controlMcpUrl(rawUrl) {
 }
 
 function controlConfigPath(env = process.env) {
-  const home = trimmed(env.MORPHEUS_HOME) || require("node:path").join(
-    trimmed(env.HOME) || require("node:os").homedir(),
-    ".morpheus",
+  return require("node:path").join(
+    resolveMorpheusHome(env),
+    CONTROL_CONFIG_FILE,
   );
-  return require("node:path").join(home, CONTROL_CONFIG_FILE);
 }
 
 /// Reads the optional on-disk config. Returns `{}` when the file is absent and

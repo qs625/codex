@@ -148,6 +148,14 @@ test("controlConfigPath defaults to ~/.morpheus", () => {
     controlConfigPath({ HOME: "/Users/alice", MORPHEUS_HOME: "/custom" }),
     path.join("/custom", "cloud-control.json"),
   );
+  assert.equal(
+    controlConfigPath({ HOME: "/Users/alice", MORPHEUS_HOME: "  /trimmed  " }),
+    path.join("/trimmed", "cloud-control.json"),
+  );
+  assert.equal(
+    controlConfigPath({ HOME: "/Users/alice", MORPHEUS_HOME: "   " }),
+    path.join("/Users/alice", ".morpheus", "cloud-control.json"),
+  );
 });
 
 test("SSE responses resolve by request id", () => {

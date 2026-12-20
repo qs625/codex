@@ -137,6 +137,17 @@ test("control web base strips the MCP suffix from the configured control URL", (
   assert.equal(controlWebBase(""), "");
 });
 
+test("cloudLoginPath trims MORPHEUS_HOME and falls back to HOME", () => {
+  assert.equal(
+    cloudLoginPath({ HOME: "/Users/alice", MORPHEUS_HOME: "  /tmp/custom-home  " }),
+    path.join("/tmp/custom-home", "cloud-login.json"),
+  );
+  assert.equal(
+    cloudLoginPath({ HOME: "/Users/alice", MORPHEUS_HOME: "   " }),
+    path.join("/Users/alice", ".morpheus", "cloud-login.json"),
+  );
+});
+
 test("secrets in URL query strings are redacted from messages", () => {
   assert.equal(
     redactUrls("connect wss://sandbox/?jwt_token=secret-value&x=1 failed"),

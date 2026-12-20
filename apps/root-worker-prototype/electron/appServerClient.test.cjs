@@ -248,6 +248,28 @@ test("app-server environment includes enhanced PATH and MORPHEUS_HOME", () => {
   assert.ok(env.PATH.includes("/usr/local/bin"));
 });
 
+test("app-server environment trims MORPHEUS_HOME and ignores blank overrides", () => {
+  const trimmedEnv = buildAppServerEnvironment(
+    {
+      MORPHEUS_HOME: "  /tmp/trimmed-home  ",
+      HOME: "/Users/alice",
+      PATH: "/usr/bin",
+    },
+    { platform: "darwin", shellPath: "" },
+  );
+  assert.equal(trimmedEnv.MORPHEUS_HOME, "/tmp/trimmed-home");
+
+  const blankEnv = buildAppServerEnvironment(
+    {
+      MORPHEUS_HOME: "   ",
+      HOME: "/Users/alice",
+      PATH: "/usr/bin",
+    },
+    { platform: "darwin", shellPath: "" },
+  );
+  assert.equal(blankEnv.MORPHEUS_HOME, path.join("/Users/alice", ".morpheus"));
+});
+
 test("app-server environment strips Computer Use helper spawn identity", () => {
   const env = buildAppServerEnvironment({
     HOME: "/Users/alice",
