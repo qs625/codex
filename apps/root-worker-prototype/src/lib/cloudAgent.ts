@@ -104,6 +104,8 @@ export type CloudAgentApi = {
   spawnInstance: (input: CloudAgentSpawnInput) => Promise<CloudAgentResult<CloudAgentCreateResult>>;
   startBotSetup: (name: string) => Promise<CloudAgentResult<CloudAgentBotSetupStart>>;
   pollBotSetup: (setupId: string) => Promise<CloudAgentResult<CloudAgentBotSetupPoll>>;
+  /// Legacy control-service helpers kept for the bridge type. The desktop
+  /// conversation flow uses the shared thread transport instead.
   sendInput: (threadId: string, text: string) => Promise<CloudAgentResult<null>>;
   readConversation: (threadId: string) => Promise<CloudAgentResult<unknown>>;
   beginUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;

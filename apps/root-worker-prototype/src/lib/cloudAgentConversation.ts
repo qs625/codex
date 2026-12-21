@@ -1,4 +1,4 @@
-// Conversation projection for the cloud agent detail view.
+// Conversation projection for cloud agent thread payloads.
 //
 // Kept in its own module so the list/wizard path (and the browser harness) does
 // not pull in `lib/conversation`, which imports an Electron-only CJS module.
@@ -6,17 +6,17 @@
 import { buildConversationState } from "./conversation";
 import { foldConversationActivity } from "./conversationActivityFold";
 import { filterConversationCellsForDisplay } from "./conversationPresentation";
+import { extractThreadFromReadPayload } from "./cloudThreadConversation";
 import { normalizeThreadSnapshot } from "./thread";
-import type { ConversationCell, Thread } from "../types";
+import type { ConversationCell } from "../types";
 
 export function projectCloudAgentConversation(
   payload: unknown,
 ): ConversationCell[] {
-  const value = payload as { thread?: Thread } | Thread | null;
-  const rawThread =
-    value && typeof value === "object" && "thread" in value
-      ? (value as { thread?: Thread }).thread
-      : (value as Thread | null);
+  // The console's raw thread endpoint may return the thread at the top level,
+  // wrapped as `{ thread }`, or bundled with `{ effectiveInitContext,
+  // runtimeRestartHistory }`; unwrap all of those shapes.
+  const rawThread = extractThreadFromReadPayload(payload);
   if (!rawThread) {
     throw new Error("no thread payload");
   }

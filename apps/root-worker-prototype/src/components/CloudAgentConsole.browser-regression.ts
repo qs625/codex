@@ -96,8 +96,8 @@ test("wizard step 1 disables next until a name is entered", { timeout: 90_000 },
   });
 });
 
-test("430pt list, wizard and detail do not overflow horizontally", { timeout: 120_000 }, async () => {
-  for (const mode of ["list", "wizard", "detail"]) {
+test("430pt list and wizard do not overflow horizontally", { timeout: 120_000 }, async () => {
+  for (const mode of ["list", "wizard"]) {
     await withHarness(mode, 430, async (page) => {
       await page.waitForTimeout(150);
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -106,18 +106,6 @@ test("430pt list, wizard and detail do not overflow horizontally", { timeout: 12
       assert.equal(bodyWidth, 430, `${mode} body scrollWidth`);
     });
   }
-});
-
-test("430pt detail exposes the rail as a collapsed drawer", { timeout: 90_000 }, async () => {
-  await withHarness("detail", 430, async (page) => {
-    const drawer = page.locator(".cloud-agent-rail-drawer");
-    await drawer.waitFor();
-    assert.equal(await drawer.getAttribute("aria-expanded"), "false");
-    assert.equal(await page.locator(".cloud-agent-rail-cards").isVisible(), false);
-    await drawer.click();
-    assert.equal(await drawer.getAttribute("aria-expanded"), "true");
-    assert.equal(await page.locator(".cloud-agent-rail-cards").isVisible(), true);
-  });
 });
 
 test("Esc closes the wizard and returns focus to the opener", { timeout: 90_000 }, async () => {
@@ -189,32 +177,6 @@ test("canceling a dirty wizard closes immediately and skipping bot leaves it unb
       () => (window as unknown as { cloudAgentSpawnInputs: unknown[] }).cloudAgentSpawnInputs,
     );
     assert.deepEqual(inputs, [{ name: "客服助手", description: "" }]);
-  });
-});
-
-test("a failed instance shows the alert, locks the composer and offers no retry", { timeout: 90_000 }, async () => {
-  await withHarness("detailFailed", 1280, async (page) => {
-    await page.locator(".cloud-agent-alert").waitFor();
-    assert.equal(await page.getByRole("button", { name: "重试启动" }).count(), 0);
-    // A failed instance has no live thread: the composer must be disabled.
-    assert.equal(
-      await page.getByRole("textbox", { name: "以本地身份给这个云端 agent 发指令…" }).isDisabled(),
-      true,
-    );
-    // Hard-failure red is reserved for the status label/alert.
-    const pillColor = await page
-      .locator(".cloud-agent-detail-badges .cloud-agent-status-pill.failed")
-      .evaluate((node) => getComputedStyle(node).color);
-    assert.equal(pillColor, "rgb(185, 28, 28)");
-    assert.match(
-      await page.locator(".cloud-agent-alert").innerText(),
-      /重启暂不可用/,
-    );
-    await page.locator(".cloud-agent-alert").getByRole("button", { name: "刷新" }).click();
-    const calls = await page.evaluate(
-      () => (window as unknown as { cloudAgentCalls: string[] }).cloudAgentCalls,
-    );
-    assert.deepEqual(calls, ["reload"]);
   });
 });
 

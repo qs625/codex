@@ -47,7 +47,25 @@ import { useCloudAgentSnapshot } from "./lib/useCloudAgentSnapshot";
 import { CloudAgentSidebarGroup } from "./components/CloudAgentSidebar";
 import "./components/CloudAgentConsole.css";
 import { createCloudAgentBridgeApi } from "./lib/cloudAgentBridge";
-import { refreshCloudAuthStatus } from "./lib/useCloudAuthStatus";
+import {
+  broadcastCloudAuthChanged,
+  refreshCloudAuthStatus,
+  setCloudAuthStatus,
+  useCloudAuthStatus,
+} from "./lib/useCloudAuthStatus";
+import { cloudLoginErrorMessage } from "./components/ConfigAccount";
+import {
+  cloudThreadDisplayName,
+  cloudThreadIdSet,
+  excludeCloudThreads,
+  resolveCloudThreadRowState,
+} from "./lib/cloudThreadConnection";
+import { useCloudThreadConnections } from "./lib/useCloudThreadConnections";
+import {
+  buildCloudThreadPlaceholder,
+  extractThreadFromReadPayload,
+} from "./lib/cloudThreadConversation";
+import { CloudThreadStatusBar } from "./components/CloudThreadStatusBar";
 import { useI18n } from "./i18n/react";
 import type { AppProductError } from "./i18n/catalogs/app";
 import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
@@ -372,12 +390,17 @@ function gitDiffWorkspaceTabId(targetId: string) {
   return `diff:${targetId}`;
 }
 
-function workspaceTabForThread(thread: Thread): WorkspaceObjectTab {
+function workspaceTabForThread(
+  thread: Thread,
+  cloudRows?: ReadonlyMap<string, { threadId: string; name: string }>,
+): WorkspaceObjectTab {
   const title = getThreadLabel(thread);
+  const resolvedTitle =
+    cloudThreadDisplayName(cloudRows?.get(thread.id), title) ?? title;
   return {
     id: conversationWorkspaceTabId(thread.id),
     kind: "conversation",
-    title,
+    title: resolvedTitle,
     subtitle: isRootThread(thread)
       ? getAgentRoleLabel(thread)
       : getThreadPresenceLabel(thread),
@@ -388,8 +411,11 @@ function workspaceTabForThread(thread: Thread): WorkspaceObjectTab {
 // Metadata-only fingerprint of the conversation tab a thread would produce.
 // Streaming turn/token updates never change these fields, so the workspace-tab
 // sync effect can skip rebuilding its per-thread map on every token.
-function workspaceTabThreadKey(thread: Thread): string {
-  const tab = workspaceTabForThread(thread);
+function workspaceTabThreadKey(
+  thread: Thread,
+  cloudRows?: ReadonlyMap<string, { threadId: string; name: string }>,
+): string {
+  const tab = workspaceTabForThread(thread, cloudRows);
   return JSON.stringify([
     tab.id,
     tab.title,
@@ -505,6 +531,7 @@ function App() {
   const clientOperationRef = useRef<ClientPerformanceOperation | null>(null);
   const clientProjectedThreadRef = useRef<Thread | null>(null);
   const { t, locale } = useI18n("app");
+  const { t: tCloud } = useI18n("cloudAgent");
   const [workspace, setWorkspace] = useState("");
   const [threads, setThreads] = useState<Thread[]>([]);
   const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(
@@ -531,11 +558,157 @@ function App() {
   const configWorkspaceRef = useRef<ConfigWorkspaceHandle>(null);
   const cloudAgentApiRef = useRef(createCloudAgentBridgeApi());
   const cloudAgentApi = cloudAgentApiRef.current;
-  const [cloudAgentSelectedThreadId, setCloudAgentSelectedThreadId] =
-    useState<string | null>(null);
   const [cloudAgentCreateDialogOpen, setCloudAgentCreateDialogOpen] =
     useState(false);
   const cloudAgentSnapshot = useCloudAgentSnapshot(cloudAgentApi);
+  const cloudAuth = useCloudAuthStatus();
+  const cloudThreadConnections = useCloudThreadConnections();
+  const cloudThreadConnectionsRef = useRef(cloudThreadConnections);
+  cloudThreadConnectionsRef.current = cloudThreadConnections;
+  const [cloudThreadLoginPending, setCloudThreadLoginPending] = useState(false);
+  // Cloud thread ids are remembered once seen so a thread keeps its cloud
+  // identity (and stays out of the local tree) even after the list is cleared
+  // on logout or a transient list failure.
+  const [knownCloudThreadIds, setKnownCloudThreadIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const derivedCloudThreadIds = useMemo(
+    () =>
+      cloudThreadIdSet(
+        cloudAgentSnapshot.rows,
+        cloudThreadConnections.connectedThreadIds,
+      ),
+    [cloudAgentSnapshot.rows, cloudThreadConnections.connectedThreadIds],
+  );
+  useEffect(() => {
+    if (derivedCloudThreadIds.size === 0) {
+      return;
+    }
+    setKnownCloudThreadIds((current) => {
+      let changed = false;
+      for (const id of derivedCloudThreadIds) {
+        if (!current.has(id)) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) {
+        return current;
+      }
+      const next = new Set(current);
+      for (const id of derivedCloudThreadIds) {
+        next.add(id);
+      }
+      return next;
+    });
+  }, [derivedCloudThreadIds]);
+  const cloudThreadIds = useMemo(() => {
+    if (derivedCloudThreadIds.size === 0) {
+      return knownCloudThreadIds;
+    }
+    if (knownCloudThreadIds.size === 0) {
+      return derivedCloudThreadIds;
+    }
+    let merged: Set<string> | null = null;
+    for (const id of derivedCloudThreadIds) {
+      if (!knownCloudThreadIds.has(id)) {
+        if (!merged) {
+          merged = new Set(knownCloudThreadIds);
+        }
+        merged.add(id);
+      }
+    }
+    return merged ?? knownCloudThreadIds;
+  }, [derivedCloudThreadIds, knownCloudThreadIds]);
+  const cloudThreadIdsRef = useRef<Set<string>>(cloudThreadIds);
+  cloudThreadIdsRef.current = cloudThreadIds;
+  const cloudRowById = useMemo(
+    () => new Map(cloudAgentSnapshot.rows.map((row) => [row.threadId, row])),
+    [cloudAgentSnapshot.rows],
+  );
+  const cloudRowByIdRef = useRef(cloudRowById);
+  cloudRowByIdRef.current = cloudRowById;
+  const cloudAuthRef = useRef(cloudAuth);
+  cloudAuthRef.current = cloudAuth;
+  const cloudReadOnlyLoadedRef = useRef<Set<string>>(new Set());
+  const cloudReadOnlyLoadingRef = useRef<Set<string>>(new Set());
+  const pendingOpenCloudThreadIdRef = useRef<string | null>(null);
+  const selectedCloudRow = selectedThreadId
+    ? (cloudRowById.get(selectedThreadId) ?? null)
+    : null;
+  const selectedCloudThread = Boolean(
+    selectedThreadId && cloudThreadIds.has(selectedThreadId),
+  );
+  const selectedCloudComposerBlocked = useMemo(() => {
+    if (!selectedCloudThread || !selectedThreadId) {
+      return false;
+    }
+    const connection = cloudThreadConnections.connectionFor(selectedThreadId);
+    const state = resolveCloudThreadRowState({
+      row: selectedCloudRow,
+      connection,
+      loggedIn: cloudAuth.state === "loggedIn",
+    });
+    return !state.canSend;
+  }, [
+    cloudAuth.state,
+    cloudThreadConnections,
+    selectedCloudRow,
+    selectedCloudThread,
+    selectedThreadId,
+  ]);
+  const selectedCloudComposerBlockedReason = useMemo(() => {
+    if (!selectedCloudThread || !selectedThreadId) {
+      return null;
+    }
+    if (cloudAuth.state !== "loggedIn") {
+      return tCloud("cloudThreadLoginRequired");
+    }
+    const connection = cloudThreadConnections.connectionFor(selectedThreadId);
+    const state = resolveCloudThreadRowState({
+      row: selectedCloudRow,
+      connection,
+      loggedIn: true,
+    });
+    if (state.readOnlyReason === "stopped") {
+      return tCloud("cloudThreadReadOnlyStopped");
+    }
+    if (state.readOnlyReason === "failed") {
+      return tCloud("cloudThreadReadOnlyFailed");
+    }
+    if (state.connection.status === "connecting") {
+      return tCloud("cloudThreadSendBlockedConnecting");
+    }
+    if (state.connection.status === "disconnected") {
+      return tCloud("cloudThreadSendBlockedDisconnected");
+    }
+    return tCloud("cloudThreadSendBlockedUnconnected");
+  }, [
+    cloudAuth.state,
+    cloudThreadConnections,
+    selectedCloudRow,
+    selectedCloudThread,
+    selectedThreadId,
+    tCloud,
+  ]);
+  const selectedCloudConnectionStatus = selectedThreadId
+    ? cloudThreadConnections.connectionFor(selectedThreadId)?.status
+    : undefined;
+  useEffect(() => {
+    if (selectedCloudConnectionStatus === "connected") {
+      setThreadSelectionActivation((current) => current + 1);
+    }
+  }, [selectedCloudConnectionStatus, selectedThreadId]);
+  const previousCloudAuthStateRef = useRef(cloudAuth.state);
+  useEffect(() => {
+    const previous = previousCloudAuthStateRef.current;
+    previousCloudAuthStateRef.current = cloudAuth.state;
+    if (previous === "loggedIn" && cloudAuth.state !== "loggedIn") {
+      void cloudThreadConnectionsRef.current.disconnectAll();
+    } else if (previous !== "loggedIn" && cloudAuth.state === "loggedIn") {
+      void cloudThreadConnectionsRef.current.refreshStatus();
+    }
+  }, [cloudAuth.state]);
   const [errorState, setError] = useState<string | AppProductError | UiError | null>(null);
   const error = appErrorText(errorState);
   const [threadTreeExpansionPreferences, setThreadTreeExpansionPreferences] =
@@ -775,7 +948,9 @@ function App() {
     availableSkills,
     refreshSkills: refreshAvailableSkills,
   } = useProjectResourcesController({
-    cwd: selectedThread?.cwd ?? null,
+    // Cloud threads live in a sandbox; local skills under their (empty) cwd
+    // are not a local project resource.
+    cwd: selectedCloudThread ? null : (selectedThread?.cwd ?? null),
     onInitialError: (resourceError) => setError(toErrorMessage(resourceError)),
     selectionKey: selectedThreadId,
   });
@@ -874,12 +1049,18 @@ function App() {
   // streaming token (which only changes turn content) does not rebuild the
   // 350+ entry map and re-run setWorkspaceTabs on every batch.
   const workspaceTabThreadsKey = useMemo(
-    () => threads.map(workspaceTabThreadKey).join("\u0001"),
-    [threads],
+    () =>
+      threads
+        .map((thread) => workspaceTabThreadKey(thread, cloudRowById))
+        .join("\u0001"),
+    [threads, cloudRowById],
   );
   useEffect(() => {
     const tabsByThreadId = new Map(
-      threads.map((thread) => [thread.id, workspaceTabForThread(thread)]),
+      threads.map((thread) => [
+        thread.id,
+        workspaceTabForThread(thread, cloudRowById),
+      ]),
     );
     setWorkspaceTabs(
       (current) =>
@@ -1032,17 +1213,19 @@ function App() {
     const selectionGeneration = selectedThreadGenerationRef.current;
     const selectionChanged =
       selectionReadGenerationRef.current !== selectionGeneration;
-    const action = decideThreadSelectionAction({
-      selectedThreadId,
-      hasLocalThread: threads.some((thread) => thread.id === selectedThreadId),
-      isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
-      isSubscribed: subscribedThreadIdsRef.current.has(selectedThreadId),
-      isLoading: loadingThreadIdsRef.current.has(selectedThreadId),
-      hasLiveCache: liveThreadIdsRef.current.has(selectedThreadId),
-      isHydrationStale:
-        staleThreadHydrationIdsRef.current.has(selectedThreadId),
-      selectionChanged,
-    });
+    const action = cloudThreadHydrationAllowed(selectedThreadId)
+      ? decideThreadSelectionAction({
+          selectedThreadId,
+          hasLocalThread: threads.some((thread) => thread.id === selectedThreadId),
+          isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
+          isSubscribed: subscribedThreadIdsRef.current.has(selectedThreadId),
+          isLoading: loadingThreadIdsRef.current.has(selectedThreadId),
+          hasLiveCache: liveThreadIdsRef.current.has(selectedThreadId),
+          isHydrationStale:
+            staleThreadHydrationIdsRef.current.has(selectedThreadId),
+          selectionChanged,
+        })
+      : "none";
     if (selectionChanged) {
       selectionReadGenerationRef.current = selectionGeneration;
     }
@@ -1144,7 +1327,7 @@ function App() {
     toggleDirectory: handleToggleTreeDirectory,
   } = useFileTreeController({
     collapsed: isRightPanelCollapsed,
-    cwd: selectedThread?.cwd ?? null,
+    cwd: selectedCloudThread ? null : (selectedThread?.cwd ?? null),
     formatError: toErrorMessage,
     previewActive: rightPanelView === "preview",
     threadId: selectedThreadId,
@@ -1394,15 +1577,21 @@ function App() {
   // status, parentage, grouping) — never on turn content. Key on exactly those
   // fields so a snapshot that only updates conversation turns keeps the same
   // key and the (expensive) sidebar tree is reused instead of re-rendered.
+  // Cloud threads share the conversation panel but never appear in the local
+  // tree: the local sidebar is built from a filtered copy.
+  const localSidebarThreads = useMemo(
+    () => excludeCloudThreads(threads, cloudThreadIds),
+    [threads, cloudThreadIds],
+  );
   const sidebarStructureKey = useMemo(
-    () => threads.map(buildSidebarStructureKey).join("\u0001"),
-    [threads],
+    () => localSidebarThreads.map(buildSidebarStructureKey).join("\u0001"),
+    [localSidebarThreads],
   );
   const localSidebar = useMemo(
-    () => buildLocalAgentSidebar(threads),
-    // `threads` is intentionally read through `sidebarStructureKey`: when only
-    // turn content changed, the key is unchanged and the previous sidebar is
-    // reused. `locale` re-runs the build so localized labels refresh.
+    () => buildLocalAgentSidebar(localSidebarThreads),
+    // `localSidebarThreads` is intentionally read through `sidebarStructureKey`:
+    // when only turn content changed, the key is unchanged and the previous
+    // sidebar is reused. `locale` re-runs the build so localized labels refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sidebarStructureKey, locale],
   );
@@ -1637,6 +1826,7 @@ function App() {
 
   function scheduleThreadIdleUnsubscribe(threadId: string) {
     if (
+      cloudThreadIdsRef.current.has(threadId) ||
       threadId === selectedThreadIdRef.current ||
       !subscribedThreadIdsRef.current.has(threadId) ||
       hasPendingApprovalRequestForThread(threadId) ||
@@ -1682,6 +1872,12 @@ function App() {
   }
 
   async function ensureThreadSubscribed(threadId: string) {
+    if (
+      cloudThreadIdsRef.current.has(threadId) &&
+      !cloudThreadHydrationAllowed(threadId)
+    ) {
+      return false;
+    }
     // A `loadThread` read for this thread may already be pending. That read
     // includes turns and, for a live thread, establishes the conversation
     // listener, so it also satisfies the subscription need. Waiting on it
@@ -1995,6 +2191,8 @@ function App() {
       threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
       removeRunConfigThreads([threadId]);
       projectCompletionNotifiedThreadIdsRef.current.delete(threadId);
+      cloudReadOnlyLoadedRef.current.delete(threadId);
+      cloudReadOnlyLoadingRef.current.delete(threadId);
     }
     clearComposerDraftsForThreads(threadIdSet);
     for (const threadId of threadIdSet) {
@@ -2350,6 +2548,18 @@ function App() {
     queueForNextTurn: boolean;
   }) {
     const threadId = selectedThreadId;
+    if (threadId && cloudThreadIdsRef.current.has(threadId)) {
+      const row = cloudRowByIdRef.current.get(threadId) ?? null;
+      const connection = cloudThreadConnectionsRef.current.connectionFor(threadId);
+      const cloudState = resolveCloudThreadRowState({
+        row,
+        connection,
+        loggedIn: cloudAuthRef.current.state === "loggedIn",
+      });
+      if (!cloudState.canSend) {
+        return;
+      }
+    }
     const draftToSend = getComposerDraft(composerDraftsRef.current, threadId);
     if (
       !threadId ||
@@ -2860,6 +3070,222 @@ function App() {
     setSelectedThreadId(threadId);
   }
 
+  // --- Cloud threads -------------------------------------------------------
+  //
+  // A cloud thread is just another conversation once the main process has a
+  // remote app-server connection for it. Clicking a cloud row (sidebar or
+  // console list) opens that conversation workspace tab; signing in is an
+  // explicit user action and connecting is the only thing that touches the
+  // control service.
+
+  function ensureCloudThreadPlaceholder(threadId: string): boolean {
+    const existing = threadsRef.current.find((thread) => thread.id === threadId);
+    if (existing) {
+      return true;
+    }
+    const row = cloudRowByIdRef.current.get(threadId) ?? null;
+    if (!row) {
+      return false;
+    }
+    const placeholder = buildCloudThreadPlaceholder({
+      threadId,
+      name: cloudThreadDisplayName(row, null),
+    });
+    // Register the placeholder synchronously so the very next selection effect
+    // sees the thread in the shared `threads` array.
+    const next = upsertThreadWithPending(threadsRef.current, placeholder);
+    threadsRef.current = next;
+    setThreads(next);
+    return true;
+  }
+
+  function openCloudThreadConversation(threadId: string) {
+    if (!cloudThreadIdsRef.current.has(threadId)) {
+      return;
+    }
+    ensureCloudThreadPlaceholder(threadId);
+    // A cloud thread never uses the local hydration placeholder: the remote
+    // read is driven by the connection state. Reset any stale selection
+    // markers left over from the previously selected local thread.
+    if (selectedThreadIdRef.current !== threadId) {
+      selectedThreadGenerationRef.current += 1;
+      threadSubscriptionRef.current.dropOtherHydrations(threadId);
+      threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
+      setIsSelectedThreadHydrationStale(false);
+      setIsLoadingThread(false);
+      setThreadSelectionActivation((current) => current + 1);
+    }
+    openConversationWorkspaceTab(threadId);
+    setSelectedThreadId(threadId);
+    setSidebarTab("cloud");
+  }
+
+  async function loadCloudThreadReadOnly(threadId: string) {
+    if (
+      cloudReadOnlyLoadingRef.current.has(threadId) ||
+      cloudReadOnlyLoadedRef.current.has(threadId)
+    ) {
+      return;
+    }
+    cloudReadOnlyLoadingRef.current.add(threadId);
+    try {
+      // A stopped/failed instance has no sandbox app-server to connect to, so
+      // read its history from the control service's thread route instead.
+      const result = await cloudAgentApiRef.current.readConversation(threadId);
+      if (!result.ok) {
+        return;
+      }
+      const thread = extractThreadFromReadPayload(result.data);
+      if (!thread) {
+        return;
+      }
+      cloudReadOnlyLoadedRef.current.add(threadId);
+      const normalized = normalizeThreadSnapshot({
+        ...thread,
+        id: thread.id ?? threadId,
+      });
+      markThreadLoaded(threadId);
+      setThreads((current) =>
+        replaceThreadWithPending(current, normalized),
+      );
+    } catch {
+      // A read-only instance may be gone; keep whatever history is loaded.
+    } finally {
+      cloudReadOnlyLoadingRef.current.delete(threadId);
+    }
+  }
+
+  async function connectCloudThreadForConversation(threadId: string) {
+    if (!threadId) {
+      return;
+    }
+    const before = cloudThreadConnectionsRef.current.connectionFor(threadId);
+    const reconnecting =
+      before?.status === "disconnected" || before?.status === "failed";
+    const outcome = await cloudThreadConnectionsRef.current.connect(threadId);
+    if (!outcome.ok) {
+      return;
+    }
+    const row = cloudRowByIdRef.current.get(threadId) ?? null;
+    if (row?.status === "stopped" || row?.status === "failed") {
+      await loadCloudThreadReadOnly(threadId);
+      return;
+    }
+    if (reconnecting) {
+      // Turns may have advanced while the socket was down; drop the loaded
+      // markers so the shared selection effect re-reads the authoritative
+      // remote history instead of showing a stale snapshot.
+      loadedThreadIdsRef.current.delete(threadId);
+      liveThreadIdsRef.current.delete(threadId);
+      staleThreadHydrationIdsRef.current.add(threadId);
+    }
+    // The shared selection effect hydrates the remote thread through the
+    // unified `thread/read` path (which routes by thread id in main).
+    setThreadSelectionActivation((current) => current + 1);
+  }
+
+  function openCloudThread(threadId: string) {
+    if (!threadId) {
+      return;
+    }
+    openCloudThreadConversation(threadId);
+    const auth = cloudAuthRef.current;
+    if (auth.state !== "loggedIn") {
+      return;
+    }
+    const row = cloudRowByIdRef.current.get(threadId) ?? null;
+    const connection = cloudThreadConnectionsRef.current.connectionFor(threadId);
+    const state = resolveCloudThreadRowState({
+      row,
+      connection,
+      loggedIn: true,
+    });
+    if (state.readOnly) {
+      void loadCloudThreadReadOnly(threadId);
+      return;
+    }
+    if (state.connection.status === "connecting") {
+      return;
+    }
+    if (
+      state.connection.status === "connected" &&
+      loadedThreadIdsRef.current.has(threadId)
+    ) {
+      return;
+    }
+    void connectCloudThreadForConversation(threadId);
+  }
+
+  // A freshly created cloud instance only becomes clickable after the list
+  // refresh lands; open it as soon as its row appears.
+  useEffect(() => {
+    const pendingId = pendingOpenCloudThreadIdRef.current;
+    if (!pendingId) {
+      return;
+    }
+    if (!cloudRowById.has(pendingId)) {
+      return;
+    }
+    pendingOpenCloudThreadIdRef.current = null;
+    openCloudThread(pendingId);
+  }, [cloudRowById]);
+
+  async function loginCloudThread() {
+    if (cloudThreadLoginPending) {
+      return;
+    }
+    const bridge =
+      typeof window === "undefined" ? undefined : window.codexDesktop;
+    if (!bridge?.cloudLogin) {
+      setError(cloudLoginErrorMessage("not_configured"));
+      return;
+    }
+    setCloudThreadLoginPending(true);
+    setError(null);
+    try {
+      const result = await bridge.cloudLogin();
+      if (result?.ok) {
+        setCloudAuthStatus({
+          state: "loggedIn",
+          username: result.username?.trim() || null,
+        });
+        broadcastCloudAuthChanged();
+        await cloudThreadConnectionsRef.current.refreshStatus();
+        const threadId = selectedThreadIdRef.current;
+        if (threadId && cloudThreadIdsRef.current.has(threadId)) {
+          const row = cloudRowByIdRef.current.get(threadId) ?? null;
+          if (row?.status === "stopped" || row?.status === "failed") {
+            void loadCloudThreadReadOnly(threadId);
+          } else {
+            void connectCloudThreadForConversation(threadId);
+          }
+        }
+      } else {
+        setError(cloudLoginErrorMessage(result?.code));
+      }
+    } catch {
+      setError(cloudLoginErrorMessage(undefined));
+    } finally {
+      setCloudThreadLoginPending(false);
+    }
+  }
+
+  /// A cloud thread is only hydrated from its remote app-server once the main
+  /// process holds a connection for it. Before that (signed out, connecting,
+  /// disconnected, or a read-only stopped/failed instance) the shared
+  /// conversation panel must not issue a local `thread/read`.
+  function cloudThreadHydrationAllowed(threadId: string): boolean {
+    if (!cloudThreadIdsRef.current.has(threadId)) {
+      return true;
+    }
+    const row = cloudRowByIdRef.current.get(threadId) ?? null;
+    if (row?.status === "stopped" || row?.status === "failed") {
+      return false;
+    }
+    const connection = cloudThreadConnectionsRef.current.connectionFor(threadId);
+    return connection?.status === "connected";
+  }
+
   function prepareThreadSelectionHydration(threadId: string) {
     selectedThreadGenerationRef.current += 1;
     // Selections that moved on cannot have their hydration reused by the new
@@ -2868,6 +3294,7 @@ function App() {
     threadSubscriptionRef.current.dropOtherHydrations(threadId);
     threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
     const requiresHydration =
+      cloudThreadHydrationAllowed(threadId) &&
       decideThreadSelectionAction({
         selectedThreadId: threadId,
         hasLocalThread: threads.some((thread) => thread.id === threadId),
@@ -2953,23 +3380,29 @@ function App() {
         if (!payload.status.connected) {
           outputSummary?.invalidate();
           clearAllThreadUnsubscribeTimers();
-          subscribedThreadIdsRef.current.clear();
+          for (const threadId of [...subscribedThreadIdsRef.current]) {
+            if (!cloudThreadIdsRef.current.has(threadId)) {
+              subscribedThreadIdsRef.current.delete(threadId);
+            }
+          }
           return;
         }
         if (!selectedThreadId) {
           return;
         }
-        const action = decideThreadSelectionAction({
-          selectedThreadId,
-          hasLocalThread: Boolean(selectedThread),
-          isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
-          isSubscribed: subscribedThreadIdsRef.current.has(selectedThreadId),
-          isLoading: loadingThreadIdsRef.current.has(selectedThreadId),
-          hasLiveCache: liveThreadIdsRef.current.has(selectedThreadId),
-          isHydrationStale:
-            staleThreadHydrationIdsRef.current.has(selectedThreadId),
-          selectionChanged: false,
-        });
+        const action = cloudThreadHydrationAllowed(selectedThreadId)
+          ? decideThreadSelectionAction({
+              selectedThreadId,
+              hasLocalThread: Boolean(selectedThread),
+              isLoaded: loadedThreadIdsRef.current.has(selectedThreadId),
+              isSubscribed: subscribedThreadIdsRef.current.has(selectedThreadId),
+              isLoading: loadingThreadIdsRef.current.has(selectedThreadId),
+              hasLiveCache: liveThreadIdsRef.current.has(selectedThreadId),
+              isHydrationStale:
+                staleThreadHydrationIdsRef.current.has(selectedThreadId),
+              selectionChanged: false,
+            })
+          : "none";
         if (action === "readAndSubscribe") {
           void loadThread(selectedThreadId);
         }
@@ -2986,6 +3419,21 @@ function App() {
       const { method, params } = payload.notification;
 
       switch (method) {
+        case "cloud/threadConnection/changed": {
+          const notification = params as {
+            threadId?: string;
+            connected?: boolean;
+            reason?: string | null;
+          };
+          if (typeof notification?.threadId === "string" && notification.threadId) {
+            cloudThreadConnectionsRef.current.handleConnectionEvent({
+              threadId: notification.threadId,
+              connected: Boolean(notification.connected),
+              reason: notification.reason ?? null,
+            });
+          }
+          break;
+        }
         case "thread/started": {
           const thread = (params as { thread: Thread }).thread;
           outputSummary?.invalidate(thread.id);
@@ -3613,10 +4061,14 @@ function App() {
 
   function activateWorkspaceTab(tab: WorkspaceObjectTab) {
     if (tab.kind === "conversation" && tab.threadId) {
-      if (!threads.some((thread) => thread.id === tab.threadId)) {
-        return;
+      if (cloudThreadIdsRef.current.has(tab.threadId)) {
+        openCloudThread(tab.threadId);
+      } else {
+        if (!threads.some((thread) => thread.id === tab.threadId)) {
+          return;
+        }
+        selectThread(tab.threadId);
       }
-      selectThread(tab.threadId);
     }
     if (tab.kind === "terminal") {
       setTerminalPanelFocusRequestToken((current) => current + 1);
@@ -3658,11 +4110,29 @@ function App() {
   }
 
   function openConversationWorkspaceTab(threadId: string) {
-    const thread = threads.find((item) => item.id === threadId);
+    const thread =
+      threadsRef.current.find((item) => item.id === threadId) ??
+      threads.find((item) => item.id === threadId);
     if (!thread) {
+      // A cloud thread can be selected before its placeholder lands in
+      // `threads` (e.g. while not signed in). Open the tab from the cloud row
+      // metadata so the conversation workspace still shows its empty state.
+      const cloudRow = cloudRowById.get(threadId);
+      if (!cloudRow) {
+        return;
+      }
+      const cloudTab: WorkspaceObjectTab = {
+        id: conversationWorkspaceTabId(threadId),
+        kind: "conversation",
+        title: cloudThreadDisplayName(cloudRow, null) ?? threadId,
+        subtitle: null,
+        threadId,
+      };
+      upsertWorkspaceObjectTab(cloudTab, { activate: false });
+      setActiveWorkspaceTabId(cloudTab.id);
       return;
     }
-    const tab = workspaceTabForThread(thread);
+    const tab = workspaceTabForThread(thread, cloudRowById);
     upsertWorkspaceObjectTab(tab, { activate: false });
     setActiveWorkspaceTabId(tab.id);
   }
@@ -4786,11 +5256,10 @@ function App() {
               <CloudAgentSidebarGroup
                 rows={cloudAgentSnapshot.rows}
                 state={cloudAgentSnapshot.state}
-                selectedThreadId={cloudAgentSelectedThreadId}
-                onSelect={(threadId) => {
-                  setCloudAgentSelectedThreadId(threadId);
-                  openCloudAgents();
-                }}
+                selectedThreadId={
+                  selectedCloudThread ? selectedThreadId : null
+                }
+                onSelect={(threadId) => openCloudThread(threadId)}
                 onRetry={cloudAgentSnapshot.reload}
               />
             </Suspense>
@@ -4827,7 +5296,7 @@ function App() {
               onCreated={(failure, threadId) => {
                 setCloudAgentCreateDialogOpen(false);
                 if (threadId) {
-                  setCloudAgentSelectedThreadId(threadId);
+                  pendingOpenCloudThreadIdRef.current = threadId;
                 }
                 openCloudAgents();
                 cloudAgentSnapshot.reload();
@@ -5052,16 +5521,31 @@ function App() {
                   <CloudAgentConsole
                     api={cloudAgentApi}
                     snapshot={cloudAgentSnapshot}
-                    selectedThreadId={cloudAgentSelectedThreadId}
-                    onSelectThread={setCloudAgentSelectedThreadId}
+                    onOpen={(threadId) => openCloudThread(threadId)}
+                    onOpenCreate={() => setCloudAgentCreateDialogOpen(true)}
                   />
                 </Suspense>
               </div>
             )}
             <div
-              className="workspace-tab-panel"
+              className={`workspace-tab-panel${
+                selectedCloudThread ? " cloud-thread-panel" : ""
+              }`}
               hidden={activeWorkspaceTab?.kind !== "conversation"}
             >
+              {selectedCloudThread && selectedThreadId ? (
+                <CloudThreadStatusBar
+                  row={selectedCloudRow}
+                  connection={cloudThreadConnections.connectionFor(selectedThreadId)}
+                  loggedIn={cloudAuth.state === "loggedIn"}
+                  loginPending={cloudThreadLoginPending}
+                  onLogin={() => void loginCloudThread()}
+                  onRetryConnect={() => void connectCloudThreadForConversation(selectedThreadId)}
+                  onRefreshStatus={() => cloudAgentSnapshot.reload()}
+                  onCreateInstance={() => setCloudAgentCreateDialogOpen(true)}
+                  onOpenCloudList={() => openCloudAgents()}
+                />
+              ) : null}
               <ConversationPanel
                 onOpenRecordedPatch={onOpenRecordedPatchStable}
                 modelContextWindowOverride={selectedModelContextWindow}
@@ -5087,6 +5571,8 @@ function App() {
                 imageInputRef={imageInputRef}
                 isHydrationStale={isSelectedThreadHydrationStale}
                 isLoadingThread={isLoadingThread}
+                composerBlocked={Boolean(selectedCloudComposerBlocked)}
+                composerBlockedReason={selectedCloudComposerBlockedReason}
                 isApplyingRunConfig={isApplyingSelectedRunConfig}
                 isSending={isSending}
                 isStoppingTurn={isStoppingTurn}

@@ -150,7 +150,7 @@ test("App delegates only skills and no longer exposes workflows", () => {
   );
   assert.match(
     appSource,
-    /useProjectResourcesController\(\{[\s\S]*cwd: selectedThread\?\.cwd \?\? null,[\s\S]*selectionKey: selectedThreadId/,
+    /useProjectResourcesController\(\{[\s\S]*cwd: selectedCloudThread \? null : \(selectedThread\?\.cwd \?\? null\),[\s\S]*selectionKey: selectedThreadId/,
   );
   assert.match(skillsChangedCase, /refreshAvailableSkills\(\)/);
   assert.doesNotMatch(skillsChangedCase, /listWorkflows|setError/);

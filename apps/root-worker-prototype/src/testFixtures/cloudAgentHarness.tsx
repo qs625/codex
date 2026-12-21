@@ -4,7 +4,6 @@ import "../styles.css";
 import {
   CloudAgentConsole,
   CloudAgentCreateWizard,
-  CloudAgentDetailView,
   CloudAgentListView,
   UserAuthCard,
 } from "../components/CloudAgentConsole";
@@ -169,9 +168,7 @@ const api: CloudAgentApi = {
 };
 
 function Harness() {
-  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(
-    mode === "detail" ? rows[0]!.threadId : null,
-  );
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [auth, setAuth] = useState({
     state: "expired" as const,
     verificationUrl: "",
@@ -199,8 +196,8 @@ function Harness() {
         <CloudAgentConsole
           api={api}
           snapshot={{ rows, state: "ready", failure: null, reload: () => {} }}
-          selectedThreadId={selectedThreadId}
-          onSelectThread={setSelectedThreadId}
+          onOpen={(threadId) => setSelectedThreadId(threadId)}
+          onOpenCreate={() => {}}
         />
       </div>
     );
@@ -222,40 +219,8 @@ function Harness() {
         <CloudAgentConsole
           api={api}
           snapshot={{ rows, state: "ready", failure: null, reload: () => calls.push("reload") }}
-          selectedThreadId={null}
-          onSelectThread={() => {}}
-        />
-      </div>
-    );
-  }
-  if (mode === "detail") {
-    return (
-      <div className="cloud-agent-console">
-        <CloudAgentDetailView
-          api={api}
-          row={rows[0]!}
-          onBack={() => {}}
-          onReload={() => {}}
-        />
-      </div>
-    );
-  }
-  if (mode === "detailFailed") {
-    const failed = {
-      ...rows[3]!,
-      status: "failed" as const,
-      statusLabel: "failed",
-      errorCode: "sandbox_start_failed",
-      errorMessage: "agent 无实例",
-      messageDelivery: "undelivered" as const,
-    };
-    return (
-      <div className="cloud-agent-console">
-        <CloudAgentDetailView
-          api={api}
-          row={failed}
-          onBack={() => {}}
-          onReload={() => calls.push("reload")}
+          onOpen={() => {}}
+          onOpenCreate={() => {}}
         />
       </div>
     );

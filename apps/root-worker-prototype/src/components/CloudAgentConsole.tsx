@@ -28,14 +28,9 @@ import {
 } from "../lib/cloudAgent";
 import { cloudAgentFailureCopyKey } from "../lib/cloudAgentFailure";
 import type { CloudAgentSnapshot } from "../lib/useCloudAgentSnapshot";
-import type { ConversationCell, Thread } from "../types";
-import { ConversationVirtualList } from "./ConversationVirtualList";
 import {
-  ChevronDownIcon,
-  OpenIcon,
   PlusIcon,
   RefreshIcon,
-  SendIcon,
   XIcon,
 } from "./icons";
 import "./CloudAgentConsole.css";
@@ -136,27 +131,19 @@ const REUSE_AVAILABLE = false;
 export function CloudAgentConsole({
   api,
   snapshot,
-  selectedThreadId,
-  onSelectThread,
+  onOpen,
+  onOpenCreate,
 }: {
   api: CloudAgentApi;
   snapshot: CloudAgentSnapshot;
-  selectedThreadId: string | null;
-  onSelectThread: (threadId: string | null) => void;
+  onOpen: (threadId: string) => void;
+  onOpenCreate: () => void;
 }) {
   const [wizardOpen, setWizardOpen] = useState(false);
   const wizardOpenerRef = useRef<HTMLElement | null>(null);
   // A create that produced an instance but failed a later stage is not a plain
   // failure: surface it on the list so the user knows the bot is not bound.
   const [partialFailure, setPartialFailure] = useState<CloudAgentFailure | null>(null);
-  const selected =
-    snapshot.rows.find((row) => row.threadId === selectedThreadId) ?? null;
-
-  useEffect(() => {
-    if (selectedThreadId && !selected && snapshot.state === "ready") {
-      onSelectThread(null);
-    }
-  }, [onSelectThread, selected, selectedThreadId, snapshot.state]);
 
   const openWizard = useCallback(() => {
     wizardOpenerRef.current =
@@ -177,33 +164,27 @@ export function CloudAgentConsole({
 
   return (
     <div className="cloud-agent-console">
-      {selected ? (
-        <CloudAgentDetailView
-          api={api}
-          row={selected}
-          onBack={() => onSelectThread(null)}
-          onReload={snapshot.reload}
-        />
-      ) : (
-        <CloudAgentListView
-          rows={snapshot.rows}
-          state={snapshot.state}
-          failure={snapshot.failure}
-          notice={partialFailure}
-          onDismissNotice={() => setPartialFailure(null)}
-          onReload={snapshot.reload}
-          onCreate={openWizard}
-          onOpen={(row) => onSelectThread(row.threadId)}
-        />
-      )}
+      <CloudAgentListView
+        rows={snapshot.rows}
+        state={snapshot.state}
+        failure={snapshot.failure}
+        notice={partialFailure}
+        onDismissNotice={() => setPartialFailure(null)}
+        onReload={snapshot.reload}
+        onCreate={openWizard}
+        onOpen={(row) => onOpen(row.threadId)}
+      />
       {wizardOpen ? (
         <CloudAgentCreateWizard
           api={api}
           onClose={closeWizard}
-          onCreated={(failure) => {
+          onCreated={(failure, threadId) => {
             setPartialFailure(failure ?? null);
             closeWizard();
             snapshot.reload();
+            if (!failure && threadId) {
+              onOpen(threadId);
+            }
           }}
         />
       ) : null}
@@ -1456,344 +1437,6 @@ function StepConfirm({
         <div><dt>{t("controlService")}</dt><dd>sia.cp.morpheus_control</dd></div>
       </dl>
     </section>
-  );
-}
-
-export function CloudAgentDetailView({
-  api,
-  row,
-  onBack,
-  onReload,
-}: {
-  api: CloudAgentApi;
-  row: CloudAgentRow;
-  onBack: () => void;
-  onReload: () => void;
-}) {
-  const { t, locale } = useI18n("cloudAgent");
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-  const [sendFailure, setSendFailure] = useState<CloudAgentFailure | null>(null);
-  const [railOpen, setRailOpen] = useState(false);
-  const [auth, setAuth] = useState<CloudAgentDeviceAuth>(EMPTY_AUTH);
-  const [conversation, setConversation] = useState<{
-    state: "loading" | "ready" | "unavailable";
-    cells: ConversationCell[];
-    message: string;
-  }>({ state: "loading", cells: [], message: "" });
-  const titleRef = useRef<HTMLHeadingElement | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  // Unknown is not a failure: show the raw status, keep the composer usable,
-  // and only treat a definite stop as unavailable.
-  // Stopped and failed both mean there is no live instance to talk to.
-  const unavailable = row.status === "stopped" || row.status === "failed";
-
-  useEffect(() => {
-    titleRef.current?.focus();
-  }, [row.threadId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setConversation({ state: "loading", cells: [], message: "" });
-    void api.readConversation(row.threadId).then(async (result) => {
-      if (cancelled) {
-        return;
-      }
-      if (!result.ok) {
-        setConversation({
-          state: "unavailable",
-          cells: [],
-          message: result.code === "tool_unavailable" ? "" : result.message,
-        });
-        return;
-      }
-      const payload = result.data as { thread?: Thread } | Thread | null;
-      const rawThread =
-        payload && typeof payload === "object" && "thread" in payload
-          ? (payload as { thread?: Thread }).thread
-          : (payload as Thread | null);
-      if (!rawThread) {
-        setConversation({ state: "unavailable", cells: [], message: "" });
-        return;
-      }
-      try {
-        const { projectCloudAgentConversation } = await import(
-          "../lib/cloudAgentConversation"
-        );
-        setConversation({
-          state: "ready",
-          cells: projectCloudAgentConversation(result.data),
-          message: "",
-        });
-      } catch {
-        setConversation({ state: "unavailable", cells: [], message: "" });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, row.threadId]);
-
-  async function send() {
-    const text = draft.trim();
-    if (!text || sending || unavailable) {
-      return;
-    }
-    setSending(true);
-    setSendFailure(null);
-    const result = await api.sendInput(row.threadId, text);
-    setSending(false);
-    if (result.ok) {
-      setDraft("");
-    } else {
-      setSendFailure(result);
-    }
-  }
-
-  return (
-    <section
-      className="cloud-agent-detail"
-      aria-label={row.name || t("unnamedAgent")}
-      data-cloud-detail-thread={row.threadId}
-    >
-      <header className="cloud-agent-detail-head">
-        <button
-          type="button"
-          className="cloud-agent-back-button"
-          onClick={onBack}
-          aria-label={t("detailBack")}
-        >
-          ←
-        </button>
-        <span className="cloud-agent-avatar" aria-hidden="true">
-          {row.botName ? row.botName.slice(0, 1) : "云"}
-        </span>
-        <div className="cloud-agent-detail-title">
-          <h2 ref={titleRef} tabIndex={-1}>{row.name || t("unnamedAgent")}</h2>
-          <div className="cloud-agent-detail-badges">
-            <IdentityTag row={row} />
-            <span className={`cloud-agent-status-pill ${cloudAgentTone(row)}`}>
-              {statusText(row, t)}
-            </span>
-          </div>
-        </div>
-        <div className="cloud-agent-detail-actions">
-          {row.feishuUrl ? (
-            <a
-              className="cloud-agent-secondary"
-              href={row.feishuUrl}
-              target="_blank"
-              rel="noopener"
-            >
-              <OpenIcon />
-              <span>{t("detailOpenFeishu")}</span>
-            </a>
-          ) : (
-            <button
-              type="button"
-              className="cloud-agent-secondary"
-              disabled
-              title={t("detailNoFeishu")}
-            >
-              <OpenIcon />
-              <span>{t("detailOpenFeishu")}</span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      {unavailable ? (
-        <CloudAgentUnavailableAlert
-          row={row}
-          onReload={onReload}
-        />
-      ) : null}
-
-      <div className="cloud-agent-detail-body">
-        <div className="cloud-agent-conversation" ref={scrollRef}>
-          {conversation.state === "loading" ? (
-            <p className="cloud-agent-conversation-empty" aria-busy="true">
-              {t("loading")}
-            </p>
-          ) : conversation.state === "ready" && conversation.cells.length > 0 ? (
-            <ConversationVirtualList
-              cells={conversation.cells}
-              conversationKey={row.threadId}
-              containerRef={scrollRef}
-              focusedItem={null}
-              onOpenLocalFile={() => {}}
-              onOpenArtifactUrl={() => {}}
-              searchCurrentCellId={null}
-              searchMatchCellIds={EMPTY_MATCHES}
-            />
-          ) : conversation.state === "ready" ? (
-            <p className="cloud-agent-conversation-empty">{t("conversationEmpty")}</p>
-          ) : (
-            <p className="cloud-agent-conversation-empty">
-              {conversation.message || t("conversationUnavailable")}
-            </p>
-          )}
-        </div>
-        <aside
-          className={`cloud-agent-rail${railOpen ? " open" : ""}`}
-          aria-label={t("railInstance")}
-        >
-          <button
-            type="button"
-            className="cloud-agent-rail-drawer"
-            aria-expanded={railOpen}
-            onClick={() => setRailOpen((open) => !open)}
-          >
-            <span>{t("railInstance")} · {statusText(row, t)}</span>
-            <span className="cloud-agent-rail-drawer-action">
-              {railOpen ? t("railCollapse") : t("railExpand")} <ChevronDownIcon />
-            </span>
-          </button>
-          <div className="cloud-agent-rail-cards">
-            <section className="cloud-agent-rail-card">
-              <header>
-                <h3>{t("railInstance")}</h3>
-                <span className={`cloud-agent-status-pill ${cloudAgentTone(row)}`}>
-                  {statusText(row, t)}
-                </span>
-              </header>
-              <dl>
-                <div><dt>{t("railStatus")}</dt><dd>{statusText(row, t)}</dd></div>
-                <div><dt>{t("railSandbox")}</dt><dd>{shortSessionId(row.sandboxSessionId) || "—"}</dd></div>
-                <div><dt>{t("railThread")}</dt><dd>{shortThreadId(row.threadId) || "—"}</dd></div>
-                <div><dt>{t("railCreated")}</dt><dd>{formatCreatedAt(row.createdAt, locale) || "—"}</dd></div>
-              </dl>
-            </section>
-            <section className="cloud-agent-rail-card">
-              <header>
-                <h3>{t("railBot")}</h3>
-                <span className="cloud-agent-identity bot">{t("identityBot")}</span>
-              </header>
-              <dl>
-                <div><dt>{t("railName")}</dt><dd>{row.botName || "—"}</dd></div>
-                <div><dt>appId</dt><dd>{row.appId || "—"}</dd></div>
-                <div><dt>{t("railProfile")}</dt><dd>{row.profileName || "—"}</dd></div>
-              </dl>
-            </section>
-            <section className="cloud-agent-rail-card">
-              <header>
-                <h3>{t("railUser")}</h3>
-                <span
-                  className={`cloud-agent-identity ${
-                    row.identity === "bot+user"
-                      ? row.userExpired
-                        ? "expired"
-                        : "authorized"
-                      : "bot"
-                  }`}
-                >
-                  {row.identity === "bot+user"
-                    ? row.userExpired
-                      ? t("identityUserExpired")
-                      : t("identityUserAuthorized")
-                    : t("railUserNone")}
-                </span>
-              </header>
-              <UserAuthCard
-                api={api}
-                compact
-                auth={
-                  row.identity === "bot+user" && row.userExpiryLabel
-                    ? {
-                        ...auth,
-                        state: row.userExpired ? "expired" : "authorized",
-                        expiryLabel: row.userExpiryLabel,
-                      }
-                    : auth
-                }
-                profileName={row.profileName}
-                onChange={setAuth}
-              />
-            </section>
-          </div>
-        </aside>
-      </div>
-
-      <footer className="cloud-agent-composer">
-        <textarea
-          value={draft}
-          placeholder={unavailable ? t("composerDisabled") : t("composerPlaceholder")}
-          aria-label={t("composerPlaceholder")}
-          aria-describedby={unavailable ? "cloud-agent-composer-reason" : undefined}
-          disabled={unavailable}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            if (sendFailure) {
-              setSendFailure(null);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (
-              (event.metaKey || event.ctrlKey) &&
-              event.key === "Enter" &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              void send();
-            }
-          }}
-        />
-        {unavailable ? (
-          <span id="cloud-agent-composer-reason" className="cloud-agent-composer-reason">
-            {t("composerDisabled")}
-          </span>
-        ) : null}
-        {sendFailure ? (
-          <span className="cloud-agent-composer-error" role="status">
-            {t("sendFailed")}
-          </span>
-        ) : null}
-        <button
-          type="button"
-          className="cloud-agent-send"
-          aria-label={t("send")}
-          disabled={unavailable || sending || !draft.trim()}
-          onClick={() => void send()}
-        >
-          <SendIcon />
-        </button>
-      </footer>
-    </section>
-  );
-}
-
-const EMPTY_MATCHES: Set<string> = new Set();
-
-function CloudAgentUnavailableAlert({
-  row,
-  onReload,
-}: {
-  row: CloudAgentRow;
-  onReload: () => void;
-}) {
-  const { t } = useI18n("cloudAgent");
-  const delivery =
-    row.messageDelivery === "delivered"
-      ? t("delivered")
-      : row.messageDelivery === "undelivered"
-        ? t("undelivered")
-        : t("deliveryUnknown");
-  return (
-    <div className="cloud-agent-alert" role="alert">
-      <strong>
-        {t("unavailableTitle")}
-        {row.errorCode ? ` · ${row.errorCode}` : ""}
-      </strong>
-      {row.errorMessage ? <p>{row.errorMessage}</p> : null}
-      <p className="cloud-agent-alert-facts">
-        <span>{t("unavailableWhere")}：{statusText(row, t)}{row.botName ? ` · bot ${row.botName}` : ""}</span>
-        <span>{t("unavailableDelivery")}：{delivery}</span>
-      </p>
-      <p className="cloud-agent-alert-note">{t("retryUnavailable")}</p>
-      <button type="button" className="cloud-agent-secondary" onClick={onReload}>
-        {t("refresh")}
-      </button>
-    </div>
   );
 }
 

@@ -1411,6 +1411,8 @@ function ConversationPanelImpl({
   imageInputRef,
   isHydrationStale,
   isLoadingThread,
+  composerBlocked = false,
+  composerBlockedReason = null,
   isApplyingRunConfig,
   isSending,
   isStoppingTurn,
@@ -1471,6 +1473,10 @@ function ConversationPanelImpl({
   imageInputRef: RefObject<HTMLInputElement | null>;
   isHydrationStale: boolean;
   isLoadingThread: boolean;
+  /// Cloud thread composer gating: when true, the composer is read-only and
+  /// explains why. Local threads leave this false.
+  composerBlocked?: boolean;
+  composerBlockedReason?: string | null;
   isApplyingRunConfig: boolean;
   isSending: boolean;
   isStoppingTurn: boolean;
@@ -2326,10 +2332,13 @@ function ConversationPanelImpl({
           <textarea
             ref={textareaRef}
             className="composer-input"
+            disabled={composerBlocked}
             placeholder={
-              selectedThread
-                ? tComposer("messageThread", { path: getThreadPath(selectedThread) })
-                : tComposer("selectAgent")
+              composerBlocked && composerBlockedReason
+                ? composerBlockedReason
+                : selectedThread
+                  ? tComposer("messageThread", { path: getThreadPath(selectedThread) })
+                  : tComposer("selectAgent")
             }
             value={draft}
             onChange={(event) => {
@@ -2426,6 +2435,11 @@ function ConversationPanelImpl({
               )}
             </div>
           ) : null}
+          {composerBlocked && composerBlockedReason ? (
+            <p className="composer-blocked-reason" role="status">
+              {composerBlockedReason}
+            </p>
+          ) : null}
           <div className="composer-toolbar">
             <div className="composer-tools" ref={addRef}
               onBlur={(event) => {
@@ -2491,7 +2505,8 @@ function ConversationPanelImpl({
                 type="button"
                 className={`send-button ${activeTurnId ? "is-stop-button" : ""}`}
                 disabled={
-                  activeTurnId
+                  composerBlocked ||
+                  (activeTurnId
                     ? isStoppingTurn
                     : !selectedThreadId ||
                       isSending ||
@@ -2500,7 +2515,7 @@ function ConversationPanelImpl({
                         draftImages.length === 0 &&
                         draftFiles.length === 0 &&
                         draftSkills.length === 0 &&
-                        draftAnnotations.length === 0)
+                        draftAnnotations.length === 0))
                 }
                 aria-label={
                   activeTurnId ? tComposer("stopTurn") : tComposer("sendMessage")
@@ -2515,6 +2530,7 @@ function ConversationPanelImpl({
                   type="button"
                   className="queue-send-button"
                   disabled={
+                    composerBlocked ||
                     isSending ||
                     isApplyingRunConfig ||
                     (!draft.trim() &&
