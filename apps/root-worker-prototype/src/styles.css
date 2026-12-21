@@ -379,6 +379,11 @@ a,
   background: #16a34a;
 }
 
+.workspace-tab-dot.waiting-approval {
+  color: #ca8a04;
+  background: #ca8a04;
+}
+
 .workspace-tab-dot.waiting-subagent {
   color: #2563eb;
   background: #2563eb;
@@ -10535,18 +10540,18 @@ button.input-fact-content {
   display: none;
 }
 
-/* VS Code-style single-line tree. Each node owns its guide segment at its
-   parent's chevron center and draws its own short elbow; a last sibling stops
-   at its elbow so the guide never runs past an expanded subtree. Containers
+/* VS Code-style single-line tree with vertical-only guide lines. Each node
+   owns its guide segment at its parent's chevron center; a last sibling stops
+   after one row so the guide never runs past an expanded subtree. Containers
    only bridge from the parent chevron center down to their first child's guide
    segment, so collapse/expand, root collapse, tab switches and deep subtrees
    always restore identical geometry.
 
    Geometry: tree-scroll content starts 10px inside the sidebar; the root
    toggle has 6px left padding and a 16px chevron, so the root chevron center
-   sits at 14px from the content edge. Each depth step is 16px = 6px elbow +
-   2px padding + half of the 16px chevron, so a child's chevron center lands
-   exactly on its own guide (and 16px right of its parent's guide). */
+   sits at 14px from the content edge. Each depth step is 16px = 2px padding +
+   half of the 16px chevron plus the previous half, so a child's chevron center
+   lands exactly on its own guide (and 16px right of its parent's guide). */
 .sidebar .tree-node {
   --tree-depth-step: 16px;
   --tree-guide-x: calc(14px + (var(--depth) - 1) * var(--tree-depth-step));
@@ -10563,23 +10568,12 @@ button.input-fact-content {
   background: rgba(16, 24, 40, 0.14);
 }
 
-/* The last sibling's guide ends at its own elbow; it must not run beside the
+/* The last sibling's guide ends after its own row; it must not run beside the
    subtree that follows it. Non-last siblings keep the guide full-height so it
    reaches the next sibling. */
 .sidebar .tree-node:last-child::before {
   bottom: auto;
   height: 16px;
-}
-
-/* Each node's short horizontal elbow from the parent's vertical guide. */
-.sidebar .tree-node::after {
-  content: "";
-  position: absolute;
-  left: var(--tree-guide-x);
-  top: 16px;
-  width: 6px;
-  height: 1px;
-  background: rgba(16, 24, 40, 0.14);
 }
 
 .sidebar .local-agent-tree {
@@ -10624,10 +10618,10 @@ button.input-fact-content {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: calc(100% - var(--tree-guide-x) - 6px);
+  width: calc(100% - var(--tree-guide-x) - 1px);
   min-height: 32px;
-  margin-left: calc(var(--tree-guide-x) + 6px);
-  padding: 4px 30px 4px 2px;
+  margin-left: calc(var(--tree-guide-x) + 1px);
+  padding: 4px 30px 4px 7px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -10637,8 +10631,8 @@ button.input-fact-content {
   box-sizing: border-box;
 }
 
-/* Highlight starts after the elbow so the connector stays visible on the
-   selected/hovered row, matching the VS Code tree. */
+/* Highlight starts right at the guide so the vertical connector stays visible
+   on the selected/hovered row, matching the VS Code tree. */
 .sidebar .tree-node > .tree-node-row > .tree-node-button:hover {
   background: rgba(0, 0, 0, 0.04);
 }
@@ -10653,7 +10647,7 @@ button.input-fact-content {
   position: absolute;
   top: 5px;
   bottom: 5px;
-  left: -10px;
+  left: -5px;
   width: 3px;
   border-radius: 2px;
   background: #18181b;
@@ -10713,12 +10707,45 @@ button.input-fact-content {
   white-space: nowrap;
 }
 
-.sidebar .tree-node-selected-dot {
-  flex: 0 0 6px;
-  width: 6px;
-  height: 6px;
+.sidebar .tree-inline-status {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
-  background: #18181b;
+  background: #a8a29e;
+}
+
+.sidebar .tree-inline-status.todo,
+.sidebar .tree-inline-status.done {
+  background: #a8a29e;
+}
+
+.sidebar .tree-inline-status.doing {
+  background: #16a34a;
+}
+
+.sidebar .tree-inline-status.waiting-approval {
+  color: #ca8a04;
+  background: #ca8a04;
+}
+
+.sidebar .tree-inline-status.waiting-subagent {
+  color: #2563eb;
+  background: #2563eb;
+}
+
+.sidebar .tree-inline-status.waiting-eventtool {
+  color: #9333ea;
+  background: #9333ea;
+}
+
+.sidebar .tree-inline-status.waiting-subscription {
+  color: #0891b2;
+  background: #0891b2;
+}
+
+.sidebar .tree-inline-status.blocked {
+  background: #d97706;
 }
 
 /* All thread rows (root + every subagent) reveal the delete button on hover or

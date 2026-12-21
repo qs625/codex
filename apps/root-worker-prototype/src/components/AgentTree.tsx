@@ -5,6 +5,7 @@ import type { CSSProperties, MouseEvent } from "react";
 
 import {
   isRootThread,
+  treeThreadLifecycleStatusClass,
   treeThreadLifecycleStatusLabelForNode,
 } from "../lib/thread";
 import type { TreeMenuState, TreeNode } from "../types";
@@ -53,11 +54,12 @@ export function AgentTreeNode({
   const statusLabel = node.isPlaceholder
     ? node.placeholderStatus ?? node.label
     : treeThreadLifecycleStatusLabelForNode(node);
+  const statusClass = treeThreadLifecycleStatusClass(node);
   const displayLabel = node.isPlaceholder
     ? node.label
     : formatAgentTreeDisplayLabel(node.label);
-  // Status and descendant counts stay in the accessible name, while the
-  // visible row is the single-line VS Code-style chevron + name.
+  // Status label and descendant counts stay in the accessible name, while the
+  // visible row is the single-line VS Code-style chevron + status dot + name.
   const accessibleLabel = [
     node.label,
     statusLabel,
@@ -132,9 +134,11 @@ export function AgentTreeNode({
           </span>
           <span className="tree-node-copy">
             <span className="tree-node-identity">
-              {isSelected ? (
-                <span className="tree-node-selected-dot" aria-hidden="true" />
-              ) : null}
+              <span
+                className={`tree-inline-status ${statusClass}`}
+                title={statusLabel}
+                aria-hidden="true"
+              />
               <strong title={node.label}>{displayLabel}</strong>
             </span>
           </span>

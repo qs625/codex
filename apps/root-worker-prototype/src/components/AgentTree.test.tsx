@@ -117,7 +117,7 @@ function renderNode(
   );
 }
 
-test("AgentTree keeps localized status and descendant counts in the accessible name only, with no visible status DOM", () => {
+test("AgentTree keeps localized status and descendant counts in the accessible name while showing a status dot per node", () => {
   const node = makeNode("raw-owner", { type: "active", activeFlags: ["running"] },
     [makeNode("raw-child", { type: "waiting", reason: "command" })]);
   const raw = JSON.stringify(node);
@@ -129,8 +129,9 @@ test("AgentTree keeps localized status and descendant counts in the accessible n
       assert.match(markup, locale === "en" ? /1 descendant/ : /1 个后代 Agent/);
       assert.match(markup, locale === "en" ? /, Active, 1 descendant/ : /, 活跃, 1 个后代 Agent/);
       assert.ok(markup.includes("/raw-owner"));
-      // Visible single-line row: chevron + name only.
-      assert.doesNotMatch(markup, /tree-inline-status/);
+      // Visible single-line row: chevron + status dot + name.
+      assert.match(markup, /class="tree-inline-status doing" title="Active" aria-hidden="true"/);
+      assert.match(markup, /class="tree-inline-status waiting-eventtool" title="Waiting on event tool" aria-hidden="true"/);
       assert.doesNotMatch(markup, /tree-node-status/);
       assert.doesNotMatch(markup, /tree-count/);
       assert.doesNotMatch(markup, /tree-agent-icon/);
@@ -140,7 +141,7 @@ test("AgentTree keeps localized status and descendant counts in the accessible n
   } finally { localeStore.setPreference(previousLocale); }
 });
 
-test("AgentTreeNode renders a single-line row with selected dot and no visible status, icon, or count", () => {
+test("AgentTreeNode renders a single-line row with a status dot per node and no icon or count", () => {
   const child = makeNode(
     "child-with-a-long-node-name",
     { type: "active", activeFlags: ["running"] },
@@ -174,17 +175,19 @@ test("AgentTreeNode renders a single-line row with selected dot and no visible s
   assert.match(markup, /class="tree-node" style="--depth:2"/);
   assert.match(markup, /class="tree-node" style="--depth:3"/);
   assert.match(markup, /class="tree-node-button selected /);
-  assert.match(markup, /class="tree-node-selected-dot" aria-hidden="true"/);
+  assert.doesNotMatch(markup, /tree-node-selected-dot/);
+  assert.match(markup, /class="tree-inline-status doing" title="Active" aria-hidden="true"/);
+  assert.match(markup, /class="tree-inline-status waiting-subscription" title="Waiting on subscription" aria-hidden="true"/);
+  assert.match(markup, /class="tree-inline-status done" title="Done" aria-hidden="true"/);
   assert.match(
     markup,
     /class="tree-node-identity"[\s\S]*<strong title="\/root\/owner_with_a_long_node_name_that_must_truncate">owner_with_a_long_node_name_that_must_truncate<\/strong>[\s\S]*<\/span>/,
   );
   assert.doesNotMatch(markup, /class="tree-node-role"/);
   assert.doesNotMatch(markup, /feature-owner-with-a-long-role-name/);
-  // No visible status text, status dot, robot icon, or descendant count.
+  // No visible status text, robot icon, or descendant count.
   assert.doesNotMatch(markup, /class="tree-node-status"/);
   assert.doesNotMatch(markup, /class="tree-count"/);
-  assert.doesNotMatch(markup, /tree-inline-status/);
   assert.doesNotMatch(markup, /tree-agent-icon/);
   assert.match(
     markup,
@@ -282,7 +285,7 @@ test("formatAgentTreeDisplayLabel handles roots, trailing slashes, and ordinary 
   assert.equal(formatAgentTreeDisplayLabel("Project Alpha"), "Project Alpha");
 });
 
-test("AgentTreeNode keeps the typed lifecycle status only in the accessible name, never as visible status text or dot", () => {
+test("AgentTreeNode maps the typed lifecycle status to the inline status dot class and accessible name", () => {
   const cases: Array<[ThreadLifecycleStatus, string, string]> = [
     [{ type: "active", activeFlags: ["running"] }, "doing", "Active"],
     [
@@ -323,7 +326,10 @@ test("AgentTreeNode keeps the typed lifecycle status only in the accessible name
       markup,
       new RegExp(`aria-label="[^"]*${statusLabel}`),
     );
-    assert.doesNotMatch(markup, /tree-inline-status/);
+    assert.match(
+      markup,
+      new RegExp(`class="tree-inline-status ${statusClass}" title="${statusLabel}" aria-hidden="true"`),
+    );
     assert.doesNotMatch(markup, /class="tree-node-status"/);
     assert.doesNotMatch(markup, new RegExp(`>${statusLabel}<`));
   }
@@ -361,6 +367,10 @@ test("AgentTreeNode preserves collapsed, deleting, and placeholder presentation"
 
   assert.match(placeholderMarkup, /aria-label="pending, Starting worker…"/);
   assert.match(placeholderMarkup, /<strong title="pending">pending<\/strong>/);
+  assert.match(
+    placeholderMarkup,
+    /class="tree-inline-status todo" title="Starting worker…" aria-hidden="true"/,
+  );
   assert.doesNotMatch(placeholderMarkup, /class="tree-node-status"/);
   assert.doesNotMatch(placeholderMarkup, /class="tree-delete-button"/);
   assert.doesNotMatch(placeholderMarkup, /class="tree-node-role"/);
@@ -517,10 +527,10 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
     css,
     /\.sidebar \.tree-node \{[\s\S]*--tree-guide-x: calc\(14px \+ \(var\(--depth\) - 1\) \* var\(--tree-depth-step\)\);/,
   );
-  // Every node owns its guide segment at its own chevron center, ending at
-  // its elbow when it is the last sibling. The root container and each
-  // children group only bridge from the parent chevron center down to their
-  // first node's guide segment.
+  // Every node owns a vertical-only guide segment at its own chevron center,
+  // ending after one row when it is the last sibling. The root container and
+  // each children group only bridge from the parent chevron center down to
+  // their first node's guide segment.
   assert.match(
     css,
     /\.sidebar \.tree-node::before \{[\s\S]*display: block;[\s\S]*left: var\(--tree-guide-x\);[\s\S]*top: 0;[\s\S]*bottom: 0;[\s\S]*width: 1px;/,
@@ -537,13 +547,10 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
     css,
     /\.sidebar \.tree-node-children::before \{[\s\S]*left: calc\(var\(--tree-guide-x\) \+ var\(--tree-depth-step\)\);[\s\S]*top: -16px;[\s\S]*height: 16px;/,
   );
+  assert.doesNotMatch(css, /\.sidebar \.tree-node::after \{/);
   assert.match(
     css,
-    /\.sidebar \.tree-node::after \{[\s\S]*left: var\(--tree-guide-x\);[\s\S]*top: 16px;[\s\S]*width: 6px;/,
-  );
-  assert.match(
-    css,
-    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*width: calc\(100% - var\(--tree-guide-x\) - 6px\);[\s\S]*margin-left: calc\(var\(--tree-guide-x\) \+ 6px\);/,
+    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*width: calc\(100% - var\(--tree-guide-x\) - 1px\);[\s\S]*margin-left: calc\(var\(--tree-guide-x\) \+ 1px\);/,
   );
   assert.doesNotMatch(
     css,
@@ -557,7 +564,7 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
   // Every tree row reserves the right gutter for the hover delete button.
   assert.match(
     css,
-    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*padding: 4px 30px 4px 2px;/,
+    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*padding: 4px 30px 4px 7px;/,
   );
   assert.match(
     css,
@@ -565,15 +572,24 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
   );
 });
 
-test("Removed tree status CSS stays absent", () => {
+test("tree inline status CSS restores per-status colors while legacy dead CSS stays absent", () => {
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
   assert.doesNotMatch(css, /--tree-status-neutral-indicator/);
   assert.doesNotMatch(css, /\.status-dot(?:\.[\w-]+)?\s*\{/);
   assert.doesNotMatch(css, /\.tree-node-root\b/);
-  assert.doesNotMatch(css, /\.tree-inline-status\b/);
+  assert.doesNotMatch(css, /\.tree-node-selected-dot\b/);
   assert.doesNotMatch(
     css,
     /@keyframes (?:status-pulse|tree-status-waiting-pulse)/,
   );
+  assert.match(css, /\.sidebar \.tree-inline-status \{[\s\S]*width: 7px;[\s\S]*height: 7px;[\s\S]*border-radius: 999px;/);
+  assert.match(css, /\.sidebar \.tree-inline-status\.todo,[\s\S]*\.sidebar \.tree-inline-status\.done \{[\s\S]*background: #a8a29e;/);
+  assert.match(css, /\.sidebar \.tree-inline-status\.doing \{[\s\S]*background: #16a34a;/);
+  assert.match(css, /\.sidebar \.tree-inline-status\.waiting-approval \{[\s\S]*background: #ca8a04;/);
+  assert.match(css, /\.sidebar \.tree-inline-status\.waiting-subagent \{[\s\S]*background: #2563eb;/);
+  assert.match(css, /\.sidebar \.tree-inline-status\.waiting-eventtool \{[\s\S]*background: #9333ea;/);
+  assert.match(css, /\.sidebar \.tree-inline-status\.waiting-subscription \{[\s\S]*background: #0891b2;/);
+  assert.match(css, /\.sidebar \.tree-inline-status\.blocked \{[\s\S]*background: #d97706;/);
+  assert.match(css, /\.workspace-tab-dot\.waiting-approval \{[\s\S]*background: #ca8a04;/);
 });
