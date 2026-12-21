@@ -183,20 +183,11 @@ export function resolveRunConfigDisplaySummary(
     };
   }
 
-  if (thread.model) {
-    return {
-      modelLabel: thread.modelProvider
-        ? `${thread.model} · ${thread.modelProvider}`
-        : thread.model,
-      reasoningLabel: thread.reasoningEffort ?? configT("unresolvedReasoning"),
-      speedLabel: thread.serviceTier ?? null,
-      selection: null,
-    };
-  }
-
   return {
-    modelLabel: configT("providerDefault"),
-    reasoningLabel: configT("default"),
+    modelLabel: thread.modelProvider
+      ? `${thread.model} · ${thread.modelProvider}`
+      : thread.model,
+    reasoningLabel: thread.reasoningEffort ?? configT("unresolvedReasoning"),
     speedLabel: thread.serviceTier ?? null,
     selection: null,
   };
