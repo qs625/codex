@@ -84,10 +84,6 @@ use app_server_protocol::ModelListParams;
 use app_server_protocol::ModelListResponse;
 use app_server_protocol::PermissionProfileSelectionParams;
 use app_server_protocol::RequestId;
-use app_server_protocol::ReviewDelivery as ApiReviewDelivery;
-use app_server_protocol::ReviewStartParams;
-use app_server_protocol::ReviewStartResponse;
-use app_server_protocol::ReviewTarget as ApiReviewTarget;
 use app_server_protocol::SandboxMode;
 use app_server_protocol::SendAddCreditsNudgeEmailParams;
 use app_server_protocol::SendAddCreditsNudgeEmailResponse;
@@ -270,9 +266,6 @@ use protocol::protocol::McpAuthStatus as CoreMcpAuthStatus;
 use protocol::protocol::Op;
 use protocol::protocol::RateLimitSnapshot as CoreRateLimitSnapshot;
 use protocol::protocol::ResumedHistory;
-use protocol::protocol::ReviewDelivery as CoreReviewDelivery;
-use protocol::protocol::ReviewRequest;
-use protocol::protocol::ReviewTarget as CoreReviewTarget;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::TurnEnvironmentSelection;
@@ -670,7 +663,6 @@ use self::thread_summary::*;
 
 use self::thread_processor::apply_thread_stats_from_rollout_items;
 pub(crate) use self::thread_processor::project_thread_from_runtime_snapshots;
-pub(crate) use self::thread_processor::thread_from_stored_thread;
 pub(crate) use self::thread_resume_projection::populate_thread_turns_from_history;
 
 #[cfg(test)]

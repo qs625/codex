@@ -82,8 +82,6 @@ pub(super) fn redact_thread_resume_payloads(thread: &mut Thread) {
             | ThreadItem::WorkflowRunProgress { .. }
             | ThreadItem::WebSearch { .. }
             | ThreadItem::ImageView { .. }
-            | ThreadItem::EnteredReviewMode { .. }
-            | ThreadItem::ExitedReviewMode { .. }
             | ThreadItem::ContextCompaction { .. } => true,
         });
     }

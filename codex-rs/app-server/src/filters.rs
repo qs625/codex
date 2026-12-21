@@ -20,7 +20,6 @@ pub(crate) fn compute_source_filters(
             ThreadSourceKind::Exec
                 | ThreadSourceKind::AppServer
                 | ThreadSourceKind::SubAgent
-                | ThreadSourceKind::SubAgentReview
                 | ThreadSourceKind::SubAgentCompact
                 | ThreadSourceKind::SubAgentThreadSpawn
                 | ThreadSourceKind::SubAgentOther
@@ -39,7 +38,6 @@ pub(crate) fn compute_source_filters(
                 ThreadSourceKind::Exec
                 | ThreadSourceKind::AppServer
                 | ThreadSourceKind::SubAgent
-                | ThreadSourceKind::SubAgentReview
                 | ThreadSourceKind::SubAgentCompact
                 | ThreadSourceKind::SubAgentThreadSpawn
                 | ThreadSourceKind::SubAgentOther
@@ -57,12 +55,6 @@ pub(crate) fn source_kind_matches(source: &CoreSessionSource, filter: &[ThreadSo
         ThreadSourceKind::Exec => matches!(source, CoreSessionSource::Exec),
         ThreadSourceKind::AppServer => matches!(source, CoreSessionSource::Mcp),
         ThreadSourceKind::SubAgent => matches!(source, CoreSessionSource::SubAgent(_)),
-        ThreadSourceKind::SubAgentReview => {
-            matches!(
-                source,
-                CoreSessionSource::SubAgent(CoreSubAgentSource::Review)
-            )
-        }
         ThreadSourceKind::SubAgentCompact => {
             matches!(
                 source,
@@ -123,7 +115,7 @@ mod tests {
 
     #[test]
     fn compute_source_filters_subagent_variant_requires_post_filtering() {
-        let source_kinds = vec![ThreadSourceKind::SubAgentReview];
+        let source_kinds = vec![ThreadSourceKind::SubAgentCompact];
         let (allowed_sources, filter) = compute_source_filters(Some(source_kinds.clone()));
 
         assert_eq!(allowed_sources, Vec::new());
@@ -134,15 +126,15 @@ mod tests {
     fn source_kind_matches_distinguishes_subagent_variants() {
         let _parent_thread_id =
             ThreadId::from_string(&Uuid::new_v4().to_string()).expect("valid thread id");
-        let review = CoreSessionSource::SubAgent(CoreSubAgentSource::Review);
+        let compact = CoreSessionSource::SubAgent(CoreSubAgentSource::Compact);
         let spawn = CoreSessionSource::SubAgent(CoreSubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
 
         assert!(source_kind_matches(
-            &review,
-            &[ThreadSourceKind::SubAgentReview]
+            &compact,
+            &[ThreadSourceKind::SubAgentCompact]
         ));
         assert!(!source_kind_matches(
-            &review,
+            &compact,
             &[ThreadSourceKind::SubAgentThreadSpawn]
         ));
         assert!(source_kind_matches(
@@ -151,7 +143,7 @@ mod tests {
         ));
         assert!(!source_kind_matches(
             &spawn,
-            &[ThreadSourceKind::SubAgentReview]
+            &[ThreadSourceKind::SubAgentCompact]
         ));
     }
 

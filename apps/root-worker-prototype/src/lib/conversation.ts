@@ -1300,27 +1300,16 @@ function buildConversationItemEntries(
     ];
   }
 
-  if (item.type === "enteredReviewMode" || item.type === "exitedReviewMode") {
-    return [
-      {
-        id: item.id,
-        kind: "event" as const,
-        author,
-        role: "system" as const,
-        text: item.review,
-        timestamp,
-        attachments: [],
-      },
-    ];
-  }
-
+  // Every known `ThreadItem` variant is handled above; keep a runtime fallback
+  // for items a newer server may send.
+  const unknownItem = item as { id: string; type: string };
   return [
     {
-      id: item.id,
+      id: unknownItem.id,
       kind: "event" as const,
       author,
       role: "system" as const,
-      text: getTranslator("conversation")("unsupportedItem", { type: item.type }),
+      text: getTranslator("conversation")("unsupportedItem", { type: unknownItem.type }),
       timestamp,
       attachments: [],
     },

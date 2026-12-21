@@ -1346,15 +1346,6 @@ async fn thread_list_filters_by_subagent_variant() -> Result<()> {
 
     let _parent_thread_id = ThreadId::from_string(&Uuid::new_v4().to_string())?;
 
-    let review_id = create_fake_rollout_with_source(
-        codex_home.path(),
-        "2025-02-02T09-00-00",
-        "2025-02-02T09:00:00Z",
-        "Review",
-        Some("mock_provider"),
-        /*git_info*/ None,
-        CoreSessionSource::SubAgent(SubAgentSource::Review),
-    )?;
     let compact_id = create_fake_rollout_with_source(
         codex_home.path(),
         "2025-02-02T10-00-00",
@@ -1384,22 +1375,6 @@ async fn thread_list_filters_by_subagent_variant() -> Result<()> {
     )?;
 
     let mut mcp = init_mcp(codex_home.path(), DEFAULT_READ_TIMEOUT).await?;
-
-    let review = list_threads(
-        &mut mcp,
-        /*cursor*/ None,
-        Some(10),
-        Some(vec!["mock_provider".to_string()]),
-        Some(vec![ThreadSourceKind::SubAgentReview]),
-        /*archived*/ None,
-    )
-    .await?;
-    let review_ids: Vec<_> = review
-        .data
-        .iter()
-        .map(|thread| thread.id.as_str())
-        .collect();
-    assert_eq!(review_ids, vec![review_id.as_str()]);
 
     let compact = list_threads(
         &mut mcp,

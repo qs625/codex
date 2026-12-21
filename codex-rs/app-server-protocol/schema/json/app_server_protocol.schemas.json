@@ -2270,30 +2270,6 @@
             },
             "method": {
               "enum": [
-                "review/start"
-              ],
-              "title": "Review/startRequestMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/ReviewStartParams"
-            }
-          },
-          "required": [
-            "id",
-            "method",
-            "params"
-          ],
-          "title": "Review/startRequest",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "id": {
-              "$ref": "#/definitions/RequestId"
-            },
-            "method": {
-              "enum": [
                 "model/list"
               ],
               "title": "Model/listRequestMethod",
@@ -4234,12 +4210,6 @@
           "default": {},
           "type": "object"
         },
-        "review_model": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "sandbox_mode": {
           "anyOf": [
             {
@@ -6157,7 +6127,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Returned when `turn/start` or `turn/steer` is submitted while the current active turn cannot accept same-turn steering, for example `/review` or manual `/compact`.",
+          "description": "Returned when `turn/start` or `turn/steer` is submitted while the current active turn cannot accept same-turn steering, for example manual `/compact`.",
           "properties": {
             "activeTurnNotSteerable": {
               "properties": {
@@ -11591,7 +11561,6 @@
     },
     "NonSteerableTurnKind": {
       "enum": [
-        "review",
         "compact"
       ],
       "type": "string"
@@ -13736,149 +13705,6 @@
         "turnId"
       ],
       "type": "object"
-    },
-    "ReviewDelivery": {
-      "enum": [
-        "inline",
-        "detached"
-      ],
-      "type": "string"
-    },
-    "ReviewStartParams": {
-      "properties": {
-        "delivery": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ReviewDelivery"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Where to run the review: inline (default) on the current thread or detached on a new thread (returned in `reviewThreadId`)."
-        },
-        "target": {
-          "$ref": "#/definitions/ReviewTarget"
-        },
-        "threadId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "target",
-        "threadId"
-      ],
-      "type": "object"
-    },
-    "ReviewStartResponse": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "properties": {
-        "reviewThreadId": {
-          "description": "Identifies the thread where the review runs.\n\nFor inline reviews, this is the original thread id. For detached reviews, this is the id of the new review thread.",
-          "type": "string"
-        },
-        "turn": {
-          "$ref": "#/definitions/Turn"
-        }
-      },
-      "required": [
-        "reviewThreadId",
-        "turn"
-      ],
-      "title": "ReviewStartResponse",
-      "type": "object"
-    },
-    "ReviewTarget": {
-      "oneOf": [
-        {
-          "description": "Review the working tree: staged, unstaged, and untracked files.",
-          "properties": {
-            "type": {
-              "enum": [
-                "uncommittedChanges"
-              ],
-              "title": "UncommittedChangesReviewTargetType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "title": "UncommittedChangesReviewTarget",
-          "type": "object"
-        },
-        {
-          "description": "Review changes between the current branch and the given base branch.",
-          "properties": {
-            "branch": {
-              "type": "string"
-            },
-            "type": {
-              "enum": [
-                "baseBranch"
-              ],
-              "title": "BaseBranchReviewTargetType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "branch",
-            "type"
-          ],
-          "title": "BaseBranchReviewTarget",
-          "type": "object"
-        },
-        {
-          "description": "Review the changes introduced by a specific commit.",
-          "properties": {
-            "sha": {
-              "type": "string"
-            },
-            "title": {
-              "description": "Optional human-readable label (e.g., commit subject) for UIs.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "type": {
-              "enum": [
-                "commit"
-              ],
-              "title": "CommitReviewTargetType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "sha",
-            "type"
-          ],
-          "title": "CommitReviewTarget",
-          "type": "object"
-        },
-        {
-          "description": "Arbitrary instructions, equivalent to the old free-form prompt.",
-          "properties": {
-            "instructions": {
-              "type": "string"
-            },
-            "type": {
-              "enum": [
-                "custom"
-              ],
-              "title": "CustomReviewTargetType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "instructions",
-            "type"
-          ],
-          "title": "CustomReviewTarget",
-          "type": "object"
-        }
-      ]
     },
     "RuntimeRestartHistoryEvent": {
       "properties": {
@@ -18904,54 +18730,6 @@
         },
         {
           "properties": {
-            "id": {
-              "type": "string"
-            },
-            "review": {
-              "type": "string"
-            },
-            "type": {
-              "enum": [
-                "enteredReviewMode"
-              ],
-              "title": "EnteredReviewModeThreadItemType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "review",
-            "type"
-          ],
-          "title": "EnteredReviewModeThreadItem",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "review": {
-              "type": "string"
-            },
-            "type": {
-              "enum": [
-                "exitedReviewMode"
-              ],
-              "title": "ExitedReviewModeThreadItemType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "review",
-            "type"
-          ],
-          "title": "ExitedReviewModeThreadItem",
-          "type": "object"
-        },
-        {
-          "properties": {
             "createdAtMs": {
               "format": "int64",
               "type": [
@@ -20201,7 +19979,6 @@
         "exec",
         "appServer",
         "subAgent",
-        "subAgentReview",
         "subAgentCompact",
         "subAgentThreadSpawn",
         "subAgentOther",

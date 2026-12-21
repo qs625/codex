@@ -67,7 +67,6 @@ pub(super) const fn default_enabled() -> bool {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub enum NonSteerableTurnKind {
-    Review,
     Compact,
 }
 
@@ -113,7 +112,7 @@ pub enum ErrorInfo {
         http_status_code: Option<u16>,
     },
     /// Returned when `turn/start` or `turn/steer` is submitted while the current active turn
-    /// cannot accept same-turn steering, for example `/review` or manual `/compact`.
+    /// cannot accept same-turn steering, for example manual `/compact`.
     ActiveTurnNotSteerable {
         #[serde(rename = "turnKind")]
         #[cfg_attr(feature = "schema-export", ts(rename = "turnKind"))]
@@ -159,7 +158,6 @@ impl From<CoreErrorInfo> for ErrorInfo {
 impl From<CoreNonSteerableTurnKind> for NonSteerableTurnKind {
     fn from(value: CoreNonSteerableTurnKind) -> Self {
         match value {
-            CoreNonSteerableTurnKind::Review => Self::Review,
             CoreNonSteerableTurnKind::Compact => Self::Compact,
         }
     }

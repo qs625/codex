@@ -8073,60 +8073,32 @@ async fn tool_calls_reopen_async_input_for_current_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn abort_review_task_emits_exited_then_aborted_and_records_history() {
+async fn abort_cancelled_task_emits_aborted_and_records_history() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
     let input = vec![UserInput::Text {
-        text: "start review".to_string(),
+        text: "start a long turn".to_string(),
         text_elements: Vec::new(),
     }];
-    sess.spawn_task(Arc::clone(&tc), input, ReviewTask::new())
-        .await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        input,
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
 
     // A user Stop is `Cancelled`, and only that path records the model-visible
     // `<turn_aborted>` marker; a shutdown `Interrupted` is resumable and must
     // not look like a user interrupt (see `tasks/mod.rs`).
     sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
 
-    // Aborting a review task should exit review mode before surfacing the abort to the client.
-    // We scan for these events (rather than relying on fixed ordering) since unrelated events
-    // may interleave.
-    let mut exited_review_mode_idx = None;
-    let mut turn_aborted_idx = None;
-    let mut idx = 0usize;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
-    while tokio::time::Instant::now() < deadline {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let evt = tokio::time::timeout(remaining, rx.recv())
-            .await
-            .expect("timeout waiting for event")
-            .expect("event");
-        let event_idx = idx;
-        idx = idx.saturating_add(1);
-        match evt.msg {
-            EventMsg::ExitedReviewMode(ev) => {
-                assert!(ev.review_output.is_none());
-                exited_review_mode_idx = Some(event_idx);
-            }
-            EventMsg::TurnAborted(ev) => {
-                assert_eq!(TurnAbortReason::Cancelled, ev.reason);
-                turn_aborted_idx = Some(event_idx);
-                break;
-            }
-            _ => {}
-        }
+    let evt = recv_until_turn_aborted(&rx).await;
+    match evt.msg {
+        EventMsg::TurnAborted(ev) => assert_eq!(TurnAbortReason::Cancelled, ev.reason),
+        other => panic!("unexpected event: {other:?}"),
     }
-    assert!(
-        exited_review_mode_idx.is_some(),
-        "expected ExitedReviewMode after abort"
-    );
-    assert!(
-        turn_aborted_idx.is_some(),
-        "expected TurnAborted after abort"
-    );
-    assert!(
-        exited_review_mode_idx.unwrap() < turn_aborted_idx.unwrap(),
-        "expected ExitedReviewMode before TurnAborted"
-    );
 
     let history = sess.clone_history().await;
     // The `<turn_aborted>` marker is silent in the event stream, so verify it is still

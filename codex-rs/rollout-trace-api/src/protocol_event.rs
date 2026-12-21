@@ -433,7 +433,6 @@ fn execution_status_for_abort_reason(reason: &TurnAbortReason) -> ExecutionStatu
         TurnAbortReason::Cancelled
         | TurnAbortReason::Interrupted
         | TurnAbortReason::Replaced
-        | TurnAbortReason::ReviewEnded
         | TurnAbortReason::BudgetLimited => ExecutionStatus::Cancelled,
     }
 }

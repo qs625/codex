@@ -160,11 +160,18 @@ pub enum EventMsg {
     /// Notification that the agent is shutting down.
     ShutdownComplete,
 
-    /// Entered review mode.
-    EnteredReviewMode(ReviewRequest),
+    /// Legacy review-mode entry marker persisted by old rollouts from the
+    /// removed native `/review` feature. Read-only compatibility: the raw
+    /// payload is accepted so old rollouts still parse, but nothing emits,
+    /// serializes, or replays it anymore (see `is_skipped_rollout_item`).
+    #[serde(skip_serializing)]
+    EnteredReviewMode(serde_json::Value),
 
-    /// Exited review mode with an optional final result to apply.
-    ExitedReviewMode(ExitedReviewModeEvent),
+    /// Legacy review-mode exit marker persisted by old rollouts from the
+    /// removed native `/review` feature. Read-only compatibility, see
+    /// [`EventMsg::EnteredReviewMode`].
+    #[serde(skip_serializing)]
+    ExitedReviewMode(serde_json::Value),
 
     RawResponseItem(RawResponseItemEvent),
 
@@ -649,7 +656,6 @@ impl ThreadLifecycleStatus {
 #[serde(rename_all = "snake_case")]
 #[ts(rename_all = "snake_case")]
 pub enum NonSteerableTurnKind {
-    Review,
     Compact,
 }
 
@@ -682,7 +688,7 @@ pub enum ErrorInfo {
         http_status_code: Option<u16>,
     },
     /// Returned when `turn/start` or `turn/steer` is submitted while the current active turn
-    /// cannot accept same-turn steering, for example `/review` or manual `/compact`.
+    /// cannot accept same-turn steering, for example manual `/compact`.
     ActiveTurnNotSteerable {
         turn_kind: NonSteerableTurnKind,
     },

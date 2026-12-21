@@ -131,7 +131,6 @@ use protocol::protocol::ItemCompletedEvent;
 use protocol::protocol::ItemStartedEvent;
 use protocol::protocol::ResponseItemCompletedEvent;
 use protocol::protocol::ResponseItemStartedEvent;
-use protocol::protocol::ReviewRequest;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
@@ -251,7 +250,6 @@ mod multi_agents;
 mod pending_input;
 pub(crate) mod payload_capacity_probe;
 mod code_mode_output;
-mod review;
 mod rollout_reconstruction;
 
 pub(super) fn is_code_mode_notification(item: &PendingInputItem) -> bool {
@@ -279,7 +277,6 @@ use self::config_lock::validate_config_lock_if_configured;
 #[cfg(test)]
 use self::handlers::submission_dispatch_span;
 use self::handlers::submission_loop;
-use self::review::spawn_review_thread;
 use self::session::AppServerClientMetadata;
 use self::session::Session;
 use self::session::SessionConfiguration;
@@ -324,7 +321,6 @@ use crate::state_db_bridge::StateDbHandle;
 use crate::stream_events_utils::HandleOutputCtx;
 #[cfg(test)]
 use crate::stream_events_utils::handle_output_item_done;
-use crate::tasks::ReviewTask;
 use crate::turn_timing::TurnTimingState;
 use crate::turn_timing::record_turn_ttfm_metric;
 use approval_service_api::ApprovalServiceApi;
@@ -590,7 +586,6 @@ fn emit_resume_apply_waits(thread_id: ThreadId, timings: ResumeApplyTimings) {
 fn steerable_task_kind(kind: TaskKind) -> SteerableTaskKind {
     match kind {
         TaskKind::Regular => SteerableTaskKind::Regular,
-        TaskKind::Review => SteerableTaskKind::Review,
         TaskKind::Compact => SteerableTaskKind::Compact,
     }
 }

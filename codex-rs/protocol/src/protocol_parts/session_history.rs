@@ -384,6 +384,9 @@ pub enum InternalSessionSource {
 #[serde(rename_all = "snake_case")]
 #[ts(rename_all = "snake_case")]
 pub enum SubAgentSource {
+    // Legacy provenance marker persisted by rollouts from the removed native
+    // review mode. Kept so old session metadata still deserializes; nothing
+    // produces new `review` sub-agent sources.
     Review,
     Compact,
     /// Legacy thread-spawn provenance marker. Older rollouts carried

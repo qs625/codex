@@ -34,7 +34,6 @@ type ThreadOrigin =
   | { subAgent: SubAgentSource };
 
 type SubAgentSource =
-  | "review"
   | "compact"
   | "memory_consolidation"
   | { other: string }
@@ -375,11 +374,6 @@ export type ThreadItem = ThreadItemTimestamps &
         id: string;
         query: string;
         action: string | null;
-      }
-    | {
-        type: "enteredReviewMode" | "exitedReviewMode";
-        id: string;
-        review: string;
       }
     | {
         type: "imageView";

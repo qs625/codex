@@ -55,7 +55,6 @@ use app_server_protocol::ModelProviderCapabilitiesReadParams;
 use app_server_protocol::ProcessKillParams;
 use app_server_protocol::ProcessSpawnParams;
 use app_server_protocol::RequestId;
-use app_server_protocol::ReviewStartParams;
 use app_server_protocol::SendAddCreditsNudgeEmailParams;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::SkillsListParams;
@@ -787,14 +786,6 @@ impl McpProcess {
         params: app_server_protocol::ThreadInputParams,
     ) -> anyhow::Result<i64> {
         self.send_params_request("thread/input", params).await
-    }
-
-    /// Send a `review/start` JSON-RPC request.
-    pub async fn send_review_start_request(
-        &mut self,
-        params: ReviewStartParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("review/start", params).await
     }
 
     pub async fn send_windows_sandbox_setup_start_request(

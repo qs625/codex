@@ -98,14 +98,6 @@ pub mod legacy_core {
         pub use thread_service::personality_migration::*;
     }
 
-    pub mod review_format {
-        pub use thread_service::review_format::*;
-    }
-
-    pub mod review_prompts {
-        pub use thread_service::review_prompts::*;
-    }
-
     pub mod util {
         pub use thread_service::util::*;
     }

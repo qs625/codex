@@ -1,6 +1,5 @@
 use app_server_protocol::DynamicToolCallOutputContentItem;
 use protocol::models::MessagePhase;
-use protocol::protocol::ReviewOutputEvent;
 
 pub(super) struct PendingAgentMessageResponse {
     pub(super) id: String,
@@ -19,17 +18,6 @@ fn phases_are_compatible(
     event_phase: Option<&MessagePhase>,
 ) -> bool {
     response_phase.is_none() || event_phase.is_none() || response_phase == event_phase
-}
-
-pub(super) const REVIEW_FALLBACK_MESSAGE: &str = "Reviewer failed to output a response.";
-
-pub(super) fn render_review_output_text(output: &ReviewOutputEvent) -> String {
-    let explanation = output.overall_explanation.trim();
-    if explanation.is_empty() {
-        REVIEW_FALLBACK_MESSAGE.to_string()
-    } else {
-        explanation.to_string()
-    }
 }
 
 pub(super) fn convert_dynamic_tool_content_items(

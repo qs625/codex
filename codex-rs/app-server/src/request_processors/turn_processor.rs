@@ -15,7 +15,6 @@ use crate::request_processors::thread_processor::thread_processor_new_thread;
 use crate::request_processors::thread_processor::thread_store_resume_read_error;
 use crate::request_processors::thread_processor::set_app_server_client_info_via;
 use model_service_api::SharedModelServiceApi;
-use thread_service::NativeDetachedReviewRuntime;
 use thread_service::NativeMemoryStartupConfigRuntime;
 use thread_service::NativeThreadCreationRuntime;
 use thread_service::NativeThreadEnvironmentRuntime;
@@ -31,9 +30,6 @@ use thread_service_api::LiveThreadSkillWatchRuntime;
 use thread_service_api::LiveThreadTurnRuntime;
 use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
-
-#[path = "turn_review.rs"]
-mod turn_review;
 
 #[path = "turn_recovery.rs"]
 mod turn_recovery;
@@ -336,7 +332,6 @@ fn parse_turn_start_thread_id(
 #[derive(Clone)]
 pub(crate) struct TurnRequestProcessor {
     auth_manager: Arc<AuthManager>,
-    detached_review_runtime: Arc<dyn NativeDetachedReviewRuntime>,
     native_thread_creation: Arc<dyn NativeThreadCreationRuntime>,
     environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
     memory_startup_config_runtime: Arc<dyn NativeMemoryStartupConfigRuntime>,
@@ -403,7 +398,6 @@ impl TurnRequestProcessor {
     ) -> Self {
         Self {
             auth_manager,
-            detached_review_runtime: thread_service.clone(),
             native_thread_creation: thread_service.clone(),
             environment_runtime: thread_service.clone(),
             memory_startup_config_runtime: thread_service.clone(),
@@ -689,10 +683,6 @@ impl TurnRequestProcessor {
             ),
             SteerInputError::ActiveTurnNotSteerable { turn_kind } => {
                 let (message, turn_steer_error) = match turn_kind {
-                    protocol::protocol::NonSteerableTurnKind::Review => (
-                        "cannot steer a review turn".to_string(),
-                        TurnSteerRequestError::NonSteerableReview,
-                    ),
                     protocol::protocol::NonSteerableTurnKind::Compact => (
                         "cannot steer a compact turn".to_string(),
                         TurnSteerRequestError::NonSteerableCompact,

@@ -546,8 +546,6 @@ pub(super) fn request_permissions_response_from_client_result(
     })
 }
 
-pub(super) const REVIEW_FALLBACK_MESSAGE: &str = "Reviewer failed to output a response.";
-
 pub(super) fn map_file_change_approval_decision(
     decision: FileChangeApprovalDecision,
 ) -> ReviewDecision {
