@@ -54,7 +54,6 @@ use thread_service::ThreadService;
 use thread_service::config::Config;
 use thread_service::config::ConfigLayerStack;
 use thread_service::config::Constrained;
-use thread_service::config::GhostSnapshotConfig;
 use thread_service::config::MultiAgentV2Config;
 use thread_service::config::Permissions;
 use thread_service::config::ProjectConfig;
@@ -316,15 +315,12 @@ fn new_config(model: Option<String>, arg0_paths: Arg0DispatchPaths) -> anyhow::R
         web_search_config: None,
         use_experimental_unified_exec_tool: false,
         background_terminal_max_timeout: 300_000,
-        ghost_snapshot: GhostSnapshotConfig::default(),
         multi_agent_v2: MultiAgentV2Config::default(),
         features: Default::default(),
         suppress_unstable_features_warning: false,
         active_profile: None,
         active_project: ProjectConfig { trust_level: None },
         notices: Notice::default(),
-        check_for_update_on_startup: false,
-        disable_paste_burst: false,
         analytics_enabled: Some(false),
         feedback_enabled: false,
         otel: OtelConfig::default(),

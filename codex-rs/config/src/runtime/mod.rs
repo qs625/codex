@@ -179,9 +179,6 @@ use feature_resolvers::resolve_web_search_mode;
 pub use feature_resolvers::resolve_web_search_mode_for_turn;
 use feature_resolvers::validate_multi_agent_v2_wait_timeout;
 
-const DEFAULT_IGNORE_LARGE_UNTRACKED_DIRS: i64 = 200;
-const DEFAULT_IGNORE_LARGE_UNTRACKED_FILES: i64 = 10 * 1024 * 1024;
-
 fn lock_layer_from_config(
     lock_path: &AbsolutePathBuf,
     lockfile: &config_types::ConfigLockfileToml<ConfigToml>,
@@ -195,25 +192,6 @@ fn lock_layer_from_config(
         },
         value,
     ))
-}
-
-/// Compatibility-only config retained so legacy `ghost_snapshot` settings
-/// continue to load even though snapshots are no longer produced.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GhostSnapshotConfig {
-    pub ignore_large_untracked_files: Option<i64>,
-    pub ignore_large_untracked_dirs: Option<i64>,
-    pub disable_warnings: bool,
-}
-
-impl Default for GhostSnapshotConfig {
-    fn default() -> Self {
-        Self {
-            ignore_large_untracked_files: Some(DEFAULT_IGNORE_LARGE_UNTRACKED_FILES),
-            ignore_large_untracked_dirs: Some(DEFAULT_IGNORE_LARGE_UNTRACKED_DIRS),
-            disable_warnings: false,
-        }
-    }
 }
 
 /// Maximum number of bytes of the documentation that will be embedded. Larger

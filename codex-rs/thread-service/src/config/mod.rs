@@ -8,7 +8,6 @@ pub use config_service::Constrained;
 pub use config_service::ConstraintError;
 pub use config_service::ConstraintResult;
 pub use config_service::EffectiveSessionConfigOverlay;
-pub use config_service::GhostSnapshotConfig;
 pub use config_service::LoaderOverrides;
 pub use config_service::ManagedFeatures;
 pub use config_service::MultiAgentV2Config;
