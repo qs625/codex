@@ -1,4 +1,5 @@
 use super::*;
+use model_service_api::ModelOptionToml;
 
 #[tokio::test]
 async fn load_config_normalizes_relative_cwd_override() -> std::io::Result<()> {
@@ -158,6 +159,66 @@ async fn load_config_accepts_auto_compact_ratio_one() -> std::io::Result<()> {
     .await?;
 
     assert_eq!(config.model_auto_compact_ratio, 1.0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn load_config_validates_raw_providers_before_other_config_checks() -> std::io::Result<()> {
+    let codex_home = tempdir()?;
+    let cfg = ConfigToml {
+        model_providers: HashMap::from([(
+            "custom".to_string(),
+            ModelProviderInfo::default(),
+        )]),
+        // Also invalid, but the raw provider check runs first and reports
+        // `InvalidInput`; without it this would surface as `InvalidInput` for
+        // the ratio instead.
+        model_auto_compact_ratio: Some(2.0),
+        ..Default::default()
+    };
+
+    let err = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await
+    .expect_err("invalid raw provider must fail config load");
+
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(
+        err.to_string(),
+        "model_providers.custom: provider name must not be empty"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn load_config_validates_inline_model_option_providers() -> std::io::Result<()> {
+    let codex_home = tempdir()?;
+    let cfg = ConfigToml {
+        model_options: vec![ModelOptionToml {
+            model: "example-model".to_string(),
+            provider: "openai".to_string(),
+            base_url: Some("https://example.test/v1".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let err = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await
+    .expect_err("inline model_options provider overriding a reserved id must fail");
+
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(
+        err.to_string().contains("reserved built-in provider IDs"),
+        "unexpected error: {err}"
+    );
     Ok(())
 }
 

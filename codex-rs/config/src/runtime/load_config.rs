@@ -161,6 +161,11 @@ impl Config {
                 "`experimental_thread_store_endpoint` is no longer supported; remove it from config.toml",
             ));
         }
+        // Intentionally validate the raw user providers before any other config
+        // validation so a malformed `[model_providers.*]` entry fails fast with
+        // `InvalidInput` instead of being masked by later validation errors.
+        // The final `validate_model_providers` below re-validates the merged map
+        // (raw providers + inline `model_options` providers) with `InvalidData`.
         validate_model_providers(&cfg.model_providers)
             .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         let auto_compact_policy =
