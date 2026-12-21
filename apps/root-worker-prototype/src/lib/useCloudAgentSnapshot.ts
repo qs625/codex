@@ -1,8 +1,8 @@
 // Snapshot hook for the cloud agent list.
 //
-// Kept out of CloudAgentConsole so App can read the list without pulling the
-// console module (and the conversation renderer it statically imports) into the
-// first-paint bundle.
+// Kept out of the lazily loaded create wizard so App can read the sidebar tree
+// without pulling the wizard (and its QR-code dependency) into the first-paint
+// bundle.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 

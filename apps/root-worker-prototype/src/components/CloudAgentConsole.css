@@ -12,7 +12,6 @@
   container: cloudAgent / inline-size;
 }
 
-.cloud-agent-page,
 .cloud-agent-wizard {
   display: flex;
   flex-direction: column;
@@ -22,20 +21,6 @@
   overflow: auto;
 }
 
-.cloud-agent-page {
-  padding: 24px 28px 20px;
-  gap: 14px;
-}
-
-.cloud-agent-page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  min-width: 0;
-}
-
-.cloud-agent-page-head h1,
 .cloud-agent-wizard-head h1 {
   margin: 0;
   font-size: 19px;
@@ -51,15 +36,7 @@
   overflow-wrap: anywhere;
 }
 
-.cloud-agent-page-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-}
-
-.cloud-agent-secondary,
-.cloud-agent-primary {
+.cloud-agent-secondary, .cloud-agent-primary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -74,8 +51,7 @@
   white-space: nowrap;
 }
 
-.cloud-agent-secondary svg,
-.cloud-agent-primary svg {
+.cloud-agent-secondary svg, .cloud-agent-primary svg {
   width: 14px;
   height: 14px;
 }
@@ -86,35 +62,9 @@
   color: #fff;
 }
 
-.cloud-agent-secondary:disabled,
-.cloud-agent-primary:disabled {
+.cloud-agent-secondary:disabled, .cloud-agent-primary:disabled {
   opacity: 0.45;
   cursor: default;
-}
-
-.cloud-agent-icon-button,
-.cloud-agent-menu-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: #78716c;
-  cursor: pointer;
-}
-
-.cloud-agent-icon-button svg {
-  width: 14px;
-  height: 14px;
-}
-
-.cloud-agent-icon-button:hover,
-.cloud-agent-menu-button:hover {
-  background: rgba(0, 0, 0, 0.05);
 }
 
 .cloud-agent-text-button {
@@ -124,210 +74,6 @@
   color: #78716c;
   font: inherit;
   cursor: pointer;
-}
-
-.cloud-agent-summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border: 1px solid rgba(180, 83, 9, 0.24);
-  border-radius: 12px;
-  background: #fffbeb;
-  color: #92400e;
-  font-size: 12.5px;
-}
-
-.cloud-agent-partial {
-  border-color: rgba(185, 28, 28, 0.28);
-  background: #fef2f2;
-  color: #991b1b;
-}
-
-.cloud-agent-partial .cloud-agent-summary-badge {
-  background: #ef4444;
-}
-
-.cloud-agent-summary-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #f59e0b;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.cloud-agent-summary > span:nth-child(2) {
-  flex: 1;
-  min-width: 0;
-}
-
-.cloud-agent-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.cloud-agent-search {
-  flex: 1 1 200px;
-  min-width: 140px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 9px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-}
-
-.cloud-agent-filters {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.cloud-agent-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 999px;
-  background: #fff;
-  color: #44403c;
-  font: inherit;
-  cursor: pointer;
-}
-
-.cloud-agent-filter.active {
-  border-color: #1d1d1f;
-  background: #f5f5f4;
-  color: #1d1d1f;
-  font-weight: 600;
-}
-
-.cloud-agent-filter-count {
-  color: #a8a29e;
-}
-
-.cloud-agent-table {
-  box-sizing: border-box;
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 14px;
-  overflow: hidden;
-  table-layout: fixed;
-}
-
-.cloud-agent-table th {
-  padding: 9px 14px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-  background: #fafaf9;
-  color: #78716c;
-  font-size: 11.5px;
-  font-weight: 600;
-  text-align: left;
-}
-
-.cloud-agent-table th:nth-child(1) { width: 30%; }
-.cloud-agent-table th:nth-child(2) { width: 22%; }
-.cloud-agent-table th:nth-child(3) { width: 14%; }
-.cloud-agent-table th:nth-child(4) { width: 18%; }
-.cloud-agent-table th:nth-child(5) { width: 11%; }
-.cloud-agent-table th:nth-child(6) { width: 5%; }
-
-.cloud-agent-table td {
-  padding: 13px 14px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-  vertical-align: middle;
-  overflow-wrap: anywhere;
-}
-
-.cloud-agent-table tr:last-child td {
-  border-bottom: 0;
-}
-
-.cloud-agent-cell-agent {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-}
-
-.cloud-agent-dot {
-  flex: 0 0 auto;
-  width: 9px;
-  height: 9px;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: #d6d3d1;
-}
-
-.cloud-agent-dot.ok { background: #16a34a; }
-.cloud-agent-dot.attention { background: #f59e0b; }
-.cloud-agent-dot.stopped { background: #d6d3d1; }
-.cloud-agent-dot.failed { background: #b91c1c; }
-.cloud-agent-dot.unknown { background: #d6d3d1; }
-
-.cloud-agent-cell-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.cloud-agent-row-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-
-.cloud-agent-row-link:hover {
-  text-decoration: underline;
-}
-
-.cloud-agent-row-link:disabled {
-  cursor: default;
-  color: #78716c;
-  text-decoration: none;
-}
-
-.cloud-agent-row-sub,
-.cloud-agent-card-sub {
-  color: #78716c;
-  font-size: 11.5px;
-  overflow-wrap: anywhere;
-}
-
-.cloud-agent-unbound {
-  display: block;
-  color: #b45309;
-  font-size: 11.5px;
-}
-
-.cloud-agent-bot-name {
-  display: block;
-  font-weight: 500;
-}
-
-.cloud-agent-appid {
-  display: block;
-  color: #78716c;
-  font-size: 11.5px;
-  font-family: "SF Mono", ui-monospace, Menlo, monospace;
 }
 
 .cloud-agent-identity {
@@ -354,144 +100,11 @@
   color: #b91c1c;
 }
 
-.cloud-agent-status-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.cloud-agent-status {
-  font-weight: 500;
-}
-
-.cloud-agent-status.ok { color: #166534; }
-.cloud-agent-status.attention { color: #166534; }
-.cloud-agent-status.stopped { color: #78716c; }
-.cloud-agent-status.failed { color: #b91c1c; }
-.cloud-agent-status.unknown { color: #78716c; }
-
-.cloud-agent-error {
-  display: block;
-  margin-top: 2px;
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: #b91c1c;
-}
-
-.cloud-agent-expiry {
-  color: #b45309;
-  font-size: 11.5px;
-}
-
-.cloud-agent-created {
-  color: #78716c;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.cloud-agent-menu-cell {
-  text-align: right;
-  padding: 13px 6px !important;
-}
-
 /* Programmatic focus lands on the title for screen readers; the title is not
    an interactive control, so the default ring would read as a stray blue box. */
-.cloud-agent-page-head h1:focus,
-.cloud-agent-page-head h1:focus-visible,
-.cloud-agent-wizard-head h1:focus,
-.cloud-agent-wizard-head h1:focus-visible {
+.cloud-agent-wizard-head h1:focus, .cloud-agent-wizard-head h1:focus-visible {
   outline: none !important;
   box-shadow: none !important;
-}
-
-.cloud-agent-menu-wrap {
-  position: relative;
-  display: inline-block;
-}
-
-.cloud-agent-menu {
-  position: absolute;
-  right: 0;
-  top: 32px;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  min-width: 168px;
-  padding: 4px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-}
-
-.cloud-agent-menu-item {
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.cloud-agent-menu-item:hover {
-  background: rgba(0, 0, 0, 0.05);
-}
-
-.cloud-agent-menu-item-danger {
-  color: #b91c1c;
-}
-
-.cloud-agent-menu-item-danger:hover {
-  background: rgba(185, 28, 28, 0.08);
-}
-
-.cloud-agent-menu-item:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.cloud-agent-cards {
-  display: none;
-}
-
-.cloud-agent-footnote {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  color: #78716c;
-  font-size: 11.5px;
-}
-
-.cloud-agent-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 28px 20px;
-  border: 1px dashed rgba(0, 0, 0, 0.14);
-  border-radius: 14px;
-  background: #fafaf9;
-}
-
-.cloud-agent-empty h2 {
-  margin: 0;
-  font-size: 14px;
-}
-
-.cloud-agent-empty p {
-  margin: 0;
-  color: #78716c;
-}
-
-.cloud-agent-failed {
-  border-color: rgba(185, 28, 28, 0.3);
-  background: #fef2f2;
 }
 
 /* Sidebar group */
@@ -578,8 +191,7 @@
   cursor: pointer;
 }
 
-.cloud-agent-sidebar-chevron,
-.cloud-agent-sidebar-chevron-spacer {
+.cloud-agent-sidebar-chevron, .cloud-agent-sidebar-chevron-spacer {
   display: inline-grid;
   place-items: center;
   width: 16px;
@@ -617,8 +229,7 @@
   background: #d97706;
 }
 
-.cloud-agent-sidebar-status-dot.stopped,
-.cloud-agent-sidebar-status-dot.unknown {
+.cloud-agent-sidebar-status-dot.stopped, .cloud-agent-sidebar-status-dot.unknown {
   background: #a8a29e;
 }
 
@@ -684,16 +295,12 @@
   height: 14px;
 }
 
-.cloud-agent-sidebar-row:hover + .cloud-agent-sidebar-delete,
-.cloud-agent-sidebar-row:focus-visible + .cloud-agent-sidebar-delete,
-.cloud-agent-sidebar-delete:hover,
-.cloud-agent-sidebar-delete:focus-visible {
+.cloud-agent-sidebar-row:hover + .cloud-agent-sidebar-delete, .cloud-agent-sidebar-row:focus-visible + .cloud-agent-sidebar-delete, .cloud-agent-sidebar-delete:hover, .cloud-agent-sidebar-delete:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
 
-.cloud-agent-sidebar-delete:hover,
-.cloud-agent-sidebar-delete:focus-visible {
+.cloud-agent-sidebar-delete:hover, .cloud-agent-sidebar-delete:focus-visible {
   background: rgba(185, 28, 28, 0.1);
   color: #b91c1c;
   outline: none;
@@ -704,7 +311,6 @@
   pointer-events: auto;
   cursor: default;
 }
-
 
 .cloud-agent-sidebar-row:focus-visible {
   outline: 2px solid #3b6ef5;
@@ -800,7 +406,7 @@
   white-space: nowrap;
 }
 
-/* Narrow viewports wrap the three steps; drop the inter-step connector so a
+/* Narrow viewports wrap the four steps; drop the inter-step connector so a
    wrapped step never starts with a dangling dash. */
 @media (max-width: 520px) {
   .cloud-agent-create-dialog-root .cloud-agent-step + .cloud-agent-step::before {
@@ -914,8 +520,7 @@
   align-items: start;
 }
 
-.cloud-agent-wizard-main,
-.cloud-agent-wizard-aside {
+.cloud-agent-wizard-main, .cloud-agent-wizard-aside {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -929,8 +534,7 @@
   background: #fff;
 }
 
-.cloud-agent-panel h2,
-.cloud-agent-panel h3 {
+.cloud-agent-panel h2, .cloud-agent-panel h3 {
   margin: 0 0 4px;
   font-size: 14px;
   font-weight: 650;
@@ -963,9 +567,7 @@
   font-size: 11.5px;
 }
 
-.cloud-agent-field input,
-.cloud-agent-field select,
-.cloud-agent-field textarea {
+.cloud-agent-field input, .cloud-agent-field select, .cloud-agent-field textarea {
   width: 100%;
   min-width: 0;
   padding: 7px 10px;
@@ -977,9 +579,7 @@
   resize: vertical;
 }
 
-.cloud-agent-field input:focus,
-.cloud-agent-field select:focus,
-.cloud-agent-field textarea:focus {
+.cloud-agent-field input:focus, .cloud-agent-field select:focus, .cloud-agent-field textarea:focus {
   outline: 2px solid #3b6ef5;
   outline-offset: -1px;
 }
@@ -993,16 +593,14 @@
   color: #b91c1c !important;
 }
 
-.cloud-agent-will-create dl,
-.cloud-agent-confirm-list {
+.cloud-agent-will-create dl, .cloud-agent-confirm-list {
   display: flex;
   flex-direction: column;
   gap: 7px;
   margin: 10px 0 0;
 }
 
-.cloud-agent-will-create dl > div,
-.cloud-agent-confirm-list > div {
+.cloud-agent-will-create dl > div, .cloud-agent-confirm-list > div {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1010,15 +608,13 @@
   min-width: 0;
 }
 
-.cloud-agent-will-create dt,
-.cloud-agent-confirm-list dt {
+.cloud-agent-will-create dt, .cloud-agent-confirm-list dt {
   flex: 0 0 auto;
   color: #78716c;
   font-size: 12px;
 }
 
-.cloud-agent-will-create dd,
-.cloud-agent-confirm-list dd {
+.cloud-agent-will-create dd, .cloud-agent-confirm-list dd {
   margin: 0;
   min-width: 0;
   text-align: right;
@@ -1341,7 +937,6 @@
 }
 
 @container cloudAgent (max-width: 760px) {
-  .cloud-agent-page,
   .cloud-agent-wizard {
     padding: 16px 14px;
     width: calc(100% - 24px);
@@ -1357,61 +952,12 @@
     background: #fff;
   }
 
-  .cloud-agent-page-head {
-    flex-direction: column;
-    gap: 10px;
-  }
-
   .cloud-agent-wizard-body {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .cloud-agent-wizard-aside {
     display: none;
-  }
-
-  .cloud-agent-table {
-    display: none;
-  }
-
-  .cloud-agent-cards {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .cloud-agent-card-row {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 12px 14px;
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    border-radius: 12px;
-  }
-
-  .cloud-agent-card-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .cloud-agent-card-head .cloud-agent-dot {
-    margin-top: 0;
-  }
-
-  .cloud-agent-card-head .cloud-agent-menu-wrap {
-    margin-left: auto;
-  }
-
-  .cloud-agent-card-bot {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .cloud-agent-card-bot > span:first-child {
-    color: #78716c;
-    font-size: 12px;
   }
 
   .cloud-agent-auth-waiting {
@@ -1476,8 +1022,7 @@
   background: #d97706;
 }
 
-.cloud-thread-status-dot.disconnected,
-.cloud-thread-status-dot.failed {
+.cloud-thread-status-dot.disconnected, .cloud-thread-status-dot.failed {
   background: #b91c1c;
 }
 

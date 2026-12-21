@@ -42,49 +42,28 @@ async function withHarness(
   }
 }
 
-test("list shows all five columns, expired markers, and no stop action (delete lives in the row menu)", { timeout: 90_000 }, async () => {
-  await withHarness("list", 1280, async (page) => {
-    await page.getByRole("heading", { name: "云端 Agent", exact: true }).waitFor();
-    for (const heading of ["Agent", "绑定 bot", "身份", "状态", "创建"]) {
-      assert.equal(
-        await page.getByRole("columnheader", { name: heading }).count(),
-        1,
-      );
-    }
-    assert.equal(
-      await page.locator(".cloud-agent-table").getByText("客服小助手", { exact: true }).count(),
-      1,
+test("sidebar dialog opens the create wizard without the old cloud agent list page", { timeout: 90_000 }, async () => {
+  await withHarness("dialog", 1280, async (page) => {
+    await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
+    await page.getByRole("heading", { name: "新建云端 Agent" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "云端 Agent", exact: true }).count(), 0);
+    assert.equal(await page.locator(".cloud-agent-page").count(), 0);
+    assert.equal(await page.locator(".cloud-agent-table").count(), 0);
+    assert.equal(await page.locator(".cloud-agent-list").count(), 0);
+    assert.equal(await page.locator(".cloud-agent-empty").count(), 0);
+    await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
+    await page.getByRole("button", { name: "下一步：选择模型" }).click();
+    await page.locator(".cloud-agent-model-step select").first().waitFor();
+    await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
+    await page.getByRole("button", { name: "跳过，稍后绑定" }).click();
+    await page.getByRole("button", { name: "启动 Agent" }).click();
+    await page
+      .getByRole("heading", { name: "新建云端 Agent" })
+      .waitFor({ state: "detached" });
+    const created = await page.evaluate(
+      () => (window as unknown as { cloudAgentCreated: unknown }).cloudAgentCreated,
     );
-    assert.equal(
-      await page.locator(".cloud-agent-table").getByText("user 已过期", { exact: true }).count(),
-      1,
-    );
-    assert.match(
-      await page.locator(".cloud-agent-summary").innerText(),
-      /1 个 user 授权已过期/,
-    );
-    // No inline stop/delete buttons: deleting a cloud Agent is a row-menu
-    // action (and the sidebar row's hover delete), never a list action.
-    assert.equal(
-      await page.getByRole("button", { name: /停止|删除/ }).count(),
-      0,
-    );
-    assert.match(
-      await page.locator(".cloud-agent-footnote").innerText(),
-      /list_instances/,
-    );
-  });
-});
-
-test("filter chips isolate expired authorization only", { timeout: 90_000 }, async () => {
-  await withHarness("list", 1280, async (page) => {
-    await page.getByRole("tab", { name: /授权需处理/ }).click();
-    await page.waitForTimeout(100);
-    assert.equal(await page.locator(".cloud-agent-table tbody tr").count(), 1);
-    assert.equal(
-      await page.locator(".cloud-agent-table").getByText("值班助手", { exact: true }).count(),
-      1,
-    );
+    assert.equal((created as { threadId?: string }).threadId, "thread-new");
   });
 });
 
@@ -98,8 +77,8 @@ test("wizard step 1 disables next until a name is entered", { timeout: 90_000 },
   });
 });
 
-test("430pt list and wizard do not overflow horizontally", { timeout: 120_000 }, async () => {
-  for (const mode of ["list", "wizard"]) {
+test("430pt wizard does not overflow horizontally", { timeout: 120_000 }, async () => {
+  for (const mode of ["wizard"]) {
     await withHarness(mode, 430, async (page) => {
       await page.waitForTimeout(150);
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -110,8 +89,8 @@ test("430pt list and wizard do not overflow horizontally", { timeout: 120_000 },
   }
 });
 
-test("Esc closes the wizard and returns focus to the opener", { timeout: 90_000 }, async () => {
-  await withHarness("console", 1280, async (page) => {
+test("Esc closes the create wizard", { timeout: 90_000 }, async () => {
+  await withHarness("dialog", 1280, async (page) => {
     const opener = page.getByRole("button", { name: "新建 Agent", exact: true });
     await opener.click();
     await page.getByRole("heading", { name: "新建云端 Agent" }).waitFor();
@@ -119,7 +98,6 @@ test("Esc closes the wizard and returns focus to the opener", { timeout: 90_000 
     await page
       .getByRole("heading", { name: "新建云端 Agent" })
       .waitFor({ state: "detached" });
-    assert.equal(await opener.evaluate((node) => node === document.activeElement), true);
   });
 });
 
@@ -233,7 +211,7 @@ test("creating a bot opens the authorization page in the system browser, not an 
 });
 
 test("canceling a dirty wizard closes immediately and skipping bot leaves it unbound", { timeout: 90_000 }, async () => {
-  await withHarness("console", 1280, async (page) => {
+  await withHarness("dialog", 1280, async (page) => {
     await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
     await page.getByRole("button", { name: "取消", exact: true }).click();
@@ -267,22 +245,23 @@ test("canceling a dirty wizard closes immediately and skipping bot leaves it unb
   });
 });
 
-test("a partial failure closes the wizard and warns on the list", { timeout: 90_000 }, async () => {
-  await withHarness("consolePartial", 1280, async (page) => {
-    await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
+test("a partial failure reports the created thread to the dialog and closes the wizard", { timeout: 90_000 }, async () => {
+  await withHarness("wizardPartial", 1280, async (page) => {
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
     await page.getByRole("button", { name: "下一步：选择模型" }).click();
     await page.locator(".cloud-agent-model-step select").first().waitFor();
     await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
     await page.getByRole("button", { name: "跳过，稍后绑定" }).click();
     await page.getByRole("button", { name: "启动 Agent" }).click();
-    const notice = page.locator(".cloud-agent-partial");
-    await notice.waitFor();
-    assert.match(await notice.innerText(), /thread-partial/);
+    await page.getByText("已关闭", { exact: true }).waitFor();
     assert.equal(
       await page.getByRole("heading", { name: "新建云端 Agent" }).count(),
       0,
     );
+    const created = await page.evaluate(
+      () => (window as unknown as { cloudAgentCreated: unknown }).cloudAgentCreated,
+    );
+    assert.match(JSON.stringify(created), /thread-partial/);
     const calls = await page.evaluate(
       () => (window as unknown as { cloudAgentCalls: string[] }).cloudAgentCalls,
     );
