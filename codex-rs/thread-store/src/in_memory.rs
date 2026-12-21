@@ -305,6 +305,7 @@ impl InMemoryThreadStore {
     }
 
     /// Removes a shared in-memory store for `id`.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn remove_id(id: &str) -> Option<Arc<Self>> {
         stores_guard().remove(id)
     }
