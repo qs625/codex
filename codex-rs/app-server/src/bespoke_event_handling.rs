@@ -34,6 +34,7 @@ use app_server_protocol::GuardianWarningNotification;
 use app_server_protocol::HookCompletedNotification;
 use app_server_protocol::HookStartedNotification;
 use app_server_protocol::ItemCompletedNotification;
+use app_server_protocol::ItemStartedNotification;
 use app_server_protocol::McpServerElicitationAction;
 use app_server_protocol::McpServerElicitationRequestParams;
 use app_server_protocol::McpServerElicitationRequestResponse;
