@@ -497,6 +497,8 @@ pub struct ConfigWorkspaceReadResponse {
     pub effective_values: BTreeMap<String, JsonValue>,
     /// Disk projection after removing each form field from the selected layer.
     pub inherited_values: BTreeMap<String, JsonValue>,
+    /// Built-in defaults for form fields, used to label the default option.
+    pub defaults: BTreeMap<String, JsonValue>,
     pub origins: HashMap<String, ConfigLayerMetadata>,
     pub providers: Vec<ConfigWorkspaceProvider>,
     pub model_options: Vec<ConfigWorkspaceModelOption>,

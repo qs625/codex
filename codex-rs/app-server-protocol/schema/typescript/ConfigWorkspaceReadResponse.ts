@@ -18,4 +18,8 @@ values: { [key in string]?: JsonValue }, effectiveValues: { [key in string]?: Js
 /**
  * Disk projection after removing each form field from the selected layer.
  */
-inheritedValues: { [key in string]?: JsonValue }, origins: { [key in string]?: ConfigLayerMetadata }, providers: Array<ConfigWorkspaceProvider>, modelOptions: Array<ConfigWorkspaceModelOption>, compactPreview: ConfigWorkspaceCompactPreview | null, compactError: string | null, instructions: ConfigWorkspaceResources, skills: ConfigWorkspaceResources, };
+inheritedValues: { [key in string]?: JsonValue },
+/**
+ * Built-in defaults for form fields, used to label the default option.
+ */
+defaults: { [key in string]?: JsonValue }, origins: { [key in string]?: ConfigLayerMetadata }, providers: Array<ConfigWorkspaceProvider>, modelOptions: Array<ConfigWorkspaceModelOption>, compactPreview: ConfigWorkspaceCompactPreview | null, compactError: string | null, instructions: ConfigWorkspaceResources, skills: ConfigWorkspaceResources, };

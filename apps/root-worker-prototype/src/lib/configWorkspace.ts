@@ -260,7 +260,9 @@ export function buildWorkspaceWrite(
 ): ConfigWorkspaceWriteParams | null {
   if (!snapshot.target) return null;
   const fields = Object.fromEntries(Object.entries(draft.fields).filter(([key, value]) =>
-    value === null ? snapshot.values[key] !== undefined : !same(value, snapshot.values[key]),
+    value === null ? snapshot.values[key] !== undefined
+      : snapshot.values[key] === undefined && same(value, fieldFallbackValue(snapshot, key)) ? false
+      : !same(value, snapshot.values[key]),
   ));
   const providers = Object.values(draft.providers).filter((change) => {
     if (change.patch) return Object.keys(change.patch).length > 0;
@@ -451,6 +453,12 @@ export function validateWorkspaceDraft(
 
 export function fieldDraftValue(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft, key: string): JsonConfigValue | undefined {
   return Object.hasOwn(draft.fields, key) ? draft.fields[key] : snapshot.values[key];
+}
+
+/// Value the form shows when the selected layer does not set `key`: the
+/// inherited value when one exists, otherwise the built-in default.
+export function fieldFallbackValue(snapshot: ConfigWorkspaceReadResponse, key: string): JsonConfigValue | undefined {
+  return snapshot.inheritedValues[key] !== undefined ? snapshot.inheritedValues[key] : snapshot.defaults?.[key];
 }
 
 export function workspaceModelChoices(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft, models: readonly RunModel[]) {

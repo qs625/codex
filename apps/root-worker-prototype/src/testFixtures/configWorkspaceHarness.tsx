@@ -37,6 +37,7 @@ let longPaths = false;
 const longResources = new URLSearchParams(location.search).has("longResources");
 const i18nFixture = new URLSearchParams(location.search).has("i18n");
 const unsetDefaults = new URLSearchParams(location.search).has("unsetDefaults");
+const noDefaultsFixture = new URLSearchParams(location.search).has("noDefaults");
 const imageProviderFixture = new URLSearchParams(location.search).has("imageProvider");
 const liveModelsFixture = new URLSearchParams(location.search).has("liveModels");
 const manyModelsFixture = new URLSearchParams(location.search).has("manyModels");
@@ -88,7 +89,11 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
       ...(savedImageProviders.has(id) ? savedImageProviders.get(id) === null ? {} : { image_provider: savedImageProviders.get(id) } : imageProviderFixture ? { image_provider: "second" } : {}) },
     effectiveValues: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom",
       ...(imageProviderFixture ? { image_provider: "second" } : {}) },
-    inheritedValues: unsetDefaults ? {} : { model: "inherited-model" }, origins: {
+    inheritedValues: unsetDefaults ? {} : { model: "inherited-model" },
+    defaults: unsetDefaults ? {} : noDefaultsFixture ? undefined : {
+      model_provider: "openai", model_verbosity: "medium", approval_policy: "on-request",
+      sandbox_mode: "read-only", web_search: "cached", personality: "none",
+    }, origins: {
       model: origin, model_provider: origin, model_reasoning_effort: origin,
       ...(imageProviderFixture ? { image_provider: origin } : {}),
     }, modelOptions: [{ index: 0, model: "custom-model", provider: "custom", readonlyReason: null },

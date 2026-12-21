@@ -212,6 +212,96 @@ fn form_values(value: &toml::Value) -> BTreeMap<String, serde_json::Value> {
     }).collect()
 }
 
+fn default_model_from_catalog<'a>(
+    provider_catalog: &'a BTreeMap<String, Vec<app_server_protocol::Model>>,
+    active_provider: Option<&str>,
+) -> Option<&'a app_server_protocol::Model> {
+    let mut providers: Vec<&String> = provider_catalog.keys().collect();
+    providers.sort_by(|left, right| {
+        let left_active = Some(left.as_str()) == active_provider;
+        let right_active = Some(right.as_str()) == active_provider;
+        right_active
+            .cmp(&left_active)
+            .then_with(|| left.cmp(right))
+    });
+    let mut first_visible: Option<&app_server_protocol::Model> = None;
+    for provider in providers {
+        let Some(models) = provider_catalog.get(provider) else {
+            continue;
+        };
+        for model in models {
+            if model.hidden {
+                continue;
+            }
+            if first_visible.is_none() {
+                first_visible = Some(model);
+            }
+            if model.is_default {
+                return Some(model);
+            }
+        }
+    }
+    first_visible
+}
+
+/// Built-in defaults for the form fields, so the config UI can label the
+/// default option. Only fields with a statically known default (or a default
+/// that can be derived from the model catalog) are included.
+fn form_defaults(
+    provider_catalog: &BTreeMap<String, Vec<app_server_protocol::Model>>,
+    active_provider: Option<&str>,
+) -> BTreeMap<String, serde_json::Value> {
+    use protocol::config_types::Personality;
+    use protocol::config_types::SandboxMode;
+    use protocol::config_types::Verbosity;
+    use protocol::config_types::WebSearchMode;
+    use protocol::protocol::AskForApproval;
+
+    let mut defaults = BTreeMap::new();
+    defaults.insert(
+        "model_provider".to_string(),
+        serde_json::Value::String(model_service_api::OPENAI_PROVIDER_ID.to_string()),
+    );
+    defaults.insert(
+        "model_verbosity".to_string(),
+        serde_json::Value::String(Verbosity::default().to_string()),
+    );
+    defaults.insert(
+        "approval_policy".to_string(),
+        serde_json::Value::String(AskForApproval::default().to_string()),
+    );
+    defaults.insert(
+        "sandbox_mode".to_string(),
+        serde_json::Value::String(SandboxMode::default().to_string()),
+    );
+    defaults.insert(
+        "web_search".to_string(),
+        serde_json::Value::String(WebSearchMode::default().to_string()),
+    );
+    defaults.insert(
+        "personality".to_string(),
+        serde_json::Value::String(Personality::None.to_string()),
+    );
+    defaults.insert(
+        "model_auto_compact_ratio".to_string(),
+        serde_json::json!(config_types::DEFAULT_AUTO_COMPACT_RATIO),
+    );
+    if let Some(model) = default_model_from_catalog(provider_catalog, active_provider) {
+        defaults.insert(
+            "model".to_string(),
+            serde_json::Value::String(model.model.clone()),
+        );
+        let effort = model.default_reasoning_effort.to_string();
+        if !effort.is_empty() {
+            defaults.insert(
+                "model_reasoning_effort".to_string(),
+                serde_json::Value::String(effort),
+            );
+        }
+    }
+    defaults
+}
+
 fn layer_path(layer: &ConfigLayerEntry) -> Option<AbsolutePathBuf> {
     match &layer.name {
         ConfigLayerSource::User { file, .. } => Some(file.clone()),
@@ -521,6 +611,7 @@ impl ConfigRequestProcessor {
             target.as_ref().and_then(|target| target.readonly_reason.clone()),
             params.scope == ConfigWorkspaceScope::User,
         );
+        let defaults = form_defaults(&provider_catalog, active_provider.as_deref());
         let compact_cfg: ConfigToml = if params.scope == ConfigWorkspaceScope::User {
             config_service::ConfigLayerStack::new(
                 layers.get_layers(ConfigLayerStackOrdering::LowestPrecedenceFirst, true)
@@ -583,7 +674,7 @@ impl ConfigRequestProcessor {
             }
         }
         Ok(ConfigWorkspaceReadResponse {
-            context, target, values, effective_values, inherited_values,
+            context, target, values, effective_values, inherited_values, defaults,
             origins: layers.origins().into_iter().filter(|(key, _)| FORM_FIELDS.contains(&key.as_str())).collect(),
             providers: provider_rows, model_options, compact_preview, compact_error, instructions, skills,
         })
@@ -821,5 +912,65 @@ provider = "traex"
                 .any(|row| row.model == "gpt-6.1-sol"
                     && row.source == Some(ConfigWorkspaceModelSource::Catalog))
         );
+    }
+
+    #[test]
+    fn form_defaults_include_static_defaults_and_catalog_model() {
+        let mut provider_catalog = catalog(&[
+            ("openai", "gpt-5.4", 272_000, 1_000_000),
+            ("traex", "DeepSeek-V4.1-Flash-1214", 500_000, 500_000),
+        ]);
+        provider_catalog.get_mut("openai").unwrap()[0].is_default = true;
+        let defaults = form_defaults(&provider_catalog, Some("traex"));
+        assert_eq!(defaults.get("model_provider"), Some(&serde_json::json!("openai")));
+        assert_eq!(defaults.get("model_verbosity"), Some(&serde_json::json!("medium")));
+        assert_eq!(defaults.get("approval_policy"), Some(&serde_json::json!("on-request")));
+        assert_eq!(defaults.get("sandbox_mode"), Some(&serde_json::json!("read-only")));
+        assert_eq!(defaults.get("web_search"), Some(&serde_json::json!("cached")));
+        assert_eq!(defaults.get("personality"), Some(&serde_json::json!("none")));
+        assert_eq!(
+            defaults.get("model_auto_compact_ratio"),
+            Some(&serde_json::json!(config_types::DEFAULT_AUTO_COMPACT_RATIO)),
+        );
+        assert_eq!(defaults.get("model"), Some(&serde_json::json!("gpt-5.4")));
+        assert_eq!(defaults.get("model_reasoning_effort"), Some(&serde_json::json!("medium")));
+        assert!(!defaults.contains_key("image_provider"));
+    }
+
+    #[test]
+    fn default_model_prefers_default_then_active_provider_first_visible() {
+        let provider_catalog = catalog(&[
+            ("ark", "ark-model", 128_000, 128_000),
+            ("traex", "traex-model", 128_000, 128_000),
+        ]);
+        assert_eq!(
+            default_model_from_catalog(&provider_catalog, Some("traex"))
+                .map(|model| model.model.as_str()),
+            Some("traex-model"),
+        );
+        assert_eq!(
+            default_model_from_catalog(&provider_catalog, Some("openai"))
+                .map(|model| model.model.as_str()),
+            Some("ark-model"),
+        );
+        let mut hidden_first = catalog(&[
+            ("traex", "hidden", 128_000, 128_000),
+            ("traex", "visible", 128_000, 128_000),
+        ]);
+        hidden_first.get_mut("traex").unwrap()[0].hidden = true;
+        assert_eq!(
+            default_model_from_catalog(&hidden_first, Some("traex"))
+                .map(|model| model.model.as_str()),
+            Some("visible"),
+        );
+        assert!(default_model_from_catalog(&BTreeMap::new(), Some("traex")).is_none());
+    }
+
+    #[test]
+    fn form_defaults_without_catalog_omit_model_defaults() {
+        let defaults = form_defaults(&BTreeMap::new(), None);
+        assert!(!defaults.contains_key("model"));
+        assert!(!defaults.contains_key("model_reasoning_effort"));
+        assert_eq!(defaults.get("model_provider"), Some(&serde_json::json!("openai")));
     }
 }

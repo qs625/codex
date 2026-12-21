@@ -99,6 +99,29 @@ test("User model select preserves custom values, uses the existing catalog and s
     await unset.locator("#config-field-model_provider").selectOption("__inherit__");
     assert.equal(await unset.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
 
+    const legacy = await browser.newPage({ locale: "en-US" });
+    await legacy.goto(`${url}?noDefaults=1`);
+    await legacy.getByRole("button", { name: "Language English", exact: true }).click();
+    await legacy.locator("#config-field-model_provider").waitFor();
+    assert.equal(await legacy.locator("#config-field-model_provider").inputValue(), "custom");
+    const legacyApproval = legacy.locator("#config-field-approval_policy");
+    await legacyApproval.locator("xpath=ancestor::details").locator("summary").click();
+    assert.equal(await legacyApproval.inputValue(), "__inherit__");
+    assert.equal(await legacyApproval.locator('option[value="on-request"]').innerText(), "on-request");
+    assert.equal(await legacy.getByRole("button", { name: "Remove override", exact: true }).count(), 0);
+
+    const defaults = await browser.newPage({ locale: "en-US" });
+    await defaults.goto(url);
+    await defaults.getByRole("button", { name: "Language English", exact: true }).click();
+    await defaults.locator("#config-field-model_provider").waitFor();
+    assert.equal(await defaults.getByRole("button", { name: "Remove override", exact: true }).count(), 0);
+    const approval = defaults.locator("#config-field-approval_policy");
+    await approval.locator("xpath=ancestor::details").locator("summary").click();
+    assert.equal(await approval.inputValue(), "on-request");
+    assert.equal(await approval.locator('option[value="on-request"]').innerText(), "on-request (default)");
+    await defaults.getByRole("button", { name: "Language Chinese", exact: true }).click();
+    assert.equal(await approval.locator('option[value="on-request"]').innerText(), "on-request（默认）");
+
     const image = await browser.newPage({ locale: "en-US" });
     await image.goto(`${url}?imageProvider=1`);
     await image.getByRole("button", { name: "Language English", exact: true }).click();

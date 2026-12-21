@@ -54,10 +54,11 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-B");
     await page.getByRole("button", { name: "Select A", exact: true }).click();
     await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-A");
-    await model.locator("..").locator("..").getByRole("button", { name: "Remove override", exact: true }).click();
+    await model.selectOption("__inherit__");
     await page.getByRole("button", { name: "Select B", exact: true }).click();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await model.locator("..").locator("..").getByRole("button", { name: "Undo removal", exact: true }).click();
+    assert.equal(await model.inputValue(), "__inherit__");
+    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
     await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-B");
     await page.getByRole("button", { name: "Select A", exact: true }).click();
     await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-A");

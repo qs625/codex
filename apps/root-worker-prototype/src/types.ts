@@ -1452,6 +1452,7 @@ export type ConfigWorkspaceReadResponse = {
   values: Record<string, JsonConfigValue>;
   effectiveValues: Record<string, JsonConfigValue>;
   inheritedValues: Record<string, JsonConfigValue>;
+  defaults?: Record<string, JsonConfigValue>;
   origins: Record<string, ConfigLayerMetadata>;
   providers: ConfigWorkspaceProvider[];
   modelOptions: ConfigWorkspaceModelOption[];

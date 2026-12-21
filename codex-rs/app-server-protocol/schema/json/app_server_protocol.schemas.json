@@ -5300,6 +5300,11 @@
         "context": {
           "$ref": "#/definitions/ConfigWorkspaceContext"
         },
+        "defaults": {
+          "additionalProperties": true,
+          "description": "Built-in defaults for form fields, used to label the default option.",
+          "type": "object"
+        },
         "effectiveValues": {
           "additionalProperties": true,
           "type": "object"
@@ -5351,6 +5356,7 @@
       },
       "required": [
         "context",
+        "defaults",
         "effectiveValues",
         "inheritedValues",
         "instructions",
