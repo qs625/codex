@@ -344,7 +344,15 @@ test("thread-scoped catalog passes the thread id, clears on null, and cancels st
   assert.equal(cleared.source, null);
   await cleared.load();
   assert.equal(nullCalls, 0);
-  assert.deepEqual(nullEvents, ["models:0", "error:", "loading:false"]);
+  // Switching to null is a foreground load: loading flips on, then the empty
+  // catalog is published and loading settles.
+  assert.deepEqual(nullEvents, [
+    "loading:true",
+    "error:",
+    "models:0",
+    "error:",
+    "loading:false",
+  ]);
 });
 
 test("a quiet refresh keeps the source and does not flash loading", async () => {
