@@ -1098,28 +1098,6 @@ impl ThreadRequestProcessor {
         Ok(ThreadBackgroundTerminalsCleanResponse {})
     }
 
-    pub(super) async fn thread_shell_command_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadShellCommandParams,
-    ) -> Result<ThreadShellCommandResponse, JSONRPCErrorError> {
-        let ThreadShellCommandParams { thread_id, command } = params;
-        let command = command.trim().to_string();
-        if command.is_empty() {
-            return Err(invalid_request("command must not be empty"));
-        }
-        let thread_id = parse_thread_id(&thread_id)?;
-
-        self.submit_core_op(
-            request_id,
-            thread_id,
-            Op::RunUserShellCommand { command },
-            "failed to start shell command",
-        )
-        .await?;
-        Ok(ThreadShellCommandResponse {})
-    }
-
     pub(super) async fn thread_approve_guardian_denied_action_inner(
         &self,
         request_id: &ConnectionRequestId,

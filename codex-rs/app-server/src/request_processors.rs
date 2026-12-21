@@ -171,8 +171,6 @@ use app_server_protocol::ThreadRunConfigSetResponse;
 use app_server_protocol::ThreadRunConfigUpdatedNotification;
 use app_server_protocol::ThreadSetNameParams;
 use app_server_protocol::ThreadSetNameResponse;
-use app_server_protocol::ThreadShellCommandParams;
-use app_server_protocol::ThreadShellCommandResponse;
 use app_server_protocol::ThreadSortKey;
 use app_server_protocol::ThreadSourceKind;
 use app_server_protocol::ThreadStartParams;

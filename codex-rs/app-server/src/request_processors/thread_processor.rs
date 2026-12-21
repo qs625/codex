@@ -2379,16 +2379,6 @@ impl ThreadRequestProcessor {
         ))
     }
 
-    pub(crate) async fn thread_shell_command(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadShellCommandParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_shell_command_inner(request_id, params)
-            .await
-            .map(|response| Some(response.into()))
-    }
-
     pub(crate) async fn thread_approve_guardian_denied_action(
         &self,
         request_id: &ConnectionRequestId,

@@ -401,16 +401,6 @@ pub enum Op {
 
     /// Request to shut down codex instance.
     Shutdown,
-
-    /// Execute a user-initiated one-off shell command (triggered by "!cmd").
-    ///
-    /// The command string is executed using the user's default shell and may
-    /// include shell syntax (pipes, redirects, etc.). Output is streamed via
-    /// `ExecCommand*` events and the UI regains control upon `TurnComplete`.
-    RunUserShellCommand {
-        /// The raw command string after '!'
-        command: String,
-    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
@@ -684,7 +674,6 @@ impl Op {
             Self::ThreadRollback { .. } => "thread_rollback",
             Self::ApproveGuardianDeniedAction { .. } => "approve_guardian_denied_action",
             Self::Shutdown => "shutdown",
-            Self::RunUserShellCommand { .. } => "run_user_shell_command",
         }
     }
 }

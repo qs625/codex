@@ -70,7 +70,6 @@ use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadRollbackParams;
 use app_server_protocol::ThreadSetNameParams;
-use app_server_protocol::ThreadShellCommandParams;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStatusParams;
 use app_server_protocol::ThreadTurnsItemsListParams;
@@ -421,15 +420,6 @@ impl McpProcess {
         params: ThreadCompactStartParams,
     ) -> anyhow::Result<i64> {
         self.send_params_request("thread/compact/start", params)
-            .await
-    }
-
-    /// Send a `thread/shellCommand` JSON-RPC request.
-    pub async fn send_thread_shell_command_request(
-        &mut self,
-        params: ThreadShellCommandParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("thread/shellCommand", params)
             .await
     }
 

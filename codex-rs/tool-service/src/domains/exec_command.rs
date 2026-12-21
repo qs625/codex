@@ -510,7 +510,6 @@ mod tests {
     use command_service_api::CommandWaitOperation;
     use command_service_api::CommandWaitRequest;
     use command_service_api::RunningCommandSnapshot;
-    use command_service_api::UserShellRunRequest;
     use command_service_api::WriteStdinOutput;
     use command_service_api::WriteStdinRequest;
     use permissions_service_api::PermissionsServiceFuture;
@@ -581,15 +580,6 @@ mod tests {
             Box::pin(async { panic!("unexpected command_write_stdin") })
         }
 
-        fn run_user_shell_command<'a>(
-            &'a self,
-            _request: UserShellRunRequest,
-        ) -> CommandServiceFuture<
-            'a,
-            protocol::error::ProtocolResult<protocol::exec_output::ExecToolCallOutput>,
-        > {
-            Box::pin(async { panic!("unexpected user_shell run") })
-        }
     }
 
     struct PanickingPermissionsService;
