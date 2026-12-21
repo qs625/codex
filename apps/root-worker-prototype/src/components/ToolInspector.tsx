@@ -12,6 +12,7 @@ import {
 } from "../lib/toolInspector";
 import { TerminalOutputView } from "./TerminalOutputView";
 import { ZoomableImage } from "./ZoomableImage";
+import { CheckIcon, CopyIcon, ExpandIcon } from "./icons";
 import {
   inspectorCode, inspectorCapturedPatch, inspectorContentParts, inspectorInputMayBeBounded,
   inspectorJavaScriptTokens, type InspectorPart,
@@ -94,7 +95,17 @@ export function ToolInspectorPanel({
           <h2 ref={titleRef} id="tool-inspector-title" tabIndex={-1}>
             {model.name}
           </h2>
-          {nameOverflow ? <button type="button" onClick={() => setFullNameOpen(true)}>{t("fullName")}</button> : null}
+          {nameOverflow ? (
+            <button
+              type="button"
+              className="tool-inspector-icon-button"
+              aria-label={t("fullName")}
+              title={t("fullName")}
+              onClick={() => setFullNameOpen(true)}
+            >
+              <ExpandIcon />
+            </button>
+          ) : null}
           <div className="tool-inspector-header-meta">
             <span className={`tool-inspector-status ${statusTone(model.status)}`}>
               {statusLabel(model.status)}
@@ -142,9 +153,9 @@ export function ToolInspectorPanel({
         </section>
         <details className="tool-inspector-audit" key={`${model.id}:audit`}>
           <summary>{t("rawAudit")}</summary>
-          <InspectorValueSection title={t("parameters")} value={model.parameters} emptyCopy={t("noParameters")} fullLabel={t("fullParameters")} mayBeBounded={boundedInput} />
-          <InspectorValueSection title={t("recordedResult")} value={model.recordedResult} emptyCopy={t("noResult")} fullLabel={t("fullRecorded")} />
-          <InspectorValueSection title={t("sourceMetadata")} value={model.source} emptyCopy={t("noSource")} fullLabel={t("fullSource")} />
+          <InspectorValueSection audit title={t("parameters")} value={model.parameters} emptyCopy={t("noParameters")} fullLabel={t("fullParameters")} mayBeBounded={boundedInput} />
+          <InspectorValueSection audit title={t("recordedResult")} value={model.recordedResult} emptyCopy={t("noResult")} fullLabel={t("fullRecorded")} />
+          <InspectorValueSection audit title={t("sourceMetadata")} value={model.source} emptyCopy={t("noSource")} fullLabel={t("fullSource")} />
         </details>
       </div>
       {fullNameOpen ? <FullValueDialog text={model.name} label={t("fullName")} onClose={() => setFullNameOpen(false)} /> : null}
@@ -153,12 +164,14 @@ export function ToolInspectorPanel({
 }
 
 function InspectorValueSection({
+  audit = false,
   emptyCopy,
   fullLabel,
   title,
   value,
   mayBeBounded = false,
 }: {
+  audit?: boolean;
   emptyCopy: string;
   fullLabel: string;
   title: string;
@@ -178,10 +191,10 @@ function InspectorValueSection({
         <h3>{title}</h3>
         <CopyButton value={formatted} />
       </div>
-      {isEmptyObject ? (
+      {isEmptyObject && !audit ? (
         <p className="tool-inspector-empty-hint">{emptyCopy}</p>
       ) : null}
-      {mayBeBounded ? <p className="tool-inspector-empty-hint">{t("capturedBounded")}</p> : null}
+      {mayBeBounded && !audit ? <p className="tool-inspector-empty-hint">{t("capturedBounded")}</p> : null}
       <BoundedValue text={formatted} fullLabel={fullLabel} mayBeBounded={mayBeBounded} />
     </section>
   );
@@ -369,8 +382,14 @@ function BoundedValue({
             ? t("previewLines", { visible: display.visibleLines, total: display.totalLines })
             : mayBeBounded ? t("capturedLines", { count: display.totalLines }) : t("availableLines", { count: display.totalLines })}
         </span>
-        <button type="button" onClick={() => setFullOpen(true)}>
-          {fullLabel}
+        <button
+          type="button"
+          className="tool-inspector-icon-button"
+          aria-label={fullLabel}
+          title={fullLabel}
+          onClick={() => setFullOpen(true)}
+        >
+          <ExpandIcon />
         </button>
       </div>
       {fullOpen ? (
@@ -435,7 +454,9 @@ function CopyButton({
     <span className="tool-inspector-copy-control">
     <button
       type="button"
-      className="tool-inspector-copy"
+      className="tool-inspector-copy tool-inspector-icon-button"
+      aria-label={displayLabel}
+      title={displayLabel}
       onClick={() => {
         void (async () => {
           try {
@@ -447,7 +468,7 @@ function CopyButton({
         })();
       }}
     >
-      {displayLabel}
+      {status === "copied" ? <CheckIcon /> : <CopyIcon />}
     </button>
     <span className="sr-only" aria-live="polite">{status === "copied" ? t("copied", { label: displayLabel }) : status === "failed" ? t("copyFailed") : ""}</span>
     </span>

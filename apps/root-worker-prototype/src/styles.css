@@ -5366,6 +5366,35 @@ button.input-fact-content {
   cursor: pointer;
 }
 
+.tool-inspector-value-footer button.tool-inspector-icon-button,
+.tool-inspector-copy.tool-inspector-icon-button {
+  border-radius: 7px;
+  background: transparent;
+}
+
+.tool-inspector-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #0f766e;
+  line-height: 0;
+  cursor: pointer;
+}
+
+.tool-inspector-icon-button:hover {
+  background: rgba(15, 118, 110, 0.08);
+}
+
+.tool-inspector-icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+
 .tool-inspector-value {
   overflow: auto;
   max-height: min(330px, 38vh);
