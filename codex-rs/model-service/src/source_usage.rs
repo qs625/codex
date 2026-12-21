@@ -4,14 +4,6 @@ use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use std::fmt;
 
-pub(crate) fn response_input(body: &[u8]) -> SourceTokenCount {
-    count_from_body(body, &["usage", "input_tokens"])
-}
-
-pub(crate) fn response_cache(body: &[u8]) -> SourceTokenCount {
-    count_from_body(body, &["usage", "input_tokens_details", "cached_tokens"])
-}
-
 pub(crate) fn chat_cache(body: &[u8]) -> SourceTokenCount {
     count_from_body(body, &["usage", "prompt_tokens_details", "cached_tokens"])
 }

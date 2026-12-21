@@ -19,11 +19,9 @@ use model_service_api::ApiError;
 use model_service_api::ApiRuntimeFactory;
 use model_service_api::ArcMonitorClientRuntime;
 use model_service_api::ChatCompletionsClientRuntime;
-use model_service_api::CompactClientRuntime;
 use model_service_api::DisabledApiRuntimeFactory;
 use model_service_api::FinalizedResponsesWsRequest;
 use model_service_api::ImageGenerationClientRuntime;
-use model_service_api::MemoriesClientRuntime;
 use model_service_api::ModelProvider;
 use model_service_api::ModelProviderAuthFuture;
 use model_service_api::ModelProviderAuthManager;
@@ -244,22 +242,6 @@ impl ApiRuntimeFactory for FakeApiRuntimeFactory {
             state: Arc::clone(&self.websocket),
             rotate_auth_on_connect: self.rotate_auth_on_websocket_connect.clone(),
         })
-    }
-
-    fn compact_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn CompactClientRuntime> {
-        DisabledApiRuntimeFactory.compact_client(provider, auth)
-    }
-
-    fn memories_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn MemoriesClientRuntime> {
-        DisabledApiRuntimeFactory.memories_client(provider, auth)
     }
 
     fn chat_completions_client(

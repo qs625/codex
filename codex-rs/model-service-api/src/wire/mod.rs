@@ -8,7 +8,6 @@ use protocol::models::ResponseItem;
 use protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use protocol::protocol::SessionSource;
 use protocol::protocol::W3cTraceContext;
-use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 pub use session_telemetry_api::ResponseEvent;
@@ -132,10 +131,6 @@ pub struct ProviderAttemptContext {
 }
 
 pub type ApiRuntimeFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-pub struct CompactionOutput {
-    pub output: Vec<ResponseItem>,
-    pub source_usage: protocol::protocol::SourceTokenUsage,
-}
 
 type ApiResponseStreamItem = Result<ResponseEvent, ApiError>;
 
@@ -214,20 +209,6 @@ pub trait ResponsesWebsocketConnectorRuntime: Send + Sync {
         &self,
         request: ResponsesWebsocketConnectRequest,
     ) -> ApiRuntimeFuture<'_, Result<Box<dyn ResponsesWebsocketConnectionRuntime>, ApiError>>;
-}
-
-/// Request for executing the compaction endpoint through a configured runtime client.
-pub struct CompactInputRuntimeRequest<'a> {
-    pub input: &'a CompactionInput<'a>,
-    pub extra_headers: HeaderMap,
-    pub request_telemetry: Option<Arc<dyn RequestTelemetry>>,
-}
-
-/// Request for executing the memory summarize endpoint through a configured runtime client.
-pub struct MemorySummarizeRuntimeRequest<'a> {
-    pub input: &'a MemorySummarizeInput,
-    pub extra_headers: HeaderMap,
-    pub request_telemetry: Option<Arc<dyn RequestTelemetry>>,
 }
 
 /// Request for executing a Chat Completions-compatible endpoint through a configured runtime
@@ -318,54 +299,6 @@ impl From<VerbosityConfig> for OpenAiVerbosity {
             VerbosityConfig::High => OpenAiVerbosity::High,
         }
     }
-}
-
-/// Canonical input payload for the compaction endpoint.
-#[derive(Debug, Clone, Serialize)]
-pub struct CompactionInput<'a> {
-    pub model: &'a str,
-    pub input: &'a [ResponseItem],
-    #[serde(skip_serializing_if = "str::is_empty")]
-    pub instructions: &'a str,
-    pub tools: Vec<Value>,
-    pub parallel_tool_calls: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reasoning: Option<Reasoning>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub service_tier: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub prompt_cache_key: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<TextControls>,
-}
-
-/// Canonical input payload for the memory summarize endpoint.
-#[derive(Debug, Clone, Serialize)]
-pub struct MemorySummarizeInput {
-    pub model: String,
-    #[serde(rename = "traces")]
-    pub raw_memories: Vec<RawMemory>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reasoning: Option<Reasoning>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct RawMemory {
-    pub id: String,
-    pub metadata: RawMemoryMetadata,
-    pub items: Vec<Value>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct RawMemoryMetadata {
-    pub source_path: String,
-}
-
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-pub struct MemorySummarizeOutput {
-    #[serde(rename = "trace_summary", alias = "raw_memory")]
-    pub raw_memory: String,
-    pub memory_summary: String,
 }
 
 #[derive(Debug, Serialize, Clone, PartialEq)]

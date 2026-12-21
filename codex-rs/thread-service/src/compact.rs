@@ -3,8 +3,6 @@ use std::time::Instant;
 
 use crate::client_common::PromptBuildParams;
 use crate::client_common::build_prompt;
-#[cfg(test)]
-use crate::session::PreviousTurnSettings;
 use crate::session::session::Session;
 use crate::session::turn::ModelContextQuarantineState;
 use crate::session::turn_context::TurnContext;
@@ -20,8 +18,6 @@ use analytics_api::CompactionTrigger;
 use analytics_api::now_unix_seconds;
 use features::Feature;
 use turn_items::last_assistant_message_from_turn;
-#[cfg(test)]
-use turn_items::process_remote_compacted_history;
 use turn_items::raw_assistant_output_text_from_item;
 use futures::StreamExt;
 use hooks::PostCompactHookOutcome;
@@ -1629,22 +1625,6 @@ fn prepend_initial_context_to_memory_checkpoint_history(
     let mut refreshed = initial_context;
     refreshed.append(&mut compacted_history);
     refreshed
-}
-
-#[cfg(test)]
-pub(crate) async fn process_compacted_history(
-    sess: &Session,
-    turn_context: &TurnContext,
-    compacted_history: Vec<ResponseItem>,
-    initial_context_injection: InitialContextInjection,
-) -> Vec<ResponseItem> {
-    let initial_context = match initial_context_injection {
-        InitialContextInjection::BeforeLastUserMessage => {
-            sess.build_initial_context(turn_context).await
-        }
-    };
-
-    process_remote_compacted_history(compacted_history, initial_context)
 }
 
 fn update_latest_compact_canonical(latest: &mut Option<String>, candidate: Option<String>) {

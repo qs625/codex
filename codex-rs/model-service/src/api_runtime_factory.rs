@@ -1,6 +1,4 @@
 use crate::ChatCompletionsClient;
-use crate::CompactClient;
-use crate::MemoriesClient;
 use crate::ResponsesClient;
 use crate::ResponsesWebsocketClient;
 use crate::image_generation_client::ImageGenerationClient;
@@ -12,15 +10,9 @@ use model_service_api::ArcMonitorRuntimeRequest;
 use model_service_api::ArcMonitorRuntimeResponse;
 use model_service_api::ChatCompletionsClientRuntime;
 use model_service_api::ChatCompletionsRuntimeRequest;
-use model_service_api::CompactClientRuntime;
-use model_service_api::CompactInputRuntimeRequest;
-use model_service_api::CompactionOutput;
 use model_service_api::ImageGenerationClientRuntime;
 use model_service_api::ImageGenerationRequest;
 use model_service_api::ImageGenerationResult;
-use model_service_api::MemoriesClientRuntime;
-use model_service_api::MemorySummarizeOutput;
-use model_service_api::MemorySummarizeRuntimeRequest;
 use model_service_api::Provider;
 use model_service_api::ResponseStream;
 use model_service_api::ResponsesClientRuntime;
@@ -83,30 +75,6 @@ impl ApiRuntimeFactory for DefaultApiRuntimeFactory {
         Box::new(ResponsesWebsocketClient::new(provider, auth))
     }
 
-    fn compact_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn CompactClientRuntime> {
-        Box::new(DefaultCompactClientRuntime {
-            provider,
-            auth,
-            client: self.client.clone(),
-        })
-    }
-
-    fn memories_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn MemoriesClientRuntime> {
-        Box::new(DefaultMemoriesClientRuntime {
-            provider,
-            auth,
-            client: self.client.clone(),
-        })
-    }
-
     fn chat_completions_client(
         &self,
         provider: Provider,
@@ -146,54 +114,6 @@ impl ApiRuntimeFactory for DefaultApiRuntimeFactory {
     fn arc_monitor_client(&self) -> Box<dyn ArcMonitorClientRuntime> {
         Box::new(DefaultArcMonitorClientRuntime {
             client: self.client.clone(),
-        })
-    }
-}
-
-struct DefaultCompactClientRuntime {
-    provider: Provider,
-    auth: SharedAuthProvider,
-    client: reqwest::Client,
-}
-
-impl CompactClientRuntime for DefaultCompactClientRuntime {
-    fn compact_input<'a>(
-        &'a self,
-        request: CompactInputRuntimeRequest<'a>,
-    ) -> ApiRuntimeFuture<'a, Result<CompactionOutput, ApiError>> {
-        Box::pin(async move {
-            let transport = ReqwestTransport::new(self.client.clone());
-            CompactClient::new(transport, self.provider.clone(), self.auth.clone())
-                .with_telemetry(request.request_telemetry)
-                .compact_input(
-                    request.input,
-                    with_fresh_identity_headers(request.extra_headers),
-                )
-                .await
-        })
-    }
-}
-
-struct DefaultMemoriesClientRuntime {
-    provider: Provider,
-    auth: SharedAuthProvider,
-    client: reqwest::Client,
-}
-
-impl MemoriesClientRuntime for DefaultMemoriesClientRuntime {
-    fn summarize_input<'a>(
-        &'a self,
-        request: MemorySummarizeRuntimeRequest<'a>,
-    ) -> ApiRuntimeFuture<'a, Result<Vec<MemorySummarizeOutput>, ApiError>> {
-        Box::pin(async move {
-            let transport = ReqwestTransport::new(self.client.clone());
-            MemoriesClient::new(transport, self.provider.clone(), self.auth.clone())
-                .with_telemetry(request.request_telemetry)
-                .summarize_input(
-                    request.input,
-                    with_fresh_identity_headers(request.extra_headers),
-                )
-                .await
         })
     }
 }
@@ -349,8 +269,6 @@ mod shared_client_tests {
         // Many per-request runtimes share that one client; none rebuild it.
         for _ in 0..8 {
             let _ = factory.responses_client(test_provider(), test_auth());
-            let _ = factory.compact_client(test_provider(), test_auth());
-            let _ = factory.memories_client(test_provider(), test_auth());
             let _ = factory.chat_completions_client(test_provider(), test_auth());
             let _ = factory.image_generation_client(test_provider(), test_auth());
             let _ = factory.arc_monitor_client();

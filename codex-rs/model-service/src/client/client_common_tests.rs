@@ -658,22 +658,6 @@ mod image_generation_provider_tests {
             DisabledApiRuntimeFactory.responses_websocket_connector(provider, auth)
         }
 
-        fn compact_client(
-            &self,
-            provider: ApiProvider,
-            auth: SharedAuthProvider,
-        ) -> Box<dyn model_service_api::CompactClientRuntime> {
-            DisabledApiRuntimeFactory.compact_client(provider, auth)
-        }
-
-        fn memories_client(
-            &self,
-            provider: ApiProvider,
-            auth: SharedAuthProvider,
-        ) -> Box<dyn model_service_api::MemoriesClientRuntime> {
-            DisabledApiRuntimeFactory.memories_client(provider, auth)
-        }
-
         fn chat_completions_client(
             &self,
             provider: ApiProvider,

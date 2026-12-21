@@ -5,10 +5,6 @@ use crate::ApiRuntimeFuture;
 use crate::ArcMonitorRuntimeRequest;
 use crate::ArcMonitorRuntimeResponse;
 use crate::ChatCompletionsRuntimeRequest;
-use crate::CompactInputRuntimeRequest;
-use crate::CompactionOutput;
-use crate::MemorySummarizeOutput;
-use crate::MemorySummarizeRuntimeRequest;
 use crate::ImageGenerationRequest;
 use crate::ImageGenerationResult;
 use crate::Provider;
@@ -32,18 +28,6 @@ pub trait ApiRuntimeFactory: Send + Sync {
         auth: SharedAuthProvider,
     ) -> Box<dyn ResponsesWebsocketConnectorRuntime>;
 
-    fn compact_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn CompactClientRuntime>;
-
-    fn memories_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn MemoriesClientRuntime>;
-
     fn chat_completions_client(
         &self,
         provider: Provider,
@@ -63,28 +47,6 @@ pub trait ApiRuntimeFactory: Send + Sync {
     ) -> Box<dyn ImageGenerationClientRuntime>;
 
     fn arc_monitor_client(&self) -> Box<dyn ArcMonitorClientRuntime>;
-}
-
-/// Runtime capability for the compaction endpoint.
-///
-/// Implementations own concrete HTTP transport setup and request execution. Consumers pass typed
-/// payloads, headers, and optional telemetry without depending on the concrete API client crate.
-pub trait CompactClientRuntime: Send + Sync {
-    fn compact_input<'a>(
-        &'a self,
-        request: CompactInputRuntimeRequest<'a>,
-    ) -> ApiRuntimeFuture<'a, Result<CompactionOutput, ApiError>>;
-}
-
-/// Runtime capability for the memory summarize endpoint.
-///
-/// Implementations own concrete HTTP transport setup and request execution. Consumers pass typed
-/// payloads, headers, and optional telemetry without depending on the concrete API client crate.
-pub trait MemoriesClientRuntime: Send + Sync {
-    fn summarize_input<'a>(
-        &'a self,
-        request: MemorySummarizeRuntimeRequest<'a>,
-    ) -> ApiRuntimeFuture<'a, Result<Vec<MemorySummarizeOutput>, ApiError>>;
 }
 
 /// Runtime capability for Chat Completions-compatible endpoints.
@@ -139,22 +101,6 @@ impl ApiRuntimeFactory for DisabledApiRuntimeFactory {
         _auth: SharedAuthProvider,
     ) -> Box<dyn ResponsesWebsocketConnectorRuntime> {
         Box::new(DisabledResponsesWebsocketConnectorRuntime)
-    }
-
-    fn compact_client(
-        &self,
-        _provider: Provider,
-        _auth: SharedAuthProvider,
-    ) -> Box<dyn CompactClientRuntime> {
-        Box::new(DisabledCompactClientRuntime)
-    }
-
-    fn memories_client(
-        &self,
-        _provider: Provider,
-        _auth: SharedAuthProvider,
-    ) -> Box<dyn MemoriesClientRuntime> {
-        Box::new(DisabledMemoriesClientRuntime)
     }
 
     fn chat_completions_client(
@@ -213,36 +159,6 @@ impl ResponsesWebsocketConnectorRuntime for DisabledResponsesWebsocketConnectorR
         Box::pin(async {
             Err(ApiError::Stream(
                 "Responses WebSocket runtime is not configured".to_string(),
-            ))
-        })
-    }
-}
-
-struct DisabledCompactClientRuntime;
-
-impl CompactClientRuntime for DisabledCompactClientRuntime {
-    fn compact_input<'a>(
-        &'a self,
-        _request: CompactInputRuntimeRequest<'a>,
-    ) -> ApiRuntimeFuture<'a, Result<CompactionOutput, ApiError>> {
-        Box::pin(async {
-            Err(ApiError::Stream(
-                "Compact endpoint runtime is not configured".to_string(),
-            ))
-        })
-    }
-}
-
-struct DisabledMemoriesClientRuntime;
-
-impl MemoriesClientRuntime for DisabledMemoriesClientRuntime {
-    fn summarize_input<'a>(
-        &'a self,
-        _request: MemorySummarizeRuntimeRequest<'a>,
-    ) -> ApiRuntimeFuture<'a, Result<Vec<MemorySummarizeOutput>, ApiError>> {
-        Box::pin(async {
-            Err(ApiError::Stream(
-                "Memories endpoint runtime is not configured".to_string(),
             ))
         })
     }

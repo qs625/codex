@@ -208,14 +208,6 @@ pub(super) struct ApiTelemetry {
 }
 
 impl ApiTelemetry {
-    #[cfg(test)]
-    pub(crate) fn has_recorded_attempt_for_test(&self, attempt: u64) -> bool {
-        self.http_attempts
-            .lock()
-            .ok()
-            .is_some_and(|attempts| attempts.contains_key(&attempt))
-    }
-
     pub(super) fn new(
         session_telemetry: SharedSessionTelemetry,
         auth_context: AuthRequestTelemetryContext,

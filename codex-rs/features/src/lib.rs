@@ -57,6 +57,7 @@ pub const REMOVED_FEATURE_KEYS: &[&str] = &[
     "tool_suggest",
     "default_mode_request_user_input",
     "skill_env_var_dependency_prompt",
+    "remote_compaction_v2",
 ];
 
 /// High-level lifecycle stage for a feature.
@@ -194,8 +195,6 @@ pub enum Feature {
     PreventIdleSleep,
     /// Send `response.processed` over Responses API websockets after a turn response is recorded.
     ResponsesWebsocketResponseProcessed,
-    /// Retained remote compaction v2 flag; default and user-visible compact paths stay local.
-    RemoteCompactionV2,
     // Removed
     /// Enable Windows sandbox (restricted token) on Windows.
     WindowsSandbox,
@@ -879,12 +878,6 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: Feature::ResponsesWebsocketResponseProcessed,
         key: "responses_websocket_response_processed",
-        stage: Stage::UnderDevelopment,
-        default_enabled: false,
-    },
-    FeatureSpec {
-        id: Feature::RemoteCompactionV2,
-        key: "remote_compaction_v2",
         stage: Stage::UnderDevelopment,
         default_enabled: false,
     },

@@ -1,5 +1,4 @@
 use super::*;
-use crate::compact::InitialContextInjection;
 use crate::environment_selection::ResolvedTurnEnvironments;
 use crate::guardian::GUARDIAN_REVIEWER_NAME;
 use crate::test_support::DisabledToolServiceForTests;
@@ -31,9 +30,7 @@ use permissions_service_api::RuleMatch;
 use pretty_assertions::assert_eq;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::models::AdditionalPermissionProfile as PermissionProfile;
-use protocol::models::ContentItem;
 use protocol::models::NetworkPermissions;
-use protocol::models::ResponseItem;
 use protocol::models::SandboxPermissions;
 use protocol::protocol::AskForApproval;
 use protocol::request_permissions::PermissionGrantScope;
@@ -528,7 +525,7 @@ async fn guardian_allows_unified_exec_additional_permissions_requests_past_polic
 }
 
 #[tokio::test]
-async fn process_compacted_history_preserves_separate_guardian_developer_message() {
+async fn guardian_initial_context_keeps_separate_developer_message() {
     let (session, mut turn_context) = make_session_and_context().await;
     let guardian_policy = crate::guardian::guardian_policy_prompt();
     let guardian_source =
@@ -553,49 +550,6 @@ async fn process_compacted_history_preserves_separate_guardian_developer_message
     assert_eq!(guardian_section.text, guardian_policy);
     assert_eq!(guardian_section.kind, "other");
     assert!(guardian_section.structured.is_none());
-
-    let refreshed = crate::compact::process_compacted_history(
-        &session,
-        &turn_context,
-        vec![
-            ResponseItem::Message {
-                id: None,
-                role: "developer".to_string(),
-                content: vec![ContentItem::InputText {
-                    text: "stale developer message".to_string(),
-                }],
-                phase: None,
-            },
-            ResponseItem::Message {
-                id: None,
-                role: "user".to_string(),
-                content: vec![ContentItem::InputText {
-                    text: "summary".to_string(),
-                }],
-                phase: None,
-            },
-        ],
-        InitialContextInjection::BeforeLastUserMessage,
-    )
-    .await;
-
-    let developer_messages = refreshed
-        .iter()
-        .filter_map(|item| match item {
-            ResponseItem::Message { role, content, .. } if role == "developer" => {
-                context_manager::content_items_to_text(content)
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-
-    assert!(
-        !developer_messages
-            .iter()
-            .any(|message| message.contains("stale developer message"))
-    );
-    assert!(developer_messages.len() >= 2);
-    assert_eq!(developer_messages.last(), Some(&guardian_policy));
 }
 
 #[tokio::test]
