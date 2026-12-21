@@ -15,6 +15,7 @@ use protocol::protocol::GuardianAssessmentStatus;
 use protocol::protocol::GuardianCommandSource;
 use protocol::protocol::RawResponseItemEvent;
 use protocol::protocol::ReviewDecision;
+use protocol::protocol::Submission;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::TurnAbortedEvent;
 use protocol::request_permissions::RequestPermissionProfile;

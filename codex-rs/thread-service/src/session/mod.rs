@@ -1233,13 +1233,6 @@ impl Session {
         state.session_configuration.codex_home().clone()
     }
 
-    #[cfg(test)]
-    pub(crate) async fn set_user_instructions_for_test(&self, user_instructions: Option<String>) {
-        let mut state = self.state.lock().await;
-        state.session_configuration.user_instructions =
-            UserInstructionsAssembly::restored(user_instructions, None);
-    }
-
     pub(crate) fn subscribe_out_of_band_elicitation_pause_state(&self) -> watch::Receiver<bool> {
         self.out_of_band_elicitation_paused.subscribe()
     }
