@@ -1111,18 +1111,14 @@ pub(super) fn merge_persisted_resume_metadata(
             typesafe_overrides.model = Some(run_config.model.clone());
             typesafe_overrides.model_provider = Some(run_config.model_provider.clone());
             typesafe_overrides.service_tier = Some(run_config.service_tier.clone());
-            request_overrides.get_or_insert_with(HashMap::new).insert(
-                "model_reasoning_effort".to_string(),
-                run_config
-                    .reasoning_effort
-                    .clone()
-                    .map(|effort| serde_json::Value::String(effort.to_string()))
-                    .unwrap_or(serde_json::Value::Null),
-            );
+            set_override_reasoning_effort(request_overrides, run_config.reasoning_effort.clone());
         } else {
             typesafe_overrides.model = persisted_metadata.model.clone();
             typesafe_overrides.model_provider = Some(persisted_metadata.model_provider.clone());
 
+            // Unlike the atomic run-config branch, legacy metadata has no
+            // "explicitly cleared" effort marker, so an absent effort leaves
+            // the config default untouched instead of writing a null override.
             if let Some(reasoning_effort) = persisted_metadata.reasoning_effort.clone() {
                 request_overrides.get_or_insert_with(HashMap::new).insert(
                     "model_reasoning_effort".to_string(),
