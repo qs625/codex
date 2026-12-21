@@ -593,7 +593,6 @@ body.macos-window-chrome
   flex: 0 0 auto;
 }
 
-.sidebar-create-thread-button,
 .app-annotation-trigger {
   justify-content: center;
   width: 24px;
@@ -608,7 +607,6 @@ body.macos-window-chrome
   color: #78716c;
 }
 
-.sidebar-create-thread-button svg,
 .app-annotation-trigger svg {
   width: 14px;
   height: 14px;
@@ -620,7 +618,6 @@ body.macos-window-chrome
   white-space: nowrap;
 }
 
-.sidebar-create-thread-button,
 .app-annotation-trigger {
   opacity: 1;
   pointer-events: auto;
@@ -1901,17 +1898,11 @@ body.macos-window-chrome
   flex: 0 0 auto;
 }
 
-.run-config-trigger-title,
 .run-config-trigger-meta {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.run-config-trigger-title {
-  color: #292524;
-  font-weight: 600;
 }
 
 .run-config-trigger-meta {

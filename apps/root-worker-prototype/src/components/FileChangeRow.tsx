@@ -82,7 +82,6 @@ export const FileChangeRow = memo(function FileChangeRow({ item, isOpen = false,
   const headerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const status = patchStatus(item);
-  const statusClass = patchStatusClass(status);
   const label = patchStatusLabel(t, status);
   const { total } = patchTotals(item);
   const announcement = usePatchCompletionAnnouncement(item.status, label);
