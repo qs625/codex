@@ -463,7 +463,7 @@ const remoteThreadRegistry = createRemoteThreadRegistry({
   },
   onStatus: (threadId, status) => {
     if (status?.connected) {
-      knownRemoteThreadIds.add(threadId);
+      threadTransport.rememberRemoteThread(threadId);
     }
     broadcast("codex:notification", {
       method: "cloud/threadConnection/changed",
@@ -493,11 +493,10 @@ const threadTransport = createThreadTransportRouter({
 });
 // Terminal panel RPCs route by thread the same way: a cloud thread's terminal
 // lives on its sandbox app-server, a local thread's on the local stdio one.
-const knownRemoteThreadIds = new Set();
+// The thread transport owns the set of cloud thread ids seen so far.
 const terminalTransport = createTerminalTransportRouter({
   localClient: appServerClient,
   threadTransport,
-  isKnownRemoteThread: (threadId) => knownRemoteThreadIds.has(threadId),
 });
 function terminalTransportForThread(threadId) {
   return terminalTransport.transportFor(threadId);
@@ -1911,9 +1910,7 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
       : [];
     for (const row of rows) {
       for (const id of [row?.thread_id, row?.spawnId]) {
-        if (typeof id === "string" && id) {
-          knownRemoteThreadIds.add(id);
-        }
+        threadTransport.rememberRemoteThread(id);
       }
     }
     return result;
@@ -1960,9 +1957,7 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
     };
   });
   registerIpcHandler("codex:connectCloudThread", (threadId) => {
-    if (typeof threadId === "string" && threadId) {
-      knownRemoteThreadIds.add(threadId);
-    }
+    threadTransport.rememberRemoteThread(threadId);
     return remoteThreadRegistry.connect(threadId);
   });
   registerIpcHandler("codex:disconnectCloudThread", (threadId) =>
@@ -3468,7 +3463,7 @@ function rememberTerminalPanelThread(threadId) {
     return;
   }
   if (terminalTransport.isRemoteThread(threadId)) {
-    knownRemoteThreadIds.add(threadId);
+    threadTransport.rememberRemoteThread(threadId);
   }
 }
 

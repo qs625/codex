@@ -14,6 +14,7 @@ const {
 function fakeRouter({ remoteThreads = [], known = [], failRemote = false } = {}) {
   const calls = [];
   const remote = new Set(remoteThreads);
+  const knownSet = new Set(known);
   const localClient = {
     async request(method, params) {
       calls.push({ kind: "local", method, params });
@@ -22,6 +23,7 @@ function fakeRouter({ remoteThreads = [], known = [], failRemote = false } = {})
   };
   const threadTransport = {
     isRemoteThread: (threadId) => remote.has(threadId),
+    isKnownRemoteThread: (threadId) => knownSet.has(threadId),
     async request(threadId, method, params) {
       calls.push({ kind: "remote", threadId, method, params });
       if (failRemote) {
@@ -30,11 +32,9 @@ function fakeRouter({ remoteThreads = [], known = [], failRemote = false } = {})
       return { kind: "remote", method };
     },
   };
-  const knownSet = new Set(known);
   const router = createTerminalTransportRouter({
     localClient,
     threadTransport,
-    isKnownRemoteThread: (threadId) => knownSet.has(threadId),
   });
   return { calls, router, remote, knownSet };
 }
@@ -113,6 +113,37 @@ test("a cloud thread whose connection is not open fails instead of using the loc
     (error) => error.message === REMOTE_NOT_CONNECTED_MESSAGE,
   );
   assert.deepEqual(calls, []);
+});
+
+test("terminalTransport reads known remote threads from the thread transport", async () => {
+  // The thread transport owns the known-remote set; a thread remembered there
+  // stays remote for the terminal panel even with no open connection.
+  const { calls, router } = fakeRouter({ remoteThreads: [], known: ["cloud-2"] });
+  assert.equal(router.kindFor("cloud-2"), "remote");
+  await assert.rejects(
+    router.request("cloud-2", "terminal/session/list", { threadId: "cloud-2" }),
+    (error) => error.message === REMOTE_NOT_CONNECTED_MESSAGE,
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("a thread transport without isKnownRemoteThread degrades to connected-only remote detection", async () => {
+  const localClient = {
+    async request(method) {
+      return { kind: "local", method };
+    },
+  };
+  const router = createTerminalTransportRouter({
+    localClient,
+    threadTransport: {
+      isRemoteThread: () => false,
+      async request() {
+        return { kind: "remote" };
+      },
+    },
+  });
+  assert.equal(router.kindFor("cloud-1"), "local");
+  assert.equal(router.kindFor(null), "local");
 });
 
 test("a remote request error propagates to the caller", async () => {
@@ -201,4 +232,11 @@ test("main.cjs routes terminal RPCs by thread and never falls back for a cloud t
   assert.match(main, /handleRemoteTerminalConnectionChange\(threadId, Boolean\(status\?\.connected\)\)/);
   assert.match(main, /handleRemoteTerminalConnectionChange\(threadId, false\)/);
   assert.match(main, /markTerminalTabsLostForThread\(panel\.state, threadId\)/);
+  // The known-remote set lives on the thread transport, not in main.cjs.
+  assert.doesNotMatch(main, /knownRemoteThreadIds/);
+  assert.match(main, /threadTransport\.rememberRemoteThread\(/);
+  assert.doesNotMatch(
+    main,
+    /createTerminalTransportRouter\(\{[\s\S]*?isKnownRemoteThread/,
+  );
 });
