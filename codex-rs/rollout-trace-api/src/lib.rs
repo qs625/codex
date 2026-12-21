@@ -17,8 +17,6 @@ mod tool_dispatch;
 mod trace_helpers;
 pub mod writer;
 
-/// Conventional reduced-state cache name written next to a raw trace bundle.
-pub use bundle::REDUCED_STATE_FILE_NAME;
 /// No-op-capable handle for recording one code-mode runtime cell.
 pub use code_cell::CodeCellTraceContext;
 /// No-op-capable handle for recording remote-compaction requests.

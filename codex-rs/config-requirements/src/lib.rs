@@ -16,6 +16,7 @@ pub use config_permissions::FilesystemDenyReadPattern;
 pub use config_permissions::FilesystemRequirementsToml;
 pub use config_requirements::McpServerIdentity;
 pub use config_requirements::McpServerRequirement;
+pub use config_requirements::normalize_hostname;
 pub use config_permissions::NetworkDomainPermissionToml;
 pub use config_permissions::NetworkDomainPermissionsToml;
 pub use config_permissions::NetworkUnixSocketPermissionToml;
