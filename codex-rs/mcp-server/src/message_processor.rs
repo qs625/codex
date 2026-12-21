@@ -157,25 +157,39 @@ impl MessageProcessor {
                 self.handle_ping(request_id).await;
             }
             ClientRequest::ListResourcesRequest(params) => {
-                self.handle_list_resources(params.params);
+                tracing::info!("resources/list -> params: {:?}", params.params);
+                self.handle_unsupported_request(request_id, "resources/list")
+                    .await;
             }
             ClientRequest::ListResourceTemplatesRequest(params) => {
-                self.handle_list_resource_templates(params.params);
+                tracing::info!("resources/templates/list -> params: {:?}", params.params);
+                self.handle_unsupported_request(request_id, "resources/templates/list")
+                    .await;
             }
             ClientRequest::ReadResourceRequest(params) => {
-                self.handle_read_resource(params.params);
+                tracing::info!("resources/read -> params: {:?}", params.params);
+                self.handle_unsupported_request(request_id, "resources/read")
+                    .await;
             }
             ClientRequest::SubscribeRequest(params) => {
-                self.handle_subscribe(params.params);
+                tracing::info!("resources/subscribe -> params: {:?}", params.params);
+                self.handle_unsupported_request(request_id, "resources/subscribe")
+                    .await;
             }
             ClientRequest::UnsubscribeRequest(params) => {
-                self.handle_unsubscribe(params.params);
+                tracing::info!("resources/unsubscribe -> params: {:?}", params.params);
+                self.handle_unsupported_request(request_id, "resources/unsubscribe")
+                    .await;
             }
             ClientRequest::ListPromptsRequest(params) => {
-                self.handle_list_prompts(params.params);
+                tracing::info!("prompts/list -> params: {:?}", params.params);
+                self.handle_unsupported_request(request_id, "prompts/list")
+                    .await;
             }
             ClientRequest::GetPromptRequest(params) => {
-                self.handle_get_prompt(params.params);
+                tracing::info!("prompts/get -> params: {:?}", params.params);
+                self.handle_unsupported_request(request_id, "prompts/get")
+                    .await;
             }
             ClientRequest::ListToolsRequest(params) => {
                 self.handle_list_tools(request_id, params.params).await;
@@ -184,10 +198,14 @@ impl MessageProcessor {
                 self.handle_call_tool(request_id, params.params).await;
             }
             ClientRequest::SetLevelRequest(params) => {
-                self.handle_set_level(params.params);
+                tracing::info!("logging/setLevel -> params: {:?}", params.params);
+                self.handle_unsupported_request(request_id, "logging/setLevel")
+                    .await;
             }
             ClientRequest::CompleteRequest(params) => {
-                self.handle_complete(params.params);
+                tracing::info!("completion/complete -> params: {:?}", params.params);
+                self.handle_unsupported_request(request_id, "completion/complete")
+                    .await;
             }
             ClientRequest::GetTaskInfoRequest(_) => {
                 self.handle_unsupported_request(request_id, "tasks/get_info")
@@ -336,34 +354,6 @@ impl MessageProcessor {
     async fn handle_ping(&self, id: RequestId) {
         tracing::info!("ping");
         self.outgoing.send_response(id, json!({})).await;
-    }
-
-    fn handle_list_resources(&self, params: Option<rmcp::model::PaginatedRequestParams>) {
-        tracing::info!("resources/list -> params: {:?}", params);
-    }
-
-    fn handle_list_resource_templates(&self, params: Option<rmcp::model::PaginatedRequestParams>) {
-        tracing::info!("resources/templates/list -> params: {:?}", params);
-    }
-
-    fn handle_read_resource(&self, params: rmcp::model::ReadResourceRequestParams) {
-        tracing::info!("resources/read -> params: {:?}", params);
-    }
-
-    fn handle_subscribe(&self, params: rmcp::model::SubscribeRequestParams) {
-        tracing::info!("resources/subscribe -> params: {:?}", params);
-    }
-
-    fn handle_unsubscribe(&self, params: rmcp::model::UnsubscribeRequestParams) {
-        tracing::info!("resources/unsubscribe -> params: {:?}", params);
-    }
-
-    fn handle_list_prompts(&self, params: Option<rmcp::model::PaginatedRequestParams>) {
-        tracing::info!("prompts/list -> params: {:?}", params);
-    }
-
-    fn handle_get_prompt(&self, params: rmcp::model::GetPromptRequestParams) {
-        tracing::info!("prompts/get -> params: {:?}", params);
     }
 
     async fn handle_list_tools(
@@ -540,14 +530,6 @@ impl MessageProcessor {
         });
     }
 
-    fn handle_set_level(&self, params: rmcp::model::SetLevelRequestParams) {
-        tracing::info!("logging/setLevel -> params: {:?}", params);
-    }
-
-    fn handle_complete(&self, params: rmcp::model::CompleteRequestParams) {
-        tracing::info!("completion/complete -> params: {:?}", params);
-    }
-
     async fn handle_unsupported_request(&self, id: RequestId, method: &str) {
         self.outgoing
             .send_error(
@@ -621,5 +603,145 @@ impl MessageProcessor {
 
     fn handle_initialized_notification(&self) {
         tracing::info!("notifications/initialized");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::outgoing_message::OutgoingError;
+    use crate::outgoing_message::OutgoingMessage;
+    use crate::outgoing_message::OutgoingResponse;
+    use core_test_support::load_default_config_for_test;
+    use pretty_assertions::assert_eq;
+    use rmcp::model::ClientCapabilities;
+    use rmcp::model::InitializeRequestParams;
+    use rmcp::model::JsonRpcVersion2_0;
+    use rmcp::model::ProtocolVersion;
+    use tempfile::TempDir;
+    use tokio::sync::mpsc;
+
+    async fn test_processor(
+        codex_home: &TempDir,
+    ) -> (MessageProcessor, mpsc::UnboundedReceiver<OutgoingMessage>) {
+        let config = load_default_config_for_test(codex_home).await;
+        let (outgoing_tx, outgoing_rx) = mpsc::unbounded_channel();
+        let processor = MessageProcessor::new(
+            OutgoingMessageSender::new(outgoing_tx),
+            Arg0DispatchPaths::default(),
+            Arc::new(config),
+            Arc::new(EnvironmentManager::default_for_tests()),
+            /*state_db*/ None,
+            "test-installation-id".to_string(),
+        )
+        .await;
+        (processor, outgoing_rx)
+    }
+
+    fn initialize_request(id: RequestId) -> JsonRpcRequest<ClientRequest> {
+        JsonRpcRequest {
+            jsonrpc: JsonRpcVersion2_0,
+            id,
+            request: ClientRequest::InitializeRequest(rmcp::model::InitializeRequest {
+                method: Default::default(),
+                params: InitializeRequestParams {
+                    meta: None,
+                    protocol_version: ProtocolVersion::V_2025_03_26,
+                    capabilities: ClientCapabilities::default(),
+                    client_info: Implementation {
+                        name: "test-client".to_string(),
+                        title: None,
+                        version: "0.0.0".to_string(),
+                        description: None,
+                        icons: None,
+                        website_url: None,
+                    },
+                },
+                extensions: Default::default(),
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn resources_list_request_returns_method_not_found() {
+        let codex_home = TempDir::new().expect("temp dir");
+        let (mut processor, mut outgoing_rx) = test_processor(&codex_home).await;
+        let request_id = RequestId::Number(1);
+
+        processor
+            .process_request(JsonRpcRequest {
+                jsonrpc: JsonRpcVersion2_0,
+                id: request_id.clone(),
+                request: ClientRequest::ListResourcesRequest(
+                    rmcp::model::ListResourcesRequest {
+                        method: Default::default(),
+                        params: None,
+                        extensions: Default::default(),
+                    },
+                ),
+            })
+            .await;
+
+        let message = outgoing_rx.recv().await.expect("outgoing message");
+        let OutgoingMessage::Error(OutgoingError { id, error }) = message else {
+            panic!("expected error response");
+        };
+        assert_eq!(id, request_id);
+        assert_eq!(error.code, ErrorCode::METHOD_NOT_FOUND);
+        assert_eq!(error.message.as_ref(), "method not found: resources/list");
+        assert_eq!(error.data, Some(json!({ "method": "resources/list" })));
+    }
+
+    #[tokio::test]
+    async fn prompts_list_request_returns_method_not_found() {
+        let codex_home = TempDir::new().expect("temp dir");
+        let (mut processor, mut outgoing_rx) = test_processor(&codex_home).await;
+        let request_id = RequestId::Number(2);
+
+        processor
+            .process_request(JsonRpcRequest {
+                jsonrpc: JsonRpcVersion2_0,
+                id: request_id.clone(),
+                request: ClientRequest::ListPromptsRequest(rmcp::model::ListPromptsRequest {
+                    method: Default::default(),
+                    params: None,
+                    extensions: Default::default(),
+                }),
+            })
+            .await;
+
+        let message = outgoing_rx.recv().await.expect("outgoing message");
+        let OutgoingMessage::Error(OutgoingError { id, error }) = message else {
+            panic!("expected error response");
+        };
+        assert_eq!(id, request_id);
+        assert_eq!(error.code, ErrorCode::METHOD_NOT_FOUND);
+        assert_eq!(error.message.as_ref(), "method not found: prompts/list");
+        assert_eq!(error.data, Some(json!({ "method": "prompts/list" })));
+    }
+
+    #[tokio::test]
+    async fn initialize_capabilities_only_advertise_tools() {
+        let codex_home = TempDir::new().expect("temp dir");
+        let (mut processor, mut outgoing_rx) = test_processor(&codex_home).await;
+        let request_id = RequestId::Number(3);
+
+        processor
+            .process_request(initialize_request(request_id.clone()))
+            .await;
+
+        let message = outgoing_rx.recv().await.expect("outgoing message");
+        let OutgoingMessage::Response(OutgoingResponse { id, result }) = message else {
+            panic!("expected initialize response");
+        };
+        assert_eq!(id, request_id);
+        assert_eq!(
+            result["capabilities"],
+            json!({
+                "tools": {
+                    "listChanged": true
+                }
+            })
+        );
     }
 }
