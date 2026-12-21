@@ -565,62 +565,6 @@ impl fmt::Debug for TurnModelRequest {
     }
 }
 
-/// Request for compacting conversation state through the model service.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct CompactModelRequest {
-    /// Conversation history or synthetic input items to compact.
-    pub input: Vec<ResponseItem>,
-    /// Base instructions applied to the compaction request.
-    pub base_instructions: BaseInstructions,
-    /// Optional structured output schema forwarded to the model.
-    pub output_schema: Option<Value>,
-    /// Whether the model should strictly validate the output schema.
-    pub output_schema_strict: bool,
-    /// Optional model override.
-    pub model: Option<String>,
-    /// Optional reasoning effort override.
-    pub reasoning_effort: Option<ReasoningEffort>,
-    /// Reasoning summary mode used for the compaction request.
-    pub reasoning_summary: ReasoningSummary,
-    /// Optional service tier override.
-    pub service_tier: Option<ServiceTier>,
-}
-
-/// Request for summarizing memories through the model service.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct MemorySummarizeModelRequest {
-    /// Raw memories that should be summarized.
-    pub raw_memories: Vec<ModelRawMemory>,
-    /// Optional model override.
-    pub model: Option<String>,
-    /// Optional reasoning effort override.
-    pub reasoning_effort: Option<ReasoningEffort>,
-}
-
-/// High-level result of a compact operation.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ModelCompactResult {
-    /// Replacement response items returned by compaction.
-    pub items: Vec<ResponseItem>,
-    #[serde(default)]
-    pub source_usage: protocol::protocol::SourceTokenUsage,
-}
-
-/// High-level result of a memory summarization operation.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ModelMemorySummary {
-    pub raw_memory: String,
-    pub memory_summary: String,
-}
-
-/// Business-facing raw memory input.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ModelRawMemory {
-    pub id: String,
-    pub source_path: String,
-    pub items: Vec<Value>,
-}
-
 /// Stream event returned from a model response request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -913,18 +857,6 @@ pub trait ModelClientApi: Send + Sync {
         &self,
         request: ResponsesModelRequest,
     ) -> ModelFuture<'_, Result<ModelResponseStream, ModelRequestError>>;
-
-    /// Compact a business payload through the model service.
-    fn compact(
-        &self,
-        request: CompactModelRequest,
-    ) -> ModelFuture<'_, Result<ModelCompactResult, ModelRequestError>>;
-
-    /// Summarize memories through the model service.
-    fn summarize_memories(
-        &self,
-        request: MemorySummarizeModelRequest,
-    ) -> ModelFuture<'_, Result<Vec<ModelMemorySummary>, ModelRequestError>>;
 }
 
 /// Turn-scoped model client API.
@@ -1131,8 +1063,6 @@ mod tests {
         })).unwrap();
         assert!(matches!(event, ModelResponseEvent::Completed { source_usage, .. }
             if source_usage == protocol::protocol::SourceTokenUsage::default()));
-        let compact: ModelCompactResult = serde_json::from_value(serde_json::json!({"items": []})).unwrap();
-        assert_eq!(compact.source_usage, Default::default());
         let report = protocol::protocol::SourceTokenUsage {
             input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 17 },
             cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,

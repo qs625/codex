@@ -105,12 +105,6 @@ impl api::ApiRuntimeFactory for RecordingFactory {
     fn responses_websocket_connector(&self, provider: ApiProvider, auth: SharedAuthProvider) -> Box<dyn api::ResponsesWebsocketConnectorRuntime> {
         api::DisabledApiRuntimeFactory.responses_websocket_connector(provider, auth)
     }
-    fn compact_client(&self, provider: ApiProvider, auth: SharedAuthProvider) -> Box<dyn api::CompactClientRuntime> {
-        api::DisabledApiRuntimeFactory.compact_client(provider, auth)
-    }
-    fn memories_client(&self, provider: ApiProvider, auth: SharedAuthProvider) -> Box<dyn api::MemoriesClientRuntime> {
-        api::DisabledApiRuntimeFactory.memories_client(provider, auth)
-    }
     fn chat_completions_client(&self, provider: ApiProvider, auth: SharedAuthProvider) -> Box<dyn api::ChatCompletionsClientRuntime> {
         api::DisabledApiRuntimeFactory.chat_completions_client(provider, auth)
     }

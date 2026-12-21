@@ -41,7 +41,6 @@ use context_manager::parse_visible_hook_prompt_message;
 
 mod assistant_stream;
 mod plan_mode_stream;
-mod remote_compaction;
 mod response_item_policy;
 
 pub use assistant_stream::AssistantMessageStreamParsers;
@@ -51,7 +50,6 @@ pub use assistant_stream::last_assistant_message_from_turn;
 pub use assistant_stream::raw_assistant_output_text_from_item;
 pub use plan_mode_stream::PlanModeStreamAction;
 pub use plan_mode_stream::PlanModeStreamState;
-pub use remote_compaction::process_remote_compacted_history;
 pub use response_item_policy::FinalizedTurnItemFacts;
 pub use response_item_policy::completed_item_defers_mailbox_delivery_to_next_turn;
 pub use response_item_policy::finalize_agent_message_content;

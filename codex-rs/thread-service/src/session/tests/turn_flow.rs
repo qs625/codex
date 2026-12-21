@@ -6914,22 +6914,6 @@ pub(crate) async fn dispatch_tool_via_tool_service(
 }
 
 #[tokio::test]
-async fn beta_features_header_omits_remote_compaction_v2() -> anyhow::Result<()> {
-    let mut config = ConfigBuilder::default().build().await?;
-    config.features.enable(Feature::RemoteCompactionV2)?;
-
-    let header = Session::build_model_client_beta_features_header(&config);
-
-    let advertised_features = header.unwrap_or_default();
-    assert!(
-        !advertised_features
-            .split(',')
-            .any(|feature| feature == "remote_compaction_v2")
-    );
-    Ok(())
-}
-
-#[tokio::test]
 async fn start_managed_network_proxy_applies_execpolicy_network_rules() -> anyhow::Result<()> {
     let spec = crate::config::NetworkProxySpec::from_config_and_constraints(
         NetworkProxyConfig::default(),

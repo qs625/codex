@@ -1159,7 +1159,7 @@ async fn init_context_keeps_plain_developer_instructions_as_other() {
 }
 
 #[tokio::test]
-async fn process_compacted_history_keeps_agent_file_instructions_display_only() {
+async fn compact_initial_context_keeps_agent_file_instructions_display_only() {
     let agent_file_instructions = "Compact agent type body: keep role instructions visible.";
     let (session, mut turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
         AuthMethod::from_api_key("test-api-key"),
@@ -1180,23 +1180,17 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
     Arc::get_mut(&mut turn_context)
         .expect("turn context should not be shared")
         .session_source = session_source;
-    let compacted_history = vec![ResponseItem::Message {
-        id: None,
-        role: "user".to_string(),
-        content: vec![ContentItem::InputText {
-            text: "summary".to_string(),
-        }],
-        phase: None,
-    }];
 
-    let refreshed = crate::compact::process_compacted_history(
-        &session,
-        turn_context.as_ref(),
-        compacted_history,
-        crate::compact::InitialContextInjection::BeforeLastUserMessage,
-    )
-    .await;
-    let refreshed_text = refreshed
+    // Agent-role text travels in the top-level `instructions` field, not as a
+    // model-visible developer message. The compact initial context must
+    // therefore keep the role body out of model-visible items while still
+    // showing it to the user via the durable display item.
+    let fresh = session
+        .build_fresh_compact_initial_context(turn_context.as_ref())
+        .await
+        .expect("fresh compact initial context");
+    let fresh_items_text = fresh
+        .response_items
         .iter()
         .filter_map(|item| match item {
             ResponseItem::Message { content, .. } => Some(
@@ -1213,24 +1207,14 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
         })
         .collect::<Vec<_>>()
         .join("\n");
-
-    // Agent-role text travels in the top-level `instructions` field, not as a
-    // model-visible developer message. `process_compacted_history` must therefore
-    // not reinject the role heading or body into the prompt.
     assert!(
-        !refreshed_text.contains(agent_file_instructions),
-        "compacted history must not expose agent role body to the model, got {refreshed_text:?}"
+        !fresh_items_text.contains(agent_file_instructions),
+        "compact initial context must not expose agent role body to the model, got {fresh_items_text:?}"
     );
     assert!(
-        !refreshed_text.contains("# Agent Role: Compact role."),
-        "compacted history must not expose an agent role heading to the model, got {refreshed_text:?}"
+        !fresh_items_text.contains("# Agent Role: Compact role."),
+        "compact initial context must not expose an agent role heading to the model, got {fresh_items_text:?}"
     );
-    // The role still has to stay visible to the user: the durable display item
-    // carries it as a display-only `Agent Role` section.
-    let fresh = session
-        .build_fresh_compact_initial_context(turn_context.as_ref())
-        .await
-        .expect("fresh compact initial context");
     assert!(
         fresh.initialization_display_item.sections.iter().any(|section| {
             section.label == "Agent Role"

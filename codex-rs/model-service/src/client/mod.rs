@@ -46,19 +46,13 @@ use model_service_api::ApiError;
 use model_service_api::AuthProvider;
 use model_service_api::ChatCompletionsPath as ApiChatCompletionsPath;
 use model_service_api::ChatCompletionsRuntimeRequest;
-use model_service_api::CompactInputRuntimeRequest;
-use model_service_api::CompactionInput as ApiCompactionInput;
 use model_service_api::Compression;
 use model_service_api::FinalizedResponsesApiRequest;
 use model_service_api::FinalizedResponsesWsRequest;
 use model_service_api::HostedWebSearchCapability;
-use model_service_api::MemorySummarizeInput as ApiMemorySummarizeInput;
-use model_service_api::MemorySummarizeOutput as ApiMemorySummarizeOutput;
-use model_service_api::MemorySummarizeRuntimeRequest;
 use model_service_api::ModelServiceError;
 use model_service_api::Provider as ApiProvider;
 use model_service_api::ProviderCapabilities;
-use model_service_api::RawMemory as ApiRawMemory;
 use model_service_api::Reasoning;
 use model_service_api::ResponseStream as ApiResponseStream;
 use model_service_api::ResponsesApiRequest;
@@ -97,7 +91,6 @@ use protocol::protocol::InternalSessionSource;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use protocol::protocol::W3cTraceContext;
-use rollout_trace_api::CompactionTraceContext;
 use rollout_trace_api::InferenceTraceAttempt;
 use rollout_trace_api::InferenceTraceContext;
 use std::time::Duration;
@@ -185,13 +178,6 @@ const X_CODEX_WS_STREAM_REQUEST_START_MS_CLIENT_METADATA_KEY: &str =
 const RESPONSES_WEBSOCKETS_V2_BETA_HEADER_VALUE: &str = "responses_websockets=2026-02-06";
 const RESPONSES_ENDPOINT: &str = "/responses";
 const CHAT_COMPLETIONS_ENDPOINT: &str = "/chat/completions";
-const RESPONSES_COMPACT_ENDPOINT: &str = "/responses/compact";
-const MEMORIES_SUMMARIZE_ENDPOINT: &str = "/memories/trace_summarize";
-pub struct CompactConversationRequestSettings {
-    pub effort: Option<ReasoningEffortConfig>,
-    pub summary: ReasoningSummaryConfig,
-    pub service_tier: Option<String>,
-}
 
 /// Session-scoped state shared by all [`ModelClient`] clones.
 ///
