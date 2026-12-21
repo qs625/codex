@@ -5,8 +5,6 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  controlConfigPath,
-  controlMcpUrl,
   createCloudAgentApi,
   resolveControlConfig,
 } = require("./cloudAgentControl.cjs");
@@ -43,13 +41,6 @@ function recordingFetch(responses) {
   };
   return { requests, fetchImpl };
 }
-
-test("control URL gets the /mcp suffix exactly once", () => {
-  assert.equal(controlMcpUrl("https://host/path"), "https://host/path/mcp");
-  assert.equal(controlMcpUrl("https://host/path/"), "https://host/path/mcp");
-  assert.equal(controlMcpUrl("https://host/path/mcp"), "https://host/path/mcp");
-  assert.equal(controlMcpUrl(""), "");
-});
 
 test("missing configuration is typed, never guessed", () => {
   const home = tempHome();
@@ -158,25 +149,6 @@ test("an empty apiKey in the file is not_configured", () => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test("controlConfigPath defaults to ~/.morpheus", () => {
-  assert.equal(
-    controlConfigPath({ HOME: "/Users/alice" }),
-    path.join("/Users/alice", ".morpheus", "cloud-control.json"),
-  );
-  assert.equal(
-    controlConfigPath({ HOME: "/Users/alice", MORPHEUS_HOME: "/custom" }),
-    path.join("/custom", "cloud-control.json"),
-  );
-  assert.equal(
-    controlConfigPath({ HOME: "/Users/alice", MORPHEUS_HOME: "  /trimmed  " }),
-    path.join("/trimmed", "cloud-control.json"),
-  );
-  assert.equal(
-    controlConfigPath({ HOME: "/Users/alice", MORPHEUS_HOME: "   " }),
-    path.join("/Users/alice", ".morpheus", "cloud-control.json"),
-  );
-});
-
 test("listInstances reads GET /api/instances with the session cookie", async () => {
   const { requests, fetchImpl } = recordingFetch(
     jsonResponse({ ok: true, instances: [{ threadId: "t1", name: "客服助手" }] }),
@@ -193,21 +165,6 @@ test("listInstances reads GET /api/instances with the session cookie", async () 
   assert.equal(requests[0].init.method, "GET");
   assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
   assert.equal("body" in requests[0].init, false);
-});
-
-test("listProfiles reads GET /api/profiles with the session cookie", async () => {
-  const { requests, fetchImpl } = recordingFetch(
-    jsonResponse({ ok: true, profiles: [{ name: "profile-1", appId: "cli_1" }] }),
-  );
-  const result = await apiWithSession(fetchImpl).listProfiles();
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.structured, {
-    ok: true,
-    profiles: [{ name: "profile-1", appId: "cli_1" }],
-  });
-  assert.equal(requests[0].url, "https://control.example/morpheus/api/profiles");
-  assert.equal(requests[0].init.method, "GET");
-  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
 });
 
 test("spawnInstance posts name and description without botSetupId", async () => {
@@ -336,25 +293,6 @@ test("listBuiltinModels passes typed control-service failures through", async ()
   }).listBuiltinModels();
   assert.equal(notConfigured.ok, false);
   assert.equal(notConfigured.code, "not_configured");
-});
-
-test("spawnInstance ignores legacy appId/appSecret and never calls MCP", async () => {
-  const { requests, fetchImpl } = recordingFetch(jsonResponse({ ok: true, threadId: "thread-2" }));
-  const result = await apiWithSession(fetchImpl).spawnInstance({
-    appId: "cli_x",
-    appSecret: "secret",
-    profileName: "客服助手",
-    name: "客服助手",
-    description: "售前咨询",
-  });
-  assert.equal(result.ok, true);
-  assert.equal(result.structured.threadId, "thread-2");
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances");
-  assert.deepEqual(JSON.parse(requests[0].init.body), {
-    name: "客服助手",
-    description: "售前咨询",
-  });
 });
 
 test("spawnInstance returns a partial success when the web bind stage fails", async () => {
@@ -659,24 +597,6 @@ test("resumeInstance rejects an empty thread id before calling the service", asy
   assert.equal(calls, 0);
 });
 
-test("user auth tools report tool_unavailable without calling the control service", async () => {
-  let calls = 0;
-  const api = apiWithSession(async () => {
-    calls += 1;
-    return jsonResponse({});
-  });
-  for (const result of [
-    await api.beginUserAuth("profile-1"),
-    await api.pollUserAuth("profile-1"),
-  ]) {
-    assert.equal(result.ok, false);
-    assert.equal(result.code, "tool_unavailable");
-    assert.match(result.message, /lark_auth_login/);
-    assert.equal(result.tool, "lark_auth_login");
-  }
-  assert.equal(calls, 0);
-});
-
 test("bot setup endpoints use the console session cookie and never leak it in errors", async () => {
   const requests = [];
   const fetchImpl = async (url, init) => {
@@ -745,7 +665,7 @@ test("every route reports login_required without a session and never calls the s
   });
   const results = await Promise.all([
     api.listInstances(),
-    api.listProfiles(),
+    api.listBuiltinModels(),
     api.spawnInstance({ name: "客服助手" }),
   ]);
   for (const result of results) {

@@ -101,7 +101,6 @@ function createThreadTransportRouter({ localClient, registry }) {
   }
 
   return {
-    clientFor,
     isRemoteThread,
     isKnownRemoteThread,
     rememberRemoteThread,

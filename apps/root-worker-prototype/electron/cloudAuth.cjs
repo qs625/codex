@@ -139,10 +139,8 @@ function createCloudAuth(options = {}) {
     }
     return {
       ok: true,
-      url: trimmed(parsed?.url),
       username: trimmed(parsed?.username) || null,
       session: sessionValue,
-      savedAt: trimmed(parsed?.savedAt) || null,
     };
   }
 
@@ -286,7 +284,7 @@ function createCloudAuth(options = {}) {
     }
   }
 
-  return { login, logout, session, loginPath };
+  return { login, logout, session };
 }
 
 /// `POST <controlBase>/api/instances/{threadId}/connect` with the console
@@ -334,10 +332,7 @@ async function requestConnectTicket(options = {}) {
 }
 
 module.exports = {
-  SESSION_COOKIE_NAME,
   cloudLoginPath,
-  controlWebBase,
   createCloudAuth,
-  redactUrls,
   requestConnectTicket,
 };

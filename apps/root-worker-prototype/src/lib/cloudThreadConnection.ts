@@ -26,16 +26,11 @@ export type CloudThreadConnectionState = {
 export type CloudThreadConnectionMap = Record<string, CloudThreadConnectionState>;
 
 export type CloudThreadRowState = {
-  row: CloudAgentRow | null;
   /** True while the control service is still provisioning the sandbox. */
   creating: boolean;
   /** True when the instance is stopped or failed: read-only history only. */
   readOnly: boolean;
-  /** Localized-key friendly reason: "stopped" | "failed" | null. */
-  readOnlyReason: "stopped" | "failed" | null;
   connection: CloudThreadConnectionState;
-  /** True while a connect attempt is in flight. */
-  connecting: boolean;
   /** True when the composer may accept input. */
   canSend: boolean;
   /** True when there is a retryable connection failure. */
@@ -240,7 +235,6 @@ export function resolveCloudThreadRowState({
         : null;
   const readOnly = readOnlyReason !== null;
   const creating = row?.status === "pending";
-  const connecting = !readOnly && !creating && current.status === "connecting";
   const connected = !readOnly && !creating && current.status === "connected";
   const canSend = connected && loggedIn;
   const canRetry =
@@ -251,12 +245,9 @@ export function resolveCloudThreadRowState({
       current.status === "failed" ||
       current.status === "unconnected");
   return {
-    row,
     creating,
     readOnly,
-    readOnlyReason,
     connection: current,
-    connecting,
     canSend,
     canRetry,
   };

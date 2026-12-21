@@ -18,38 +18,15 @@ export type CloudAgentRow = {
   name: string;
   status: CloudAgentStatus;
   statusLabel: string;
-  userExpiryLabel: string;
   errorMessage: string;
-};
-
-export type CloudAgentProfile = {
-  name: string;
-  appId: string;
-  botReady: boolean;
-  userReady: boolean;
-  userExpiryLabel: string;
-};
-
-export type CloudAgentDeviceAuth = {
-  state: "idle" | "waiting" | "expired" | "authorized";
-  verificationUrl: string;
-  userCode: string;
-  qrDataUrl: string | null;
-  expiresInSec: number;
-  userName: string | null;
-  expiryLabel: string | null;
 };
 
 export type CloudAgentFailure = {
   ok: false;
   code: string;
   message: string;
-  missing?: string[];
-  tool?: string;
-  available?: string[];
   /** Set when the instance was already created but a later stage failed. */
   threadId?: string;
-  stage?: "bind" | "send" | string;
 };
 
 export type CloudAgentResult<T> = { ok: true; data: T } | CloudAgentFailure;
@@ -68,16 +45,12 @@ export type CloudAgentBotSetupPollState =
 export type CloudAgentBotSetupPoll = {
   state: CloudAgentBotSetupPollState;
   appId: string;
-  profileName: string;
   warnings: string[];
   message: string;
-  code: string;
 };
 
 export type CloudAgentCreateResult = {
   threadId: string;
-  /** "pending" when the control service accepted the spawn asynchronously. */
-  status?: string;
 };
 
 export type CloudAgentInstance = {
@@ -103,9 +76,6 @@ export type CloudAgentResumeResult = {
 export type CloudAgentSpawnInput = {
   name: string;
   description: string;
-  profileName?: string;
-  appId?: string;
-  appSecret?: string;
   botSetupId?: string;
   /// TRAE builtin model id (from listBuiltinModels); omitted = control default.
   builtinModel?: string;
@@ -125,7 +95,6 @@ export type CloudAgentBuiltinModel = {
 
 export type CloudAgentApi = {
   listInstances: () => Promise<CloudAgentResult<CloudAgentRow[]>>;
-  listProfiles: () => Promise<CloudAgentResult<CloudAgentProfile[]>>;
   /// TRAE builtin model catalog (GET /api/model-proxy/v1/models).
   listBuiltinModels: () => Promise<CloudAgentResult<CloudAgentBuiltinModel[]>>;
   spawnInstance: (input: CloudAgentSpawnInput) => Promise<CloudAgentResult<CloudAgentCreateResult>>;
@@ -138,8 +107,6 @@ export type CloudAgentApi = {
   deleteInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentDeleteResult>>;
   /// Explicitly rebuilds the sandbox of an existing (stopped) cloud thread.
   resumeInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentResumeResult>>;
-  beginUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
-  pollUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
 };
 
 const PENDING = new Set([
@@ -200,7 +167,6 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
     name: text(value.name ?? value.agent_name ?? value.agentName),
     status,
     statusLabel: statusRaw,
-    userExpiryLabel: text(value.user_expiry_label ?? value.userExpiryLabel),
     // The control service exposes a single non-secret `error` string on both
     // list rows and the single-instance poll response.
     errorMessage: text(
@@ -221,27 +187,6 @@ export function normalizeInstanceList(payload: unknown): CloudAgentRow[] {
   return list.map(normalizeRow).filter((row) => row.threadId);
 }
 
-export function normalizeProfileList(payload: unknown): CloudAgentProfile[] {
-  const value = objectOrNull(payload) ?? {};
-  const list = Array.isArray(payload)
-    ? payload
-    : Array.isArray(value.profiles)
-      ? value.profiles
-      : [];
-  return list
-    .map((entry) => {
-      const profile = objectOrNull(entry) ?? {};
-      return {
-        name: text(profile.name ?? profile.profileName),
-        appId: text(profile.appId ?? profile.app_id),
-        botReady: profile.bot_ready === true || profile.botReady === true,
-        userReady: profile.user_ready === true || profile.userReady === true,
-        userExpiryLabel: text(profile.user_expiry_label ?? profile.userExpiryLabel),
-      };
-    })
-    .filter((profile) => profile.name);
-}
-
 /// Normalizes the single-instance poll payload (GET /api/instances/{id}).
 /// Accepts either a flat row or one wrapped under `instance`.
 export function normalizeInstance(payload: unknown): CloudAgentInstance {
@@ -255,32 +200,9 @@ export function normalizeInstance(payload: unknown): CloudAgentInstance {
   };
 }
 
-export function formatCountdown(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
-}
-
 export function isValidAgentName(name: string): boolean {
   const trimmed = name.trim();
   return trimmed.length >= 1 && trimmed.length <= 40;
-}
-
-export function deviceAuthFromPayload(payload: unknown): CloudAgentDeviceAuth {
-  const value = objectOrNull(payload) ?? {};
-  const state = text(value.state);
-  const expires = Number(value.expires_in_sec ?? value.expiresInSec);
-  return {
-    state:
-      state === "waiting" || state === "expired" || state === "authorized"
-        ? state
-        : "idle",
-    verificationUrl: text(value.verification_url ?? value.verificationUrl),
-    userCode: text(value.user_code ?? value.userCode),
-    qrDataUrl: stringOrNull(value.qr_data_url ?? value.qrDataUrl),
-    expiresInSec: Number.isFinite(expires) ? Math.max(0, expires) : 0,
-    userName: stringOrNull(value.user_name ?? value.userName),
-    expiryLabel: stringOrNull(value.expiry_label ?? value.expiryLabel),
-  };
 }
 
 export function botSetupStartFromPayload(payload: unknown): CloudAgentBotSetupStart {
@@ -304,10 +226,8 @@ export function botSetupPollFromPayload(payload: unknown): CloudAgentBotSetupPol
   return {
     state,
     appId: text(value.appId ?? value.app_id),
-    profileName: text(value.profileName ?? value.profile_name),
     warnings,
     message: text(value.message),
-    code: text(value.code),
   };
 }
 

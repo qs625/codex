@@ -697,49 +697,6 @@
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
 }
 
-.cloud-agent-profile-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 10px;
-}
-
-.cloud-agent-profile-list > p {
-  margin: 0;
-}
-
-.cloud-agent-profile-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  cursor: pointer;
-}
-
-.cloud-agent-profile-row:hover {
-  background: #fafaf9;
-}
-
-.cloud-agent-profile-row.selected {
-  border-color: rgba(59, 110, 245, 0.3);
-  background: #f5f8ff;
-}
-
-.cloud-agent-profile-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.cloud-agent-profile-meta {
-  color: #78716c;
-  font-size: 11.5px;
-  overflow-wrap: anywhere;
-}
-
 .cloud-agent-wizard-footer {
   display: flex;
   align-items: center;
@@ -757,28 +714,6 @@
   gap: 8px;
 }
 
-/* User auth */
-.cloud-agent-auth {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 12px;
-  background: #fff;
-}
-
-.cloud-agent-auth summary {
-  cursor: pointer;
-  list-style: none;
-}
-
-.cloud-agent-auth summary::-webkit-details-marker {
-  display: none;
-}
-
-.cloud-agent-auth-title {
-  font-weight: 600;
-}
-
 .cloud-agent-optional {
   margin-left: 6px;
   color: #a8a29e;
@@ -786,27 +721,10 @@
   font-weight: 400;
 }
 
-.cloud-agent-auth-body {
-  margin: 6px 0 0;
-  color: #78716c;
-  font-size: 12.5px;
-  line-height: 1.55;
-}
-
 .cloud-agent-auth-error {
   margin: 8px 0 0;
   color: #b91c1c;
   font-size: 12px;
-}
-
-.cloud-agent-auth-idle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 10px;
-  color: #78716c;
-  font-size: 12.5px;
 }
 
 .cloud-agent-auth-waiting {
@@ -855,10 +773,6 @@
   font-size: 12.5px;
 }
 
-.cloud-agent-auth-scope {
-  color: #78716c;
-}
-
 .cloud-agent-auth-code {
   display: flex;
   align-items: center;
@@ -880,60 +794,6 @@
   color: #1d4ed8;
   font-size: 12px;
   overflow-wrap: anywhere;
-}
-
-.cloud-agent-auth-countdown {
-  color: #78716c;
-  font-size: 12px;
-}
-
-.cloud-agent-auth-expired {
-  margin-top: 10px;
-}
-
-.cloud-agent-auth-alert {
-  margin: 0 0 6px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #fffbeb;
-  color: #92400e;
-  font-size: 12.5px;
-}
-
-.cloud-agent-auth-expired > p {
-  margin: 0 0 8px;
-  color: #78716c;
-  font-size: 12.5px;
-}
-
-.cloud-agent-auth-expired-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.cloud-agent-auth-hint {
-  color: #a8a29e;
-  font-size: 11.5px;
-}
-
-.cloud-agent-auth-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.cloud-agent-auth-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 8px;
-  color: #166534;
-  font-size: 12.5px;
 }
 
 @container cloudAgent (max-width: 760px) {
@@ -967,16 +827,6 @@
   .cloud-agent-qr {
     width: 100%;
     height: 160px;
-  }
-
-  .cloud-agent-auth-footer {
-    flex-wrap: wrap;
-    justify-content: stretch;
-  }
-
-  .cloud-agent-auth-footer .cloud-agent-primary {
-    flex: 1;
-    justify-content: center;
   }
 }
 

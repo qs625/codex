@@ -101,21 +101,6 @@ test("Esc closes the create wizard", { timeout: 90_000 }, async () => {
   });
 });
 
-test("expired authorization card focuses the regenerate action", { timeout: 90_000 }, async () => {
-  await withHarness("authExpired", 1280, async (page) => {
-    const regenerate = page.getByRole("button", { name: "重新生成", exact: true });
-    await regenerate.waitFor();
-    assert.equal(
-      await regenerate.evaluate((node) => node === document.activeElement),
-      true,
-    );
-    assert.match(
-      await page.locator(".cloud-agent-auth-expired").innerText(),
-      /仅 bot 身份|bot 身份/,
-    );
-  });
-});
-
 test("creating a bot opens the authorization flow and shows a QR code", { timeout: 90_000 }, async () => {
   await withHarness("wizard", 1280, async (page) => {
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");

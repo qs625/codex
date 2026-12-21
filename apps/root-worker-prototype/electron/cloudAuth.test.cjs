@@ -5,13 +5,15 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  SESSION_COOKIE_NAME,
   cloudLoginPath,
-  controlWebBase,
   createCloudAuth,
-  redactUrls,
   requestConnectTicket,
 } = require("./cloudAuth.cjs");
+const {
+  SESSION_COOKIE_NAME,
+  controlWebBase,
+  redactUrls,
+} = require("./cloudControlHttp.cjs");
 
 function tempHome(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "morpheus-cloud-auth-"));
@@ -75,6 +77,8 @@ test("cloud login stores the session at 0600 and logout removes it", async (t) =
   assert.equal(session.ok, true);
   assert.equal(session.session, "session-cookie");
   assert.equal(session.username, "alice");
+  assert.equal("url" in session, false);
+  assert.equal("savedAt" in session, false);
 
   assert.deepEqual(await auth.logout(), { ok: true });
   assert.equal(fs.existsSync(file), false);

@@ -15,7 +15,6 @@ function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
     name: "客服助手",
     status: "running",
     statusLabel: "运行中",
-    userExpiryLabel: "",
     errorMessage: "",
     ...patch,
   };

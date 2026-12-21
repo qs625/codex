@@ -5,11 +5,9 @@ import {
   botSetupPollFromPayload,
   botSetupStartFromPayload,
   buildCloudAgentTree,
-  formatCountdown,
   isValidAgentName,
   normalizeInstance,
   normalizeInstanceList,
-  normalizeProfileList,
   normalizeRow,
   type CloudAgentRow,
 } from "./cloudAgent";
@@ -20,7 +18,6 @@ function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
     name: "客服助手",
     status: "running",
     statusLabel: "运行中",
-    userExpiryLabel: "",
     errorMessage: "",
     ...patch,
   };
@@ -123,18 +120,6 @@ test("normalizeInstance reads the single-instance poll payload and accepts a wra
   assert.equal(failed.error, "spawn interrupted by control-plane restart");
 });
 
-test("profile payload keeps readiness flags and never exposes secrets", () => {
-  const profiles = normalizeProfileList({
-    profiles: [
-      { name: "客服小助手", appId: "cli_a", bot_ready: true, user_ready: false },
-      { name: "", appId: "cli_b" },
-    ],
-  });
-  assert.equal(profiles.length, 1);
-  assert.equal(profiles[0]!.botReady, true);
-  assert.equal(profiles[0]!.userReady, false);
-});
-
 test("bot setup payloads normalize start and poll states", () => {
   assert.deepEqual(
     botSetupStartFromPayload({ setupId: "setup-1", url: "https://feishu.example/verify" }),
@@ -143,21 +128,18 @@ test("bot setup payloads normalize start and poll states", () => {
   assert.deepEqual(botSetupPollFromPayload({ state: "ready", appId: "cli_ready" }), {
     state: "ready",
     appId: "cli_ready",
-    profileName: "",
     warnings: [],
     message: "",
-    code: "",
   });
   assert.equal(botSetupPollFromPayload({ state: "denied", message: "no" }).state, "failed");
   assert.equal(botSetupPollFromPayload({ state: "expired" }).state, "expired");
   assert.deepEqual(botSetupPollFromPayload({ state: "pending", warnings: ["a", 1] }).warnings, ["a"]);
 });
 
-test("helpers: name validation and countdown", () => {
+test("helpers: name validation", () => {
   assert.equal(isValidAgentName("客服助手"), true);
   assert.equal(isValidAgentName("   "), false);
   assert.equal(isValidAgentName("x".repeat(41)), false);
-  assert.equal(formatCountdown(298), "4:58");
 });
 
 test("cloud rows without parentage stay flat under the virtual root", () => {

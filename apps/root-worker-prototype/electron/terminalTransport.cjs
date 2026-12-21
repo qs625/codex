@@ -130,9 +130,6 @@ function createTerminalTransportRouter({
 }
 
 module.exports = {
-  REMOTE_NOT_CONNECTED_MESSAGE,
   createTerminalTransportRouter,
-  notificationSourceThreadId,
   terminalNotificationBelongsToPanel,
-  terminalTransportKind,
 };
