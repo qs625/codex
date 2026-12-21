@@ -102,6 +102,7 @@ const invokeChannels = {
     `
       listCloudAgentInstances:instances
       listCloudAgentProfiles:profiles
+      listCloudAgentBuiltinModels:builtinModels
       spawnCloudAgentInstance:spawn
       getCloudAgentInstance:get
       startCloudAgentBotSetup:botSetupStart

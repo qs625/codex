@@ -11,6 +11,7 @@ import {
   normalizeInstanceList,
   normalizeProfileList,
   type CloudAgentApi,
+  type CloudAgentBuiltinModel,
   type CloudAgentFailure,
   type CloudAgentResult,
   type CloudAgentSpawnInput,
@@ -20,6 +21,7 @@ import { toErrorMessage } from "./shared";
 type Bridge = {
   listCloudAgentInstances?: () => Promise<unknown>;
   listCloudAgentProfiles?: () => Promise<unknown>;
+  listCloudAgentBuiltinModels?: () => Promise<unknown>;
   spawnCloudAgentInstance?: (input: CloudAgentSpawnInput) => Promise<unknown>;
   getCloudAgentInstance?: (threadId: string) => Promise<unknown>;
   startCloudAgentBotSetup?: (name: string) => Promise<unknown>;
@@ -128,6 +130,43 @@ function projectRequired<T>(
   return { ok: true, data: project(structuredOf(raw)) };
 }
 
+/// Projects the control service's builtin model catalog. Empty ids are
+/// dropped; missing numeric limits become null rather than invented defaults.
+function normalizeBuiltinModelList(structured: unknown): CloudAgentBuiltinModel[] {
+  const value = (structured ?? {}) as Record<string, unknown>;
+  const raw = Array.isArray(value.models) ? value.models : [];
+  const models: CloudAgentBuiltinModel[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const entry = item as Record<string, unknown>;
+    const id = typeof entry.id === "string" ? entry.id.trim() : "";
+    if (!id) {
+      continue;
+    }
+    const displayName =
+      typeof entry.displayName === "string" && entry.displayName.trim()
+        ? entry.displayName.trim()
+        : id;
+    models.push({
+      id,
+      displayName,
+      contextWindow:
+        typeof entry.contextWindow === "number" &&
+        Number.isFinite(entry.contextWindow)
+          ? entry.contextWindow
+          : null,
+      maxContextWindow:
+        typeof entry.maxContextWindow === "number" &&
+        Number.isFinite(entry.maxContextWindow)
+          ? entry.maxContextWindow
+          : null,
+    });
+  }
+  return models;
+}
+
 export function createCloudAgentBridgeApi(
   bridge: Bridge | undefined = typeof window === "undefined"
     ? undefined
@@ -143,6 +182,11 @@ export function createCloudAgentBridgeApi(
       projectRequired(
         await invoke(bridge?.listCloudAgentProfiles?.bind(bridge)),
         normalizeProfileList,
+      ),
+    listBuiltinModels: async () =>
+      projectRequired(
+        await invoke(bridge?.listCloudAgentBuiltinModels?.bind(bridge)),
+        normalizeBuiltinModelList,
       ),
     spawnInstance: async (input) =>
       map(

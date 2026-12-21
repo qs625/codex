@@ -136,6 +136,7 @@ declare global {
       setUiLocale: (locale: "en" | "zh-CN") => Promise<{ locale: "en" | "zh-CN" }>;
       listCloudAgentInstances: () => Promise<unknown>;
       listCloudAgentProfiles: () => Promise<unknown>;
+      listCloudAgentBuiltinModels: () => Promise<unknown>;
       spawnCloudAgentInstance: (input: {
         name: string;
         description: string;
@@ -143,6 +144,9 @@ declare global {
         appId?: string;
         appSecret?: string;
         botSetupId?: string;
+        builtinModel?: string;
+        reasoningEffort?: string;
+        contextWindow?: number;
       }) => Promise<unknown>;
       startCloudAgentBotSetup: (name: string) => Promise<unknown>;
       getCloudAgentInstance: (threadId: string) => Promise<unknown>;

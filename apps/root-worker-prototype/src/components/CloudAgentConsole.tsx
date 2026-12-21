@@ -20,6 +20,7 @@ import {
   shortSessionId,
   shortThreadId,
   type CloudAgentApi,
+  type CloudAgentBuiltinModel,
   type CloudAgentDeviceAuth,
   type CloudAgentFailure,
   type CloudAgentFilter,
@@ -96,11 +97,19 @@ const EMPTY_AUTH: CloudAgentDeviceAuth = {
   expiryLabel: null,
 };
 
+type ReasoningEffort = "low" | "medium" | "high";
+
+const REASONING_EFFORTS: ReasoningEffort[] = ["low", "medium", "high"];
+
 type CreateDraft = {
   name: string;
   description: string;
   mode: "reuse" | "new";
   profileName: string;
+  builtinModel: string;
+  reasoningEffort: ReasoningEffort;
+  /// Raw text from the optional context input; empty means the model default.
+  contextWindow: string;
 };
 
 const EMPTY_DRAFT: CreateDraft = {
@@ -108,6 +117,9 @@ const EMPTY_DRAFT: CreateDraft = {
   description: "",
   mode: "new",
   profileName: "",
+  builtinModel: "",
+  reasoningEffort: "high",
+  contextWindow: "",
 };
 
 type BotSetup = {
@@ -713,11 +725,16 @@ export function CloudAgentCreateWizard({
   onCreated: (failure?: CloudAgentFailure, threadId?: string) => void;
 }) {
   const { t } = useI18n("cloudAgent");
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [draft, setDraft] = useState<CreateDraft>(EMPTY_DRAFT);
   const [profiles, setProfiles] = useState<CloudAgentProfile[]>([]);
   const [profilesLoading, setProfilesLoading] = useState(false);
   const [profilesFailure, setProfilesFailure] = useState<CloudAgentFailure | null>(null);
+  const [models, setModels] = useState<CloudAgentBuiltinModel[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsFailure, setModelsFailure] = useState<CloudAgentFailure | null>(null);
+  const [modelsReloadToken, setModelsReloadToken] = useState(0);
+  const [contextTouched, setContextTouched] = useState(false);
   const [auth, setAuth] = useState<CloudAgentDeviceAuth>(EMPTY_AUTH);
   const [bot, setBot] = useState<BotSetup>(EMPTY_BOT_SETUP);
   const [starting, setStarting] = useState(false);
@@ -741,6 +758,21 @@ export function CloudAgentCreateWizard({
   const showNameError = nameTouched && !nameValid;
   const selectedProfile =
     profiles.find((profile) => profile.name === draft.profileName) ?? null;
+  const selectedModel =
+    models.find((model) => model.id === draft.builtinModel) ?? null;
+  const contextTrimmed = draft.contextWindow.trim();
+  const contextNumber = contextTrimmed === "" ? null : Number(contextTrimmed);
+  const contextInteger =
+    contextNumber !== null && Number.isInteger(contextNumber) && contextNumber > 0
+      ? contextNumber
+      : null;
+  const contextInvalid =
+    contextTrimmed !== "" &&
+    (contextInteger === null ||
+      (selectedModel?.maxContextWindow != null &&
+        contextInteger > selectedModel.maxContextWindow));
+  const showContextError = contextTouched && contextInvalid;
+  const modelStepValid = draft.builtinModel !== "" && !contextInvalid;
 
   const closeWizard = useCallback(() => {
     botPollTokenRef.current += 1;
@@ -788,6 +820,38 @@ export function CloudAgentCreateWizard({
       return;
     }
     let cancelled = false;
+    setModelsLoading(true);
+    void api.listBuiltinModels().then((result) => {
+      if (cancelled) {
+        return;
+      }
+      setModelsLoading(false);
+      if (result.ok) {
+        setModels(result.data);
+        setModelsFailure(null);
+        // Preselect the first model so the user can accept the catalog
+        // default, while still letting them pick a different one.
+        setDraft((current) =>
+          current.builtinModel ||
+          result.data.some((model) => model.id === current.builtinModel)
+            ? current
+            : { ...current, builtinModel: result.data[0]?.id ?? "" },
+        );
+      } else {
+        setModels([]);
+        setModelsFailure(result);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, step, modelsReloadToken]);
+
+  useEffect(() => {
+    if (step !== 3) {
+      return;
+    }
+    let cancelled = false;
     setProfilesLoading(true);
     void api.listProfiles().then((result) => {
       if (cancelled) {
@@ -822,7 +886,7 @@ export function CloudAgentCreateWizard({
       botPollTokenRef.current += 1;
       setBot(EMPTY_BOT_SETUP);
     }
-    setStep(3);
+    setStep(4);
   }
 
   function pollBot(token: number, setupId: string, url: string | null) {
@@ -874,44 +938,24 @@ export function CloudAgentCreateWizard({
 
   function startBotSetup() {
     const token = ++botPollTokenRef.current;
-    let authTab: Window | null = null;
-    try {
-      authTab = window.open("about:blank", "_blank");
-      if (authTab) authTab.opener = null;
-    } catch {
-      authTab = null;
-    }
-    const closeAuthTab = () => {
-      try {
-        authTab?.close();
-      } catch {
-        // The tab may already be gone.
-      }
-    };
     setBot({ ...EMPTY_BOT_SETUP, state: "starting" });
     void api.startBotSetup(draft.name.trim()).then((result) => {
       if (!mountedRef.current || token !== botPollTokenRef.current) {
-        closeAuthTab();
         return;
       }
       if (!result.ok) {
-        closeAuthTab();
         setBot({ ...EMPTY_BOT_SETUP, state: "failed", message: result.message });
         return;
       }
-      if (authTab && !authTab.closed && result.data.url) {
-        try {
-          authTab.location.href = result.data.url;
-        } catch {
-          closeAuthTab();
-        }
-      } else {
-        closeAuthTab();
-        if (result.data.url) {
-          const desktop = window.codexDesktop;
-          if (desktop?.openLink) {
-            void desktop.openLink(result.data.url).catch(() => {});
-          }
+      // The Feishu authorization page belongs in the user's system browser,
+      // not an Electron popup window. Fall back to window.open only when the
+      // desktop bridge is unavailable (plain web preview).
+      if (result.data.url) {
+        const desktop = window.codexDesktop;
+        if (desktop?.openLink) {
+          void desktop.openLink(result.data.url).catch(() => {});
+        } else {
+          window.open(result.data.url, "_blank", "noopener,noreferrer");
         }
       }
       setBot({
@@ -924,7 +968,6 @@ export function CloudAgentCreateWizard({
       });
       pollBot(token, result.data.setupId, result.data.url);
     }, () => {
-      closeAuthTab();
       if (mountedRef.current && token === botPollTokenRef.current) {
         setBot({ ...EMPTY_BOT_SETUP, state: "failed", message: t("botStartFailed") });
       }
@@ -942,10 +985,15 @@ export function CloudAgentCreateWizard({
       draft.mode === "new" && bot.state === "ready" && bot.setupId
         ? { botSetupId: bot.setupId }
         : {};
+    const builtinModel = draft.builtinModel.trim();
+    const contextWindow = contextInteger;
     const result = await api.spawnInstance({
       name: draft.name.trim(),
       description: draft.description.trim(),
       ...bindBot,
+      ...(builtinModel ? { builtinModel } : {}),
+      reasoningEffort: draft.reasoningEffort,
+      ...(contextWindow !== null ? { contextWindow } : {}),
     });
     if (!mountedRef.current || session !== startSessionRef.current) {
       return;
@@ -965,10 +1013,11 @@ export function CloudAgentCreateWizard({
     setStartFailure(result);
   }
 
-  const steps: Array<{ index: 1 | 2 | 3; label: string }> = [
+  const steps: Array<{ index: 1 | 2 | 3 | 4; label: string }> = [
     { index: 1, label: t("stepBasic") },
-    { index: 2, label: t("stepBind") },
-    { index: 3, label: t("stepConfirm") },
+    { index: 2, label: t("stepModel") },
+    { index: 3, label: t("stepBind") },
+    { index: 4, label: t("stepConfirm") },
   ];
 
   const identityLabel =
@@ -1065,6 +1114,22 @@ export function CloudAgentCreateWizard({
           ) : null}
 
           {step === 2 ? (
+            <StepModel
+              draft={draft}
+              models={models}
+              modelsLoading={modelsLoading}
+              modelsFailure={modelsFailure}
+              selectedModel={selectedModel}
+              contextTrimmed={contextTrimmed}
+              contextInvalid={contextInvalid}
+              showContextError={showContextError}
+              onChange={update}
+              onContextBlur={() => setContextTouched(true)}
+              onRetryModels={() => setModelsReloadToken((current) => current + 1)}
+            />
+          ) : null}
+
+          {step === 3 ? (
             <StepBindBot
               draft={draft}
               bot={bot}
@@ -1080,9 +1145,11 @@ export function CloudAgentCreateWizard({
             />
           ) : null}
 
-          {step === 3 ? (
+          {step === 4 ? (
             <StepConfirm
               draft={draft}
+              model={selectedModel}
+              contextWindow={contextInteger}
               profile={selectedProfile}
               identity={identityLabel}
               boundAppId={draft.mode === "new" && bot.state === "ready" ? bot.appId : null}
@@ -1108,7 +1175,38 @@ export function CloudAgentCreateWizard({
                 <h3>{t("willCreate")}</h3>
                 <dl>
                   <div><dt>{t("nameLabel")}</dt><dd>{draft.name || "—"}</dd></div>
+                  <div>
+                    <dt>{t("modelLabel")}</dt>
+                    <dd>{selectedModel?.displayName || selectedModel?.id || t("modelChoose")}</dd>
+                  </div>
+                  <div><dt>{t("reasoningLabel")}</dt><dd>{draft.reasoningEffort}</dd></div>
+                  <div>
+                    <dt>{t("contextLabel")}</dt>
+                    <dd>
+                      {contextInteger !== null
+                        ? contextInteger.toLocaleString("en-US")
+                        : t("contextDefaultShort")}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+              <section className="cloud-agent-panel cloud-agent-note-card">
+                <h3>{t("modelNoteTitle")}</h3>
+                <p>{t("modelNoteBody")}</p>
+              </section>
+            </>
+          ) : null}
+          {step === 3 ? (
+            <>
+              <section className="cloud-agent-panel cloud-agent-will-create">
+                <h3>{t("willCreate")}</h3>
+                <dl>
+                  <div><dt>{t("nameLabel")}</dt><dd>{draft.name || "—"}</dd></div>
                   <div><dt>{t("controlService")}</dt><dd>sia.cp.morpheus_control</dd></div>
+                  <div>
+                    <dt>{t("modelLabel")}</dt>
+                    <dd>{selectedModel?.displayName || selectedModel?.id || "—"}</dd>
+                  </div>
                   <div>
                     <dt>{t("botBinding")}</dt>
                     <dd>
@@ -1136,7 +1234,7 @@ export function CloudAgentCreateWizard({
               </section>
             </>
           ) : null}
-          {step === 3 ? (
+          {step === 4 ? (
             <section className="cloud-agent-panel cloud-agent-will-create">
               <h3>{t("willGet")}</h3>
               <dl>
@@ -1149,7 +1247,7 @@ export function CloudAgentCreateWizard({
         </aside>
       </div>
 
-      {step === 3 ? (
+      {step === 4 ? (
         <section className="cloud-agent-panel cloud-agent-start-card">
           <h3>{t("startTitle")}</h3>
           {startFailure ? (
@@ -1168,7 +1266,9 @@ export function CloudAgentCreateWizard({
             type="button"
             className="cloud-agent-secondary"
             disabled={step === 1 || starting}
-            onClick={() => setStep((current) => (current > 1 ? ((current - 1) as 1 | 2) : current))}
+            onClick={() =>
+              setStep((current) => (current > 1 ? ((current - 1) as 1 | 2 | 3) : current))
+            }
           >
             {t("back")}
           </button>
@@ -1179,10 +1279,20 @@ export function CloudAgentCreateWizard({
               disabled={!nameValid}
               onClick={() => setStep(2)}
             >
-              {t("nextBind")}
+              {t("nextModel")}
             </button>
           ) : null}
           {step === 2 ? (
+            <button
+              type="button"
+              className="cloud-agent-primary"
+              disabled={!modelStepValid}
+              onClick={() => setStep(3)}
+            >
+              {t("nextBind")}
+            </button>
+          ) : null}
+          {step === 3 ? (
             <>
               <button
                 type="button"
@@ -1196,7 +1306,7 @@ export function CloudAgentCreateWizard({
                 className="cloud-agent-primary"
                 onClick={() => {
                   if (bot.state === "ready" || draft.mode === "reuse") {
-                    setStep(3);
+                    setStep(4);
                     return;
                   }
                   skipBot();
@@ -1206,7 +1316,7 @@ export function CloudAgentCreateWizard({
               </button>
             </>
           ) : null}
-          {step === 3 ? (
+          {step === 4 ? (
             <button
               type="button"
               className="cloud-agent-primary"
@@ -1224,6 +1334,171 @@ export function CloudAgentCreateWizard({
   );
 
   return wizard;
+}
+
+function StepModel({
+  draft,
+  models,
+  modelsLoading,
+  modelsFailure,
+  selectedModel,
+  contextTrimmed,
+  contextInvalid,
+  showContextError,
+  onChange,
+  onContextBlur,
+  onRetryModels,
+}: {
+  draft: CreateDraft;
+  models: CloudAgentBuiltinModel[];
+  modelsLoading: boolean;
+  modelsFailure: CloudAgentFailure | null;
+  selectedModel: CloudAgentBuiltinModel | null;
+  contextTrimmed: string;
+  contextInvalid: boolean;
+  showContextError: boolean;
+  onChange: (patch: Partial<CreateDraft>) => void;
+  onContextBlur: () => void;
+  onRetryModels: () => void;
+}) {
+  const { t } = useI18n("cloudAgent");
+  const defaultContext = selectedModel?.contextWindow ?? null;
+  const maxContext = selectedModel?.maxContextWindow ?? null;
+  const contextPlaceholder =
+    defaultContext !== null
+      ? `${t("contextDefaultPlaceholder")} ${defaultContext.toLocaleString("en-US")}`
+      : t("contextDefaultPlaceholder");
+  return (
+    <section className="cloud-agent-panel cloud-agent-model-step">
+      <h2>{t("stepModel")}</h2>
+      <p className="cloud-agent-panel-sub">{t("modelCardBody")}</p>
+
+      {modelsLoading ? (
+        <p className="cloud-agent-panel-sub" role="status">
+          {t("modelsLoading")}
+        </p>
+      ) : null}
+      {modelsFailure ? (
+        <div className="cloud-agent-auth-error" role="alert">
+          <p>
+            {modelsFailure.code === "tool_unavailable"
+              ? t("modelsUnavailable")
+              : modelsFailure.message || t("modelsFailed")}
+          </p>
+          <button
+            type="button"
+            className="cloud-agent-secondary"
+            onClick={onRetryModels}
+          >
+            {t("modelsRetry")}
+          </button>
+        </div>
+      ) : null}
+
+      {!modelsLoading && !modelsFailure && models.length === 0 ? (
+        <p className="cloud-agent-panel-sub" role="status">
+          {t("modelsEmpty")}
+        </p>
+      ) : null}
+
+      {models.length > 0 ? (
+        <>
+          <label className="cloud-agent-field">
+            <span>{t("modelLabel")}</span>
+            <select
+              value={draft.builtinModel}
+              disabled={modelsLoading}
+              onChange={(event) => onChange({ builtinModel: event.target.value })}
+            >
+              <option value="" disabled>
+                {t("modelChoose")}
+              </option>
+              {models.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.displayName || model.id}
+                </option>
+              ))}
+            </select>
+            {selectedModel ? (
+              <small>
+                {selectedModel.id}
+                {defaultContext !== null
+                  ? ` · ${t("modelContextHint", {
+                      context: defaultContext.toLocaleString("en-US"),
+                    })}`
+                  : ""}
+              </small>
+            ) : null}
+          </label>
+
+          <label className="cloud-agent-field">
+            <span>{t("reasoningLabel")}</span>
+            <select
+              value={draft.reasoningEffort}
+              onChange={(event) =>
+                onChange({
+                  reasoningEffort: event.target.value as ReasoningEffort,
+                })
+              }
+            >
+              {REASONING_EFFORTS.map((effort) => (
+                <option key={effort} value={effort}>
+                  {t(
+                    effort === "low"
+                      ? "reasoningLow"
+                      : effort === "medium"
+                        ? "reasoningMedium"
+                        : "reasoningHigh",
+                  )}
+                </option>
+              ))}
+            </select>
+            <small>{t("reasoningHint")}</small>
+          </label>
+
+          <label className="cloud-agent-field">
+            <span>
+              {t("contextLabel")}
+              <em className="cloud-agent-optional">{t("optional")}</em>
+            </span>
+            <input
+              inputMode="numeric"
+              value={draft.contextWindow}
+              placeholder={contextPlaceholder}
+              aria-invalid={showContextError || undefined}
+              aria-describedby={
+                showContextError ? "cloud-agent-context-error" : undefined
+              }
+              onBlur={onContextBlur}
+              onChange={(event) =>
+                onChange({ contextWindow: event.target.value })
+              }
+            />
+            {showContextError ? (
+              <small id="cloud-agent-context-error" className="cloud-agent-field-error">
+                {contextInvalid && contextTrimmed !== ""
+                  ? maxContext !== null &&
+                    Number(contextTrimmed) > maxContext
+                    ? t("contextTooLarge", {
+                        max: maxContext.toLocaleString("en-US"),
+                      })
+                    : t("contextInvalid")
+                  : ""}
+              </small>
+            ) : (
+              <small>
+                {maxContext !== null
+                  ? t("contextMaxHint", {
+                      max: maxContext.toLocaleString("en-US"),
+                    })
+                  : t("contextHint")}
+              </small>
+            )}
+          </label>
+        </>
+      ) : null}
+    </section>
+  );
 }
 
 function StepBindBot({
@@ -1489,22 +1764,51 @@ function BotSetupWarnings({ warnings }: { warnings: string[] }) {
 
 function StepConfirm({
   draft,
+  model,
+  contextWindow,
   profile,
   identity,
   boundAppId,
 }: {
   draft: CreateDraft;
+  model: CloudAgentBuiltinModel | null;
+  contextWindow: number | null;
   profile: CloudAgentProfile | null;
   identity: string;
   boundAppId: string | null;
 }) {
   const { t } = useI18n("cloudAgent");
+  const defaultContext = model?.contextWindow ?? null;
   return (
     <section className="cloud-agent-panel">
       <h2>{t("confirmTitle")}</h2>
       <dl className="cloud-agent-confirm-list">
         <div><dt>{t("confirmName")}</dt><dd>{draft.name || "—"}</dd></div>
         <div><dt>{t("confirmDescription")}</dt><dd>{draft.description || "—"}</dd></div>
+        <div>
+          <dt>{t("confirmModel")}</dt>
+          <dd>
+            {model
+              ? `${model.displayName || model.id}（${model.id}）`
+              : draft.builtinModel || "—"}
+          </dd>
+        </div>
+        <div>
+          <dt>{t("confirmReasoning")}</dt>
+          <dd>{draft.reasoningEffort}</dd>
+        </div>
+        <div>
+          <dt>{t("confirmContext")}</dt>
+          <dd>
+            {contextWindow !== null
+              ? contextWindow.toLocaleString("en-US")
+              : defaultContext !== null
+                ? t("contextDefaultValue", {
+                    context: defaultContext.toLocaleString("en-US"),
+                  })
+                : t("contextDefaultShort")}
+          </dd>
+        </div>
         <div>
           <dt>{t("confirmBot")}</dt>
           <dd>

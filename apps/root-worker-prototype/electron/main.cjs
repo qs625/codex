@@ -1878,6 +1878,9 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   });
   registerIpcHandler("codex:cloudAgent:instances", () => cloudAgentApi.listInstances());
   registerIpcHandler("codex:cloudAgent:profiles", () => cloudAgentApi.listProfiles());
+  registerIpcHandler("codex:cloudAgent:builtinModels", () =>
+    cloudAgentApi.listBuiltinModels(),
+  );
   registerIpcHandler("codex:cloudAgent:spawn", (input) => cloudAgentApi.spawnInstance(input));
   registerIpcHandler("codex:cloudAgent:get", (threadId) => cloudAgentApi.getInstance(threadId));
   registerIpcHandler("codex:cloudAgent:botSetupStart", (name) =>

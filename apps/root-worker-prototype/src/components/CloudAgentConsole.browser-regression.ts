@@ -90,7 +90,7 @@ test("filter chips isolate expired authorization only", { timeout: 90_000 }, asy
 
 test("wizard step 1 disables next until a name is entered", { timeout: 90_000 }, async () => {
   await withHarness("wizard", 1280, async (page) => {
-    const next = page.getByRole("button", { name: /下一步：绑定飞书 bot/ });
+    const next = page.getByRole("button", { name: /下一步：选择模型/ });
     await next.waitFor();
     assert.equal(await next.isDisabled(), true);
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
@@ -141,6 +141,7 @@ test("expired authorization card focuses the regenerate action", { timeout: 90_0
 test("creating a bot opens the authorization flow and shows a QR code", { timeout: 90_000 }, async () => {
   await withHarness("wizard", 1280, async (page) => {
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
+    await page.getByRole("button", { name: "下一步：选择模型" }).click();
     await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
     await page.getByRole("button", { name: "创建并绑定飞书 bot" }).click();
     const waiting = page.locator(".cloud-agent-auth-waiting");
@@ -156,6 +157,81 @@ test("creating a bot opens the authorization flow and shows a QR code", { timeou
   });
 });
 
+test("model step loads the TRAE catalog, carries reason/context into the confirm step and spawn payload", { timeout: 90_000 }, async () => {
+  await withHarness("wizard", 1280, async (page) => {
+    await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
+    await page.getByRole("button", { name: "下一步：选择模型" }).click();
+    const modelSelect = page.locator(".cloud-agent-model-step select").first();
+    await modelSelect.waitFor();
+    assert.equal(await modelSelect.inputValue(), "trae-pro");
+    assert.match(await page.locator(".cloud-agent-model-step").innerText(), /TRAE Pro/);
+    assert.match(await page.locator(".cloud-agent-model-step").innerText(), /默认 context 128,000/);
+
+    const contextInput = page.locator(".cloud-agent-model-step input").first();
+    assert.match(await contextInput.getAttribute("placeholder") ?? "", /128,000/);
+    await contextInput.fill("512000");
+    await contextInput.blur();
+    assert.equal(
+      await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).isDisabled(),
+      true,
+    );
+    assert.match(
+      await page.locator(".cloud-agent-model-step").innerText(),
+      /context 不能超过 256,000/,
+    );
+    await contextInput.fill("64000");
+    assert.equal(
+      await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).isDisabled(),
+      false,
+    );
+
+    await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
+    await page.getByRole("button", { name: "跳过，稍后绑定" }).click();
+    const confirm = await page.locator(".cloud-agent-wizard").innerText();
+    assert.match(confirm, /TRAE Pro/);
+    assert.match(confirm, /high/);
+    assert.match(confirm, /64,000/);
+
+    await page.getByRole("button", { name: "启动 Agent" }).click();
+    const inputs = await page.evaluate(
+      () => (window as unknown as { cloudAgentSpawnInputs: unknown[] }).cloudAgentSpawnInputs,
+    );
+    assert.deepEqual(inputs, [
+      {
+        name: "客服助手",
+        description: "",
+        builtinModel: "trae-pro",
+        reasoningEffort: "high",
+        contextWindow: 64000,
+      },
+    ]);
+  });
+});
+
+test("creating a bot opens the authorization page in the system browser, not an Electron popup", { timeout: 90_000 }, async () => {
+  await withHarness("wizardOpenLink", 1280, async (page) => {
+    await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
+    await page.getByRole("button", { name: "下一步：选择模型" }).click();
+    await page.locator(".cloud-agent-model-step select").first().waitFor();
+    await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
+    await page.getByRole("button", { name: "创建并绑定飞书 bot" }).click();
+    await page.locator(".cloud-agent-saved-bot").waitFor();
+    const calls = await page.evaluate(
+      () => (window as unknown as { cloudAgentCalls: string[] }).cloudAgentCalls,
+    );
+    assert.equal(
+      calls.some((call) => call.startsWith("openLink:https://accounts.feishu.cn/")),
+      true,
+      `expected openLink call, saw ${calls.join(", ")}`,
+    );
+    assert.equal(
+      calls.some((call) => call.startsWith("windowOpen:")),
+      false,
+      `unexpected window.open call, saw ${calls.join(", ")}`,
+    );
+  });
+});
+
 test("canceling a dirty wizard closes immediately and skipping bot leaves it unbound", { timeout: 90_000 }, async () => {
   await withHarness("console", 1280, async (page) => {
     await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
@@ -167,6 +243,8 @@ test("canceling a dirty wizard closes immediately and skipping bot leaves it unb
 
     await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
+    await page.getByRole("button", { name: "下一步：选择模型" }).click();
+    await page.locator(".cloud-agent-model-step select").first().waitFor();
     await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
     await page.getByRole("button", { name: "跳过，稍后绑定" }).click();
     assert.match(await page.locator(".cloud-agent-wizard").innerText(), /未绑定（稍后绑定）/);
@@ -178,7 +256,14 @@ test("canceling a dirty wizard closes immediately and skipping bot leaves it unb
     const inputs = await page.evaluate(
       () => (window as unknown as { cloudAgentSpawnInputs: unknown[] }).cloudAgentSpawnInputs,
     );
-    assert.deepEqual(inputs, [{ name: "客服助手", description: "" }]);
+    assert.deepEqual(inputs, [
+      {
+        name: "客服助手",
+        description: "",
+        builtinModel: "trae-pro",
+        reasoningEffort: "high",
+      },
+    ]);
   });
 });
 
@@ -186,6 +271,8 @@ test("a partial failure closes the wizard and warns on the list", { timeout: 90_
   await withHarness("consolePartial", 1280, async (page) => {
     await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
+    await page.getByRole("button", { name: "下一步：选择模型" }).click();
+    await page.locator(".cloud-agent-model-step select").first().waitFor();
     await page.getByRole("button", { name: "下一步：绑定飞书 bot" }).click();
     await page.getByRole("button", { name: "跳过，稍后绑定" }).click();
     await page.getByRole("button", { name: "启动 Agent" }).click();

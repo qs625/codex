@@ -194,14 +194,58 @@ function createCloudAgentApi(options = {}) {
       }
       return { ok: true, structured: response.data, content: [] };
     },
+    // TRAE builtin model catalog served by the control service's model proxy.
+    // The proxy answers in the OpenAI list shape: { object: "list", data: [...] }.
+    // Only the non-secret catalog fields the wizard needs are projected.
+    listBuiltinModels: async () => {
+      const response = await call("/api/model-proxy/v1/models");
+      if (!response.ok) {
+        return response;
+      }
+      const raw = Array.isArray(response.data?.data)
+        ? response.data.data
+        : Array.isArray(response.data?.models)
+          ? response.data.models
+          : [];
+      const models = raw
+        .map((item) => {
+          const id = trimmed(item?.id);
+          if (!id) {
+            return null;
+          }
+          return {
+            id,
+            displayName: trimmed(item?.display_name) || id,
+            contextWindow: Number.isFinite(item?.context_window)
+              ? item.context_window
+              : null,
+            maxContextWindow: Number.isFinite(item?.max_context_window)
+              ? item.max_context_window
+              : null,
+          };
+        })
+        .filter(Boolean);
+      return { ok: true, structured: { models }, content: [] };
+    },
     spawnInstance: async (input) => {
       const botSetupId = trimmed(input?.botSetupId);
+      const builtinModel = trimmed(input?.builtinModel);
+      const reasoningEffort = trimmed(input?.reasoningEffort);
+      const contextWindow =
+        typeof input?.contextWindow === "number" &&
+        Number.isFinite(input.contextWindow) &&
+        input.contextWindow > 0
+          ? input.contextWindow
+          : null;
       const response = await call("/api/instances", {
         method: "POST",
         body: {
           name: trimmed(input?.name),
           description: trimmed(input?.description),
           ...(botSetupId ? { botSetupId, newBot: true } : {}),
+          ...(builtinModel ? { builtinModel } : {}),
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+          ...(contextWindow !== null ? { contextWindow } : {}),
         },
       });
       if (!response.ok) {

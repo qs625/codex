@@ -128,11 +128,27 @@ export type CloudAgentSpawnInput = {
   appId?: string;
   appSecret?: string;
   botSetupId?: string;
+  /// TRAE builtin model id (from listBuiltinModels); omitted = control default.
+  builtinModel?: string;
+  /// Reasoning effort for the builtin model: low / medium / high.
+  reasoningEffort?: string;
+  /// Context window override (positive integer); omitted = model default.
+  contextWindow?: number;
+};
+
+/// One TRAE builtin model offered by the control service's model proxy.
+export type CloudAgentBuiltinModel = {
+  id: string;
+  displayName: string;
+  contextWindow: number | null;
+  maxContextWindow: number | null;
 };
 
 export type CloudAgentApi = {
   listInstances: () => Promise<CloudAgentResult<CloudAgentRow[]>>;
   listProfiles: () => Promise<CloudAgentResult<CloudAgentProfile[]>>;
+  /// TRAE builtin model catalog (GET /api/model-proxy/v1/models).
+  listBuiltinModels: () => Promise<CloudAgentResult<CloudAgentBuiltinModel[]>>;
   spawnInstance: (input: CloudAgentSpawnInput) => Promise<CloudAgentResult<CloudAgentCreateResult>>;
   /// Reads one instance row (GET /api/instances/{id}); used to poll a pending
   /// spawn until it leaves pending.
