@@ -257,6 +257,7 @@ LEFT JOIN jobs
     /// - joins `threads` to include thread `cwd`, `rollout_path`, and `git_branch`
     /// - orders by `source_updated_at DESC, thread_id DESC`
     /// - applies `LIMIT n`
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn list_stage1_outputs_for_global(
         &self,
         n: usize,

@@ -8,6 +8,10 @@ license.workspace = true
 name = "state"
 path = "src/lib.rs"
 
+[features]
+default = []
+test-support = []
+
 [dependencies]
 anyhow = { workspace = true }
 chrono = { workspace = true }
