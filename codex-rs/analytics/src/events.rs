@@ -155,11 +155,11 @@ pub(crate) struct GuardianReviewEventPayload {
     pub(crate) guardian_review: GuardianReviewEventParams,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FinalApprovalOutcome {
     Unknown,
+    #[cfg(test)]
     NotNeeded,
     GuardianApproved,
     GuardianDenied,

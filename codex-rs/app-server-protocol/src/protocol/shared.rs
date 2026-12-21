@@ -1,5 +1,7 @@
 use experimental_api_macros::ExperimentalApi;
 use protocol::config_types::ApprovalsReviewer as CoreApprovalsReviewer;
+#[cfg(feature = "schema-export")]
+use protocol::config_types::string_enum_schema_with_description;
 use protocol::config_types::SandboxMode as CoreSandboxMode;
 use protocol::protocol::AskForApproval as CoreAskForApproval;
 use protocol::protocol::ErrorInfo as CoreErrorInfo;
@@ -10,17 +12,9 @@ use schemars::JsonSchema;
 #[cfg(feature = "schema-export")]
 use schemars::r#gen::SchemaGenerator;
 #[cfg(feature = "schema-export")]
-use schemars::schema::InstanceType;
-#[cfg(feature = "schema-export")]
-use schemars::schema::Metadata;
-#[cfg(feature = "schema-export")]
 use schemars::schema::Schema;
-#[cfg(feature = "schema-export")]
-use schemars::schema::SchemaObject;
 use serde::Deserialize;
 use serde::Serialize;
-#[cfg(feature = "schema-export")]
-use serde_json::Value as JsonValue;
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
 
@@ -260,25 +254,6 @@ impl JsonSchema for ApprovalsReviewer {
             "Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.",
         )
     }
-}
-
-#[cfg(feature = "schema-export")]
-fn string_enum_schema_with_description(values: &[&str], description: &str) -> Schema {
-    let mut schema = SchemaObject {
-        instance_type: Some(InstanceType::String.into()),
-        metadata: Some(Box::new(Metadata {
-            description: Some(description.to_string()),
-            ..Default::default()
-        })),
-        ..Default::default()
-    };
-    schema.enum_values = Some(
-        values
-            .iter()
-            .map(|value| JsonValue::String((*value).to_string()))
-            .collect(),
-    );
-    Schema::Object(schema)
 }
 
 impl ApprovalsReviewer {

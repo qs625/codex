@@ -86,15 +86,7 @@ impl KnownPlan {
     }
 
     pub fn is_workspace_account(self) -> bool {
-        matches!(
-            self,
-            Self::Team
-                | Self::SelfServeBusinessUsageBased
-                | Self::Business
-                | Self::EnterpriseCbpUsageBased
-                | Self::Enterprise
-                | Self::Edu
-        )
+        crate::account::PlanType::from(self).is_workspace_account()
     }
 }
 

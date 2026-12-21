@@ -365,7 +365,10 @@ impl Default for ShellEnvironmentPolicy {
     }
 }
 
-fn string_enum_schema_with_description(values: &[&str], description: &str) -> Schema {
+/// Builds a JSON schema for a string enum with a fixed list of wire values and
+/// one shared description. Shared with `app-server-protocol` so mirrored enums
+/// emit the same schema without duplicating this helper.
+pub fn string_enum_schema_with_description(values: &[&str], description: &str) -> Schema {
     let mut schema = SchemaObject {
         instance_type: Some(InstanceType::String.into()),
         metadata: Some(Box::new(Metadata {

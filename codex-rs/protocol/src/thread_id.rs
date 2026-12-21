@@ -71,14 +71,25 @@ impl Serialize for ThreadId {
     }
 }
 
+/// Shared `Deserialize` body for the UUID newtypes (`ThreadId`, `SessionId`):
+/// parses the wire string with `Uuid::parse_str` and surfaces its error as a
+/// serde custom error.
+pub(crate) fn deserialize_uuid<'de, D>(deserializer: D) -> Result<Uuid, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = String::deserialize(deserializer)?;
+    Uuid::parse_str(&value).map_err(serde::de::Error::custom)
+}
+
 impl<'de> Deserialize<'de> for ThreadId {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let value = String::deserialize(deserializer)?;
-        let uuid = Uuid::parse_str(&value).map_err(serde::de::Error::custom)?;
-        Ok(Self { uuid })
+        Ok(Self {
+            uuid: deserialize_uuid(deserializer)?,
+        })
     }
 }
 

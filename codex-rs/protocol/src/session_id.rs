@@ -90,9 +90,9 @@ impl<'de> Deserialize<'de> for SessionId {
     where
         D: serde::Deserializer<'de>,
     {
-        let value = String::deserialize(deserializer)?;
-        let uuid = Uuid::parse_str(&value).map_err(serde::de::Error::custom)?;
-        Ok(Self { uuid })
+        Ok(Self {
+            uuid: crate::thread_id::deserialize_uuid(deserializer)?,
+        })
     }
 }
 
