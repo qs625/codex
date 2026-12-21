@@ -317,7 +317,6 @@ function createCloudAgentApi(options = {}) {
         structured: {
           ok: data.ok !== false,
           threadId: trimmed(data.threadId) || id,
-          deleted: data.deleted === true,
         },
         content: [],
       };
@@ -351,7 +350,6 @@ function createCloudAgentApi(options = {}) {
           ok: true,
           threadId: trimmed(data.threadId) || id,
           status: trimmed(data.status),
-          resumed: data.resumed === true,
         },
         content: [],
       };

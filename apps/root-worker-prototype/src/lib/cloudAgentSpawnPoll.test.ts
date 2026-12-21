@@ -11,7 +11,6 @@ function instance(patch: Partial<CloudAgentInstance> = {}): CloudAgentInstance {
   return {
     threadId: "spawn-1",
     status: "pending",
-    error: "",
     ...patch,
   };
 }
@@ -69,7 +68,6 @@ test("returns the failed row so the caller can show the error", async () => {
         ok: true,
         data: instance({
           status: "failed",
-          error: "spawn interrupted by control-plane restart",
         }),
       }),
     },
@@ -79,7 +77,6 @@ test("returns the failed row so the caller can show the error", async () => {
   assert.equal(result.kind, "settled");
   if (result.kind === "settled") {
     assert.equal(result.instance.status, "failed");
-    assert.equal(result.instance.error, "spawn interrupted by control-plane restart");
   }
   assert.equal(clock.delays.length, 1);
 });

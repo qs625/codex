@@ -99,7 +99,6 @@ test("normalizeInstance reads the single-instance poll payload and accepts a wra
   });
   assert.equal(polled.threadId, "thread-real");
   assert.equal(polled.status, "running");
-  assert.equal(polled.error, "");
 
   const pending = normalizeInstance({
     threadId: "spawn-placeholder",
@@ -117,7 +116,6 @@ test("normalizeInstance reads the single-instance poll payload and accepts a wra
     },
   });
   assert.equal(failed.status, "failed");
-  assert.equal(failed.error, "spawn interrupted by control-plane restart");
 });
 
 test("bot setup payloads normalize start and poll states", () => {

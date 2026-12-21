@@ -242,7 +242,6 @@ export function createCloudAgentBridgeApi(
                 : typeof value.thread_id === "string"
                   ? value.thread_id
                   : threadId,
-            deleted: value.deleted === true,
           };
         },
       ),
@@ -263,7 +262,6 @@ export function createCloudAgentBridgeApi(
                   ? value.thread_id
                   : threadId,
             status: typeof value.status === "string" ? value.status : "",
-            resumed: value.resumed === true,
           };
         },
       ),

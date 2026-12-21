@@ -3,36 +3,35 @@ import assert from "node:assert/strict";
 
 import { createCloudAgentBridgeApi } from "./cloudAgentBridge";
 
-test("deleteInstance maps a successful bridge delete to {threadId, deleted}", async () => {
+test("deleteInstance maps a successful bridge delete to {threadId}", async () => {
   const calls: string[] = [];
   const api = createCloudAgentBridgeApi({
     deleteCloudAgentInstance: async (threadId) => {
       calls.push(threadId);
       return {
         ok: true,
-        structured: { ok: true, threadId, deleted: true },
+        structured: { ok: true, threadId },
       };
     },
   });
   const result = await api.deleteInstance("thread/1");
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.data, { threadId: "thread/1", deleted: true });
+    assert.deepEqual(result.data, { threadId: "thread/1" });
   }
   assert.deepEqual(calls, ["thread/1"]);
 });
 
-test("deleteInstance treats an idempotent missing row as success with deleted:false", async () => {
+test("deleteInstance treats an idempotent missing row as success", async () => {
   const api = createCloudAgentBridgeApi({
     deleteCloudAgentInstance: async (threadId) => ({
       ok: true,
-      structured: { ok: true, threadId, deleted: false },
+      structured: { ok: true, threadId },
     }),
   });
   const result = await api.deleteInstance("thread-gone");
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.equal(result.data.deleted, false);
     assert.equal(result.data.threadId, "thread-gone");
   }
 });
@@ -71,14 +70,14 @@ test("deleteInstance degrades to a typed failure when the bridge is missing", as
   }
 });
 
-test("resumeInstance maps a successful bridge resume to {threadId, status, resumed}", async () => {
+test("resumeInstance maps a successful bridge resume to {threadId, status}", async () => {
   const calls: string[] = [];
   const api = createCloudAgentBridgeApi({
     resumeCloudAgentInstance: async (threadId) => {
       calls.push(threadId);
       return {
         ok: true,
-        structured: { ok: true, threadId, status: "running", resumed: true },
+        structured: { ok: true, threadId, status: "running" },
       };
     },
   });
@@ -88,23 +87,21 @@ test("resumeInstance maps a successful bridge resume to {threadId, status, resum
     assert.deepEqual(result.data, {
       threadId: "thread/1",
       status: "running",
-      resumed: true,
     });
   }
   assert.deepEqual(calls, ["thread/1"]);
 });
 
-test("resumeInstance keeps resumed:false for an already-running instance", async () => {
+test("resumeInstance preserves an already-running instance status", async () => {
   const api = createCloudAgentBridgeApi({
     resumeCloudAgentInstance: async (threadId) => ({
       ok: true,
-      structured: { ok: true, threadId, status: "running", resumed: false },
+      structured: { ok: true, threadId, status: "running" },
     }),
   });
   const result = await api.resumeInstance("thread-1");
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.equal(result.data.resumed, false);
     assert.equal(result.data.status, "running");
     assert.equal(result.data.threadId, "thread-1");
   }
@@ -294,7 +291,6 @@ test("getInstance forwards the id and normalizes the poll payload", async () => 
           threadId: "thread-real",
           spawnId: "spawn-1",
           status: "running",
-          error: "",
         },
       };
     },
