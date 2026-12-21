@@ -66,13 +66,20 @@ function terminalNotificationBelongsToPanel(panelThreadId, notification) {
 function createTerminalTransportRouter({
   localClient,
   threadTransport,
-  isKnownRemoteThread = () => false,
 }) {
   if (!localClient) {
     throw new Error("createTerminalTransportRouter requires a localClient");
   }
   if (!threadTransport) {
     throw new Error("createTerminalTransportRouter requires a threadTransport");
+  }
+
+  /// The thread-transport router owns the "seen as a cloud thread" set; the
+  /// terminal panel only consumes it.
+  function isKnownRemoteThread(threadId) {
+    return typeof threadTransport.isKnownRemoteThread === "function"
+      ? Boolean(threadTransport.isKnownRemoteThread(threadId))
+      : false;
   }
 
   /// A thread is treated as remote while its connection is registered, and

@@ -132,6 +132,50 @@ test("answering a remote server request that is no longer pending fails instead 
   assert.deepEqual(calls, []);
 });
 
+test("rememberRemoteThread marks a thread known even after its connection drops", () => {
+  const { registry } = fakeClients();
+  const router = createThreadTransportRouter({
+    localClient: fakeClients().localClient,
+    registry,
+  });
+  assert.equal(router.isRemoteThread("cloud-1"), true);
+  assert.equal(router.isKnownRemoteThread("cloud-1"), false);
+  assert.equal(router.isKnownRemoteThread("local-1"), false);
+
+  // A thread seen as remote stays known once the connection is gone, while
+  // isRemoteThread keeps its "connected right now" semantics.
+  router.rememberRemoteThread("cloud-1");
+  assert.equal(router.isKnownRemoteThread("cloud-1"), true);
+  assert.equal(router.isRemoteThread("cloud-1"), true);
+
+  const disconnectedLocal = fakeClients().localClient;
+  const disconnected = createThreadTransportRouter({
+    localClient: disconnectedLocal,
+    registry: { ...registry, clientFor: () => null },
+  });
+  disconnected.rememberRemoteThread("cloud-2");
+  assert.equal(disconnected.isKnownRemoteThread("cloud-2"), true);
+  assert.equal(disconnected.isRemoteThread("cloud-2"), false);
+  assert.equal(disconnected.clientFor("cloud-2"), disconnectedLocal);
+});
+
+test("rememberRemoteThread ignores empty and non-string ids", () => {
+  const { registry } = fakeClients();
+  const router = createThreadTransportRouter({
+    localClient: fakeClients().localClient,
+    registry,
+  });
+  router.rememberRemoteThread("");
+  router.rememberRemoteThread("   ");
+  router.rememberRemoteThread(null);
+  router.rememberRemoteThread(undefined);
+  router.rememberRemoteThread(42);
+  assert.equal(router.isKnownRemoteThread(""), false);
+  assert.equal(router.isKnownRemoteThread("   "), false);
+  assert.equal(router.isKnownRemoteThread(null), false);
+  assert.equal(router.isKnownRemoteThread(42), false);
+});
+
 test("main.cjs routes thread RPCs through the thread transport and keeps local defaults", () => {
   const main = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   // Thread-scoped RPCs must go through the router, not directly to the local

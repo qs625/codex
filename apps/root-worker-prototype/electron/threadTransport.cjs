@@ -16,6 +16,28 @@ function createThreadTransportRouter({ localClient, registry }) {
     throw new Error("createThreadTransportRouter requires a registry");
   }
 
+  // Thread ids the client has learned are cloud (remote) threads, kept even
+  // after their WebSocket closes. `isRemoteThread` stays "connected right
+  // now" so request routing keeps its existing local fallback; the terminal
+  // transport uses `isKnownRemoteThread` to reject instead of falling back.
+  const knownRemoteThreadIds = new Set();
+
+  /// Marks a thread id as belonging to a cloud app-server. Empty or non-string
+  /// ids are ignored.
+  function rememberRemoteThread(threadId) {
+    if (typeof threadId === "string" && threadId.trim()) {
+      knownRemoteThreadIds.add(threadId);
+    }
+  }
+
+  function isKnownRemoteThread(threadId) {
+    return (
+      typeof threadId === "string" &&
+      threadId.trim().length > 0 &&
+      knownRemoteThreadIds.has(threadId)
+    );
+  }
+
   function clientFor(threadId) {
     if (typeof threadId === "string" && threadId) {
       const remote = registry.clientFor(threadId);
@@ -81,6 +103,8 @@ function createThreadTransportRouter({ localClient, registry }) {
   return {
     clientFor,
     isRemoteThread,
+    isKnownRemoteThread,
+    rememberRemoteThread,
     request,
     respondToServerRequest,
     rejectServerRequest,
