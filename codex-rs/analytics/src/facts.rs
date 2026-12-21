@@ -34,18 +34,6 @@ pub struct AcceptedLineFingerprint {
     pub line_hash: String,
 }
 
-pub fn build_track_events_context(
-    model_slug: String,
-    thread_id: String,
-    turn_id: String,
-) -> TrackEventsContext {
-    TrackEventsContext {
-        model_slug,
-        thread_id,
-        turn_id,
-    }
-}
-
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadInitializationMode {
@@ -81,7 +69,6 @@ pub enum InputError {
     TooLarge,
 }
 
-#[allow(dead_code)]
 pub(crate) enum AnalyticsFact {
     Initialize {
         connection_id: u64,
