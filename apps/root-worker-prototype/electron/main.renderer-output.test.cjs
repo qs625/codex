@@ -36,6 +36,7 @@ test("actual main entry callers grant the first primary document only", async ()
     quittingAfterAppServerStop: false, fatalPayloadExitRequested: false, browserStartupRestorePromise: null,
     getRendererOutputCapture: async () => capture, rootContentsForWindow: (win) => win.contents,
     builtRendererPath: () => "/fixture/index.html", ensureBuiltRenderer: async () => {},
+    errorMessage: require("./errorMessage.cjs").errorMessage,
   });
   const entry = src.slice(src.indexOf("async function loadRendererEntry("), src.indexOf("function normalizeRendererGeneration("));
   const creation = src.slice(src.indexOf("async function createWindow("), src.indexOf("async function validateBrowserRestoreThread("));
