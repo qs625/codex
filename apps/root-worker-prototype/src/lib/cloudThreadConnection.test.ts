@@ -22,21 +22,11 @@ import {
 function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
   return {
     threadId: "cloud-thread-1",
-    sandboxSessionId: "sandbox-1",
     name: "客服助手",
-    botName: "bot",
-    appId: "cli_1",
-    profileName: "profile",
-    identity: "bot",
     status: "running",
     statusLabel: "running",
     userExpiryLabel: "",
-    userExpired: false,
-    createdAt: "1796889065Z",
-    feishuUrl: null,
-    errorCode: "",
     errorMessage: "",
-    messageDelivery: "unknown",
     ...patch,
   };
 }
@@ -286,4 +276,40 @@ test("composer model catalog source: local thread id, connected cloud id, null w
       `status=${status}`,
     );
   }
+});
+
+test("composer model catalog source reuses row state: stopped/failed/pending cloud rows never read a catalog", () => {
+  // A stopped/failed/pending instance has no usable sandbox even if the socket
+  // still reports connected.
+  for (const rowStatus of ["stopped", "failed", "pending"] as const) {
+    assert.equal(
+      resolveComposerModelCatalogThreadId({
+        selectedThreadId: "cloud-1",
+        isCloudThread: true,
+        cloudConnectionStatus: "connected",
+        row: row({ status: rowStatus }),
+      }),
+      null,
+      `rowStatus=${rowStatus}`,
+    );
+  }
+  // A running row with a live connection reads the remote catalog.
+  assert.equal(
+    resolveComposerModelCatalogThreadId({
+      selectedThreadId: "cloud-1",
+      isCloudThread: true,
+      cloudConnectionStatus: "connected",
+      row: row({ status: "running" }),
+    }),
+    "cloud-1",
+  );
+  // Local threads are unaffected by row state.
+  assert.equal(
+    resolveComposerModelCatalogThreadId({
+      selectedThreadId: "local-1",
+      isCloudThread: false,
+      row: row({ status: "stopped" }),
+    }),
+    "local-1",
+  );
 });

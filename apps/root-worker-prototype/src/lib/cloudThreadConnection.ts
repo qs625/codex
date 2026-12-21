@@ -291,14 +291,22 @@ export function cloudThreadIdSet(
 /// - a local thread → its own thread id (routes to the local app-server);
 /// - a cloud thread → its thread id only while the remote connection is up,
 ///   otherwise `null` (clear the picker instead of showing local models).
+///
+/// Delegates the cloud "is this connection usable" decision to
+/// `resolveCloudThreadRowState` so a stopped/failed/pending instance never
+/// reads a catalog even if a socket happens to be open.
 export function resolveComposerModelCatalogThreadId({
   selectedThreadId,
   isCloudThread,
   cloudConnectionStatus,
+  row = null,
+  connection,
 }: {
   selectedThreadId: string | null;
   isCloudThread: boolean;
   cloudConnectionStatus?: CloudThreadConnectionStatus;
+  row?: CloudAgentRow | null;
+  connection?: CloudThreadConnectionState;
 }): string | null | undefined {
   if (!selectedThreadId) {
     return undefined;
@@ -306,7 +314,19 @@ export function resolveComposerModelCatalogThreadId({
   if (!isCloudThread) {
     return selectedThreadId;
   }
-  return cloudConnectionStatus === "connected" ? selectedThreadId : null;
+  const current =
+    connection ??
+    (cloudConnectionStatus
+      ? { status: cloudConnectionStatus, reason: null }
+      : undefined);
+  const state = resolveCloudThreadRowState({
+    row,
+    connection: current,
+    loggedIn: true,
+  });
+  const usable =
+    !state.readOnly && !state.creating && state.connection.status === "connected";
+  return usable ? selectedThreadId : null;
 }
 
 /// Removes cloud threads from the array the local sidebar is built from. The

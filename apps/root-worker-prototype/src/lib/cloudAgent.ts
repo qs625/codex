@@ -7,7 +7,6 @@
 import { objectOrNull, stringOrNull, text } from "./shared";
 
 type CloudAgentStatus = "pending" | "running" | "stopped" | "failed" | "unknown";
-type CloudAgentIdentity = "bot" | "bot+user" | "unknown";
 
 export type CloudAgentRow = {
   threadId: string;
@@ -16,22 +15,11 @@ export type CloudAgentRow = {
   spawnId?: string;
   /** Optional client-visible parent instance id; absent means a root row. */
   parentThreadId?: string | null;
-  sandboxSessionId: string;
   name: string;
-  botName: string;
-  appId: string;
-  profileName: string;
-  identity: CloudAgentIdentity;
   status: CloudAgentStatus;
   statusLabel: string;
   userExpiryLabel: string;
-  /** Typed expiry flag: prefer the backend's `user_expired`, else its label. */
-  userExpired: boolean;
-  createdAt: string;
-  feishuUrl: string | null;
-  errorCode: string;
   errorMessage: string;
-  messageDelivery: "delivered" | "undelivered" | "unknown";
 };
 
 export type CloudAgentProfile = {
@@ -94,15 +82,8 @@ export type CloudAgentCreateResult = {
 
 export type CloudAgentInstance = {
   threadId: string;
-  spawnId: string;
   status: CloudAgentStatus;
-  statusLabel: string;
   error: string;
-  name: string;
-  description: string;
-  sandboxSessionId: string;
-  endpointUrl: string;
-  createdAt: string;
 };
 
 export type CloudAgentDeleteResult = {
@@ -204,17 +185,6 @@ function normalizeStatus(raw: unknown): {
   return { status: "unknown", statusRaw: value };
 }
 
-function normalizeIdentity(raw: unknown): CloudAgentIdentity {
-  const value = text(raw).toLowerCase();
-  if (value === "bot") {
-    return "bot";
-  }
-  if (value === "bot+user" || value === "bot_user" || value === "user") {
-    return "bot+user";
-  }
-  return "unknown";
-}
-
 export function normalizeRow(raw: unknown): CloudAgentRow {
   const value = objectOrNull(raw) ?? {};
   const { status, statusRaw } = normalizeStatus(value.status);
@@ -225,36 +195,17 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
     parentThreadId: stringOrNull(
       value.parent_thread_id ?? value.parentThreadId ?? value.parent_instance_id ?? value.parentInstanceId,
     ),
-    sandboxSessionId: text(value.sandbox_session_id ?? value.sandboxSessionId),
     // The control service does not persist an agent name yet; never present the
     // thread id as if it were the user-chosen name.
     name: text(value.name ?? value.agent_name ?? value.agentName),
-    botName: text(value.bot_name ?? value.botName),
-    appId: text(value.app_id ?? value.appId),
-    profileName: text(value.profile_name ?? value.profileName),
-    identity: normalizeIdentity(value.identity),
     status,
     statusLabel: statusRaw,
     userExpiryLabel: text(value.user_expiry_label ?? value.userExpiryLabel),
-    userExpired:
-      value.user_expired === true ||
-      value.userExpired === true ||
-      text(value.user_expiry_label ?? value.userExpiryLabel) === "已过期",
-    createdAt: text(value.created_at ?? value.createdAt),
-    feishuUrl: stringOrNull(value.feishu_url ?? value.feishuUrl),
-    errorCode: text(value.error_code ?? value.errorCode ?? value.code),
     // The control service exposes a single non-secret `error` string on both
     // list rows and the single-instance poll response.
     errorMessage: text(
       value.error_message ?? value.errorMessage ?? value.error,
     ),
-    messageDelivery:
-      value.message_delivery === "delivered" || value.messageDelivery === "delivered"
-        ? "delivered"
-        : value.message_delivery === "undelivered" ||
-            value.messageDelivery === "undelivered"
-          ? "undelivered"
-          : "unknown",
   };
 }
 
@@ -299,15 +250,8 @@ export function normalizeInstance(payload: unknown): CloudAgentInstance {
   const row = normalizeRow(value);
   return {
     threadId: row.threadId,
-    spawnId: row.spawnId ?? "",
     status: row.status,
-    statusLabel: row.statusLabel,
     error: row.errorMessage,
-    name: row.name,
-    description: text(value.description),
-    sandboxSessionId: row.sandboxSessionId,
-    endpointUrl: text(value.endpoint_url ?? value.endpointUrl),
-    createdAt: row.createdAt,
   };
 }
 

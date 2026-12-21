@@ -808,6 +808,10 @@ function App() {
     selectedThreadId,
     isCloudThread: selectedCloudThread,
     cloudConnectionStatus: selectedCloudConnectionStatus,
+    row: selectedCloudRow,
+    connection: selectedThreadId
+      ? cloudThreadConnections.connectionFor(selectedThreadId)
+      : undefined,
   });
   useEffect(() => {
     if (selectedCloudConnectionStatus === "connected") {

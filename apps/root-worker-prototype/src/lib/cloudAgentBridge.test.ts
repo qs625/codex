@@ -306,7 +306,6 @@ test("getInstance forwards the id and normalizes the poll payload", async () => 
   assert.equal(result.ok, true);
   if (result.ok) {
     assert.equal(result.data.threadId, "thread-real");
-    assert.equal(result.data.spawnId, "spawn-1");
     assert.equal(result.data.status, "running");
   }
 });

@@ -10,15 +10,8 @@ import {
 function instance(patch: Partial<CloudAgentInstance> = {}): CloudAgentInstance {
   return {
     threadId: "spawn-1",
-    spawnId: "spawn-1",
     status: "pending",
-    statusLabel: "pending",
     error: "",
-    name: "客服助手",
-    description: "",
-    sandboxSessionId: "",
-    endpointUrl: "",
-    createdAt: "1796889065Z",
     ...patch,
   };
 }
