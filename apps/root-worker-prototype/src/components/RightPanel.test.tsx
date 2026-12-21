@@ -3945,7 +3945,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /title: displayPath\.split\("\/"\)\.filter\(Boolean\)\.at\(-1\) \?\? displayPath/,
     /kind: "terminal",[\s\S]*title: "Terminal"/,
     /filePanelView="preview"/,
-    /useFileTreeController\(\{[\s\S]*cwd: selectedThread\?\.cwd \?\? null,[\s\S]*previewActive: rightPanelView === "preview"[\s\S]*threadId: selectedThreadId/,
+    /useFileTreeController\(\{[\s\S]*cwd: selectedCloudThread \? null : \(selectedThread\?\.cwd \?\? null\),[\s\S]*previewActive: rightPanelView === "preview"[\s\S]*threadId: selectedThreadId/,
     /function handleOpenTreeFile\(target: string\) \{[\s\S]*openFilePathInWorkspace\(target\)/,
     /if \(rightPanelView === "preview"\) \{[\s\S]*setRightPanelView\("skills"\)/,
     /activeWorkspaceTab\?\.kind !== "file"/,
