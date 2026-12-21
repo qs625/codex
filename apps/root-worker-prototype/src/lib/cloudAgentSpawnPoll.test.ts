@@ -125,7 +125,8 @@ test("stops with timeout once the polling budget is spent", async () => {
     { now: clock.now, sleep: clock.sleep, intervalMs: 2_000, maxMs: 5_000 },
   );
   assert.equal(result.kind, "timeout");
-  assert.equal(calls, 2);
+  // 2s, 4s and a final poll right at the 5s deadline before giving up.
+  assert.equal(calls, 3);
   // The last sleep is clipped to the remaining budget.
   assert.deepEqual(clock.delays, [2_000, 2_000, 1_000]);
 });
