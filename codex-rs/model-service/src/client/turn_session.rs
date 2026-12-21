@@ -1729,11 +1729,13 @@ mod request_compression_gate_tests {
         )
     }
 
-    fn oss_provider(compression: ProviderRequestCompression) -> ModelProviderInfo {
-        let mut provider = model_service_api::create_oss_provider_with_base_url(
-            "https://example.test/v1",
-            WireApi::Responses,
-        );
+    fn non_openai_provider(compression: ProviderRequestCompression) -> ModelProviderInfo {
+        let mut provider = ModelProviderInfo {
+            name: "Local".into(),
+            base_url: Some("https://example.test/v1".into()),
+            wire_api: WireApi::Responses,
+            ..ModelProviderInfo::default()
+        };
         provider.request_compression = compression;
         provider
     }
@@ -1751,7 +1753,7 @@ mod request_compression_gate_tests {
     #[test]
     fn non_openai_provider_defaults_to_no_compression() {
         assert_eq!(
-            compression(oss_provider(ProviderRequestCompression::None), true, None),
+            compression(non_openai_provider(ProviderRequestCompression::None), true, None),
             Compression::None
         );
     }
@@ -1759,7 +1761,7 @@ mod request_compression_gate_tests {
     #[test]
     fn non_openai_provider_compresses_only_when_capability_declared() {
         assert_eq!(
-            compression(oss_provider(ProviderRequestCompression::Zstd), true, None),
+            compression(non_openai_provider(ProviderRequestCompression::Zstd), true, None),
             Compression::Zstd
         );
     }
@@ -1767,7 +1769,7 @@ mod request_compression_gate_tests {
     #[test]
     fn feature_off_disables_declared_capability() {
         assert_eq!(
-            compression(oss_provider(ProviderRequestCompression::Zstd), false, None),
+            compression(non_openai_provider(ProviderRequestCompression::Zstd), false, None),
             Compression::None
         );
     }

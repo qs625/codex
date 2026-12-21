@@ -39,7 +39,6 @@ pub use model_service_api::ModelOptionToml;
 use model_service_api::ModelProviderInfo;
 use model_service_api::deserialize_model_providers;
 pub use model_service_api::validate_model_providers;
-pub use model_service_api::validate_oss_provider;
 use protocol::config_types::ForcedLoginMethod;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary;
@@ -425,7 +424,9 @@ pub struct ConfigToml {
     /// (`continuation.md`, `budget_limit.md`, `objective_updated.md`).
     pub experimental_goal_prompt_dir: Option<AbsolutePathBuf>,
     pub experimental_use_unified_exec_tool: Option<bool>,
-    /// Preferred OSS provider for local models, e.g. "lmstudio" or "ollama".
+    /// Deprecated: the local OSS providers were removed; kept so legacy config
+    /// files still parse. The value is ignored.
+    #[schemars(skip)]
     pub oss_provider: Option<String>,
 }
 

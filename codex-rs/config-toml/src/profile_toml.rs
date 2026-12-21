@@ -74,6 +74,9 @@ pub struct ConfigProfile {
     // Injects known feature keys into the schema and forbids unknown keys.
     #[schemars(schema_with = "crate::schema::features_schema")]
     pub features: Option<FeaturesToml>,
+    /// Deprecated: the local OSS providers were removed; kept so legacy config
+    /// files still parse. The value is ignored.
+    #[schemars(skip)]
     pub oss_provider: Option<String>,
 }
 

@@ -657,9 +657,6 @@
         "model_verbosity": {
           "$ref": "#/definitions/Verbosity"
         },
-        "oss_provider": {
-          "type": "string"
-        },
         "personality": {
           "$ref": "#/definitions/Personality"
         },
@@ -4489,10 +4486,6 @@
     },
     "openai_base_url": {
       "description": "Base URL override for the built-in `openai` model provider.",
-      "type": "string"
-    },
-    "oss_provider": {
-      "description": "Preferred OSS provider for local models, e.g. \"lmstudio\" or \"ollama\".",
       "type": "string"
     },
     "otel": {

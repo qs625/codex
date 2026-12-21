@@ -63,7 +63,6 @@ members = [
     "file-search-cli",
     "file-watcher",
     "linux-sandbox",
-    "lmstudio",
     "login",
     "git-info",
     "goal-service",
@@ -80,7 +79,6 @@ members = [
     "model-input",
     "network-proxy",
     "network-proxy-api",
-    "ollama",
     "openai-files-api",
     "openai-files",
     "permissions-service",
@@ -206,7 +204,6 @@ hooks-api = { path = "hooks-api" }
 hooks = { path = "hooks" }
 keyring-store = { path = "keyring-store" }
 linux-sandbox = { path = "linux-sandbox" }
-lmstudio = { path = "lmstudio" }
 login = { path = "login" }
 memory-service-api = { path = "memory-service-api" }
 memory-service = { path = "memory-service" }
@@ -220,7 +217,6 @@ metrics-api = { path = "metrics-api" }
 model-input = { path = "model-input" }
 network-proxy = { path = "network-proxy" }
 network-proxy-api = { path = "network-proxy-api" }
-ollama = { path = "ollama" }
 openai-files-api = { path = "openai-files-api" }
 openai-files = { path = "openai-files" }
 otel = { path = "otel" }
