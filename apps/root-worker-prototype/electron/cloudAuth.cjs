@@ -44,6 +44,33 @@ function resolveControlBase(config) {
   return base || typedError("not_configured", "control service is not configured");
 }
 
+/// Parses the expiry (seconds since the Unix epoch) out of a signed
+/// `v1.<payload>.<mac>` session value. The payload is base64url of
+/// `username|expiry`. Anything that is not a well-formed v1 session (including
+/// test placeholders like `session-cookie`) yields `null`, which callers treat
+/// as "no local expiry to enforce".
+function sessionExpirySeconds(sessionValue) {
+  const parts = sessionValue.split(".");
+  if (parts.length !== 3 || parts[0] !== "v1") {
+    return null;
+  }
+  let payload;
+  try {
+    payload = Buffer.from(parts[1], "base64url").toString("utf8");
+  } catch {
+    return null;
+  }
+  const separator = payload.lastIndexOf("|");
+  if (separator < 0) {
+    return null;
+  }
+  const expiry = Number(payload.slice(separator + 1));
+  if (!Number.isFinite(expiry) || expiry <= 0) {
+    return null;
+  }
+  return expiry;
+}
+
 /// `$MORPHEUS_HOME/cloud-login.json`, mirroring `controlConfigPath`.
 function cloudLoginPath(env = process.env) {
   return path.join(resolveMorpheusHome(env), LOGIN_FILE_NAME);
@@ -102,6 +129,13 @@ function createCloudAuth(options = {}) {
     const sessionValue = trimmed(parsed?.session);
     if (!sessionValue) {
       return typedError("invalid_login_file", "The cloud login file has no session.");
+    }
+    const expirySeconds = sessionExpirySeconds(sessionValue);
+    if (expirySeconds !== null && now() >= expirySeconds * 1000) {
+      return typedError(
+        "login_required",
+        "Cloud sign-in has expired. Sign in again.",
+      );
     }
     return {
       ok: true,
