@@ -92,7 +92,7 @@ pub fn add_configured_model(models: &mut Vec<Model>, config: &Config) -> Result<
     if let Some(model) = config.model.as_deref() {
         add_active_configured_model(models, config, model);
     }
-    add_configured_model_options(models, config)?;
+    add_configured_model_options(models, config);
     validate_configured_context_windows(models, &config.model_options)
 }
 
@@ -111,12 +111,16 @@ fn validate_configured_context_windows(
         }) else {
             continue;
         };
-        if let Some(max_context_window) = entry.max_context_window
-            && context_window > max_context_window
-        {
+        if let Err(exceeded) = model_service_api::validate_configured_context_window_against_max(
+            Some(context_window),
+            entry.max_context_window,
+        ) {
             return Err(format!(
-                "model_options.{}/{}: context_window {context_window} exceeds max_context_window {max_context_window}",
-                model_option.provider, model_option.model
+                "model_options.{}/{}: context_window {} exceeds max_context_window {}",
+                model_option.provider,
+                model_option.model,
+                exceeded.context_window,
+                exceeded.max_context_window
             ));
         }
     }
@@ -162,7 +166,7 @@ fn add_active_configured_model(models: &mut Vec<Model>, config: &Config, model: 
     ));
 }
 
-fn add_configured_model_options(models: &mut Vec<Model>, config: &Config) -> Result<(), String> {
+fn add_configured_model_options(models: &mut Vec<Model>, config: &Config) {
     for model_option in &config.model_options {
         if !config.model_providers.contains_key(&model_option.provider) {
             continue;
@@ -182,7 +186,6 @@ fn add_configured_model_options(models: &mut Vec<Model>, config: &Config) -> Res
             description,
         );
     }
-    Ok(())
 }
 
 fn upsert_configured_model_option(

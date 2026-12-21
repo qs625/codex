@@ -294,6 +294,34 @@ pub struct ModelMetadataOverride {
     pub context_window: Option<i64>,
 }
 
+/// A configured context window that exceeds the model's authoritative limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfiguredContextWindowExceeded {
+    pub context_window: i64,
+    pub max_context_window: i64,
+}
+
+/// Compare a configured context window with the model's authoritative limit.
+///
+/// Callers format their own user-facing error prefix. A missing configured
+/// window or an unknown limit is accepted and passed through unchanged.
+pub fn validate_configured_context_window_against_max(
+    context_window: Option<i64>,
+    max_context_window: Option<i64>,
+) -> Result<(), ConfiguredContextWindowExceeded> {
+    let (Some(context_window), Some(max_context_window)) = (context_window, max_context_window)
+    else {
+        return Ok(());
+    };
+    if context_window <= max_context_window {
+        return Ok(());
+    }
+    Err(ConfiguredContextWindowExceeded {
+        context_window,
+        max_context_window,
+    })
+}
+
 /// Reject a user-configured context window that exceeds the model's limit.
 ///
 /// The limit normally comes from the provider catalog (`ModelInfo::max_context_window`)
@@ -309,16 +337,14 @@ pub fn validate_configured_context_window(
     context_window: Option<i64>,
     max_context_window: Option<i64>,
 ) -> Result<(), ModelServiceError> {
-    let (Some(context_window), Some(max_context_window)) = (context_window, max_context_window)
-    else {
-        return Ok(());
-    };
-    if context_window <= max_context_window {
-        return Ok(());
-    }
-    Err(ModelServiceError::new(format!(
-        "model_options for {model}: context_window {context_window} exceeds max_context_window {max_context_window}"
-    )))
+    validate_configured_context_window_against_max(context_window, max_context_window).map_err(
+        |exceeded| {
+            ModelServiceError::new(format!(
+                "model_options for {model}: context_window {} exceeds max_context_window {}",
+                exceeded.context_window, exceeded.max_context_window
+            ))
+        },
+    )
 }
 
 /// Pick the override that applies to `provider_id` / `model`.
