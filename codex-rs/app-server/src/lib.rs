@@ -109,7 +109,6 @@ mod app_server_tracing;
 mod attestation;
 mod bespoke_event_handling;
 mod command_exec;
-mod config;
 mod config_manager;
 mod config_manager_service;
 mod connection_rpc_gate;

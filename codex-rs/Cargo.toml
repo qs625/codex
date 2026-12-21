@@ -58,8 +58,6 @@ members = [
     "ext/extension-api",
     "ext/guardian",
     "file-subscription",
-    "external-agent-migration",
-    "external-agent-sessions",
     "keyring-store",
     "file-search",
     "file-search-cli",
@@ -194,8 +192,6 @@ exec-server-protocol = { path = "exec-server-protocol" }
 exec-server = { path = "exec-server" }
 extension-api = { path = "ext/extension-api" }
 guardian = { path = "ext/guardian" }
-external-agent-migration = { path = "external-agent-migration" }
-external-agent-sessions = { path = "external-agent-sessions" }
 experimental-api-macros = { path = "codex-experimental-api-macros" }
 features = { path = "features" }
 feedback = { path = "feedback" }
@@ -369,7 +365,6 @@ serde = "1"
 serde_ignored = "0.1.14"
 serde_json = "1"
 serde_path_to_error = "0.1.20"
-serde_yaml = "0.9"
 serial_test = "3.2.0"
 sha1 = "0.10.6"
 sha2 = "0.10"

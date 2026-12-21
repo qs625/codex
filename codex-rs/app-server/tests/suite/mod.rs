@@ -13,7 +13,6 @@ mod connection_handling_websocket_unix;
 mod dynamic_tools;
 mod experimental_api;
 mod experimental_feature_list;
-mod external_agent_config;
 mod fs;
 mod fuzzy_file_search;
 mod hooks_list;
