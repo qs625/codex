@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ToolInspectorPanel } from "../components/ToolInspector";
 import type { InspectableToolItem } from "../lib/toolInspector";

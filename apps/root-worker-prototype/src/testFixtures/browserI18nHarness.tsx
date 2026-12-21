@@ -1,4 +1,3 @@
-import React from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserPanel } from "../components/BrowserPanel";
 import { localeStore } from "../i18n";

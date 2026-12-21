@@ -34,6 +34,7 @@ function mainContext(values) {
     // helper. Its real body only updates task-scope maps that are irrelevant
     // here, so a no-op keeps the sandbox focused on restore validation.
     rememberThreadIdentities() {},
+    errorMessage: require("./errorMessage.cjs").errorMessage,
     ...require("./threadConfig.cjs"), ...values });
   for (const name of [
     "restoreBrowserStartupWindows", "validateBrowserRestoreThread", "restoreBrowserWindowTabs",

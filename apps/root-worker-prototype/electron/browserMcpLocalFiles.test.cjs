@@ -225,6 +225,7 @@ test("actual main popup creation inherits the navigation guard without granting 
     compositionForWindow: () => ({ observeFocus() {}, syncBrowserViews() {} }),
     DEFAULT_BROWSER_SURFACE_ID: require("./browserPanelSurface.cjs").DEFAULT_BROWSER_SURFACE_ID,
     localHtmlDocumentRegistry: registry,
+    errorMessage: require("./errorMessage.cjs").errorMessage,
     ...require("./browserPanelSecurity.cjs"),
     WebContentsView: class {
       constructor() {

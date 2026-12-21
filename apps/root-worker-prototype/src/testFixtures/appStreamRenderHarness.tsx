@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import {
   ConversationPanel,
   ConversationPanelImpl,
-  SidebarPanel,
   SidebarPanelImpl,
 } from "../components/Panels";
 import { useAppAnnotationController } from "../components/AppAnnotation";

@@ -33,7 +33,6 @@ type RawResult = {
   message?: string;
   threadId?: string;
   structured?: unknown;
-  content?: unknown;
 };
 
 function isRawResult(value: unknown): value is RawResult {

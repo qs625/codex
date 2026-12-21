@@ -11,7 +11,6 @@ test("deleteInstance maps a successful bridge delete to {threadId, deleted}", as
       return {
         ok: true,
         structured: { ok: true, threadId, deleted: true },
-        content: [],
       };
     },
   });
@@ -80,7 +79,6 @@ test("resumeInstance maps a successful bridge resume to {threadId, status, resum
       return {
         ok: true,
         structured: { ok: true, threadId, status: "running", resumed: true },
-        content: [],
       };
     },
   });

@@ -83,7 +83,6 @@ function makeSubagentThread(
   cwd: string,
   name: string,
   parentThreadId: string,
-  depth = 1,
 ): Thread {
   return {
     ...makeThread(id, cwd, name),
