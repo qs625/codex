@@ -67,6 +67,7 @@ import { useCloudThreadConnections } from "./lib/useCloudThreadConnections";
 import { buildCloudThreadPlaceholder } from "./lib/cloudThreadConversation";
 import { CloudThreadStatusBar } from "./components/CloudThreadStatusBar";
 import { useI18n } from "./i18n/react";
+import type { MessageKey } from "./i18n";
 import type { AppProductError } from "./i18n/catalogs/app";
 import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
 import { useApprovalRequestController } from "./components/useApprovalRequestController";
@@ -520,6 +521,38 @@ function getWorkspaceTabThread(
   return threads.find((thread) => thread.id === tab.threadId) ?? null;
 }
 
+function withoutId(current: Set<string>, id: string): Set<string> {
+  const next = new Set(current);
+  next.delete(id);
+  return next;
+}
+
+function cloudFailureMessage({
+  code,
+  status,
+  message,
+  tCloud,
+  loginRequiredKey,
+  notFoundKey,
+  failedKey,
+}: {
+  code: string;
+  status?: unknown;
+  message: string;
+  tCloud: (key: MessageKey<"cloudAgent">) => string;
+  loginRequiredKey: MessageKey<"cloudAgent">;
+  notFoundKey: MessageKey<"cloudAgent">;
+  failedKey: MessageKey<"cloudAgent">;
+}) {
+  const key =
+    code === "login_required" || code === "unauthorized"
+      ? loginRequiredKey
+      : code === "not_found" || status === 404
+        ? notFoundKey
+        : null;
+  return key ? tCloud(key) : message || tCloud(failedKey);
+}
+
 function App() {
   const clientOperationRef = useRef<ClientPerformanceOperation | null>(null);
   const clientProjectedThreadRef = useRef<Thread | null>(null);
@@ -567,9 +600,7 @@ function App() {
       if (!current.has(threadId)) {
         return current;
       }
-      const next = new Set(current);
-      next.delete(threadId);
-      return next;
+      return withoutId(current, threadId);
     });
     // running / failed (settled), or polling gave up (timeout / error):
     // reload the list once so the row shows its current state, the real
@@ -929,7 +960,6 @@ function App() {
   const composerDraftsRef = useRef<ComposerDraftsByThreadId>({});
   const isAppMountedRef = useRef(true);
   const selectedThreadIdRef = useRef<string | null>(null);
-  const selectedThreadCwdRef = useRef<string | null>(null);
   const liveThreadIdsRef = useRef<Set<string>>(new Set());
   const conversationEpochsByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
@@ -1232,8 +1262,7 @@ function App() {
           ?.shouldStick ?? true;
     }
     selectedThreadIdRef.current = selectedThreadId;
-    selectedThreadCwdRef.current = selectedThread?.cwd ?? null;
-  }, [selectedThread?.cwd, selectedThreadId]);
+  }, [selectedThreadId]);
 
   useEffect(() => {
     const previousSelectedThreadId = previousSelectedThreadIdRef.current;
@@ -1260,18 +1289,7 @@ function App() {
     selectedRequests: selectedApprovalRequests,
   } = useApprovalRequestController({
     clearGlobalError: () => setError(null),
-    onRequestsCommitted: (hasPendingForThread) => {
-      for (const threadId of subscribedThreadIdsRef.current) {
-        if (threadId === selectedThreadIdRef.current) {
-          continue;
-        }
-        if (hasPendingForThread(threadId)) {
-          clearThreadUnsubscribeTimer(threadId);
-        } else {
-          scheduleThreadIdleUnsubscribe(threadId);
-        }
-      }
-    },
+    onRequestsCommitted: reconcileRequestsCommitted,
     reportGlobalError: setError,
     selectedThreadId,
   });
@@ -2807,7 +2825,24 @@ function App() {
   // Used after a project task is created; failure is surfaced by the caller
   // (the board keeps the task and offers a retry).
   async function sendProjectTaskMessage(text: string) {
-    const threadId = selectedThreadIdRef.current;
+    const draft: ComposerDraft = { text, skills: [], images: [] };
+    await sendDraftToThread({
+      draft,
+      threadId: selectedThreadIdRef.current,
+      // This draft was never in the composer, so there is nothing to consume.
+      consumeDraft: () => {},
+    });
+  }
+
+  async function sendDraftToThread({
+    draft,
+    threadId,
+    consumeDraft,
+  }: {
+    draft: ComposerDraft;
+    threadId: string | null;
+    consumeDraft: (threadId: string, draft: ComposerDraft) => void;
+  }) {
     if (!threadId) {
       throw new UiError(appEnglish.relatedThread, () => appText()("relatedThread"));
     }
@@ -2820,13 +2855,11 @@ function App() {
       throw new UiError(appEnglish.configUpdating, () => appText()("configUpdating"));
     }
     await ensureThreadSubscribed(threadId);
-    const draft: ComposerDraft = { text, skills: [], images: [] };
     const submission = submitComposerDraftToThread({
       draft,
       thread: targetThread,
       threadId,
-      // This draft was never in the composer, so there is nothing to consume.
-      consumeDraft: () => {},
+      consumeDraft,
     });
     if (!submission.accepted) {
       throw new UiError(appEnglish.alreadySending, () => appText()("alreadySending"));
@@ -2902,28 +2935,13 @@ function App() {
   async function sendConversationAnnotation(
     annotation: ConversationAnnotationDraft,
   ) {
-    const threadId = annotation.threadId;
-    const targetThread =
-      threadsRef.current.find((thread) => thread.id === threadId) ?? null;
-    if (!targetThread) {
-      throw new UiError(appEnglish.relatedThread, () => appText()("relatedThread"));
-    }
-    if (isRunConfigUpdatePending(threadId)) {
-      throw new UiError(appEnglish.configUpdating, () => appText()("configUpdating"));
-    }
-    await ensureThreadSubscribed(threadId);
     const draft = annotationOnlyComposerDraft(annotation);
-    const submission = submitComposerDraftToThread({
+    await sendDraftToThread({
       draft,
-      thread: targetThread,
-      threadId,
+      threadId: annotation.threadId,
       consumeDraft: (targetThreadId) =>
         consumeMatchingAnnotationSnapshot(targetThreadId, annotation),
     });
-    if (!submission.accepted) {
-      throw new UiError(appEnglish.alreadySending, () => appText()("alreadySending"));
-    }
-    await submission.completion;
   }
 
   function runComposerSlashCommand(commandId: ComposerSlashCommandId) {
@@ -3291,17 +3309,16 @@ function App() {
     if (!result.ok) {
       const code = result.code ?? "";
       const status = "status" in result ? result.status : undefined;
-      const message =
-        code === "login_required" || code === "unauthorized"
-          ? tCloud("cloudThreadResumeLoginRequired")
-          : code === "not_found" || status === 404
-            ? tCloud("cloudThreadResumeNotFound")
-            : result.message || tCloud("cloudThreadResumeFailed");
-      setCloudResumingThreadIds((current) => {
-        const next = new Set(current);
-        next.delete(id);
-        return next;
+      const message = cloudFailureMessage({
+        code,
+        status,
+        message: result.message,
+        tCloud,
+        loginRequiredKey: "cloudThreadResumeLoginRequired",
+        notFoundKey: "cloudThreadResumeNotFound",
+        failedKey: "cloudThreadResumeFailed",
       });
+      setCloudResumingThreadIds((current) => withoutId(current, id));
       setCloudResumeError({ threadId: id, message });
       return;
     }
@@ -3312,11 +3329,7 @@ function App() {
     const resumedRunning =
       result.data.status === "running" || freshRow?.status === "running";
     if (!resumedRunning) {
-      setCloudResumingThreadIds((current) => {
-        const next = new Set(current);
-        next.delete(id);
-        return next;
-      });
+      setCloudResumingThreadIds((current) => withoutId(current, id));
       setCloudResumeError({ threadId: id, message: tCloud("cloudThreadResumeFailed") });
       return;
     }
@@ -3327,11 +3340,7 @@ function App() {
     staleThreadHydrationIdsRef.current.add(id);
     setThreadSelectionActivation((current) => current + 1);
     const outcome = await cloudThreadConnectionsRef.current.connect(id);
-    setCloudResumingThreadIds((current) => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
-    });
+    setCloudResumingThreadIds((current) => withoutId(current, id));
     if (!outcome.ok) {
       const code = outcome.code ?? "connect_failed";
       setCloudResumeError({
@@ -3468,17 +3477,16 @@ function App() {
     if (!result.ok) {
       const code = result.code ?? "";
       const status = "status" in result ? result.status : undefined;
-      const message =
-        code === "login_required" || code === "unauthorized"
-          ? tCloud("deleteLoginRequired")
-          : code === "not_found" || status === 404
-            ? tCloud("deleteNotFound")
-            : result.message || tCloud("deleteFailed");
-      setCloudDeletingThreadIds((current) => {
-        const next = new Set(current);
-        next.delete(id);
-        return next;
+      const message = cloudFailureMessage({
+        code,
+        status,
+        message: result.message,
+        tCloud,
+        loginRequiredKey: "deleteLoginRequired",
+        notFoundKey: "deleteNotFound",
+        failedKey: "deleteFailed",
       });
+      setCloudDeletingThreadIds((current) => withoutId(current, id));
       setCloudDeleteError({ threadId: id, message });
       return;
     }
@@ -3488,9 +3496,7 @@ function App() {
       if (!current.has(id)) {
         return current;
       }
-      const next = new Set(current);
-      next.delete(id);
-      return next;
+      return withoutId(current, id);
     });
     const cloudIdsAfterDelete = new Set(cloudThreadIdsRef.current);
     cloudIdsAfterDelete.delete(id);
@@ -3504,11 +3510,7 @@ function App() {
     if (workspaceTabsRef.current.some((tab) => tab.id === tabId)) {
       closeWorkspaceTab(tabId);
     }
-    setCloudDeletingThreadIds((current) => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
-    });
+    setCloudDeletingThreadIds((current) => withoutId(current, id));
     cloudAgentSnapshot.reload();
   }
 
@@ -4410,16 +4412,11 @@ function App() {
     upsertWorkspaceObjectTab(workspaceTabForTerminal(tab, selectedThread));
   }
 
-  function bindWorkspaceBrowserTab(
+  function bindWorkspaceTabPlaceholder(
     workspaceTabId: string,
-    tab: BrowserWorkspaceTabDescriptor,
+    nextTab: WorkspaceObjectTab,
   ) {
     const currentTabs = workspaceTabsRef.current;
-    const existingTab = currentTabs.find((item) => item.id === workspaceTabId);
-    if (existingTab?.kind !== "browser" || existingTab.browserTabId) {
-      return;
-    }
-    const nextTab = workspaceTabForBrowser(tab, existingTab.threadId ?? null);
     const next = currentTabs.map((item) =>
       item.id === workspaceTabId ? nextTab : item,
     );
@@ -4430,6 +4427,19 @@ function App() {
       (id) => (id === workspaceTabId ? nextTab.id : id),
     );
     commitWorkspaceTabs(next, previousOrder);
+  }
+
+  function bindWorkspaceBrowserTab(
+    workspaceTabId: string,
+    tab: BrowserWorkspaceTabDescriptor,
+  ) {
+    const currentTabs = workspaceTabsRef.current;
+    const existingTab = currentTabs.find((item) => item.id === workspaceTabId);
+    if (existingTab?.kind !== "browser" || existingTab.browserTabId) {
+      return;
+    }
+    const nextTab = workspaceTabForBrowser(tab, existingTab.threadId ?? null);
+    bindWorkspaceTabPlaceholder(workspaceTabId, nextTab);
   }
 
   function bindWorkspaceTerminalTab(
@@ -4446,16 +4456,7 @@ function App() {
       ? (threads.find((thread) => thread.id === tabThreadId) ?? null)
       : selectedThread;
     const nextTab = workspaceTabForTerminal(tab, tabThread);
-    const next = currentTabs.map((item) =>
-      item.id === workspaceTabId ? nextTab : item,
-    );
-    setActiveWorkspaceTabId((current) =>
-      current === workspaceTabId ? nextTab.id : current,
-    );
-    const previousOrder = storedWorkspaceTabOrderRef.current.map(
-      (id) => (id === workspaceTabId ? nextTab.id : id),
-    );
-    commitWorkspaceTabs(next, previousOrder);
+    bindWorkspaceTabPlaceholder(workspaceTabId, nextTab);
   }
 
   function toggleWorkspaceAddMenu() {
