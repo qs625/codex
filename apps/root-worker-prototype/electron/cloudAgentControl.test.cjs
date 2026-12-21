@@ -5,12 +5,9 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  ControlMcpClient,
-  callControlTool,
-  controlMcpUrl,
   controlConfigPath,
+  controlMcpUrl,
   createCloudAgentApi,
-  extractSseJson,
   resolveControlConfig,
 } = require("./cloudAgentControl.cjs");
 
@@ -21,16 +18,38 @@ function jsonResponse(body, { status = 200, headers = {} } = {}) {
   });
 }
 
+function tempHome() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "morpheus-control-"));
+}
+
+const CONFIG = { ok: true, url: "https://control.example/morpheus/mcp", apiKey: "k" };
+
+function apiWithSession(fetchImpl, extra = {}) {
+  return createCloudAgentApi({
+    config: CONFIG,
+    getSession: () => "session-cookie",
+    fetchImpl,
+    ...extra,
+  });
+}
+
+function recordingFetch(responses) {
+  const requests = [];
+  let index = 0;
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, init });
+    const next = Array.isArray(responses) ? responses[index++] : responses;
+    return typeof next === "function" ? next(url, init) : next;
+  };
+  return { requests, fetchImpl };
+}
+
 test("control URL gets the /mcp suffix exactly once", () => {
   assert.equal(controlMcpUrl("https://host/path"), "https://host/path/mcp");
   assert.equal(controlMcpUrl("https://host/path/"), "https://host/path/mcp");
   assert.equal(controlMcpUrl("https://host/path/mcp"), "https://host/path/mcp");
   assert.equal(controlMcpUrl(""), "");
 });
-
-function tempHome() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "morpheus-control-"));
-}
 
 test("missing configuration is typed, never guessed", () => {
   const home = tempHome();
@@ -158,451 +177,61 @@ test("controlConfigPath defaults to ~/.morpheus", () => {
   );
 });
 
-test("SSE responses resolve by request id", () => {
-  const body = [
-    "event: message",
-    'data: {"jsonrpc":"2.0","method":"progress"}',
-    "",
-    "event: message",
-    'data: {"jsonrpc":"2.0","id":7,"result":{"ok":true}}',
-    "",
-  ].join("\n");
-  assert.deepEqual(extractSseJson(body, 7), {
-    jsonrpc: "2.0",
-    id: 7,
-    result: { ok: true },
-  });
-  assert.equal(extractSseJson(body, 8), null);
-});
-
-test("a missing tool is reported as tool_unavailable with the available names", async () => {
-  const calls = [];
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    calls.push(body);
-    if (body.method === "initialize") {
-      return jsonResponse(
-        { jsonrpc: "2.0", id: body.id, result: {} },
-        { headers: { "mcp-session-id": "session-1" } },
-      );
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    if (body.method === "tools/list") {
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: { tools: [{ name: "spawn_instance" }, { name: "send_input" }] },
-      });
-    }
-    throw new Error(`unexpected ${body.method}`);
-  };
-
-  const result = await callControlTool(
-    "list_instances",
-    {},
-    {
-      config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-      fetchImpl,
-    },
+test("listInstances reads GET /api/instances with the session cookie", async () => {
+  const { requests, fetchImpl } = recordingFetch(
+    jsonResponse({ ok: true, instances: [{ threadId: "t1", name: "客服助手" }] }),
   );
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "tool_unavailable");
-  assert.deepEqual(result.available, ["spawn_instance", "send_input"]);
-  assert.equal(calls[0].method, "initialize");
-});
-
-test("tool results and typed tool errors pass through", async () => {
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    if (body.method === "initialize") {
-      return jsonResponse({ jsonrpc: "2.0", id: body.id, result: {} });
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    if (body.method === "tools/list") {
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: { tools: [{ name: "spawn_instance", inputSchema: { type: "object" } }] },
-      });
-    }
-    if (body.method === "tools/call") {
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: {
-          content: [],
-          isError: true,
-          structuredContent: {
-            code: "sandbox_not_configured",
-            message: "missing MORPHEUS_SANDBOX_ID",
-          },
-        },
-      });
-    }
-    throw new Error(`unexpected ${body.method}`);
-  };
-
-  const result = await callControlTool(
-    "spawn_instance",
-    { name: "x" },
-    {
-      config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-      fetchImpl,
-    },
-  );
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "sandbox_not_configured");
-  assert.match(result.message, /MORPHEUS_SANDBOX_ID/);
-});
-
-test("an unauthorized response is typed instead of throwing", async () => {
-  const result = await callControlTool(
-    "list_instances",
-    {},
-    {
-      config: { ok: true, url: "https://control/mcp", apiKey: "wrong" },
-      fetchImpl: async () => new Response("", { status: 401 }),
-    },
-  );
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "unauthorized");
-});
-
-test("an expired MCP session re-initializes and retries the request once", async () => {
-  const calls = [];
-  let session = null;
-  let expiredOnce = false;
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    calls.push({ method: body.method, session: init.headers["Mcp-Session-Id"] ?? null });
-    if (body.method === "initialize") {
-      session = `session-${calls.length}`;
-      return jsonResponse(
-        { jsonrpc: "2.0", id: body.id, result: {} },
-        { headers: { "mcp-session-id": session } },
-      );
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    // The first tools/list still carries the pod-lost session id.
-    if (body.method === "tools/list" && !expiredOnce && init.headers["Mcp-Session-Id"]) {
-      expiredOnce = true;
-      return new Response("Unauthorized: Session not found", { status: 401 });
-    }
-    if (body.method === "tools/list") {
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: { tools: [{ name: "list_instances", inputSchema: { type: "object" } }] },
-      });
-    }
-    if (body.method === "tools/call") {
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: { content: [], structuredContent: { instances: [] } },
-      });
-    }
-    throw new Error(`unexpected ${body.method}`);
-  };
-
-  const result = await callControlTool(
-    "list_instances",
-    {},
-    {
-      config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-      fetchImpl,
-    },
-  );
+  const result = await apiWithSession(fetchImpl).listInstances();
   assert.equal(result.ok, true);
-  assert.deepEqual(result.structured, { instances: [] });
-
-  const methods = calls.map((call) => call.method);
-  assert.deepEqual(
-    methods.filter((method) => method !== "notifications/initialized"),
-    ["initialize", "tools/list", "initialize", "tools/list", "tools/call"],
-  );
-  // The retried tools/list must not reuse the dead session id.
-  const listed = calls.filter((call) => call.method === "tools/list");
-  assert.equal(listed.length, 2);
-  assert.notEqual(listed[0].session, listed[1].session);
-  assert.equal(listed[1].session, session);
-});
-
-test("a 401 with a non-session body stays unauthorized and is not retried", async () => {
-  const calls = [];
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    calls.push(body.method);
-    if (body.method === "initialize") {
-      return jsonResponse(
-        { jsonrpc: "2.0", id: body.id, result: {} },
-        { headers: { "mcp-session-id": "session-1" } },
-      );
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    return new Response("Unauthorized", { status: 401 });
-  };
-
-  const result = await callControlTool(
-    "list_instances",
-    {},
-    {
-      config: { ok: true, url: "https://control/mcp", apiKey: "wrong" },
-      fetchImpl,
-    },
-  );
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "unauthorized");
-  assert.deepEqual(
-    calls.filter((method) => method !== "notifications/initialized"),
-    ["initialize", "tools/list"],
-  );
-});
-
-test("a session that never recovers is a typed error with a bounded retry", async () => {
-  let calls = 0;
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    calls += 1;
-    if (body.method === "initialize") {
-      return jsonResponse(
-        { jsonrpc: "2.0", id: body.id, result: {} },
-        { headers: { "mcp-session-id": "dead-session" } },
-      );
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    return new Response("Unauthorized: Session not found", { status: 401 });
-  };
-
-  const result = await callControlTool(
-    "list_instances",
-    {},
-    {
-      config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-      fetchImpl,
-    },
-  );
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "session_expired");
-  assert.match(result.message, /session/i);
-  // initialize+notifications+tools/list(401), then the same three once more;
-  // no third attempt.
-  assert.equal(calls, 6);
-});
-
-test("client reuses the MCP session id from initialize", async () => {
-  const seen = [];
-  const client = new ControlMcpClient({
-    url: "https://control/mcp",
-    apiKey: "k",
-    fetchImpl: async (_url, init) => {
-      seen.push(init.headers);
-      const body = JSON.parse(init.body);
-      if (body.method === "initialize") {
-        return jsonResponse(
-          { jsonrpc: "2.0", id: body.id, result: {} },
-          { headers: { "mcp-session-id": "abc" } },
-        );
-      }
-      if (body.method === "notifications/initialized") {
-        return new Response(null, { status: 202 });
-      }
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: { tools: [] },
-      });
-    },
+  assert.deepEqual(result.structured, {
+    ok: true,
+    instances: [{ threadId: "t1", name: "客服助手" }],
   });
-  await client.listTools();
-  assert.equal(seen.at(-1)["Mcp-Session-Id"], "abc");
-  assert.equal(seen.at(-1).Authorization, "Bearer k");
+  assert.deepEqual(result.content, []);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances");
+  assert.equal(requests[0].init.method, "GET");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.equal("body" in requests[0].init, false);
 });
 
-test("only schema-declared arguments are forwarded (control tools reject extra fields)", async () => {
-  let forwarded = null;
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    if (body.method === "initialize") {
-      return jsonResponse({ jsonrpc: "2.0", id: body.id, result: {} });
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    if (body.method === "tools/list") {
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: {
-          tools: [
-            {
-              name: "spawn_instance",
-              inputSchema: {
-                type: "object",
-                properties: { cwd: { type: "string" } },
-                additionalProperties: false,
-              },
-            },
-          ],
-        },
-      });
-    }
-    forwarded = body.params.arguments;
-    return jsonResponse({
-      jsonrpc: "2.0",
-      id: body.id,
-      result: { content: [], structuredContent: { threadId: "t" } },
-    });
-  };
-  const result = await callControlTool(
-    "spawn_instance",
-    { cwd: "/w", name: "客服助手", appSecret: "secret" },
-    {
-      config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-      fetchImpl,
-    },
+test("listProfiles reads GET /api/profiles with the session cookie", async () => {
+  const { requests, fetchImpl } = recordingFetch(
+    jsonResponse({ ok: true, profiles: [{ name: "profile-1", appId: "cli_1" }] }),
   );
+  const result = await apiWithSession(fetchImpl).listProfiles();
   assert.equal(result.ok, true);
-  assert.deepEqual(forwarded, { cwd: "/w" });
+  assert.deepEqual(result.structured, {
+    ok: true,
+    profiles: [{ name: "profile-1", appId: "cli_1" }],
+  });
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/profiles");
+  assert.equal(requests[0].init.method, "GET");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
 });
 
-function cloudApiFetch({ spawnResult, bindResult }) {
-  const calls = [];
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    if (body.method === "initialize") {
-      return jsonResponse({ jsonrpc: "2.0", id: body.id, result: {} });
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    if (body.method === "tools/list") {
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: {
-          tools: [
-            {
-              name: "spawn_instance",
-              inputSchema: {
-                type: "object",
-                properties: { cwd: { type: "string" } },
-                additionalProperties: false,
-              },
-            },
-            {
-              name: "lark_bind_profile",
-              inputSchema: {
-                type: "object",
-                properties: {
-                  threadId: { type: "string" },
-                  appId: { type: "string" },
-                  appSecret: { type: "string" },
-                  name: { type: "string" },
-                },
-                additionalProperties: false,
-              },
-            },
-            {
-              name: "send_input",
-              inputSchema: {
-                type: "object",
-                properties: { threadId: { type: "string" }, input: {} },
-                additionalProperties: false,
-              },
-            },
-          ],
-        },
-      });
-    }
-    if (body.method === "tools/call") {
-      calls.push({ name: body.params.name, args: body.params.arguments });
-      const outcome =
-        body.params.name === "spawn_instance"
-          ? spawnResult
-          : body.params.name === "send_input"
-            ? { content: [], structuredContent: { ok: true } }
-            : bindResult;
-      return jsonResponse({ jsonrpc: "2.0", id: body.id, result: outcome });
-    }
-    throw new Error(`unexpected ${body.method}`);
-  };
-  return { calls, fetchImpl };
-}
-
-test("spawnInstance creates the instance then binds the new bot", async () => {
-  const { calls, fetchImpl } = cloudApiFetch({
-    spawnResult: { content: [], structuredContent: { threadId: "thread-1" } },
-    bindResult: { content: [], structuredContent: { ok: true } },
-  });
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-    fetchImpl,
-  });
-  const result = await api.spawnInstance({
-    appId: "cli_x",
-    appSecret: "secret",
-    profileName: "客服助手",
-  });
-  assert.equal(result.ok, true);
-  assert.deepEqual(
-    calls.map((call) => call.name),
-    ["spawn_instance", "lark_bind_profile"],
-  );
-  assert.deepEqual(calls[1].args, {
-    threadId: "thread-1",
-    appId: "cli_x",
-    appSecret: "secret",
-    name: "客服助手",
-  });
-});
-
-test("spawnInstance creates an unbound instance when bot binding is skipped", async () => {
-  const { calls, fetchImpl } = cloudApiFetch({
-    spawnResult: { content: [], structuredContent: { threadId: "thread-unbound" } },
-    bindResult: { content: [], structuredContent: { ok: true } },
-  });
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-    fetchImpl,
-  });
-  const result = await api.spawnInstance({
+test("spawnInstance posts name and description without botSetupId", async () => {
+  const { requests, fetchImpl } = recordingFetch(jsonResponse({ ok: true, threadId: "thread-1" }));
+  const result = await apiWithSession(fetchImpl).spawnInstance({
     name: "客服助手",
     description: "售前咨询",
   });
   assert.equal(result.ok, true);
-  assert.equal(result.structured.threadId, "thread-unbound");
-  assert.deepEqual(
-    calls.map((call) => call.name),
-    ["spawn_instance"],
-  );
+  assert.deepEqual(result.structured, { threadId: "thread-1" });
+  assert.deepEqual(result.content, []);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances");
+  assert.equal(requests[0].init.method, "POST");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.deepEqual(JSON.parse(requests[0].init.body), {
+    name: "客服助手",
+    description: "售前咨询",
+  });
 });
 
-test("spawnInstance uses the bot setup web endpoint when a ready botSetupId is given", async () => {
-  const requests = [];
-  const fetchImpl = async (url, init) => {
-    requests.push({ url, init });
-    return jsonResponse({
-      ok: true,
-      threadId: "thread-setup",
-    });
-  };
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control.example/morpheus/mcp", apiKey: "k" },
-    getSession: () => "session-cookie",
-    fetchImpl,
-  });
-  const result = await api.spawnInstance({
+test("spawnInstance posts botSetupId + newBot when a ready bot is given", async () => {
+  const { requests, fetchImpl } = recordingFetch(jsonResponse({ ok: true, threadId: "thread-setup" }));
+  const result = await apiWithSession(fetchImpl).spawnInstance({
     name: "客服助手",
     description: "售前咨询",
     botSetupId: "setup-1",
@@ -610,10 +239,6 @@ test("spawnInstance uses the bot setup web endpoint when a ready botSetupId is g
   assert.equal(result.ok, true);
   assert.equal(result.structured.threadId, "thread-setup");
   assert.equal("warnings" in result.structured, false);
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances");
-  assert.equal(requests[0].init.method, "POST");
-  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
   assert.deepEqual(JSON.parse(requests[0].init.body), {
     name: "客服助手",
     description: "售前咨询",
@@ -622,19 +247,35 @@ test("spawnInstance uses the bot setup web endpoint when a ready botSetupId is g
   });
 });
 
-test("spawnInstance returns a partial success when the web bind stage fails", async () => {
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control.example/morpheus/mcp", apiKey: "k" },
-    getSession: () => "session-cookie",
-    fetchImpl: async () =>
-      jsonResponse({
-        ok: false,
-        code: "bot_setup_unknown",
-        message: "setup expired",
-        threadId: "thread-partial",
-        stage: "bind",
-      }),
+test("spawnInstance ignores legacy appId/appSecret and never calls MCP", async () => {
+  const { requests, fetchImpl } = recordingFetch(jsonResponse({ ok: true, threadId: "thread-2" }));
+  const result = await apiWithSession(fetchImpl).spawnInstance({
+    appId: "cli_x",
+    appSecret: "secret",
+    profileName: "客服助手",
+    name: "客服助手",
+    description: "售前咨询",
   });
+  assert.equal(result.ok, true);
+  assert.equal(result.structured.threadId, "thread-2");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances");
+  assert.deepEqual(JSON.parse(requests[0].init.body), {
+    name: "客服助手",
+    description: "售前咨询",
+  });
+});
+
+test("spawnInstance returns a partial success when the web bind stage fails", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse({
+      ok: false,
+      code: "bot_setup_unknown",
+      message: "setup expired",
+      threadId: "thread-partial",
+      stage: "bind",
+    }),
+  );
   const result = await api.spawnInstance({
     name: "客服助手",
     botSetupId: "setup-1",
@@ -643,6 +284,65 @@ test("spawnInstance returns a partial success when the web bind stage fails", as
   assert.equal(result.code, "bot_setup_unknown");
   assert.equal(result.threadId, "thread-partial");
   assert.equal(result.stage, "bind");
+});
+
+test("spawnInstance reports invalid_response when no threadId is returned", async () => {
+  const api = apiWithSession(async () => jsonResponse({ ok: true }));
+  const result = await api.spawnInstance({ name: "客服助手" });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "invalid_response");
+});
+
+test("sendInput posts the text to /api/instances/{id}/input", async () => {
+  const { requests, fetchImpl } = recordingFetch(jsonResponse({ ok: true }));
+  const result = await apiWithSession(fetchImpl).sendInput("thread/1", "你好");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, { ok: true });
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances/thread%2F1/input");
+  assert.equal(requests[0].init.method, "POST");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.deepEqual(JSON.parse(requests[0].init.body), { text: "你好" });
+});
+
+test("readConversation reads GET /api/instances/{id}/thread", async () => {
+  const threadPayload = { ok: true, threadId: "thread-1", thread: { id: "thread-1", turns: [] } };
+  const { requests, fetchImpl } = recordingFetch(jsonResponse(threadPayload));
+  const result = await apiWithSession(fetchImpl).readConversation("thread-1");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, threadPayload);
+  assert.deepEqual(result.content, []);
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances/thread-1/thread");
+  assert.equal(requests[0].init.method, "GET");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+});
+
+test("sendInput and readConversation reject an empty thread id before calling the service", async () => {
+  let calls = 0;
+  const api = apiWithSession(async () => {
+    calls += 1;
+    return jsonResponse({});
+  });
+  assert.equal((await api.sendInput("", "hi")).code, "invalid_thread_id");
+  assert.equal((await api.readConversation("  ")).code, "invalid_thread_id");
+  assert.equal(calls, 0);
+});
+
+test("user auth tools report tool_unavailable without calling the control service", async () => {
+  let calls = 0;
+  const api = apiWithSession(async () => {
+    calls += 1;
+    return jsonResponse({});
+  });
+  for (const result of [
+    await api.beginUserAuth("profile-1"),
+    await api.pollUserAuth("profile-1"),
+  ]) {
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "tool_unavailable");
+    assert.match(result.message, /lark_auth_login/);
+    assert.equal(result.tool, "lark_auth_login");
+  }
+  assert.equal(calls, 0);
 });
 
 test("bot setup endpoints use the console session cookie and never leak it in errors", async () => {
@@ -660,11 +360,7 @@ test("bot setup endpoints use the console session cookie and never leak it in er
       warnings: [],
     });
   };
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control.example/morpheus/mcp", apiKey: "k" },
-    getSession: () => "session-cookie",
-    fetchImpl,
-  });
+  const api = apiWithSession(fetchImpl);
   const started = await api.startBotSetup("客服助手");
   assert.equal(started.ok, true);
   assert.equal(started.structured.setupId, "setup-2");
@@ -689,7 +385,7 @@ test("bot setup endpoints use the console session cookie and never leak it in er
 test("bot setup requires a signed-in session", async () => {
   let calls = 0;
   const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control/morpheus/mcp", apiKey: "k" },
+    config: CONFIG,
     getSession: () => "",
     fetchImpl: async () => {
       calls += 1;
@@ -705,113 +401,90 @@ test("bot setup requires a signed-in session", async () => {
   assert.equal(calls, 0);
 });
 
-test("spawnInstance surfaces a bind failure as instance-created-but-unbound", async () => {
-  const { fetchImpl } = cloudApiFetch({
-    spawnResult: { content: [], structuredContent: { threadId: "thread-2" } },
-    bindResult: {
-      content: [],
-      isError: true,
-      structuredContent: { code: "invalid_app_secret", message: "bad secret" },
+test("every route reports login_required without a session and never calls the service", async () => {
+  let calls = 0;
+  const api = createCloudAgentApi({
+    config: CONFIG,
+    getSession: () => "",
+    fetchImpl: async () => {
+      calls += 1;
+      return jsonResponse({});
     },
   });
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-    fetchImpl,
-  });
-  const result = await api.spawnInstance({
-    appId: "cli_x",
-    appSecret: "secret",
-  });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "invalid_app_secret");
-  assert.match(result.message, /thread-2/);
-  // A partial failure must carry the created thread so the UI cannot spawn a
-  // duplicate instance on retry.
-  assert.equal(result.threadId, "thread-2");
-  assert.equal(result.stage, "bind");
+  const results = await Promise.all([
+    api.listInstances(),
+    api.listProfiles(),
+    api.spawnInstance({ name: "客服助手" }),
+    api.sendInput("thread-1", "hi"),
+    api.readConversation("thread-1"),
+  ]);
+  for (const result of results) {
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "login_required");
+  }
+  assert.equal(calls, 0);
 });
 
-test("spawnInstance ignores a legacy initialInstruction and never sends input", async () => {
-  const { calls, fetchImpl } = cloudApiFetch({
-    spawnResult: { content: [], structuredContent: { threadId: "thread-4" } },
-    bindResult: { content: [], structuredContent: { ok: true } },
-  });
-  const api = createCloudAgentApi({
-    config: { ok: true, url: "https://control/mcp", apiKey: "k" },
-    fetchImpl,
-  });
-  const result = await api.spawnInstance({
-    appId: "cli_x",
-    appSecret: "secret",
-    initialInstruction: "你好，请介绍你能做什么",
-  });
-  assert.equal(result.ok, true);
-  assert.deepEqual(
-    calls.map((call) => call.name),
-    ["spawn_instance", "lark_bind_profile"],
+test("a 401 maps to login_required without leaking the session cookie", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse({ code: "unauthorized", message: "session expired" }, { status: 401 }),
   );
-  assert.equal(calls.some((call) => call.name === "send_input"), false);
+  const result = await api.listInstances();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "login_required");
+  assert.equal(JSON.stringify(result).includes("session-cookie"), false);
+});
+
+test("HTTP failures map to typed http_error and keep the service code and message", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse({ code: "instance_not_found", message: "no such instance" }, { status: 404 }),
+  );
+  const result = await api.sendInput("thread-1", "hi");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "instance_not_found");
+  assert.equal(result.message, "no such instance");
+  assert.equal(result.status, 404);
+  assert.equal(JSON.stringify(result).includes("session-cookie"), false);
+});
+
+test("a timeout maps to a typed timeout error", async () => {
+  const api = apiWithSession(
+    async (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => {
+          const error = new Error("aborted");
+          error.name = "AbortError";
+          reject(error);
+        });
+      }),
+    { timeoutMs: 20 },
+  );
+  const result = await api.listInstances();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "timeout");
+});
+
+test("network failures map to a typed unreachable error", async () => {
+  const api = apiWithSession(async () => {
+    throw new TypeError("fetch failed");
+  });
+  const result = await api.listInstances();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "unreachable");
+  assert.equal(JSON.stringify(result).includes("session-cookie"), false);
 });
 
 test("a config file added after startup still gives spawn its long timeout", async () => {
   const home = tempHome();
-  const calls = [];
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    if (body.method === "initialize") {
-      return jsonResponse({ jsonrpc: "2.0", id: body.id, result: {} });
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    if (body.method === "tools/list") {
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: {
-          tools: [
-            {
-              name: "spawn_instance",
-              inputSchema: {
-                type: "object",
-                properties: { cwd: { type: "string" } },
-                additionalProperties: false,
-              },
-            },
-            {
-              name: "lark_bind_profile",
-              inputSchema: {
-                type: "object",
-                properties: {
-                  threadId: { type: "string" },
-                  appId: { type: "string" },
-                  appSecret: { type: "string" },
-                  name: { type: "string" },
-                },
-                additionalProperties: false,
-              },
-            },
-          ],
-        },
-      });
-    }
-    if (body.method === "tools/call") {
-      calls.push(body.params.name);
-      const structured =
-        body.params.name === "spawn_instance"
-          ? { threadId: "thread-late" }
-          : { ok: true };
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: { content: [], structuredContent: structured },
-      });
-    }
-    throw new Error(`unexpected ${body.method}`);
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, init });
+    return jsonResponse({ ok: true, threadId: "thread-late" });
   };
 
   const api = createCloudAgentApi({
     env: { MORPHEUS_HOME: home },
+    getSession: () => "session-cookie",
     fetchImpl,
   });
   // Before the file exists the API is a typed failure, not a crash.
@@ -834,123 +507,14 @@ test("a config file added after startup still gives spawn its long timeout", asy
   };
   let spawned;
   try {
-    spawned = await api.spawnInstance({
-      appId: "cli_x",
-      appSecret: "secret",
-    });
+    spawned = await api.spawnInstance({ name: "客服助手" });
   } finally {
     global.setTimeout = realSetTimeout;
   }
 
   assert.equal(spawned.ok, true);
-  assert.deepEqual(calls, ["spawn_instance", "lark_bind_profile"]);
+  assert.equal(spawned.structured.threadId, "thread-late");
+  assert.equal(requests[0].url, "http://[::1]:10078/api/instances");
   assert.ok(delays.includes(180_000), `expected 180s timeout, saw ${delays}`);
   fs.rmSync(home, { recursive: true, force: true });
-});
-
-test("concurrent expired sessions share one reconnect and both succeed", async () => {
-  let initializes = 0;
-  let currentSession = null;
-  let deadSession = null;
-  let expired = false;
-  const expiredListings = [];
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    const header = init.headers["Mcp-Session-Id"] ?? null;
-    if (body.method === "initialize") {
-      initializes += 1;
-      currentSession = `session-${initializes}`;
-      return jsonResponse(
-        { jsonrpc: "2.0", id: body.id, result: {} },
-        { headers: { "mcp-session-id": currentSession } },
-      );
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    if (body.method === "tools/list") {
-      // The two racers both still carry the session that the pod dropped.
-      if (!expired && header && header === deadSession) {
-        expiredListings.push(header);
-        // Let both requests reach the dead session before recovering.
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        if (expiredListings.length === 2) {
-          expired = true;
-        }
-        return new Response("Unauthorized: Session not found", { status: 401 });
-      }
-      assert.equal(header, currentSession);
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: { tools: [{ name: "list_instances", inputSchema: { type: "object" } }] },
-      });
-    }
-    if (body.method === "tools/call") {
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: { content: [], structuredContent: { instances: [] } },
-      });
-    }
-    throw new Error(`unexpected ${body.method}`);
-  };
-
-  const client = new ControlMcpClient({
-    url: "https://control/mcp",
-    apiKey: "k",
-    fetchImpl,
-  });
-  // Establish a real session first, then simulate the pod restarting.
-  await client.listTools();
-  deadSession = currentSession;
-  client.tools = null;
-
-  const [a, b] = await Promise.all([
-    client.callTool("list_instances", {}),
-    client.callTool("list_instances", {}),
-  ]);
-  assert.equal(a.ok, true);
-  assert.equal(b.ok, true);
-  // Initial connect + exactly one shared reconnect, never one per racer.
-  assert.equal(initializes, 2);
-  assert.deepEqual(expiredListings, [deadSession, deadSession]);
-  assert.notEqual(deadSession, currentSession);
-});
-
-test("a JSON 401 body naming the session still triggers reconnect", async () => {
-  let session = null;
-  let expiredOnce = false;
-  const fetchImpl = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    if (body.method === "initialize") {
-      session = "s1";
-      return jsonResponse(
-        { jsonrpc: "2.0", id: body.id, result: {} },
-        { headers: { "mcp-session-id": session } },
-      );
-    }
-    if (body.method === "notifications/initialized") {
-      return new Response(null, { status: 202 });
-    }
-    if (!expiredOnce && init.headers["Mcp-Session-Id"]) {
-      expiredOnce = true;
-      return new Response(
-        JSON.stringify({ message: "Session not found" }),
-        { status: 401, headers: { "content-type": "application/json" } },
-      );
-    }
-    return jsonResponse({
-      jsonrpc: "2.0",
-      id: body.id,
-      result: { tools: [{ name: "list_instances", inputSchema: { type: "object" } }] },
-    });
-  };
-  const client = new ControlMcpClient({
-    url: "https://control/mcp",
-    apiKey: "k",
-    fetchImpl,
-  });
-  const tools = await client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name), ["list_instances"]);
 });

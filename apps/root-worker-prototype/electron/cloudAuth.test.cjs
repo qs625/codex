@@ -93,6 +93,52 @@ test("cloud login rejects a callback whose state does not match the nonce", asyn
   assert.equal(fs.existsSync(cloudLoginPath(env)), false);
 });
 
+function signedSession(username, expirySeconds) {
+  const payload = Buffer.from(`${username}|${expirySeconds}`, "utf8").toString("base64url");
+  return `v1.${payload}.fake-mac`;
+}
+
+test("an expired v1 session is reported as login_required", (t) => {
+  const home = tempHome(t);
+  const env = { MORPHEUS_HOME: home };
+  const expirySeconds = 1_800_000_000;
+  fs.writeFileSync(
+    cloudLoginPath(env),
+    JSON.stringify({
+      url: "https://control.example/morpheus",
+      username: "alice",
+      session: signedSession("alice", expirySeconds),
+      savedAt: "2026-12-18T00:00:00.000Z",
+    }),
+  );
+
+  const before = createCloudAuth({ env, now: () => expirySeconds * 1000 - 1 }).session();
+  assert.equal(before.ok, true);
+  assert.equal(before.username, "alice");
+
+  const expired = createCloudAuth({ env, now: () => expirySeconds * 1000 }).session();
+  assert.equal(expired.ok, false);
+  assert.equal(expired.code, "login_required");
+  assert.equal(expired.message, "Cloud sign-in has expired. Sign in again.");
+  assert.equal(JSON.stringify(expired).includes("fake-mac"), false);
+});
+
+test("a session value without a v1 expiry is accepted as-is", (t) => {
+  const home = tempHome(t);
+  const env = { MORPHEUS_HOME: home };
+  fs.writeFileSync(
+    cloudLoginPath(env),
+    JSON.stringify({
+      url: "https://control.example/morpheus",
+      username: "alice",
+      session: "session-cookie",
+    }),
+  );
+  const session = createCloudAuth({ env, now: () => Date.now() }).session();
+  assert.equal(session.ok, true);
+  assert.equal(session.session, "session-cookie");
+});
+
 test("cloud login times out, closes its listener, and writes nothing", async (t) => {
   const home = tempHome(t);
   const env = configFor(home);
