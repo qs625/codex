@@ -25,7 +25,6 @@ function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
     name: "客服助手",
     status: "running",
     statusLabel: "running",
-    userExpiryLabel: "",
     errorMessage: "",
     ...patch,
   };
@@ -144,7 +143,7 @@ test("row state derives read-only, canSend and canRetry from instance and connec
     connection: { status: "connecting", reason: null },
     loggedIn: true,
   });
-  assert.equal(connecting.connecting, true);
+  assert.equal(connecting.connection.status, "connecting");
   assert.equal(connecting.canSend, false);
   assert.equal(connecting.canRetry, false);
 
@@ -162,7 +161,6 @@ test("row state derives read-only, canSend and canRetry from instance and connec
     loggedIn: true,
   });
   assert.equal(stopped.readOnly, true);
-  assert.equal(stopped.readOnlyReason, "stopped");
   assert.equal(stopped.canSend, false);
   assert.equal(stopped.canRetry, false);
 
@@ -171,7 +169,7 @@ test("row state derives read-only, canSend and canRetry from instance and connec
     connection: { status: "connected", reason: null },
     loggedIn: true,
   });
-  assert.equal(failedInstance.readOnlyReason, "failed");
+  assert.equal(failedInstance.readOnly, true);
   assert.equal(failedInstance.canSend, false);
 });
 
@@ -183,7 +181,7 @@ test("a pending spawn is creating: never sendable, retryable, or connectable", (
   });
   assert.equal(pending.creating, true);
   assert.equal(pending.readOnly, false);
-  assert.equal(pending.connecting, false);
+  assert.equal(pending.connection.status, "connected");
   assert.equal(pending.canSend, false);
   assert.equal(pending.canRetry, false);
 
@@ -193,7 +191,7 @@ test("a pending spawn is creating: never sendable, retryable, or connectable", (
     loggedIn: true,
   });
   assert.equal(pendingConnecting.creating, true);
-  assert.equal(pendingConnecting.connecting, false);
+  assert.equal(pendingConnecting.connection.status, "connecting");
 
   // A running row is not creating.
   const running = resolveCloudThreadRowState({

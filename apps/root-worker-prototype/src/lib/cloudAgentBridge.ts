@@ -6,10 +6,8 @@
 import {
   botSetupPollFromPayload,
   botSetupStartFromPayload,
-  deviceAuthFromPayload,
   normalizeInstance,
   normalizeInstanceList,
-  normalizeProfileList,
   type CloudAgentApi,
   type CloudAgentBuiltinModel,
   type CloudAgentFailure,
@@ -20,7 +18,6 @@ import { toErrorMessage } from "./shared";
 
 type Bridge = {
   listCloudAgentInstances?: () => Promise<unknown>;
-  listCloudAgentProfiles?: () => Promise<unknown>;
   listCloudAgentBuiltinModels?: () => Promise<unknown>;
   spawnCloudAgentInstance?: (input: CloudAgentSpawnInput) => Promise<unknown>;
   getCloudAgentInstance?: (threadId: string) => Promise<unknown>;
@@ -28,19 +25,13 @@ type Bridge = {
   pollCloudAgentBotSetup?: (setupId: string) => Promise<unknown>;
   deleteCloudAgentInstance?: (threadId: string) => Promise<unknown>;
   resumeCloudAgentInstance?: (threadId: string) => Promise<unknown>;
-  beginCloudAgentUserAuth?: (profileName: string) => Promise<unknown>;
-  pollCloudAgentUserAuth?: (profileName: string) => Promise<unknown>;
 };
 
 type RawResult = {
   ok: boolean;
   code?: string;
   message?: string;
-  missing?: string[];
-  tool?: string;
-  available?: string[];
   threadId?: string;
-  stage?: string;
   structured?: unknown;
   content?: unknown;
 };
@@ -54,11 +45,7 @@ function failureOf(value: RawResult): CloudAgentFailure {
     ok: false,
     code: value.code || "unknown",
     message: value.message || "cloud agent request failed",
-    missing: value.missing,
-    tool: value.tool,
-    available: value.available,
     threadId: typeof value.threadId === "string" ? value.threadId : undefined,
-    stage: typeof value.stage === "string" ? value.stage : undefined,
   };
 }
 
@@ -189,11 +176,6 @@ export function createCloudAgentBridgeApi(
         await invoke(bridge?.listCloudAgentInstances?.bind(bridge)),
         normalizeInstanceList,
       ),
-    listProfiles: async () =>
-      projectRequired(
-        await invoke(bridge?.listCloudAgentProfiles?.bind(bridge)),
-        normalizeProfileList,
-      ),
     listBuiltinModels: async () =>
       projectRequired(
         await invoke(bridge?.listCloudAgentBuiltinModels?.bind(bridge)),
@@ -215,9 +197,6 @@ export function createCloudAgentBridgeApi(
                 : typeof value.thread_id === "string"
                   ? value.thread_id
                   : "",
-            ...(typeof value.status === "string" && value.status
-              ? { status: value.status }
-              : {}),
           };
         },
       ),
@@ -288,24 +267,6 @@ export function createCloudAgentBridgeApi(
             resumed: value.resumed === true,
           };
         },
-      ),
-    beginUserAuth: async (profileName) =>
-      map(
-        await invoke(() =>
-          bridge?.beginCloudAgentUserAuth
-            ? bridge.beginCloudAgentUserAuth(profileName)
-            : Promise.resolve(undefined),
-        ),
-        deviceAuthFromPayload,
-      ),
-    pollUserAuth: async (profileName) =>
-      map(
-        await invoke(() =>
-          bridge?.pollCloudAgentUserAuth
-            ? bridge.pollCloudAgentUserAuth(profileName)
-            : Promise.resolve(undefined),
-        ),
-        deviceAuthFromPayload,
       ),
   };
 }

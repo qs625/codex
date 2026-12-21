@@ -4,11 +4,8 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  REMOTE_NOT_CONNECTED_MESSAGE,
   createTerminalTransportRouter,
-  notificationSourceThreadId,
   terminalNotificationBelongsToPanel,
-  terminalTransportKind,
 } = require("./terminalTransport.cjs");
 
 function fakeRouter({ remoteThreads = [], known = [], failRemote = false } = {}) {
@@ -39,13 +36,13 @@ function fakeRouter({ remoteThreads = [], known = [], failRemote = false } = {})
   return { calls, router, remote, knownSet };
 }
 
-test("terminalTransportKind picks remote only for a cloud thread id", () => {
-  assert.equal(terminalTransportKind("cloud-1", true), "remote");
-  assert.equal(terminalTransportKind("local-1", false), "local");
-  assert.equal(terminalTransportKind(null, true), "local");
-  assert.equal(terminalTransportKind(undefined, true), "local");
-  assert.equal(terminalTransportKind("", true), "local");
-  assert.equal(terminalTransportKind("cloud-1", false), "local");
+test("kindFor picks remote only for a non-empty cloud thread id", () => {
+  const { router } = fakeRouter({ remoteThreads: ["cloud-1"] });
+  assert.equal(router.kindFor("cloud-1"), "remote");
+  assert.equal(router.kindFor("local-1"), "local");
+  assert.equal(router.kindFor(null), "local");
+  assert.equal(router.kindFor(undefined), "local");
+  assert.equal(router.kindFor(""), "local");
 });
 
 test("local threads and a panel with no thread keep the local stdio client", async () => {
@@ -110,7 +107,7 @@ test("a cloud thread whose connection is not open fails instead of using the loc
   assert.equal(router.kindFor("cloud-1"), "remote");
   await assert.rejects(
     router.request("cloud-1", "terminal/session/list", { threadId: "cloud-1" }),
-    (error) => error.message === REMOTE_NOT_CONNECTED_MESSAGE,
+    (error) => /Cloud thread connection is not open/.test(error.message),
   );
   assert.deepEqual(calls, []);
 });
@@ -122,7 +119,7 @@ test("terminalTransport reads known remote threads from the thread transport", a
   assert.equal(router.kindFor("cloud-2"), "remote");
   await assert.rejects(
     router.request("cloud-2", "terminal/session/list", { threadId: "cloud-2" }),
-    (error) => error.message === REMOTE_NOT_CONNECTED_MESSAGE,
+    (error) => /Cloud thread connection is not open/.test(error.message),
   );
   assert.deepEqual(calls, []);
 });
@@ -185,20 +182,32 @@ test("remote terminal notifications only belong to the panel showing their threa
   assert.equal(terminalNotificationBelongsToPanel(null, { method: "x" }), true);
 });
 
-test("notification source thread id prefers the envelope and falls back to params", () => {
+test("remote notification attribution prefers the envelope and falls back to params", () => {
   assert.equal(
-    notificationSourceThreadId({ method: "m", threadId: "cloud-1", params: {} }),
-    "cloud-1",
+    terminalNotificationBelongsToPanel("cloud-1", {
+      method: "m",
+      threadId: "cloud-1",
+      params: {},
+      remote: true,
+    }),
+    true,
   );
   assert.equal(
-    notificationSourceThreadId({
+    terminalNotificationBelongsToPanel("cloud-2", {
       method: "item/commandExecution/outputDelta",
       params: { threadId: "cloud-2" },
+      remote: true,
     }),
-    "cloud-2",
+    true,
   );
-  assert.equal(notificationSourceThreadId({ method: "m", params: {} }), null);
-  assert.equal(notificationSourceThreadId(null), null);
+  assert.equal(
+    terminalNotificationBelongsToPanel("cloud-1", {
+      method: "m",
+      params: {},
+      remote: true,
+    }),
+    false,
+  );
 });
 
 test("main.cjs routes terminal RPCs by thread and never falls back for a cloud thread", () => {

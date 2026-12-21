@@ -8,25 +8,12 @@ import {
   useState,
 } from "react";
 import {
-  formatCountdown,
   isValidAgentName,
   type CloudAgentApi,
   type CloudAgentBuiltinModel,
-  type CloudAgentDeviceAuth,
   type CloudAgentFailure,
-  type CloudAgentProfile,
 } from "../lib/cloudAgent";
 import "./CloudAgentConsole.css";
-
-const EMPTY_AUTH: CloudAgentDeviceAuth = {
-  state: "idle",
-  verificationUrl: "",
-  userCode: "",
-  qrDataUrl: null,
-  expiresInSec: 0,
-  userName: null,
-  expiryLabel: null,
-};
 
 type ReasoningEffort = "low" | "medium" | "high";
 
@@ -35,8 +22,6 @@ const REASONING_EFFORTS: ReasoningEffort[] = ["low", "medium", "high"];
 type CreateDraft = {
   name: string;
   description: string;
-  mode: "reuse" | "new";
-  profileName: string;
   builtinModel: string;
   reasoningEffort: ReasoningEffort;
   /// Raw text from the optional context input; empty means the model default.
@@ -46,8 +31,6 @@ type CreateDraft = {
 const EMPTY_DRAFT: CreateDraft = {
   name: "",
   description: "",
-  mode: "new",
-  profileName: "",
   builtinModel: "",
   reasoningEffort: "high",
   contextWindow: "",
@@ -71,10 +54,6 @@ const EMPTY_BOT_SETUP: BotSetup = {
   warnings: [],
 };
 
-/// Reuse is gated on a backend tool that can bind an existing profile without
-/// its secret. Until then the card is disabled with an explicit reason.
-const REUSE_AVAILABLE = false;
-
 export function CloudAgentCreateWizard({
   api,
   onClose,
@@ -89,15 +68,11 @@ export function CloudAgentCreateWizard({
   const { t } = useI18n("cloudAgent");
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [draft, setDraft] = useState<CreateDraft>(EMPTY_DRAFT);
-  const [profiles, setProfiles] = useState<CloudAgentProfile[]>([]);
-  const [profilesLoading, setProfilesLoading] = useState(false);
-  const [profilesFailure, setProfilesFailure] = useState<CloudAgentFailure | null>(null);
   const [models, setModels] = useState<CloudAgentBuiltinModel[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsFailure, setModelsFailure] = useState<CloudAgentFailure | null>(null);
   const [modelsReloadToken, setModelsReloadToken] = useState(0);
   const [contextTouched, setContextTouched] = useState(false);
-  const [auth, setAuth] = useState<CloudAgentDeviceAuth>(EMPTY_AUTH);
   const [bot, setBot] = useState<BotSetup>(EMPTY_BOT_SETUP);
   const [starting, setStarting] = useState(false);
   const [startFailure, setStartFailure] = useState<CloudAgentFailure | null>(null);
@@ -118,8 +93,6 @@ export function CloudAgentCreateWizard({
   const nameValid = isValidAgentName(draft.name);
   const nameEmpty = draft.name.trim().length === 0;
   const showNameError = nameTouched && !nameValid;
-  const selectedProfile =
-    profiles.find((profile) => profile.name === draft.profileName) ?? null;
   const selectedModel =
     models.find((model) => model.id === draft.builtinModel) ?? null;
   const contextTrimmed = draft.contextWindow.trim();
@@ -207,36 +180,6 @@ export function CloudAgentCreateWizard({
       cancelled = true;
     };
   }, [api, step, modelsReloadToken]);
-
-  useEffect(() => {
-    if (step !== 3) {
-      return;
-    }
-    let cancelled = false;
-    setProfilesLoading(true);
-    void api.listProfiles().then((result) => {
-      if (cancelled) {
-        return;
-      }
-      setProfilesLoading(false);
-      if (result.ok) {
-        setProfiles(result.data);
-        setProfilesFailure(null);
-        // With no reusable profile, creating a bot is the only viable path.
-        if (result.data.length === 0) {
-          setDraft((current) =>
-            current.mode === "reuse" ? { ...current, mode: "new" } : current,
-          );
-        }
-      } else {
-        setProfiles([]);
-        setProfilesFailure(result);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, step]);
 
   function update(patch: Partial<CreateDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
@@ -343,9 +286,7 @@ export function CloudAgentCreateWizard({
     setStarting(true);
     setStartFailure(null);
     const bindBot =
-      draft.mode === "new" && bot.state === "ready" && bot.setupId
-        ? { botSetupId: bot.setupId }
-        : {};
+      bot.state === "ready" && bot.setupId ? { botSetupId: bot.setupId } : {};
     const builtinModel = draft.builtinModel.trim();
     const contextWindow = contextInteger;
     const result = await api.spawnInstance({
@@ -381,8 +322,7 @@ export function CloudAgentCreateWizard({
     { index: 4, label: t("stepConfirm") },
   ];
 
-  const identityLabel =
-    selectedProfile?.userReady || auth.state === "authorized" ? "bot + user" : "bot";
+  const identityLabel = "bot";
 
   const wizard = (
     <div
@@ -491,19 +431,7 @@ export function CloudAgentCreateWizard({
           ) : null}
 
           {step === 3 ? (
-            <StepBindBot
-              draft={draft}
-              bot={bot}
-              profiles={profiles}
-              profilesLoading={profilesLoading}
-              profilesFailure={profilesFailure}
-              selectedProfile={selectedProfile}
-              auth={auth}
-              api={api}
-              onAuthChange={setAuth}
-              onChange={update}
-              onStartBot={startBotSetup}
-            />
+            <StepBindBot bot={bot} onStartBot={startBotSetup} />
           ) : null}
 
           {step === 4 ? (
@@ -511,9 +439,8 @@ export function CloudAgentCreateWizard({
               draft={draft}
               model={selectedModel}
               contextWindow={contextInteger}
-              profile={selectedProfile}
               identity={identityLabel}
-              boundAppId={draft.mode === "new" && bot.state === "ready" ? bot.appId : null}
+              boundAppId={bot.state === "ready" ? bot.appId : null}
             />
           ) : null}
         </div>
@@ -571,27 +498,16 @@ export function CloudAgentCreateWizard({
                   <div>
                     <dt>{t("botBinding")}</dt>
                     <dd>
-                      {draft.mode === "new"
-                        ? bot.state === "ready" && bot.appId
-                          ? bot.appId
-                          : t("confirmBotUnbound")
-                        : selectedProfile?.name || t("chooseNextStep")}
+                      {bot.state === "ready" && bot.appId
+                        ? bot.appId
+                        : t("confirmBotUnbound")}
                     </dd>
                   </div>
                   <div>
                     <dt>{t("identity")}</dt>
-                    <dd>
-                      {auth.state === "waiting"
-                        ? `bot + user（${t("pendingAuth")}）`
-                        : identityLabel}
-                    </dd>
+                    <dd>{identityLabel}</dd>
                   </div>
                 </dl>
-              </section>
-              <section className="cloud-agent-panel cloud-agent-note-card">
-                <h3>bot 身份 vs user 身份</h3>
-                <p>bot 身份只需要飞书 bot 授权，零授权成本，能力限于机器人可见范围。</p>
-                <p>user 身份以真人身份操作（读私聊、代表你发消息），需要走 device flow 授权，token 会过期。</p>
               </section>
             </>
           ) : null}
@@ -666,7 +582,7 @@ export function CloudAgentCreateWizard({
                 type="button"
                 className="cloud-agent-primary"
                 onClick={() => {
-                  if (bot.state === "ready" || draft.mode === "reuse") {
+                  if (bot.state === "ready") {
                     setStep(4);
                     return;
                   }
@@ -863,28 +779,10 @@ function StepModel({
 }
 
 function StepBindBot({
-  draft,
   bot,
-  profiles,
-  profilesLoading,
-  profilesFailure,
-  selectedProfile,
-  auth,
-  api,
-  onAuthChange,
-  onChange,
   onStartBot,
 }: {
-  draft: CreateDraft;
   bot: BotSetup;
-  profiles: CloudAgentProfile[];
-  profilesLoading: boolean;
-  profilesFailure: CloudAgentFailure | null;
-  selectedProfile: CloudAgentProfile | null;
-  auth: CloudAgentDeviceAuth;
-  api: CloudAgentApi;
-  onAuthChange: (auth: CloudAgentDeviceAuth) => void;
-  onChange: (patch: Partial<CreateDraft>) => void;
   onStartBot: () => void;
 }) {
   const { t } = useI18n("cloudAgent");
@@ -923,164 +821,84 @@ function StepBindBot({
       <h2>{t("botCardTitle")}</h2>
       <p className="cloud-agent-panel-sub">{t("botCardBody")}</p>
 
-      <div className={`cloud-agent-radio-card${draft.mode === "new" ? " selected" : ""}`}>
-        <label className="cloud-agent-radio-head">
-          <input
-            type="radio"
-            name="cloud-agent-bot-mode"
-            checked={draft.mode === "new"}
-            onChange={() => onChange({ mode: "new" })}
-          />
+      <div className="cloud-agent-radio-card selected">
+        <div className="cloud-agent-radio-head">
           <span className="cloud-agent-radio-title">{t("newBot")}</span>
-        </label>
+        </div>
         <p>{t("newBotBody")}</p>
-        {draft.mode === "new" ? (
-          <div className="cloud-agent-new-bot">
-            {bot.state === "idle" ||
-            bot.state === "failed" ||
-            bot.state === "expired" ? (
-              <>
-                {bot.state !== "idle" ? (
-                  <p className="cloud-agent-auth-error" role="alert">
-                    {bot.message || t("botStartFailed")}
-                  </p>
-                ) : null}
-                <button
-                  type="button"
-                  className="cloud-agent-primary"
-                  onClick={onStartBot}
-                >
-                  {bot.state === "idle" ? t("botCreateButton") : t("botRetry")}
-                </button>
-              </>
-            ) : null}
-            {bot.state === "starting" ? (
-              <p className="cloud-agent-panel-sub">{t("botCreating")}</p>
-            ) : null}
-            {bot.state === "pending" || bot.state === "ready" ? (
-              <>
-                <p className="cloud-agent-panel-sub">{t("botOpenInFeishu")}</p>
-                {bot.state === "pending" && bot.url ? (
-                  <div className="cloud-agent-auth-waiting">
-                    <div className="cloud-agent-qr">
-                      {qrDataUrl ? (
-                        <img src={qrDataUrl} alt={t("botScanHint")} />
-                      ) : (
-                        <span
-                          className="cloud-agent-qr-placeholder"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </div>
-                    <div className="cloud-agent-auth-detail">
-                      <p>{qrFailed ? t("botStartFailed") : t("botScanHint")}</p>
-                      <div className="cloud-agent-auth-code">
-                        <code>{bot.url}</code>
-                      </div>
-                      <a
-                        className="cloud-agent-auth-link"
-                        href={bot.url}
-                        target="_blank"
-                        rel="noopener"
-                      >
-                        {t("botOpenLink")}
-                      </a>
-                    </div>
-                  </div>
-                ) : bot.url ? (
-                  <div className="cloud-agent-auth-code">
-                    <code>{bot.url}</code>
-                  </div>
-                ) : null}
-              </>
-            ) : null}
-            {bot.state === "ready" ? (
-              <>
-                <div className="cloud-agent-saved-bot" role="status">
-                  <span>{t("botCreated", { appId: bot.appId || "" })}</span>
-                </div>
-                {bot.warnings.length > 0 ? (
-                  <BotSetupWarnings warnings={bot.warnings} />
-                ) : null}
-              </>
-            ) : bot.state === "pending" ? (
-              <p className="cloud-agent-panel-sub">{t("botWaiting")}</p>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      <div
-        className={`cloud-agent-radio-card${draft.mode === "reuse" ? " selected" : ""}${
-          REUSE_AVAILABLE ? "" : " disabled"
-        }`}
-      >
-        <label className="cloud-agent-radio-head">
-          <input
-            type="radio"
-            name="cloud-agent-bot-mode"
-            checked={draft.mode === "reuse"}
-            disabled={!REUSE_AVAILABLE}
-            onChange={() => onChange({ mode: "reuse" })}
-          />
-          <span className="cloud-agent-radio-title">{t("reuseBot")}</span>
-        </label>
-        <p>{t("reuseBotBody", { count: profiles.length })}</p>
-        {REUSE_AVAILABLE ? null : (
-          <p className="cloud-agent-auth-error" role="status">
-            {t("reuseUnavailable")}
-          </p>
-        )}
-        {draft.mode === "reuse" ? (
-          <div className="cloud-agent-profile-list">
-            {profilesLoading ? <p>{t("loading")}</p> : null}
-            {profilesFailure ? (
-              <p className="cloud-agent-auth-error" role="alert">
-                {profilesFailure.code === "tool_unavailable"
-                  ? t("profilesUnavailable")
-                  : profilesFailure.message}
-              </p>
-            ) : null}
-            {!profilesLoading && !profilesFailure && profiles.length === 0 ? (
-              <p>{t("reuseEmpty")}</p>
-            ) : null}
-            {profiles.map((profile) => (
-              <label
-                key={`${profile.name}:${profile.appId}`}
-                className={`cloud-agent-profile-row${
-                  draft.profileName === profile.name ? " selected" : ""
-                }`}
+        <div className="cloud-agent-new-bot">
+          {bot.state === "idle" ||
+          bot.state === "failed" ||
+          bot.state === "expired" ? (
+            <>
+              {bot.state !== "idle" ? (
+                <p className="cloud-agent-auth-error" role="alert">
+                  {bot.message || t("botStartFailed")}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="cloud-agent-primary"
+                onClick={onStartBot}
               >
-                <input
-                  type="radio"
-                  name="cloud-agent-profile"
-                  checked={draft.profileName === profile.name}
-                  onChange={() => onChange({ profileName: profile.name })}
-                />
-                <span className="cloud-agent-profile-copy">
-                  <span>{profile.name}</span>
-                  <span className="cloud-agent-profile-meta">
-                    {profile.appId}
-                    {profile.botReady ? ` · ${t("botReady")}` : ""}
-                    {profile.userReady && profile.userExpiryLabel
-                      ? ` · user ${profile.userExpiryLabel}`
-                      : ""}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </div>
-        ) : null}
+                {bot.state === "idle" ? t("botCreateButton") : t("botRetry")}
+              </button>
+            </>
+          ) : null}
+          {bot.state === "starting" ? (
+            <p className="cloud-agent-panel-sub">{t("botCreating")}</p>
+          ) : null}
+          {bot.state === "pending" || bot.state === "ready" ? (
+            <>
+              <p className="cloud-agent-panel-sub">{t("botOpenInFeishu")}</p>
+              {bot.state === "pending" && bot.url ? (
+                <div className="cloud-agent-auth-waiting">
+                  <div className="cloud-agent-qr">
+                    {qrDataUrl ? (
+                      <img src={qrDataUrl} alt={t("botScanHint")} />
+                    ) : (
+                      <span
+                        className="cloud-agent-qr-placeholder"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                  <div className="cloud-agent-auth-detail">
+                    <p>{qrFailed ? t("botStartFailed") : t("botScanHint")}</p>
+                    <div className="cloud-agent-auth-code">
+                      <code>{bot.url}</code>
+                    </div>
+                    <a
+                      className="cloud-agent-auth-link"
+                      href={bot.url}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      {t("botOpenLink")}
+                    </a>
+                  </div>
+                </div>
+              ) : bot.url ? (
+                <div className="cloud-agent-auth-code">
+                  <code>{bot.url}</code>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          {bot.state === "ready" ? (
+            <>
+              <div className="cloud-agent-saved-bot" role="status">
+                <span>{t("botCreated", { appId: bot.appId || "" })}</span>
+              </div>
+              {bot.warnings.length > 0 ? (
+                <BotSetupWarnings warnings={bot.warnings} />
+              ) : null}
+            </>
+          ) : bot.state === "pending" ? (
+            <p className="cloud-agent-panel-sub">{t("botWaiting")}</p>
+          ) : null}
+        </div>
       </div>
-
-      {selectedProfile ? (
-        <UserAuthCard
-          api={api}
-          auth={auth}
-          profileName={selectedProfile.name}
-          onChange={onAuthChange}
-        />
-      ) : null}
     </section>
   );
 }
@@ -1127,14 +945,12 @@ function StepConfirm({
   draft,
   model,
   contextWindow,
-  profile,
   identity,
   boundAppId,
 }: {
   draft: CreateDraft;
   model: CloudAgentBuiltinModel | null;
   contextWindow: number | null;
-  profile: CloudAgentProfile | null;
   identity: string;
   boundAppId: string | null;
 }) {
@@ -1172,11 +988,7 @@ function StepConfirm({
         </div>
         <div>
           <dt>{t("confirmBot")}</dt>
-          <dd>
-            {draft.mode === "new"
-              ? boundAppId || t("confirmBotUnbound")
-              : `${profile?.name ?? "—"} · ${profile?.appId ?? "—"}`}
-          </dd>
+          <dd>{boundAppId || t("confirmBotUnbound")}</dd>
         </div>
         <div>
           <dt>{t("confirmIdentity")}</dt>
@@ -1185,226 +997,5 @@ function StepConfirm({
         <div><dt>{t("controlService")}</dt><dd>sia.cp.morpheus_control</dd></div>
       </dl>
     </section>
-  );
-}
-
-export function UserAuthCard({
-  auth,
-  onChange,
-  profileName,
-  api,
-}: {
-  auth: CloudAgentDeviceAuth;
-  onChange: (auth: CloudAgentDeviceAuth) => void;
-  profileName: string;
-  api: CloudAgentApi;
-}) {
-  const { t } = useI18n("cloudAgent");
-  const [expanded, setExpanded] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [countdown, setCountdown] = useState(auth.expiresInSec);
-  const [failure, setFailure] = useState<CloudAgentFailure | null>(null);
-  const regenerateRef = useRef<HTMLButtonElement | null>(null);
-  const wasExpiredRef = useRef(false);
-  const reportedExpiryRef = useRef(false);
-
-  useEffect(() => {
-    setCountdown(auth.expiresInSec);
-    reportedExpiryRef.current = false;
-  }, [auth.expiresInSec, auth.state]);
-
-  useEffect(() => {
-    if (auth.state !== "waiting" || countdown <= 0) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setCountdown((value) => (value > 0 ? value - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [auth.state, countdown]);
-
-  useEffect(() => {
-    // The device code has a real deadline; once the local countdown hits zero
-    // the waiting state is over even before the backend poll says so.
-    if (
-      auth.state === "waiting" &&
-      countdown <= 0 &&
-      !reportedExpiryRef.current
-    ) {
-      reportedExpiryRef.current = true;
-      onChange({ ...auth, state: "expired" });
-    }
-  }, [auth, countdown, onChange]);
-
-  useEffect(() => {
-    if (auth.state === "expired" && !wasExpiredRef.current) {
-      wasExpiredRef.current = true;
-      regenerateRef.current?.focus();
-    }
-    if (auth.state !== "expired") {
-      wasExpiredRef.current = false;
-    }
-  }, [auth.state]);
-
-  async function begin() {
-    setBusy(true);
-    setFailure(null);
-    const result = await api.beginUserAuth(profileName);
-    setBusy(false);
-    if (result.ok) {
-      onChange(result.data);
-      setExpanded(true);
-    } else {
-      setFailure(result);
-    }
-  }
-
-  async function poll() {
-    setBusy(true);
-    const result = await api.pollUserAuth(profileName);
-    setBusy(false);
-    if (result.ok) {
-      onChange(result.data);
-      if (result.data.state === "authorized") {
-        setExpanded(false);
-      }
-    } else {
-      setFailure(result);
-    }
-  }
-
-  function copyCode() {
-    void navigator.clipboard?.writeText(auth.userCode).catch(() => {});
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
-  }
-
-  function clearAuth() {
-    onChange({ ...EMPTY_AUTH });
-  }
-
-  if (auth.state === "authorized" && !expanded) {
-    return (
-      <div className="cloud-agent-auth-summary" role="status">
-        <span>
-          {auth.userName && auth.expiryLabel
-            ? t("authAuthorized", { name: auth.userName, expiry: auth.expiryLabel })
-            : t("authAuthorizedGeneric")}
-        </span>
-        <button type="button" className="cloud-agent-text-button" onClick={clearAuth}>
-          {t("authRevoke")}
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <details
-      className={`cloud-agent-auth${expanded ? " open" : ""}`}
-      open={expanded}
-      onToggle={(event) => setExpanded(event.currentTarget.open)}
-    >
-      <summary>
-        <span className="cloud-agent-auth-title">
-          {t("authTitle")}
-          <span className="cloud-agent-optional">{t("optional")}</span>
-        </span>
-      </summary>
-      <p className="cloud-agent-auth-body">{t("authBody")}</p>
-      {failure ? (
-        <p className="cloud-agent-auth-error" role="alert">
-          {failure.code === "tool_unavailable" ? t("authUnavailable") : failure.message}
-        </p>
-      ) : null}
-      {auth.state === "idle" ? (
-        <div className="cloud-agent-auth-idle">
-          <span>{t("authIdleHint")}</span>
-          <button
-            type="button"
-            className="cloud-agent-secondary"
-            disabled={busy}
-            onClick={() => void begin()}
-          >
-            {t("railAuthorizeUser")}
-          </button>
-        </div>
-      ) : null}
-      {auth.state === "waiting" ? (
-        <div className="cloud-agent-auth-waiting">
-          <div className="cloud-agent-qr">
-            {auth.qrDataUrl ? (
-              <img src={auth.qrDataUrl} alt={t("authQrAlt")} />
-            ) : (
-              <span className="cloud-agent-qr-placeholder" aria-hidden="true" />
-            )}
-          </div>
-          <div className="cloud-agent-auth-detail">
-            <p>{t("authScan")}</p>
-            <p className="cloud-agent-auth-scope">{t("authScope")}</p>
-            <div className="cloud-agent-auth-code">
-              <code>{auth.userCode}</code>
-              <button type="button" className="cloud-agent-text-button" onClick={copyCode}>
-                {copied ? t("copied") : t("authCopy")}
-              </button>
-            </div>
-            {auth.verificationUrl ? (
-              <a
-                className="cloud-agent-auth-link"
-                href={auth.verificationUrl}
-                target="_blank"
-                rel="noopener"
-              >
-                {auth.verificationUrl}
-              </a>
-            ) : null}
-            <p className="cloud-agent-auth-countdown" aria-live="off">
-              {t("authWaiting", { time: formatCountdown(countdown) })}
-            </p>
-          </div>
-        </div>
-      ) : null}
-      {auth.state === "expired" ? (
-        <div className="cloud-agent-auth-expired">
-          <p className="cloud-agent-auth-alert" role="status" aria-live="polite">
-            {t("authExpired")}
-          </p>
-          <p>{t("authExpiredBody")}</p>
-          <div className="cloud-agent-auth-expired-actions">
-            <button
-              ref={regenerateRef}
-              type="button"
-              className="cloud-agent-secondary"
-              disabled={busy}
-              onClick={() => void begin()}
-            >
-              {t("authRegenerate")}
-            </button>
-            <span className="cloud-agent-auth-hint">{t("authRegenerateHint")}</span>
-            <button type="button" className="cloud-agent-text-button" onClick={clearAuth}>
-              {t("authSkip")}
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {auth.state === "waiting" ? (
-        <div className="cloud-agent-auth-footer">
-          <button type="button" className="cloud-agent-text-button" onClick={clearAuth}>
-            {t("authSkip")}
-          </button>
-          <button type="button" className="cloud-agent-primary" disabled>
-            {t("authWaitingButton")}
-          </button>
-          <button
-            type="button"
-            className="cloud-agent-text-button"
-            disabled={busy}
-            onClick={() => void poll()}
-          >
-            {t("refresh")}
-          </button>
-        </div>
-      ) : null}
-    </details>
   );
 }

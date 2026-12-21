@@ -146,7 +146,7 @@ test("resumeInstance degrades to a typed failure when the bridge is missing", as
   }
 });
 
-test("spawnInstance keeps the pending status returned for an async spawn", async () => {
+test("spawnInstance returns the created thread id and ignores other fields", async () => {
   const api = createCloudAgentBridgeApi({
     spawnCloudAgentInstance: async () => ({
       ok: true,
@@ -156,15 +156,15 @@ test("spawnInstance keeps the pending status returned for an async spawn", async
   const result = await api.spawnInstance({ name: "客服助手", description: "" });
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.data, { threadId: "spawn-1", status: "pending" });
+    assert.deepEqual(result.data, { threadId: "spawn-1" });
   }
 });
 
-test("spawnInstance omits status when a legacy bridge returns only threadId", async () => {
+test("spawnInstance accepts a snake_case thread id", async () => {
   const api = createCloudAgentBridgeApi({
     spawnCloudAgentInstance: async () => ({
       ok: true,
-      structured: { threadId: "thread-1" },
+      structured: { thread_id: "thread-1" },
     }),
   });
   const result = await api.spawnInstance({ name: "客服助手", description: "" });

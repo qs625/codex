@@ -42,9 +42,8 @@ test("threads without a remote connection keep the local stdio client", async ()
   const { calls, localClient, registry } = fakeClients();
   const router = createThreadTransportRouter({ localClient, registry });
   assert.equal(router.isRemoteThread("local-1"), false);
-  assert.equal(router.clientFor("local-1"), localClient);
-  assert.equal(router.clientFor(null), localClient);
-  assert.equal(router.clientFor(undefined), localClient);
+  assert.equal(router.isRemoteThread(null), false);
+  assert.equal(router.isRemoteThread(undefined), false);
   await router.request("local-1", "thread/read", { threadId: "local-1" });
   assert.deepEqual(calls, [
     { kind: "local", method: "thread/read", params: { threadId: "local-1" } },
@@ -52,13 +51,12 @@ test("threads without a remote connection keep the local stdio client", async ()
 });
 
 test("registered cloud threads route every request to their remote client", async () => {
-  const { calls, remote, registry } = fakeClients();
+  const { calls, registry } = fakeClients();
   const router = createThreadTransportRouter({
     localClient: fakeClients().localClient,
     registry,
   });
   assert.equal(router.isRemoteThread("cloud-1"), true);
-  assert.equal(router.clientFor("cloud-1"), remote);
   for (const [method, params] of [
     ["thread/read", { threadId: "cloud-1", includeTurns: true }],
     ["thread/input", { threadId: "cloud-1", input: [] }],
@@ -132,10 +130,10 @@ test("answering a remote server request that is no longer pending fails instead 
   assert.deepEqual(calls, []);
 });
 
-test("rememberRemoteThread marks a thread known even after its connection drops", () => {
-  const { registry } = fakeClients();
+test("rememberRemoteThread marks a thread known even after its connection drops", async () => {
+  const { calls, localClient, registry } = fakeClients();
   const router = createThreadTransportRouter({
-    localClient: fakeClients().localClient,
+    localClient,
     registry,
   });
   assert.equal(router.isRemoteThread("cloud-1"), true);
@@ -148,15 +146,17 @@ test("rememberRemoteThread marks a thread known even after its connection drops"
   assert.equal(router.isKnownRemoteThread("cloud-1"), true);
   assert.equal(router.isRemoteThread("cloud-1"), true);
 
-  const disconnectedLocal = fakeClients().localClient;
   const disconnected = createThreadTransportRouter({
-    localClient: disconnectedLocal,
+    localClient,
     registry: { ...registry, clientFor: () => null },
   });
   disconnected.rememberRemoteThread("cloud-2");
   assert.equal(disconnected.isKnownRemoteThread("cloud-2"), true);
   assert.equal(disconnected.isRemoteThread("cloud-2"), false);
-  assert.equal(disconnected.clientFor("cloud-2"), disconnectedLocal);
+  await disconnected.request("cloud-2", "thread/read", { threadId: "cloud-2" });
+  assert.deepEqual(calls, [
+    { kind: "local", method: "thread/read", params: { threadId: "cloud-2" } },
+  ]);
 });
 
 test("rememberRemoteThread ignores empty and non-string ids", () => {

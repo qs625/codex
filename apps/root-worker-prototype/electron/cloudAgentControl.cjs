@@ -187,13 +187,6 @@ function createCloudAgentApi(options = {}) {
       }
       return { ok: true, structured: response.data, content: [] };
     },
-    listProfiles: async () => {
-      const response = await call("/api/profiles");
-      if (!response.ok) {
-        return response;
-      }
-      return { ok: true, structured: response.data, content: [] };
-    },
     // TRAE builtin model catalog served by the control service's model proxy
     // (GET /api/model-proxy/v1/models). The response body is passed through
     // verbatim: this process only handles HTTP and typed ok/error results; the
@@ -363,26 +356,10 @@ function createCloudAgentApi(options = {}) {
         content: [],
       };
     },
-    // The control service does not expose Feishu user OAuth yet. Keep the
-    // typed "not shipped yet" result so the UI can show an unavailable hint.
-    beginUserAuth: async () =>
-      typedError(
-        "tool_unavailable",
-        "control service does not expose lark_auth_login yet",
-        { tool: "lark_auth_login" },
-      ),
-    pollUserAuth: async () =>
-      typedError(
-        "tool_unavailable",
-        "control service does not expose lark_auth_login yet",
-        { tool: "lark_auth_login" },
-      ),
   };
 }
 
 module.exports = {
-  controlConfigPath,
-  controlMcpUrl,
   createCloudAgentApi,
   resolveControlConfig,
 };

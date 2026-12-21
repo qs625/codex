@@ -48,7 +48,6 @@ export type CloudThreadConnectionSnapshot = {
 
 export type CloudThreadConnectOutcome = {
   ok: boolean;
-  threadId: string;
   code?: string;
 };
 
@@ -143,11 +142,11 @@ export function createCloudThreadConnectionController(options: {
   async function connect(threadId: string): Promise<CloudThreadConnectOutcome> {
     const id = threadId.trim();
     if (!id) {
-      return { ok: false, threadId: id, code: "invalid_thread_id" };
+      return { ok: false, code: "invalid_thread_id" };
     }
     const existing = snapshot.connections[id];
     if (existing?.status === "connecting" || existing?.status === "connected") {
-      return { ok: true, threadId: id };
+      return { ok: true };
     }
     setConnections((current) =>
       setCloudThreadConnection(
@@ -164,7 +163,7 @@ export function createCloudThreadConnectionController(options: {
           applyCloudThreadConnectFailure("unreachable"),
         ),
       );
-      return { ok: false, threadId: id, code: "unreachable" };
+      return { ok: false, code: "unreachable" };
     }
     let result;
     try {
@@ -189,7 +188,7 @@ export function createCloudThreadConnectionController(options: {
           ? snapshot.threadIds
           : [...snapshot.threadIds, id],
       );
-      return { ok: true, threadId: id };
+      return { ok: true };
     }
     const code = typeof result?.code === "string" && result.code ? result.code : "connect_failed";
     setConnections((current) =>
@@ -201,7 +200,6 @@ export function createCloudThreadConnectionController(options: {
     );
     return {
       ok: false,
-      threadId: id,
       code,
     };
   }

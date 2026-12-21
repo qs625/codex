@@ -1915,7 +1915,6 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
     }
     return result;
   });
-  registerIpcHandler("codex:cloudAgent:profiles", () => cloudAgentApi.listProfiles());
   registerIpcHandler("codex:cloudAgent:builtinModels", () =>
     cloudAgentApi.listBuiltinModels(),
   );
@@ -1932,12 +1931,6 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   );
   registerIpcHandler("codex:cloudAgent:resume", (threadId) =>
     cloudAgentApi.resumeInstance(threadId),
-  );
-  registerIpcHandler("codex:cloudAgent:authBegin", (profileName) =>
-    cloudAgentApi.beginUserAuth(profileName),
-  );
-  registerIpcHandler("codex:cloudAgent:authPoll", (profileName) =>
-    cloudAgentApi.pollUserAuth(profileName),
   );
 }
 

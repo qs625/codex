@@ -2,10 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles.css";
 import { CloudAgentCreateDialog } from "../components/CloudAgentCreateDialog";
-import {
-  CloudAgentCreateWizard,
-  UserAuthCard,
-} from "../components/CloudAgentCreateWizard";
+import { CloudAgentCreateWizard } from "../components/CloudAgentCreateWizard";
 import { LocaleProvider } from "../i18n/react";
 import type { CloudAgentApi, CloudAgentRow } from "../lib/cloudAgent";
 
@@ -17,7 +14,6 @@ const rows: CloudAgentRow[] = [
     name: "客服助手",
     status: "running",
     statusLabel: "运行中",
-    userExpiryLabel: "",
     errorMessage: "",
   },
   {
@@ -25,7 +21,6 @@ const rows: CloudAgentRow[] = [
     name: "数据小助",
     status: "running",
     statusLabel: "运行中",
-    userExpiryLabel: "6 天后过期",
     errorMessage: "",
   },
   {
@@ -33,7 +28,6 @@ const rows: CloudAgentRow[] = [
     name: "值班助手",
     status: "running",
     statusLabel: "运行中",
-    userExpiryLabel: "已过期",
     errorMessage: "",
   },
   {
@@ -41,7 +35,6 @@ const rows: CloudAgentRow[] = [
     name: "发布机器人",
     status: "stopped",
     statusLabel: "已停止",
-    userExpiryLabel: "",
     errorMessage: "",
   },
 ];
@@ -72,7 +65,6 @@ const spawnInputs: unknown[] = [];
 
 const api: CloudAgentApi = {
   listInstances: async () => ({ ok: true, data: rows }),
-  listProfiles: async () => ({ ok: true, data: [] }),
   listBuiltinModels: async () => ({
     ok: true,
     data: [
@@ -144,57 +136,12 @@ const api: CloudAgentApi = {
     calls.push(`resume:${threadId}`);
     return { ok: true, data: { threadId, status: "running", resumed: true } };
   },
-  beginUserAuth: async () => ({
-    ok: true,
-    data: {
-      state: "waiting",
-      verificationUrl: "https://accounts.feishu.cn/oauth/v1/device/verify",
-      userCode: "8QK2-4F7D",
-      qrDataUrl: null,
-      expiresInSec: 298,
-      userName: null,
-      expiryLabel: null,
-    },
-  }),
-  pollUserAuth: async () => ({
-    ok: true,
-    data: {
-      state: "waiting",
-      verificationUrl: "https://accounts.feishu.cn/oauth/v1/device/verify",
-      userCode: "8QK2-4F7D",
-      qrDataUrl: null,
-      expiresInSec: 298,
-      userName: null,
-      expiryLabel: null,
-    },
-  }),
 };
 
 function Harness() {
-  const [auth, setAuth] = useState({
-    state: "expired" as const,
-    verificationUrl: "",
-    userCode: "8QK2-4F7D",
-    qrDataUrl: null,
-    expiresInSec: 0,
-    userName: null,
-    expiryLabel: null,
-  });
   const [open, setOpen] = useState(
     mode === "wizard" || mode === "wizardOpenLink" || mode === "wizardPartial",
   );
-  if (mode === "authExpired") {
-    return (
-      <div className="cloud-agent-console">
-        <UserAuthCard
-          api={api}
-          auth={auth}
-          profileName="morpheus-bot-a7f3"
-          onChange={(next) => setAuth(next as typeof auth)}
-        />
-      </div>
-    );
-  }
   const onCreated = (failure?: unknown, threadId?: string) => {
     (window as unknown as { cloudAgentCreated: unknown }).cloudAgentCreated = {
       failure,

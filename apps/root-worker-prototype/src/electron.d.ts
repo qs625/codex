@@ -135,14 +135,10 @@ declare global {
       }>;
       setUiLocale: (locale: "en" | "zh-CN") => Promise<{ locale: "en" | "zh-CN" }>;
       listCloudAgentInstances: () => Promise<unknown>;
-      listCloudAgentProfiles: () => Promise<unknown>;
       listCloudAgentBuiltinModels: () => Promise<unknown>;
       spawnCloudAgentInstance: (input: {
         name: string;
         description: string;
-        profileName?: string;
-        appId?: string;
-        appSecret?: string;
         botSetupId?: string;
         builtinModel?: string;
         reasoningEffort?: string;
@@ -153,8 +149,6 @@ declare global {
       pollCloudAgentBotSetup: (setupId: string) => Promise<unknown>;
       deleteCloudAgentInstance: (threadId: string) => Promise<unknown>;
       resumeCloudAgentInstance: (threadId: string) => Promise<unknown>;
-      beginCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
-      pollCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
       // Cloud transport: sign in once, then open one remote app-server
       // connection per cloud thread. Typed results only; no secret ever comes
       // back to the renderer.

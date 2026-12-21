@@ -101,7 +101,6 @@ const invokeChannels = {
     "codex:cloudAgent:",
     `
       listCloudAgentInstances:instances
-      listCloudAgentProfiles:profiles
       listCloudAgentBuiltinModels:builtinModels
       spawnCloudAgentInstance:spawn
       getCloudAgentInstance:get
@@ -109,8 +108,6 @@ const invokeChannels = {
       pollCloudAgentBotSetup:botSetupPoll
       deleteCloudAgentInstance:delete
       resumeCloudAgentInstance:resume
-      beginCloudAgentUserAuth:authBegin
-      pollCloudAgentUserAuth:authPoll
     `,
   ),
   ...invokeChannelGroup(
