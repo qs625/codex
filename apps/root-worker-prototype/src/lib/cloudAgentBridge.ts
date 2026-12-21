@@ -24,6 +24,7 @@ type Bridge = {
   pollCloudAgentBotSetup?: (setupId: string) => Promise<unknown>;
   sendCloudAgentInput?: (threadId: string, text: string) => Promise<unknown>;
   readCloudAgentConversation?: (threadId: string) => Promise<unknown>;
+  deleteCloudAgentInstance?: (threadId: string) => Promise<unknown>;
   beginCloudAgentUserAuth?: (profileName: string) => Promise<unknown>;
   pollCloudAgentUserAuth?: (profileName: string) => Promise<unknown>;
 };
@@ -194,6 +195,26 @@ export function createCloudAgentBridgeApi(
             : Promise.resolve(undefined),
         ),
         (structured) => structured,
+      ),
+    deleteInstance: async (threadId) =>
+      map(
+        await invoke(() =>
+          bridge?.deleteCloudAgentInstance
+            ? bridge.deleteCloudAgentInstance(threadId)
+            : Promise.resolve(undefined),
+        ),
+        (structured) => {
+          const value = (structured ?? {}) as Record<string, unknown>;
+          return {
+            threadId:
+              typeof value.threadId === "string"
+                ? value.threadId
+                : typeof value.thread_id === "string"
+                  ? value.thread_id
+                  : threadId,
+            deleted: value.deleted === true,
+          };
+        },
       ),
     beginUserAuth: async (profileName) =>
       map(

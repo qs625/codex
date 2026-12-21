@@ -291,6 +291,33 @@ function createCloudAgentApi(options = {}) {
       }
       return { ok: true, structured: response.data, content: [] };
     },
+    // Deletes one cloud instance through the control service's protected
+    // console route. The session cookie is the only credential: the service
+    // enforces ownership (404 for another owner's instance, 401 when signed
+    // out) and the delete is idempotent for a missing instance.
+    deleteInstance: async (threadId) => {
+      const id = trimmed(threadId);
+      if (!id) {
+        return typedError("invalid_thread_id", "A thread id is required.");
+      }
+      const response = await call(
+        `/api/instances/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) {
+        return response;
+      }
+      const data = response.data ?? {};
+      return {
+        ok: true,
+        structured: {
+          ok: data.ok !== false,
+          threadId: trimmed(data.threadId) || id,
+          deleted: data.deleted === true,
+        },
+        content: [],
+      };
+    },
     // The control service does not expose Feishu user OAuth yet. Keep the
     // typed "not shipped yet" result so the UI can show an unavailable hint.
     beginUserAuth: async () =>

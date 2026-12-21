@@ -148,6 +148,7 @@ declare global {
       pollCloudAgentBotSetup: (setupId: string) => Promise<unknown>;
       sendCloudAgentInput: (threadId: string, text: string) => Promise<unknown>;
       readCloudAgentConversation: (threadId: string) => Promise<unknown>;
+      deleteCloudAgentInstance: (threadId: string) => Promise<unknown>;
       beginCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
       pollCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
       // Cloud transport: sign in once, then open one remote app-server

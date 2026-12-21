@@ -107,6 +107,7 @@ const invokeChannels = {
       pollCloudAgentBotSetup:botSetupPoll
       sendCloudAgentInput:send
       readCloudAgentConversation:read
+      deleteCloudAgentInstance:delete
       beginCloudAgentUserAuth:authBegin
       pollCloudAgentUserAuth:authPoll
     `,

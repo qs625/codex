@@ -566,6 +566,15 @@ function App() {
   const cloudThreadConnectionsRef = useRef(cloudThreadConnections);
   cloudThreadConnectionsRef.current = cloudThreadConnections;
   const [cloudThreadLoginPending, setCloudThreadLoginPending] = useState(false);
+  const [cloudDeletingThreadIds, setCloudDeletingThreadIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const cloudDeletingThreadIdsRef = useRef<Set<string>>(new Set());
+  cloudDeletingThreadIdsRef.current = cloudDeletingThreadIds;
+  const [cloudDeleteError, setCloudDeleteError] = useState<{
+    threadId: string;
+    message: string;
+  } | null>(null);
   // Cloud thread ids are remembered once seen so a thread keeps its cloud
   // identity (and stays out of the local tree) even after the list is cleared
   // on logout or a transient list failure.
@@ -2157,7 +2166,10 @@ function App() {
     });
   }
 
-  function removeThreadLocally(threadIds: Iterable<string>) {
+  function removeThreadLocally(
+    threadIds: Iterable<string>,
+    options: { pickSelection?: (remaining: Thread[]) => string | null } = {},
+  ) {
     const threadIdSet = new Set(threadIds);
     for (const threadId of threadIdSet) {
       threadSubscriptionRef.current.forget(threadId);
@@ -2202,9 +2214,12 @@ function App() {
     removeUserInputRequestThreads(threadIdSet);
     setThreads((current) => {
       const next = current.filter((thread) => !threadIdSet.has(thread.id));
+      const pickSelection = options.pickSelection;
       setSelectedThreadId((selected) =>
         selected && threadIdSet.has(selected)
-          ? (pickInitialLocalThread(next)?.id ?? null)
+          ? pickSelection
+            ? pickSelection(next)
+            : (pickInitialLocalThread(next)?.id ?? null)
           : selected,
       );
       return next;
@@ -3268,6 +3283,70 @@ function App() {
     } finally {
       setCloudThreadLoginPending(false);
     }
+  }
+
+  /// Deletes one cloud instance through the control service (owner-checked
+  /// server-side). On success the thread is disconnected, its conversation tab
+  /// is closed, and the list is refreshed. 401 -> sign-in prompt, 404 -> not
+  /// found/not owned; never retried automatically.
+  async function deleteCloudThread(threadId: string) {
+    const id = threadId.trim();
+    if (!id || cloudDeletingThreadIdsRef.current.has(id)) {
+      return;
+    }
+    setCloudDeleteError(null);
+    setCloudDeletingThreadIds((current) => new Set([...current, id]));
+    let result;
+    try {
+      result = await cloudAgentApiRef.current.deleteInstance(id);
+    } catch {
+      result = { ok: false, code: "delete_failed", message: "" } as const;
+    }
+    if (!result.ok) {
+      const code = result.code ?? "";
+      const status = "status" in result ? result.status : undefined;
+      const message =
+        code === "login_required" || code === "unauthorized"
+          ? tCloud("deleteLoginRequired")
+          : code === "not_found" || status === 404
+            ? tCloud("deleteNotFound")
+            : result.message || tCloud("deleteFailed");
+      setCloudDeletingThreadIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      setCloudDeleteError({ threadId: id, message });
+      return;
+    }
+    // Disconnect first so the remote socket stops before the row disappears.
+    await cloudThreadConnectionsRef.current.disconnect(id);
+    setKnownCloudThreadIds((current) => {
+      if (!current.has(id)) {
+        return current;
+      }
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+    const cloudIdsAfterDelete = new Set(cloudThreadIdsRef.current);
+    cloudIdsAfterDelete.delete(id);
+    removeThreadLocally([id], {
+      pickSelection: (remaining) =>
+        pickInitialLocalThread(
+          remaining.filter((thread) => !cloudIdsAfterDelete.has(thread.id)),
+        )?.id ?? null,
+    });
+    const tabId = conversationWorkspaceTabId(id);
+    if (workspaceTabsRef.current.some((tab) => tab.id === tabId)) {
+      closeWorkspaceTab(tabId);
+    }
+    setCloudDeletingThreadIds((current) => {
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+    cloudAgentSnapshot.reload();
   }
 
   /// A cloud thread is only hydrated from its remote app-server once the main
@@ -5261,6 +5340,10 @@ function App() {
                 }
                 onSelect={(threadId) => openCloudThread(threadId)}
                 onRetry={cloudAgentSnapshot.reload}
+                onDelete={(threadId) => void deleteCloudThread(threadId)}
+                deletingThreadIds={cloudDeletingThreadIds}
+                deleteError={cloudDeleteError}
+                onDismissDeleteError={() => setCloudDeleteError(null)}
               />
             </Suspense>
           }
@@ -5523,6 +5606,10 @@ function App() {
                     snapshot={cloudAgentSnapshot}
                     onOpen={(threadId) => openCloudThread(threadId)}
                     onOpenCreate={() => setCloudAgentCreateDialogOpen(true)}
+                    onDelete={(threadId) => void deleteCloudThread(threadId)}
+                    deletingThreadIds={cloudDeletingThreadIds}
+                    deleteError={cloudDeleteError}
+                    onDismissDeleteError={() => setCloudDeleteError(null)}
                   />
                 </Suspense>
               </div>

@@ -327,6 +327,94 @@ test("sendInput and readConversation reject an empty thread id before calling th
   assert.equal(calls, 0);
 });
 
+test("deleteInstance sends DELETE /api/instances/{id} with the session cookie", async () => {
+  const { requests, fetchImpl } = recordingFetch(
+    jsonResponse({ ok: true, threadId: "thread/1", deleted: true }),
+  );
+  const result = await apiWithSession(fetchImpl).deleteInstance("thread/1");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, {
+    ok: true,
+    threadId: "thread/1",
+    deleted: true,
+  });
+  assert.deepEqual(result.content, []);
+  assert.equal(requests.length, 1);
+  assert.equal(
+    requests[0].url,
+    "https://control.example/morpheus/api/instances/thread%2F1",
+  );
+  assert.equal(requests[0].init.method, "DELETE");
+  assert.equal(
+    requests[0].init.headers.Cookie,
+    "morpheus_session=session-cookie",
+  );
+  assert.equal("body" in requests[0].init, false);
+});
+
+test("deleteInstance treats an already-missing instance as an idempotent success", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse({ ok: true, threadId: "thread-gone", deleted: false }),
+  );
+  const result = await api.deleteInstance("thread-gone");
+  assert.equal(result.ok, true);
+  assert.equal(result.structured.deleted, false);
+  assert.equal(result.structured.threadId, "thread-gone");
+});
+
+test("deleteInstance maps 401 to login_required without leaking the session cookie", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "unauthorized", message: "no session" }, { status: 401 }),
+  );
+  const result = await api.deleteInstance("thread-1");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "login_required");
+  assert.equal(JSON.stringify(result).includes("session-cookie"), false);
+});
+
+test("deleteInstance maps 404 (not owned / missing) to a typed failure", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "not_found", message: "not found" }, { status: 404 }),
+  );
+  const result = await api.deleteInstance("thread-1");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "not_found");
+  assert.equal(result.status, 404);
+});
+
+test("deleteInstance maps network failures to unreachable and timeouts to timeout", async () => {
+  const unreachable = await apiWithSession(async () => {
+    throw new TypeError("fetch failed");
+  }).deleteInstance("thread-1");
+  assert.equal(unreachable.ok, false);
+  assert.equal(unreachable.code, "unreachable");
+
+  const timeout = await apiWithSession(
+    async (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => {
+          const error = new Error("aborted");
+          error.name = "AbortError";
+          reject(error);
+        });
+      }),
+    { timeoutMs: 20 },
+  ).deleteInstance("thread-1");
+  assert.equal(timeout.ok, false);
+  assert.equal(timeout.code, "timeout");
+});
+
+test("deleteInstance rejects an empty thread id before calling the service", async () => {
+  let calls = 0;
+  const api = apiWithSession(async () => {
+    calls += 1;
+    return jsonResponse({});
+  });
+  assert.equal((await api.deleteInstance("")).code, "invalid_thread_id");
+  assert.equal((await api.deleteInstance("   ")).code, "invalid_thread_id");
+  assert.equal(calls, 0);
+});
+
 test("user auth tools report tool_unavailable without calling the control service", async () => {
   let calls = 0;
   const api = apiWithSession(async () => {

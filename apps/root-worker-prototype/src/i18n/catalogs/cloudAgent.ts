@@ -47,6 +47,12 @@ export const en = {
   rowMenu: "More actions",
   menuOpenInFeishu: "Open in Feishu",
   menuCopyThreadId: "Copy thread id",
+  deleteAgent: "Delete cloud Agent",
+  deleteAgentNamed: "Delete cloud Agent {{name}}",
+  deleting: "Deleting",
+  deleteFailed: "Could not delete the cloud Agent. Try again.",
+  deleteLoginRequired: "Sign in to the cloud service, then try deleting again.",
+  deleteNotFound: "This cloud Agent no longer exists or belongs to another account.",
   copied: "Copied",
   emptyTitle: "Instance list is not available yet",
   emptyBody:
@@ -146,7 +152,6 @@ export const en = {
   authIdleHint: "Not authorized yet. The agent replies as its bot.",
   authUnavailable: "User authorization service is pending in the control service.",
   confirmTitle: "Confirm",
-  confirmBody: "The instance will be created by the control service.",
   confirmName: "Name",
   confirmDescription: "Description",
   confirmBot: "Feishu bot",
@@ -154,10 +159,6 @@ export const en = {
   willGet: "What you get",
   endpoint: "Endpoint",
   startTitle: "Start",
-  startBody:
-    "spawn_instance creates the sandbox instance and its own thread; the bot binding is written onto that thread.",
-  startNoStop:
-    "The control service has no stop / delete tools yet. A successful start goes straight to the list; stopping waits for the backend.",
   startButton: "Start Agent",
   starting: "Starting…",
   retryUnavailable:
@@ -255,6 +256,12 @@ export const zhCN = {
   rowMenu: "更多操作",
   menuOpenInFeishu: "在飞书打开",
   menuCopyThreadId: "复制 thread id",
+  deleteAgent: "删除云端 Agent",
+  deleteAgentNamed: "删除云端 Agent {{name}}",
+  deleting: "删除中",
+  deleteFailed: "删除云端 Agent 失败，请重试。",
+  deleteLoginRequired: "请先登录云端服务后再删除。",
+  deleteNotFound: "该云端 Agent 不存在或不属于当前账号。",
   copied: "已复制",
   emptyTitle: "列表能力待中心服务补齐",
   emptyBody:
@@ -353,7 +360,6 @@ export const zhCN = {
   authIdleHint: "尚未授权，agent 只以 bot 身份回复。",
   authUnavailable: "user 授权服务待中心服务补齐。",
   confirmTitle: "确认信息",
-  confirmBody: "创建后实例由中心服务托管。",
   confirmName: "名称",
   confirmDescription: "说明",
   confirmBot: "飞书 bot",
@@ -361,10 +367,6 @@ export const zhCN = {
   willGet: "创建后会得到",
   endpoint: "端点",
   startTitle: "启动",
-  startBody:
-    "调用 spawn_instance 创建沙箱实例与独立 thread，绑定关系写到该 thread 上。",
-  startNoStop:
-    "当前中心服务还没有 stop / delete 工具，创建成功后会直接进入列表；停止能力要等后端补齐。",
   startButton: "启动 Agent",
   starting: "正在启动…",
   retryUnavailable:

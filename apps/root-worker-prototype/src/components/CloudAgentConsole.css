@@ -426,6 +426,19 @@
   background: rgba(0, 0, 0, 0.05);
 }
 
+.cloud-agent-menu-item-danger {
+  color: #b91c1c;
+}
+
+.cloud-agent-menu-item-danger:hover {
+  background: rgba(185, 28, 28, 0.08);
+}
+
+.cloud-agent-menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .cloud-agent-cards {
   display: none;
 }
@@ -538,7 +551,7 @@
   min-height: 32px;
   margin-left: calc(var(--cloud-guide-x) + 1px);
   box-sizing: border-box;
-  padding: 4px 8px 4px 7px;
+  padding: 4px 30px 4px 7px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -619,6 +632,57 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Hover/focus-only delete button, matching the local tree's .tree-delete-button:
+   hidden until the row is hovered or keyboard-focused, red on hover. */
+.cloud-agent-sidebar-delete {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #a8a29e;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.cloud-agent-sidebar-delete svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cloud-agent-sidebar-row:hover + .cloud-agent-sidebar-delete,
+.cloud-agent-sidebar-row:focus-visible + .cloud-agent-sidebar-delete,
+.cloud-agent-sidebar-delete:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cloud-agent-sidebar-delete:hover,
+.cloud-agent-sidebar-delete:focus-visible {
+  background: rgba(185, 28, 28, 0.1);
+  color: #b91c1c;
+  outline: none;
+}
+
+.cloud-agent-sidebar-delete:disabled {
+  opacity: 0.5;
+  pointer-events: auto;
+  cursor: default;
+}
+
 
 .cloud-agent-sidebar-row:focus-visible {
   outline: 2px solid #3b6ef5;
@@ -967,11 +1031,6 @@
   color: #78716c;
   font-size: 12.5px;
   line-height: 1.6;
-}
-
-.cloud-agent-start-note {
-  padding-left: 10px;
-  border-left: 2px solid rgba(0, 0, 0, 0.14);
 }
 
 .cloud-agent-radio-card {
