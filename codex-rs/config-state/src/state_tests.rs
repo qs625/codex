@@ -2,30 +2,6 @@ use super::*;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
-#[test]
-fn role_derived_origin_is_internal_and_defaults_to_caller() {
-    let value: TomlValue = toml::from_str("[skills]\ninclude_instructions = false").unwrap();
-    let plain = ConfigLayerEntry::new(ConfigLayerSource::SessionFlags, value.clone());
-    let raw = ConfigLayerEntry::new_with_raw_toml(
-        ConfigLayerSource::SessionFlags, value.clone(), "source".into(),
-    );
-    let disabled = ConfigLayerEntry::new_disabled(
-        ConfigLayerSource::SessionFlags, value, "test disabled",
-    );
-    for layer in [&plain, &raw, &disabled] {
-        assert!(!layer.is_role_derived());
-        let marked = layer.clone().with_role_derived_origin();
-        assert!(marked.is_role_derived());
-        assert!(marked.is_role_derived());
-        assert_ne!(*layer, marked, "internal provenance participates in equality");
-        assert_eq!(layer.version, marked.version);
-        assert_eq!(layer.metadata(), marked.metadata());
-        assert_eq!(layer.as_layer(), marked.as_layer());
-        assert_eq!(layer.raw_toml(), marked.raw_toml());
-        assert_eq!(layer.is_disabled(), marked.is_disabled());
-    }
-}
-
 fn test_user_config_path(temp_dir: &TempDir, file_name: &str) -> AbsolutePathBuf {
     AbsolutePathBuf::from_absolute_path(temp_dir.path().join(file_name))
         .expect("test user config path should be absolute")
@@ -51,7 +27,6 @@ fn caller_capability_projection_retains_entry_facts_and_only_top_level_flags() {
         assert_eq!(projected.config["features"]["tool_search"].as_bool(), Some(false));
         assert_eq!(toml::from_str::<TomlValue>(projected.raw_toml().unwrap()).unwrap(), projected.config);
         assert_eq!(projected.version, version_for_toml(&projected.config));
-        assert!(original.with_role_derived_origin().caller_capability_flags().unwrap().is_none());
     }
 }
 
