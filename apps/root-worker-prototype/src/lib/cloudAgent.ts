@@ -6,13 +6,16 @@
 
 import { objectOrNull, stringOrNull, text } from "./shared";
 
-type CloudAgentStatus = "running" | "stopped" | "failed" | "unknown";
+type CloudAgentStatus = "pending" | "running" | "stopped" | "failed" | "unknown";
 type CloudAgentIdentity = "bot" | "bot+user" | "unknown";
 export type CloudAgentFilter = "all" | "running" | "needs_auth" | "stopped";
 type CloudAgentTone = "ok" | "attention" | "stopped" | "failed" | "unknown";
 
 export type CloudAgentRow = {
   threadId: string;
+  /** Control-service placeholder id while a spawn is pending; maps the
+   *  creation-time id to the row once it is promoted to the real thread id. */
+  spawnId?: string;
   /** Optional client-visible parent instance id; absent means a root row. */
   parentThreadId?: string | null;
   sandboxSessionId: string;
@@ -87,6 +90,21 @@ export type CloudAgentBotSetupPoll = {
 
 export type CloudAgentCreateResult = {
   threadId: string;
+  /** "pending" when the control service accepted the spawn asynchronously. */
+  status?: string;
+};
+
+export type CloudAgentInstance = {
+  threadId: string;
+  spawnId: string;
+  status: CloudAgentStatus;
+  statusLabel: string;
+  error: string;
+  name: string;
+  description: string;
+  sandboxSessionId: string;
+  endpointUrl: string;
+  createdAt: string;
 };
 
 export type CloudAgentDeleteResult = {
@@ -116,6 +134,9 @@ export type CloudAgentApi = {
   listInstances: () => Promise<CloudAgentResult<CloudAgentRow[]>>;
   listProfiles: () => Promise<CloudAgentResult<CloudAgentProfile[]>>;
   spawnInstance: (input: CloudAgentSpawnInput) => Promise<CloudAgentResult<CloudAgentCreateResult>>;
+  /// Reads one instance row (GET /api/instances/{id}); used to poll a pending
+  /// spawn until it leaves pending.
+  getInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentInstance>>;
   startBotSetup: (name: string) => Promise<CloudAgentResult<CloudAgentBotSetupStart>>;
   pollBotSetup: (setupId: string) => Promise<CloudAgentResult<CloudAgentBotSetupPoll>>;
   /// Legacy control-service helpers kept for the bridge type. The desktop
@@ -130,6 +151,14 @@ export type CloudAgentApi = {
   pollUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
 };
 
+const PENDING = new Set([
+  "pending",
+  "creating",
+  "queued",
+  "provisioning",
+  "starting",
+  "创建中",
+]);
 const RUNNING = new Set(["running", "active", "运行中"]);
 const STOPPED = new Set(["stopped", "stopping", "已停止"]);
 // Startup failures land here. `unknown` stays reserved for values the client
@@ -150,6 +179,9 @@ function normalizeStatus(raw: unknown): {
 } {
   const value = text(raw);
   const lowered = value.toLowerCase();
+  if (PENDING.has(lowered) || PENDING.has(value)) {
+    return { status: "pending", statusRaw: value };
+  }
   if (RUNNING.has(lowered) || RUNNING.has(value)) {
     return { status: "running", statusRaw: value };
   }
@@ -179,6 +211,7 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
   const threadId = text(value.thread_id ?? value.threadId ?? value.id);
   return {
     threadId,
+    spawnId: text(value.spawn_id ?? value.spawnId) || undefined,
     parentThreadId: stringOrNull(
       value.parent_thread_id ?? value.parentThreadId ?? value.parent_instance_id ?? value.parentInstanceId,
     ),
@@ -199,8 +232,12 @@ export function normalizeRow(raw: unknown): CloudAgentRow {
       text(value.user_expiry_label ?? value.userExpiryLabel) === "已过期",
     createdAt: text(value.created_at ?? value.createdAt),
     feishuUrl: stringOrNull(value.feishu_url ?? value.feishuUrl),
-    errorCode: text(value.error_code ?? value.errorCode),
-    errorMessage: text(value.error_message ?? value.errorMessage),
+    errorCode: text(value.error_code ?? value.errorCode ?? value.code),
+    // The control service exposes a single non-secret `error` string on both
+    // list rows and the single-instance poll response.
+    errorMessage: text(
+      value.error_message ?? value.errorMessage ?? value.error,
+    ),
     messageDelivery:
       value.message_delivery === "delivered" || value.messageDelivery === "delivered"
         ? "delivered"
@@ -245,6 +282,9 @@ export function normalizeProfileList(payload: unknown): CloudAgentProfile[] {
 }
 
 export function cloudAgentTone(row: CloudAgentRow): CloudAgentTone {
+  if (row.status === "pending") {
+    return "unknown";
+  }
   if (row.status === "stopped") {
     return "stopped";
   }
@@ -283,10 +323,10 @@ export function filterCloudAgents(
     if (filter === "running" && row.status !== "running") {
       return false;
     }
-    if (filter === "needs_auth" && !isUserExpired(row)) {
+    if (filter === "stopped" && row.status !== "stopped") {
       return false;
     }
-    if (filter === "stopped" && row.status !== "stopped") {
+    if (filter === "needs_auth" && !isUserExpired(row)) {
       return false;
     }
     if (!needle) {
@@ -303,8 +343,29 @@ export function cloudAgentCounts(rows: readonly CloudAgentRow[]) {
   return {
     all: rows.length,
     running: rows.filter((row) => row.status === "running").length,
+    pending: rows.filter((row) => row.status === "pending").length,
     needsAuth: rows.filter(isUserExpired).length,
     stopped: rows.filter((row) => row.status === "stopped").length,
+  };
+}
+
+/// Normalizes the single-instance poll payload (GET /api/instances/{id}).
+/// Accepts either a flat row or one wrapped under `instance`.
+export function normalizeInstance(payload: unknown): CloudAgentInstance {
+  const outer = objectOrNull(payload) ?? {};
+  const value = objectOrNull(outer.instance) ?? outer;
+  const row = normalizeRow(value);
+  return {
+    threadId: row.threadId,
+    spawnId: row.spawnId ?? "",
+    status: row.status,
+    statusLabel: row.statusLabel,
+    error: row.errorMessage,
+    name: row.name,
+    description: text(value.description),
+    sandboxSessionId: row.sandboxSessionId,
+    endpointUrl: text(value.endpoint_url ?? value.endpointUrl),
+    createdAt: row.createdAt,
   };
 }
 

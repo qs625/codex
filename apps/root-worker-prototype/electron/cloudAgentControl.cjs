@@ -11,12 +11,12 @@ const { trimmed, typedError } = require("./textNormalize.cjs");
 const { DEFAULT_TIMEOUT_MS, requestControlJson } = require("./cloudControlHttp.cjs");
 const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 
-// Sandbox provisioning can take well over a minute (observed ~5-13s startup,
-// plus queueing). Give spawn its own budget so a slow start is not reported as
-// a failure that the user then retries into a duplicate instance. Resuming a
-// stopped instance rebuilds the sandbox the same way, so it shares the budget.
-const SPAWN_TIMEOUT_MS = 180_000;
-const RESUME_TIMEOUT_MS = SPAWN_TIMEOUT_MS;
+// Creating an instance is asynchronous on the control service: POST
+// /api/instances answers 202 with a pending placeholder id immediately and the
+// sandbox is provisioned in the background, so spawn uses the default HTTP
+// budget. Resuming a stopped instance still rebuilds the sandbox inline and
+// keeps its own long budget.
+const RESUME_TIMEOUT_MS = 180_000;
 const DEFAULT_MCP_PATH = "/mcp";
 const CONTROL_CONFIG_FILE = "cloud-control.json";
 
@@ -179,17 +179,6 @@ function createCloudAgentApi(options = {}) {
     });
   }
 
-  // Sandbox provisioning routinely outlives the default 20s RPC timeout; a
-  // timeout here would look like a failure while the instance is still coming
-  // up, inviting a duplicate spawn. Always use the spawn budget.
-  function callSpawn(pathname, body) {
-    return call(pathname, {
-      method: "POST",
-      body,
-      timeoutMs: SPAWN_TIMEOUT_MS,
-    });
-  }
-
   return {
     listInstances: async () => {
       const response = await call("/api/instances");
@@ -207,10 +196,13 @@ function createCloudAgentApi(options = {}) {
     },
     spawnInstance: async (input) => {
       const botSetupId = trimmed(input?.botSetupId);
-      const response = await callSpawn("/api/instances", {
-        name: trimmed(input?.name),
-        description: trimmed(input?.description),
-        ...(botSetupId ? { botSetupId, newBot: true } : {}),
+      const response = await call("/api/instances", {
+        method: "POST",
+        body: {
+          name: trimmed(input?.name),
+          description: trimmed(input?.description),
+          ...(botSetupId ? { botSetupId, newBot: true } : {}),
+        },
       });
       if (!response.ok) {
         return response;
@@ -230,11 +222,33 @@ function createCloudAgentApi(options = {}) {
       if (!threadId) {
         return typedError("invalid_response", "control service returned no threadId");
       }
+      // 202 { ok, threadId, status: "pending" } is the async spawn contract:
+      // the sandbox is still provisioning and the caller polls getInstance
+      // until the row leaves pending. A legacy synchronous response carries no
+      // status and means the instance is already running.
       return {
         ok: true,
-        structured: { threadId },
+        structured: {
+          threadId,
+          status: trimmed(data.status) || "running",
+        },
         content: [],
       };
+    },
+    // Reads one instance row (GET /api/instances/{id}). Used to poll a pending
+    // spawn until the control service reports running or failed. While the
+    // spawn is pending `threadId` is the placeholder spawn id; once running it
+    // is the real sandbox thread id.
+    getInstance: async (threadId) => {
+      const id = trimmed(threadId);
+      if (!id) {
+        return typedError("invalid_thread_id", "A thread id is required.");
+      }
+      const response = await call(`/api/instances/${encodeURIComponent(id)}`);
+      if (!response.ok) {
+        return response;
+      }
+      return { ok: true, structured: response.data ?? {}, content: [] };
     },
     startBotSetup: async (name) => {
       const response = await call("/api/bots/new", {

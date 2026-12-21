@@ -45,7 +45,7 @@ export function CloudThreadStatusBar({
 }: CloudThreadStatusBarProps) {
   const { t } = useI18n("cloudAgent");
   const state = resolveCloudThreadRowState({ row, connection, loggedIn });
-  const { readOnly, connection: current, canRetry } = state;
+  const { readOnly, creating, connection: current, canRetry } = state;
 
   if (!loggedIn) {
     return (
@@ -91,7 +91,11 @@ export function CloudThreadStatusBar({
           <span className="cloud-thread-status-dot disconnected" aria-hidden="true" />
           <span className="cloud-thread-status-text">
             {t("cloudThreadStopped")}
-            {resumeError ? ` · ${resumeError}` : ` · ${t("cloudThreadStoppedHint")}`}
+            {resumeError
+              ? ` · ${resumeError}`
+              : row?.errorMessage
+                ? ` · ${row.errorMessage}`
+                : ` · ${t("cloudThreadStoppedHint")}`}
           </span>
         </span>
         <span className="cloud-thread-status-actions">
@@ -124,6 +128,41 @@ export function CloudThreadStatusBar({
               onClick={onCreateInstance}
             >
               {t("cloudThreadNewInstance")}
+            </button>
+          ) : null}
+        </span>
+      </div>
+    );
+  }
+
+  // A pending spawn has no sandbox to connect to yet. Show a creating strip
+  // (never the rebuild action, which only applies to stopped/failed rows).
+  if (creating) {
+    return (
+      <div className="cloud-thread-status" role="status" aria-busy="true">
+        <span className="cloud-thread-status-copy">
+          <span className="cloud-thread-status-dot connecting" aria-hidden="true" />
+          <span className="cloud-thread-status-text">
+            {t("cloudThreadCreating")}
+          </span>
+        </span>
+        <span className="cloud-thread-status-actions">
+          {onRefreshStatus ? (
+            <button
+              type="button"
+              className="cloud-thread-status-button"
+              onClick={onRefreshStatus}
+            >
+              {t("cloudThreadRefreshStatus")}
+            </button>
+          ) : null}
+          {onOpenCloudList ? (
+            <button
+              type="button"
+              className="cloud-thread-status-button"
+              onClick={onOpenCloudList}
+            >
+              {t("cloudThreadOpenList")}
             </button>
           ) : null}
         </span>

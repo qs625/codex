@@ -184,6 +184,35 @@ test("row state derives read-only, canSend and canRetry from instance and connec
   assert.equal(failedInstance.canSend, false);
 });
 
+test("a pending spawn is creating: never sendable, retryable, or connectable", () => {
+  const pending = resolveCloudThreadRowState({
+    row: row({ status: "pending", spawnId: "spawn-1" }),
+    connection: { status: "connected", reason: null },
+    loggedIn: true,
+  });
+  assert.equal(pending.creating, true);
+  assert.equal(pending.readOnly, false);
+  assert.equal(pending.connecting, false);
+  assert.equal(pending.canSend, false);
+  assert.equal(pending.canRetry, false);
+
+  const pendingConnecting = resolveCloudThreadRowState({
+    row: row({ status: "pending" }),
+    connection: { status: "connecting", reason: null },
+    loggedIn: true,
+  });
+  assert.equal(pendingConnecting.creating, true);
+  assert.equal(pendingConnecting.connecting, false);
+
+  // A running row is not creating.
+  const running = resolveCloudThreadRowState({
+    row: row(),
+    connection: { status: "connected", reason: null },
+    loggedIn: true,
+  });
+  assert.equal(running.creating, false);
+});
+
 test("cloud connection reason keys never echo raw transport text", () => {
   assert.equal(cloudConnectionReasonKey("unreachable"), "connectionReasonUnreachable");
   assert.equal(cloudConnectionReasonKey("timeout"), "connectionReasonTimeout");

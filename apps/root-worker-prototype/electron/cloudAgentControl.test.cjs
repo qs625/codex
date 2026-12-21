@@ -217,7 +217,7 @@ test("spawnInstance posts name and description without botSetupId", async () => 
     description: "售前咨询",
   });
   assert.equal(result.ok, true);
-  assert.deepEqual(result.structured, { threadId: "thread-1" });
+  assert.deepEqual(result.structured, { threadId: "thread-1", status: "running" });
   assert.deepEqual(result.content, []);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, "https://control.example/morpheus/api/instances");
@@ -291,6 +291,93 @@ test("spawnInstance reports invalid_response when no threadId is returned", asyn
   const result = await api.spawnInstance({ name: "客服助手" });
   assert.equal(result.ok, false);
   assert.equal(result.code, "invalid_response");
+});
+
+test("spawnInstance accepts the 202 pending response and returns threadId + status", async () => {
+  const { requests, fetchImpl } = recordingFetch(
+    jsonResponse(
+      { ok: true, threadId: "spawn0123456789abcdef0123456789ab", status: "pending" },
+      { status: 202 },
+    ),
+  );
+  const result = await apiWithSession(fetchImpl).spawnInstance({
+    name: "客服助手",
+    description: "售前咨询",
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, {
+    threadId: "spawn0123456789abcdef0123456789ab",
+    status: "pending",
+  });
+  assert.deepEqual(result.content, []);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances");
+  assert.equal(requests[0].init.method, "POST");
+});
+
+test("spawnInstance keeps synchronous validation failures typed", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse(
+      { ok: false, code: "invalid_name", message: "name is required" },
+      { status: 400 },
+    ),
+  );
+  const result = await api.spawnInstance({ name: "" });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "invalid_name");
+  assert.equal(result.message, "name is required");
+});
+
+test("getInstance reads GET /api/instances/{id} with the session cookie", async () => {
+  const payload = {
+    ok: true,
+    threadId: "thread-real",
+    spawnId: "spawn-placeholder",
+    status: "running",
+    error: "",
+    name: "客服助手",
+  };
+  const { requests, fetchImpl } = recordingFetch(jsonResponse(payload));
+  const result = await apiWithSession(fetchImpl).getInstance("spawn/placeholder");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, payload);
+  assert.deepEqual(result.content, []);
+  assert.equal(
+    requests[0].url,
+    "https://control.example/morpheus/api/instances/spawn%2Fplaceholder",
+  );
+  assert.equal(requests[0].init.method, "GET");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.equal("body" in requests[0].init, false);
+});
+
+test("getInstance maps 404 to a typed failure and rejects an empty id", async () => {
+  let calls = 0;
+  const notFound = await apiWithSession(async () => {
+    calls += 1;
+    return jsonResponse(
+      { ok: false, code: "not_found", message: "Unknown instance: x" },
+      { status: 404 },
+    );
+  }).getInstance("missing");
+  assert.equal(notFound.ok, false);
+  assert.equal(notFound.code, "not_found");
+  assert.equal(notFound.status, 404);
+
+  const unauthorized = await apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "unauthorized", message: "no session" }, { status: 401 }),
+  ).getInstance("thread-1");
+  assert.equal(unauthorized.ok, false);
+  assert.equal(unauthorized.code, "login_required");
+  assert.equal(JSON.stringify(unauthorized).includes("session-cookie"), false);
+
+  const empty = await apiWithSession(async () => {
+    calls += 1;
+    return jsonResponse({});
+  }).getInstance("  ");
+  assert.equal(empty.ok, false);
+  assert.equal(empty.code, "invalid_thread_id");
+  assert.equal(calls, 1);
 });
 
 test("sendInput posts the text to /api/instances/{id}/input", async () => {
@@ -662,7 +749,7 @@ test("network failures map to a typed unreachable error", async () => {
   assert.equal(JSON.stringify(result).includes("session-cookie"), false);
 });
 
-test("a config file added after startup still gives spawn its long timeout", async () => {
+test("a config file added after startup is picked up by spawn and uses the default HTTP budget", async () => {
   const home = tempHome();
   const requests = [];
   const fetchImpl = async (url, init) => {
@@ -685,8 +772,8 @@ test("a config file added after startup still gives spawn its long timeout", asy
     JSON.stringify({ url: "http://[::1]:10078", apiKey: "late-key" }),
   );
 
-  // Record the request timeout the client arms; spawn must use 180s even
-  // though the config only appeared after startup.
+  // Record the request timeout the client arms; async spawn returns 202 right
+  // away, so it must use the default HTTP budget rather than a long spawn one.
   const delays = [];
   const realSetTimeout = global.setTimeout;
   global.setTimeout = (fn, delay, ...rest) => {
@@ -703,6 +790,7 @@ test("a config file added after startup still gives spawn its long timeout", asy
   assert.equal(spawned.ok, true);
   assert.equal(spawned.structured.threadId, "thread-late");
   assert.equal(requests[0].url, "http://[::1]:10078/api/instances");
-  assert.ok(delays.includes(180_000), `expected 180s timeout, saw ${delays}`);
+  assert.equal(delays.includes(180_000), false, `spawn must not arm 180s: ${delays}`);
+  assert.ok(delays.includes(20_000), `expected default 20s timeout, saw ${delays}`);
   fs.rmSync(home, { recursive: true, force: true });
 });
