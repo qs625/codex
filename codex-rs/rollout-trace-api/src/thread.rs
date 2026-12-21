@@ -110,6 +110,7 @@ impl ThreadTraceContext {
     ///
     /// This is public for tests that need replayable trace bundles without
     /// mutating process environment.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn start_root_in_root_for_test(
         root: &Path,
         metadata: ThreadStartedTraceMetadata,
