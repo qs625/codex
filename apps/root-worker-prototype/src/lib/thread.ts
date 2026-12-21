@@ -22,59 +22,6 @@ function pickInitialThread(threads: Thread[]) {
   );
 }
 
-export function buildAgentTree(
-  threads: Thread[],
-  selectedTreeRootId: string | null,
-): TreeNode[] {
-  if (threads.length === 0 && !selectedTreeRootId) {
-    return [];
-  }
-
-  const threadById = new Map(threads.map((thread) => [thread.id, thread]));
-  const { parentIdForThread } = buildThreadTreeParentIndex(threads);
-  const roots = threads.filter((thread) => !parentIdForThread(thread));
-  const byParent = new Map<string, string[]>();
-  for (const thread of threads) {
-    const parentId = parentIdForThread(thread);
-    if (!parentId) {
-      continue;
-    }
-    const list = byParent.get(parentId) ?? [];
-    list.push(thread.id);
-    byParent.set(parentId, list);
-  }
-
-  const buildNode = (threadId: string): TreeNode => {
-    const thread = threadById.get(threadId) ?? null;
-    const childIds = [...(byParent.get(threadId) ?? [])].sort((left, right) =>
-      compareThreadIds(threadById, left, right),
-    );
-
-    const children = childIds.map(buildNode);
-    return {
-      key: threadId,
-      label: thread ? getTreeNodeLabel(thread) : trimThreadId(threadId),
-      ...(thread ? {} : { placeholderStatus: "Starting worker…" }),
-      thread,
-      threadId,
-      isPlaceholder: thread === null,
-      descendantCount: descendantCountFromChildren(children),
-      children,
-    };
-  };
-
-  const rootIds = [
-    ...new Set([
-      ...roots.map((thread) => thread.id),
-      ...(selectedTreeRootId ? [selectedTreeRootId] : []),
-    ]),
-  ];
-
-  return rootIds
-    .sort((left, right) => compareThreadIds(threadById, left, right))
-    .map(buildNode);
-}
-
 /// Builds the local sidebar data in two separate sections:
 /// - `roots`: the local agent tree. Parentless root agents render as top-level
 ///   rows under the sidebar's single `/` root row, and subagents nest under
@@ -337,13 +284,6 @@ export function getThreadLabel(thread: Thread) {
 
 function getChatThreadLabel(thread: Thread) {
   return thread.name?.trim() || threadText()("chat");
-}
-
-function getTreeNodeLabel(thread: Thread) {
-  if (isRootThread(thread)) {
-    return getThreadPath(thread);
-  }
-  return getThreadLabel(thread);
 }
 
 export function getThreadPath(thread: Thread): string {
@@ -700,25 +640,6 @@ export function getThreadSubtreeIdsChildrenFirst(
   );
 }
 
-export function getThreadAncestorIds(threads: Thread[], threadId: string) {
-  const byId = new Map(threads.map((thread) => [thread.id, thread]));
-  const { parentIdByThreadId } = buildThreadTreeParentIndex(threads);
-  const ancestorIds: string[] = [];
-  let parentId = parentIdByThreadId.get(threadId) ?? null;
-  const visited = new Set<string>([threadId]);
-
-  while (parentId && !visited.has(parentId)) {
-    ancestorIds.push(parentId);
-    visited.add(parentId);
-    if (!byId.has(parentId)) {
-      break;
-    }
-    parentId = parentIdByThreadId.get(parentId) ?? null;
-  }
-
-  return ancestorIds;
-}
-
 type SidebarNavigationIndex = {
   expandableThreadIds: string[];
   parentThreadIdByThreadId: ReadonlyMap<string, string | null>;
@@ -815,12 +736,6 @@ export function getAgentRoleLabel(thread: Thread) {
     return threadText()("defaultAgent");
   }
   return threadText()("chat");
-}
-
-export function getRootThreadConversationTitle(thread: Thread) {
-  return isProjectRootThread(thread)
-    ? getProjectThreadLabel(thread)
-    : getChatThreadLabel(thread);
 }
 
 export function getProjectThreadLabel(thread: Thread) {

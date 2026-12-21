@@ -5,7 +5,6 @@ import { en as threadEn, zhCN as threadZh } from "../i18n/catalogs/thread";
 import { syncConversationWorkspaceTabs, resolveActiveWorkspaceTabId, type WorkspaceObjectTab } from "./workspaceTabs";
 
 import {
-  buildConversationEntries,
   buildConversationState,
 } from "./conversation";
 import { filterConversationCellsForDisplay } from "./conversationPresentation";
@@ -18,7 +17,6 @@ import {
   applyInitializedThreadUpdate,
   applyOrQueueInitializedThreadUpdate,
   applyPendingThreadUpdates,
-  buildAgentTree,
   buildLocalAgentSidebar,
   buildSidebarNavigationIndex,
   buildSidebarStructureKey,
@@ -28,11 +26,9 @@ import {
   getInterruptibleTurn,
   getPresenceLabel,
   getParentThreadId,
-  getRootThreadConversationTitle,
   getThreadPresenceLabel,
   getThreadItemNotificationSyntheticTurnStatus,
   getThreadItemNotificationTargetThreadIds,
-  getThreadAncestorIds,
   getThreadLabel,
   getThreadPath,
   getThreadSubtreeIdsChildrenFirst,
@@ -1257,15 +1253,14 @@ test("root thread labels distinguish project roots from no-project chats", () =>
     agentPath: "/telebot",
   });
 
-  assert.equal(getRootThreadConversationTitle(project), "/my_codex");
+  assert.equal(getThreadLabel(project), "/my_codex");
   assert.equal(getAgentRoleLabel(project), "project-pm");
   assert.equal(
-    getRootThreadConversationTitle(defaultProject),
+    getThreadLabel(defaultProject),
     "/default_project",
   );
   assert.equal(getAgentRoleLabel(defaultProject), "Default Agent");
-  assert.equal(getRootThreadConversationTitle(chat), "General Q&A");
-  assert.equal(getRootThreadConversationTitle(unnamedChat), "Chat");
+  assert.equal(getThreadLabel(chat), "General Q&A");
   assert.equal(getThreadLabel(unnamedChat), "Chat");
   assert.equal(
     getThreadLabel(
@@ -1280,22 +1275,22 @@ test("root thread labels distinguish project roots from no-project chats", () =>
   );
   assert.equal(getAgentRoleLabel(chat), "Chat");
   assert.equal(
-    getRootThreadConversationTitle(compatChat),
+    getThreadLabel(compatChat),
     "查看 TAE managed agent API",
   );
   assert.equal(getAgentRoleLabel(compatChat), "Chat");
   assert.equal(
-    getRootThreadConversationTitle(cwdFallbackProject),
+    getThreadLabel(cwdFallbackProject),
     "cwd-fallback",
   );
   assert.equal(
-    getRootThreadConversationTitle(normalizedPathProject),
+    getThreadLabel(normalizedPathProject),
     "/root/worker",
   );
-  assert.equal(getRootThreadConversationTitle(telebotProject), "/telebot");
+  assert.equal(getThreadLabel(telebotProject), "/telebot");
 });
 
-test("getThreadAncestorIds returns ancestors for selected Chat subagents", () => {
+test("threadSidebarSelectionReveal returns ancestors for selected Chat subagents", () => {
   const chat = makeSidebarThread({
     id: "chat",
     name: "General Q&A",
@@ -1307,10 +1302,15 @@ test("getThreadAncestorIds returns ancestors for selected Chat subagents", () =>
     "chat-helper",
     "/root/helper/reviewer",
   );
+  const threads = [chat, helper, reviewer];
+  const navigationIndex = buildSidebarNavigationIndex(
+    buildLocalAgentSidebar(threads),
+    threads,
+  );
 
   assert.deepEqual(
-    getThreadAncestorIds([chat, helper, reviewer], "chat-reviewer"),
-    ["chat-helper", "chat"],
+    threadSidebarSelectionReveal({ navigationIndex, threadId: "chat-reviewer" }),
+    { threadIds: ["chat-helper", "chat"] },
   );
 });
 
@@ -1458,25 +1458,20 @@ test("selectThreadTreeSession resolves a deep ancestry chain once", () => {
   );
 });
 
-test("buildAgentTree stores placeholder descendant counts", () => {
+test("buildLocalAgentSidebar hides an orphan whose parent is missing", () => {
   const child = makeSubagentThread(
     "placeholder-child",
     "missing-root",
     "/missing/child",
   );
 
-  const tree = buildAgentTree([child], "missing-root");
+  const sidebar = buildLocalAgentSidebar([child]);
 
-  assert.equal(tree.length, 1);
-  assert.equal(tree[0]?.isPlaceholder, true);
-  assert.equal(tree[0]?.descendantCount, 1);
-  assert.equal(tree[0]?.placeholderStatus, "Starting worker…");
-  assert.equal(tree[0]?.children[0]?.threadId, child.id);
-  assert.equal(tree[0]?.children[0]?.placeholderStatus, undefined);
-  assert.equal(tree[0]?.children[0]?.descendantCount, 0);
+  assert.deepEqual(sidebar.roots, []);
+  assert.deepEqual(sidebar.chats, []);
 });
 
-test("buildAgentTree nests by agentPath prefix without spawn parentage", () => {
+test("buildLocalAgentSidebar nests by agentPath prefix without spawn parentage", () => {
   const root = makeSidebarThread({
     id: "path-root",
     agentPath: "/self",
@@ -1493,22 +1488,22 @@ test("buildAgentTree nests by agentPath prefix without spawn parentage", () => {
     createdAt: 3,
   });
 
-  const tree = buildAgentTree([grandchild, child, root], null);
+  const sidebar = buildLocalAgentSidebar([grandchild, child, root]);
 
-  assert.equal(tree.length, 1);
-  assert.equal(tree[0]?.threadId, root.id);
-  assert.equal(tree[0]?.descendantCount, 2);
+  assert.equal(sidebar.roots.length, 1);
+  assert.equal(sidebar.roots[0]?.threadId, root.id);
+  assert.equal(sidebar.roots[0]?.descendantCount, 2);
   assert.deepEqual(
-    tree[0]?.children.map((node) => node.threadId),
+    sidebar.roots[0]?.children.map((node) => node.threadId),
     [child.id],
   );
   assert.deepEqual(
-    tree[0]?.children[0]?.children.map((node) => node.threadId),
+    sidebar.roots[0]?.children[0]?.children.map((node) => node.threadId),
     [grandchild.id],
   );
 });
 
-test("buildAgentTree matches agentPath prefixes on whole segments only", () => {
+test("buildLocalAgentSidebar matches agentPath prefixes on whole segments only", () => {
   const parent = makeSidebarThread({
     id: "segment-parent",
     agentPath: "/self/a",
@@ -1520,16 +1515,16 @@ test("buildAgentTree matches agentPath prefixes on whole segments only", () => {
     createdAt: 2,
   });
 
-  const tree = buildAgentTree([parent, sibling], null);
+  const sidebar = buildLocalAgentSidebar([parent, sibling]);
 
   assert.deepEqual(
-    tree.map((node) => node.threadId),
+    sidebar.roots.map((node) => node.threadId),
     [parent.id, sibling.id],
   );
-  assert.deepEqual(tree[1]?.children, []);
+  assert.deepEqual(sidebar.roots[1]?.children, []);
 });
 
-test("buildAgentTree promotes a thread to root when its path parent is missing", () => {
+test("buildLocalAgentSidebar promotes a thread to root when its path parent is missing", () => {
   const root = makeSidebarThread({
     id: "orphan-root",
     agentPath: "/self",
@@ -1541,15 +1536,15 @@ test("buildAgentTree promotes a thread to root when its path parent is missing",
     createdAt: 2,
   });
 
-  const tree = buildAgentTree([root, orphan], null);
+  const sidebar = buildLocalAgentSidebar([root, orphan]);
 
   assert.deepEqual(
-    tree.map((node) => node.threadId),
+    sidebar.roots.map((node) => node.threadId),
     [root.id, orphan.id],
   );
 });
 
-test("buildAgentTree falls back to the client parent for a malformed agentPath", () => {
+test("buildLocalAgentSidebar falls back to the client parent for a malformed agentPath", () => {
   const root = makeSidebarThread({
     id: "warn-root",
     agentPath: "/self",
@@ -1569,15 +1564,15 @@ test("buildAgentTree falls back to the client parent for a malformed agentPath",
     warnings.push(args.map(String).join(" "));
   };
   try {
-    const tree = buildAgentTree([root, malformed], null);
-    assert.equal(tree.length, 1);
-    assert.equal(tree[0]?.threadId, root.id);
+    const sidebar = buildLocalAgentSidebar([root, malformed]);
+    assert.equal(sidebar.roots.length, 1);
+    assert.equal(sidebar.roots[0]?.threadId, root.id);
     assert.deepEqual(
-      tree[0]?.children.map((node) => node.threadId),
+      sidebar.roots[0]?.children.map((node) => node.threadId),
       [malformed.id],
     );
     // Rebuilding the index on a hot path must not repeat the same warning.
-    buildAgentTree([root, malformed], null);
+    buildLocalAgentSidebar([root, malformed]);
     getThreadSubtreeIdsChildrenFirst([root, malformed], root.id);
   } finally {
     console.warn = originalWarn;
@@ -1588,7 +1583,7 @@ test("buildAgentTree falls back to the client parent for a malformed agentPath",
   assert.match(warnings[0] ?? "", /warn-child/);
 });
 
-test("buildAgentTree treats a bare slash agentPath as missing, not malformed", () => {
+test("buildLocalAgentSidebar treats a bare slash agentPath as missing, not malformed", () => {
   const root = makeSidebarThread({
     id: "slash-root",
     agentPath: "/",
@@ -1608,11 +1603,11 @@ test("buildAgentTree treats a bare slash agentPath as missing, not malformed", (
     warnings.push(args.map(String).join(" "));
   };
   try {
-    const tree = buildAgentTree([root, child], null);
-    assert.equal(tree.length, 1);
-    assert.equal(tree[0]?.threadId, root.id);
+    const sidebar = buildLocalAgentSidebar([root, child]);
+    assert.equal(sidebar.roots.length, 1);
+    assert.equal(sidebar.roots[0]?.threadId, root.id);
     assert.deepEqual(
-      tree[0]?.children.map((node) => node.threadId),
+      sidebar.roots[0]?.children.map((node) => node.threadId),
       [child.id],
     );
   } finally {
@@ -2693,7 +2688,7 @@ test("command item notifications create a visible running command and complete t
   assert.equal(started.turns.length, 1);
   assert.equal(started.turns[0]?.status, "running");
   assert.deepEqual(
-    buildConversationEntries(started).map((entry) => [
+    buildConversationState(started).entries.map((entry) => [
       entry.id,
       entry.kind,
       entry.toolCategory,
@@ -2812,7 +2807,7 @@ test("image generation live notifications upsert one item and keep terminal stat
     startedAtMs: 1_000,
     completedAtMs: 2_100,
   });
-  const entries = buildConversationEntries(afterCompatibleCoreItem);
+  const entries = buildConversationState(afterCompatibleCoreItem).entries;
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.toolStatus, "completed");
   assert.deepEqual(entries[0]?.attachments, [
@@ -2981,7 +2976,7 @@ test("stale active command tail does not reorder command after later messages", 
     activeCommandItems: [commandStart],
   });
 
-  const entries = buildConversationEntries(thread);
+  const entries = buildConversationState(thread).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.id, entry.toolStatus ?? entry.inputFact?.status]),
@@ -3007,7 +3002,7 @@ test("command output delta without command start does not create a visible place
 
   assert.deepEqual(withOutput.turns, []);
   assert.deepEqual(withOutput.activeCommandItems, undefined);
-  assert.deepEqual(buildConversationEntries(withOutput), []);
+  assert.deepEqual(buildConversationState(withOutput).entries, []);
 
   const started = updateThreadItem(
     withOutput,
@@ -3130,7 +3125,7 @@ test("command wait item notifications create visible conversation entries", (t) 
     { completedAtMs: 2_000 },
   );
 
-  const entries = buildConversationEntries(updated);
+  const entries = buildConversationState(updated).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.id, entry.kind, entry.text]),
@@ -3144,7 +3139,7 @@ test("command wait item notifications create visible conversation entries", (t) 
   );
   localeStore.setPreference("zh-CN");
   assert.deepEqual(
-    buildConversationEntries(updated).map(entry => [entry.id, entry.kind, entry.text]),
+    buildConversationState(updated).entries.map(entry => [entry.id, entry.kind, entry.text]),
     [["wait-1", "event", "已等待命令 7：已完成。 超时：1秒。 通知：exit。 退出码：0。 已用时间：250毫秒。"]],
   );
 });
@@ -3207,7 +3202,7 @@ test("project root item notifications keep assistant messages visible", () => {
     ["userMessage", "agentMessage"],
   );
 
-  const entries = buildConversationEntries(completed);
+  const entries = buildConversationState(completed).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -3236,7 +3231,7 @@ test("injected initialization context notifications stay out of Conversation", (
     },
   );
 
-  const entries = buildConversationEntries(updated);
+  const entries = buildConversationState(updated).entries;
   assert.equal(updated.turns[0]?.status, "completed");
 
   assert.deepEqual(updated.turns[0]?.items, [
@@ -3280,7 +3275,7 @@ test("injected init context notification merges with existing init snapshot", ()
   assert.deepEqual(updated.turns[0]?.items, [
     { ...makeInitContextItem("ctx-notification"), completedAtMs: 2_000 },
   ]);
-  assert.deepEqual(buildConversationEntries(updated), []);
+  assert.deepEqual(buildConversationState(updated).entries, []);
 });
 
 test("mergeThreadSnapshot drops equivalent init context from later snapshots", () => {
@@ -3360,7 +3355,7 @@ test("upsertThread merges start response and started notification init context s
   });
 
   assert.deepEqual(threads[0]?.turns, [startedNotificationTurn]);
-  assert.deepEqual(buildConversationEntries(threads[0] ?? null), []);
+  assert.deepEqual(buildConversationState(threads[0] ?? null).entries, []);
 });
 
 test("mergeThreadSnapshot drops stale duplicate init context already in thread state", () => {
@@ -3395,7 +3390,7 @@ test("mergeThreadSnapshot drops stale duplicate init context already in thread s
   });
 
   assert.deepEqual(merged.turns, [canonicalTurn]);
-  assert.deepEqual(buildConversationEntries(merged), []);
+  assert.deepEqual(buildConversationState(merged).entries, []);
 });
 
 test("mergeThreadSnapshot keeps one completed init context after first user turn", () => {
@@ -3438,7 +3433,7 @@ test("mergeThreadSnapshot keeps one completed init context after first user turn
     },
   );
   assert.deepEqual(
-    buildConversationEntries(merged).map((entry) => ({
+    buildConversationState(merged).entries.map((entry) => ({
       id: entry.id,
       kind: entry.kind,
       role: entry.role,
@@ -3677,7 +3672,7 @@ test("mergeThreadSnapshot keeps same-turn continuation with compact context evid
     [["item-16", followupPrompt]],
   );
   assert.deepEqual(
-    buildConversationEntries(merged)
+    buildConversationState(merged).entries
       .filter(
         (entry) =>
           entry.kind === "mcpInput" &&
@@ -7489,7 +7484,7 @@ test("active compact head keeps strictly later follow-up user item visible", () 
     makeUserMessage("user-after-compact", "the next request"),
     { completedAtMs: 12_001 },
   );
-  const entries = buildConversationEntries(updated);
+  const entries = buildConversationState(updated).entries;
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
@@ -7542,7 +7537,7 @@ test("active compact follow-up turn snapshot keeps later live assistant and tool
       command: "pnpm test",
     }),
   );
-  const entries = buildConversationEntries(updated);
+  const entries = buildConversationState(updated).entries;
 
   assert.deepEqual(
     updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
@@ -8002,7 +7997,7 @@ test("active compact thread rejects untimed command but shows child input on the
     completedAtMs: 12_001,
     syntheticTurnStatus: "completed",
   });
-  const entries = buildConversationEntries(repeated);
+  const entries = buildConversationState(repeated).entries;
 
   assert.deepEqual(
     repeated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
@@ -8972,7 +8967,7 @@ test("mergeThreadSnapshot preserves init context when a started snapshot omits t
   });
 
   assert.deepEqual(merged.turns, [initContextTurn]);
-  assert.deepEqual(buildConversationEntries(merged), []);
+  assert.deepEqual(buildConversationState(merged).entries, []);
 });
 
 test("mergeThreadSnapshot preserves same-content in-flight items with different ids", () => {
@@ -9316,7 +9311,7 @@ test("mergeThreadSnapshot reconciles live and read user messages by stable item 
     ["backend-user-message"],
   );
   assert.deepEqual(
-    buildConversationEntries(merged)
+    buildConversationState(merged).entries
       .filter(
         (entry) =>
           entry.kind === "mcpInput" &&
@@ -9402,7 +9397,7 @@ test("mergeThreadSnapshot preserves same-text user messages with distinct ids", 
     ["cmd-audit"],
   );
   assert.deepEqual(
-    buildConversationEntries(merged)
+    buildConversationState(merged).entries
       .filter(
         (entry) =>
           entry.kind === "mcpInput" &&
@@ -9468,7 +9463,7 @@ test("mergeThreadSnapshot preserves independent same-text user messages", () => 
     ["read-user-message", "live-user-message"],
   );
   assert.deepEqual(
-    buildConversationEntries(merged)
+    buildConversationState(merged).entries
       .filter(
         (entry) =>
           entry.kind === "mcpInput" &&
@@ -10326,7 +10321,7 @@ test("uninitialized live command notifications replay after the thread snapshot 
   assert.equal(pendingUpdates.size, 0);
   assert.deepEqual(updated.turns[0]?.items, [expectedCommandEnd]);
   assert.deepEqual(
-    buildConversationEntries(updated).map((entry) => ({
+    buildConversationState(updated).entries.map((entry) => ({
       id: entry.id,
       role: entry.role,
       text: entry.text,
@@ -10551,7 +10546,7 @@ test("normalizeThreadSnapshot drops legacy orphan command output placeholders", 
     commandOutputNamedCommand,
   ]);
   assert.deepEqual(
-    buildConversationEntries(normalized).map((entry) => entry.id),
+    buildConversationState(normalized).entries.map((entry) => entry.id),
     ["cmd-real", "cmd-real-command-output"],
   );
 });
@@ -11081,7 +11076,7 @@ test("collab status item notifications target the recipient thread", () => {
     completedAtMs: 3_000,
     syntheticTurnStatus: "completed",
   });
-  const entries = buildConversationEntries(updatedRoot);
+  const entries = buildConversationState(updatedRoot).entries;
 
   assert.equal(
     isThreadThinking(updatedRoot, {
@@ -11345,11 +11340,11 @@ test("child completion state stays ordered before later parent messages", () => 
     ["user-1", "subagent-complete", "agent-after-child"],
   );
   assert.deepEqual(
-    buildConversationEntries(updated).map((entry) => entry.text),
+    buildConversationState(updated).entries.map((entry) => entry.text),
     ["wait for worker", "done", "continuing after worker"],
   );
   assert.deepEqual(
-    buildConversationEntries(updated).filter(entry => entry.id === "subagent-complete")
+    buildConversationState(updated).entries.filter(entry => entry.id === "subagent-complete")
       .map(entry => [entry.turnId, entry.toolCategory, entry.toolStatus]),
     [["turn-parent", "childCompletion", "completed"]],
   );
@@ -11414,11 +11409,11 @@ test("turn lifecycle updates preserve live child completion items", () => {
     ["user-1", "subagent-complete"],
   );
   assert.deepEqual(
-    buildConversationEntries(updated).map((entry) => entry.text),
+    buildConversationState(updated).entries.map((entry) => entry.text),
     ["run worker", "done"],
   );
   assert.deepEqual(
-    buildConversationEntries(updated).filter(entry => entry.id === "subagent-complete")
+    buildConversationState(updated).entries.filter(entry => entry.id === "subagent-complete")
       .map(entry => [entry.turnId, entry.toolCategory, entry.toolStatus]),
     [["turn-parent", "childCompletion", "completed"]],
   );
@@ -11611,11 +11606,11 @@ test("terminal child status does not hide restored conversation history or keep 
     ["user-1", "agent-1", "child-shutdown"],
   );
   assert.deepEqual(
-    buildConversationEntries(updated).map((entry) => entry.text),
+    buildConversationState(updated).entries.map((entry) => entry.text),
     ["please fix this", "I fixed it.", "completed"],
   );
   assert.deepEqual(
-    buildConversationEntries(updated).filter(entry => entry.id === "child-shutdown")
+    buildConversationState(updated).entries.filter(entry => entry.id === "child-shutdown")
       .map(entry => [entry.toolCategory, entry.toolStatus]),
     [["childCompletion", "failed"]],
   );
@@ -11680,11 +11675,11 @@ test("initialized live child completion preserves existing assistant messages", 
     ["user-1", "agent-1", "child-complete"],
   );
   assert.deepEqual(
-    buildConversationEntries(updated).map((entry) => entry.text),
+    buildConversationState(updated).entries.map((entry) => entry.text),
     ["run worker", "Worker is running.", "done"],
   );
   assert.deepEqual(
-    buildConversationEntries(updated).filter(entry => entry.id === "child-complete")
+    buildConversationState(updated).entries.filter(entry => entry.id === "child-complete")
       .map(entry => [entry.toolCategory, entry.toolStatus]),
     [["childCompletion", "completed"]],
   );
@@ -11715,7 +11710,7 @@ test("uninitialized live child completion does not create display turn cache", (
 
   assert.deepEqual(updatedThreads, [thread]);
   assert.deepEqual(
-    buildConversationEntries(updatedThreads[0]!).map((entry) => entry.text),
+    buildConversationState(updatedThreads[0]!).entries.map((entry) => entry.text),
     [],
   );
 });
@@ -11877,7 +11872,7 @@ test("pending user message is not merged with a same-text durable message by pre
   };
 
   const updated = applyPendingThreadUpdates(snapshot, pendingUpdates);
-  const entries = buildConversationEntries(updated);
+  const entries = buildConversationState(updated).entries;
 
   assert.equal(pendingUpdates.size, 0);
   assert.deepEqual(
@@ -11954,7 +11949,7 @@ test("pending restart recovery notices preserve distinct request identities", ()
     ],
   );
   assert.deepEqual(
-    buildConversationEntries(updated)
+    buildConversationState(updated).entries
       .filter(
         (entry) =>
           entry.kind === "mcpInput" &&

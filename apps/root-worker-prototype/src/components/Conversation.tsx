@@ -2174,7 +2174,6 @@ export const ContextRow = memo(function ContextRow({
 export const McpInputClusterRow = memo(function McpInputClusterRow({
   entries,
 }: McpInputRowProps) {
-  const { t: tConversation } = useI18n("conversation");
   const first = entries[0];
   const source = first?.mcpInput?.source;
   const kind = source?.kind;

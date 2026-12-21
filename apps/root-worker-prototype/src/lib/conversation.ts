@@ -100,12 +100,6 @@ type ConversationProjectionFacts = {
   supersededCompactSummaryIds: Set<string>;
 };
 
-export function buildConversationEntries(
-  thread: Thread | null,
-): ConversationEntry[] {
-  return buildConversationState(thread).entries;
-}
-
 export function buildConversationState(
   thread: Thread | null,
   previous?: ConversationBuildState | null,

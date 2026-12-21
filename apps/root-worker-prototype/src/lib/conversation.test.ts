@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { localeStore } from "../i18n";
 
 import {
-  buildConversationEntries,
   buildConversationState,
 } from "./conversation";
 import { findVisibleInjectedContextItem } from "./contextInspector";
@@ -52,7 +51,7 @@ test("tool clocks survive live to restored snapshots across midnight without reo
     { ...poll("first"), status: "completed", startedAtMs: first, completedAtMs: end },
     { ...poll("second"), status: "completed", startedAtMs: later, completedAtMs: later + 500 },
   ]);
-  const clocks = (thread: Thread) => buildConversationEntries(thread).map(
+  const clocks = (thread: Thread) => buildConversationState(thread).entries.map(
     (entry) => [entry.id, entry.timestamp],
   );
   assert.deepEqual(clocks(live), [
@@ -83,7 +82,7 @@ test("mcp input projects provenance and body without becoming a user message", (
         content: { message_id: "om_1" },
       },
     ]);
-    const entries = buildConversationEntries(thread);
+    const entries = buildConversationState(thread).entries;
     assert.equal(entries.length, 1);
     const entry = entries[0]!;
     assert.equal(entry.kind, "mcpInput");
@@ -114,7 +113,7 @@ test("mcp input without text falls back to a content summary", () => {
         content: { event: "issue_opened", number: 42 },
       },
     ]);
-    const entry = buildConversationEntries(thread)[0]!;
+    const entry = buildConversationState(thread).entries[0]!;
     assert.equal(entry.kind, "mcpInput");
     assert.match(entry.text, /issue_opened/);
     assert.equal(entry.mcpInput?.source, undefined);
@@ -143,7 +142,7 @@ test("lark structured input renders the body and exposes chat/thread facts", () 
       content: {},
     },
   ]);
-  const entry = buildConversationEntries(thread)[0]!;
+  const entry = buildConversationState(thread).entries[0]!;
   assert.equal(entry.kind, "mcpInput");
   assert.equal(entry.text, "话题里的正文", "body must come from the envelope text field");
   assert.deepEqual(entry.mcpInput?.lark, {
@@ -181,7 +180,7 @@ test("lark structured input keeps quoted message facts without changing the body
       content: {},
     },
   ]);
-  const entry = buildConversationEntries(thread)[0]!;
+  const entry = buildConversationState(thread).entries[0]!;
   assert.equal(entry.text, "这条在回复上面那条");
   assert.deepEqual(entry.mcpInput?.lark?.quoted, {
     messageId: "om_parent",
@@ -202,7 +201,7 @@ test("lark structured input without quoted leaves the quote absent", () => {
     mentions: [],
     text: "普通消息",
   });
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     makeThread([
       {
         type: "mcpInput",
@@ -213,7 +212,7 @@ test("lark structured input without quoted leaves the quote absent", () => {
         content: {},
       },
     ]),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.mcpInput?.lark?.quoted, undefined);
   assert.equal(entry.text, "普通消息");
 });
@@ -254,7 +253,7 @@ test("lark search and get message tool rows summarize their query", () => {
       durationMs: 5,
     },
   ]);
-  const entries = buildConversationEntries(thread);
+  const entries = buildConversationState(thread).entries;
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   assert.equal(byId.get("lark-search")?.text, "lark_search_messages • 部署进度");
   assert.equal(byId.get("lark-get")?.text, "lark_get_messages • 2");
@@ -272,7 +271,7 @@ test("lark structured input with bad JSON or wrong shape falls back to raw text"
       content: {},
     },
   ]);
-  const badEntry = buildConversationEntries(badJson)[0]!;
+  const badEntry = buildConversationState(badJson).entries[0]!;
   assert.equal(badEntry.text, "{not json");
   assert.equal(badEntry.mcpInput?.lark, undefined);
 
@@ -286,7 +285,7 @@ test("lark structured input with bad JSON or wrong shape falls back to raw text"
       content: {},
     },
   ]);
-  const plainEntry = buildConversationEntries(wrongShape)[0]!;
+  const plainEntry = buildConversationState(wrongShape).entries[0]!;
   assert.equal(plainEntry.text, "just a plain message");
   assert.equal(plainEntry.mcpInput?.lark, undefined);
 });
@@ -298,13 +297,13 @@ test("tool rows without their own time fall back to the turn clock", () => {
       arguments: {}, status: "completed", output: null },
     { type: "agentMessage", id: "after", text: "after", phase: null, memoryCitation: null },
   ]);
-  assert.deepEqual(buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]), [
+  assert.deepEqual(buildConversationState(thread).entries.map((entry) => [entry.id, entry.timestamp]), [
     ["before", formatClockTime(1)], ["legacy", formatClockTime(1)], ["after", formatClockTime(1)],
   ]);
   const other = makeThread([{ type: "builtinToolCall", id: "legacy", tool: "poll_event",
     arguments: {}, status: "completed", output: null, completedAtMs: 120000 }]);
-  assert.equal(buildConversationEntries(other)[0]!.timestamp, formatClockTime(120));
-  assert.equal(buildConversationEntries(thread)[1]!.timestamp, formatClockTime(1));
+  assert.equal(buildConversationState(other).entries[0]!.timestamp, formatClockTime(120));
+  assert.equal(buildConversationState(thread).entries[1]!.timestamp, formatClockTime(1));
 });
 
 test("mcp tool rows keep the started clock after completion", () => {
@@ -326,7 +325,7 @@ test("mcp tool rows keep the started clock after completion", () => {
     },
   ]);
   assert.deepEqual(
-    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    buildConversationState(thread).entries.map((entry) => [entry.id, entry.timestamp]),
     [["mcp-1", formatClockTime(1_700_000_000)]],
   );
 });
@@ -347,7 +346,7 @@ test("mcp tool rows render their own created time in HH:MM", () => {
     },
   ]);
   assert.deepEqual(
-    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    buildConversationState(thread).entries.map((entry) => [entry.id, entry.timestamp]),
     [["mcp-1", formatClockTime(1_700_000_000)]],
   );
 });
@@ -375,7 +374,7 @@ test("message items render their own creation time instead of the turn clock", (
     { startedAt: 1_000, completedAt: 9_600 },
   );
   assert.deepEqual(
-    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    buildConversationState(thread).entries.map((entry) => [entry.id, entry.timestamp]),
     [
       ["user-1", formatClockTime(1_010)],
       ["agent-1", formatClockTime(1_020)],
@@ -392,7 +391,7 @@ test("turn fallback prefers start over completion so replay does not jump", () =
     { startedAt: 1_000, completedAt: 9_600 },
   );
   assert.deepEqual(
-    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    buildConversationState(thread).entries.map((entry) => [entry.id, entry.timestamp]),
     [["msg", formatClockTime(1_000)]],
   );
 });
@@ -552,8 +551,8 @@ test("cell notifications render as command input facts without inline ordered co
         { type: "output_text", text: "error after" },
       ],
     };
-    const live = buildConversationEntries(makeThread([item]));
-    const replay = buildConversationEntries(makeThread(JSON.parse(JSON.stringify([item]))));
+    const live = buildConversationState(makeThread([item])).entries;
+    const replay = buildConversationState(makeThread(JSON.parse(JSON.stringify([item])))).entries;
     assert.deepEqual(live, replay);
     assert.equal(live.length, 1);
     assert.equal(live[0].kind, "event");
@@ -591,16 +590,16 @@ test("cell notification status maps to command input-fact status and title", () 
       status,
       content: [{ type: "output_text", text: `body-${status}` }],
     });
-    const output = buildConversationEntries(makeThread([make("output")]))[0];
+    const output = buildConversationState(makeThread([make("output")])).entries[0];
     assert.equal(output.inputFact?.title, "Command output available");
     assert.equal(output.inputFact?.status, "received");
-    const completed = buildConversationEntries(makeThread([make("completed")]))[0];
+    const completed = buildConversationState(makeThread([make("completed")])).entries[0];
     assert.equal(completed.inputFact?.title, "Command completed");
     assert.equal(completed.inputFact?.status, "completed");
-    const failed = buildConversationEntries(makeThread([make("failed")]))[0];
+    const failed = buildConversationState(makeThread([make("failed")])).entries[0];
     assert.equal(failed.inputFact?.title, "Command failed");
     assert.equal(failed.inputFact?.status, "failed");
-    const terminated = buildConversationEntries(makeThread([make("terminated")]))[0];
+    const terminated = buildConversationState(makeThread([make("terminated")])).entries[0];
     assert.equal(terminated.inputFact?.title, "Command failed");
     assert.equal(terminated.inputFact?.status, "failed");
   } finally {
@@ -618,7 +617,7 @@ test("completed cell notification without content produces no entry", () => {
     status: "completed",
     content: [],
   };
-  const entries = buildConversationEntries(makeThread([item]));
+  const entries = buildConversationState(makeThread([item])).entries;
   assert.equal(entries.length, 0);
 });
 
@@ -634,7 +633,7 @@ test("image-only cell notification still keeps a command input-fact status line"
     status: "completed",
     content: [{ type: "input_image", image_url: "data:image/png;base64,AA==" }],
   };
-  const entries = buildConversationEntries(makeThread([item]));
+  const entries = buildConversationState(makeThread([item])).entries;
   assert.equal(entries.length, 1);
   assert.equal(entries[0].inputFact?.kind, "command");
   assert.equal(entries[0].inputFact?.inspectItemId, "call-image");
@@ -677,10 +676,10 @@ test("model stream recovery stays silent on live and replayed conversations", ()
       { type: "userMessage", id: "before-recovery", content: [{ type: "text", text: "Hello" }] },
       item,
     ]);
-    const live = buildConversationEntries(liveThread);
-    const replay = buildConversationEntries(
+    const live = buildConversationState(liveThread).entries;
+    const replay = buildConversationState(
       makeThread(JSON.parse(JSON.stringify(liveThread.turns[0]!.items))),
-    );
+    ).entries;
     assert.deepEqual(replay, live);
     assert.deepEqual(live.map((entry) => entry.id), ["before-recovery"]);
     assert.equal(buildConversationCells(live).length, 1);
@@ -693,7 +692,7 @@ test("model stream recovery stays silent on live and replayed conversations", ()
     try {
       for (const locale of ["zh-CN", "en"] as const) {
         localeStore.setPreference(locale);
-        const projected = buildConversationEntries(makeThread([item]));
+        const projected = buildConversationState(makeThread([item])).entries;
         assert.equal(projected.length, 0);
         assert.equal(buildConversationCells(projected).length, 0);
         assert.equal(JSON.stringify(item), raw);
@@ -714,7 +713,7 @@ test("ordinary user input preserves its item id, summaries and empty filtering",
   ]) {
     const item = { type: "userMessage" as const, id: "ordinary-input", content };
     for (const input of [item, JSON.parse(JSON.stringify(item))]) {
-      const entries = buildConversationEntries(makeThread([input]));
+      const entries = buildConversationState(makeThread([input])).entries;
       assert.equal(entries.length, text ? 1 : 0);
       if (text) {
         assert.equal(entries[0].id, item.id);
@@ -731,7 +730,7 @@ test("plain user message projects to a client input row keyed by item id", () =>
     id: "user-input-1",
     content: [{ type: "text" as const, text: "ship it" }],
   };
-  const entries = buildConversationEntries(makeThread([item]));
+  const entries = buildConversationState(makeThread([item])).entries;
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.kind, "mcpInput");
   assert.deepEqual(entries[0]?.mcpInput?.source, { kind: "client" });
@@ -749,7 +748,7 @@ test("goal context user message stays a read-only user row, not a client input",
       },
     ],
   };
-  const entries = buildConversationEntries(makeThread([item]));
+  const entries = buildConversationState(makeThread([item])).entries;
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.kind, "message");
   assert.equal(entries[0]?.role, "user");
@@ -973,9 +972,9 @@ test("legacy source=lark reply still replays as a delivered card", () => {
     }),
     content: null,
   };
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([larkInput, replyCall()]),
-  );
+  ).entries;
   const card = entries.find((entry) => entry.replyCard);
   assert.ok(card, "expected a reply card");
   assert.equal(card.replyCard!.status, "delivered");
@@ -1024,7 +1023,7 @@ test("legacy source=lark reply addressed by message.id finds the inbound body fo
     error: null,
     durationMs: 5,
   };
-  const card = buildConversationEntries(makeThread([larkInput, replyCall])).find(
+  const card = buildConversationState(makeThread([larkInput, replyCall])).entries.find(
     (entry) => entry.replyCard,
   );
   assert.ok(card, "expected a reply card");
@@ -1084,9 +1083,9 @@ test("legacy input_id replies still replay as their original card or client row"
     error: null,
     durationMs: 5,
   };
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([larkInput, legacyLark, userMessage, legacyClient]),
-  );
+  ).entries;
   const larkCard = entries.find((entry) => entry.id === "reply-legacy-lark");
   assert.ok(larkCard, "legacy lark reply must still project");
   assert.equal(larkCard!.replyCard?.status, "delivered");
@@ -1113,7 +1112,7 @@ test("legacy input_id reply folds as a tool row when its inbound input is gone",
     error: null,
     durationMs: 5,
   };
-  const entry = buildConversationEntries(makeThread([orphanedLegacy])).find(
+  const entry = buildConversationState(makeThread([orphanedLegacy])).entries.find(
     (candidate) => candidate.id === "reply-orphan",
   );
   assert.ok(entry, "expected a tool entry");
@@ -1158,7 +1157,7 @@ test("legacy reply card resolves source/message_id case and whitespace like the 
     error: null,
     durationMs: 5,
   };
-  const card = buildConversationEntries(makeThread([larkInput, replyCall])).find(
+  const card = buildConversationState(makeThread([larkInput, replyCall])).entries.find(
     (entry) => entry.replyCard,
   );
   assert.ok(card, "expected a delivered card");
@@ -1203,7 +1202,7 @@ test("lark_reply_message success projects a delivered card from the lark server"
     error: null,
     durationMs: 5,
   };
-  const entries = buildConversationEntries(makeThread([larkInput, larkReply]));
+  const entries = buildConversationState(makeThread([larkInput, larkReply])).entries;
   const card = entries.find((entry) => entry.replyCard);
   assert.ok(card, "expected a delivered card");
   assert.equal(card.replyCard!.status, "delivered");
@@ -1230,7 +1229,7 @@ test("failed lark_reply_message folds as an ordinary tool row", () => {
     error: { message: "not bound" },
     durationMs: 5,
   };
-  const entries = buildConversationEntries(makeThread([larkReply]));
+  const entries = buildConversationState(makeThread([larkReply])).entries;
   const entry = entries.find((candidate) => candidate.id === "lark-reply-fail");
   assert.ok(entry, "expected a tool entry");
   assert.equal(entry!.kind, "tool");
@@ -1249,7 +1248,7 @@ test("lark_reply_message from another server does not forge a delivered card", (
     error: null,
     durationMs: 5,
   };
-  const entries = buildConversationEntries(makeThread([impostor]));
+  const entries = buildConversationState(makeThread([impostor])).entries;
   const entry = entries.find((candidate) => candidate.id === "impostor");
   assert.equal(entry!.replyCard, undefined);
 });
@@ -1296,7 +1295,7 @@ test("lark_reply_message image reply projects a delivered card", () => {
   const { larkInput, larkReply } = larkReplyFixture("img", {
     image: "img_v3_abc",
   });
-  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+  const card = buildConversationState(makeThread([larkInput, larkReply])).entries.find(
     (entry) => entry.replyCard,
   );
   assert.ok(card, "expected a delivered card");
@@ -1310,7 +1309,7 @@ test("lark_reply_message post reply projects a delivered card with readable body
     zh_cn: { title: "Weekly", content: [[{ tag: "text", text: "hello world" }]] },
   });
   const { larkInput, larkReply } = larkReplyFixture("post", { post: postJson });
-  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+  const card = buildConversationState(makeThread([larkInput, larkReply])).entries.find(
     (entry) => entry.replyCard,
   );
   assert.ok(card, "expected a delivered card");
@@ -1325,7 +1324,7 @@ test("lark_reply_message post reply falls back to raw JSON when unparseable", ()
   const { larkInput, larkReply } = larkReplyFixture("post-raw", {
     post: "not-json-body",
   });
-  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+  const card = buildConversationState(makeThread([larkInput, larkReply])).entries.find(
     (entry) => entry.replyCard,
   );
   assert.ok(card, "expected a delivered card");
@@ -1340,7 +1339,7 @@ test("lark_reply_message interactive reply projects a delivered card", () => {
   const { larkInput, larkReply } = larkReplyFixture("card", {
     interactive: cardJson,
   });
-  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+  const card = buildConversationState(makeThread([larkInput, larkReply])).entries.find(
     (entry) => entry.replyCard,
   );
   assert.ok(card, "expected a delivered card");
@@ -1356,7 +1355,7 @@ test("lark_reply_message interactive reply still renders when JSON is unparseabl
   const { larkInput, larkReply } = larkReplyFixture("card-raw", {
     interactive: "{not valid json",
   });
-  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+  const card = buildConversationState(makeThread([larkInput, larkReply])).entries.find(
     (entry) => entry.replyCard,
   );
   assert.ok(card, "expected a delivered card even with unparseable JSON");
@@ -1367,7 +1366,7 @@ test("lark_reply_message interactive reply falls back to raw preview when no rea
   const { larkInput, larkReply } = larkReplyFixture("card-empty", {
     interactive: '{"config":123}',
   });
-  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+  const card = buildConversationState(makeThread([larkInput, larkReply])).entries.find(
     (entry) => entry.replyCard,
   );
   assert.ok(card, "expected a delivered card");
@@ -1382,7 +1381,7 @@ for (const [kind, value] of [
 ] as const) {
   test(`lark_reply_message ${kind} reply projects a delivered card`, () => {
     const { larkInput, larkReply } = larkReplyFixture(kind, { [kind]: value });
-    const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    const card = buildConversationState(makeThread([larkInput, larkReply])).entries.find(
       (entry) => entry.replyCard,
     );
     assert.ok(card, `expected a delivered card for ${kind}`);
@@ -1394,7 +1393,7 @@ for (const [kind, value] of [
 
 test("lark_reply_message blank content does not project a card", () => {
   const { larkInput, larkReply } = larkReplyFixture("blank", { image: "   " });
-  const entry = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+  const entry = buildConversationState(makeThread([larkInput, larkReply])).entries.find(
     (candidate) => candidate.id === "lark-blank",
   );
   assert.ok(entry, "expected the tool entry to remain");
@@ -1422,7 +1421,7 @@ test("client text reply projects a visible agent message row, not a tool row", (
     error: null,
     durationMs: 5,
   };
-  const entries = buildConversationEntries(makeThread([userMessage, replyCall]));
+  const entries = buildConversationState(makeThread([userMessage, replyCall])).entries;
   const replyEntry = entries.find((entry) => entry.id === "reply-1");
   assert.ok(replyEntry, "expected a reply entry");
   assert.equal(replyEntry!.kind, "message");
@@ -1474,7 +1473,7 @@ test("client reply failure falls back to a folded tool row, not a card", () => {
     error: { message: "bad" },
     durationMs: 5,
   };
-  const entries = buildConversationEntries(makeThread([userMessage, failedReply]));
+  const entries = buildConversationState(makeThread([userMessage, failedReply])).entries;
   const entry = entries.find((item) => item.id === "reply-1");
   assert.ok(entry, "expected a reply tool entry");
   assert.equal(entry!.kind, "tool");
@@ -1511,9 +1510,9 @@ test("client text reply with blank text falls back to a tool row, not an empty m
     error: null,
     durationMs: 5,
   };
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     makeThread([userMessage, replyCall]),
-  ).find((item) => item.id === "reply-1");
+  ).entries.find((item) => item.id === "reply-1");
   assert.ok(entry, "expected a reply entry");
   assert.notEqual(entry!.kind, "message");
   assert.equal(entry!.replyRow, undefined);
@@ -1559,9 +1558,9 @@ test("every failed reply code folds as a tool row instead of a card", () => {
     "unsupported_source",
     "unexpected_code",
   ]) {
-    const entries = buildConversationEntries(
+    const entries = buildConversationState(
       makeThread([larkInput, withPayload(code)]),
-    );
+    ).entries;
     const entry = entries.find((item) => item.id === `reply-${code}`);
     assert.ok(entry, `expected tool entry for ${code}`);
     assert.equal(entry!.kind, "tool", `expected tool kind for ${code}`);
@@ -1612,9 +1611,9 @@ test("non-text reply failures also fold as tool rows", () => {
     durationMs: 5,
   });
 
-  const markdownEntries = buildConversationEntries(
+  const markdownEntries = buildConversationState(
     makeThread([larkInput, failedReply({ type: "markdown", markdown: "**hi**" }, true)]),
-  );
+  ).entries;
   const markdown = markdownEntries.find((entry) => entry.id === "reply-md");
   assert.equal(markdown?.kind, "tool");
   assert.equal(markdown?.replyCard, undefined);
@@ -1624,7 +1623,7 @@ test("non-text reply failures also fold as tool rows", () => {
   ).find((cell) => cell.entries.some((entry) => entry.id === "reply-md"));
   assert.equal(markdownCell!.kind, "activityFold");
 
-  const postEntries = buildConversationEntries(
+  const postEntries = buildConversationState(
     makeThread([
       larkInput,
       failedReply({
@@ -1632,7 +1631,7 @@ test("non-text reply failures also fold as tool rows", () => {
         content: '{"zh_cn":{"content":[[{"tag":"text","text":"hello"}]]}}',
       }),
     ]),
-  );
+  ).entries;
   const post = postEntries.find((entry) => entry.id === "reply-md");
   assert.equal(post?.kind, "tool");
   assert.equal(post?.replyCard, undefined);
@@ -1673,7 +1672,7 @@ test("reply card and adjacent same-turn tool calls stay in separate cells", () =
     output: {},
   };
   const cells = buildConversationCells(
-    buildConversationEntries(makeThread([larkInput, replyCall, tool])),
+    buildConversationState(makeThread([larkInput, replyCall, tool])).entries,
   );
   const replyCells = cells.filter((cell) =>
     cell.entries.some((entry) => entry.replyCard),
@@ -1819,9 +1818,9 @@ test("inter-agent rows never fold and split surrounding activity runs", () => {
     }),
   ];
   for (const item of interAgentItems) {
-    const entries = buildConversationEntries(
+    const entries = buildConversationState(
       makeThread([command(`${item.id}-c1`), agentMessage(`${item.id}-a1`), item, command(`${item.id}-c2`)]),
-    );
+    ).entries;
     const folded = foldConversationActivity(
       buildConversationCells(entries),
       { threadStreaming: false },
@@ -1872,9 +1871,9 @@ test("inter-agent rows never merge into an adjacent tool group", () => {
     agentsStates: {},
   };
   const cells = buildConversationCells(
-    buildConversationEntries(
+    buildConversationState(
       makeThread([command("c1"), collabToolCall, command("c2")]),
-    ),
+    ).entries,
   );
   // The inter-agent tool call stays its own cell; the two commands never join it.
   assert.deepEqual(
@@ -1930,9 +1929,9 @@ test("plain agent-query tools fold and merge like ordinary tools", () => {
   // Each query tool sits between two activity rows: it must fold into the same
   // run as its neighbors (never a visible inter-agent row).
   for (const item of [readAgent, listAgents, wait, closeAgent]) {
-    const entries = buildConversationEntries(
+    const entries = buildConversationState(
       makeThread([command(`${item.id}-c1`), item, agentMessage(`${item.id}-a1`)]),
-    );
+    ).entries;
     // The category is still `multiAgent`, but it must not decide visibility.
     const projected = entries.find((entry) => entry.id === item.id);
     assert.equal(projected?.toolCategory, "multiAgent", item.id);
@@ -1955,7 +1954,7 @@ test("plain agent-query tools fold and merge like ordinary tools", () => {
 
   // `list_agents` (collab) merges into one tool group with an adjacent command.
   const cells = buildConversationCells(
-    buildConversationEntries(makeThread([command("c1"), listAgents])),
+    buildConversationState(makeThread([command("c1"), listAgents])).entries,
   );
   assert.deepEqual(
     cells.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
@@ -1976,7 +1975,7 @@ test("suppressed legacy child completion leaves no empty fold segment", () => {
   });
   // A childCompletion adjacent to a matching final status update is suppressed
   // by projection; the surrounding tools should still fold into one clean run.
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       command("c1"),
       {
@@ -2009,7 +2008,7 @@ test("suppressed legacy child completion leaves no empty fold segment", () => {
       },
       command("c2"),
     ]),
-  );
+  ).entries;
   const folded = foldConversationActivity(
     buildConversationCells(entries),
     { threadStreaming: false },
@@ -2053,7 +2052,7 @@ test("mixed annotations keep original indices across malformed input and selecti
     },
   };
   for (const input of [item, JSON.parse(JSON.stringify(item))]) {
-    const entries = buildConversationEntries(makeThread([input]));
+    const entries = buildConversationState(makeThread([input])).entries;
     assert.deepEqual(entries.map((entry) => entry.id), [
       "mixed-invalid:content:1", "mixed-invalid:annotation:2", "mixed-invalid:content:4",
     ]);
@@ -2090,7 +2089,7 @@ test("projects durable browser annotation input as a typed audit entry", () => {
       },
     ],
   } satisfies ConversationAnnotationUserInput;
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "userMessage",
@@ -2111,7 +2110,7 @@ test("projects durable browser annotation input as a typed audit entry", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.kind, "message");
@@ -2213,10 +2212,10 @@ test("projects mixed text and ordered App/Browser generated-wire annotations wit
     },
   };
 
-  const liveEntries = buildConversationEntries(makeThread([item]));
-  const replayEntries = buildConversationEntries(
+  const liveEntries = buildConversationState(makeThread([item])).entries;
+  const replayEntries = buildConversationState(
     makeThread(JSON.parse(JSON.stringify([item]))),
-  );
+  ).entries;
 
   for (const entries of [liveEntries, replayEntries]) {
     assert.deepEqual(entries[1]?.structuredUserInput, appAnnotation);
@@ -2319,12 +2318,12 @@ test("assistant speaker names use canonical agent paths and ignore thread titles
     agentPath: "/self/owner_dev_2",
   };
 
-  const before = buildConversationEntries(project);
-  const after = buildConversationEntries({
+  const before = buildConversationState(project).entries;
+  const after = buildConversationState({
     ...project,
     name: "Changed navigation title",
     preview: "Changed preview",
-  });
+  }).entries;
 
   assert.equal(before.length, 1);
   assert.equal(after.length, 1);
@@ -2333,7 +2332,7 @@ test("assistant speaker names use canonical agent paths and ignore thread titles
 });
 
 test("chat assistant speaker names are omitted and never fall back to titles", () => {
-  const entries = buildConversationEntries({
+  const entries = buildConversationState({
     ...makeThread([
       {
         type: "agentMessage" as const,
@@ -2347,14 +2346,14 @@ test("chat assistant speaker names are omitted and never fall back to titles", (
     agentNickname: "Nickname",
     agentRole: "assistant",
     agentPath: "/chat_0123456789abcdef0123456789abcdef",
-  });
+  }).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.author, "");
 });
 
 test("missing agent paths omit speaker names instead of reading thread metadata", () => {
-  const entries = buildConversationEntries({
+  const entries = buildConversationState({
     ...makeThread([
       {
         type: "agentMessage" as const,
@@ -2379,7 +2378,7 @@ test("missing agent paths omit speaker names instead of reading thread metadata"
         },
       },
     },
-  });
+  }).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.author, "");
@@ -2519,7 +2518,7 @@ test("large container budget checks stop before visiting all payload members", (
     },
   });
 
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "builtinToolCall",
@@ -2538,7 +2537,7 @@ test("large container budget checks stop before visiting all payload members", (
         output: wideObject,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => entry.toolDetailsDeferred),
@@ -2580,7 +2579,7 @@ test("standalone initialization Tools context stays hidden from Conversation", (
     2,
   );
 
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "injectedContext",
@@ -2591,13 +2590,13 @@ test("standalone initialization Tools context stays hidden from Conversation", (
         sections: [{ label: "Tools", text: toolsJson }],
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(entries, []);
 });
 
 test("groups continuous ordinary and command tools while preserving inter-agent presentation", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "commandExecution",
@@ -2639,7 +2638,7 @@ test("groups continuous ordinary and command tools while preserving inter-agent 
         agentsStates: {},
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [
@@ -2688,7 +2687,7 @@ test("groups continuous ordinary and command tools while preserving inter-agent 
 });
 
 test("builds a conversation event for typed goal updates", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "threadGoalUpdate",
@@ -2708,7 +2707,7 @@ test("builds a conversation event for typed goal updates", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(entries, [
     {
@@ -2738,7 +2737,7 @@ test("builds a conversation event for typed goal updates", () => {
 });
 
 test("builds a conversation event for typed client recovery", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "clientRecovery",
@@ -2750,7 +2749,7 @@ test("builds a conversation event for typed client recovery", () => {
         occurredAt: "2026-09-09T08:30:00.000Z",
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(entries, [
     {
@@ -2767,7 +2766,7 @@ test("builds a conversation event for typed client recovery", () => {
 });
 
 test("builds a workflow progress tool entry from typed thread items", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "workflowRunProgress",
@@ -2783,7 +2782,7 @@ test("builds a workflow progress tool entry from typed thread items", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(entries, [
     {
@@ -2813,7 +2812,7 @@ test("builds a workflow progress tool entry from typed thread items", () => {
 });
 
 test("ordinary html or svg code blocks stay agent messages", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "agentMessage",
@@ -2823,7 +2822,7 @@ test("ordinary html or svg code blocks stay agent messages", () => {
         memoryCitation: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0].kind, "message");
@@ -2832,7 +2831,7 @@ test("ordinary html or svg code blocks stay agent messages", () => {
 });
 
 test("ordinary markdown assistant messages stay on the message path", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "agentMessage",
@@ -2842,7 +2841,7 @@ test("ordinary markdown assistant messages stay on the message path", () => {
         memoryCitation: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0].kind, "message");
@@ -2856,7 +2855,7 @@ test("ordinary markdown assistant messages stay on the message path", () => {
 // Legacy `publish_artifact` dynamic tool calls still render read-only as
 // artifact cards built from the item's own persisted `arguments`.
 test("renders an artifact card from a legacy publish_artifact dynamic tool call", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "dynamicToolCall",
@@ -2877,7 +2876,7 @@ test("renders an artifact card from a legacy publish_artifact dynamic tool call"
         durationMs: 5,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0].kind, "artifact");
@@ -2892,7 +2891,7 @@ test("renders an artifact card from a legacy publish_artifact dynamic tool call"
 });
 
 test("renders an artifact card from a successful publish_artifact MCP tool call", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "mcpToolCall",
@@ -2913,7 +2912,7 @@ test("renders an artifact card from a successful publish_artifact MCP tool call"
         durationMs: 3,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]!.kind, "artifact");
@@ -2927,7 +2926,7 @@ test("renders an artifact card from a successful publish_artifact MCP tool call"
 });
 
 test("renders an artifact card from a reply MCP tool call carrying artifact content", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "mcpToolCall",
@@ -2949,7 +2948,7 @@ test("renders an artifact card from a reply MCP tool call carrying artifact cont
         durationMs: 3,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]!.kind, "artifact");
@@ -2957,7 +2956,7 @@ test("renders an artifact card from a reply MCP tool call carrying artifact cont
 });
 
 test("a same-named tool from another MCP server does not render as an artifact card", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "mcpToolCall",
@@ -2974,13 +2973,13 @@ test("a same-named tool from another MCP server does not render as an artifact c
         durationMs: 1,
       },
     ]),
-  );
+  ).entries;
   assert.equal(entries[0]!.kind, "tool");
   assert.equal(entries[0]!.artifact, undefined);
 });
 
 test("a failed publish_artifact MCP call stays an ordinary tool row, not an artifact card", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "mcpToolCall",
@@ -2994,7 +2993,7 @@ test("a failed publish_artifact MCP call stays an ordinary tool row, not an arti
         durationMs: 3,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]!.kind, "tool");
@@ -3003,7 +3002,7 @@ test("a failed publish_artifact MCP call stays an ordinary tool row, not an arti
 });
 
 test("a failed legacy dynamic publish_artifact call stays an ordinary tool row, not an artifact card", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "dynamicToolCall",
@@ -3017,7 +3016,7 @@ test("a failed legacy dynamic publish_artifact call stays an ordinary tool row, 
         durationMs: 5,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0].kind, "tool");
@@ -3026,7 +3025,7 @@ test("a failed legacy dynamic publish_artifact call stays an ordinary tool row, 
 });
 
 test("other dynamic tool calls keep their ordinary tool row", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "dynamicToolCall",
@@ -3040,7 +3039,7 @@ test("other dynamic tool calls keep their ordinary tool row", () => {
         durationMs: 5,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0].kind, "tool");
@@ -3048,7 +3047,7 @@ test("other dynamic tool calls keep their ordinary tool row", () => {
 });
 
 test("keeps consecutive ordinary tools grouped in one visible cell", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "commandExecution",
@@ -3071,7 +3070,7 @@ test("keeps consecutive ordinary tools grouped in one visible cell", () => {
         durationMs: 10,
       },
     ]),
-  );
+  ).entries;
 
   const cells = buildConversationCells(entries);
 
@@ -3113,7 +3112,7 @@ function makeToolEntry(
 }
 
 test("includes command session parameters in command details", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "commandExecution",
@@ -3127,14 +3126,14 @@ test("includes command session parameters in command details", () => {
         durationMs: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries[0]?.toolDetails?.includes("Initial Wait"), false);
   assert.equal(entries[0]?.toolDetails?.includes("Notify On\noutput"), true);
 });
 
 test("renders command execution summary without command output payload", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "commandExecution",
@@ -3148,7 +3147,7 @@ test("renders command execution summary without command output payload", () => {
         durationMs: 10,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.kind, "tool");
@@ -3163,7 +3162,7 @@ test("renders command execution summary without command output payload", () => {
 test("keeps restart recovery payload out of command input facts", () => {
   const prompt =
     "Morpheus 已恢复预期的 Runtime Capsule 重启请求 call_qvYY0rlSBHFYifg2B3QEz3Do。";
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "userMessage",
@@ -3191,7 +3190,7 @@ test("keeps restart recovery payload out of command input facts", () => {
         createdAtMs: 1,
       },
     ]),
-  );
+  ).entries;
 
   const matchingUserMessages = entries.filter(
     (entry) =>
@@ -3217,7 +3216,7 @@ test("keeps restart recovery payload out of command input facts", () => {
 
 test("preserves independent same-text user messages as separate bubbles", () => {
   const prompt = "repeatable user request";
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThreadWithTurns([
       makeTurn(
         [
@@ -3240,7 +3239,7 @@ test("preserves independent same-text user messages as separate bubbles", () => 
         { id: "turn-2", startedAt: 2, completedAt: 2 },
       ),
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries
@@ -3256,7 +3255,7 @@ test("preserves independent same-text user messages as separate bubbles", () => 
 });
 
 test("renders command notifications as right-side typed input facts", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "commandExecution",
@@ -3309,7 +3308,7 @@ test("renders command notifications as right-side typed input facts", () => {
         createdAtMs: 4,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -3409,7 +3408,7 @@ test("renders command notifications as right-side typed input facts", () => {
 
 test("keeps command notification payload out of the compact input fact", () => {
   const largeOutput = `${"output line\n".repeat(400)}UNBOUNDED_COMMAND_SENTINEL`;
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "commandExecution",
@@ -3432,7 +3431,7 @@ test("keeps command notification payload out of the compact input fact", () => {
         createdAtMs: 1,
       },
     ]),
-  );
+  ).entries;
 
   const notificationEntry = entries.find(
     (entry) => entry.id === "cmd-1:notification:output:1",
@@ -3449,7 +3448,7 @@ test("keeps command notification payload out of the compact input fact", () => {
 });
 
 test("keeps consecutive command notifications as chronological input facts", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "commandExecutionNotification",
@@ -3482,7 +3481,7 @@ test("keeps consecutive command notifications as chronological input facts", () 
         createdAtMs: 3,
       },
     ]),
-  );
+  ).entries;
 
   const cells = buildConversationCells(entries);
 
@@ -3513,7 +3512,7 @@ test("keeps consecutive command notifications as chronological input facts", () 
 });
 
 test("does not merge incoming command and subscription facts into tool activity", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "commandExecutionNotification",
@@ -3553,7 +3552,7 @@ test("does not merge incoming command and subscription facts into tool activity"
         text: "watch build completed",
       },
     ]),
-  );
+  ).entries;
 
   const cells = buildConversationCells(entries);
 
@@ -3589,7 +3588,7 @@ test("does not merge incoming command and subscription facts into tool activity"
 });
 
 test("keeps command notifications separated across turns", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThreadWithTurns([
       makeTurn(
         [
@@ -3622,7 +3621,7 @@ test("keeps command notifications separated across turns", () => {
         { id: "turn-2", startedAt: 2, completedAt: 2 },
       ),
     ]),
-  );
+  ).entries;
 
   const cells = buildConversationCells(entries);
 
@@ -3794,7 +3793,7 @@ test("renders live active command current state as compact command anchors", () 
     ],
   } satisfies Thread;
 
-  const entries = buildConversationEntries(thread);
+  const entries = buildConversationState(thread).entries;
   const cells = buildConversationCells(entries);
 
   assert.deepEqual(
@@ -3891,7 +3890,7 @@ test("places older active command snapshots by command start time instead of at 
     ],
   } satisfies Thread;
 
-  const entries = buildConversationEntries(thread);
+  const entries = buildConversationState(thread).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.id, entry.turnId, entry.timestamp]),
@@ -4261,7 +4260,7 @@ test("updates matching persisted command from active current state without dupli
     ],
   } satisfies Thread;
 
-  const entries = buildConversationEntries(thread);
+  const entries = buildConversationState(thread).entries;
 
   assert.deepEqual(
     entries.map((entry) => [
@@ -4294,7 +4293,7 @@ test("does not render legacy orphan command output placeholder as active tail", 
     ],
   } satisfies Thread);
 
-  assert.deepEqual(buildConversationEntries(thread), []);
+  assert.deepEqual(buildConversationState(thread).entries, []);
 });
 
 test("active command current state participates in conversation reuse state", () => {
@@ -4389,7 +4388,7 @@ test("reuses active command entries when command snapshots are rebuilt with same
 });
 
 test("renders command wait and stdin actions as standalone event entries", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "commandWait",
@@ -4411,7 +4410,7 @@ test("renders command wait and stdin actions as standalone event entries", () =>
         createdAtMs: 3_000,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.kind, entry.text, entry.timestamp]),
@@ -4452,7 +4451,7 @@ test("renders command wait and stdin actions as standalone event entries", () =>
 });
 
 test("renders event command subscriptions and output events", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "eventCommandCall",
@@ -4481,7 +4480,7 @@ test("renders event command subscriptions and output events", () => {
         createdAt: 4,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -4523,7 +4522,7 @@ test("renders event command subscriptions and output events", () => {
 });
 
 test("renders event command exit signals in event summaries", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "eventCommandEvent",
@@ -4542,7 +4541,7 @@ test("renders event command exit signals in event summaries", () => {
         createdAt: 5,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -4627,7 +4626,7 @@ test("renders one selectable context entry for an injected context item", () => 
 });
 
 test("legacy agents init-context sections are hidden from the conversation projection", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "injectedContext",
@@ -4648,7 +4647,7 @@ test("legacy agents init-context sections are hidden from the conversation proje
         ],
       },
     ]),
-  );
+  ).entries;
   assert.equal(entries.length, 1);
   assert.deepEqual(
     entries[0]?.injectedContext?.sections.map((section) => section.label),
@@ -4657,7 +4656,7 @@ test("legacy agents init-context sections are hidden from the conversation proje
 });
 
 test("renders injected init context without sections as one fallback context entry", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "injectedContext",
@@ -4669,7 +4668,7 @@ test("renders injected init context without sections as one fallback context ent
         sections: [],
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -4696,7 +4695,7 @@ test("renders injected init context without sections as one fallback context ent
 });
 
 test("preserves exact text in a single injected context entry", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "injectedContext",
@@ -4708,7 +4707,7 @@ test("preserves exact text in a single injected context entry", () => {
         sections: [{ label: "Environment", text: "<cwd>/workspace</cwd>" }],
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [
@@ -4737,7 +4736,7 @@ test("preserves exact text in a single injected context entry", () => {
 });
 
 test("preserves rich injected context metadata through conversation mapping", () => {
-  const [entry] = buildConversationEntries(
+  const [entry] = buildConversationState(
     makeThread([
       {
         type: "injectedContext",
@@ -4768,7 +4767,7 @@ test("preserves rich injected context metadata through conversation mapping", ()
         ],
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(entry?.injectedContext, {
     kind: "compactionBoundary",
@@ -4853,7 +4852,7 @@ test("a newer compact segment makes an older selected context unresolvable", () 
 });
 
 test("groups consecutive agent messages without crossing semantic boundaries", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "agentMessage",
@@ -4918,7 +4917,7 @@ test("groups consecutive agent messages without crossing semantic boundaries", (
         memoryCitation: null,
       },
     ]),
-  );
+  ).entries;
 
   const cells = buildConversationCells(entries);
 
@@ -4969,7 +4968,7 @@ test("groups consecutive agent messages without crossing semantic boundaries", (
 });
 
 test("keeps inter-agent message transactions in distinct visible cells", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentToolCall",
@@ -5000,7 +4999,7 @@ test("keeps inter-agent message transactions in distinct visible cells", () => {
         agentsStates: {},
       },
     ]),
-  );
+  ).entries;
 
   const cells = buildConversationCells(entries);
 
@@ -5029,7 +5028,7 @@ test("keeps inter-agent message transactions in distinct visible cells", () => {
 });
 
 test("builds chat-native presentation for outgoing inter-agent collaboration", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentToolCall",
@@ -5060,7 +5059,7 @@ test("builds chat-native presentation for outgoing inter-agent collaboration", (
         agentsStates: {},
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => entry.interAgent),
@@ -5097,7 +5096,7 @@ test("builds chat-native presentation for outgoing inter-agent collaboration", (
 
 test("shows structured follow-up text and image refs in outgoing inter-agent items", () => {
   const imageUrl = "data:image/png;base64,cG5n";
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentToolCall",
@@ -5134,7 +5133,7 @@ test("shows structured follow-up text and image refs in outgoing inter-agent ite
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries[0]?.interAgent?.body, null);
   assert.deepEqual(entries[0]?.interAgent?.contentParts, [
@@ -5223,7 +5222,7 @@ test("reload preserves inter-agent transaction identity and ordered parts", () =
 });
 
 test("shows legacy sendMessage collab messages as follow-up messages", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentMessage",
@@ -5238,7 +5237,7 @@ test("shows legacy sendMessage collab messages as follow-up messages", () => {
         triggerTurn: true,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
@@ -5254,7 +5253,7 @@ test("shows legacy sendMessage collab messages as follow-up messages", () => {
 });
 
 test("builds incoming messages and typed lifecycle updates in chronology", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentMessage",
@@ -5285,7 +5284,7 @@ test("builds incoming messages and typed lifecycle updates in chronology", () =>
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => entry.interAgent),
@@ -5319,7 +5318,7 @@ test("builds incoming messages and typed lifecycle updates in chronology", () =>
 });
 
 test("formats inter-agent mention labels without changing path identity", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread(
       ["/self/reviewer/", "/", "@named", ""].map((receiverPath, index) => ({
         type: "collabAgentToolCall" as const,
@@ -5336,7 +5335,7 @@ test("formats inter-agent mention labels without changing path identity", () => 
         agentsStates: {},
       })),
     ),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [
@@ -5366,7 +5365,7 @@ test("projects every typed lifecycle state without guessing from prose", () => {
     { type: "final", result: { type: "interrupted" } },
     { type: "final", result: { type: "shutdown" } },
   ] satisfies ThreadLifecycleStatus[];
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread(
       lifecycleStatuses.map((lifecycleStatus, index) => ({
         type: "collabAgentStatusUpdate" as const,
@@ -5382,7 +5381,7 @@ test("projects every typed lifecycle state without guessing from prose", () => {
         },
       })),
     ),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [
@@ -5404,7 +5403,7 @@ test("projects every typed lifecycle state without guessing from prose", () => {
 });
 
 test("shows typed list_agents collab tool calls", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentToolCall",
@@ -5431,7 +5430,7 @@ test("shows typed list_agents collab tool calls", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
@@ -5450,7 +5449,7 @@ test("shows typed list_agents collab tool calls", () => {
 });
 
 test("collab tool details use plain agent paths without provider labels", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentToolCall",
@@ -5476,7 +5475,7 @@ test("collab tool details use plain agent paths without provider labels", () => 
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
@@ -5495,7 +5494,7 @@ test("collab tool details use plain agent paths without provider labels", () => 
 });
 
 test("does not invent missing spawn_agent parameters from result state", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentToolCall",
@@ -5513,7 +5512,7 @@ test("does not invent missing spawn_agent parameters from result state", () => {
         agentsStates: {},
       },
     ]),
-  );
+  ).entries;
 
   assert.match(entries[0]?.toolDetails ?? "", /Tool\nspawn_agent/);
   assert.match(entries[0]?.toolDetails ?? "", /Status\ninProgress/);
@@ -5525,7 +5524,7 @@ test("does not invent missing spawn_agent parameters from result state", () => {
 });
 
 test("summarizes list_agents states with plain agent paths", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentToolCall",
@@ -5569,7 +5568,7 @@ test("summarizes list_agents states with plain agent paths", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
@@ -5590,7 +5589,7 @@ test("summarizes list_agents states with plain agent paths", () => {
 });
 
 test("projects code agent completion from typed status", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentStatusUpdate",
@@ -5611,7 +5610,7 @@ test("projects code agent completion from typed status", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.interAgent?.title, "@claude");
@@ -5620,7 +5619,7 @@ test("projects code agent completion from typed status", () => {
 });
 
 test("projects the typed lifecycle fact once when legacy completion coexists", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentMessage",
@@ -5651,7 +5650,7 @@ test("projects the typed lifecycle fact once when legacy completion coexists", (
         },
       },
     ]),
-  );
+  ).entries;
 
   const cells = buildConversationCells(entries);
 
@@ -5733,7 +5732,7 @@ test("dedupes a legacy completion when matching typed status comes first", () =>
       message: "done",
     },
   };
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       status,
       {
@@ -5749,13 +5748,13 @@ test("dedupes a legacy completion when matching typed status comes first", () =>
         triggerTurn: true,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(entries.map((entry) => entry.id), ["status-1"]);
 });
 
 test("keeps a legacy-only typed child completion visible", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentMessage",
@@ -5770,7 +5769,7 @@ test("keeps a legacy-only typed child completion visible", () => {
         triggerTurn: true,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.id, "legacy-child-completion");
@@ -5779,7 +5778,7 @@ test("keeps a legacy-only typed child completion visible", () => {
 });
 
 test("does not dedupe a legacy completion across a non-adjacent fact", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentMessage",
@@ -5817,7 +5816,7 @@ test("does not dedupe a legacy completion across a non-adjacent fact", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => entry.id),
@@ -5877,9 +5876,9 @@ test("does not dedupe adjacent completion facts with invalid typed identity", ()
       },
       [invalidIdentity.field]: invalidIdentity.value,
     };
-    const entries = buildConversationEntries(
+    const entries = buildConversationState(
       makeThread([legacy as never, status as never]),
-    );
+    ).entries;
 
     assert.deepEqual(
       entries.map((entry) => entry.id),
@@ -5894,7 +5893,7 @@ test("keeps ordinary agent JSON messages visible", () => {
     content: "example JSON, not a subagent notification",
     status: { completed: "done" },
   });
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "agentMessage",
@@ -5904,7 +5903,7 @@ test("keeps ordinary agent JSON messages visible", () => {
         memoryCitation: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.id, entry.kind, entry.text]),
@@ -5913,7 +5912,7 @@ test("keeps ordinary agent JSON messages visible", () => {
 });
 
 test("keeps lifecycle chronology between surrounding messages", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "userMessage",
@@ -5944,7 +5943,7 @@ test("keeps lifecycle chronology between surrounding messages", () => {
         memoryCitation: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.id, entry.kind, entry.text]),
@@ -5973,7 +5972,7 @@ test("bounds long child completion lifecycle details", () => {
     "thirteenth line",
     "fourteenth line",
   ].join("\n");
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentMessage",
@@ -6004,7 +6003,7 @@ test("bounds long child completion lifecycle details", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.id, "status-1");
@@ -6036,7 +6035,7 @@ test("uses event-driven item timestamps instead of the parent turn timestamp", (
   thread.turns[0].startedAt = 10;
   thread.turns[0].completedAt = 20;
 
-  const entries = buildConversationEntries(thread);
+  const entries = buildConversationState(thread).entries;
 
   assert.deepEqual(
     entries.map((entry) => entry.timestamp),
@@ -6049,7 +6048,7 @@ test("keeps captured process exit output out of the subscription input fact", ()
     { length: 16 },
     (_, index) => `captured line ${index + 1}`,
   ).join("\n");
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "eventDrivenTool",
@@ -6059,7 +6058,7 @@ test("keeps captured process exit output out of the subscription input fact", ()
         text: `Session 42 exited with code 0\nCaptured output:\n${capturedOutput}`,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.text, "Session 42 exited with code 0");
@@ -6074,7 +6073,7 @@ test("keeps captured process exit output out of the subscription input fact", ()
 });
 
 test("uses meaningful multi-agent titles only for received message work", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentMessage",
@@ -6105,7 +6104,7 @@ test("uses meaningful multi-agent titles only for received message work", () => 
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => entry.toolName),
@@ -6114,7 +6113,7 @@ test("uses meaningful multi-agent titles only for received message work", () => 
 });
 
 test("summarizes wait_agent with receiver path and timeout", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentToolCall",
@@ -6132,7 +6131,7 @@ test("summarizes wait_agent with receiver path and timeout", () => {
         agentsStates: {},
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolName, entry.text, entry.toolDetails]),
@@ -6147,7 +6146,7 @@ test("summarizes wait_agent with receiver path and timeout", () => {
 });
 
 test("keeps malformed lifecycle facts visible without guessing identity", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentMessage",
@@ -6178,7 +6177,7 @@ test("keeps malformed lifecycle facts visible without guessing identity", () => 
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -6207,7 +6206,7 @@ test("keeps malformed lifecycle facts visible without guessing identity", () => 
 test("does not render child completion envelopes in event-driven tools as multi-agent tools", () => {
   const content =
     '<subagent_notification>\n{"agent_path":"/root/worker","status":{"completed":"done"}}\n</subagent_notification>';
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "eventDrivenTool",
@@ -6229,7 +6228,7 @@ test("does not render child completion envelopes in event-driven tools as multi-
         }),
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.kind, "event");
@@ -6250,7 +6249,7 @@ test("does not render child completion envelopes in agent messages as multi-agen
     sender_thread_id: "thread-2",
     recipient_thread_id: "thread-1",
   });
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "agentMessage",
@@ -6260,7 +6259,7 @@ test("does not render child completion envelopes in agent messages as multi-agen
         memoryCitation: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => [entry.kind, entry.text, entry.toolName]),
@@ -6273,7 +6272,7 @@ test("keeps ordinary child completion JSON in agent messages as text", () => {
     operation: "childCompletion",
     content: "this is ordinary model output",
   });
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "agentMessage",
@@ -6283,7 +6282,7 @@ test("keeps ordinary child completion JSON in agent messages as text", () => {
         memoryCitation: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -6308,7 +6307,7 @@ test("keeps ordinary child completion JSON in event-driven tools as event text",
     operation: "childCompletion",
     content: "not a collab envelope",
   });
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "eventDrivenTool",
@@ -6318,7 +6317,7 @@ test("keeps ordinary child completion JSON in event-driven tools as event text",
         text,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -7788,7 +7787,7 @@ test("live compact projection matches a fresh reload build", () => {
 });
 
 test("hides reasoning entries while keeping adjacent builtin schedule tools visible", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "reasoning",
@@ -7817,7 +7816,7 @@ test("hides reasoning entries while keeping adjacent builtin schedule tools visi
         output: { subscription_id: "sub-1" },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -7840,7 +7839,7 @@ test("hides reasoning entries while keeping adjacent builtin schedule tools visi
 });
 
 test("builds visible entries for poll_event builtin tools", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "builtinToolCall",
@@ -7859,7 +7858,7 @@ test("builds visible entries for poll_event builtin tools", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -7882,7 +7881,7 @@ test("builds visible entries for poll_event builtin tools", () => {
 });
 
 test("builds visible entries for runtime state inspection builtin tools", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "builtinToolCall",
@@ -7915,7 +7914,7 @@ test("builds visible entries for runtime state inspection builtin tools", () => 
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -7945,7 +7944,7 @@ test("builds visible entries for runtime state inspection builtin tools", () => 
 });
 
 test("builds visible entries for read_agent builtin tools", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "builtinToolCall",
@@ -7971,7 +7970,7 @@ test("builds visible entries for read_agent builtin tools", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -7996,7 +7995,7 @@ test("builds visible entries for read_agent builtin tools", () => {
 });
 
 test("builds failed read_agent builtin entries with target and error", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "builtinToolCall",
@@ -8012,7 +8011,7 @@ test("builds failed read_agent builtin entries with target and error", () => {
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -8037,7 +8036,7 @@ test("builds failed read_agent builtin entries with target and error", () => {
 });
 
 test("builds in-progress read_agent builtin entries with inter-agent styling metadata", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "builtinToolCall",
@@ -8050,7 +8049,7 @@ test("builds in-progress read_agent builtin entries with inter-agent styling met
         output: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -8075,7 +8074,7 @@ test("builds in-progress read_agent builtin entries with inter-agent styling met
 });
 
 test("builds in-progress poll_event entries with timeout progress metadata", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "builtinToolCall",
@@ -8091,7 +8090,7 @@ test("builds in-progress poll_event entries with timeout progress metadata", () 
         startedAtMs: 1_700_000_000_000,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -8117,7 +8116,7 @@ test("builds in-progress poll_event entries with timeout progress metadata", () 
 });
 
 test("summarizes structured weekly and once-at schedule arguments", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "builtinToolCall",
@@ -8149,7 +8148,7 @@ test("summarizes structured weekly and once-at schedule arguments", () => {
         output: { subscription_id: "sub-once" },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => entry.text),
@@ -8161,7 +8160,7 @@ test("summarizes structured weekly and once-at schedule arguments", () => {
 });
 
 test("builds failed poll_event builtin entries without pretending they woke", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "builtinToolCall",
@@ -8174,7 +8173,7 @@ test("builds failed poll_event builtin entries without pretending they woke", ()
         },
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -8195,7 +8194,7 @@ test("builds failed poll_event builtin entries without pretending they woke", ()
 test("preserves marker-like agent messages as visible message entries", () => {
   const markerText =
     '<event_driven_tool>{"tool":"process_exit_subscribe","title":"Process exited","text":"done"}</event_driven_tool>';
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "agentMessage",
@@ -8205,14 +8204,14 @@ test("preserves marker-like agent messages as visible message entries", () => {
         memoryCitation: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entries[0]?.id, "marker-like-agent-message");
   assert.equal(entries[0]?.text, markerText);
 });
 
 test("preserves repeated standalone lifecycle facts in chronology", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "collabAgentStatusUpdate",
@@ -8247,7 +8246,7 @@ test("preserves repeated standalone lifecycle facts in chronology", () => {
         },
       },
     ]),
-  );
+  ).entries;
   const cells = buildConversationCells(entries);
 
   assert.deepEqual(
@@ -8258,7 +8257,7 @@ test("preserves repeated standalone lifecycle facts in chronology", () => {
 
 test("renders completed image generation inline before the following assistant message", () => {
   const imageUrl = "data:image/png;base64,cG5n";
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "imageGeneration",
@@ -8281,7 +8280,7 @@ test("renders completed image generation inline before the following assistant m
         memoryCitation: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(
     entries.map((entry) => entry.id),
@@ -8304,7 +8303,7 @@ test("renders completed image generation inline before the following assistant m
 
 test("uses the inline image when artifact saving failed", () => {
   const imageUrl = "data:image/webp;base64,d2VicA==";
-  const [entry] = buildConversationEntries(
+  const [entry] = buildConversationState(
     makeThread([
       {
         type: "imageGeneration",
@@ -8317,7 +8316,7 @@ test("uses the inline image when artifact saving failed", () => {
         imageUrl,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entry?.attachments[0]?.url, imageUrl);
   assert.equal(entry?.attachments[0]?.path, undefined);
@@ -8326,7 +8325,7 @@ test("uses the inline image when artifact saving failed", () => {
 });
 
 test("does not render failed or malformed generated images inline", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "imageGeneration",
@@ -8349,7 +8348,7 @@ test("does not render failed or malformed generated images inline", () => {
         imageUrl: "data:image/svg+xml;base64,not-safe",
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(entries[0]?.attachments, []);
   assert.equal(entries[0]?.text, "Image generation failed.");
@@ -8360,7 +8359,7 @@ test("does not render failed or malformed generated images inline", () => {
 });
 
 test("falls back to a saved generated image when the inline payload is missing", () => {
-  const [entry] = buildConversationEntries(
+  const [entry] = buildConversationState(
     makeThread([
       {
         type: "imageGeneration",
@@ -8373,7 +8372,7 @@ test("falls back to a saved generated image when the inline payload is missing",
         imageUrl: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(entry?.attachments, [
     {
@@ -8386,7 +8385,7 @@ test("falls back to a saved generated image when the inline payload is missing",
 
 test("keeps running image generation as one tool item with bounded expandable arguments", () => {
   const prompt = "paint a detailed observatory ".repeat(2_000);
-  const [entry] = buildConversationEntries(
+  const [entry] = buildConversationState(
     makeThread([
       {
         type: "imageGeneration",
@@ -8402,7 +8401,7 @@ test("keeps running image generation as one tool item with bounded expandable ar
         imageUrl: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.equal(entry?.id, "image-running");
   assert.equal(entry?.kind, "tool");
@@ -8416,7 +8415,7 @@ test("keeps running image generation as one tool item with bounded expandable ar
 });
 
 test("keeps consecutive image generation calls as distinct causal tool items", () => {
-  const entries = buildConversationEntries(
+  const entries = buildConversationState(
     makeThread([
       {
         type: "imageGeneration",
@@ -8446,7 +8445,7 @@ test("keeps consecutive image generation calls as distinct causal tool items", (
         imageUrl: null,
       },
     ]),
-  );
+  ).entries;
 
   assert.deepEqual(entries.map((entry) => entry.id), [
     "image-1",
@@ -8718,7 +8717,7 @@ function mcpInterAgentThread(
 }
 
 test("mcp spawn_agent renders an outgoing inter-agent spawn card", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpInterAgentThread(
       "spawn_agent",
       { task_name: "reviewer", message: "review the diff" },
@@ -8734,7 +8733,7 @@ test("mcp spawn_agent renders an outgoing inter-agent spawn card", () => {
         },
       },
     ),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.toolCategory, "multiAgent");
   assert.equal(entry.interAgent?.kind, "spawn");
   assert.equal(entry.interAgent?.direction, "outgoing");
@@ -8747,23 +8746,23 @@ test("mcp spawn_agent renders an outgoing inter-agent spawn card", () => {
 });
 
 test("mcp spawn_agent falls back to task_name when no result is persisted", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpInterAgentThread("spawn_agent", {
       task_name: "reviewer",
       message: "review the diff",
     }),
-  )[0]!;
+  ).entries[0]!;
   assert.deepEqual(entry.interAgent?.targetPaths, ["/reviewer"]);
   assert.equal(entry.interAgent?.agentThreadId, null);
 });
 
 test("mcp followup_task renders an outgoing followup card with sender and target", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpInterAgentThread("followup_task", {
       target: "/self/owner_dev/reviewer",
       content: [{ type: "text", text: "status?" }],
     }),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent?.kind, "followup");
   assert.equal(entry.interAgent?.direction, "outgoing");
   assert.equal(entry.interAgent?.senderPath, "/self/owner_dev");
@@ -8778,12 +8777,12 @@ test("failed client spawn_agent and followup_task fall back to failed tool rows"
     ["followup_task", { target: "/self/owner_dev/reviewer", content: [{ type: "text", text: "status?" }] }],
   ] as const) {
     for (const status of ["failed", "error"] as const) {
-      const entry = buildConversationEntries(
+      const entry = buildConversationState(
         mcpInterAgentThread(tool, args, {
           status,
           error: { message: "agent unavailable" },
         }),
-      )[0]!;
+      ).entries[0]!;
       assert.equal(entry.interAgent, undefined, `${tool} ${status}: no card`);
       assert.equal(entry.kind, "tool", `${tool} ${status}: tool row`);
       assert.equal(entry.toolName, tool);
@@ -8794,13 +8793,13 @@ test("failed client spawn_agent and followup_task fall back to failed tool rows"
 });
 
 test("in-progress client spawn_agent keeps its sending inter-agent card", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpInterAgentThread(
       "spawn_agent",
       { task_name: "reviewer", message: "review" },
       { status: "inProgress" },
     ),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent?.kind, "spawn");
   assert.equal(entry.interAgent?.status, "sending");
 });
@@ -8819,7 +8818,7 @@ test("mcp query tools (list_agents/read_agent/close_agent) fold, not inter-agent
   for (const tool of ["list_agents", "read_agent", "close_agent"] as const) {
     // Keep the query tool adjacent to an activity row so we can assert it folds
     // into the same run instead of surfacing as a visible "To …" card.
-    const entries = buildConversationEntries(
+    const entries = buildConversationState(
       makeThread([
         command(`${tool}-c1`),
         {
@@ -8837,7 +8836,7 @@ test("mcp query tools (list_agents/read_agent/close_agent) fold, not inter-agent
           durationMs: 4,
         },
       ]),
-    );
+    ).entries;
     const entry = entries.find((candidate) => candidate.id === `mcp-${tool}`)!;
     assert.equal(entry.interAgent, undefined, `${tool}: no interAgent card`);
     assert.equal(entry.kind, "tool", tool);
@@ -8854,13 +8853,13 @@ test("mcp query tools (list_agents/read_agent/close_agent) fold, not inter-agent
 });
 
 test("a non morpheus_browser server cannot impersonate inter-agent tools", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpInterAgentThread(
       "spawn_agent",
       { task_name: "reviewer", message: "x" },
       { server: "third_party" },
     ),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent, undefined);
   assert.equal(entry.toolCategory, "external");
 });
@@ -8889,13 +8888,13 @@ function mcpControlThread(
 }
 
 test("cloud spawn_instance renders an outgoing spawn card targeting the returned threadId", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpControlThread(
       "spawn_instance",
       { cwd: "/workspace/app" },
       { result: { structuredContent: { threadId: "cloud-thread-1", sessionId: "s1", endpoint: "wss://x" } } },
     ),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.toolCategory, "multiAgent");
   assert.equal(entry.interAgent?.kind, "spawn");
   assert.equal(entry.interAgent?.direction, "outgoing");
@@ -8905,32 +8904,32 @@ test("cloud spawn_instance renders an outgoing spawn card targeting the returned
 });
 
 test("cloud spawn_instance prefers the human name for display but keeps the thread id for navigation", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpControlThread(
       "spawn_instance",
       { name: "feishu-reception" },
       { result: { structuredContent: { threadId: "cloud-thread-2" } } },
     ),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent?.title, "@feishu-reception");
   assert.equal(entry.interAgent?.agentThreadId, "cloud-thread-2");
 });
 
 test("cloud spawn_instance without a returned threadId falls back to a generic tool row", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpControlThread("spawn_instance", { cwd: "/workspace/app" }, { result: { structuredContent: { sessionId: "s1" } } }),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent, undefined);
   assert.equal(entry.kind, "tool");
 });
 
 test("cloud send_input renders an outgoing followup card with normalized input text", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpControlThread("send_input", {
       threadId: "cloud-thread-1",
       input: [{ type: "text", text: "please continue" }],
     }),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent?.kind, "followup");
   assert.equal(entry.interAgent?.direction, "outgoing");
   assert.equal(entry.interAgent?.agentThreadId, "cloud-thread-1");
@@ -8939,42 +8938,42 @@ test("cloud send_input renders an outgoing followup card with normalized input t
 });
 
 test("cloud send_input normalizes a single-object input", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpControlThread("send_input", {
       threadId: "cloud-thread-1",
       input: { type: "text", text: "single object" },
     }),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent?.body, "single object");
 });
 
 test("cloud stop_instance renders a status card when the stop succeeded", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpControlThread("stop_instance", { threadId: "cloud-thread-1" }),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent?.kind, "status");
   assert.equal(entry.interAgent?.direction, "event");
   assert.equal(entry.interAgent?.status, "Stopped cloud-thread-1");
 });
 
 test("cloud stop_instance failure keeps the generic tool row", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpControlThread("stop_instance", { threadId: "cloud-thread-1" }, {
       status: "failed",
       error: { message: "boom" },
     }),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent, undefined);
   assert.equal(entry.kind, "tool");
 });
 
 test("cloud lark_send_message renders a Feishu message card", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpControlThread("lark_send_message", {
       chatId: "oc_chat",
       text: "hello from the agent",
     }),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent?.direction, "outgoing");
   assert.deepEqual(entry.interAgent?.targetPaths, ["oc_chat"]);
   assert.equal(entry.interAgent?.body, "hello from the agent");
@@ -8982,12 +8981,12 @@ test("cloud lark_send_message renders a Feishu message card", () => {
 });
 
 test("cloud lark_reply_message renders a Feishu message card targeting the messageId", () => {
-  const entry = buildConversationEntries(
+  const entry = buildConversationState(
     mcpControlThread("lark_reply_message", {
       messageId: "om_msg",
       text: "reply text",
     }),
-  )[0]!;
+  ).entries[0]!;
   assert.equal(entry.interAgent?.direction, "outgoing");
   assert.deepEqual(entry.interAgent?.targetPaths, ["om_msg"]);
   assert.equal(entry.interAgent?.body, "reply text");
@@ -8995,25 +8994,25 @@ test("cloud lark_reply_message renders a Feishu message card targeting the messa
 
 test("cloud query/management tools stay generic tool rows", () => {
   for (const tool of ["list_instances", "lark_whoami", "lark_bind_profile", "lark_list_profiles"] as const) {
-    const entry = buildConversationEntries(
+    const entry = buildConversationState(
       mcpControlThread(tool, { threadId: "cloud-thread-1", appId: "a", appSecret: "s" }),
-    )[0]!;
+    ).entries[0]!;
     assert.equal(entry.interAgent, undefined, `${tool}: no interAgent card`);
     assert.equal(entry.kind, "tool", tool);
   }
 });
 
 test("client and cloud spawn cards are visibly distinguishable", () => {
-  const clientEntry = buildConversationEntries(
+  const clientEntry = buildConversationState(
     mcpInterAgentThread("spawn_agent", { task_name: "reviewer", message: "review" }),
-  )[0]!;
-  const cloudEntry = buildConversationEntries(
+  ).entries[0]!;
+  const cloudEntry = buildConversationState(
     mcpControlThread(
       "spawn_instance",
       {},
       { result: { structuredContent: { threadId: "cloud-thread-1" } } },
     ),
-  )[0]!;
+  ).entries[0]!;
   // Both are outgoing spawn cards, but only the cloud card carries the source
   // chip, so a reader can tell a client agent from a cloud agent.
   assert.equal(clientEntry.interAgent?.kind, "spawn");
