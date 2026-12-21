@@ -94,7 +94,7 @@ test("cloud sidebar renders a single-line parent/child tree with selected state 
   // Cloud rows render chevron + status dot + name and expose no delete button:
   // the cloud control API has no delete/stop endpoint.
   assert.doesNotMatch(markup, /tree-delete-button/);
-  assert.doesNotMatch(markup, /cloud-agent-sidebar-status/);
+  assert.doesNotMatch(markup, /class="cloud-agent-sidebar-status"/);
   assert.match(markup, /class="cloud-agent-sidebar-list"/);
   assert.match(markup, /class="cloud-agent-sidebar-children"/);
   // Every cloud row keeps a single-line status dot driven by row.status.

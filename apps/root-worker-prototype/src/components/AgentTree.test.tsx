@@ -130,8 +130,18 @@ test("AgentTree keeps localized status and descendant counts in the accessible n
       assert.match(markup, locale === "en" ? /, Active, 1 descendant/ : /, 活跃, 1 个后代 Agent/);
       assert.ok(markup.includes("/raw-owner"));
       // Visible single-line row: chevron + status dot + name.
-      assert.match(markup, /class="tree-inline-status doing" title="Active" aria-hidden="true"/);
-      assert.match(markup, /class="tree-inline-status waiting-eventtool" title="Waiting on event tool" aria-hidden="true"/);
+      assert.match(
+        markup,
+        locale === "en"
+          ? /class="tree-inline-status doing" title="Active" aria-hidden="true"/
+          : /class="tree-inline-status doing" title="活跃" aria-hidden="true"/,
+      );
+      assert.match(
+        markup,
+        locale === "en"
+          ? /class="tree-inline-status waiting-eventtool" title="Waiting on event tool" aria-hidden="true"/
+          : /class="tree-inline-status waiting-eventtool" title="等待事件 Tool" aria-hidden="true"/,
+      );
       assert.doesNotMatch(markup, /tree-node-status/);
       assert.doesNotMatch(markup, /tree-count/);
       assert.doesNotMatch(markup, /tree-agent-icon/);
