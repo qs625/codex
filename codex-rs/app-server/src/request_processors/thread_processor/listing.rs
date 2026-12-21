@@ -3851,10 +3851,6 @@ mod tests {
             (SessionSource::Mcp, ThreadSourceKind::AppServer),
             (SessionSource::Unknown, ThreadSourceKind::Unknown),
             (
-                SessionSource::SubAgent(SubAgentSource::Review),
-                ThreadSourceKind::SubAgentReview,
-            ),
-            (
                 SessionSource::SubAgent(SubAgentSource::Compact),
                 ThreadSourceKind::SubAgentCompact,
             ),
@@ -3897,7 +3893,7 @@ mod tests {
                     .accepts_post_store_thread(&thread)
             );
             assert!(
-                !thread_list_query_for_filter(Some(vec![ThreadSourceKind::SubAgentReview]), None,)
+                !thread_list_query_for_filter(Some(vec![ThreadSourceKind::SubAgentCompact]), None,)
                     .accepts_post_store_thread(&thread)
             );
         }

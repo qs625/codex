@@ -3979,9 +3979,17 @@ async fn write_rollout_item_if_writer(
     Ok(())
 }
 
-/// Whether `item` is the catch-all produced by reading a retired/unmodeled item
-/// type. Such items must never be written back: `TurnItem::Skipped` serializes
-/// to `{"type":"Skipped"}`, which no reader models.
+/// Whether `item` is a retired/unmodeled item that must never reach history,
+/// projections, or the disk.
+///
+/// Two shapes qualify:
+/// - the catch-all produced by reading a retired/unmodeled turn item type
+///   (`TurnItem::Skipped`), which serializes to `{"type":"Skipped"}` — no
+///   reader models that; and
+/// - the legacy review-mode markers (`EnteredReviewMode`/`ExitedReviewMode`)
+///   from the removed native `/review` feature. Their typed payloads are gone,
+///   so they are read-only `serde_json::Value` compatibility variants that
+///   cannot be serialized back.
 fn is_skipped_rollout_item(item: &RolloutItem) -> bool {
     matches!(
         item,
@@ -3991,6 +3999,12 @@ fn is_skipped_rollout_item(item: &RolloutItem) -> bool {
         item,
         RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemStarted(event))
             if matches!(event.item, protocol::items::TurnItem::Skipped)
+    ) || matches!(
+        item,
+        RolloutItem::EventMsg(
+            protocol::protocol::EventMsg::EnteredReviewMode(_)
+                | protocol::protocol::EventMsg::ExitedReviewMode(_)
+        )
     )
 }
 

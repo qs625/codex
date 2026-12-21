@@ -69,9 +69,6 @@ pub struct Config {
     /// Effective service tier request id preference for new turns.
     pub service_tier: Option<String>,
 
-    /// Model used specifically for review sessions.
-    pub review_model: Option<String>,
-
     /// Size of the context window for the model, in tokens.
     pub model_context_window: Option<i64>,
 

@@ -3,6 +3,5 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TaskKind {
     Regular,
-    Review,
     Compact,
 }

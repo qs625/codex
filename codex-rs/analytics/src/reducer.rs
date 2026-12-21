@@ -347,8 +347,6 @@ impl TurnToolCounts {
             | ThreadItem::CollabAgentMessage { .. }
             | ThreadItem::CollabAgentStatusUpdate { .. }
             | ThreadItem::ImageView { .. }
-            | ThreadItem::EnteredReviewMode { .. }
-            | ThreadItem::ExitedReviewMode { .. }
             | ThreadItem::ContextCompaction { .. }
             | ThreadItem::McpInput { .. } => return,
         }
@@ -1506,8 +1504,6 @@ fn tracked_tool_item_id(item: &ThreadItem) -> Option<&str> {
         | ThreadItem::CollabAgentMessage { .. }
         | ThreadItem::CollabAgentStatusUpdate { .. }
         | ThreadItem::ImageView { .. }
-        | ThreadItem::EnteredReviewMode { .. }
-        | ThreadItem::ExitedReviewMode { .. }
         | ThreadItem::ContextCompaction { .. }
         | ThreadItem::McpInput { .. } => None,
     }

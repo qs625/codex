@@ -24,7 +24,6 @@ impl SteerInputError {
             },
             Self::ActiveTurnNotSteerable { turn_kind } => {
                 let turn_kind_label = match turn_kind {
-                    NonSteerableTurnKind::Review => "review",
                     NonSteerableTurnKind::Compact => "compact",
                 };
                 ErrorEvent {
@@ -45,7 +44,6 @@ impl SteerInputError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SteerableTaskKind {
     Regular,
-    Review,
     Compact,
 }
 
@@ -84,11 +82,6 @@ pub fn validate_steer_input(
 
     match active_turn.task_kind {
         SteerableTaskKind::Regular => {}
-        SteerableTaskKind::Review => {
-            return Err(SteerInputError::ActiveTurnNotSteerable {
-                turn_kind: NonSteerableTurnKind::Review,
-            });
-        }
         SteerableTaskKind::Compact => {
             return Err(SteerInputError::ActiveTurnNotSteerable {
                 turn_kind: NonSteerableTurnKind::Compact,
@@ -154,7 +147,6 @@ mod tests {
     #[test]
     fn rejects_non_regular_turns() {
         for (task_kind, turn_kind) in [
-            (SteerableTaskKind::Review, NonSteerableTurnKind::Review),
             (SteerableTaskKind::Compact, NonSteerableTurnKind::Compact),
         ] {
             let err = validate_steer_input(

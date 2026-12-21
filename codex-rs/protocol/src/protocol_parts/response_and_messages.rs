@@ -376,11 +376,6 @@ impl HasLegacyEvent for EventMsg {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
-pub struct ExitedReviewModeEvent {
-    pub review_output: Option<ReviewOutputEvent>,
-}
-
 // Individual event payload types matching each `EventMsg` variant.
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]

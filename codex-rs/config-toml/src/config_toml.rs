@@ -86,7 +86,10 @@ const fn default_hide_agent_reasoning() -> Option<bool> {
 pub struct ConfigToml {
     /// Optional override of model selection.
     pub model: Option<String>,
-    /// Review model override used by the `/review` feature.
+    /// Deprecated: the native `/review` mode was removed; kept so legacy
+    /// config files still parse. The value is ignored.
+    #[serde(default)]
+    #[schemars(skip)]
     pub review_model: Option<String>,
 
     /// Provider to use from the model_providers map.

@@ -72,7 +72,6 @@ pub enum AnalyticsJsonRpcError {
 pub enum TurnSteerRequestError {
     NoActiveTurn,
     ExpectedTurnMismatch,
-    NonSteerableReview,
     NonSteerableCompact,
 }
 

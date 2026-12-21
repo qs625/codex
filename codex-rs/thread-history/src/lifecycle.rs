@@ -1,7 +1,5 @@
 use super::PendingTurn;
 use super::ThreadHistoryBuilder;
-use super::support::REVIEW_FALLBACK_MESSAGE;
-use super::support::render_review_output_text;
 use app_server_protocol::DynamicToolCallStatus;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::TurnError as V2TurnError;
@@ -130,35 +128,6 @@ impl ThreadHistoryBuilder {
             turn.saw_context_compacted_event = true;
         }
         self.record_compaction_boundary(turn_id, id, superseded_item_ids);
-    }
-
-    pub(super) fn handle_entered_review_mode(
-        &mut self,
-        payload: &protocol::protocol::ReviewRequest,
-    ) {
-        let review = payload
-            .user_facing_hint
-            .clone()
-            .unwrap_or_else(|| "Review requested.".to_string());
-        let id = self.next_item_id();
-        self.ensure_turn()
-            .items
-            .push(ThreadItem::EnteredReviewMode { id, review });
-    }
-
-    pub(super) fn handle_exited_review_mode(
-        &mut self,
-        payload: &protocol::protocol::ExitedReviewModeEvent,
-    ) {
-        let review = payload
-            .review_output
-            .as_ref()
-            .map(render_review_output_text)
-            .unwrap_or_else(|| REVIEW_FALLBACK_MESSAGE.to_string());
-        let id = self.next_item_id();
-        self.ensure_turn()
-            .items
-            .push(ThreadItem::ExitedReviewMode { id, review });
     }
 
     pub(super) fn handle_error(&mut self, payload: &ErrorEvent) {

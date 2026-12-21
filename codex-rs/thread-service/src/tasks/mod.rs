@@ -1,7 +1,6 @@
 mod compact;
 mod lifecycle;
 mod regular;
-mod review;
 mod user_shell;
 
 use std::sync::Arc;
@@ -56,7 +55,6 @@ pub(crate) use compact::CompactTask;
 #[cfg(test)]
 pub(crate) use compact::continue_compact_turn_after_success;
 pub(crate) use regular::RegularTask;
-pub(crate) use review::ReviewTask;
 pub(crate) use user_shell::UserShellCommandMode;
 pub(crate) use user_shell::UserShellCommandTask;
 pub(crate) use user_shell::execute_user_shell_command;
@@ -493,7 +491,7 @@ impl Session {
         // event. This separate marker pairs with the session-layer
         // `response_first_visible_text_emit` on the same monotonic clock; the
         // RPC `turn_start_phases` field semantics stay untouched. Only regular
-        // tasks are marked: compact/review never emit first visible text, so
+        // tasks are marked: compact never emits first visible text, so
         // marking them would look like a missing first text rather than a
         // latency signal. User shell commands also report `Regular`, so they
         // stay marked and simply have no paired first text.
@@ -837,11 +835,10 @@ impl Session {
                                 // turn behind.
                                 self.seal_cache_turn(sub_id).await;
                                 // `session_task.abort(..)` (the task's own
-                                // cleanup hook, e.g. ReviewTask leaving review
-                                // mode) is deliberately not called here. The
-                                // unbounded path never called it either, so this
-                                // is not a regression; recording it so it is not
-                                // rediscovered as a bug.
+                                // cleanup hook) is deliberately not called here.
+                                // The unbounded path never called it either, so
+                                // this is not a regression; recording it so it
+                                // is not rediscovered as a bug.
                             }
                         }
                     }

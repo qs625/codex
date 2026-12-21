@@ -603,12 +603,6 @@ pub enum ThreadItem {
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
-    EnteredReviewMode { id: String, review: String },
-    #[serde(rename_all = "camelCase")]
-    #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
-    ExitedReviewMode { id: String, review: String },
-    #[serde(rename_all = "camelCase")]
-    #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
     ContextCompaction {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -783,8 +777,6 @@ impl ThreadItem {
             | ThreadItem::WebSearch { id, .. }
             | ThreadItem::ImageView { id, .. }
             | ThreadItem::ImageGeneration { id, .. }
-            | ThreadItem::EnteredReviewMode { id, .. }
-            | ThreadItem::ExitedReviewMode { id, .. }
             | ThreadItem::ContextCompaction { id, .. } => id,
         }
     }

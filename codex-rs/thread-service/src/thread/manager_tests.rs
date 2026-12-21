@@ -1474,7 +1474,7 @@ async fn concurrent_cold_resume_of_same_thread_id_reuses_one_live_thread() {
 }
 
 #[tokio::test]
-async fn detached_review_fork_with_parent_cwd_materializes_as_non_root() {
+async fn live_fork_with_parent_cwd_materializes_as_non_root() {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -1494,20 +1494,26 @@ async fn detached_review_fork_with_parent_cwd_materializes_as_non_root() {
         .await
         .expect("start parent thread");
 
-    let review_thread_id = crate::NativeDetachedReviewRuntime::fork_detached_review_thread(
-        &manager,
-        parent.thread_id,
-        config,
-        /*trace*/ None,
-    )
-    .await
-    .expect("detached review should not compete for the parent root path");
+    let forked = manager
+        .fork_live_thread_from_current_history(
+            parent.thread_id,
+            ForkSnapshot::Interrupted,
+            config,
+            Some(SessionSource::SubAgent(
+                protocol::protocol::SubAgentSource::Compact,
+            )),
+            /*thread_source*/ None,
+            /*persist_extended_history*/ false,
+            /*parent_trace*/ None,
+        )
+        .await
+        .expect("live fork should not compete for the parent root path");
 
-    assert_ne!(review_thread_id, parent.thread_id);
+    assert_ne!(forked.thread_id, parent.thread_id);
     assert!(
         manager
             .agent_control()
-            .get_agent_metadata(review_thread_id)
+            .get_agent_metadata(forked.thread_id)
             .is_none()
     );
 }

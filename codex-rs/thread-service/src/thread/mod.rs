@@ -1,7 +1,6 @@
 mod codex;
 mod manager;
 mod native_creation_runtime;
-mod native_detached_review_runtime;
 mod native_memory_startup_runtime;
 mod native_steer_runtime;
 
@@ -15,7 +14,6 @@ pub use manager::ThreadAuthRuntimes;
 pub use manager::ThreadService;
 pub use native_creation_runtime::NativeThreadCreationRuntime;
 pub use native_creation_runtime::NativeThreadEnvironmentRuntime;
-pub use native_detached_review_runtime::NativeDetachedReviewRuntime;
 pub use native_memory_startup_runtime::NativeMemoryStartupConfigRuntime;
 pub use native_steer_runtime::NativeThreadSteerRuntime;
 pub use thread_service_api::ThreadTurnContextOverrides;

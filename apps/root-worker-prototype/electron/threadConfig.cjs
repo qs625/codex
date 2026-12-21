@@ -99,7 +99,6 @@ function buildThreadListParams(cursor = null) {
       "vscode",
       "exec",
       "subAgent",
-      "subAgentReview",
       "subAgentCompact",
       "subAgentThreadSpawn",
       "subAgentOther",

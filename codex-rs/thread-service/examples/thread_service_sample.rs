@@ -218,7 +218,6 @@ fn new_config(model: Option<String>, arg0_paths: Arg0DispatchPaths) -> anyhow::R
         bypass_hook_trust: false,
         model,
         service_tier: None,
-        review_model: None,
         model_context_window: None,
         model_auto_compact_ratio: config_types::DEFAULT_AUTO_COMPACT_RATIO,
         model_provider_id,

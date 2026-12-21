@@ -160,7 +160,7 @@ async fn run_codex_thread_interactive_respects_pre_cancelled_spawn() {
             parent_session,
             parent_ctx,
             cancel_token,
-            SubAgentSource::Review,
+            SubAgentSource::Compact,
             /*initial_history*/ None,
         ),
     )

@@ -334,9 +334,9 @@
         for (message, codex_error_info) in [
             ("rollback failed", CoreErrorInfo::ThreadRollbackFailed),
             (
-                "cannot steer review",
+                "cannot steer compact",
                 CoreErrorInfo::ActiveTurnNotSteerable {
-                    turn_kind: protocol::protocol::NonSteerableTurnKind::Review,
+                    turn_kind: protocol::protocol::NonSteerableTurnKind::Compact,
                 },
             ),
         ] {

@@ -547,13 +547,17 @@ pub struct TurnAbortedEvent {
 #[serde(rename_all = "snake_case")]
 pub enum TurnAbortReason {
     /// The user explicitly stopped or cancelled the turn.
+    ///
+    /// Also accepts the legacy `review_ended` reason persisted by old rollouts
+    /// from the removed native review mode, so those aborted turns still load
+    /// as interrupted instead of failing the line.
+    #[serde(alias = "review_ended")]
     Cancelled,
     /// The turn was aborted by app/runtime shutdown (quit, SIGTERM, restart).
     /// The client may later resume it with a recovery message.
     #[serde(alias = "runtime_restart_interrupted")]
     Interrupted,
     Replaced,
-    ReviewEnded,
     BudgetLimited,
 }
 

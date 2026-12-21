@@ -1207,9 +1207,9 @@ mod tests {
     #[test]
     fn active_turn_not_steerable_error_does_not_affect_turn_status() {
         let event = ErrorEvent {
-            message: "cannot steer a review turn".into(),
+            message: "cannot steer a compact turn".into(),
             codex_error_info: Some(ErrorInfo::ActiveTurnNotSteerable {
-                turn_kind: NonSteerableTurnKind::Review,
+                turn_kind: NonSteerableTurnKind::Compact,
             }),
         };
         assert!(!event.affects_turn_status());

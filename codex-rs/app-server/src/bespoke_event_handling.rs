@@ -34,7 +34,6 @@ use app_server_protocol::GuardianWarningNotification;
 use app_server_protocol::HookCompletedNotification;
 use app_server_protocol::HookStartedNotification;
 use app_server_protocol::ItemCompletedNotification;
-use app_server_protocol::ItemStartedNotification;
 use app_server_protocol::McpServerElicitationAction;
 use app_server_protocol::McpServerElicitationRequestParams;
 use app_server_protocol::McpServerElicitationRequestResponse;
@@ -93,8 +92,6 @@ use protocol::request_permissions::RequestPermissionProfile as CoreRequestPermis
 use protocol::request_permissions::RequestPermissionsResponse as CoreRequestPermissionsResponse;
 use std::sync::Arc;
 use thread_history::build_item_from_guardian_event;
-use thread_service::review_format::render_review_output_text;
-use thread_service::review_prompts;
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadHistoryRuntime;
 use thread_service_api::LiveThreadInspectionRuntime;
@@ -630,16 +627,6 @@ pub(crate) async fn apply_bespoke_event_handling(
                     .await;
             }
             EventMsg::ViewImageToolCall(_) => {}
-            EventMsg::EnteredReviewMode(review_request) => {
-                let review = review_request
-                    .user_facing_hint
-                    .unwrap_or_else(|| review_prompts::user_facing_hint(&review_request.target));
-                let item = ThreadItem::EnteredReviewMode {
-                    id: event_turn_id.clone(),
-                    review,
-                };
-                emit_review_mode_item(conversation_id, &event_turn_id, item, &outgoing).await;
-            }
             msg @ (EventMsg::ItemStarted(_)
             | EventMsg::ItemRetracted(_)
             | EventMsg::CommandWaitStarted(_)
@@ -712,17 +699,6 @@ pub(crate) async fn apply_bespoke_event_handling(
                 outgoing
                     .send_server_notification(ServerNotification::HookCompleted(notification))
                     .await;
-            }
-            EventMsg::ExitedReviewMode(review_event) => {
-                let review = match review_event.review_output {
-                    Some(output) => render_review_output_text(&output),
-                    None => REVIEW_FALLBACK_MESSAGE.to_string(),
-                };
-                let item = ThreadItem::ExitedReviewMode {
-                    id: event_turn_id.clone(),
-                    review,
-                };
-                emit_review_mode_item(conversation_id, &event_turn_id, item, &outgoing).await;
             }
             EventMsg::ResponseItemCompleted(event) => {
                 if let Some(notification) = item_event_to_server_notification(
@@ -823,7 +799,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                 respond_to_pending_interrupts(&thread_state, &outgoing).await;
 
                 // A user Stop is `Cancelled` and must not be auto-resumed. Every
-                // other abort (shutdown/restart/replace/review/budget) is a durable
+                // other abort (shutdown/restart/replace/budget) is a durable
                 // interruption the client may recover.
                 let final_result = match turn_aborted_event.reason {
                     protocol::protocol::TurnAbortReason::Cancelled => {
@@ -988,32 +964,6 @@ pub(crate) async fn apply_bespoke_event_handling(
 
         _ => {}
     }
-}
-
-async fn emit_review_mode_item(
-    conversation_id: ThreadId,
-    event_turn_id: &str,
-    item: ThreadItem,
-    outgoing: &ThreadScopedOutgoingMessageSender,
-) {
-    let started = ItemStartedNotification {
-        thread_id: conversation_id.to_string(),
-        turn_id: event_turn_id.to_string(),
-        started_at_ms: now_unix_timestamp_ms(),
-        item: item.clone(),
-    };
-    outgoing
-        .send_server_notification(ServerNotification::ItemStarted(started))
-        .await;
-    let completed = ItemCompletedNotification {
-        thread_id: conversation_id.to_string(),
-        turn_id: event_turn_id.to_string(),
-        completed_at_ms: now_unix_timestamp_ms(),
-        item,
-    };
-    outgoing
-        .send_server_notification(ServerNotification::ItemCompleted(completed))
-        .await;
 }
 
 async fn reconcile_live_thread_name_projection(

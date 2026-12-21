@@ -623,12 +623,6 @@ client_request_definitions! {
         serialization: thread_id(params.thread_id),
         response: v2::TurnInterruptResponse,
     },
-    ReviewStart => "review/start" {
-        params: v2::ReviewStartParams,
-        serialization: thread_id(params.thread_id),
-        response: v2::ReviewStartResponse,
-    },
-
     ModelList => "model/list" {
         params: v2::ModelListParams,
         serialization: None,
