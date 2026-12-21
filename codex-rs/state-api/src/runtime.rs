@@ -135,13 +135,12 @@ pub trait ThreadStateRuntime: Send + Sync {
         thread_id: ThreadId,
     ) -> StateApiFuture<'_, Option<AgentDeletionState>>;
 
-    fn list_unavailable_agent_ids(&self) -> StateApiFuture<'_, Vec<ThreadId>>;
-
     fn begin_agent_subtree_deletion<'a>(
         &'a self,
         thread_ids: &'a [ThreadId],
     ) -> StateApiFuture<'a, AgentDeletionAdmission>;
 
+    #[cfg(any(test, feature = "test-support"))]
     fn extend_agent_subtree_deletion<'a>(
         &'a self,
         claimed_thread_ids: &'a [ThreadId],

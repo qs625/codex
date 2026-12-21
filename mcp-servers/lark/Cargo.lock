@@ -858,6 +858,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "http",
+ "lark",
  "miniz_oxide",
  "rmcp",
  "schemars 0.8.22",

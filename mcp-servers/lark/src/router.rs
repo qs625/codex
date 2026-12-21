@@ -705,8 +705,9 @@ impl InboundRouter {
 
     /// Whether a global push peer is currently registered.
     ///
-    /// Public (not test-gated) so integration tests can observe registration
-    /// over a real transport without exposing the peer itself.
+    /// Gated behind `test-support` so integration tests can observe
+    /// registration over a real transport without exposing the peer itself.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn has_push_peer(&self) -> bool {
         self.push_peer
             .lock()

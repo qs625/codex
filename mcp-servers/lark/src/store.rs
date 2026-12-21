@@ -269,6 +269,7 @@ impl Store {
     }
 
     /// In-memory store for tests. Shares the same schema/migrations.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn open_in_memory() -> Result<Self> {
         // A unique named shared-cache DB so every pooled connection sees the
         // same schema (plain `:memory:` is private per connection) while
@@ -307,6 +308,7 @@ impl Store {
 
     /// Upsert a binding that uses the process default `lark-cli` env (an app
     /// bound from an existing profile).
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn upsert_binding(
         &self,
         thread_id: &str,
@@ -321,6 +323,7 @@ impl Store {
     /// Upsert a binding that records the `lark-cli` profile name for an app the
     /// MCP created itself (so later calls target `--profile <name>`). Passing
     /// `None` means "use the app id as the profile".
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn upsert_binding_with_profile(
         &self,
         thread_id: &str,
@@ -534,6 +537,7 @@ impl Store {
 
     /// Complete a binding with the default `lark-cli` env (existing-profile app):
     /// write the binding and drop the pending row atomically.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn complete_auth(
         &self,
         thread_id: &str,
@@ -580,6 +584,7 @@ impl Store {
         Ok(result.rows_affected())
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn close(&self) {
         self.pool.close().await;
     }

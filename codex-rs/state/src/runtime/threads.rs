@@ -6,11 +6,13 @@ use protocol::protocol::ThreadSkill;
 use protocol::subscriptions::PersistedSubscription;
 use state_api::AgentDeletionAdmission;
 use state_api::AgentDeletionState;
+#[cfg(any(test, feature = "test-support"))]
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 const DYNAMIC_TOOLS_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_ADMISSION_INSERT_CHUNK_SIZE: usize = 100;
+#[cfg(any(test, feature = "test-support"))]
 const AGENT_DELETION_EXTENSION_INSERT_CHUNK_SIZE: usize = 100;
 const AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE: usize = 100;
 const DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE: usize = 100;

@@ -10,7 +10,7 @@ path = "src/lib.rs"
 
 [features]
 default = []
-test-support = []
+test-support = ["state-api/test-support"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -29,6 +29,7 @@ uuid = { workspace = true }
 [dev-dependencies]
 git-info = { workspace = true }
 pretty_assertions = { workspace = true }
+state-api = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
