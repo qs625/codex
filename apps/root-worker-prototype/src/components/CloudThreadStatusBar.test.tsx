@@ -73,25 +73,64 @@ test("connect failure is an alert with a typed reason and retry", () => {
   assert.match(markup, /重试连接|Retry connection/);
 });
 
-test("stopped and failed instances are read-only with refresh and new instance actions", () => {
-  const stopped = renderBar({
+test("a stopped instance shows one unified stopped bar with the rebuild action", () => {
+  let resumes = 0;
+  const markup = renderBar({
     row: row({ status: "stopped" }),
     connection: { status: "connected", reason: null },
     onRefreshStatus: () => {},
     onCreateInstance: () => {},
+    onResumeInstance: () => {
+      resumes += 1;
+    },
   });
-  assert.match(stopped, /只读历史|read-only history/);
-  assert.match(stopped, /刷新状态|Refresh status/);
-  assert.match(stopped, /新建云端实例|New cloud instance/);
+  assert.match(markup, /实例已停止|Instance stopped/);
+  assert.match(markup, /重建实例|Rebuild instance/);
+  assert.match(markup, /刷新状态|Refresh status/);
+  assert.match(markup, /新建云端实例|New cloud instance/);
+  // The rebuild action is the primary button and is not disabled when idle.
+  assert.match(markup, /class="cloud-thread-status-button primary"/);
+  assert.doesNotMatch(markup, /aria-busy/);
+  assert.equal(resumes, 0);
+});
 
+test("the client failed bucket renders the same stopped bar (no second copy)", () => {
   const failed = renderBar({
     row: row({ status: "failed" }),
     connection: { status: "connected", reason: null },
     onRefreshStatus: () => {},
-    onCreateInstance: () => {},
+    onResumeInstance: () => {},
   });
-  assert.match(failed, /role="alert"/);
-  assert.match(failed, /只读历史|read-only history/);
+  assert.match(failed, /实例已停止|Instance stopped/);
+  assert.match(failed, /重建实例|Rebuild instance/);
+  assert.doesNotMatch(failed, /实例启动失败|Instance failed/);
+  assert.doesNotMatch(failed, /只读历史|read-only history/);
+});
+
+test("rebuilding disables the action and shows in-flight copy", () => {
+  const markup = renderBar({
+    row: row({ status: "stopped" }),
+    connection: { status: "connected", reason: null },
+    resuming: true,
+    onResumeInstance: () => {},
+    onRefreshStatus: () => {},
+  });
+  assert.match(markup, /正在重建|Rebuilding/);
+  assert.match(markup, /class="cloud-thread-status-button primary" disabled="" aria-busy="true"/);
+  assert.doesNotMatch(markup, /重建实例|Rebuild instance/);
+});
+
+test("a resume failure is surfaced as an alert and keeps the rebuild button for retry", () => {
+  const markup = renderBar({
+    row: row({ status: "stopped" }),
+    connection: { status: "connected", reason: null },
+    resumeError: "重建实例失败，请重试。",
+    onResumeInstance: () => {},
+  });
+  assert.match(markup, /role="alert"/);
+  assert.match(markup, /重建实例失败/);
+  assert.match(markup, /重建实例|Rebuild instance/);
+  assert.doesNotMatch(markup, /disabled=""/);
 });
 
 test("signed-out cloud thread asks to sign in and never calls connect", () => {

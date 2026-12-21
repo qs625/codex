@@ -13,8 +13,10 @@ const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 
 // Sandbox provisioning can take well over a minute (observed ~5-13s startup,
 // plus queueing). Give spawn its own budget so a slow start is not reported as
-// a failure that the user then retries into a duplicate instance.
+// a failure that the user then retries into a duplicate instance. Resuming a
+// stopped instance rebuilds the sandbox the same way, so it shares the budget.
 const SPAWN_TIMEOUT_MS = 180_000;
+const RESUME_TIMEOUT_MS = SPAWN_TIMEOUT_MS;
 const DEFAULT_MCP_PATH = "/mcp";
 const CONTROL_CONFIG_FILE = "cloud-control.json";
 
@@ -314,6 +316,40 @@ function createCloudAgentApi(options = {}) {
           ok: data.ok !== false,
           threadId: trimmed(data.threadId) || id,
           deleted: data.deleted === true,
+        },
+        content: [],
+      };
+    },
+    // Explicitly rebuilds the sandbox for an existing (stopped) cloud thread
+    // through the control service's owner-checked console route. The user
+    // triggers this; the client never auto-resumes (sandbox quota).
+    resumeInstance: async (threadId) => {
+      const id = trimmed(threadId);
+      if (!id) {
+        return typedError("invalid_thread_id", "A thread id is required.");
+      }
+      const response = await call(
+        `/api/instances/${encodeURIComponent(id)}/resume`,
+        { method: "POST", timeoutMs: RESUME_TIMEOUT_MS },
+      );
+      if (!response.ok) {
+        return response;
+      }
+      const data = response.data ?? {};
+      if (data.ok === false) {
+        return typedError(
+          trimmed(data.code) || "resume_failed",
+          trimmed(data.message) || "could not resume the cloud instance",
+          { threadId: trimmed(data.threadId) || id },
+        );
+      }
+      return {
+        ok: true,
+        structured: {
+          ok: true,
+          threadId: trimmed(data.threadId) || id,
+          status: trimmed(data.status),
+          resumed: data.resumed === true,
         },
         content: [],
       };

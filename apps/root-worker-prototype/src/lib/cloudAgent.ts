@@ -95,6 +95,14 @@ export type CloudAgentDeleteResult = {
   deleted: boolean;
 };
 
+export type CloudAgentResumeResult = {
+  threadId: string;
+  /** Control-service status after the resume (running / stopped). */
+  status: string;
+  /** True when the sandbox was rebuilt (false when already running). */
+  resumed: boolean;
+};
+
 export type CloudAgentSpawnInput = {
   name: string;
   description: string;
@@ -116,6 +124,8 @@ export type CloudAgentApi = {
   readConversation: (threadId: string) => Promise<CloudAgentResult<unknown>>;
   /// Deletes one cloud instance via the control service (owner-checked).
   deleteInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentDeleteResult>>;
+  /// Explicitly rebuilds the sandbox of an existing (stopped) cloud thread.
+  resumeInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentResumeResult>>;
   beginUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
   pollUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
 };

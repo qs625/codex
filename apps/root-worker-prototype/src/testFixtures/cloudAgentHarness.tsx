@@ -145,6 +145,10 @@ const api: CloudAgentApi = {
     calls.push(`delete:${threadId}`);
     return { ok: true, data: { threadId, deleted: true } };
   },
+  resumeInstance: async (threadId) => {
+    calls.push(`resume:${threadId}`);
+    return { ok: true, data: { threadId, status: "running", resumed: true } };
+  },
   beginUserAuth: async () => ({
     ok: true,
     data: {
@@ -199,7 +203,7 @@ function Harness() {
       <div className="cloud-agent-console">
         <CloudAgentConsole
           api={api}
-          snapshot={{ rows, state: "ready", failure: null, reload: () => {} }}
+          snapshot={{ rows, state: "ready", failure: null, reload: async () => rows }}
           onOpen={(threadId) => setSelectedThreadId(threadId)}
           onOpenCreate={() => {}}
           onDelete={(threadId) => calls.push(`delete:${threadId}`)}
@@ -223,7 +227,15 @@ function Harness() {
       <div className="cloud-agent-console">
         <CloudAgentConsole
           api={api}
-          snapshot={{ rows, state: "ready", failure: null, reload: () => calls.push("reload") }}
+          snapshot={{
+            rows,
+            state: "ready",
+            failure: null,
+            reload: async () => {
+              calls.push("reload");
+              return rows;
+            },
+          }}
           onOpen={() => {}}
           onOpenCreate={() => {}}
         />

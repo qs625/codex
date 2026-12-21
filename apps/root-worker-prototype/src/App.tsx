@@ -639,8 +639,17 @@ function App() {
   cloudRowByIdRef.current = cloudRowById;
   const cloudAuthRef = useRef(cloudAuth);
   cloudAuthRef.current = cloudAuth;
-  const cloudReadOnlyLoadedRef = useRef<Set<string>>(new Set());
-  const cloudReadOnlyLoadingRef = useRef<Set<string>>(new Set());
+  // Explicit user-triggered rebuild of a stopped cloud instance. The client
+  // never auto-resumes (sandbox quota): the status bar's button drives this.
+  const [cloudResumingThreadIds, setCloudResumingThreadIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const cloudResumingThreadIdsRef = useRef<Set<string>>(new Set());
+  cloudResumingThreadIdsRef.current = cloudResumingThreadIds;
+  const [cloudResumeError, setCloudResumeError] = useState<{
+    threadId: string;
+    message: string;
+  } | null>(null);
   const pendingOpenCloudThreadIdRef = useRef<string | null>(null);
   const selectedCloudRow = selectedThreadId
     ? (cloudRowById.get(selectedThreadId) ?? null)
@@ -679,11 +688,8 @@ function App() {
       connection,
       loggedIn: true,
     });
-    if (state.readOnlyReason === "stopped") {
-      return tCloud("cloudThreadReadOnlyStopped");
-    }
-    if (state.readOnlyReason === "failed") {
-      return tCloud("cloudThreadReadOnlyFailed");
+    if (state.readOnly) {
+      return tCloud("cloudThreadStoppedHint");
     }
     if (state.connection.status === "connecting") {
       return tCloud("cloudThreadSendBlockedConnecting");
@@ -2203,8 +2209,9 @@ function App() {
       threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
       removeRunConfigThreads([threadId]);
       projectCompletionNotifiedThreadIdsRef.current.delete(threadId);
-      cloudReadOnlyLoadedRef.current.delete(threadId);
-      cloudReadOnlyLoadingRef.current.delete(threadId);
+      setCloudResumeError((current) =>
+        current?.threadId === threadId ? null : current,
+      );
     }
     clearComposerDraftsForThreads(threadIdSet);
     for (const threadId of threadIdSet) {
@@ -3135,41 +3142,6 @@ function App() {
     setSidebarTab("cloud");
   }
 
-  async function loadCloudThreadReadOnly(threadId: string) {
-    if (
-      cloudReadOnlyLoadingRef.current.has(threadId) ||
-      cloudReadOnlyLoadedRef.current.has(threadId)
-    ) {
-      return;
-    }
-    cloudReadOnlyLoadingRef.current.add(threadId);
-    try {
-      // A stopped/failed instance has no sandbox app-server to connect to, so
-      // read its history from the control service's thread route instead.
-      const result = await cloudAgentApiRef.current.readConversation(threadId);
-      if (!result.ok) {
-        return;
-      }
-      const thread = extractThreadFromReadPayload(result.data);
-      if (!thread) {
-        return;
-      }
-      cloudReadOnlyLoadedRef.current.add(threadId);
-      const normalized = normalizeThreadSnapshot({
-        ...thread,
-        id: thread.id ?? threadId,
-      });
-      markThreadLoaded(threadId);
-      setThreads((current) =>
-        replaceThreadWithPending(current, normalized),
-      );
-    } catch {
-      // A read-only instance may be gone; keep whatever history is loaded.
-    } finally {
-      cloudReadOnlyLoadingRef.current.delete(threadId);
-    }
-  }
-
   async function connectCloudThreadForConversation(threadId: string) {
     if (!threadId) {
       return;
@@ -3183,7 +3155,8 @@ function App() {
     }
     const row = cloudRowByIdRef.current.get(threadId) ?? null;
     if (row?.status === "stopped" || row?.status === "failed") {
-      await loadCloudThreadReadOnly(threadId);
+      // A stopped instance has no sandbox app-server to connect to. Do not
+      // attempt a read; the status bar offers an explicit rebuild instead.
       return;
     }
     if (reconnecting) {
@@ -3197,6 +3170,79 @@ function App() {
     // The shared selection effect hydrates the remote thread through the
     // unified `thread/read` path (which routes by thread id in main).
     setThreadSelectionActivation((current) => current + 1);
+  }
+
+  /// Explicitly rebuilds the sandbox of a stopped cloud instance and then
+  /// connects the conversation to the new sandbox app-server. The user drives
+  /// this from the status bar; nothing here retries automatically.
+  async function resumeCloudThread(threadId: string) {
+    const id = threadId.trim();
+    if (!id || cloudResumingThreadIdsRef.current.has(id)) {
+      return;
+    }
+    setCloudResumeError(null);
+    setCloudResumingThreadIds((current) => new Set([...current, id]));
+    let result;
+    try {
+      result = await cloudAgentApiRef.current.resumeInstance(id);
+    } catch {
+      result = { ok: false, code: "resume_failed", message: "" } as const;
+    }
+    if (!result.ok) {
+      const code = result.code ?? "";
+      const status = "status" in result ? result.status : undefined;
+      const message =
+        code === "login_required" || code === "unauthorized"
+          ? tCloud("cloudThreadResumeLoginRequired")
+          : code === "not_found" || status === 404
+            ? tCloud("cloudThreadResumeNotFound")
+            : result.message || tCloud("cloudThreadResumeFailed");
+      setCloudResumingThreadIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      setCloudResumeError({ threadId: id, message });
+      return;
+    }
+    // The rebuilt sandbox only accepts a connection once the list reports it
+    // running; refresh first, then connect and re-read the thread history.
+    const freshRows = await cloudAgentSnapshot.reload();
+    const freshRow = freshRows?.find((row) => row.threadId === id) ?? null;
+    const resumedRunning =
+      result.data.status === "running" || freshRow?.status === "running";
+    if (!resumedRunning) {
+      setCloudResumingThreadIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      setCloudResumeError({ threadId: id, message: tCloud("cloudThreadResumeFailed") });
+      return;
+    }
+    // A rebuilt sandbox is a fresh app-server: drop any stale snapshot markers
+    // so the shared selection effect re-reads the authoritative remote thread.
+    loadedThreadIdsRef.current.delete(id);
+    liveThreadIdsRef.current.delete(id);
+    staleThreadHydrationIdsRef.current.add(id);
+    setThreadSelectionActivation((current) => current + 1);
+    const outcome = await cloudThreadConnectionsRef.current.connect(id);
+    setCloudResumingThreadIds((current) => {
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+    if (!outcome.ok) {
+      const code = outcome.code ?? "connect_failed";
+      setCloudResumeError({
+        threadId: id,
+        message:
+          code === "login_required" || code === "unauthorized"
+            ? tCloud("cloudThreadResumeLoginRequired")
+            : tCloud("cloudThreadResumeFailed"),
+      });
+      return;
+    }
   }
 
   function openCloudThread(threadId: string) {
@@ -3216,7 +3262,8 @@ function App() {
       loggedIn: true,
     });
     if (state.readOnly) {
-      void loadCloudThreadReadOnly(threadId);
+      // Stopped instance: no sandbox to connect to and no readable history.
+      // The conversation status bar shows the rebuild action.
       return;
     }
     if (state.connection.status === "connecting") {
@@ -3269,9 +3316,7 @@ function App() {
         const threadId = selectedThreadIdRef.current;
         if (threadId && cloudThreadIdsRef.current.has(threadId)) {
           const row = cloudRowByIdRef.current.get(threadId) ?? null;
-          if (row?.status === "stopped" || row?.status === "failed") {
-            void loadCloudThreadReadOnly(threadId);
-          } else {
+          if (row?.status !== "stopped" && row?.status !== "failed") {
             void connectCloudThreadForConversation(threadId);
           }
         }
@@ -5628,9 +5673,16 @@ function App() {
                   loginPending={cloudThreadLoginPending}
                   onLogin={() => void loginCloudThread()}
                   onRetryConnect={() => void connectCloudThreadForConversation(selectedThreadId)}
-                  onRefreshStatus={() => cloudAgentSnapshot.reload()}
+                  onRefreshStatus={() => void cloudAgentSnapshot.reload()}
                   onCreateInstance={() => setCloudAgentCreateDialogOpen(true)}
                   onOpenCloudList={() => openCloudAgents()}
+                  onResumeInstance={() => void resumeCloudThread(selectedThreadId)}
+                  resuming={cloudResumingThreadIds.has(selectedThreadId)}
+                  resumeError={
+                    cloudResumeError?.threadId === selectedThreadId
+                      ? cloudResumeError.message
+                      : null
+                  }
                 />
               ) : null}
               <ConversationPanel
