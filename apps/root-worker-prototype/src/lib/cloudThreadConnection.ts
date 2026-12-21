@@ -8,6 +8,7 @@
 // without inventing history or secrets.
 
 import type { CloudAgentRow } from "./cloudAgent";
+import { text } from "./shared";
 
 export type CloudThreadConnectionStatus =
   | "unconnected"
@@ -69,10 +70,6 @@ const IDLE_CLOUD_THREAD_CONNECTION: CloudThreadConnectionState = {
   reason: null,
 };
 
-function trimmed(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 /// Maps a connection failure code to a catalog key in the `cloudAgent`
 /// namespace. Unknown codes fall back to the generic connection failure copy;
 /// the raw message is never shown because it may carry transport details.
@@ -86,7 +83,7 @@ export type CloudConnectionReasonKey =
   | "connectionReasonGeneric";
 
 export function cloudConnectionReasonKey(code: unknown): CloudConnectionReasonKey {
-  const value = trimmed(code);
+  const value = text(code);
   switch (value) {
     case "unreachable":
       return "connectionReasonUnreachable";
@@ -141,7 +138,7 @@ export function applyCloudThreadConnected(
 export function applyCloudThreadConnectFailure(
   code: unknown,
 ): CloudThreadConnectionState {
-  const reason = trimmed(code) || "connect_failed";
+  const reason = text(code) || "connect_failed";
   return { status: "failed", reason };
 }
 
@@ -156,7 +153,7 @@ export function applyCloudThreadConnectionEvent(
   }
   // An explicit disconnect reason from the main process (e.g. "disconnected")
   // is a normal close; any other reason is a connection loss that can retry.
-  const reason = trimmed(event.reason);
+  const reason = text(event.reason);
   if (previous?.status === "unconnected" && !reason) {
     return previous;
   }
@@ -171,7 +168,7 @@ export function setCloudThreadConnection(
   threadId: string,
   next: CloudThreadConnectionState,
 ): CloudThreadConnectionMap {
-  const id = trimmed(threadId);
+  const id = text(threadId);
   if (!id) {
     return current;
   }
@@ -214,7 +211,7 @@ export function mergeCloudThreadConnections(
 ): CloudThreadConnectionMap {
   let next = current;
   for (const connection of connections) {
-    const threadId = trimmed(connection?.threadId);
+    const threadId = text(connection?.threadId);
     if (!threadId) {
       continue;
     }
@@ -284,13 +281,13 @@ export function cloudThreadIdSet(
 ): Set<string> {
   const ids = new Set<string>();
   for (const row of rows) {
-    const id = trimmed(row.threadId);
+    const id = text(row.threadId);
     if (id) {
       ids.add(id);
     }
   }
   for (const id of connectedThreadIds) {
-    const trimmedId = trimmed(id);
+    const trimmedId = text(id);
     if (trimmedId) {
       ids.add(trimmedId);
     }
@@ -360,10 +357,10 @@ export function cloudThreadDisplayName(
   row: { name?: string | null } | null | undefined,
   fallback: string | null | undefined,
 ): string | null {
-  const name = trimmed(row?.name);
+  const name = text(row?.name);
   if (name) {
     return name;
   }
-  const next = trimmed(fallback);
+  const next = text(fallback);
   return next || null;
 }

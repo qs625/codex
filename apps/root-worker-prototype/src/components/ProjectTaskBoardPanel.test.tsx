@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import {
   ProjectTaskCard,
-  ProjectTaskListSection,
   ProjectTaskListView,
   TaskDetail,
 } from "./ProjectTaskBoardPanel";

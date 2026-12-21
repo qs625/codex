@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const { createRendererOutputCapture } = require("./rendererOutputCapture.cjs");
 const http = require("node:http");
 const { randomUUID } = require("node:crypto");
+const { errorMessage } = require("./errorMessage.cjs");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
 const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
 const { createUserInputBroker } = require("./userInputRequest.cjs");
@@ -410,7 +411,7 @@ async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
       JSON.stringify({
         code,
         reason,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       }),
     );
     throw error;
@@ -658,7 +659,7 @@ const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
     try {
       getScheduleStore().flushPending(threadId);
     } catch (error) {
-      console.warn("[prototype] schedule pending flush skipped", error instanceof Error ? error.message : String(error));
+      console.warn("[prototype] schedule pending flush skipped", errorMessage(error));
     }
   },
 });
@@ -1062,7 +1063,7 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
         console.error(
           "[prototype] renderer recovery failed",
           JSON.stringify({
-            reason: error instanceof Error ? error.message : String(error),
+            reason: errorMessage(error),
           }),
         );
       });
@@ -1109,7 +1110,7 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
     await loadRendererEntry(window, { generation: 1, safeMode: false, initialPrimary: !background });
   } catch (error) {
     await rendererRecovery.handleFatal({
-      reason: error instanceof Error ? error.message : String(error),
+      reason: errorMessage(error),
       threadId: rendererThreadContextByWindowId.get(window.id) ?? null,
       reportedGeneration: 1,
     });
@@ -1276,7 +1277,7 @@ function resumeBrowserNavigationAfterQuitFailure() {
     void computerUseHttpProxy.start().catch((error) => {
       console.error(
         "[prototype] Computer Use proxy resume failed",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     });
   }
@@ -1400,7 +1401,7 @@ async function primeMicrophoneAccessPrompt() {
     console.error(
       "[prototype] microphone access prime failed",
       JSON.stringify({
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       }),
     );
   }
@@ -1541,7 +1542,7 @@ function getProjectTaskStore() {
     } catch (error) {
       console.warn(
         "[prototype] project task self-path migration skipped",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }
@@ -1600,7 +1601,7 @@ function getScheduleStore() {
     } catch (error) {
       console.warn(
         "[prototype] schedule startup recovery skipped",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
     scheduleStore.start(recomputeNextFire);
@@ -1622,7 +1623,7 @@ function purgeSchedulesForThread(threadId) {
   } catch (error) {
     console.warn(
       "[prototype] schedule purge skipped",
-      error instanceof Error ? error.message : String(error),
+      errorMessage(error),
     );
   }
 }
@@ -2623,7 +2624,7 @@ ipcMain.handle("codex:terminal:create", async (event, payload = {}) => {
     // A remote connection that is not open lands here too: the tab is marked
     // lost and never silently falls back to the local app-server.
     tab.status = "lost";
-    tab.error = error instanceof Error ? error.message : String(error);
+    tab.error = errorMessage(error);
     sendTerminalPanelState(panel);
   });
   return terminalPanelState(panel);
@@ -2841,7 +2842,7 @@ registerIpcHandler("codex:projectTasks:snapshot", (payload) => {
       ok: false,
       error: {
         code: "snapshotFailed",
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       },
     };
   }
@@ -2860,7 +2861,7 @@ registerIpcHandler("codex:projectTasks:create", (payload) => {
       ok: false,
       error: {
         code: "createFailed",
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       },
     };
   }
@@ -3055,7 +3056,7 @@ app.on("before-quit", (event) => {
       resumeBrowserNavigationAfterQuitFailure();
       console.error(
         "[prototype] application quit blocked by Computer Use helper shutdown",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     })
     .finally(() => {
@@ -3380,7 +3381,7 @@ async function refreshTerminalPanelSessions(panel, threadId = panel.threadId) {
       return true;
     } catch (error) {
       if (panel.threadId === threadId) {
-        panel.error = error instanceof Error ? error.message : String(error);
+        panel.error = errorMessage(error);
       }
       return false;
     } finally {
@@ -3563,7 +3564,7 @@ async function createBrowserPanelDebugTarget(target) {
       }).catch((error) => {
         tab.state.loading = false;
         tab.state.error =
-          error instanceof Error ? error.message : String(error);
+          errorMessage(error);
         sendBrowserPanelState(panel);
       });
     } else {
@@ -3934,7 +3935,7 @@ async function createBrowserPanelTab(
   if (url) {
     void loadBrowserPanelTabUrl(panel, tab, url).catch((error) => {
       tab.state.loading = false;
-      tab.state.error = error instanceof Error ? error.message : String(error);
+      tab.state.error = errorMessage(error);
       sendBrowserPanelState(panel);
     });
   }
@@ -4028,7 +4029,7 @@ async function loadBrowserPanelTabUrl(
   } catch (error) {
     browserPanelTrace("navigate:error", tab, {
       navigationSequence,
-      message: error instanceof Error ? error.message : String(error),
+      message: errorMessage(error),
       code: error?.code ?? null,
     });
     observedNavigation.dispose();
@@ -4085,7 +4086,7 @@ async function loadBrowserPanelTabUrl(
     if (tab.navigationSequence === navigationSequence) {
       failBrowserPanelNavigation(panel, tab, {
         errorDescription:
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         validatedUrl: normalized.url,
       });
     }
@@ -4597,7 +4598,7 @@ async function completeBrowserPanelNavigationWhenTargetReady(
     if (tab.pendingNavigationSequence === navigationSequence) {
       failBrowserPanelNavigation(panel, tab, {
         errorDescription:
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         validatedUrl: tab.pendingNavigationTarget,
       });
     }
@@ -5293,7 +5294,7 @@ async function handleStartupError(error) {
   console.error("[prototype] failed to start renderer", error);
   await writePayloadFailureEvidence({
     fs,
-    reason: error instanceof Error ? error.message : String(error),
+    reason: errorMessage(error),
   }).catch((evidenceError) => {
     console.error(
       "[prototype] failed to write payload failure evidence",
@@ -5961,34 +5962,26 @@ function normalizeUserInput(input) {
   return input;
 }
 
+function normalizeTypedValue(value, fallback) {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (value && typeof value === "object" && typeof value.type === "string") {
+    return value.type;
+  }
+  return fallback;
+}
+
 function normalizeStatusValue(status) {
-  if (typeof status === "string") {
-    return status;
-  }
-  if (status && typeof status === "object" && typeof status.type === "string") {
-    return status.type;
-  }
-  return "unknown";
+  return normalizeTypedValue(status, "unknown");
 }
 
 function normalizePatchChangeKind(kind) {
-  if (typeof kind === "string") {
-    return kind;
-  }
-  if (kind && typeof kind === "object" && typeof kind.type === "string") {
-    return kind.type;
-  }
-  return "unknown";
+  return normalizeTypedValue(kind, "unknown");
 }
 
 function normalizeThreadSkillKind(kind) {
-  if (typeof kind === "string") {
-    return kind;
-  }
-  if (kind && typeof kind === "object" && typeof kind.type === "string") {
-    return kind.type;
-  }
-  return "all";
+  return normalizeTypedValue(kind, "all");
 }
 
 function normalizePathValue(value) {
@@ -6208,7 +6201,7 @@ function registerLocalFilePreviewProtocol(protocolAuthority = protocol) {
       console.error(
         "[prototype] failed to serve local file preview",
         JSON.stringify({
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         }),
       );
       return new Response("Unable to load preview", { status: 500 });

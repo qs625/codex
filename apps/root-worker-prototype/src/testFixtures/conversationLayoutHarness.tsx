@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConversationVirtualList } from "../components/ConversationVirtualList";
 import type { ConversationCell, ConversationEntry } from "../types";
