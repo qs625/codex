@@ -20,15 +20,6 @@ impl StateRuntime {
             .transpose()
     }
 
-    pub async fn list_unavailable_agent_ids(&self) -> anyhow::Result<Vec<ThreadId>> {
-        let rows = sqlx::query_scalar::<_, String>("SELECT thread_id FROM agent_deletion_states")
-            .fetch_all(self.pool.as_ref())
-            .await?;
-        rows.into_iter()
-            .map(|thread_id| ThreadId::try_from(thread_id).map_err(anyhow::Error::from))
-            .collect()
-    }
-
     pub async fn begin_agent_subtree_deletion(
         &self,
         thread_ids: &[ThreadId],
@@ -81,6 +72,7 @@ impl StateRuntime {
         Ok(AgentDeletionAdmission::Started)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn extend_agent_subtree_deletion(
         &self,
         claimed_thread_ids: &[ThreadId],

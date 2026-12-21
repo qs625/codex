@@ -208,10 +208,6 @@ impl ThreadStateRuntime for StateRuntime {
         Box::pin(async move { StateRuntime::get_agent_deletion_state(self, thread_id).await })
     }
 
-    fn list_unavailable_agent_ids(&self) -> StateApiFuture<'_, Vec<ThreadId>> {
-        Box::pin(async move { StateRuntime::list_unavailable_agent_ids(self).await })
-    }
-
     fn begin_agent_subtree_deletion<'a>(
         &'a self,
         thread_ids: &'a [ThreadId],
@@ -219,6 +215,7 @@ impl ThreadStateRuntime for StateRuntime {
         Box::pin(async move { StateRuntime::begin_agent_subtree_deletion(self, thread_ids).await })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn extend_agent_subtree_deletion<'a>(
         &'a self,
         claimed_thread_ids: &'a [ThreadId],
