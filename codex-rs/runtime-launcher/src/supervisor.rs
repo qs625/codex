@@ -1,4 +1,3 @@
-use crate::ArmCandidateRequest;
 use crate::LauncherError;
 use crate::Result;
 use crate::SelectCandidateRequest;
@@ -158,21 +157,6 @@ pub fn select_candidate(
     Ok(SelectCandidateResult {
         activation_id: request.activation_id,
         release_id,
-        control,
-    })
-}
-
-/// One-release compatibility surface. Selection is already durable; arming is a no-op.
-pub fn arm_candidate(
-    paths: &LauncherPaths,
-    request: ArmCandidateRequest,
-) -> Result<SelectCandidateResult> {
-    validate_arm_candidate(&request)?;
-    let control = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state is not initialized".to_string()))?;
-    Ok(SelectCandidateResult {
-        activation_id: request.activation_id,
-        release_id: control.selected.capsule().release_id.clone(),
         control,
     })
 }
@@ -699,15 +683,6 @@ fn validate_select_candidate(request: &SelectCandidateRequest) -> Result<()> {
     if request.schema_version != REQUEST_SCHEMA_VERSION || request.activation_id.trim().is_empty() {
         return Err(LauncherError::InvalidRequest(
             "select-candidate request has invalid schemaVersion or activationId".to_string(),
-        ));
-    }
-    Ok(())
-}
-
-fn validate_arm_candidate(request: &ArmCandidateRequest) -> Result<()> {
-    if request.schema_version != REQUEST_SCHEMA_VERSION || request.activation_id.trim().is_empty() {
-        return Err(LauncherError::InvalidRequest(
-            "arm-candidate request has invalid schemaVersion or activationId".to_string(),
         ));
     }
     Ok(())
