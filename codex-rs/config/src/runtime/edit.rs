@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+#[cfg(test)]
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
@@ -7,12 +8,18 @@ pub use crate::editing::ConfigEdit;
 pub use crate::editing::RestrictedConfigTarget;
 pub use crate::editing::apply;
 pub use crate::editing::apply_blocking;
+#[cfg(test)]
 pub use crate::editing::keymap_binding_clear_edit;
+#[cfg(test)]
 pub use crate::editing::keymap_binding_edit;
+#[cfg(test)]
 pub use crate::editing::keymap_bindings_edit;
+#[cfg(test)]
 pub use crate::editing::model_availability_nux_count_edits;
+#[cfg(test)]
 pub use crate::editing::session_picker_view_edit;
 use config_types::McpServerConfig;
+#[cfg(test)]
 use config_types::SessionPickerViewMode;
 use features::FEATURES;
 use protocol::config_types::Personality;
@@ -122,6 +129,7 @@ impl ConfigEditsBuilder {
         self
     }
 
+    #[cfg(test)]
     pub fn set_model_availability_nux_count(mut self, shown_count: &HashMap<String, u32>) -> Self {
         self.inner = self.inner.set_model_availability_nux_count(shown_count);
         self
@@ -158,6 +166,7 @@ impl ConfigEditsBuilder {
         self
     }
 
+    #[cfg(test)]
     pub fn set_session_picker_view(mut self, mode: SessionPickerViewMode) -> Self {
         self.inner = self.inner.set_session_picker_view(mode);
         self
