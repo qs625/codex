@@ -75,6 +75,10 @@ const { RemoteAppServerClient } = require("./remoteAppServerClient.cjs");
 const { createRemoteThreadRegistry } = require("./remoteThreadRegistry.cjs");
 const { createThreadTransportRouter } = require("./threadTransport.cjs");
 const {
+  createTerminalTransportRouter,
+  terminalNotificationBelongsToPanel,
+} = require("./terminalTransport.cjs");
+const {
   buildRemoteNotificationEnvelope,
   buildRemoteServerRequestEnvelope,
 } = require("./remoteRouting.cjs");
@@ -288,6 +292,7 @@ const {
   createTerminalPanelState,
   liveCommandSessionForTerminalFocus,
   markRunningTerminalsLost,
+  markTerminalTabsLostForThread,
   markTerminalExited,
   mergeTerminalSessions,
   isTerminalSessionDetached,
@@ -457,6 +462,9 @@ const remoteThreadRegistry = createRemoteThreadRegistry({
     routeRemoteServerRequest(threadId, request);
   },
   onStatus: (threadId, status) => {
+    if (status?.connected) {
+      knownRemoteThreadIds.add(threadId);
+    }
     broadcast("codex:notification", {
       method: "cloud/threadConnection/changed",
       params: {
@@ -465,6 +473,7 @@ const remoteThreadRegistry = createRemoteThreadRegistry({
         reason: typeof status?.reason === "string" ? status.reason : null,
       },
     });
+    handleRemoteTerminalConnectionChange(threadId, Boolean(status?.connected));
   },
   onExit: (threadId, facts) => {
     broadcast("codex:notification", {
@@ -475,12 +484,27 @@ const remoteThreadRegistry = createRemoteThreadRegistry({
         reason: typeof facts?.reason === "string" ? facts.reason : null,
       },
     });
+    handleRemoteTerminalConnectionChange(threadId, false);
   },
 });
 const threadTransport = createThreadTransportRouter({
   localClient: appServerClient,
   registry: remoteThreadRegistry,
 });
+// Terminal panel RPCs route by thread the same way: a cloud thread's terminal
+// lives on its sandbox app-server, a local thread's on the local stdio one.
+const knownRemoteThreadIds = new Set();
+const terminalTransport = createTerminalTransportRouter({
+  localClient: appServerClient,
+  threadTransport,
+  isKnownRemoteThread: (threadId) => knownRemoteThreadIds.has(threadId),
+});
+function terminalTransportForThread(threadId) {
+  return terminalTransport.transportFor(threadId);
+}
+function terminalRequest(threadId, method, params) {
+  return terminalTransportForThread(threadId).request(method, params);
+}
 configureGitPanelTransport((method, params) =>
   appServerClient.request(method, params),
 );
@@ -1466,10 +1490,11 @@ function routeRemoteNotification(threadId, notification) {
   const scoped = remoteThreadRegistry.scopeResolvedNotification(threadId, notification);
   const normalized = normalizeNotification(scoped);
   rememberRunConfigFromNotification(normalized);
-  broadcast(
-    "codex:notification",
-    buildRemoteNotificationEnvelope(threadId, normalized),
-  );
+  const envelope = buildRemoteNotificationEnvelope(threadId, normalized);
+  if (isTerminalRelevantNotification(envelope)) {
+    routeTerminalNotification(envelope);
+  }
+  broadcast("codex:notification", envelope);
 }
 
 function routeRemoteServerRequest(threadId, request) {
@@ -1860,7 +1885,23 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
       return session.ok ? session.session : "";
     },
   });
-  registerIpcHandler("codex:cloudAgent:instances", () => cloudAgentApi.listInstances());
+  registerIpcHandler("codex:cloudAgent:instances", async () => {
+    const result = await cloudAgentApi.listInstances();
+    // Every instance row names a cloud thread (or its pending placeholder id).
+    // Remember them so the terminal panel routes to the remote app-server even
+    // before (or without) an open connection, instead of the local one.
+    const rows = Array.isArray(result?.structured?.instances)
+      ? result.structured.instances
+      : [];
+    for (const row of rows) {
+      for (const id of [row?.thread_id, row?.spawnId]) {
+        if (typeof id === "string" && id) {
+          knownRemoteThreadIds.add(id);
+        }
+      }
+    }
+    return result;
+  });
   registerIpcHandler("codex:cloudAgent:profiles", () => cloudAgentApi.listProfiles());
   registerIpcHandler("codex:cloudAgent:spawn", (input) => cloudAgentApi.spawnInstance(input));
   registerIpcHandler("codex:cloudAgent:get", (threadId) => cloudAgentApi.getInstance(threadId));
@@ -1905,9 +1946,12 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
       ...remoteThreadRegistry.status(),
     };
   });
-  registerIpcHandler("codex:connectCloudThread", (threadId) =>
-    remoteThreadRegistry.connect(threadId),
-  );
+  registerIpcHandler("codex:connectCloudThread", (threadId) => {
+    if (typeof threadId === "string" && threadId) {
+      knownRemoteThreadIds.add(threadId);
+    }
+    return remoteThreadRegistry.connect(threadId);
+  });
   registerIpcHandler("codex:disconnectCloudThread", (threadId) =>
     remoteThreadRegistry.disconnect(threadId),
   );
@@ -2533,6 +2577,9 @@ ipcMain.on(REVIEW_IMAGE_GUEST_EVENT_CHANNEL, (event, payload) => {
 ipcMain.handle("codex:terminal:getState", async (event, threadId) => {
   const panel = terminalPanelForEvent(event);
   panel.threadId = threadId || null;
+  if (panel.threadId) {
+    rememberTerminalPanelThread(panel.threadId);
+  }
   await refreshTerminalPanelSessions(panel, panel.threadId);
   return terminalPanelState(panel);
 });
@@ -2545,7 +2592,9 @@ ipcMain.handle("codex:terminal:create", async (event, payload = {}) => {
     sessionId: `user:${processId}`,
     generation: processId,
     origin: "user",
-    threadId: null,
+    // A user terminal belongs to the thread the panel is showing, so its
+    // control RPCs and its output can be routed to that thread's app-server.
+    threadId: panel.threadId ?? null,
     commandItemId: null,
     processId,
     title: "",
@@ -2561,21 +2610,21 @@ ipcMain.handle("codex:terminal:create", async (event, payload = {}) => {
   const tab = addUserTerminal(panel.state, descriptor);
   panel.error = null;
   sendTerminalPanelState(panel);
-  void appServerClient
-    .request("command/exec", {
-      command,
-      processId,
-      tty: true,
-      disableTimeout: true,
-      disableOutputCap: true,
-      cwd: descriptor.cwd,
-      size: normalizeTerminalSize(payload.size),
-    })
-    .catch((error) => {
-      tab.status = "lost";
-      tab.error = error instanceof Error ? error.message : String(error);
-      sendTerminalPanelState(panel);
-    });
+  void terminalRequest(panel.threadId, "command/exec", {
+    command,
+    processId,
+    tty: true,
+    disableTimeout: true,
+    disableOutputCap: true,
+    cwd: descriptor.cwd,
+    size: normalizeTerminalSize(payload.size),
+  }).catch((error) => {
+    // A remote connection that is not open lands here too: the tab is marked
+    // lost and never silently falls back to the local app-server.
+    tab.status = "lost";
+    tab.error = error instanceof Error ? error.message : String(error);
+    sendTerminalPanelState(panel);
+  });
   return terminalPanelState(panel);
 });
 
@@ -2601,6 +2650,7 @@ ipcMain.handle("codex:terminal:focusCommand", async (event, command) => {
     throw new Error("Live command is no longer available");
   }
   panel.threadId = command.threadId;
+  rememberTerminalPanelThread(command.threadId);
   const refreshed = await refreshTerminalPanelSessions(panel, command.threadId);
   const liveSession = refreshed
     ? liveCommandSessionForTerminalFocus(panel.state, command)
@@ -2639,10 +2689,14 @@ ipcMain.handle("codex:terminal:write", async (event, payload) => {
       "Terminal input is not supported by this execution environment",
     );
   }
-  await appServerClient.request("terminal/session/write", {
-    ...terminalControlTarget(panel, tab),
-    deltaBase64: payload.deltaBase64,
-  });
+  await terminalRequest(
+    terminalControlThreadId(panel, tab),
+    "terminal/session/write",
+    {
+      ...terminalControlTarget(panel, tab),
+      deltaBase64: payload.deltaBase64,
+    },
+  );
   return { ok: true };
 });
 
@@ -2655,10 +2709,14 @@ ipcMain.handle("codex:terminal:resize", async (event, payload) => {
     );
   }
   const size = normalizeTerminalSize(payload.size);
-  await appServerClient.request("terminal/session/resize", {
-    ...terminalControlTarget(panel, tab),
-    size,
-  });
+  await terminalRequest(
+    terminalControlThreadId(panel, tab),
+    "terminal/session/resize",
+    {
+      ...terminalControlTarget(panel, tab),
+      size,
+    },
+  );
   if (setTerminalTabSize(tab, size)) {
     sendTerminalPanelState(panel);
   }
@@ -2673,7 +2731,7 @@ ipcMain.handle(
     if (!threadId) {
       throw new Error("Thread id is required to update terminal size");
     }
-    await appServerClient.request("terminal/preferredSize/update", {
+    await terminalRequest(threadId, "terminal/preferredSize/update", {
       threadId,
       size: normalizeTerminalSize(payload.size),
     });
@@ -3069,6 +3127,12 @@ function routeTerminalNotification(notification) {
     return;
   }
   for (const panel of terminalPanelsByWindowId.values()) {
+    // A remote notification is attributed to the thread whose connection sent
+    // it; only the panel showing that thread may apply it. Local notifications
+    // keep their existing all-panel delivery.
+    if (!terminalNotificationBelongsToPanel(panel.threadId, notification)) {
+      continue;
+    }
     if (panel.refreshPromise) {
       if (terminalNotificationNeedsFallbackRefresh(panel, notification)) {
         panel.fallbackRefreshScheduler.request(
@@ -3136,7 +3200,8 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
       (candidate) =>
         candidate.origin === "user" &&
         candidate.processId === params.processId &&
-        candidate.status === "starting",
+        candidate.status === "starting" &&
+        terminalTabBelongsToPanel(panel, candidate, notification),
     );
     if (tab) {
       tab.generation = params.generation;
@@ -3162,7 +3227,8 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
       (candidate) =>
         candidate.origin === "user" &&
         candidate.processId === params.processId &&
-        candidate.generation === params.generation,
+        candidate.generation === params.generation &&
+        terminalTabBelongsToPanel(panel, candidate, notification),
     );
     if (tab && appendTerminalOutput(tab, params.deltaBase64, params.sequence)) {
       tab.backgroundActivity = panel.state.activeTabId !== tab.id;
@@ -3194,7 +3260,8 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
       (candidate) =>
         candidate.origin === "user" &&
         candidate.processId === params.processId &&
-        candidate.generation === params.generation,
+        candidate.generation === params.generation &&
+        terminalTabBelongsToPanel(panel, candidate, notification),
     );
     if (tab) {
       markTerminalExited(tab, params.exitCode);
@@ -3296,7 +3363,7 @@ async function refreshTerminalPanelSessions(panel, threadId = panel.threadId) {
   panel.refreshToken = refreshToken;
   const refreshPromise = Promise.resolve().then(async () => {
     try {
-      const response = await appServerClient.request("terminal/session/list", {
+      const response = await terminalRequest(threadId, "terminal/session/list", {
         threadId,
         userResumeTokens: [...panel.userTerminalResumeTokens.values()],
       });
@@ -3341,12 +3408,25 @@ function requireTerminalTab(panel, tabId) {
   return tab;
 }
 
+/// Thread whose app-server owns a tab's terminal RPCs. A model tab names its
+/// thread; a user tab records the panel's thread at creation time. Older user
+/// tabs without a thread id fall back to the panel's current thread.
+function terminalControlThreadId(panel, tab) {
+  if (typeof tab.threadId === "string" && tab.threadId.length > 0) {
+    return tab.threadId;
+  }
+  return panel.threadId ?? null;
+}
+
 function terminalControlTarget(panel, tab) {
   return {
     sessionId: tab.sessionId,
     generation: tab.generation,
     origin: tab.origin,
-    threadId: tab.threadId,
+    threadId:
+      tab.origin === "user"
+        ? terminalControlThreadId(panel, tab)
+        : tab.threadId,
     commandItemId: tab.commandItemId,
     processId: tab.processId,
     resumeToken:
@@ -3354,6 +3434,50 @@ function terminalControlTarget(panel, tab) {
         ? (panel.userTerminalResumeTokens.get(tab.processId) ?? null)
         : null,
   };
+}
+
+/// A remote terminal notification may only touch a tab attributed to the same
+/// thread. Local notifications keep matching by process/generation only.
+function terminalTabBelongsToPanel(panel, tab, notification) {
+  if (!notification || notification.remote !== true) {
+    return true;
+  }
+  if (typeof tab.threadId === "string" && tab.threadId.length > 0) {
+    return tab.threadId === notification.threadId;
+  }
+  return panel.threadId === notification.threadId;
+}
+
+/// Remembers the thread a panel has shown so a later disconnect still knows it
+/// is a cloud thread (and must not fall back to the local app-server).
+function rememberTerminalPanelThread(threadId) {
+  if (typeof threadId !== "string" || !threadId) {
+    return;
+  }
+  if (terminalTransport.isRemoteThread(threadId)) {
+    knownRemoteThreadIds.add(threadId);
+  }
+}
+
+/// A remote connection opened or closed: panels showing that thread either
+/// refresh from the remote app-server or mark its running tabs lost.
+function handleRemoteTerminalConnectionChange(threadId, connected) {
+  if (typeof threadId !== "string" || !threadId) {
+    return;
+  }
+  for (const panel of terminalPanelsByWindowId.values()) {
+    if (panel.threadId !== threadId) {
+      continue;
+    }
+    if (connected) {
+      void refreshTerminalPanelSessions(panel, threadId);
+    } else {
+      markTerminalTabsLostForThread(panel.state, threadId);
+      panel.error =
+        "Cloud thread connection closed; reconnect to continue using the terminal.";
+      sendTerminalPanelState(panel);
+    }
+  }
 }
 
 function normalizeTerminalSize(size) {
