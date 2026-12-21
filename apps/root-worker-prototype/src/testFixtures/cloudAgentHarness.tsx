@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles.css";
+import { CloudAgentCreateDialog } from "../components/CloudAgentCreateDialog";
 import {
-  CloudAgentConsole,
   CloudAgentCreateWizard,
-  CloudAgentListView,
   UserAuthCard,
-} from "../components/CloudAgentConsole";
+} from "../components/CloudAgentCreateWizard";
 import { LocaleProvider } from "../i18n/react";
 import type { CloudAgentApi, CloudAgentRow } from "../lib/cloudAgent";
 
@@ -89,7 +88,7 @@ const rows: CloudAgentRow[] = [
   },
 ];
 
-const mode = new URLSearchParams(location.search).get("mode") ?? "list";
+const mode = new URLSearchParams(location.search).get("mode") ?? "wizard";
 
 const calls: string[] = [];
 (window as unknown as { cloudAgentCalls: string[] }).cloudAgentCalls = calls;
@@ -136,7 +135,7 @@ const api: CloudAgentApi = {
   spawnInstance: async (input) => {
     calls.push("spawn");
     spawnInputs.push(input);
-    if (mode === "consolePartial") {
+    if (mode === "wizardPartial") {
       return {
         ok: false,
         code: "invalid_app_secret",
@@ -223,7 +222,6 @@ const api: CloudAgentApi = {
 };
 
 function Harness() {
-  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [auth, setAuth] = useState({
     state: "expired" as const,
     verificationUrl: "",
@@ -233,6 +231,9 @@ function Harness() {
     userName: null,
     expiryLabel: null,
   });
+  const [open, setOpen] = useState(
+    mode === "wizard" || mode === "wizardOpenLink" || mode === "wizardPartial",
+  );
   if (mode === "authExpired") {
     return (
       <div className="cloud-agent-console">
@@ -245,59 +246,38 @@ function Harness() {
       </div>
     );
   }
-  if (mode === "console") {
+  const onCreated = (failure?: unknown, threadId?: string) => {
+    (window as unknown as { cloudAgentCreated: unknown }).cloudAgentCreated = {
+      failure,
+      threadId,
+    };
+    setOpen(false);
+  };
+  if (mode === "dialog") {
     return (
-      <div className="cloud-agent-console">
-        <CloudAgentConsole
-          api={api}
-          snapshot={{ rows, state: "ready", failure: null, reload: async () => rows }}
-          onOpen={(threadId) => setSelectedThreadId(threadId)}
-          onOpenCreate={() => {}}
-          onDelete={(threadId) => calls.push(`delete:${threadId}`)}
-        />
+      <div style={{ padding: 16 }}>
+        <button type="button" onClick={() => setOpen(true)}>
+          新建 Agent
+        </button>
+        {open ? (
+          <CloudAgentCreateDialog
+            api={api}
+            onClose={() => setOpen(false)}
+            onCreated={onCreated}
+          />
+        ) : null}
       </div>
     );
   }
-  if (mode === "wizard" || mode === "wizardOpenLink") {
-    return (
-      <div className="cloud-agent-console">
-        <CloudAgentCreateWizard
-          api={api}
-          onClose={() => {}}
-          onCreated={() => {}}
-        />
-      </div>
-    );
-  }
-  if (mode === "consolePartial") {
-    return (
-      <div className="cloud-agent-console">
-        <CloudAgentConsole
-          api={api}
-          snapshot={{
-            rows,
-            state: "ready",
-            failure: null,
-            reload: async () => {
-              calls.push("reload");
-              return rows;
-            },
-          }}
-          onOpen={() => {}}
-          onOpenCreate={() => {}}
-        />
-      </div>
-    );
+  if (!open) {
+    return <p role="status">已关闭</p>;
   }
   return (
-    <div style={{ display: "flex", height: "100vh", minWidth: 0 }}>
-      <CloudAgentListView
-        rows={rows}
-        state="ready"
-        failure={null}
-        onReload={() => {}}
-        onCreate={() => {}}
-        onOpen={(row) => setSelectedThreadId(row.threadId)}
+    <div className="cloud-agent-console">
+      <CloudAgentCreateWizard
+        api={api}
+        onClose={() => setOpen(false)}
+        onCreated={onCreated}
       />
     </div>
   );

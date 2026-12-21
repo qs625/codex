@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { CloudAgentApi, CloudAgentFailure } from "../lib/cloudAgent";
-import { CloudAgentCreateWizard } from "./CloudAgentConsole";
+import { CloudAgentCreateWizard } from "./CloudAgentCreateWizard";
 
-/// Modal wrapper around the existing three-step cloud create wizard, used by
+/// Modal wrapper around the four-step cloud create wizard, used by
 /// the sidebar "/" root "+". It is separate from the local New Thread dialog
 /// and renders in a portal so it can sit over any workspace tab.
 export function CloudAgentCreateDialog({

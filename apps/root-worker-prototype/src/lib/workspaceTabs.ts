@@ -6,8 +6,7 @@ type WorkspaceObjectTabKind =
   | "diff"
   | "terminal"
   | "browser"
-  | "config"
-  | "cloudAgents";
+  | "config";
 
 export type WorkspaceObjectTab = {
   id: string;
@@ -311,8 +310,7 @@ function isWorkspaceObjectTab(value: unknown): value is WorkspaceObjectTab {
       tab.kind === "diff" ||
       tab.kind === "terminal" ||
       tab.kind === "browser" ||
-      tab.kind === "config" ||
-      tab.kind === "cloudAgents")
+      tab.kind === "config")
   );
 }
 

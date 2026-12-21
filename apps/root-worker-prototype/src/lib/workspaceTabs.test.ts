@@ -214,6 +214,7 @@ test("sanitizeWorkspaceTabs drops invalid and duplicate object tabs", () => {
       tab("conversation:root", "conversation"),
       { id: "", kind: "file", title: "bad" } as WorkspaceObjectTab,
       { id: "surface:files", kind: "files", title: "Files" } as never,
+      { id: "cloudAgents", kind: "cloudAgents", title: "云端 Agent" } as never,
     ]).map((item) => item.id),
     ["conversation:root", "diff:worktree:unstaged:package.json"],
   );

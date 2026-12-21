@@ -153,13 +153,13 @@ test("a pending spawn shows a creating strip without the rebuild action", () => 
     row: row({ status: "pending", spawnId: "spawn-1" }),
     connection: { status: "unconnected", reason: null },
     onRefreshStatus: () => {},
-    onOpenCloudList: () => {},
     onResumeInstance: () => {},
   });
   assert.match(markup, /aria-busy="true"/);
   assert.match(markup, /正在创建云端实例|Creating the cloud instance/);
   assert.doesNotMatch(markup, /重建实例|Rebuild instance/);
   assert.doesNotMatch(markup, /实例已停止|Instance stopped/);
+  assert.doesNotMatch(markup, /查看云端列表|Open cloud list/);
 });
 
 test("a failed spawn shows the control-service error on the stopped bar", () => {

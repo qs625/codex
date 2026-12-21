@@ -45,7 +45,6 @@ import { AppPreferences } from "./components/AppPreferences";
 import { AuthFailureBanner } from "./components/AuthFailureBanner";
 import { useCloudAgentSnapshot } from "./lib/useCloudAgentSnapshot";
 import { CloudAgentSidebarGroup } from "./components/CloudAgentSidebar";
-import "./components/CloudAgentConsole.css";
 import { createCloudAgentBridgeApi } from "./lib/cloudAgentBridge";
 import { CloudSpawnPoller } from "./components/CloudSpawnPoller";
 import {
@@ -351,14 +350,7 @@ const ConfigWorkspace = lazy(async () => {
   return { default: module.ConfigWorkspace };
 });
 
-// The cloud agent console is only mounted when its tab is open.
-const CloudAgentConsole = lazy(async () => {
-  const module = await import("./components/CloudAgentConsole");
-  return { default: module.CloudAgentConsole };
-});
-
-// The sidebar cloud "+" dialog reuses the create wizard from the console
-// module, so it is also loaded on demand.
+// The sidebar cloud "+" dialog loads the create wizard on demand.
 const CloudAgentCreateDialog = lazy(async () => {
   const module = await import("./components/CloudAgentCreateDialog");
   return { default: module.CloudAgentCreateDialog };
@@ -4306,14 +4298,6 @@ function App() {
     upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
   }
 
-  function openCloudAgents() {
-    upsertWorkspaceObjectTab({
-      id: "cloudAgents",
-      kind: "cloudAgents",
-      title: "云端 Agent",
-    });
-  }
-
   function openAccountSettings() {
     openConfigSection("account");
   }
@@ -5120,14 +5104,6 @@ function App() {
   );
   const activeWorkspaceTab =
     workspaceTabs.find((tab) => tab.id === visibleWorkspaceTabId) ?? null;
-  // The list must not serve a stale cache: re-fetch whenever the cloud agent
-  // tab becomes active.
-  const cloudAgentsActive = activeWorkspaceTab?.kind === "cloudAgents";
-  useEffect(() => {
-    if (cloudAgentsActive) {
-      cloudAgentSnapshot.reload();
-    }
-  }, [cloudAgentsActive, cloudAgentSnapshot.reload]);
   useLayoutEffect(() => {
     const origin = patchReturnRef.current;
     if (!origin) return;
@@ -5593,7 +5569,6 @@ function App() {
                   pendingOpenCloudThreadIdRef.current = threadId;
                   trackPendingCloudSpawn(threadId);
                 }
-                openCloudAgents();
                 cloudAgentSnapshot.reload();
               }}
             />
@@ -5801,32 +5776,6 @@ function App() {
                 />
               </Suspense>
             </div>}
-            {workspaceTabs.some((tab) => tab.kind === "cloudAgents") && (
-              <div
-                className="workspace-tab-panel"
-                hidden={activeWorkspaceTab?.kind !== "cloudAgents"}
-              >
-                <Suspense
-                  fallback={
-                    <div className="preview-panel preview-empty">
-                      加载云端 Agent…
-                    </div>
-                  }
-                >
-                  <CloudAgentConsole
-                    api={cloudAgentApi}
-                    snapshot={cloudAgentSnapshot}
-                    onOpen={(threadId) => openCloudThread(threadId)}
-                    onOpenCreate={() => setCloudAgentCreateDialogOpen(true)}
-                    onDelete={(threadId) => void deleteCloudThread(threadId)}
-                    onSpawnPending={trackPendingCloudSpawn}
-                    deletingThreadIds={cloudDeletingThreadIds}
-                    deleteError={cloudDeleteError}
-                    onDismissDeleteError={() => setCloudDeleteError(null)}
-                  />
-                </Suspense>
-              </div>
-            )}
             <div
               className={`workspace-tab-panel${
                 selectedCloudThread ? " cloud-thread-panel" : ""
@@ -5843,7 +5792,6 @@ function App() {
                   onRetryConnect={() => void connectCloudThreadForConversation(selectedThreadId)}
                   onRefreshStatus={() => void cloudAgentSnapshot.reload()}
                   onCreateInstance={() => setCloudAgentCreateDialogOpen(true)}
-                  onOpenCloudList={() => openCloudAgents()}
                   onResumeInstance={() => void resumeCloudThread(selectedThreadId)}
                   resuming={cloudResumingThreadIds.has(selectedThreadId)}
                   resumeError={

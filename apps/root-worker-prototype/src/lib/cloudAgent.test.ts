@@ -5,19 +5,12 @@ import {
   botSetupPollFromPayload,
   botSetupStartFromPayload,
   buildCloudAgentTree,
-  cloudAgentCounts,
-  cloudAgentDotTone,
-  cloudAgentTone,
-  filterCloudAgents,
   formatCountdown,
-  formatCreatedAt,
   isValidAgentName,
   normalizeInstance,
   normalizeInstanceList,
   normalizeProfileList,
   normalizeRow,
-  shortSessionId,
-  shortThreadId,
   type CloudAgentRow,
 } from "./cloudAgent";
 import { cloudAgentFailureCopyKey } from "./cloudAgentFailure";
@@ -64,72 +57,11 @@ test("status/identity come from backend fields only, unknown values stay raw", (
   // alert and composer lock.
   const failed = normalizeRow({ thread_id: "t4", status: "failed" });
   assert.equal(failed.status, "failed");
-  assert.equal(cloudAgentTone(failed), "failed");
-  // Status dots must stay muted; only list label/detail alert use red.
-  assert.equal(cloudAgentDotTone(failed), "stopped");
   const sandboxFailed = normalizeRow({
     thread_id: "t5",
     status: "sandbox_start_failed",
   });
   assert.equal(sandboxFailed.status, "failed");
-});
-
-test("expiry is rendered verbatim and never computed locally", () => {
-  const soon = row({
-    identity: "bot+user",
-    userExpiryLabel: "6 天后过期",
-  });
-  assert.equal(soon.userExpiryLabel, "6 天后过期");
-  assert.equal(soon.userExpired, false);
-  assert.equal(cloudAgentTone(soon), "attention");
-
-  const expired = row({ identity: "bot+user", userExpiryLabel: "已过期", userExpired: true });
-  assert.equal(expired.userExpired, true);
-  assert.equal(cloudAgentTone(expired), "attention");
-
-  const stopped = row({ status: "stopped", statusLabel: "已停止" });
-  assert.equal(cloudAgentTone(stopped), "stopped");
-
-  // A plain authorization label must stay green, not turn amber.
-  const authorized = row({ identity: "bot+user", userExpiryLabel: "已授权" });
-  assert.equal(cloudAgentTone(authorized), "ok");
-
-  const unknown = row({ status: "unknown", statusLabel: "quarantined" });
-  assert.equal(cloudAgentTone(unknown), "unknown");
-});
-
-test("filters: authorization-needed counts only expired, not expiring", () => {
-  const rows = [
-    row({ threadId: "a", name: "客服助手" }),
-    row({
-      threadId: "b",
-      name: "数据小助",
-      identity: "bot+user",
-      userExpiryLabel: "6 天后过期",
-    }),
-    row({
-      threadId: "c",
-      name: "值班助手",
-      identity: "bot+user",
-      userExpiryLabel: "已过期",
-      userExpired: true,
-    }),
-    row({ threadId: "d", name: "发布机器人", status: "stopped", statusLabel: "已停止" }),
-  ];
-  const counts = cloudAgentCounts(rows);
-  assert.deepEqual(counts, { all: 4, running: 3, pending: 0, needsAuth: 1, stopped: 1 });
-  assert.deepEqual(
-    filterCloudAgents(rows, "needs_auth").map((item) => item.threadId),
-    ["c"],
-  );
-  assert.deepEqual(
-    filterCloudAgents(rows, "running").map((item) => item.threadId),
-    ["a", "b", "c"],
-  );
-  assert.deepEqual(
-    filterCloudAgents(rows, "all", "数据").map((item) => item.threadId),
-    ["b"],
-  );
 });
 
 test("list payload accepts both envelopes and drops rows without a thread id", () => {
@@ -139,7 +71,7 @@ test("list payload accepts both envelopes and drops rows without a thread id", (
   assert.equal(normalizeInstanceList(null).length, 0);
 });
 
-test("pending spawn rows normalize to the pending status and stay out of running/stopped counts", () => {
+test("pending spawn rows normalize to the pending status", () => {
   for (const raw of ["pending", "creating", "queued", "provisioning", "创建中"]) {
     const row = normalizeRow({ thread_id: "spawn-1", status: raw, spawn_id: "spawn-1" });
     assert.equal(row.status, "pending", `raw=${raw}`);
@@ -147,15 +79,7 @@ test("pending spawn rows normalize to the pending status and stay out of running
     assert.equal(row.statusLabel, raw);
   }
   const pending = normalizeRow({ thread_id: "spawn-1", status: "pending" });
-  assert.equal(cloudAgentTone(pending), "unknown");
-  assert.equal(cloudAgentDotTone(pending), "unknown");
-  assert.equal(filterCloudAgents([pending], "running").length, 0);
-  assert.equal(filterCloudAgents([pending], "stopped").length, 0);
-  assert.equal(filterCloudAgents([pending], "all").length, 1);
-  assert.equal(cloudAgentCounts([pending]).pending, 1);
-  // "stopped" filter stays strict: a failed row is not shown under Stopped.
-  const failed = normalizeRow({ thread_id: "thread-f", status: "failed" });
-  assert.equal(filterCloudAgents([failed], "stopped").length, 0);
+  assert.equal(pending.status, "pending");
 });
 
 test("row errors come from the control service error field, legacy names still work", () => {
@@ -248,15 +172,11 @@ test("bot setup payloads normalize start and poll states", () => {
   assert.deepEqual(botSetupPollFromPayload({ state: "pending", warnings: ["a", 1] }).warnings, ["a"]);
 });
 
-test("helpers: name validation, short ids, countdown, creation time", () => {
+test("helpers: name validation and countdown", () => {
   assert.equal(isValidAgentName("客服助手"), true);
   assert.equal(isValidAgentName("   "), false);
   assert.equal(isValidAgentName("x".repeat(41)), false);
-  assert.equal(shortThreadId("thread-0c1f0001"), "0001");
-  assert.equal(shortSessionId("session-s-8f21abc"), "21abc");
   assert.equal(formatCountdown(298), "4:58");
-  assert.match(formatCreatedAt("1796889065Z", "zh-CN"), /^2026/);
-  assert.equal(formatCreatedAt("not-a-time", "zh-CN"), "");
 });
 
 test("config failures map to localized copy and unknown codes fall back", () => {

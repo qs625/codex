@@ -1,4 +1,4 @@
-// Typed projection for the cloud agent console.
+// Typed projection for cloud agents (sidebar, create wizard and status bar).
 //
 // The control service owns status, identity and every relative-time label.
 // This module only normalizes payloads and formats the creation timestamp
@@ -8,8 +8,6 @@ import { objectOrNull, stringOrNull, text } from "./shared";
 
 type CloudAgentStatus = "pending" | "running" | "stopped" | "failed" | "unknown";
 type CloudAgentIdentity = "bot" | "bot+user" | "unknown";
-export type CloudAgentFilter = "all" | "running" | "needs_auth" | "stopped";
-type CloudAgentTone = "ok" | "attention" | "stopped" | "failed" | "unknown";
 
 export type CloudAgentRow = {
   threadId: string;
@@ -297,74 +295,6 @@ export function normalizeProfileList(payload: unknown): CloudAgentProfile[] {
     .filter((profile) => profile.name);
 }
 
-export function cloudAgentTone(row: CloudAgentRow): CloudAgentTone {
-  if (row.status === "pending") {
-    return "unknown";
-  }
-  if (row.status === "stopped") {
-    return "stopped";
-  }
-  if (row.status === "failed") {
-    return "failed";
-  }
-  if (row.status === "unknown") {
-    return "unknown";
-  }
-  // Only an expiry-flavoured label means "needs attention"; a normal
-  // authorization label must not turn the row amber.
-  if (row.identity === "bot+user" && row.userExpiryLabel && /过期|expire/i.test(row.userExpiryLabel)) {
-    return "attention";
-  }
-  return "ok";
-}
-
-/// Status dots (sidebar and row-leading) stay muted for failures: the design
-/// reserves the hard red for the list status label and the detail alert.
-export function cloudAgentDotTone(row: CloudAgentRow): CloudAgentTone {
-  const tone = cloudAgentTone(row);
-  return tone === "failed" ? "stopped" : tone;
-}
-
-function isUserExpired(row: CloudAgentRow): boolean {
-  return row.identity === "bot+user" && row.userExpired;
-}
-
-export function filterCloudAgents(
-  rows: readonly CloudAgentRow[],
-  filter: CloudAgentFilter,
-  query = "",
-): CloudAgentRow[] {
-  const needle = query.trim().toLowerCase();
-  return rows.filter((row) => {
-    if (filter === "running" && row.status !== "running") {
-      return false;
-    }
-    if (filter === "stopped" && row.status !== "stopped") {
-      return false;
-    }
-    if (filter === "needs_auth" && !isUserExpired(row)) {
-      return false;
-    }
-    if (!needle) {
-      return true;
-    }
-    return [row.name, row.botName, row.threadId, row.appId, row.profileName]
-      .join("\n")
-      .toLowerCase()
-      .includes(needle);
-  });
-}
-
-export function cloudAgentCounts(rows: readonly CloudAgentRow[]) {
-  return {
-    all: rows.length,
-    running: rows.filter((row) => row.status === "running").length,
-    pending: rows.filter((row) => row.status === "pending").length,
-    needsAuth: rows.filter(isUserExpired).length,
-    stopped: rows.filter((row) => row.status === "stopped").length,
-  };
-}
-
 /// Normalizes the single-instance poll payload (GET /api/instances/{id}).
 /// Accepts either a flat row or one wrapped under `instance`.
 export function normalizeInstance(payload: unknown): CloudAgentInstance {
@@ -383,47 +313,6 @@ export function normalizeInstance(payload: unknown): CloudAgentInstance {
     endpointUrl: text(value.endpoint_url ?? value.endpointUrl),
     createdAt: row.createdAt,
   };
-}
-
-export function tail(value: string, length = 4): string {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return "";
-  }
-  return trimmed.length <= length ? trimmed : trimmed.slice(-length);
-}
-
-export function shortThreadId(threadId: string): string {
-  return tail(threadId, 4);
-}
-
-export function shortSessionId(sessionId: string): string {
-  return tail(sessionId, 5);
-}
-
-/// Creation time is presentation only; never used to infer status or expiry.
-export function formatCreatedAt(value: string, locale: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return "";
-  }
-  const millis = /^\d+(\.\d+)?Z?$/.test(trimmed)
-    ? Number(trimmed.replace(/Z$/, "")) * 1000
-    : Date.parse(trimmed);
-  if (!Number.isFinite(millis)) {
-    return "";
-  }
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(millis));
-  } catch {
-    return "";
-  }
 }
 
 export function formatCountdown(totalSeconds: number): string {
