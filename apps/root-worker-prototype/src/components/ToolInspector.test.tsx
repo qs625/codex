@@ -228,6 +228,40 @@ test("unknown status remains neutral and bounded fallback does not claim origina
   assert.doesNotMatch(markup, /· complete</);
 });
 
+test("inspector actions are icon buttons with accessible names and the audit drawer drops prose hints", () => {
+  const markup = renderToStaticMarkup(
+    <ToolInspectorPanel
+      item={{
+        type: "builtinToolCall",
+        id: "tool-icons",
+        tool: "custom",
+        arguments: { unparsed: "short" },
+        status: "completed",
+        output: { ok: true },
+      }}
+      onClose={() => {}}
+    />,
+  );
+  const iconButton = (label: string) =>
+    new RegExp(`<button[^>]*aria-label="${label}"[^>]*title="${label}"[^>]*><svg`);
+  for (const label of [
+    "Open full parameters",
+    "Open full result",
+    "Open full recorded result",
+    "Open full source metadata",
+    "Copy full",
+    "Copy",
+  ]) {
+    assert.match(markup, iconButton(label), label);
+  }
+  assert.doesNotMatch(markup, />Open full [^<]+</);
+  assert.doesNotMatch(markup, />Copy[^<]*</);
+  const audit = markup.slice(markup.indexOf("tool-inspector-audit"));
+  assert.doesNotMatch(audit, /Captured input — may be bounded/);
+  assert.match(markup, /Captured input — may be bounded/);
+  assert.match(markup, /aria-live="polite"/);
+});
+
 test("the tool inspector stays off the first-paint bundle", () => {
   const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   // It only mounts after the user opens a tool result, so a static import would
