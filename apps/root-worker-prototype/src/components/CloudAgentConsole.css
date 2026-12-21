@@ -299,6 +299,12 @@
   text-decoration: underline;
 }
 
+.cloud-agent-row-link:disabled {
+  cursor: default;
+  color: #78716c;
+  text-decoration: none;
+}
+
 .cloud-agent-row-sub,
 .cloud-agent-card-sub {
   color: #78716c;
@@ -363,6 +369,17 @@
 .cloud-agent-status.stopped { color: #78716c; }
 .cloud-agent-status.failed { color: #b91c1c; }
 .cloud-agent-status.unknown { color: #78716c; }
+
+.cloud-agent-error {
+  display: block;
+  margin-top: 2px;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #b91c1c;
+}
 
 .cloud-agent-expiry {
   color: #b45309;
@@ -593,6 +610,10 @@
 }
 
 .cloud-agent-sidebar-status-dot.failed {
+  background: #d97706;
+}
+
+.cloud-agent-sidebar-status-dot.pending {
   background: #d97706;
 }
 

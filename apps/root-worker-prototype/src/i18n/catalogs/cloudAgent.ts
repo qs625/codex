@@ -38,6 +38,7 @@ export const en = {
   statusRunning: "Running",
   statusStopped: "Stopped",
   statusFailed: "Failed",
+  statusPending: "Creating…",
   statusUnknown: "Unknown status",
   expiryExpired: "user authorization expired · bot identity only",
   authQrAlt: "Feishu user authorization QR code",
@@ -199,6 +200,8 @@ export const en = {
   cloudThreadResumeNotFound:
     "This cloud Agent no longer exists or belongs to another account.",
   cloudThreadStoppedHint: "The instance is stopped. Rebuild it to continue chatting.",
+  cloudThreadCreating: "Creating the cloud instance…",
+  cloudThreadCreatingHint: "The sandbox is still starting. You can send messages once it is running.",
   cloudThreadSendBlockedConnecting: "The cloud instance is still connecting.",
   cloudThreadSendBlockedDisconnected:
     "The cloud connection is closed. Retry the connection before sending.",
@@ -252,6 +255,7 @@ export const zhCN = {
   statusRunning: "运行中",
   statusStopped: "已停止",
   statusFailed: "启动失败",
+  statusPending: "创建中…",
   statusUnknown: "未知状态",
   expiryExpired: "user 授权已过期 · 仅 bot 身份",
   authQrAlt: "飞书 user 授权二维码",
@@ -409,6 +413,8 @@ export const zhCN = {
   cloudThreadResumeLoginRequired: "请先登录云端服务后再重建。",
   cloudThreadResumeNotFound: "该云端 Agent 不存在或不属于当前账号。",
   cloudThreadStoppedHint: "实例已停止，重建实例后可继续对话。",
+  cloudThreadCreating: "正在创建云端实例…",
+  cloudThreadCreatingHint: "沙箱还在启动，运行后即可发送消息。",
   cloudThreadSendBlockedConnecting: "云端实例仍在连接中。",
   cloudThreadSendBlockedDisconnected: "云端连接已断开，请重试连接后再发送。",
   cloudThreadSendBlockedUnconnected: "尚未连接云端实例，请重试连接后再发送。",

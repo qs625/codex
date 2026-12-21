@@ -148,6 +148,34 @@ test("signed-out cloud thread asks to sign in and never calls connect", () => {
   assert.equal(connects, 0);
 });
 
+test("a pending spawn shows a creating strip without the rebuild action", () => {
+  const markup = renderBar({
+    row: row({ status: "pending", spawnId: "spawn-1" }),
+    connection: { status: "unconnected", reason: null },
+    onRefreshStatus: () => {},
+    onOpenCloudList: () => {},
+    onResumeInstance: () => {},
+  });
+  assert.match(markup, /aria-busy="true"/);
+  assert.match(markup, /正在创建云端实例|Creating the cloud instance/);
+  assert.doesNotMatch(markup, /重建实例|Rebuild instance/);
+  assert.doesNotMatch(markup, /实例已停止|Instance stopped/);
+});
+
+test("a failed spawn shows the control-service error on the stopped bar", () => {
+  const markup = renderBar({
+    row: row({
+      status: "failed",
+      errorMessage: "spawn interrupted by control-plane restart",
+    }),
+    connection: { status: "connected", reason: null },
+    onResumeInstance: () => {},
+    onRefreshStatus: () => {},
+  });
+  assert.match(markup, /spawn interrupted by control-plane restart/);
+  assert.match(markup, /重建实例|Rebuild instance/);
+});
+
 test("status bar never renders transport secrets", () => {
   const markup = renderBar({
     connection: { status: "failed", reason: "wss://x/?jwt_token=secret ticket=abc session=def" },

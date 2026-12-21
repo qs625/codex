@@ -47,6 +47,7 @@ import { useCloudAgentSnapshot } from "./lib/useCloudAgentSnapshot";
 import { CloudAgentSidebarGroup } from "./components/CloudAgentSidebar";
 import "./components/CloudAgentConsole.css";
 import { createCloudAgentBridgeApi } from "./lib/cloudAgentBridge";
+import { CloudSpawnPoller } from "./components/CloudSpawnPoller";
 import {
   broadcastCloudAuthChanged,
   refreshCloudAuthStatus,
@@ -561,6 +562,72 @@ function App() {
   const [cloudAgentCreateDialogOpen, setCloudAgentCreateDialogOpen] =
     useState(false);
   const cloudAgentSnapshot = useCloudAgentSnapshot(cloudAgentApi);
+  // Async spawns answered with `pending`: poll the single-instance route until
+  // the row settles, then reload the list. The shell owns this so it survives
+  // the wizard/console closing.
+  const [pendingCloudSpawnIds, setPendingCloudSpawnIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const cloudAgentSnapshotReloadRef = useRef(cloudAgentSnapshot.reload);
+  cloudAgentSnapshotReloadRef.current = cloudAgentSnapshot.reload;
+  const finishPendingCloudSpawn = useCallback((threadId: string) => {
+    setPendingCloudSpawnIds((current) => {
+      if (!current.has(threadId)) {
+        return current;
+      }
+      const next = new Set(current);
+      next.delete(threadId);
+      return next;
+    });
+    // running / failed (settled), or polling gave up (timeout / error):
+    // reload the list once so the row shows its current state, the real
+    // thread id or the error text.
+    void cloudAgentSnapshotReloadRef.current();
+  }, []);
+  const trackPendingCloudSpawn = useCallback((threadId: string) => {
+    const id = threadId.trim();
+    if (!id) {
+      return;
+    }
+    setPendingCloudSpawnIds((current) =>
+      current.has(id) ? current : new Set([...current, id]),
+    );
+  }, []);
+  // Pending rows created before this window mounted (or in another window)
+  // are picked up from the list, addressed by their placeholder spawnId (which
+  // equals threadId while pending). A row is polled once per page session.
+  const attemptedCloudSpawnIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const ids: string[] = [];
+    for (const row of cloudAgentSnapshot.rows) {
+      if (row.status !== "pending") {
+        continue;
+      }
+      const id = (row.spawnId || row.threadId).trim();
+      if (!id || attemptedCloudSpawnIdsRef.current.has(id)) {
+        continue;
+      }
+      ids.push(id);
+    }
+    if (ids.length === 0) {
+      return;
+    }
+    for (const id of ids) {
+      attemptedCloudSpawnIdsRef.current.add(id);
+    }
+    setPendingCloudSpawnIds((current) => {
+      let next: Set<string> | null = null;
+      for (const id of ids) {
+        if (!current.has(id)) {
+          if (!next) {
+            next = new Set(current);
+          }
+          next.add(id);
+        }
+      }
+      return next ?? current;
+    });
+  }, [cloudAgentSnapshot.rows]);
   const cloudAuth = useCloudAuthStatus();
   const cloudThreadConnections = useCloudThreadConnections();
   const cloudThreadConnectionsRef = useRef(cloudThreadConnections);
@@ -635,8 +702,31 @@ function App() {
     () => new Map(cloudAgentSnapshot.rows.map((row) => [row.threadId, row])),
     [cloudAgentSnapshot.rows],
   );
+  // Pending spawns are addressed by their creation-time placeholder id until
+  // the control service promotes the row to the real thread id; this maps the
+  // placeholder back to the current row.
+  const cloudRowBySpawnId = useMemo(() => {
+    const map = new Map<string, (typeof cloudAgentSnapshot.rows)[number]>();
+    for (const row of cloudAgentSnapshot.rows) {
+      if (row.spawnId) {
+        map.set(row.spawnId, row);
+      }
+    }
+    return map;
+  }, [cloudAgentSnapshot.rows]);
   const cloudRowByIdRef = useRef(cloudRowById);
   cloudRowByIdRef.current = cloudRowById;
+  const cloudRowBySpawnIdRef = useRef(cloudRowBySpawnId);
+  cloudRowBySpawnIdRef.current = cloudRowBySpawnId;
+  // True while the control service is still provisioning this instance; its
+  // id is a placeholder that is not connectable yet.
+  const isPendingCloudRow = useCallback((threadId: string): boolean => {
+    const row =
+      cloudRowByIdRef.current.get(threadId) ??
+      cloudRowBySpawnIdRef.current.get(threadId) ??
+      null;
+    return row?.status === "pending";
+  }, []);
   const cloudAuthRef = useRef(cloudAuth);
   cloudAuthRef.current = cloudAuth;
   // Explicit user-triggered rebuild of a stopped cloud instance. The client
@@ -654,6 +744,9 @@ function App() {
   const selectedCloudRow = selectedThreadId
     ? (cloudRowById.get(selectedThreadId) ?? null)
     : null;
+  // A pending spawn's id is a control-plane placeholder: it is not connectable
+  // yet and the row's id changes to the real thread id once the sandbox is up.
+  const selectedCloudRowPending = selectedCloudRow?.status === "pending";
   const selectedCloudThread = Boolean(
     selectedThreadId && cloudThreadIds.has(selectedThreadId),
   );
@@ -682,6 +775,9 @@ function App() {
     if (cloudAuth.state !== "loggedIn") {
       return tCloud("cloudThreadLoginRequired");
     }
+    if (selectedCloudRowPending) {
+      return tCloud("cloudThreadCreatingHint");
+    }
     const connection = cloudThreadConnections.connectionFor(selectedThreadId);
     const state = resolveCloudThreadRowState({
       row: selectedCloudRow,
@@ -690,6 +786,9 @@ function App() {
     });
     if (state.readOnly) {
       return tCloud("cloudThreadStoppedHint");
+    }
+    if (state.creating) {
+      return tCloud("cloudThreadCreatingHint");
     }
     if (state.connection.status === "connecting") {
       return tCloud("cloudThreadSendBlockedConnecting");
@@ -700,6 +799,7 @@ function App() {
     return tCloud("cloudThreadSendBlockedUnconnected");
   }, [
     cloudAuth.state,
+    selectedCloudRowPending,
     cloudThreadConnections,
     selectedCloudRow,
     selectedCloudThread,
@@ -3146,6 +3246,11 @@ function App() {
     if (!threadId) {
       return;
     }
+    const currentRow = cloudRowByIdRef.current.get(threadId) ?? null;
+    if (currentRow?.status === "pending") {
+      // Still provisioning: there is no sandbox app-server to connect to yet.
+      return;
+    }
     const before = cloudThreadConnectionsRef.current.connectionFor(threadId);
     const reconnecting =
       before?.status === "disconnected" || before?.status === "failed";
@@ -3154,7 +3259,11 @@ function App() {
       return;
     }
     const row = cloudRowByIdRef.current.get(threadId) ?? null;
-    if (row?.status === "stopped" || row?.status === "failed") {
+    if (
+      row?.status === "stopped" ||
+      row?.status === "failed" ||
+      row?.status === "pending"
+    ) {
       // A stopped instance has no sandbox app-server to connect to. Do not
       // attempt a read; the status bar offers an explicit rebuild instead.
       return;
@@ -3249,6 +3358,11 @@ function App() {
     if (!threadId) {
       return;
     }
+    // Pending rows are addressed by a placeholder id that is replaced by the
+    // real thread id once the sandbox is up; wait until it is running.
+    if (isPendingCloudRow(threadId)) {
+      return;
+    }
     openCloudThreadConversation(threadId);
     const auth = cloudAuthRef.current;
     if (auth.state !== "loggedIn") {
@@ -3278,19 +3392,43 @@ function App() {
     void connectCloudThreadForConversation(threadId);
   }
 
+  // A pending spawn's placeholder id becomes the real thread id once the row
+  // is promoted. If the user selected the placeholder (a creation target that
+  // was opened before it settled), move the selection and its tab over.
+  useEffect(() => {
+    if (!selectedThreadId) {
+      return;
+    }
+    const row = cloudRowBySpawnId.get(selectedThreadId);
+    if (!row || row.threadId === selectedThreadId) {
+      return;
+    }
+    if (row.status !== "running") {
+      return;
+    }
+    openCloudThreadConversation(row.threadId);
+  }, [cloudRowBySpawnId, selectedThreadId]);
+
   // A freshly created cloud instance only becomes clickable after the list
-  // refresh lands; open it as soon as its row appears.
+  // refresh lands and, for an async spawn, after the row leaves pending (its
+  // id changes from the placeholder spawnId to the real thread id).
   useEffect(() => {
     const pendingId = pendingOpenCloudThreadIdRef.current;
     if (!pendingId) {
       return;
     }
-    if (!cloudRowById.has(pendingId)) {
+    const row = cloudRowById.get(pendingId) ?? cloudRowBySpawnId.get(pendingId);
+    if (!row) {
+      return;
+    }
+    // Keep waiting while the sandbox is provisioning; a failed spawn leaves
+    // the row read-only and never auto-connects.
+    if (row.status === "pending" || row.status === "failed") {
       return;
     }
     pendingOpenCloudThreadIdRef.current = null;
-    openCloudThread(pendingId);
-  }, [cloudRowById]);
+    openCloudThread(row.threadId);
+  }, [cloudRowById, cloudRowBySpawnId]);
 
   async function loginCloudThread() {
     if (cloudThreadLoginPending) {
@@ -3316,7 +3454,11 @@ function App() {
         const threadId = selectedThreadIdRef.current;
         if (threadId && cloudThreadIdsRef.current.has(threadId)) {
           const row = cloudRowByIdRef.current.get(threadId) ?? null;
-          if (row?.status !== "stopped" && row?.status !== "failed") {
+          if (
+            row?.status !== "stopped" &&
+            row?.status !== "failed" &&
+            row?.status !== "pending"
+          ) {
             void connectCloudThreadForConversation(threadId);
           }
         }
@@ -3403,7 +3545,11 @@ function App() {
       return true;
     }
     const row = cloudRowByIdRef.current.get(threadId) ?? null;
-    if (row?.status === "stopped" || row?.status === "failed") {
+    if (
+      row?.status === "stopped" ||
+      row?.status === "failed" ||
+      row?.status === "pending"
+    ) {
       return false;
     }
     const connection = cloudThreadConnectionsRef.current.connectionFor(threadId);
@@ -5341,6 +5487,14 @@ function App() {
 
   return (
     <div className="app-shell" onPointerDown={dismissTreeMenu}>
+      {[...pendingCloudSpawnIds].map((threadId) => (
+        <CloudSpawnPoller
+          key={threadId}
+          api={cloudAgentApi}
+          threadId={threadId}
+          onDone={finishPendingCloudSpawn}
+        />
+      ))}
       {isAppServerRestarting ? (
         <div className="error-banner app-server-recovering" role="status">
           {runtimeText()("appServerRestarting")}
@@ -5423,8 +5577,9 @@ function App() {
               onClose={() => setCloudAgentCreateDialogOpen(false)}
               onCreated={(failure, threadId) => {
                 setCloudAgentCreateDialogOpen(false);
-                if (threadId) {
+                if (!failure && threadId) {
                   pendingOpenCloudThreadIdRef.current = threadId;
+                  trackPendingCloudSpawn(threadId);
                 }
                 openCloudAgents();
                 cloudAgentSnapshot.reload();
@@ -5652,6 +5807,7 @@ function App() {
                     onOpen={(threadId) => openCloudThread(threadId)}
                     onOpenCreate={() => setCloudAgentCreateDialogOpen(true)}
                     onDelete={(threadId) => void deleteCloudThread(threadId)}
+                    onSpawnPending={trackPendingCloudSpawn}
                     deletingThreadIds={cloudDeletingThreadIds}
                     deleteError={cloudDeleteError}
                     onDismissDeleteError={() => setCloudDeleteError(null)}

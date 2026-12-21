@@ -40,6 +40,7 @@ type Translate = (
     | "statusRunning"
     | "statusStopped"
     | "statusFailed"
+    | "statusPending"
     | "statusUnknown",
 ) => string;
 
@@ -78,6 +79,9 @@ function statusText(
   }
   if (row.status === "failed") {
     return t("statusFailed");
+  }
+  if (row.status === "pending") {
+    return t("statusPending");
   }
   return row.statusLabel || t("statusUnknown");
 }
@@ -134,6 +138,7 @@ export function CloudAgentConsole({
   onOpen,
   onOpenCreate,
   onDelete,
+  onSpawnPending,
   deletingThreadIds,
   deleteError,
   onDismissDeleteError,
@@ -144,6 +149,9 @@ export function CloudAgentConsole({
   onOpenCreate: () => void;
   /// Deletes one cloud instance (owner-checked on the control service).
   onDelete?: (threadId: string) => void;
+  /// Called when the wizard accepted an asynchronous spawn (202 pending). The
+  /// shell owns polling so it keeps running after the wizard/console closes.
+  onSpawnPending?: (threadId: string) => void;
   deletingThreadIds?: ReadonlySet<string>;
   deleteError?: { threadId?: string | null; message: string } | null;
   onDismissDeleteError?: () => void;
@@ -196,7 +204,10 @@ export function CloudAgentConsole({
             closeWizard();
             snapshot.reload();
             if (!failure && threadId) {
-              onOpen(threadId);
+              // Async spawn: the row is pending and its id is a placeholder.
+              // Stay on the list (which shows "creating…"); the shell polls
+              // until the row settles and the user opens it once running.
+              onSpawnPending?.(threadId);
             }
           }}
         />
@@ -432,7 +443,13 @@ export function CloudAgentListView({
                       <td className="cloud-agent-cell-agent">
                         <span className={`cloud-agent-dot ${cloudAgentDotTone(row)}`} aria-hidden="true" />
                         <div className="cloud-agent-cell-copy">
-                          <button type="button" className="cloud-agent-row-link" onClick={() => onOpen(row)}>
+                          <button
+                            type="button"
+                            className="cloud-agent-row-link"
+                            disabled={row.status === "pending"}
+                            title={row.status === "pending" ? t("statusPending") : undefined}
+                            onClick={() => onOpen(row)}
+                          >
                             {row.name || t("unnamedAgent")}
                           </button>
                           <span className="cloud-agent-row-sub">
@@ -481,7 +498,13 @@ export function CloudAgentListView({
                   <article key={row.threadId} className="cloud-agent-card-row">
                     <div className="cloud-agent-card-head">
                       <span className={`cloud-agent-dot ${cloudAgentDotTone(row)}`} aria-hidden="true" />
-                      <button type="button" className="cloud-agent-row-link" onClick={() => onOpen(row)}>
+                      <button
+                        type="button"
+                        className="cloud-agent-row-link"
+                        disabled={row.status === "pending"}
+                        title={row.status === "pending" ? t("statusPending") : undefined}
+                        onClick={() => onOpen(row)}
+                      >
                         {row.name || t("unnamedAgent")}
                       </button>
                       <RowMenu
@@ -550,6 +573,9 @@ function StatusCell({ row }: { row: CloudAgentRow }) {
       <span className={`cloud-agent-status ${cloudAgentTone(row)}`}>
         {statusText(row, t)}
       </span>
+      {row.status !== "running" && row.errorMessage ? (
+        <span className="cloud-agent-error">{row.errorMessage}</span>
+      ) : null}
       {row.status === "running" && row.identity === "bot+user" && row.userExpiryLabel ? (
         <span className={`cloud-agent-expiry ${row.userExpired ? "expired" : "soon"}`}>
           {row.userExpired

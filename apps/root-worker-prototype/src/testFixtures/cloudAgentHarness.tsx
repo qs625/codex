@@ -115,6 +115,21 @@ const api: CloudAgentApi = {
     }
     return { ok: true, data: { threadId: "thread-new" } };
   },
+  getInstance: async (threadId) => ({
+    ok: true,
+    data: {
+      threadId,
+      spawnId: threadId,
+      status: "running",
+      statusLabel: "running",
+      error: "",
+      name: "",
+      description: "",
+      sandboxSessionId: "",
+      endpointUrl: "",
+      createdAt: now,
+    },
+  }),
   startBotSetup: async () => {
     calls.push("botStart");
     return {

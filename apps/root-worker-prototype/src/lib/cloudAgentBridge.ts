@@ -7,6 +7,7 @@ import {
   botSetupPollFromPayload,
   botSetupStartFromPayload,
   deviceAuthFromPayload,
+  normalizeInstance,
   normalizeInstanceList,
   normalizeProfileList,
   type CloudAgentApi,
@@ -20,6 +21,7 @@ type Bridge = {
   listCloudAgentInstances?: () => Promise<unknown>;
   listCloudAgentProfiles?: () => Promise<unknown>;
   spawnCloudAgentInstance?: (input: CloudAgentSpawnInput) => Promise<unknown>;
+  getCloudAgentInstance?: (threadId: string) => Promise<unknown>;
   startCloudAgentBotSetup?: (name: string) => Promise<unknown>;
   pollCloudAgentBotSetup?: (setupId: string) => Promise<unknown>;
   sendCloudAgentInput?: (threadId: string, text: string) => Promise<unknown>;
@@ -158,8 +160,20 @@ export function createCloudAgentBridgeApi(
                 : typeof value.thread_id === "string"
                   ? value.thread_id
                   : "",
+            ...(typeof value.status === "string" && value.status
+              ? { status: value.status }
+              : {}),
           };
         },
+      ),
+    getInstance: async (threadId) =>
+      projectRequired(
+        await invoke(() =>
+          bridge?.getCloudAgentInstance
+            ? bridge.getCloudAgentInstance(threadId)
+            : Promise.resolve(undefined),
+        ),
+        normalizeInstance,
       ),
     startBotSetup: async (name) =>
       projectRequired(

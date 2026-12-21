@@ -12,6 +12,7 @@ import {
   formatCountdown,
   formatCreatedAt,
   isValidAgentName,
+  normalizeInstance,
   normalizeInstanceList,
   normalizeProfileList,
   normalizeRow,
@@ -116,7 +117,7 @@ test("filters: authorization-needed counts only expired, not expiring", () => {
     row({ threadId: "d", name: "发布机器人", status: "stopped", statusLabel: "已停止" }),
   ];
   const counts = cloudAgentCounts(rows);
-  assert.deepEqual(counts, { all: 4, running: 3, needsAuth: 1, stopped: 1 });
+  assert.deepEqual(counts, { all: 4, running: 3, pending: 0, needsAuth: 1, stopped: 1 });
   assert.deepEqual(
     filterCloudAgents(rows, "needs_auth").map((item) => item.threadId),
     ["c"],
@@ -136,6 +137,85 @@ test("list payload accepts both envelopes and drops rows without a thread id", (
   assert.equal(normalizeInstanceList([{ threadId: "t2" }]).length, 1);
   assert.equal(normalizeInstanceList({ instances: [{ status: "running" }] }).length, 0);
   assert.equal(normalizeInstanceList(null).length, 0);
+});
+
+test("pending spawn rows normalize to the pending status and stay out of running/stopped counts", () => {
+  for (const raw of ["pending", "creating", "queued", "provisioning", "创建中"]) {
+    const row = normalizeRow({ thread_id: "spawn-1", status: raw, spawn_id: "spawn-1" });
+    assert.equal(row.status, "pending", `raw=${raw}`);
+    assert.equal(row.spawnId, "spawn-1");
+    assert.equal(row.statusLabel, raw);
+  }
+  const pending = normalizeRow({ thread_id: "spawn-1", status: "pending" });
+  assert.equal(cloudAgentTone(pending), "unknown");
+  assert.equal(cloudAgentDotTone(pending), "unknown");
+  assert.equal(filterCloudAgents([pending], "running").length, 0);
+  assert.equal(filterCloudAgents([pending], "stopped").length, 0);
+  assert.equal(filterCloudAgents([pending], "all").length, 1);
+  assert.equal(cloudAgentCounts([pending]).pending, 1);
+  // "stopped" filter stays strict: a failed row is not shown under Stopped.
+  const failed = normalizeRow({ thread_id: "thread-f", status: "failed" });
+  assert.equal(filterCloudAgents([failed], "stopped").length, 0);
+});
+
+test("row errors come from the control service error field, legacy names still work", () => {
+  const failed = normalizeRow({
+    thread_id: "thread-f",
+    status: "failed",
+    error: "sandbox quota exhausted",
+  });
+  assert.equal(failed.errorMessage, "sandbox quota exhausted");
+  assert.equal(failed.errorCode, "");
+  const legacy = normalizeRow({
+    thread_id: "thread-l",
+    status: "failed",
+    error_code: "sandbox_start_failed",
+    error_message: "legacy message",
+  });
+  assert.equal(legacy.errorCode, "sandbox_start_failed");
+  assert.equal(legacy.errorMessage, "legacy message");
+  const warning = normalizeRow({ thread_id: "thread-w", status: "running", error: "bot bind failed" });
+  assert.equal(warning.status, "running");
+  assert.equal(warning.errorMessage, "bot bind failed");
+});
+
+test("normalizeInstance reads the single-instance poll payload and accepts a wrapped row", () => {
+  const polled = normalizeInstance({
+    ok: true,
+    threadId: "thread-real",
+    spawnId: "spawn-placeholder",
+    status: "running",
+    error: "",
+    name: "客服助手",
+    description: "售前咨询",
+    sandbox_session_id: "session-1",
+    endpoint_url: "https://sandbox.example",
+    created_at: "1796889065Z",
+  });
+  assert.equal(polled.threadId, "thread-real");
+  assert.equal(polled.spawnId, "spawn-placeholder");
+  assert.equal(polled.status, "running");
+  assert.equal(polled.error, "");
+  assert.equal(polled.sandboxSessionId, "session-1");
+  assert.equal(polled.endpointUrl, "https://sandbox.example");
+
+  const pending = normalizeInstance({
+    threadId: "spawn-placeholder",
+    spawnId: "spawn-placeholder",
+    status: "pending",
+  });
+  assert.equal(pending.status, "pending");
+  assert.equal(pending.threadId, "spawn-placeholder");
+
+  const failed = normalizeInstance({
+    instance: {
+      thread_id: "thread-f",
+      status: "failed",
+      error: "spawn interrupted by control-plane restart",
+    },
+  });
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.error, "spawn interrupted by control-plane restart");
 });
 
 test("profile payload keeps readiness flags and never exposes secrets", () => {

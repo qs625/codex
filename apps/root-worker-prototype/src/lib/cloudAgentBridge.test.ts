@@ -145,3 +145,77 @@ test("resumeInstance degrades to a typed failure when the bridge is missing", as
     assert.equal(result.code, "invalid_response");
   }
 });
+
+test("spawnInstance keeps the pending status returned for an async spawn", async () => {
+  const api = createCloudAgentBridgeApi({
+    spawnCloudAgentInstance: async () => ({
+      ok: true,
+      structured: { threadId: "spawn-1", status: "pending" },
+    }),
+  });
+  const result = await api.spawnInstance({ name: "客服助手", description: "" });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.deepEqual(result.data, { threadId: "spawn-1", status: "pending" });
+  }
+});
+
+test("spawnInstance omits status when a legacy bridge returns only threadId", async () => {
+  const api = createCloudAgentBridgeApi({
+    spawnCloudAgentInstance: async () => ({
+      ok: true,
+      structured: { threadId: "thread-1" },
+    }),
+  });
+  const result = await api.spawnInstance({ name: "客服助手", description: "" });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.deepEqual(result.data, { threadId: "thread-1" });
+  }
+});
+
+test("getInstance forwards the id and normalizes the poll payload", async () => {
+  const calls: string[] = [];
+  const api = createCloudAgentBridgeApi({
+    getCloudAgentInstance: async (threadId) => {
+      calls.push(threadId);
+      return {
+        ok: true,
+        structured: {
+          ok: true,
+          threadId: "thread-real",
+          spawnId: "spawn-1",
+          status: "running",
+          error: "",
+        },
+      };
+    },
+  });
+  const result = await api.getInstance("spawn-1");
+  assert.deepEqual(calls, ["spawn-1"]);
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.data.threadId, "thread-real");
+    assert.equal(result.data.spawnId, "spawn-1");
+    assert.equal(result.data.status, "running");
+  }
+});
+
+test("getInstance degrades to a typed failure when the bridge is missing and keeps typed errors", async () => {
+  const missing = await createCloudAgentBridgeApi({}).getInstance("spawn-1");
+  assert.equal(missing.ok, false);
+  if (!missing.ok) {
+    assert.equal(missing.code, "invalid_response");
+  }
+  const notFound = await createCloudAgentBridgeApi({
+    getCloudAgentInstance: async () => ({
+      ok: false,
+      code: "not_found",
+      message: "Unknown instance",
+    }),
+  }).getInstance("spawn-1");
+  assert.equal(notFound.ok, false);
+  if (!notFound.ok) {
+    assert.equal(notFound.code, "not_found");
+  }
+});
