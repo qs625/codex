@@ -87,7 +87,7 @@ export function resolveContextSectionIndex(
     return null;
   }
   const index = item.sections.findIndex(
-    (section, sectionIndex) =>
+    (_section, sectionIndex) =>
       contextSectionPreferenceId(item, sectionIndex) === sectionId,
   );
   return index >= 0 ? index : null;

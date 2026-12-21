@@ -23,7 +23,6 @@ const { resolveControlConfig } = require("./cloudAgentControl.cjs");
 const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 const {
   DEFAULT_TIMEOUT_MS,
-  SESSION_COOKIE_NAME,
   redactUrls,
   requestControlJson,
   resolveControlWebBase,
