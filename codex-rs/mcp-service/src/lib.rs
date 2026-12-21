@@ -57,7 +57,6 @@ pub use mcp::compute_auth_statuses;
 pub use mcp::declared_openai_file_input_param_names;
 pub use mcp::discover_supported_scopes;
 pub use mcp::oauth_login_support;
-pub use mcp::qualified_mcp_tool_name_prefix;
 pub use mcp::read_mcp_resource;
 pub use mcp::resolve_oauth_scopes;
 pub use mcp::should_retry_without_scopes;

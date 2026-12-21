@@ -37,14 +37,6 @@ fn test_mcp_config(codex_home: PathBuf) -> McpConfig {
 }
 
 #[test]
-fn qualified_mcp_tool_name_prefix_sanitizes_server_names_without_lowercasing() {
-    assert_eq!(
-        qualified_mcp_tool_name_prefix("Some-Server"),
-        "mcp__Some_Server__".to_string()
-    );
-}
-
-#[test]
 fn mcp_prompt_auto_approval_honors_unrestricted_managed_profiles() {
     assert!(mcp_permission_prompt_is_auto_approved(
         AskForApproval::Never,

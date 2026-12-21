@@ -241,28 +241,6 @@ impl ThreadTraceContext {
         append_event_warn_best_effort(&context.writer, &context.thread_id, &codex_turn_id, payload);
     }
 
-    /// Emits a turn-start lifecycle event.
-    ///
-    /// Most production turn lifecycle wiring lives outside this PR layer, but
-    /// trace-focused integration tests need a small explicit hook so reducer
-    /// inputs remain valid without exercising the full session loop.
-    pub fn record_codex_turn_started(&self, codex_turn_id: impl Into<TurnId>) {
-        let ThreadTraceContextState::Enabled(context) = &self.state else {
-            return;
-        };
-        let codex_turn_id = codex_turn_id.into();
-        let context_turn_id = codex_turn_id.clone();
-        append_event_warn_best_effort(
-            &context.writer,
-            &context.thread_id,
-            &context_turn_id,
-            RawTraceEventPayload::CodexTurnStarted {
-                codex_turn_id,
-                thread_id: context.thread_id.clone(),
-            },
-        );
-    }
-
     /// Starts a first-class code-mode cell lifecycle and returns its trace handle.
     pub fn start_code_cell_trace(
         &self,
