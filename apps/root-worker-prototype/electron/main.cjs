@@ -1799,7 +1799,6 @@ ipcMain.handle("codex:bootstrap", async () => {
 });
 
 [
-  ["codex:listModels", "model/list", () => ({ includeHidden: false })],
   [
     "codex:readConfig",
     "config/read",
@@ -1817,6 +1816,23 @@ ipcMain.handle("codex:bootstrap", async () => {
 ].forEach(([channel, method, buildParams]) =>
   registerAppServerRequestHandler(channel, method, buildParams),
 );
+
+// Model catalog is per app-server: a connected cloud thread must read the
+// remote sandbox's catalog (its providers/credentials live there), not the
+// local stdio app-server's. Any other thread id keeps the local behavior.
+ipcMain.handle("codex:listModels", async (_event, threadId) => {
+  if (
+    typeof threadId === "string" &&
+    threadId &&
+    threadTransport.isRemoteThread(threadId)
+  ) {
+    return threadTransport.request(threadId, "model/list", {
+      includeHidden: false,
+    });
+  }
+  await ensureDefaultWorkspace();
+  return appServerClient.request("model/list", { includeHidden: false });
+});
 
 ipcMain.handle("codex:readWorkspaceConfig", (_event, payload) =>
   appServerClient.request("config/workspace/read", payload),

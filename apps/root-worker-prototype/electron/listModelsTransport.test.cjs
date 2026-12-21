@@ -1,0 +1,117 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
+const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
+
+function listModelsHandlerSource() {
+  const start = mainSource.indexOf('ipcMain.handle("codex:listModels"');
+  assert.ok(start >= 0, "main.cjs must register codex:listModels");
+  const end = mainSource.indexOf("\n});", start);
+  assert.ok(end > start);
+  return mainSource.slice(start, end + "\n});".length);
+}
+
+test("codex:listModels routes a connected cloud thread to its remote app-server and keeps local behavior otherwise", async () => {
+  const handlerSource = listModelsHandlerSource();
+  // The channel must not be wired through the local-only helper array anymore.
+  assert.doesNotMatch(mainSource, /\["codex:listModels",\s*"model\/list"/);
+
+  const calls = [];
+  let handler = null;
+  const ipcMain = {
+    handle(channel, fn) {
+      if (channel === "codex:listModels") {
+        handler = fn;
+      }
+    },
+  };
+  const threadTransport = {
+    isRemoteThread: (threadId) => threadId === "cloud-1",
+    request: async (threadId, method, params) => {
+      calls.push({ kind: "remote", threadId, method, params });
+      return { data: [{ id: "remote-model" }] };
+    },
+  };
+  const appServerClient = {
+    request: async (method, params) => {
+      calls.push({ kind: "local", method, params });
+      return { data: [{ id: "local-model" }] };
+    },
+  };
+  let ensured = 0;
+  const ensureDefaultWorkspace = async () => {
+    ensured += 1;
+  };
+  vm.runInNewContext(handlerSource, {
+    ipcMain,
+    threadTransport,
+    appServerClient,
+    ensureDefaultWorkspace,
+  });
+  assert.equal(typeof handler, "function");
+
+  const remote = await handler({}, "cloud-1");
+  assert.deepEqual(remote, { data: [{ id: "remote-model" }] });
+  assert.deepEqual(calls, [
+    {
+      kind: "remote",
+      threadId: "cloud-1",
+      method: "model/list",
+      params: { includeHidden: false },
+    },
+  ]);
+  assert.equal(ensured, 0, "a remote catalog read must not wait for the local workspace");
+
+  const local = await handler({}, null);
+  assert.deepEqual(local, { data: [{ id: "local-model" }] });
+  assert.equal(ensured, 1);
+  assert.deepEqual(calls[1], {
+    kind: "local",
+    method: "model/list",
+    params: { includeHidden: false },
+  });
+
+  // A local thread id (not registered as remote) also keeps the local path.
+  await handler({}, "local-thread-1");
+  assert.equal(ensured, 2);
+  assert.equal(calls[2].kind, "local");
+});
+
+test("preload listModels forwards the thread id (null when absent) to codex:listModels", async () => {
+  const invocations = [];
+  let exposedApi = null;
+  const ipcRenderer = {
+    on() {},
+    removeListener() {},
+    invoke: async (channel, ...args) => {
+      invocations.push({ channel, args });
+      return { data: [] };
+    },
+  };
+  vm.runInNewContext(preloadSource, {
+    require(specifier) {
+      assert.equal(specifier, "electron");
+      return {
+        contextBridge: {
+          exposeInMainWorld(name, api) {
+            assert.equal(name, "codexDesktop");
+            exposedApi = api;
+          },
+        },
+        ipcRenderer,
+      };
+    },
+  });
+  await exposedApi.listModels("cloud-1");
+  await exposedApi.listModels();
+  await exposedApi.listModels(null);
+  assert.deepEqual(invocations, [
+    { channel: "codex:listModels", args: ["cloud-1"] },
+    { channel: "codex:listModels", args: [null] },
+    { channel: "codex:listModels", args: [null] },
+  ]);
+});

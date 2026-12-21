@@ -58,7 +58,7 @@ const invokeChannels = {
   ...invokeChannelGroup(
     "codex:",
     `
-      showSystemNotification bootstrap listModels setUiLocale
+      showSystemNotification bootstrap setUiLocale
       readConfig batchWriteConfig readWorkspaceConfig readWorkspaceResource writeWorkspaceConfig readAccount
       getAndroidConnectionInfo:androidConnectionInfo startAccountLogin
       cancelAccountLogin listThreadProviders selectProjectDirectory selectLocalFile
@@ -140,6 +140,9 @@ contextBridge.exposeInMainWorld("codexDesktop", {
   ...createBrowserPanelPreloadApi(),
   readThread: (threadId, includeTurns = true) =>
     ipcRenderer.invoke("codex:readThread", threadId, includeTurns),
+  // `threadId` selects the app-server that owns the model catalog: a connected
+  // cloud thread reads its remote sandbox; absent/null keeps the local one.
+  listModels: (threadId) => ipcRenderer.invoke("codex:listModels", threadId ?? null),
   subscribe(listener) {
     const onRequest = (_event, request) => {
       listener({ type: "request", request });

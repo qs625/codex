@@ -159,9 +159,76 @@ export function subscribeModelCacheRefresh({
   });
 }
 
+export type ThreadScopedModelCatalog = {
+  source: string | null | undefined;
+  cancel: () => void;
+  load: () => Promise<void>;
+};
+
+/// Loads the model catalog for the selected thread's app-server:
+/// - `undefined`: no thread context → the local app-server (no thread id);
+/// - a string: that thread's app-server (a connected cloud thread reads its
+///   remote sandbox's catalog);
+/// - `null`: the thread cannot read a catalog right now (cloud thread still
+///   connecting / stopped / pending) → clear the list and do not request.
+///
+/// Changing `listModelsThreadId` (local → cloud → unavailable) re-creates the
+/// catalog with a fresh loading state, cancelling any in-flight request for the
+/// previous source.
+export function createThreadScopedModelCatalog({
+  applyError,
+  applyLoading,
+  applyModels,
+  hasModels = () => true,
+  listModels,
+  listModelsThreadId,
+  quiet = false,
+  previous = null,
+}: {
+  applyError: (error: string) => void;
+  applyLoading: (loading: boolean) => void;
+  applyModels: (models: RunModel[]) => void;
+  hasModels?: () => boolean;
+  listModels: (threadId?: string) => Promise<RunModelListResponse>;
+  listModelsThreadId: string | null | undefined;
+  quiet?: boolean;
+  previous?: ThreadScopedModelCatalog | null;
+}): ThreadScopedModelCatalog {
+  // A background refresh only makes sense for the same source; a different
+  // source (another thread or the local catalog) is a foreground load.
+  const sameSource = previous != null && previous.source === listModelsThreadId;
+  const effectiveQuiet = quiet && sameSource;
+  previous?.cancel();
+  if (!effectiveQuiet) {
+    applyLoading(true);
+    applyError("");
+  }
+  if (listModelsThreadId === null) {
+    return {
+      source: listModelsThreadId,
+      cancel: () => {},
+      load: async () => {
+        applyModels([]);
+        applyError("");
+        applyLoading(false);
+      },
+    };
+  }
+  const loader = createRunModelCatalogLoader({
+    applyError,
+    applyLoading,
+    applyModels,
+    hasModels,
+    listModels: () => listModels(listModelsThreadId ?? undefined),
+    quiet: effectiveQuiet,
+  });
+  return { ...loader, source: listModelsThreadId };
+}
+
 export function useRunConfigController({
   applyThreadSelection,
   clearGlobalError,
+  listModelsThreadId,
   reportGlobalError,
   selectedThread,
   selectedThreadId,
@@ -171,6 +238,10 @@ export function useRunConfigController({
     selection: ThreadRunConfigSelection,
   ) => void;
   clearGlobalError: () => void;
+  /// Which app-server serves the model catalog for the selected thread.
+  /// `undefined` = local default, string = that thread (e.g. a connected
+  /// cloud thread), `null` = unavailable (clear the list, do not request).
+  listModelsThreadId?: string | null;
   reportGlobalError: (message: string) => void;
   selectedThread: Thread | null;
   selectedThreadId: string | null;
@@ -235,26 +306,23 @@ export function useRunConfigController({
     }),
   );
 
-  const catalogLoadRef = useRef<ReturnType<typeof createRunModelCatalogLoader> | null>(null);
+  const catalogLoadRef = useRef<ThreadScopedModelCatalog | null>(null);
   const refreshModels = useCallback((options?: { quiet?: boolean }) => {
     const quiet = options?.quiet === true;
-    catalogLoadRef.current?.cancel();
-    if (!quiet) {
-      setModelsLoading(true);
-      setModelsError(null);
-    }
-    const loader = createRunModelCatalogLoader({
+    const loader = createThreadScopedModelCatalog({
       applyError: setModelsError,
       applyLoading: setModelsLoading,
       applyModels: setModels,
       hasModels: () => modelsRef.current.length > 0,
+      listModelsThreadId,
+      previous: catalogLoadRef.current,
       quiet,
-      listModels: () =>
-        window.codexDesktop.listModels() as Promise<RunModelListResponse>,
+      listModels: (threadId) =>
+        window.codexDesktop.listModels(threadId) as Promise<RunModelListResponse>,
     });
     catalogLoadRef.current = loader;
     void loader.load();
-  }, []);
+  }, [listModelsThreadId]);
 
   useEffect(() => {
     refreshModels();
