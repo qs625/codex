@@ -12,10 +12,10 @@ import type {
   CloudAgentInstance,
 } from "./cloudAgent";
 
-export const PENDING_SPAWN_POLL_INTERVAL_MS = 2_000;
-export const PENDING_SPAWN_POLL_MAX_MS = 5 * 60_000;
+const PENDING_SPAWN_POLL_INTERVAL_MS = 2_000;
+const PENDING_SPAWN_POLL_MAX_MS = 5 * 60_000;
 
-export type PendingSpawnPollResult =
+type PendingSpawnPollResult =
   | { kind: "settled"; threadId: string; instance: CloudAgentInstance }
   | { kind: "timeout"; threadId: string }
   | { kind: "error"; threadId: string; failure: CloudAgentFailure }

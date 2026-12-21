@@ -143,7 +143,7 @@ function builtinModelNumber(value: unknown): number | null {
 /// (or a bare array), and both snake_case (proxy wire) and camelCase field
 /// names. Empty ids are dropped; missing numeric limits become null rather than
 /// invented defaults; displayName falls back to the id.
-export function normalizeBuiltinModelList(structured: unknown): CloudAgentBuiltinModel[] {
+function normalizeBuiltinModelList(structured: unknown): CloudAgentBuiltinModel[] {
   const value = (structured ?? {}) as Record<string, unknown>;
   const raw = Array.isArray(structured)
     ? structured

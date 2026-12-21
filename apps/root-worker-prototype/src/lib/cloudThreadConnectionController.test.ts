@@ -12,7 +12,7 @@ function fakeBridge(overrides: Partial<CloudThreadBridge> = {}) {
   const bridge: CloudThreadBridge = {
     cloudStatus: async () => {
       calls.push("cloudStatus");
-      return { loggedIn: true, username: "alice", threadIds: [], connections: [] };
+      return { threadIds: [], connections: [] };
     },
     connectCloudThread: async (threadId) => {
       calls.push(`connect:${threadId}`);
@@ -21,10 +21,6 @@ function fakeBridge(overrides: Partial<CloudThreadBridge> = {}) {
     disconnectCloudThread: async (threadId) => {
       calls.push(`disconnect:${threadId}`);
       return { ok: true, threadId, disconnected: true };
-    },
-    cloudLogout: async () => {
-      calls.push("cloudLogout");
-      return { ok: true };
     },
     ...overrides,
   };
@@ -119,8 +115,6 @@ test("a connection lost event disconnects without clearing state or auto-reconne
 test("logout disconnects every known cloud thread and clears connection state", async () => {
   const { bridge, calls } = fakeBridge({
     cloudStatus: async () => ({
-      loggedIn: true,
-      username: "alice",
       threadIds: ["cloud-1", "cloud-2"],
       connections: [{ threadId: "cloud-1", connected: true }],
     }),
@@ -138,8 +132,6 @@ test("logout disconnects every known cloud thread and clears connection state", 
 test("refreshStatus merges main-process connections and thread ids", async () => {
   const { bridge } = fakeBridge({
     cloudStatus: async () => ({
-      loggedIn: true,
-      username: "alice",
       threadIds: ["cloud-1"],
       connections: [{ threadId: "cloud-1", connected: true }],
     }),

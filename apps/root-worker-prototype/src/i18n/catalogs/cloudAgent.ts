@@ -9,20 +9,11 @@ export const en = {
   sidebarLoggedIn: "Signed in · {{username}}",
   sidebarLoggedInAnonymous: "Signed in",
   sidebarAccountSettings: "Account settings",
-  title: "Cloud Agent",
   refresh: "Refresh",
   summaryDismiss: "Dismiss",
   authQrAlt: "Feishu user authorization QR code",
   profilesUnavailable: "The control service does not expose a profile list tool.",
   loading: "Loading…",
-  errorSessionExpired:
-    "The control service session expired and could not be re-established. Retry; if it persists, the control service may be restarting.",
-  errorUnauthorized:
-    "The control service rejected the API key. Update apiKey in cloud-control.json or MORPHEUS_CONTROL_API_KEY.",
-  errorInvalidConfig:
-    "The control service config file is invalid. Check cloud-control.json under MORPHEUS_HOME (url and apiKey must be non-empty strings).",
-  errorNotConfigured:
-    "The control service address and key are not configured. Add url and apiKey to cloud-control.json under MORPHEUS_HOME (default ~/.morpheus), or set MORPHEUS_CONTROL_URL and MORPHEUS_CONTROL_API_KEY.",
   reasoningHigh: "High",
   reasoningMedium: "Medium",
   reasoningLow: "Low",
@@ -33,7 +24,6 @@ export const en = {
   deleteLoginRequired: "Sign in to the cloud service, then try deleting again.",
   deleteNotFound: "This cloud Agent no longer exists or belongs to another account.",
   copied: "Copied",
-  emptyTitle: "Instance list is not available yet",
   unnamedAgent: "Unnamed agent",
   errorRetry: "Retry",
   createTitle: "New cloud Agent",
@@ -197,20 +187,11 @@ export const zhCN = {
   sidebarLoggedIn: "已登录 · {{username}}",
   sidebarLoggedInAnonymous: "已登录",
   sidebarAccountSettings: "账号设置",
-  title: "云端 Agent",
   refresh: "刷新",
   summaryDismiss: "关闭提示",
   authQrAlt: "飞书 user 授权二维码",
   profilesUnavailable: "中心服务未提供 profile 列表工具。",
   loading: "加载中…",
-  errorSessionExpired:
-    "中心服务会话已失效且未能自动重建。请重试；若持续出现，可能是中心服务正在重启。",
-  errorUnauthorized:
-    "中心服务拒绝了该 API key。请更新 cloud-control.json 或 MORPHEUS_CONTROL_API_KEY 中的 apiKey。",
-  errorInvalidConfig:
-    "中心服务配置文件格式不正确。请检查 MORPHEUS_HOME 下的 cloud-control.json（url 与 apiKey 需为非空字符串）。",
-  errorNotConfigured:
-    "未配置中心服务地址与密钥。请在 MORPHEUS_HOME（默认 ~/.morpheus）下的 cloud-control.json 填写 url 与 apiKey，或设置 MORPHEUS_CONTROL_URL 与 MORPHEUS_CONTROL_API_KEY。",
   reasoningHigh: "高",
   reasoningMedium: "中",
   reasoningLow: "低",
@@ -221,7 +202,6 @@ export const zhCN = {
   deleteLoginRequired: "请先登录云端服务后再删除。",
   deleteNotFound: "该云端 Agent 不存在或不属于当前账号。",
   copied: "已复制",
-  emptyTitle: "列表能力待中心服务补齐",
   unnamedAgent: "未命名 Agent",
   errorRetry: "重试",
   createTitle: "新建云端 Agent",
