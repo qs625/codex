@@ -2,8 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicI64;
 use std::sync::atomic::Ordering;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use app_server_protocol::ClientResponsePayload;
 use app_server_protocol::JSONRPCErrorError;
@@ -207,7 +205,7 @@ impl ThreadScopedOutgoingMessageSender {
         self.outgoing
             .analytics_events_client
             .track_effective_permissions_approval_response(
-                now_unix_timestamp_ms(),
+                crate::now_unix_timestamp_ms() as u64,
                 request_id,
                 response,
             );
@@ -431,7 +429,7 @@ impl OutgoingMessageSender {
 
         match entry {
             Some((id, entry)) => {
-                let completed_at_ms = now_unix_timestamp_ms();
+                let completed_at_ms = crate::now_unix_timestamp_ms() as u64;
                 if let Ok(response) = entry.request.response_from_result(result.clone())
                     && !matches!(response, ServerResponse::PermissionsRequestApproval { .. })
                 {
@@ -454,8 +452,10 @@ impl OutgoingMessageSender {
         match entry {
             Some((id, entry)) => {
                 warn!("client responded with error for {id:?}: {error:?}");
-                self.analytics_events_client
-                    .track_server_request_aborted(now_unix_timestamp_ms(), id.clone());
+                self.analytics_events_client.track_server_request_aborted(
+                    crate::now_unix_timestamp_ms() as u64,
+                    id.clone(),
+                );
                 if let Err(err) = entry.callback.send(Err(error)) {
                     warn!("could not notify callback for {id:?} due to: {err:?}");
                 }
@@ -470,7 +470,7 @@ impl OutgoingMessageSender {
         let entry = self.take_request_callback(id).await;
         if let Some((request_id, _entry)) = entry {
             self.analytics_events_client
-                .track_server_request_aborted(now_unix_timestamp_ms(), request_id);
+                .track_server_request_aborted(crate::now_unix_timestamp_ms() as u64, request_id);
             true
         } else {
             false
@@ -516,8 +516,10 @@ impl OutgoingMessageSender {
         error: Option<JSONRPCErrorError>,
     ) {
         for entry in entries {
-            self.analytics_events_client
-                .track_server_request_aborted(now_unix_timestamp_ms(), entry.request.id().clone());
+            self.analytics_events_client.track_server_request_aborted(
+                crate::now_unix_timestamp_ms() as u64,
+                entry.request.id().clone(),
+            );
             if let Some(error) = error.as_ref()
                 && let Err(err) = entry.callback.send(Err(error.clone()))
             {
@@ -708,15 +710,6 @@ impl OutgoingMessageSender {
             warn!("failed to send {message_kind} to client: {err:?}");
         }
     }
-}
-
-fn now_unix_timestamp_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .try_into()
-        .unwrap_or_default()
 }
 
 #[cfg(test)]
