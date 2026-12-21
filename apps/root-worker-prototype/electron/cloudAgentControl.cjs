@@ -324,33 +324,6 @@ function createCloudAgentApi(options = {}) {
         content: [],
       };
     },
-    sendInput: async (threadId, text) => {
-      const id = trimmed(threadId);
-      if (!id) {
-        return typedError("invalid_thread_id", "A thread id is required.");
-      }
-      const response = await call(
-        `/api/instances/${encodeURIComponent(id)}/input`,
-        { method: "POST", body: { text } },
-      );
-      if (!response.ok) {
-        return response;
-      }
-      return { ok: true, structured: { ok: true }, content: [] };
-    },
-    readConversation: async (threadId) => {
-      const id = trimmed(threadId);
-      if (!id) {
-        return typedError("invalid_thread_id", "A thread id is required.");
-      }
-      const response = await call(
-        `/api/instances/${encodeURIComponent(id)}/thread`,
-      );
-      if (!response.ok) {
-        return response;
-      }
-      return { ok: true, structured: response.data, content: [] };
-    },
     // Deletes one cloud instance through the control service's protected
     // console route. The session cookie is the only credential: the service
     // enforces ownership (404 for another owner's instance, 401 when signed

@@ -153,10 +153,6 @@ export type CloudAgentApi = {
   getInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentInstance>>;
   startBotSetup: (name: string) => Promise<CloudAgentResult<CloudAgentBotSetupStart>>;
   pollBotSetup: (setupId: string) => Promise<CloudAgentResult<CloudAgentBotSetupPoll>>;
-  /// Legacy control-service helpers kept for the bridge type. The desktop
-  /// conversation flow uses the shared thread transport instead.
-  sendInput: (threadId: string, text: string) => Promise<CloudAgentResult<null>>;
-  readConversation: (threadId: string) => Promise<CloudAgentResult<unknown>>;
   /// Deletes one cloud instance via the control service (owner-checked).
   deleteInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentDeleteResult>>;
   /// Explicitly rebuilds the sandbox of an existing (stopped) cloud thread.

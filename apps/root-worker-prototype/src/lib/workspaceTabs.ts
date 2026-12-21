@@ -94,12 +94,6 @@ export function resolveActiveWorkspaceTabId<T extends { id: string }>(
   );
 }
 
-export function sanitizeWorkspaceTabs(
-  tabs: readonly WorkspaceObjectTab[],
-): WorkspaceObjectTab[] {
-  return SanitizedWorkspaceTabs.from(tabs).tabs;
-}
-
 export function readStoredWorkspaceTabOrder(
   storage: WorkspaceTabStorage | null | undefined = readBrowserLocalStorage(),
 ): string[] {
@@ -121,13 +115,6 @@ export function storeWorkspaceTabOrder(
   const order = StoredWorkspaceTabOrder.merge(tabs, previousOrder);
   order.write(storage);
   return order.ids;
-}
-
-export function mergeWorkspaceTabOrder(
-  tabs: readonly WorkspaceObjectTab[],
-  previousOrder: readonly string[] = [],
-): string[] {
-  return StoredWorkspaceTabOrder.merge(tabs, previousOrder).ids;
 }
 
 class OrderedWorkspaceTabs<T extends { id: string }> {

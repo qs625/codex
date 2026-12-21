@@ -8177,37 +8177,6 @@ button.input-fact-content {
   margin-top: 8px;
 }
 
-/* Console conversation bundle status area (loading / empty / error).
-   Defined here — not in CloudAgentConsole.css — so the standalone
-   dist-console bundle, which only imports styles.css, styles these states. */
-.console-conversation-status {
-  margin: 8px 0 0;
-  padding: 18px;
-  border: 1px dashed rgba(16, 24, 40, 0.12);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.55);
-  color: #78716c;
-}
-
-.console-conversation-status p {
-  margin: 0;
-}
-
-.console-conversation-status button {
-  margin-top: 12px;
-  padding: 7px 14px;
-  border: 1px solid rgba(16, 24, 40, 0.14);
-  border-radius: 10px;
-  background: #ffffff;
-  color: #191918;
-  font: inherit;
-  cursor: pointer;
-}
-
-.console-conversation-status button:hover {
-  background: #f6f5f2;
-}
-
 .empty-card p,
 .conversation-empty p {
   margin: 0;

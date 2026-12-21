@@ -53,20 +53,6 @@ export const IDLE_CLOUD_THREAD_CONNECTION: CloudThreadConnectionState = {
   reason: null,
 };
 
-const CONNECT_ERROR_CODES = new Set([
-  "unreachable",
-  "timeout",
-  "login_required",
-  "connect_failed",
-  "connect_timeout",
-  "initialize_timeout",
-  "unauthorized",
-  "websocket_unavailable",
-  "invalid_url",
-  "not_configured",
-  "invalid_thread_id",
-]);
-
 function trimmed(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -96,10 +82,6 @@ export function cloudConnectionReasonKey(code: unknown): string {
     default:
       return "connectionReasonGeneric";
   }
-}
-
-export function isCloudConnectFailureCode(code: unknown): boolean {
-  return CONNECT_ERROR_CODES.has(trimmed(code));
 }
 
 export function initialCloudThreadConnection(): CloudThreadConnectionState {

@@ -1930,12 +1930,6 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   registerIpcHandler("codex:cloudAgent:botSetupPoll", (setupId) =>
     cloudAgentApi.pollBotSetup(setupId),
   );
-  registerIpcHandler("codex:cloudAgent:send", (threadId, text) =>
-    cloudAgentApi.sendInput(threadId, text),
-  );
-  registerIpcHandler("codex:cloudAgent:read", (threadId) =>
-    cloudAgentApi.readConversation(threadId),
-  );
   registerIpcHandler("codex:cloudAgent:delete", (threadId) =>
     cloudAgentApi.deleteInstance(threadId),
   );
