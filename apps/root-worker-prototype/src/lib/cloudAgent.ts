@@ -89,6 +89,12 @@ export type CloudAgentCreateResult = {
   threadId: string;
 };
 
+export type CloudAgentDeleteResult = {
+  threadId: string;
+  /** True when an instance row existed and was removed; false is idempotent. */
+  deleted: boolean;
+};
+
 export type CloudAgentSpawnInput = {
   name: string;
   description: string;
@@ -108,6 +114,8 @@ export type CloudAgentApi = {
   /// conversation flow uses the shared thread transport instead.
   sendInput: (threadId: string, text: string) => Promise<CloudAgentResult<null>>;
   readConversation: (threadId: string) => Promise<CloudAgentResult<unknown>>;
+  /// Deletes one cloud instance via the control service (owner-checked).
+  deleteInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentDeleteResult>>;
   beginUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
   pollUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
 };

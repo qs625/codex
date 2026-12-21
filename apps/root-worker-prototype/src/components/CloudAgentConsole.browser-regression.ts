@@ -42,7 +42,7 @@ async function withHarness(
   }
 }
 
-test("list shows all five columns, expired markers, and no stop/delete actions", { timeout: 90_000 }, async () => {
+test("list shows all five columns, expired markers, and no stop action (delete lives in the row menu)", { timeout: 90_000 }, async () => {
   await withHarness("list", 1280, async (page) => {
     await page.getByRole("heading", { name: "云端 Agent", exact: true }).waitFor();
     for (const heading of ["Agent", "绑定 bot", "身份", "状态", "创建"]) {
@@ -63,6 +63,8 @@ test("list shows all five columns, expired markers, and no stop/delete actions",
       await page.locator(".cloud-agent-summary").innerText(),
       /1 个 user 授权已过期/,
     );
+    // No inline stop/delete buttons: deleting a cloud Agent is a row-menu
+    // action (and the sidebar row's hover delete), never a list action.
     assert.equal(
       await page.getByRole("button", { name: /停止|删除/ }).count(),
       0,

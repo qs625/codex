@@ -42,6 +42,7 @@ function renderSidebar(
   rows: CloudAgentRow[],
   state: "loading" | "ready" | "error" = "ready",
   selectedThreadId: string | null = null,
+  extra: Partial<React.ComponentProps<typeof CloudAgentSidebarGroup>> = {},
 ) {
   return renderToStaticMarkup(
     <CloudAgentSidebarGroup
@@ -50,6 +51,7 @@ function renderSidebar(
       selectedThreadId={selectedThreadId}
       onSelect={() => {}}
       onRetry={() => {}}
+      {...extra}
     />,
   );
 }
@@ -91,8 +93,8 @@ test("cloud sidebar renders a single-line parent/child tree with selected state 
   assert.doesNotMatch(markup, /cloud-agent-sidebar-sub/);
   assert.doesNotMatch(markup, /cloud-agent-dot/);
   assert.doesNotMatch(markup, /cloud-agent-sidebar-head/);
-  // Cloud rows render chevron + status dot + name and expose no delete button:
-  // the cloud control API has no delete/stop endpoint.
+  // Without an onDelete handler no delete button is rendered.
+  assert.doesNotMatch(markup, /cloud-agent-sidebar-delete/);
   assert.doesNotMatch(markup, /tree-delete-button/);
   assert.doesNotMatch(markup, /class="cloud-agent-sidebar-status"/);
   assert.match(markup, /class="cloud-agent-sidebar-list"/);
@@ -216,4 +218,60 @@ test("cloud sidebar uses the local VS Code guide geometry and the shared centere
     cloudCss,
     /\.cloud-agent-create-dialog-root \.cloud-agent-wizard-aside \{[\s\S]*display: none;/,
   );
+});
+
+test("cloud sidebar rows expose a hover delete button only when onDelete is provided", () => {
+  const rows = [makeRow("cloud-1", "客服助手")];
+  const markup = renderSidebar(rows, "ready", null, {
+    onDelete: () => {},
+    deletingThreadIds: new Set<string>(),
+  });
+  assert.match(markup, /class="cloud-agent-sidebar-delete"/);
+  assert.match(markup, /aria-label="(删除云端 Agent|Delete cloud Agent) 客服助手"/);
+  assert.match(markup, /title="(删除云端 Agent|Delete cloud Agent) 客服助手"/);
+  assert.match(markup, /<svg/);
+});
+
+test("cloud sidebar delete button is disabled and labelled while deleting", () => {
+  const rows = [makeRow("cloud-1", "客服助手")];
+  const markup = renderSidebar(rows, "ready", null, {
+    onDelete: () => {},
+    deletingThreadIds: new Set(["cloud-1"]),
+  });
+  assert.match(
+    markup,
+    /class="cloud-agent-sidebar-delete" aria-label="(删除中|Deleting)" title="(删除中|Deleting)" disabled=""/,
+  );
+  // The row itself is also disabled while deleting.
+  assert.match(markup, /class="cloud-agent-sidebar-row deleting"/);
+});
+
+test("cloud sidebar surfaces a delete error inline with a dismiss action", () => {
+  const rows = [makeRow("cloud-1", "客服助手")];
+  const markup = renderSidebar(rows, "ready", null, {
+    onDelete: () => {},
+    deleteError: { threadId: "cloud-1", message: "该云端 Agent 不存在或不属于当前账号。" },
+    onDismissDeleteError: () => {},
+  });
+  assert.match(markup, /role="alert"/);
+  assert.match(markup, /该云端 Agent 不存在或不属于当前账号/);
+  assert.match(markup, /关闭提示|Dismiss/);
+});
+
+test("cloud sidebar delete CSS mirrors the local tree hover/focus reveal", () => {
+  const cloudCss = readFileSync(
+    new URL("./CloudAgentConsole.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(cloudCss, /\.cloud-agent-sidebar-delete \{[\s\S]*opacity: 0;\n\s*pointer-events: none;/);
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-row:hover \+ \.cloud-agent-sidebar-delete,[\s\S]*\.cloud-agent-sidebar-row:focus-visible \+ \.cloud-agent-sidebar-delete,[\s\S]*\.cloud-agent-sidebar-delete:focus-visible \{[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-delete:hover,[\s\S]*\.cloud-agent-sidebar-delete:focus-visible \{[\s\S]*background: rgba\(185, 28, 28, 0\.1\);[\s\S]*color: #b91c1c;/,
+  );
+  // The row reserves a right gutter so the name never sits under the icon.
+  assert.match(cloudCss, /\.cloud-agent-sidebar-row \{[\s\S]*padding: 4px 30px 4px 7px;/);
 });

@@ -133,11 +133,20 @@ export function CloudAgentConsole({
   snapshot,
   onOpen,
   onOpenCreate,
+  onDelete,
+  deletingThreadIds,
+  deleteError,
+  onDismissDeleteError,
 }: {
   api: CloudAgentApi;
   snapshot: CloudAgentSnapshot;
   onOpen: (threadId: string) => void;
   onOpenCreate: () => void;
+  /// Deletes one cloud instance (owner-checked on the control service).
+  onDelete?: (threadId: string) => void;
+  deletingThreadIds?: ReadonlySet<string>;
+  deleteError?: { threadId?: string | null; message: string } | null;
+  onDismissDeleteError?: () => void;
 }) {
   const [wizardOpen, setWizardOpen] = useState(false);
   const wizardOpenerRef = useRef<HTMLElement | null>(null);
@@ -173,6 +182,10 @@ export function CloudAgentConsole({
         onReload={snapshot.reload}
         onCreate={openWizard}
         onOpen={(row) => onOpen(row.threadId)}
+        onDelete={onDelete}
+        deletingThreadIds={deletingThreadIds}
+        deleteError={deleteError}
+        onDismissDeleteError={onDismissDeleteError}
       />
       {wizardOpen ? (
         <CloudAgentCreateWizard
@@ -201,6 +214,10 @@ export function CloudAgentListView({
   onReload,
   onCreate,
   onOpen,
+  onDelete,
+  deletingThreadIds,
+  deleteError,
+  onDismissDeleteError,
 }: {
   rows: CloudAgentRow[];
   state: "loading" | "ready" | "error";
@@ -210,6 +227,10 @@ export function CloudAgentListView({
   onReload: () => void;
   onCreate: () => void;
   onOpen: (row: CloudAgentRow) => void;
+  onDelete?: (threadId: string) => void;
+  deletingThreadIds?: ReadonlySet<string>;
+  deleteError?: { threadId?: string | null; message: string } | null;
+  onDismissDeleteError?: () => void;
 }) {
   const { t, locale } = useI18n("cloudAgent");
   const [filter, setFilter] = useState<CloudAgentFilter>("all");
@@ -256,6 +277,23 @@ export function CloudAgentListView({
           </button>
         </div>
       </header>
+
+      {deleteError?.message ? (
+        <div className="cloud-agent-summary cloud-agent-partial" role="alert">
+          <span className="cloud-agent-summary-badge" aria-hidden="true">!</span>
+          <span>{deleteError.message}</span>
+          {onDismissDeleteError ? (
+            <button
+              type="button"
+              className="cloud-agent-icon-button"
+              aria-label={t("summaryDismiss")}
+              onClick={onDismissDeleteError}
+            >
+              <XIcon />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {notice ? (
         <div className="cloud-agent-summary cloud-agent-partial" role="alert">
@@ -430,6 +468,8 @@ export function CloudAgentListView({
                           row={row}
                           copied={copied === row.threadId}
                           onCopyThreadId={() => copyThreadId(row.threadId)}
+                          onDelete={onDelete}
+                          deleting={deletingThreadIds?.has(row.threadId) ?? false}
                         />
                       </td>
                     </tr>
@@ -448,6 +488,8 @@ export function CloudAgentListView({
                         row={row}
                         copied={copied === row.threadId}
                         onCopyThreadId={() => copyThreadId(row.threadId)}
+                        onDelete={onDelete}
+                        deleting={deletingThreadIds?.has(row.threadId) ?? false}
                       />
                     </div>
                     <p className="cloud-agent-card-sub">
@@ -523,10 +565,14 @@ function RowMenu({
   row,
   copied,
   onCopyThreadId,
+  onDelete,
+  deleting = false,
 }: {
   row: CloudAgentRow;
   copied: boolean;
   onCopyThreadId: () => void;
+  onDelete?: (threadId: string) => void;
+  deleting?: boolean;
 }) {
   const { t } = useI18n("cloudAgent");
   const [open, setOpen] = useState(false);
@@ -609,6 +655,20 @@ function RowMenu({
           >
             {copied ? t("copied") : t("menuCopyThreadId")}
           </button>
+          {onDelete ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="cloud-agent-menu-item cloud-agent-menu-item-danger"
+              disabled={deleting}
+              onClick={() => {
+                close();
+                onDelete(row.threadId);
+              }}
+            >
+              {deleting ? t("deleting") : t("deleteAgent")}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -1066,8 +1126,6 @@ export function CloudAgentCreateWizard({
       {step === 3 ? (
         <section className="cloud-agent-panel cloud-agent-start-card">
           <h3>{t("startTitle")}</h3>
-          <p>{t("startBody")}</p>
-          <p className="cloud-agent-start-note">{t("startNoStop")}</p>
           {startFailure ? (
             <p className="cloud-agent-auth-error" role="alert">
               {t("startFailed")}：{startFailure.message}
@@ -1418,7 +1476,6 @@ function StepConfirm({
   return (
     <section className="cloud-agent-panel">
       <h2>{t("confirmTitle")}</h2>
-      <p className="cloud-agent-panel-sub">{t("confirmBody")}</p>
       <dl className="cloud-agent-confirm-list">
         <div><dt>{t("confirmName")}</dt><dd>{draft.name || "—"}</dd></div>
         <div><dt>{t("confirmDescription")}</dt><dd>{draft.description || "—"}</dd></div>

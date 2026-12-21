@@ -1875,6 +1875,9 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   registerIpcHandler("codex:cloudAgent:read", (threadId) =>
     cloudAgentApi.readConversation(threadId),
   );
+  registerIpcHandler("codex:cloudAgent:delete", (threadId) =>
+    cloudAgentApi.deleteInstance(threadId),
+  );
   registerIpcHandler("codex:cloudAgent:authBegin", (profileName) =>
     cloudAgentApi.beginUserAuth(profileName),
   );

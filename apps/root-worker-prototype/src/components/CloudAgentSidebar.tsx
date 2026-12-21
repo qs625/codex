@@ -14,7 +14,7 @@ import {
   type CloudAgentRow,
   type CloudAgentTreeNode,
 } from "../lib/cloudAgent";
-import { ChevronDownIcon } from "./icons";
+import { ChevronDownIcon, TrashIcon } from "./icons";
 
 /// The sidebar group is imported eagerly by App so the cloud tree exists on
 /// first paint. It deliberately does not import the console/detail views, which
@@ -25,12 +25,24 @@ export function CloudAgentSidebarGroup({
   selectedThreadId,
   onSelect,
   onRetry,
+  onDelete,
+  deletingThreadIds,
+  deleteError,
+  onDismissDeleteError,
 }: {
   rows: CloudAgentRow[];
   state: "loading" | "ready" | "error";
   selectedThreadId: string | null;
   onSelect: (threadId: string) => void;
   onRetry?: () => void;
+  /// Deletes one cloud instance (owner-checked on the control service). When
+  /// omitted the row delete button is not rendered.
+  onDelete?: (threadId: string) => void;
+  deletingThreadIds?: ReadonlySet<string>;
+  /// Typed delete failure for the row (401 -> sign in, 404 -> not found/not
+  /// owned). Shown inline above the tree so the user can retry.
+  deleteError?: { threadId?: string | null; message: string } | null;
+  onDismissDeleteError?: () => void;
 }) {
   const { t } = useI18n("cloudAgent");
   const tree = useMemo(() => buildCloudAgentTree(rows), [rows]);
@@ -87,6 +99,20 @@ export function CloudAgentSidebarGroup({
 
   return (
     <section className="cloud-agent-sidebar" aria-label={t("group")} role="group">
+      {deleteError?.message ? (
+        <p className="cloud-agent-sidebar-error" role="alert">
+          <span>{deleteError.message}</span>
+          {onDismissDeleteError ? (
+            <button
+              type="button"
+              className="cloud-agent-sidebar-retry"
+              onClick={onDismissDeleteError}
+            >
+              {t("summaryDismiss")}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       {state === "loading" && tree.length === 0 ? (
         <p className="cloud-agent-sidebar-status">{t("loading")}</p>
       ) : state === "error" && tree.length === 0 ? (
@@ -120,6 +146,8 @@ export function CloudAgentSidebarGroup({
               selectedThreadId={selectedThreadId}
               onSelect={onSelect}
               onToggle={toggle}
+              onDelete={onDelete}
+              deletingThreadIds={deletingThreadIds}
             />
           ))}
         </div>
@@ -169,6 +197,8 @@ function CloudAgentNode({
   selectedThreadId,
   onSelect,
   onToggle,
+  onDelete,
+  deletingThreadIds,
 }: {
   node: CloudAgentTreeNode;
   collapsed: Set<string>;
@@ -176,13 +206,21 @@ function CloudAgentNode({
   selectedThreadId: string | null;
   onSelect: (threadId: string) => void;
   onToggle: (threadId: string) => void;
+  onDelete?: (threadId: string) => void;
+  deletingThreadIds?: ReadonlySet<string>;
 }) {
   const { t } = useI18n("cloudAgent");
   const row = node.row;
   const hasChildren = node.children.length > 0;
   const isCollapsed = collapsed.has(row.threadId);
   const isSelected = row.threadId === selectedThreadId;
+  const isDeleting = deletingThreadIds?.has(row.threadId) ?? false;
   const name = row.name || t("unnamedAgent");
+  const deleteLabel = isDeleting
+    ? t("deleting")
+    : row.name
+      ? t("deleteAgentNamed", { name: row.name })
+      : t("deleteAgent");
   return (
     <div
       className="cloud-agent-sidebar-node"
@@ -196,8 +234,11 @@ function CloudAgentNode({
         aria-expanded={hasChildren ? !isCollapsed : undefined}
         aria-selected={isSelected}
         tabIndex={row.threadId === focusableThreadId ? 0 : -1}
-        className={`cloud-agent-sidebar-row${isSelected ? " selected" : ""}`}
+        className={`cloud-agent-sidebar-row${isSelected ? " selected" : ""}${
+          isDeleting ? " deleting" : ""
+        }`}
         data-thread-id={row.threadId}
+        disabled={isDeleting}
         onClick={() => onSelect(row.threadId)}
         title={name}
       >
@@ -222,6 +263,21 @@ function CloudAgentNode({
         />
         <span className="cloud-agent-sidebar-name">{name}</span>
       </button>
+      {onDelete ? (
+        <button
+          type="button"
+          className="cloud-agent-sidebar-delete"
+          aria-label={deleteLabel}
+          title={deleteLabel}
+          disabled={isDeleting}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDelete(row.threadId);
+          }}
+        >
+          <TrashIcon />
+        </button>
+      ) : null}
       {hasChildren && !isCollapsed ? (
         <div className="cloud-agent-sidebar-children" role="group">
           {node.children.map((child) => (
@@ -233,6 +289,8 @@ function CloudAgentNode({
               selectedThreadId={selectedThreadId}
               onSelect={onSelect}
               onToggle={onToggle}
+              onDelete={onDelete}
+              deletingThreadIds={deletingThreadIds}
             />
           ))}
         </div>
