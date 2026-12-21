@@ -1,10 +1,12 @@
 use anyhow::Context;
 use config_types::McpServerConfig;
+#[cfg(test)]
 use config_types::SessionPickerViewMode;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_absolute_path::resolve_symlink_write_paths;
 use utils_absolute_path::write_atomically;
 use std::collections::BTreeMap;
+#[cfg(test)]
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
@@ -84,6 +86,7 @@ enum SkillConfigSelector {
 }
 
 /// Produces a config edit that sets `[tui].session_picker_view = "<mode>"`.
+#[cfg(test)]
 pub fn session_picker_view_edit(mode: SessionPickerViewMode) -> ConfigEdit {
     ConfigEdit::SetPath {
         segments: vec!["tui".to_string(), "session_picker_view".to_string()],
@@ -91,6 +94,7 @@ pub fn session_picker_view_edit(mode: SessionPickerViewMode) -> ConfigEdit {
     }
 }
 
+#[cfg(test)]
 fn keymap_binding_value(keys: &[String]) -> TomlItem {
     if let [key] = keys {
         value(key.to_string())
@@ -101,6 +105,7 @@ fn keymap_binding_value(keys: &[String]) -> TomlItem {
 }
 
 /// Produces a config edit that replaces one root-level TUI keymap binding list.
+#[cfg(test)]
 pub fn keymap_bindings_edit(context: &str, action: &str, keys: &[String]) -> ConfigEdit {
     ConfigEdit::SetPath {
         segments: vec![
@@ -114,11 +119,13 @@ pub fn keymap_bindings_edit(context: &str, action: &str, keys: &[String]) -> Con
 }
 
 /// Produces a config edit that replaces one root-level TUI keymap binding.
+#[cfg(test)]
 pub fn keymap_binding_edit(context: &str, action: &str, key: &str) -> ConfigEdit {
     keymap_bindings_edit(context, action, &[key.to_string()])
 }
 
 /// Produces a config edit that removes one root-level TUI keymap binding.
+#[cfg(test)]
 pub fn keymap_binding_clear_edit(context: &str, action: &str) -> ConfigEdit {
     ConfigEdit::ClearPath {
         segments: vec![
@@ -130,6 +137,7 @@ pub fn keymap_binding_clear_edit(context: &str, action: &str) -> ConfigEdit {
     }
 }
 
+#[cfg(test)]
 pub fn model_availability_nux_count_edits(shown_count: &HashMap<String, u32>) -> Vec<ConfigEdit> {
     let mut shown_count_entries: Vec<_> = shown_count.iter().collect();
     shown_count_entries.sort_unstable_by_key(|(left, _)| *left);
@@ -1163,6 +1171,7 @@ impl ConfigEditsBuilder {
         self
     }
 
+    #[cfg(test)]
     pub fn set_model_availability_nux_count(mut self, shown_count: &HashMap<String, u32>) -> Self {
         self.edits
             .extend(model_availability_nux_count_edits(shown_count));
@@ -1255,6 +1264,7 @@ impl ConfigEditsBuilder {
         self
     }
 
+    #[cfg(test)]
     pub fn set_session_picker_view(mut self, mode: SessionPickerViewMode) -> Self {
         let segments = if let Some(profile) = self.profile.as_ref() {
             vec![
