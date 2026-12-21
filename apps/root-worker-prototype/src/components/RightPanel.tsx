@@ -103,48 +103,10 @@ import type {
   TodoCardItem,
 } from "../types";
 
-export {
-  BrowserPanel,
-  browserBoundsFromElement,
-  browserBoundsMatch,
-  browserTabLabel,
-  completeBrowserNavigationRequest,
-  currentBrowserPanelApi,
-  nextBrowserBoundsSequence,
-  normalizeBrowserPanelState,
-  resolveCreatedWorkspaceBrowserTab,
-  runBrowserNavigationRequest,
-  runBrowserDevToolsCommand,
-  resolveBrowserPanelChromeLabels,
-  resolveBrowserPanelTabSelection,
-  shouldClearBrowserLocalError,
-  shouldApplyBrowserCommandError,
-  shouldApplyBrowserStateRevision,
-} from "./BrowserPanel";
-export type {
-  BrowserPanelTabState,
-  BrowserWorkspaceTabDescriptor,
-} from "./BrowserPanel";
-export { resolveThreadAnalysisCommandFocus } from "../lib/threadAnalysisCommandFocus";
-export type { ThreadAnalysisCommandFocusTarget } from "../lib/threadAnalysisCommandFocus";
-export {
-  filePreviewIdentity,
-  shouldClearGitDiffPreviewForFilePreviewChange,
-} from "./useGitDiffPreviewController";
-export type {
-  GitDiffPreviewSnapshot,
-  GitDiffPreviewState,
-} from "./useGitDiffPreviewController";
-export {
-  beginFilePreviewEdit,
-  beginFilePreviewSave,
-  cancelFilePreviewEdit,
-  completeFilePreviewSave,
-  failFilePreviewSave,
-  syncFilePreviewEditState,
-  updateFilePreviewDraft,
-} from "./useFilePreviewEditController";
-export { resolvePreviewDefinitionPosition } from "./useFilePreviewDefinitionController";
+// App imports this type from here to keep the lazy-loaded right panel module as the single
+// import surface for its diff preview state; other controller helpers are imported from
+// their owning modules directly.
+export type { GitDiffPreviewState } from "./useGitDiffPreviewController";
 
 type GitGraphVisualCommit = {
   commit: GitGraphCommit;
@@ -3454,7 +3416,7 @@ export function FilePreviewPanel({
           {preview?.lsp.enabled ? <span>{t("languageServer")}</span> : null}
           {threadRootPath ? (
             <span className="preview-utility-cwd">
-              {trimPath(threadRootPath)}
+              {trimPathTail(threadRootPath)}
             </span>
           ) : null}
         </div>
@@ -4184,6 +4146,6 @@ function gitStatusClass(status: string) {
   }
 }
 
-function trimPath(value: string) {
+function trimPathTail(value: string) {
   return value.length > 48 ? `…${value.slice(-47)}` : value;
 }

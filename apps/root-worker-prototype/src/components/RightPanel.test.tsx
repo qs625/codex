@@ -26,7 +26,12 @@ import {
   isTerminalCommandFocusRequestForThread,
   shouldApplyTerminalViewportFocusRequest,
 } from "../lib/terminalCommandFocus";
-import { createGitDiffPreviewLifecycle, type GitDiffPreviewState } from "./useGitDiffPreviewController";
+import {
+  createGitDiffPreviewLifecycle,
+  type GitDiffPreviewState,
+  filePreviewIdentity,
+  shouldClearGitDiffPreviewForFilePreviewChange,
+} from "./useGitDiffPreviewController";
 import { displayUiError } from "../lib/shared";
 import {
   createGitSnapshotLifecycle,
@@ -35,62 +40,65 @@ import {
 import {
   createFilePreviewEditLifecycle,
   type FilePreviewEditState,
+  beginFilePreviewEdit,
+  beginFilePreviewSave,
+  cancelFilePreviewEdit,
+  completeFilePreviewSave,
+  failFilePreviewSave,
+  syncFilePreviewEditState,
+  updateFilePreviewDraft,
 } from "./useFilePreviewEditController";
 import {
   createFilePreviewDefinitionLifecycle,
   updateFilePreviewLinkDecoration,
+  resolvePreviewDefinitionPosition,
 } from "./useFilePreviewDefinitionController";
-
-(globalThis as typeof globalThis & { React: typeof React }).React = React;
-const {
+import {
   RightPanel,
   ScheduleAgendaLayout,
   SkillLoadBadge,
-  beginFilePreviewEdit,
-  beginFilePreviewSave,
-  browserBoundsMatch,
-  browserBoundsFromElement,
-  BrowserPanel,
-  browserTabLabel,
-  completeBrowserNavigationRequest,
   ContextInspector,
   ContextInspectorPanel,
   copyContextText,
   buildGitGraphVisualModel,
   buildGitGraphMainlineAnchors,
   buildCwdTreeExpandedDirectoryLookup,
-  cancelFilePreviewEdit,
-  completeFilePreviewSave,
-  currentBrowserPanelApi,
-  failFilePreviewSave,
   FilePreviewPanel,
   filePreviewCanEdit,
   filePreviewHeaderEditControlsVisible,
-  filePreviewIdentity,
   filePreviewRenderMode,
   filePreviewSourceEditorVisible,
   GitChangeGroup,
   GitChangeRow,
   GitCommitFileRow,
   GitDiffPreviewPanel,
-  normalizeBrowserPanelState,
-  nextBrowserBoundsSequence,
   openCwdTreeFilePreview,
+  resolveMarkdownPreviewLocalFileTarget,
+} from "./RightPanel";
+import {
+  BrowserPanel,
+  browserBoundsFromElement,
+  browserBoundsMatch,
+  browserTabLabel,
+  completeBrowserNavigationRequest,
+  currentBrowserPanelApi,
+  nextBrowserBoundsSequence,
+  normalizeBrowserPanelState,
   resolveCreatedWorkspaceBrowserTab,
   runBrowserNavigationRequest,
   runBrowserDevToolsCommand,
   resolveBrowserPanelChromeLabels,
   resolveBrowserPanelTabSelection,
-  resolveThreadAnalysisCommandFocus,
-  resolvePreviewDefinitionPosition,
-  resolveMarkdownPreviewLocalFileTarget,
   shouldClearBrowserLocalError,
   shouldApplyBrowserCommandError,
   shouldApplyBrowserStateRevision,
-  shouldClearGitDiffPreviewForFilePreviewChange,
-  syncFilePreviewEditState,
-  updateFilePreviewDraft,
-} = await import("./RightPanel");
+} from "./BrowserPanel";
+import {
+  resolveThreadAnalysisCommandFocus,
+} from "../lib/threadAnalysisCommandFocus";
+
+
+(globalThis as typeof globalThis & { React: typeof React }).React = React;
 
 test("Browser state revisions reject stale state and deferred command errors", async () => {
   assert.equal(shouldApplyBrowserStateRevision(12, 11), false);
@@ -4354,7 +4362,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /clearGitDiffPreview,[\s\S]*openTreeFile: onOpenTreeFile/,
     /gitDiffPreview=\{[\s\S]*workspaceTabsEnabled \? null : gitDiffPreview\.diff[\s\S]*\}/,
     /filePanelView=\{fileSourcePanelView\}/,
-    /export type \{[\s\S]*GitDiffPreviewSnapshot,[\s\S]*GitDiffPreviewState,[\s\S]*\} from "\.\/useGitDiffPreviewController"/,
+    /export type \{ GitDiffPreviewState \} from "\.\/useGitDiffPreviewController";/,
     /variant = "manager"/,
     /variant\?: "manager" \| "workspace"/,
     /preview-workspace-status-bar/,
@@ -6519,7 +6527,6 @@ test("file preview definition controller owns interaction lifecycle", () => {
     /monaco\.KeyMod\.CtrlCmd \| monaco\.KeyCode\.KeyS/,
     /<Editor/,
     /onChange=\{\(value\) =>/,
-    /export \{ resolvePreviewDefinitionPosition \} from "\.\/useFilePreviewDefinitionController"/,
   ]);
   assertDoesNotMatchAny(rightPanelSource, [
     /lspDefinition\(/,
