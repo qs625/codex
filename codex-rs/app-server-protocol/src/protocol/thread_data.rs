@@ -462,7 +462,6 @@ pub struct Thread {
 #[schemars(rename = "Thread")]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
-#[allow(dead_code)]
 struct ThreadExport {
     id: String,
     /// Canonical Morpheus thread identity. Written alongside legacy `id`.
