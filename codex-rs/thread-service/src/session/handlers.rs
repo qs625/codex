@@ -12,9 +12,6 @@ use crate::session::session::Session;
 use crate::PendingInputItem;
 use crate::session::is_code_mode_notification;
 use crate::tasks::CompactTask;
-use crate::tasks::UserShellCommandMode;
-use crate::tasks::UserShellCommandTask;
-use crate::tasks::execute_user_shell_command;
 use config_service::Config;
 use protocol::config_types::CollaborationMode;
 use protocol::models::ContentItem;
@@ -213,33 +210,6 @@ pub async fn inter_agent_communication(
         sess.maybe_start_turn_for_pending_work_with_sub_id(sub_id)
             .await;
     }
-}
-
-pub async fn run_user_shell_command(sess: &Arc<Session>, sub_id: String, command: String) {
-    if let Some((turn_context, cancellation_token)) =
-        sess.active_turn_context_and_cancellation_token().await
-    {
-        let session = Arc::clone(sess);
-        tokio::spawn(async move {
-            execute_user_shell_command(
-                session,
-                turn_context,
-                command,
-                cancellation_token,
-                UserShellCommandMode::ActiveTurnAuxiliary,
-            )
-            .await;
-        });
-        return;
-    }
-
-    let turn_context = sess.new_default_turn_with_sub_id(sub_id).await;
-    sess.spawn_task(
-        Arc::clone(&turn_context),
-        Vec::new(),
-        UserShellCommandTask::new(command),
-    )
-    .await;
 }
 
 pub async fn resolve_elicitation(
@@ -890,10 +860,6 @@ pub(super) async fn submission_loop(
                 }
                 Op::SetThreadMemoryMode { mode } => {
                     set_thread_memory_mode(&sess, sub.id.clone(), mode).await;
-                    false
-                }
-                Op::RunUserShellCommand { command } => {
-                    run_user_shell_command(&sess, sub.id.clone(), command).await;
                     false
                 }
                 Op::ResolveElicitation {

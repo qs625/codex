@@ -1648,11 +1648,6 @@ impl MessageProcessor {
             ClientRequest::ThreadTurnsItemsList { params, .. } => {
                 self.thread_processor.thread_turns_items_list(params).await
             }
-            ClientRequest::ThreadShellCommand { params, .. } => {
-                self.thread_processor
-                    .thread_shell_command(&request_id, params)
-                    .await
-            }
             ClientRequest::ThreadApproveGuardianDeniedAction { params, .. } => {
                 self.thread_processor
                     .thread_approve_guardian_denied_action(&request_id, params)

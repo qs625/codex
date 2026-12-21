@@ -8,7 +8,6 @@ mod shell_support;
 mod spawn;
 mod time_utils;
 mod unified_exec;
-mod user_shell;
 
 use std::sync::Arc;
 
@@ -24,7 +23,6 @@ use command_service_api::ExecCommandRunOutput;
 use command_service_api::ExecCommandRunRequest;
 use command_service_api::RunningCommandSnapshot;
 use command_service_api::UnifiedExecError;
-use command_service_api::UserShellRunRequest;
 use command_service_api::WriteStdinOutput;
 use command_service_api::WriteStdinRequest;
 use thread_service_api::ThreadContextCapability;
@@ -96,14 +94,6 @@ impl CommandServiceApi for CommandService {
         request: WriteStdinRequest<'a>,
     ) -> CommandServiceFuture<'a, Result<WriteStdinOutput, CommandSessionError>> {
         Box::pin(async move { state.write_command_stdin(request).await })
-    }
-
-    fn run_user_shell_command<'a>(
-        &'a self,
-        request: UserShellRunRequest,
-    ) -> CommandServiceFuture<'a, protocol::error::ProtocolResult<protocol::exec_output::ExecToolCallOutput>>
-    {
-        Box::pin(async move { user_shell::run_user_shell_command(request).await })
     }
 }
 

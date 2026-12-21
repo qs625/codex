@@ -7212,62 +7212,6 @@ async fn workspace_write_turns_continue_to_expose_managed_network_proxy() -> any
 }
 
 #[tokio::test]
-async fn user_shell_commands_do_not_inherit_managed_network_proxy() -> anyhow::Result<()> {
-    let sandbox_policy = SandboxPolicy::new_workspace_write_policy();
-    let network_spec = crate::config::NetworkProxySpec::from_config_and_constraints(
-        NetworkProxyConfig::default(),
-        Some(NetworkConstraints {
-            enabled: Some(true),
-            ..Default::default()
-        }),
-        &permission_profile_for_sandbox_policy(&sandbox_policy),
-    )?;
-
-    // The fixture's default cwd is the codex-home TempDir, which
-    // `make_session_with_config_and_rx` drops before the test runs the shell.
-    // Give the command a cwd that outlives the fixture.
-    let cwd_dir = tempfile::tempdir()?;
-    let cwd = cwd_dir.path().abs();
-    let (session, rx) = make_session_with_config_and_rx(move |config| {
-        config.cwd = cwd.clone();
-        config
-            .permissions
-            .set_legacy_sandbox_policy(sandbox_policy, cwd.as_path())
-            .expect("test setup should allow sandbox policy");
-        config.permissions.network = Some(network_spec);
-    })
-    .await?;
-
-    let turn_context = session.new_default_turn().await;
-    assert!(turn_context.network.is_some());
-
-    #[cfg(windows)]
-    let command = r#"$val = $env:HTTP_PROXY; if ([string]::IsNullOrEmpty($val)) { $val = 'not-set' } ; [System.Console]::Write($val)"#.to_string();
-    #[cfg(not(windows))]
-    let command = r#"sh -c "printf '%s' \"${HTTP_PROXY:-not-set}\"""#.to_string();
-
-    execute_user_shell_command(
-        Arc::clone(&session),
-        turn_context,
-        command,
-        CancellationToken::new(),
-        UserShellCommandMode::StandaloneTurn,
-    )
-    .await;
-
-    loop {
-        let event = rx.recv().await.expect("channel open");
-        if let EventMsg::ExecCommandEnd(event) = event.msg {
-            assert_eq!(event.exit_code, 0);
-            assert_eq!(event.stdout.trim(), "not-set");
-            break;
-        }
-    }
-
-    Ok(())
-}
-
-#[tokio::test]
 async fn get_base_instructions_no_user_content() {
     let prompt_with_apply_patch_instructions =
         include_str!("../../../prompt_with_apply_patch_instructions.md");

@@ -59,22 +59,16 @@ pub use thread_service_api::UnifiedExecApprovalKey;
 pub use thread_service_api::resolve_exec_command_for_parts;
 pub use unified_exec_error::UnifiedExecError;
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use async_channel::Sender;
 use approval_service_api::ApprovalSessionCapability;
 pub use sandboxing_api::ApplyPatchEnvironment;
 pub use sandboxing_api::ResolvedApplyPatchEnvironment;
 pub use sandboxing_api::ResolvedExecCommandEnvironment;
 pub use sandboxing_api::ToolSandboxContext;
 use protocol::ThreadId;
-use protocol::config_types::ShellEnvironmentPolicy;
-use protocol::config_types::WindowsSandboxLevel;
-use protocol::exec_output::ExecToolCallOutput;
-use protocol::protocol::Event;
 pub use thread_service_api::HookToolName;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
@@ -178,22 +172,6 @@ pub trait CommandServiceSessionState: Send + Sync + 'static {
     }
 }
 
-#[derive(Clone)]
-pub struct UserShellRunRequest {
-    pub command: String,
-    pub call_id: String,
-    pub turn_id: String,
-    pub thread_id: ThreadId,
-    pub cwd: utils_absolute_path::AbsolutePathBuf,
-    pub session_shell: RuntimeShell,
-    pub shell_environment_policy: ShellEnvironmentPolicy,
-    pub shell_env_overrides: HashMap<String, String>,
-    pub windows_sandbox_level: WindowsSandboxLevel,
-    pub windows_sandbox_private_desktop: bool,
-    pub timeout_ms: u64,
-    pub tx_event: Sender<Event>,
-}
-
 /// Command execution service API used by tool domains.
 pub trait CommandServiceApi: Send + Sync + 'static {
     fn run_exec_command<'a>(
@@ -218,9 +196,4 @@ pub trait CommandServiceApi: Send + Sync + 'static {
         state: Arc<dyn CommandServiceSessionState>,
         request: WriteStdinRequest<'a>,
     ) -> CommandServiceFuture<'a, Result<WriteStdinOutput, CommandSessionError>>;
-
-    fn run_user_shell_command<'a>(
-        &'a self,
-        request: UserShellRunRequest,
-    ) -> CommandServiceFuture<'a, protocol::error::ProtocolResult<ExecToolCallOutput>>;
 }

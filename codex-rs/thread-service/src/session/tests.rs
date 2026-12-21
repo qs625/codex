@@ -90,8 +90,6 @@ use crate::state::ActiveTurn;
 use crate::state::TaskKind;
 use crate::tasks::SessionTask;
 use crate::tasks::SessionTaskContext;
-use crate::tasks::UserShellCommandMode;
-use crate::tasks::execute_user_shell_command;
 use crate::test_support::DisabledToolServiceForTests;
 use auth_types::TelemetryAuthMode;
 use network_proxy_api::NetworkDecision;

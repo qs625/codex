@@ -1,7 +1,6 @@
 mod compact;
 mod lifecycle;
 mod regular;
-mod user_shell;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -55,9 +54,6 @@ pub(crate) use compact::CompactTask;
 #[cfg(test)]
 pub(crate) use compact::continue_compact_turn_after_success;
 pub(crate) use regular::RegularTask;
-pub(crate) use user_shell::UserShellCommandMode;
-pub(crate) use user_shell::UserShellCommandTask;
-pub(crate) use user_shell::execute_user_shell_command;
 
 const GRACEFULL_INTERRUPTION_TIMEOUT_MS: u64 = 100;
 
