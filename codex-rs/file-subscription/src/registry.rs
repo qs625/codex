@@ -362,7 +362,7 @@ impl FsSubscriptionRegistry {
     }
 
     /// Cancels a specific subscription. Returns `true` if the subscription existed.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) async fn unsubscribe(&self, thread_id: ThreadId, subscription_id: &str) -> bool {
         match Self::remove_subscription_and_persist(
             self.thread_runtime.as_ref(),
