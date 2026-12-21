@@ -260,23 +260,6 @@ export function createConversationCellMeasurementBatcher({
   };
 }
 
-export function retainLiveSelectedToolEntryIds(
-  current: Map<string, string>,
-  cellsById: ReadonlyMap<string, ConversationCell>,
-) {
-  let next: Map<string, string> | null = null;
-
-  for (const [cellId, entryId] of current) {
-    const cell = cellsById.get(cellId);
-    if (!cell || !cell.entries.some((entry) => entry.id === entryId)) {
-      next ??= new Map(current);
-      next.delete(cellId);
-    }
-  }
-
-  return next ?? current;
-}
-
 export const ConversationVirtualList = memo(function ConversationVirtualList({
   onOpenRecordedPatch,
   cells,

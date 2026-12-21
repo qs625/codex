@@ -357,7 +357,7 @@ export function RightPanel({
     mode: ContextInspectorMode,
   ) => void;
 }) {
-  const { t, locale } = useI18n("workspace");
+  const { t } = useI18n("workspace");
   const gitController = useGitSnapshotController({ cwd: thread?.cwd ?? null });
   const gitChangeCount = buildGitPanelViewModel(gitController.snapshot).changeCount;
   const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);

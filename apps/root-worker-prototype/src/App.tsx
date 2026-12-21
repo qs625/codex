@@ -1103,8 +1103,6 @@ function App() {
   const selectedThreadWorkspaceTabId = selectedThread
     ? conversationWorkspaceTabId(selectedThread.id)
     : null;
-  const draft = selectedComposerDraft.text;
-
   useEffect(() => {
     if (selectedThreadId) {
       openConversationWorkspaceTab(selectedThreadId);

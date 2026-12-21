@@ -34,12 +34,10 @@ import {
   planFocusedItemScrollAttempt,
   resolveToolCellOpen,
   retainLiveToolCellOpenOverrides,
-  retainLiveSelectedToolEntryIds,
   shouldHandleFocusedItemRequest,
   updateToolCellOpenOverrides,
 } from "./ConversationVirtualList";
 import {
-  buildConversationEntries,
   buildConversationState,
 } from "../lib/conversation";
 import { planConversationContentChangeScroll } from "../lib/conversationScroll";
@@ -1245,7 +1243,7 @@ test("conversation renders live active command anchor without active output tail
       },
     ],
   } satisfies Thread;
-  const entries = buildConversationEntries(thread);
+  const entries = buildConversationState(thread).entries;
 
   assert.deepEqual(
     entries.map((entry) => ({
@@ -2316,81 +2314,6 @@ test("virtual list initially renders ordinary tool groups collapsed", () => {
   assert.match(markup, /aria-expanded="false"/);
   assert.match(markup, /class="tool-v3-list"[^>]*hidden=""/);
   assert.match(markup, /tool-v3-row-ordinary done selected active/);
-});
-
-test("tool selection cleanup does not inspect entries without a selection", () => {
-  let entryReads = 0;
-  const cell = {
-    id: "tool-cell",
-    kind: "tool",
-    get entries() {
-      entryReads += 1;
-      return [{ id: "tool-entry" }];
-    },
-  } as ConversationCell;
-  const current = new Map<string, string>();
-
-  const next = retainLiveSelectedToolEntryIds(
-    current,
-    new Map([[cell.id, cell]]),
-  );
-
-  assert.equal(next, current);
-  assert.equal(entryReads, 0);
-});
-
-test("tool selection cleanup retains valid selections without replacing state", () => {
-  const cells = [
-    {
-      id: "tool-cell-1",
-      kind: "tool",
-      entries: [{ id: "tool-entry-1" }],
-    },
-    {
-      id: "tool-cell-2",
-      kind: "tool",
-      entries: [{ id: "tool-entry-2" }],
-    },
-  ] as ConversationCell[];
-  const current = new Map([
-    ["tool-cell-1", "tool-entry-1"],
-    ["tool-cell-2", "tool-entry-2"],
-  ]);
-
-  const next = retainLiveSelectedToolEntryIds(
-    current,
-    new Map(cells.map((cell) => [cell.id, cell])),
-  );
-
-  assert.equal(next, current);
-});
-
-test("tool selection cleanup removes deleted entries and cells across selections", () => {
-  const cells = [
-    {
-      id: "tool-cell-1",
-      kind: "tool",
-      entries: [{ id: "replacement-entry" }],
-    },
-    {
-      id: "tool-cell-2",
-      kind: "tool",
-      entries: [{ id: "tool-entry-2" }],
-    },
-  ] as ConversationCell[];
-  const current = new Map([
-    ["tool-cell-1", "removed-entry"],
-    ["tool-cell-2", "tool-entry-2"],
-    ["deleted-cell", "deleted-entry"],
-  ]);
-
-  const next = retainLiveSelectedToolEntryIds(
-    current,
-    new Map(cells.map((cell) => [cell.id, cell])),
-  );
-
-  assert.notEqual(next, current);
-  assert.deepEqual(next, new Map([["tool-cell-2", "tool-entry-2"]]));
 });
 
 test("virtual list keeps compact summary and restored context as separate rows", () => {
