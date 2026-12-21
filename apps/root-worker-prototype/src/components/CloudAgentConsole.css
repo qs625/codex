@@ -665,6 +665,7 @@
 
 .cloud-agent-sidebar-row:hover + .cloud-agent-sidebar-delete,
 .cloud-agent-sidebar-row:focus-visible + .cloud-agent-sidebar-delete,
+.cloud-agent-sidebar-delete:hover,
 .cloud-agent-sidebar-delete:focus-visible {
   opacity: 1;
   pointer-events: auto;
