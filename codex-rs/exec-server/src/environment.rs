@@ -64,6 +64,7 @@ impl EnvironmentManagerArgs {
 
 impl EnvironmentManager {
     /// Builds a test-only manager without configured sandbox helper paths.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn default_for_tests() -> Self {
         Self {
             default_environment: Some(LOCAL_ENVIRONMENT_ID.to_string()),
@@ -76,6 +77,7 @@ impl EnvironmentManager {
     }
 
     /// Builds a test-only manager with environment access disabled.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn disabled_for_tests(local_runtime_paths: ExecServerRuntimePaths) -> Self {
         Self {
             default_environment: None,
@@ -85,6 +87,7 @@ impl EnvironmentManager {
     }
 
     /// Builds a test-only manager from a raw exec-server URL value.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn create_for_tests(
         exec_server_url: Option<String>,
         local_runtime_paths: ExecServerRuntimePaths,
@@ -138,6 +141,7 @@ impl EnvironmentManager {
 
     /// Builds a test-only manager that keeps the provider default while also
     /// allowing tests to select the local environment explicitly.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn create_for_tests_with_local(
         exec_server_url: Option<String>,
         local_runtime_paths: ExecServerRuntimePaths,
@@ -339,6 +343,7 @@ pub struct Environment {
 
 impl Environment {
     /// Builds a test-only local environment without configured sandbox helper paths.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn default_for_tests() -> Self {
         Self {
             exec_server_url: None,
@@ -365,20 +370,6 @@ impl Environment {
         exec_server_url: Option<String>,
         local_runtime_paths: ExecServerRuntimePaths,
     ) -> Result<Self, ExecServerError> {
-        Self::create_inner(exec_server_url, Some(local_runtime_paths))
-    }
-
-    /// Builds a test-only environment without configured sandbox helper paths.
-    pub fn create_for_tests(exec_server_url: Option<String>) -> Result<Self, ExecServerError> {
-        Self::create_inner(exec_server_url, /*local_runtime_paths*/ None)
-    }
-
-    /// Builds an environment from the raw `CODEX_EXEC_SERVER_URL` value and
-    /// local runtime paths used when creating local filesystem helpers.
-    fn create_inner(
-        exec_server_url: Option<String>,
-        local_runtime_paths: Option<ExecServerRuntimePaths>,
-    ) -> Result<Self, ExecServerError> {
         let (exec_server_url, disabled) = normalize_exec_server_url(exec_server_url);
         if disabled {
             return Err(ExecServerError::Protocol(
@@ -387,11 +378,28 @@ impl Environment {
         }
 
         Ok(match exec_server_url {
-            Some(exec_server_url) => Self::remote_inner(exec_server_url, local_runtime_paths),
-            None => match local_runtime_paths {
-                Some(local_runtime_paths) => Self::local(local_runtime_paths),
-                None => Self::default_for_tests(),
-            },
+            Some(exec_server_url) => {
+                Self::remote_inner(exec_server_url, Some(local_runtime_paths))
+            }
+            None => Self::local(local_runtime_paths),
+        })
+    }
+
+    /// Builds a test-only environment without configured sandbox helper paths.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn create_for_tests(exec_server_url: Option<String>) -> Result<Self, ExecServerError> {
+        let (exec_server_url, disabled) = normalize_exec_server_url(exec_server_url);
+        if disabled {
+            return Err(ExecServerError::Protocol(
+                "disabled mode does not create an Environment".to_string(),
+            ));
+        }
+
+        Ok(match exec_server_url {
+            Some(exec_server_url) => {
+                Self::remote_inner(exec_server_url, /*local_runtime_paths*/ None)
+            }
+            None => Self::default_for_tests(),
         })
     }
 

@@ -12,6 +12,9 @@ name = "context_manager"
 path = "src/lib.rs"
 doctest = false
 
+[features]
+test-support = []
+
 [dependencies]
 skill-service-api = { workspace = true }
 permissions-service-api = { workspace = true }

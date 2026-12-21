@@ -26,7 +26,7 @@ skill-service-api = { workspace = true }
 extension-api = { workspace = true }
 permissions-service = { workspace = true }
 exec-server-api = { workspace = true }
-exec-server = { workspace = true }
+exec-server = { workspace = true, features = ["test-support"] }
 features = { workspace = true }
 goal-service = { workspace = true }
 file-system = { workspace = true }

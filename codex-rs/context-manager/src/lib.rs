@@ -23,6 +23,7 @@ pub use contextual_user_message::parse_visible_hook_prompt_message;
 pub use fragment::ContextualUserFragment;
 pub use history::ContextManager;
 pub use history::ReferenceUserInstructionsView;
+#[cfg(any(test, feature = "test-support"))]
 pub use history::TotalTokenUsageBreakdown;
 pub use history::TokenUsageEstimate;
 pub use history::estimate_response_item_byte_costs;

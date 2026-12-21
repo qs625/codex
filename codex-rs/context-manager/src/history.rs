@@ -155,6 +155,7 @@ fn slim_turn_context_item(item: &TurnContextItem) -> TurnContextItem {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TotalTokenUsageBreakdown {
     pub last_api_response_total_tokens: i64,
@@ -557,6 +558,7 @@ impl ContextManager {
     /// call as missing, synthesize an `aborted` output, and report an error.
     /// Callers that need a model-valid request must keep using
     /// [`Self::for_prompt`]; settled-history semantics are unchanged.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn model_visible_items_for_scan(
         self,
         input_modalities: &[InputModality],
@@ -710,6 +712,7 @@ impl ContextManager {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn remove_last_item(&mut self) -> bool {
         if let Some(removed) = self.items.pop() {
             self.last_token_usage_history_len = None;
@@ -991,6 +994,7 @@ impl ContextManager {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn get_total_token_usage_breakdown(&self) -> TotalTokenUsageBreakdown {
         let last_usage = self
             .token_info
