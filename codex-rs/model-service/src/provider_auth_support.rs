@@ -22,14 +22,17 @@ pub(crate) fn auth_manager_for_provider(
 #[cfg(test)]
 mod tests {
     use model_service_api::WireApi;
-    use model_service_api::create_oss_provider_with_base_url;
 
     use super::*;
 
     #[test]
     fn unauthenticated_auth_provider_adds_no_headers() {
-        let provider =
-            create_oss_provider_with_base_url("http://localhost:11434/v1", WireApi::Responses);
+        let provider = ModelProviderInfo {
+            name: "Local".into(),
+            base_url: Some("http://localhost:11434/v1".into()),
+            wire_api: WireApi::Responses,
+            ..ModelProviderInfo::default()
+        };
         let auth = resolve_provider_auth(/*auth*/ None, &provider).expect("auth should resolve");
 
         assert!(auth.to_auth_headers().is_empty());

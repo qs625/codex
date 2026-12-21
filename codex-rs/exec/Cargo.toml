@@ -34,10 +34,8 @@ permissions-service = { workspace = true }
 feedback = { workspace = true }
 features = { workspace = true }
 git-info = { workspace = true }
-lmstudio = { workspace = true }
 login = { workspace = true }
 model-service-api = { workspace = true }
-ollama = { workspace = true }
 otel = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }

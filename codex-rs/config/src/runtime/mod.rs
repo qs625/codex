@@ -1,5 +1,4 @@
 use crate::CloudRequirementsLoader;
-use crate::editing::ConfigEdit;
 use crate::editing::ConfigEditsBuilder;
 use crate::loader::ConfigLayerLoadRequest;
 use crate::loader::ConfigLayerLoader;
@@ -56,15 +55,12 @@ use utils_absolute_path::normalize_for_native_workdir;
 use command_service_api::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
 use mcp_types::McpConfig;
 use memory_service_api::memory_root;
-use model_service_api::LEGACY_OLLAMA_CHAT_PROVIDER_ID;
 use model_service_api::ModelMetadataOverride;
 use model_service_api::ModelOptionToml;
 use model_service_api::ModelsManagerConfig;
-use model_service_api::OLLAMA_CHAT_PROVIDER_REMOVED_ERROR;
 use model_service_api::built_in_model_providers;
 use model_service_api::merge_configured_model_providers;
 use model_service_api::validate_model_providers;
-use model_service_api::validate_oss_provider;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::Personality;
 use protocol::config_types::ProfileV2Name;
@@ -334,20 +330,6 @@ pub fn set_project_trust_level(
         .apply_blocking()
 }
 
-/// Save the default OSS provider preference to config.toml
-pub fn set_default_oss_provider(codex_home: &Path, provider: &str) -> std::io::Result<()> {
-    validate_oss_provider(provider)?;
-    let edits = [ConfigEdit::set_string_path(
-        vec!["oss_provider".to_string()],
-        provider,
-    )];
-
-    ConfigEditsBuilder::new(codex_home)
-        .with_edits(edits)
-        .apply_blocking()
-        .map_err(|err| std::io::Error::other(format!("failed to persist config.toml: {err}")))
-}
-
 /// Optional overrides for user configuration (e.g., from CLI flags).
 #[derive(Default, Debug, Clone)]
 pub struct ConfigOverrides {
@@ -384,34 +366,6 @@ pub struct ConfigOverrides {
 fn dedupe_absolute_paths(paths: &mut Vec<AbsolutePathBuf>) {
     let mut seen = HashSet::new();
     paths.retain(|path| seen.insert(path.clone()));
-}
-
-/// Resolves the OSS provider from CLI override, profile config, or global config.
-/// Returns `None` if no provider is configured at any level.
-pub fn resolve_oss_provider(
-    explicit_provider: Option<&str>,
-    config_toml: &ConfigToml,
-    config_profile: Option<String>,
-) -> Option<String> {
-    if let Some(provider) = explicit_provider {
-        // Explicit provider specified (e.g., via --local-provider)
-        Some(provider.to_string())
-    } else {
-        // Check profile config first, then global config
-        let profile = config_toml.get_config_profile(config_profile).ok();
-        if let Some(profile) = &profile {
-            // Check if profile has an oss provider
-            if let Some(profile_oss_provider) = &profile.oss_provider {
-                Some(profile_oss_provider.clone())
-            }
-            // If not then check if the toml has an oss provider
-            else {
-                config_toml.oss_provider.clone()
-            }
-        } else {
-            config_toml.oss_provider.clone()
-        }
-    }
 }
 
 fn guardian_policy_config_from_requirements(

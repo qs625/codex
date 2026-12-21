@@ -108,9 +108,6 @@ const UNSET_VALUE = "__codex_unset__";
 const BUILT_IN_PROVIDER_IDS = new Set([
   "openai",
   "amazon-bedrock",
-  "ollama",
-  "ollama-chat",
-  "lmstudio",
 ]);
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 const WIRE_API_OPTIONS = new Set([

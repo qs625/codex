@@ -3505,10 +3505,8 @@ dependencies = [
  "feedback",
  "git-info",
  "libc",
- "lmstudio",
  "login",
  "model-service-api",
- "ollama",
  "opentelemetry",
  "opentelemetry_sdk",
  "otel",
@@ -6452,20 +6450,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
-name = "lmstudio"
-version = "0.0.0"
-dependencies = [
- "model-service-api",
- "reqwest",
- "serde_json",
- "thread-service",
- "tokio",
- "tracing",
- "which 8.0.0",
- "wiremock",
-]
-
-[[package]]
 name = "local-waker"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7565,25 +7549,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "12f40cff3dde1b6087cc5d5f5d4d65712f34016a03ed60e9c08dcc392736b5b7"
 dependencies = [
  "asn1-rs",
-]
-
-[[package]]
-name = "ollama"
-version = "0.0.0"
-dependencies = [
- "assert_matches",
- "async-stream",
- "bytes",
- "futures",
- "model-service-api",
- "pretty_assertions",
- "reqwest",
- "semver",
- "serde_json",
- "thread-service",
- "tokio",
- "tracing",
- "wiremock",
 ]
 
 [[package]]

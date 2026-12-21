@@ -9,7 +9,6 @@ mod event_processor;
 mod event_processor_with_human_output;
 pub(crate) mod event_processor_with_jsonl_output;
 pub(crate) mod exec_events;
-mod oss_providers;
 pub(crate) mod sandbox_summary;
 
 use app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
@@ -61,8 +60,6 @@ use login::AuthConfig;
 use login::default_client::set_default_client_residency_requirement;
 use login::default_client::set_default_originator;
 use login::enforce_login_restrictions;
-use oss_providers::ensure_oss_provider_ready;
-use oss_providers::get_default_model_for_oss_provider;
 use otel::set_parent_from_context;
 use otel::traceparent_context_from_env;
 use utils_absolute_path::AbsolutePathBuf;
@@ -111,8 +108,6 @@ pub use exec_events::TurnFailedEvent;
 pub use exec_events::TurnStartedEvent;
 pub use exec_events::Usage;
 pub use exec_events::WebSearchItem;
-use model_service_api::LMSTUDIO_OSS_PROVIDER_ID;
-use model_service_api::OLLAMA_OSS_PROVIDER_ID;
 use permissions_service::check_execpolicy_for_warnings;
 use permissions_service::format_exec_policy_error_with_source;
 use protocol::SessionId;
@@ -142,12 +137,10 @@ use thread_service::config::ConfigBuilder;
 use thread_service::config::ConfigOverrides;
 use thread_service::config::find_codex_home;
 use thread_service::config::load_config_as_toml_with_cli_and_load_options_and_layer_loader;
-use thread_service::config::resolve_oss_provider;
 use thread_service::config::resolve_profile_v2_config_path;
 use thread_service::path_utils;
 use tokio::sync::mpsc;
 use tracing::Instrument;
-use tracing::error;
 use tracing::field;
 use tracing::info;
 use tracing::info_span;
@@ -214,8 +207,6 @@ struct ExecRunArgs {
     images: Vec<PathBuf>,
     json_mode: bool,
     last_message_file: Option<PathBuf>,
-    model_provider: Option<String>,
-    oss: bool,
     output_schema_path: Option<PathBuf>,
     prompt: Option<String>,
     skip_git_repo_check: bool,
@@ -268,8 +259,6 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     let SharedCliOptions {
         images,
         model: model_cli_arg,
-        oss,
-        oss_provider,
         config_profile,
         config_profile_v2,
         sandbox_mode: sandbox_mode_cli_arg,
@@ -382,39 +371,9 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     let run_loader_overrides = loader_overrides.clone();
     let run_cloud_requirements = cloud_requirements.clone();
 
-    let model_provider = if oss {
-        let resolved = resolve_oss_provider(
-            oss_provider.as_deref(),
-            &config_toml,
-            config_profile.clone(),
-        );
-
-        if let Some(provider) = resolved {
-            Some(provider)
-        } else {
-            return Err(anyhow::anyhow!(
-                "No default OSS provider configured. Use --local-provider=provider or set oss_provider to one of: {LMSTUDIO_OSS_PROVIDER_ID}, {OLLAMA_OSS_PROVIDER_ID} in config.toml"
-            ));
-        }
-    } else {
-        None // No OSS mode enabled
-    };
-
-    // When using `--oss`, let the bootstrapper pick the model based on selected provider
-    let model = if let Some(model) = model_cli_arg {
-        Some(model)
-    } else if oss {
-        model_provider
-            .as_ref()
-            .and_then(|provider_id| get_default_model_for_oss_provider(provider_id))
-            .map(std::borrow::ToOwned::to_owned)
-    } else {
-        None // No model specified, will use the default.
-    };
-
     // Load configuration and determine approval policy
     let overrides = ConfigOverrides {
-        model,
+        model: model_cli_arg,
         review_model: None,
         config_profile,
         // Default to never ask for approvals in headless mode. Feature flags can override.
@@ -425,7 +384,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         default_permissions: None,
         cwd: resolved_cwd,
         workspace_roots: None,
-        model_provider: model_provider.clone(),
+        model_provider: None,
         service_tier: None,
         codex_self_exe: arg0_paths.codex_self_exe.clone(),
         codex_linux_sandbox_exe: arg0_paths.codex_linux_sandbox_exe.clone(),
@@ -435,7 +394,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         developer_instructions: None,
         personality: None,
         compact_prompt: None,
-        show_raw_agent_reasoning: oss.then_some(true),
+        show_raw_agent_reasoning: None,
         tools_web_search_request: None,
         ephemeral: ephemeral.then_some(true),
         bypass_hook_trust: bypass_hook_trust.then_some(true),
@@ -569,8 +528,6 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         images,
         json_mode,
         last_message_file,
-        model_provider,
-        oss,
         output_schema_path,
         prompt,
         skip_git_repo_check,
@@ -591,8 +548,6 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
         images,
         json_mode,
         last_message_file,
-        model_provider,
-        oss,
         output_schema_path,
         prompt,
         skip_git_repo_check,
@@ -607,27 +562,6 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
             last_message_file.clone(),
         )),
     };
-    if oss {
-        // We're in the oss section, so provider_id should be Some
-        // Let's handle None case gracefully though just in case
-        let provider_id = match model_provider.as_ref() {
-            Some(id) => id,
-            None => {
-                error!("OSS provider unexpectedly not set when oss flag is used");
-                return Err(anyhow::anyhow!(
-                    "OSS provider not set but oss flag was used"
-                ));
-            }
-        };
-        ensure_oss_provider_ready(
-            provider_id,
-            config.model.as_deref(),
-            &config.model_providers,
-        )
-        .await
-        .map_err(|e| anyhow::anyhow!("OSS setup failed: {e}"))?;
-    }
-
     let default_cwd = config.cwd.to_path_buf();
     let default_approval_policy = config.permissions.approval_policy.value();
     let default_effort = config.model_reasoning_effort.clone();
