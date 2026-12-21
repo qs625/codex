@@ -48,8 +48,6 @@ exec-server = { workspace = true }
 exec-server-api = { workspace = true }
 permissions-service = { workspace = true }
 extension-api = { workspace = true }
-external-agent-migration = { workspace = true }
-external-agent-sessions = { workspace = true }
 features = { workspace = true }
 file-subscription = { workspace = true }
 file-watcher = { workspace = true }
