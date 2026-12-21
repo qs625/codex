@@ -194,38 +194,16 @@ function createCloudAgentApi(options = {}) {
       }
       return { ok: true, structured: response.data, content: [] };
     },
-    // TRAE builtin model catalog served by the control service's model proxy.
-    // The proxy answers in the OpenAI list shape: { object: "list", data: [...] }.
-    // Only the non-secret catalog fields the wizard needs are projected.
+    // TRAE builtin model catalog served by the control service's model proxy
+    // (GET /api/model-proxy/v1/models). The response body is passed through
+    // verbatim: this process only handles HTTP and typed ok/error results; the
+    // renderer bridge owns the single catalog normalization layer.
     listBuiltinModels: async () => {
       const response = await call("/api/model-proxy/v1/models");
       if (!response.ok) {
         return response;
       }
-      const raw = Array.isArray(response.data?.data)
-        ? response.data.data
-        : Array.isArray(response.data?.models)
-          ? response.data.models
-          : [];
-      const models = raw
-        .map((item) => {
-          const id = trimmed(item?.id);
-          if (!id) {
-            return null;
-          }
-          return {
-            id,
-            displayName: trimmed(item?.display_name) || id,
-            contextWindow: Number.isFinite(item?.context_window)
-              ? item.context_window
-              : null,
-            maxContextWindow: Number.isFinite(item?.max_context_window)
-              ? item.max_context_window
-              : null,
-          };
-        })
-        .filter(Boolean);
-      return { ok: true, structured: { models }, content: [] };
+      return { ok: true, structured: response.data, content: [] };
     },
     spawnInstance: async (input) => {
       const botSetupId = trimmed(input?.botSetupId);

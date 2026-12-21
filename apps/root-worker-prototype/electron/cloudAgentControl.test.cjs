@@ -283,45 +283,43 @@ test("spawnInstance omits blank model fields and non-positive contextWindow", as
   assert.equal("contextWindow" in body, false);
 });
 
-test("listBuiltinModels maps the model proxy catalog and drops empty ids", async () => {
-  const { requests, fetchImpl } = recordingFetch(
-    jsonResponse({
-      object: "list",
-      data: [
-        {
-          id: "trae-pro",
-          display_name: "TRAE Pro",
-          context_window: 128000,
-          max_context_window: 256000,
-        },
-        { id: "trae-lite" },
-        { id: "  ", display_name: "Broken" },
-      ],
-      models: [],
-    }),
-  );
-  const result = await apiWithSession(fetchImpl).listBuiltinModels();
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.structured, {
-    models: [
+test("listBuiltinModels passes the model proxy body through verbatim", async () => {
+  const body = {
+    object: "list",
+    data: [
       {
         id: "trae-pro",
-        displayName: "TRAE Pro",
-        contextWindow: 128000,
-        maxContextWindow: 256000,
+        display_name: "TRAE Pro",
+        context_window: 128000,
+        max_context_window: 256000,
       },
-      {
-        id: "trae-lite",
-        displayName: "trae-lite",
-        contextWindow: null,
-        maxContextWindow: null,
-      },
+      { id: "trae-lite" },
+      { id: "  ", display_name: "Broken" },
     ],
-  });
+    models: [],
+    extra: { untouched: true },
+  };
+  const { requests, fetchImpl } = recordingFetch(jsonResponse(body));
+  const result = await apiWithSession(fetchImpl).listBuiltinModels();
+  assert.equal(result.ok, true);
+  // No projection happens in electron: the renderer bridge owns normalization.
+  assert.deepEqual(result.structured, body);
   assert.deepEqual(result.content, []);
   assert.equal(requests[0].url, "https://control.example/morpheus/api/model-proxy/v1/models");
   assert.equal(requests[0].init.method, "GET");
   assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+});
+
+test("listBuiltinModels passes a non-array / missing body through without inventing a catalog", async () => {
+  const passthrough = await apiWithSession(async () =>
+    jsonResponse({ unexpected: true }),
+  ).listBuiltinModels();
+  assert.equal(passthrough.ok, true);
+  assert.deepEqual(passthrough.structured, { unexpected: true });
+
+  const empty = await apiWithSession(async () => jsonResponse({})).listBuiltinModels();
+  assert.equal(empty.ok, true);
+  assert.deepEqual(empty.structured, {});
 });
 
 test("listBuiltinModels passes typed control-service failures through", async () => {

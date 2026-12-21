@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { createCloudAgentBridgeApi } from "./cloudAgentBridge";
+import { createCloudAgentBridgeApi, normalizeBuiltinModelList } from "./cloudAgentBridge";
 
 test("deleteInstance maps a successful bridge delete to {threadId, deleted}", async () => {
   const calls: string[] = [];
@@ -174,17 +174,98 @@ test("spawnInstance omits status when a legacy bridge returns only threadId", as
   }
 });
 
-test("listBuiltinModels normalizes the catalog and drops empty ids", async () => {
+test("normalizeBuiltinModelList accepts data[] and models[] envelopes and both field casings", () => {
+  assert.deepEqual(
+    normalizeBuiltinModelList({
+      object: "list",
+      data: [
+        {
+          id: "trae-pro",
+          display_name: "TRAE Pro",
+          context_window: 128000,
+          max_context_window: 256000,
+        },
+        {
+          id: "trae-air",
+          displayName: "TRAE Air",
+          contextWindow: 64000,
+          maxContextWindow: 128000,
+        },
+        { id: "trae-lite" },
+        { id: "  ", display_name: "Broken" },
+        null,
+        "not-an-object",
+      ],
+    }),
+    [
+      {
+        id: "trae-pro",
+        displayName: "TRAE Pro",
+        contextWindow: 128000,
+        maxContextWindow: 256000,
+      },
+      {
+        id: "trae-air",
+        displayName: "TRAE Air",
+        contextWindow: 64000,
+        maxContextWindow: 128000,
+      },
+      {
+        id: "trae-lite",
+        displayName: "trae-lite",
+        contextWindow: null,
+        maxContextWindow: null,
+      },
+    ],
+  );
+
+  // { models: [...] } is accepted too (pre-bridge envelope).
+  assert.deepEqual(
+    normalizeBuiltinModelList({
+      models: [{ id: " m-1 ", displayName: "  Model 1  ", contextWindow: 0, maxContextWindow: 1024 }],
+    }),
+    [
+      {
+        id: "m-1",
+        displayName: "Model 1",
+        contextWindow: 0,
+        maxContextWindow: 1024,
+      },
+    ],
+  );
+});
+
+test("normalizeBuiltinModelList handles bare arrays, missing numbers, and empty/malformed payloads", () => {
+  assert.deepEqual(
+    normalizeBuiltinModelList([
+      { id: "a", contextWindow: Number.NaN },
+      { id: "b", context_window: "128000" },
+      { id: "c", display_name: "   " },
+    ]),
+    [
+      { id: "a", displayName: "a", contextWindow: null, maxContextWindow: null },
+      { id: "b", displayName: "b", contextWindow: null, maxContextWindow: null },
+      { id: "c", displayName: "c", contextWindow: null, maxContextWindow: null },
+    ],
+  );
+  assert.deepEqual(normalizeBuiltinModelList(null), []);
+  assert.deepEqual(normalizeBuiltinModelList(undefined), []);
+  assert.deepEqual(normalizeBuiltinModelList({}), []);
+  assert.deepEqual(normalizeBuiltinModelList({ data: "nope" }), []);
+});
+
+test("listBuiltinModels normalizes the passthrough proxy catalog and drops empty ids", async () => {
   const api = createCloudAgentBridgeApi({
     listCloudAgentBuiltinModels: async () => ({
       ok: true,
       structured: {
-        models: [
+        object: "list",
+        data: [
           {
             id: "trae-pro",
-            displayName: "TRAE Pro",
-            contextWindow: 128000,
-            maxContextWindow: 256000,
+            display_name: "TRAE Pro",
+            context_window: 128000,
+            max_context_window: 256000,
           },
           { id: "trae-lite", displayName: "", contextWindow: null, maxContextWindow: null },
           { id: "   ", displayName: "broken" },
