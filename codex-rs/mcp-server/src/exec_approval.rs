@@ -110,33 +110,175 @@ async fn on_exec_approval_response(
     receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
     codex: Arc<SessionThread>,
 ) {
+    submit_exec_approval_response(approval_id, event_id, receiver, |op| {
+        let codex = Arc::clone(&codex);
+        async move { codex.submit(op).await }
+    })
+    .await;
+}
+
+/// Resolves the MCP client's response into a decision and always submits it, so
+/// a closed response channel cannot leave the exec approval pending forever.
+async fn submit_exec_approval_response<F, Fut>(
+    approval_id: String,
+    event_id: String,
+    receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
+    submit: F,
+) where
+    F: FnOnce(Op) -> Fut,
+    Fut: std::future::Future<Output = Result<String, protocol::error::ProtocolErr>>,
+{
+    let decision = resolve_exec_approval_decision(receiver).await;
+    if let Err(err) = submit(Op::ExecApproval {
+        id: approval_id,
+        turn_id: Some(event_id),
+        decision,
+    })
+    .await
+    {
+    error!("failed to submit ExecApproval: {err}");
+    }
+}
+
+/// Turns the MCP client's response channel outcome into the decision to submit.
+///
+/// A closed/dropped response channel means the client never answered; we deny
+/// the request to be conservative so the pending approval does not hang, which
+/// mirrors `patch_approval.rs`. An undeserializable payload is also denied.
+async fn resolve_exec_approval_decision(
+    receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
+) -> ReviewDecision {
     let response = receiver.await;
     let value = match response {
         Ok(value) => value,
         Err(err) => {
             error!("request failed: {err:?}");
-            return;
+            return ReviewDecision::Denied;
         }
     };
 
     // Try to deserialize `value` and then make the appropriate call to `codex`.
-    let response = serde_json::from_value::<ExecApprovalResponse>(value).unwrap_or_else(|err| {
-        error!("failed to deserialize ExecApprovalResponse: {err}");
-        // If we cannot deserialize the response, we deny the request to be
-        // conservative.
-        ExecApprovalResponse {
-            decision: ReviewDecision::Denied,
-        }
-    });
-
-    if let Err(err) = codex
-        .submit(Op::ExecApproval {
-            id: approval_id,
-            turn_id: Some(event_id),
-            decision: response.decision,
+    serde_json::from_value::<ExecApprovalResponse>(value)
+        .map(|response| response.decision)
+        .unwrap_or_else(|err| {
+            error!("failed to deserialize ExecApprovalResponse: {err}");
+            // If we cannot deserialize the response, we deny the request to be
+            // conservative.
+            ReviewDecision::Denied
         })
-        .await
-    {
-        error!("failed to submit ExecApproval: {err}");
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::error::ProtocolResult;
+    use pretty_assertions::assert_eq;
+    use std::sync::Mutex as StdMutex;
+
+    #[derive(Default)]
+    struct RecordedOps {
+        ops: Vec<Op>,
+        fail_submit: bool,
+    }
+
+    async fn submit_and_record(
+        recorded: Arc<StdMutex<RecordedOps>>,
+        op: Op,
+    ) -> ProtocolResult<String> {
+        let mut guard = recorded.lock().expect("recorded ops mutex poisoned");
+        if guard.fail_submit {
+            return Err(protocol::error::ProtocolErr::InternalAgentDied);
+        }
+        guard.ops.push(op);
+        Ok("submission-id".to_string())
+    }
+
+    #[tokio::test]
+    async fn closed_exec_approval_response_channel_submits_denied() {
+        let recorded = Arc::new(StdMutex::new(RecordedOps::default()));
+        let (tx, rx) = tokio::sync::oneshot::channel::<serde_json::Value>();
+        drop(tx);
+        let recorder = Arc::clone(&recorded);
+        submit_exec_approval_response(
+            "approval-1".to_string(),
+            "event-1".to_string(),
+            rx,
+            move |op| submit_and_record(recorder, op),
+        )
+        .await;
+        assert_eq!(
+            recorded.lock().unwrap().ops,
+            vec![Op::ExecApproval {
+                id: "approval-1".to_string(),
+                turn_id: Some("event-1".to_string()),
+                decision: ReviewDecision::Denied,
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn closed_response_channel_logs_instead_of_panicking_when_submit_fails() {
+        let recorded = Arc::new(StdMutex::new(RecordedOps {
+            ops: Vec::new(),
+            fail_submit: true,
+        }));
+        let (tx, rx) = tokio::sync::oneshot::channel::<serde_json::Value>();
+        drop(tx);
+        let recorder = Arc::clone(&recorded);
+        submit_exec_approval_response(
+            "approval-1".to_string(),
+            "event-1".to_string(),
+            rx,
+            move |op| submit_and_record(recorder, op),
+        )
+        .await;
+        assert!(recorded.lock().unwrap().ops.is_empty());
+    }
+
+    #[tokio::test]
+    async fn answered_response_channel_submits_the_reported_decision() {
+        let recorded = Arc::new(StdMutex::new(RecordedOps::default()));
+        let (tx, rx) = tokio::sync::oneshot::channel::<serde_json::Value>();
+        tx.send(json!({"decision": "approved"})).unwrap();
+        let recorder = Arc::clone(&recorded);
+        submit_exec_approval_response(
+            "approval-2".to_string(),
+            "event-2".to_string(),
+            rx,
+            move |op| submit_and_record(recorder, op),
+        )
+        .await;
+        assert_eq!(
+            recorded.lock().unwrap().ops,
+            vec![Op::ExecApproval {
+                id: "approval-2".to_string(),
+                turn_id: Some("event-2".to_string()),
+                decision: ReviewDecision::Approved,
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn malformed_response_payload_submits_denied() {
+        let recorded = Arc::new(StdMutex::new(RecordedOps::default()));
+        let (tx, rx) = tokio::sync::oneshot::channel::<serde_json::Value>();
+        tx.send(json!({"not_a_decision": true})).unwrap();
+        let recorder = Arc::clone(&recorded);
+        submit_exec_approval_response(
+            "approval-3".to_string(),
+            "event-3".to_string(),
+            rx,
+            move |op| submit_and_record(recorder, op),
+        )
+        .await;
+        assert_eq!(
+            recorded.lock().unwrap().ops,
+            vec![Op::ExecApproval {
+                id: "approval-3".to_string(),
+                turn_id: Some("event-3".to_string()),
+                decision: ReviewDecision::Denied,
+            }]
+        );
     }
 }
