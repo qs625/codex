@@ -9,6 +9,7 @@
 // ticket surfaces as a typed connection failure rather than a silent retry.
 
 const { errorMessage } = require("./errorMessage.cjs");
+const { handleRpcMessage } = require("./appServerRpcMessage.cjs");
 
 const { EventEmitter } = require("node:events");
 
@@ -331,73 +332,7 @@ class RemoteAppServerClient extends EventEmitter {
   }
 
   handleMessage(message) {
-    if (!message || typeof message !== "object") {
-      return;
-    }
-
-    if (
-      (typeof message.id === "number" || typeof message.id === "string") &&
-      typeof message.method === "string"
-    ) {
-      this.emit("request", {
-        id: message.id,
-        method: message.method,
-        params: message.params,
-      });
-      return;
-    }
-
-    if (
-      typeof message.id === "number" &&
-      Object.prototype.hasOwnProperty.call(message, "result")
-    ) {
-      const pending = this.pending.get(message.id);
-      if (!pending) {
-        return;
-      }
-      this.pending.delete(message.id);
-      pending.resolve(message.result);
-      return;
-    }
-
-    if (
-      typeof message.id === "number" &&
-      Object.prototype.hasOwnProperty.call(message, "error")
-    ) {
-      const pending = this.pending.get(message.id);
-      if (!pending) {
-        return;
-      }
-      this.pending.delete(message.id);
-      const errorPayload = message.error ?? {};
-      const error = new Error(
-        `remote app-server request failed (${errorPayload.code ?? "unknown"}): ${errorPayload.message ?? "unknown error"}`,
-      );
-      error.rpcCode = errorPayload.code;
-      error.rpcMessage = errorPayload.message;
-      const configCode = errorPayload.data?.config_write_error_code;
-      if (
-        [
-          "configLayerReadonly",
-          "configVersionConflict",
-          "configValidationError",
-          "configPathNotFound",
-          "configSchemaUnknownKey",
-          "userLayerNotFound",
-        ].includes(configCode)
-      ) {
-        error.configWriteErrorCode = configCode;
-      }
-      pending.reject(error);
-      return;
-    }
-
-    if (typeof message.method === "string") {
-      this.emit("notification", {
-        method: message.method,
-        params: message.params,
-      });
-    }
+    handleRpcMessage(this, message, "remote app-server");
   }
 }
 
