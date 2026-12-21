@@ -12,6 +12,9 @@ path = "src/lib.rs"
 [lints]
 workspace = true
 
+[features]
+test-support = []
+
 [dependencies]
 utils-absolute-path = { workspace = true }
 anyhow = { workspace = true }

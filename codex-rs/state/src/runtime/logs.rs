@@ -465,6 +465,7 @@ ORDER BY ts DESC, ts_nanos DESC, id DESC
     }
 
     /// Query per-thread feedback logs, capped to the per-thread SQLite retention budget.
+    #[cfg(test)]
     pub async fn query_feedback_logs(&self, thread_id: &str) -> anyhow::Result<Vec<u8>> {
         self.query_feedback_logs_for_threads(&[thread_id]).await
     }
