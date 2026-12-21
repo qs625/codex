@@ -12,6 +12,9 @@ doctest = false
 [lints]
 workspace = true
 
+[features]
+test-support = []
+
 [dependencies]
 utils-absolute-path = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
