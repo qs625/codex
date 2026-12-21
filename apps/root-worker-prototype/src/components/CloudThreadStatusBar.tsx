@@ -172,10 +172,7 @@ export function CloudThreadStatusBar({
 
   const isDisconnected = current.status === "disconnected";
   const reason = current.reason
-    ? t(
-        cloudConnectionReasonKey(current.reason) as Parameters<typeof t>[0],
-        {} as never,
-      )
+    ? t(cloudConnectionReasonKey(current.reason))
     : "";
   return (
     <div

@@ -13,8 +13,6 @@ import {
   normalizeRow,
   type CloudAgentRow,
 } from "./cloudAgent";
-import { cloudAgentFailureCopyKey } from "./cloudAgentFailure";
-import { en as cloudAgentEn, zhCN as cloudAgentZh } from "../i18n/catalogs/cloudAgent";
 
 function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
   return {
@@ -177,21 +175,6 @@ test("helpers: name validation and countdown", () => {
   assert.equal(isValidAgentName("   "), false);
   assert.equal(isValidAgentName("x".repeat(41)), false);
   assert.equal(formatCountdown(298), "4:58");
-});
-
-test("config failures map to localized copy and unknown codes fall back", () => {
-  assert.equal(cloudAgentFailureCopyKey("not_configured"), "errorNotConfigured");
-  assert.equal(cloudAgentFailureCopyKey("invalid_config"), "errorInvalidConfig");
-  assert.equal(cloudAgentFailureCopyKey("unauthorized"), "errorUnauthorized");
-  assert.equal(cloudAgentFailureCopyKey("session_expired"), "errorSessionExpired");
-  assert.equal(cloudAgentFailureCopyKey("timeout"), null);
-  assert.equal(cloudAgentFailureCopyKey(undefined), null);
-
-  for (const key of ["errorNotConfigured", "errorInvalidConfig", "errorUnauthorized", "errorSessionExpired"] as const) {
-    assert.ok(cloudAgentZh[key].length > 0);
-    assert.ok(cloudAgentEn[key].length > 0);
-    assert.notEqual(cloudAgentZh[key], cloudAgentEn[key]);
-  }
 });
 
 test("cloud rows without parentage stay flat under the virtual root", () => {

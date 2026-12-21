@@ -194,8 +194,7 @@ export function CloudAgentCreateWizard({
         // Preselect the first model so the user can accept the catalog
         // default, while still letting them pick a different one.
         setDraft((current) =>
-          current.builtinModel ||
-          result.data.some((model) => model.id === current.builtinModel)
+          current.builtinModel
             ? current
             : { ...current, builtinModel: result.data[0]?.id ?? "" },
         );
@@ -1194,16 +1193,14 @@ export function UserAuthCard({
   onChange,
   profileName,
   api,
-  compact = false,
 }: {
   auth: CloudAgentDeviceAuth;
   onChange: (auth: CloudAgentDeviceAuth) => void;
   profileName: string;
   api: CloudAgentApi;
-  compact?: boolean;
 }) {
   const { t } = useI18n("cloudAgent");
-  const [expanded, setExpanded] = useState(!compact);
+  const [expanded, setExpanded] = useState(true);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [countdown, setCountdown] = useState(auth.expiresInSec);

@@ -7,7 +7,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type {
   CloudThreadConnectionEvent,
-  CloudThreadConnectionMap,
   CloudThreadConnectionState,
 } from "./cloudThreadConnection";
 import {
@@ -22,8 +21,7 @@ const EMPTY_SNAPSHOT: CloudThreadConnectionSnapshot = {
   threadIds: [],
 };
 
-export type CloudThreadConnections = {
-  connections: CloudThreadConnectionMap;
+type CloudThreadConnections = {
   connectedThreadIds: string[];
   connectionFor: (threadId: string) => CloudThreadConnectionState | undefined;
   connect: (threadId: string) => Promise<CloudThreadConnectOutcome>;
@@ -86,7 +84,6 @@ export function useCloudThreadConnections(
   }, [controller]);
 
   return {
-    connections: snapshot.connections,
     connectedThreadIds: snapshot.threadIds,
     connectionFor,
     connect,

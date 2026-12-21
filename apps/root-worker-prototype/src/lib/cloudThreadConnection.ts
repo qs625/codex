@@ -48,7 +48,7 @@ export type CloudThreadConnectionEvent = {
   reason?: string | null;
 };
 
-export const IDLE_CLOUD_THREAD_CONNECTION: CloudThreadConnectionState = {
+const IDLE_CLOUD_THREAD_CONNECTION: CloudThreadConnectionState = {
   status: "unconnected",
   reason: null,
 };
@@ -60,7 +60,16 @@ function trimmed(value: unknown): string {
 /// Maps a connection failure code to a catalog key in the `cloudAgent`
 /// namespace. Unknown codes fall back to the generic connection failure copy;
 /// the raw message is never shown because it may carry transport details.
-export function cloudConnectionReasonKey(code: unknown): string {
+export type CloudConnectionReasonKey =
+  | "connectionReasonUnreachable"
+  | "connectionReasonTimeout"
+  | "connectionReasonLoginRequired"
+  | "connectionReasonNotConfigured"
+  | "connectionReasonUnsupported"
+  | "connectionReasonClosed"
+  | "connectionReasonGeneric";
+
+export function cloudConnectionReasonKey(code: unknown): CloudConnectionReasonKey {
   const value = trimmed(code);
   switch (value) {
     case "unreachable":

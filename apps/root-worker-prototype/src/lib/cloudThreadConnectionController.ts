@@ -22,8 +22,6 @@ import {
 
 export type CloudThreadBridge = {
   cloudStatus?: () => Promise<{
-    loggedIn?: boolean;
-    username?: string | null;
     threadIds?: string[];
     connections?: Array<{ threadId?: string; connected?: boolean }>;
   }>;
@@ -40,7 +38,6 @@ export type CloudThreadBridge = {
     threadId?: string;
     disconnected?: boolean;
   }>;
-  cloudLogout?: () => Promise<{ ok?: boolean; code?: string; message?: string }>;
 };
 
 export type CloudThreadConnectionSnapshot = {
@@ -53,7 +50,6 @@ export type CloudThreadConnectOutcome = {
   ok: boolean;
   threadId: string;
   code?: string;
-  message?: string;
 };
 
 const EMPTY_SNAPSHOT: CloudThreadConnectionSnapshot = {
@@ -207,7 +203,6 @@ export function createCloudThreadConnectionController(options: {
       ok: false,
       threadId: id,
       code,
-      message: typeof result?.message === "string" ? result.message : undefined,
     };
   }
 
@@ -283,11 +278,6 @@ export function createCloudThreadConnectionController(options: {
     return snapshot.connections[threadId] ?? initialCloudThreadConnection();
   }
 
-  function reset() {
-    generation += 1;
-    publish(EMPTY_SNAPSHOT);
-  }
-
   return {
     connect,
     connectionFor,
@@ -296,6 +286,5 @@ export function createCloudThreadConnectionController(options: {
     getSnapshot: () => snapshot,
     handleConnectionEvent,
     refreshStatus,
-    reset,
   };
 }
