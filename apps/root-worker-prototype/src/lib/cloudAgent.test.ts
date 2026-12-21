@@ -17,30 +17,19 @@ import {
 function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
   return {
     threadId: "thread-0c1f0001",
-    sandboxSessionId: "session-s-8f21abc",
     name: "客服助手",
-    botName: "客服小助手",
-    appId: "cli_a7f3abcd9c",
-    profileName: "morpheus-bot-a7f3",
-    identity: "bot",
     status: "running",
     statusLabel: "运行中",
     userExpiryLabel: "",
-    userExpired: false,
-    createdAt: "1796889065Z",
-    feishuUrl: null,
-    errorCode: "",
     errorMessage: "",
-    messageDelivery: "unknown",
     ...patch,
   };
 }
 
-test("status/identity come from backend fields only, unknown values stay raw", () => {
+test("status comes from backend fields only, unknown values stay raw", () => {
   const running = normalizeRow({ thread_id: "t1", status: "running", identity: "bot" });
   assert.equal(running.status, "running");
   assert.equal(running.statusLabel, "running");
-  assert.equal(running.identity, "bot");
 
   const stopped = normalizeRow({ thread_id: "t2", status: "stopped", identity: "bot" });
   assert.equal(stopped.status, "stopped");
@@ -49,7 +38,6 @@ test("status/identity come from backend fields only, unknown values stay raw", (
   const unknown = normalizeRow({ thread_id: "t3", status: "quarantined", identity: "whatever" });
   assert.equal(unknown.status, "unknown");
   assert.equal(unknown.statusLabel, "quarantined");
-  assert.equal(unknown.identity, "unknown");
 
   // A startup failure must not collapse into "unknown": it drives the failure
   // alert and composer lock.
@@ -87,14 +75,12 @@ test("row errors come from the control service error field, legacy names still w
     error: "sandbox quota exhausted",
   });
   assert.equal(failed.errorMessage, "sandbox quota exhausted");
-  assert.equal(failed.errorCode, "");
   const legacy = normalizeRow({
     thread_id: "thread-l",
     status: "failed",
     error_code: "sandbox_start_failed",
     error_message: "legacy message",
   });
-  assert.equal(legacy.errorCode, "sandbox_start_failed");
   assert.equal(legacy.errorMessage, "legacy message");
   const warning = normalizeRow({ thread_id: "thread-w", status: "running", error: "bot bind failed" });
   assert.equal(warning.status, "running");
@@ -115,11 +101,8 @@ test("normalizeInstance reads the single-instance poll payload and accepts a wra
     created_at: "1796889065Z",
   });
   assert.equal(polled.threadId, "thread-real");
-  assert.equal(polled.spawnId, "spawn-placeholder");
   assert.equal(polled.status, "running");
   assert.equal(polled.error, "");
-  assert.equal(polled.sandboxSessionId, "session-1");
-  assert.equal(polled.endpointUrl, "https://sandbox.example");
 
   const pending = normalizeInstance({
     threadId: "spawn-placeholder",

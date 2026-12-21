@@ -26,15 +26,9 @@ function makeRow(
   return {
     threadId,
     parentThreadId: parentThreadId ?? null,
-    sandboxSessionId: "session",
     name,
-    botName: "bot",
-    appId: "app",
-    profileName: "profile",
-    identity: "bot",
     status: "running",
     statusLabel: "running",
-    createdAt: "2026-12-20T00:00:00Z",
   } as CloudAgentRow;
 }
 

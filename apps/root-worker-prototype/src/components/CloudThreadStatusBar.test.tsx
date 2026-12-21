@@ -12,21 +12,11 @@ import { CloudThreadStatusBar } from "./CloudThreadStatusBar";
 function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
   return {
     threadId: "cloud-thread-1",
-    sandboxSessionId: "sandbox-1",
     name: "客服助手",
-    botName: "bot",
-    appId: "cli_1",
-    profileName: "profile",
-    identity: "bot",
     status: "running",
     statusLabel: "运行中",
     userExpiryLabel: "",
-    userExpired: false,
-    createdAt: "1796889065Z",
-    feishuUrl: null,
-    errorCode: "",
     errorMessage: "",
-    messageDelivery: "unknown",
     ...patch,
   };
 }
