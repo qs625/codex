@@ -1,29 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { configT } from "../i18n/catalogs/config";
 import { useI18n } from "../i18n/react";
+import { requestCloudLogin } from "../lib/cloudLogin";
 import {
   broadcastCloudAuthChanged,
   setCloudAuthStatus,
   useCloudAuthStatus,
 } from "../lib/useCloudAuthStatus";
 import { UserIcon } from "./icons";
-
-export function cloudLoginErrorMessage(code: string | undefined): string {
-  switch (code) {
-    case "timeout":
-      return configT("accountErrorTimeout");
-    case "state_mismatch":
-      return configT("accountErrorStateMismatch");
-    case "open_failed":
-      return configT("accountErrorOpenFailed");
-    case "not_configured":
-      return configT("accountErrorNotConfigured");
-    case "write_failed":
-      return configT("accountErrorWriteFailed");
-    default:
-      return configT("accountErrorGeneric");
-  }
-}
 
 export function ConfigAccount() {
   useI18n("config");
@@ -54,36 +38,16 @@ export function ConfigAccount() {
     const request = ++requestRef.current;
     setPending(true);
     setError(null);
-    const bridge =
-      typeof window === "undefined" ? undefined : window.codexDesktop;
-    if (!bridge?.cloudLogin) {
-      if (request === requestRef.current) {
-        setPending(false);
-        setError(cloudLoginErrorMessage("not_configured"));
-      }
+    const outcome = await requestCloudLogin();
+    if (request !== requestRef.current) {
       return;
     }
-    try {
-      const result = await bridge.cloudLogin();
-      if (request !== requestRef.current) {
-        return;
-      }
-      if (result?.ok) {
-        setPending(false);
-        setCloudAuthStatus({
-          state: "loggedIn",
-          username: result.username?.trim() || null,
-        });
-        broadcastCloudAuthChanged();
-      } else {
-        setPending(false);
-        setError(cloudLoginErrorMessage(result?.code));
-      }
-    } catch {
-      if (request === requestRef.current) {
-        setPending(false);
-        setError(cloudLoginErrorMessage(undefined));
-      }
+    setPending(false);
+    if (outcome.ok) {
+      setCloudAuthStatus({ state: "loggedIn", username: outcome.username });
+      broadcastCloudAuthChanged();
+    } else {
+      setError(outcome.message);
     }
   }
 

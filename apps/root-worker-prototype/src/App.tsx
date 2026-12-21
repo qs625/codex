@@ -53,11 +53,13 @@ import {
   setCloudAuthStatus,
   useCloudAuthStatus,
 } from "./lib/useCloudAuthStatus";
-import { cloudLoginErrorMessage } from "./components/ConfigAccount";
+import { requestCloudLogin } from "./lib/cloudLogin";
 import {
   cloudThreadDisplayName,
   cloudThreadIdSet,
   excludeCloudThreads,
+  isCloudRowPending,
+  isCloudThreadInactive,
   resolveComposerModelCatalogThreadId,
   resolveCloudThreadRowState,
 } from "./lib/cloudThreadConnection";
@@ -590,7 +592,7 @@ function App() {
   useEffect(() => {
     const ids: string[] = [];
     for (const row of cloudAgentSnapshot.rows) {
-      if (row.status !== "pending") {
+      if (!isCloudRowPending(row)) {
         continue;
       }
       const id = (row.spawnId || row.threadId).trim();
@@ -715,7 +717,7 @@ function App() {
       cloudRowByIdRef.current.get(threadId) ??
       cloudRowBySpawnIdRef.current.get(threadId) ??
       null;
-    return row?.status === "pending";
+    return isCloudRowPending(row);
   }, []);
   const cloudAuthRef = useRef(cloudAuth);
   cloudAuthRef.current = cloudAuth;
@@ -736,13 +738,15 @@ function App() {
     : null;
   // A pending spawn's id is a control-plane placeholder: it is not connectable
   // yet and the row's id changes to the real thread id once the sandbox is up.
-  const selectedCloudRowPending = selectedCloudRow?.status === "pending";
   const selectedCloudThread = Boolean(
     selectedThreadId && cloudThreadIds.has(selectedThreadId),
   );
-  const selectedCloudComposerBlocked = useMemo(() => {
+  // One derivation for the selected cloud thread: the connection lookup and
+  // its row state drive the composer lock, the blocked reason, the catalog
+  // source and the status bar, so they can never disagree.
+  const selectedCloudConnectionState = useMemo(() => {
     if (!selectedCloudThread || !selectedThreadId) {
-      return false;
+      return null;
     }
     const connection = cloudThreadConnections.connectionFor(selectedThreadId);
     const state = resolveCloudThreadRowState({
@@ -750,7 +754,7 @@ function App() {
       connection,
       loggedIn: cloudAuth.state === "loggedIn",
     });
-    return !state.canSend;
+    return { connection, state };
   }, [
     cloudAuth.state,
     cloudThreadConnections,
@@ -758,22 +762,17 @@ function App() {
     selectedCloudThread,
     selectedThreadId,
   ]);
+  const selectedCloudComposerBlocked = selectedCloudConnectionState
+    ? !selectedCloudConnectionState.state.canSend
+    : false;
   const selectedCloudComposerBlockedReason = useMemo(() => {
-    if (!selectedCloudThread || !selectedThreadId) {
+    if (!selectedCloudConnectionState) {
       return null;
     }
     if (cloudAuth.state !== "loggedIn") {
       return tCloud("cloudThreadLoginRequired");
     }
-    if (selectedCloudRowPending) {
-      return tCloud("cloudThreadCreatingHint");
-    }
-    const connection = cloudThreadConnections.connectionFor(selectedThreadId);
-    const state = resolveCloudThreadRowState({
-      row: selectedCloudRow,
-      connection,
-      loggedIn: true,
-    });
+    const { state } = selectedCloudConnectionState;
     if (state.readOnly) {
       return tCloud("cloudThreadStoppedHint");
     }
@@ -789,16 +788,11 @@ function App() {
     return tCloud("cloudThreadSendBlockedUnconnected");
   }, [
     cloudAuth.state,
-    selectedCloudRowPending,
-    cloudThreadConnections,
-    selectedCloudRow,
-    selectedCloudThread,
-    selectedThreadId,
+    selectedCloudConnectionState,
     tCloud,
   ]);
-  const selectedCloudConnectionStatus = selectedThreadId
-    ? cloudThreadConnections.connectionFor(selectedThreadId)?.status
-    : undefined;
+  const selectedCloudConnectionStatus =
+    selectedCloudConnectionState?.connection?.status;
   // The composer's model picker must read the catalog of the app-server that
   // owns the selected thread: local threads use the local app-server, a
   // connected cloud thread uses its remote sandbox, and a cloud thread that is
@@ -809,9 +803,7 @@ function App() {
     isCloudThread: selectedCloudThread,
     cloudConnectionStatus: selectedCloudConnectionStatus,
     row: selectedCloudRow,
-    connection: selectedThreadId
-      ? cloudThreadConnections.connectionFor(selectedThreadId)
-      : undefined,
+    connection: selectedCloudConnectionState?.connection,
   });
   useEffect(() => {
     if (selectedCloudConnectionStatus === "connected") {
@@ -3250,7 +3242,7 @@ function App() {
       return;
     }
     const currentRow = cloudRowByIdRef.current.get(threadId) ?? null;
-    if (currentRow?.status === "pending") {
+    if (isCloudRowPending(currentRow)) {
       // Still provisioning: there is no sandbox app-server to connect to yet.
       return;
     }
@@ -3262,11 +3254,7 @@ function App() {
       return;
     }
     const row = cloudRowByIdRef.current.get(threadId) ?? null;
-    if (
-      row?.status === "stopped" ||
-      row?.status === "failed" ||
-      row?.status === "pending"
-    ) {
+    if (isCloudThreadInactive(row)) {
       // A stopped instance has no sandbox app-server to connect to. Do not
       // attempt a read; the status bar offers an explicit rebuild instead.
       return;
@@ -3437,39 +3425,24 @@ function App() {
     if (cloudThreadLoginPending) {
       return;
     }
-    const bridge =
-      typeof window === "undefined" ? undefined : window.codexDesktop;
-    if (!bridge?.cloudLogin) {
-      setError(cloudLoginErrorMessage("not_configured"));
-      return;
-    }
     setCloudThreadLoginPending(true);
     setError(null);
     try {
-      const result = await bridge.cloudLogin();
-      if (result?.ok) {
-        setCloudAuthStatus({
-          state: "loggedIn",
-          username: result.username?.trim() || null,
-        });
-        broadcastCloudAuthChanged();
-        await cloudThreadConnectionsRef.current.refreshStatus();
-        const threadId = selectedThreadIdRef.current;
-        if (threadId && cloudThreadIdsRef.current.has(threadId)) {
-          const row = cloudRowByIdRef.current.get(threadId) ?? null;
-          if (
-            row?.status !== "stopped" &&
-            row?.status !== "failed" &&
-            row?.status !== "pending"
-          ) {
-            void connectCloudThreadForConversation(threadId);
-          }
-        }
-      } else {
-        setError(cloudLoginErrorMessage(result?.code));
+      const outcome = await requestCloudLogin();
+      if (!outcome.ok) {
+        setError(outcome.message);
+        return;
       }
-    } catch {
-      setError(cloudLoginErrorMessage(undefined));
+      setCloudAuthStatus({ state: "loggedIn", username: outcome.username });
+      broadcastCloudAuthChanged();
+      await cloudThreadConnectionsRef.current.refreshStatus();
+      const threadId = selectedThreadIdRef.current;
+      if (threadId && cloudThreadIdsRef.current.has(threadId)) {
+        const row = cloudRowByIdRef.current.get(threadId) ?? null;
+        if (!isCloudThreadInactive(row)) {
+          void connectCloudThreadForConversation(threadId);
+        }
+      }
     } finally {
       setCloudThreadLoginPending(false);
     }
@@ -3548,11 +3521,7 @@ function App() {
       return true;
     }
     const row = cloudRowByIdRef.current.get(threadId) ?? null;
-    if (
-      row?.status === "stopped" ||
-      row?.status === "failed" ||
-      row?.status === "pending"
-    ) {
+    if (isCloudThreadInactive(row)) {
       return false;
     }
     const connection = cloudThreadConnectionsRef.current.connectionFor(threadId);
@@ -5564,7 +5533,14 @@ function App() {
               onClose={() => setCloudAgentCreateDialogOpen(false)}
               onCreated={(failure, threadId) => {
                 setCloudAgentCreateDialogOpen(false);
-                if (!failure && threadId) {
+                if (failure) {
+                  // The instance exists but a later stage (e.g. bot binding)
+                  // failed; the reload below surfaces the created row and the
+                  // banner tells the user instead of silently reporting success.
+                  setError(
+                    tCloud("createPartialFailure", { message: failure.message }),
+                  );
+                } else if (threadId) {
                   pendingOpenCloudThreadIdRef.current = threadId;
                   trackPendingCloudSpawn(threadId);
                 }
@@ -5784,7 +5760,7 @@ function App() {
               {selectedCloudThread && selectedThreadId ? (
                 <CloudThreadStatusBar
                   row={selectedCloudRow}
-                  connection={cloudThreadConnections.connectionFor(selectedThreadId)}
+                  connection={selectedCloudConnectionState?.connection}
                   loggedIn={cloudAuth.state === "loggedIn"}
                   loginPending={cloudThreadLoginPending}
                   onLogin={() => void loginCloudThread()}

@@ -11,15 +11,11 @@ import type {
 } from "./cloudThreadConnection";
 import {
   createCloudThreadConnectionController,
+  EMPTY_CLOUD_THREAD_CONNECTION_SNAPSHOT,
   type CloudThreadBridge,
   type CloudThreadConnectOutcome,
   type CloudThreadConnectionSnapshot,
 } from "./cloudThreadConnectionController";
-
-const EMPTY_SNAPSHOT: CloudThreadConnectionSnapshot = {
-  connections: {},
-  threadIds: [],
-};
 
 type CloudThreadConnections = {
   connectedThreadIds: string[];
@@ -42,7 +38,7 @@ export function useCloudThreadConnections(
   bridge?: CloudThreadBridge,
 ): CloudThreadConnections {
   const [snapshot, setSnapshot] =
-    useState<CloudThreadConnectionSnapshot>(EMPTY_SNAPSHOT);
+    useState<CloudThreadConnectionSnapshot>(EMPTY_CLOUD_THREAD_CONNECTION_SNAPSHOT);
   const bridgeRef = useRef<CloudThreadBridge>(bridge ?? defaultBridge());
   const controllerRef = useRef<ReturnType<
     typeof createCloudThreadConnectionController

@@ -43,6 +43,27 @@ export type CloudThreadConnectionEvent = {
   reason?: string | null;
 };
 
+/// True while the control service is still provisioning the sandbox: the
+/// row's id is a placeholder that has no app-server to connect to yet.
+export function isCloudRowPending(
+  row: CloudAgentRow | null | undefined,
+): boolean {
+  return row?.status === "pending";
+}
+
+/// True when a cloud row has no usable sandbox to connect to or hydrate from:
+/// still provisioning, stopped, or failed. Kept in one place so connection,
+/// sign-in, and hydration paths cannot drift apart.
+export function isCloudThreadInactive(
+  row: CloudAgentRow | null | undefined,
+): boolean {
+  return (
+    row?.status === "stopped" ||
+    row?.status === "failed" ||
+    isCloudRowPending(row)
+  );
+}
+
 const IDLE_CLOUD_THREAD_CONNECTION: CloudThreadConnectionState = {
   status: "unconnected",
   reason: null,
@@ -234,7 +255,7 @@ export function resolveCloudThreadRowState({
         ? "failed"
         : null;
   const readOnly = readOnlyReason !== null;
-  const creating = row?.status === "pending";
+  const creating = isCloudRowPending(row);
   const connected = !readOnly && !creating && current.status === "connected";
   const canSend = connected && loggedIn;
   const canRetry =

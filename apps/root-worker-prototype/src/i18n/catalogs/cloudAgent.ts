@@ -109,6 +109,8 @@ export const en = {
   startButton: "Start Agent",
   starting: "Starting…",
   startFailed: "Could not start the Agent",
+  createPartialFailure:
+    "The cloud Agent was created, but setup did not finish: {{message}}",
   railInstance: "Instance",
   // Cloud conversation status bar (shared conversation panel).
   cloudThreadConnecting: "Connecting to the cloud instance…",
@@ -256,6 +258,7 @@ export const zhCN = {
   startButton: "启动 Agent",
   starting: "正在启动…",
   startFailed: "启动失败",
+  createPartialFailure: "云端 Agent 已创建，但后续步骤未完成：{{message}}",
   railInstance: "实例",
   cloudThreadConnecting: "正在连接云端实例…",
   cloudThreadDisconnected: "已断开",

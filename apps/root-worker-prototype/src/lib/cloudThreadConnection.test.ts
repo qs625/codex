@@ -13,6 +13,8 @@ import {
   cloudThreadIdSet,
   excludeCloudThreads,
   initialCloudThreadConnection,
+  isCloudRowPending,
+  isCloudThreadInactive,
   mergeCloudThreadConnections,
   resolveComposerModelCatalogThreadId,
   resolveCloudThreadRowState,
@@ -310,4 +312,22 @@ test("composer model catalog source reuses row state: stopped/failed/pending clo
     }),
     "local-1",
   );
+});
+
+test("shared row predicates mark pending rows as not connectable and stopped/failed/pending as inactive", () => {
+  assert.equal(isCloudRowPending(row({ status: "pending" })), true);
+  for (const status of ["running", "stopped", "failed", "unknown"] as const) {
+    assert.equal(isCloudRowPending(row({ status })), false, `status=${status}`);
+  }
+  assert.equal(isCloudRowPending(null), false);
+  assert.equal(isCloudRowPending(undefined), false);
+
+  for (const status of ["stopped", "failed", "pending"] as const) {
+    assert.equal(isCloudThreadInactive(row({ status })), true, `status=${status}`);
+  }
+  for (const status of ["running", "unknown"] as const) {
+    assert.equal(isCloudThreadInactive(row({ status })), false, `status=${status}`);
+  }
+  assert.equal(isCloudThreadInactive(null), false);
+  assert.equal(isCloudThreadInactive(undefined), false);
 });
