@@ -55,8 +55,9 @@ test("codex:listModels routes a connected cloud thread to its remote app-server 
   assert.equal(typeof handler, "function");
 
   const remote = await handler({}, "cloud-1");
-  assert.deepEqual(remote, { data: [{ id: "remote-model" }] });
-  assert.deepEqual(calls, [
+  assert.deepEqual(JSON.parse(JSON.stringify(remote)), { data: [{ id: "remote-model" }] });
+  // `calls` holds objects created inside the vm realm; compare plain JSON.
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     {
       kind: "remote",
       threadId: "cloud-1",
@@ -67,9 +68,9 @@ test("codex:listModels routes a connected cloud thread to its remote app-server 
   assert.equal(ensured, 0, "a remote catalog read must not wait for the local workspace");
 
   const local = await handler({}, null);
-  assert.deepEqual(local, { data: [{ id: "local-model" }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(local)), { data: [{ id: "local-model" }] });
   assert.equal(ensured, 1);
-  assert.deepEqual(calls[1], {
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1])), {
     kind: "local",
     method: "model/list",
     params: { includeHidden: false },

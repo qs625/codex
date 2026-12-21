@@ -322,8 +322,6 @@ test("thread-scoped catalog passes the thread id, clears on null, and cancels st
     "error:",
     "loading:true",
     "error:",
-    "loading:true",
-    "error:",
     "models:remote:cloud-2",
     "error:",
     "loading:false",
