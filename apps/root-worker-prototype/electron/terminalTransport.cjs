@@ -77,9 +77,7 @@ function createTerminalTransportRouter({
   /// The thread-transport router owns the "seen as a cloud thread" set; the
   /// terminal panel only consumes it.
   function isKnownRemoteThread(threadId) {
-    return typeof threadTransport.isKnownRemoteThread === "function"
-      ? Boolean(threadTransport.isKnownRemoteThread(threadId))
-      : false;
+    return Boolean(threadTransport.isKnownRemoteThread(threadId));
   }
 
   /// A thread is treated as remote while its connection is registered, and

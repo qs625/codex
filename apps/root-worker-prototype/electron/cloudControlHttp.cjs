@@ -21,6 +21,24 @@ function controlWebBase(rawUrl) {
   return base;
 }
 
+/// Turns a resolved control config into the web base URL, or a typed error
+/// when the service is not configured (missing config, `!config.ok`, or an
+/// empty base). Shared by `cloudAuth.login` and `requestControlJson` so both
+/// report the same typed failure.
+function resolveControlWebBase(config) {
+  if (!config) {
+    return typedError("not_configured", "control service is not configured");
+  }
+  if (!config.ok) {
+    return typedError(config.code, config.message ?? "control service is not configured", {
+      ...(config.missing ? { missing: config.missing } : {}),
+      ...(config.path ? { path: config.path } : {}),
+    });
+  }
+  const base = controlWebBase(config.url);
+  return base || typedError("not_configured", "control service is not configured");
+}
+
 /// Removes query strings from any URL-like text before it can reach a message.
 /// `wsUrl` carries the user's ByteCloud JWT in `?jwt_token=`.
 function redactUrls(text) {
@@ -41,18 +59,9 @@ async function requestControlJson(pathname, options = {}) {
     return typedError("login_required", "Sign in to the cloud service first.");
   }
   const config = options.config ?? options.resolveConfig?.(env);
-  if (!config) {
-    return typedError("not_configured", "control service is not configured");
-  }
-  if (!config.ok) {
-    return typedError(config.code, config.message ?? "control service is not configured", {
-      ...(config.missing ? { missing: config.missing } : {}),
-      ...(config.path ? { path: config.path } : {}),
-    });
-  }
-  const base = controlWebBase(config.url);
-  if (!base) {
-    return typedError("not_configured", "control service is not configured");
+  const base = resolveControlWebBase(config);
+  if (typeof base !== "string") {
+    return base;
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -107,5 +116,6 @@ module.exports = {
   SESSION_COOKIE_NAME,
   controlWebBase,
   redactUrls,
+  resolveControlWebBase,
   requestControlJson,
 };

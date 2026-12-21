@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
+import { cloudLoginErrorMessage } from "../lib/cloudLogin";
 import { setCloudAuthStatusForTests } from "../lib/useCloudAuthStatus";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
-const { ConfigAccount, cloudLoginErrorMessage } = await import("./ConfigAccount");
+const { ConfigAccount } = await import("./ConfigAccount");
 
 test("ConfigAccount renders the signed-out card with a primary sign-in button", () => {
   const previous = localeStore.getSnapshot().preference;

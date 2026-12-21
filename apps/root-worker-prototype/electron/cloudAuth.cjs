@@ -24,25 +24,14 @@ const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 const {
   DEFAULT_TIMEOUT_MS,
   SESSION_COOKIE_NAME,
-  controlWebBase,
   redactUrls,
   requestControlJson,
+  resolveControlWebBase,
 } = require("./cloudControlHttp.cjs");
 
 const LOGIN_FILE_NAME = "cloud-login.json";
 const DEFAULT_LOGIN_TIMEOUT_MS = 3 * 60_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = DEFAULT_TIMEOUT_MS;
-
-function resolveControlBase(config) {
-  if (!config.ok) {
-    return typedError(config.code, config.message ?? "control service is not configured", {
-      ...(config.missing ? { missing: config.missing } : {}),
-      ...(config.path ? { path: config.path } : {}),
-    });
-  }
-  const base = controlWebBase(config.url);
-  return base || typedError("not_configured", "control service is not configured");
-}
 
 /// Parses the expiry (seconds since the Unix epoch) out of a signed
 /// `v1.<payload>.<mac>` session value. The payload is base64url of
@@ -160,7 +149,7 @@ function createCloudAuth(options = {}) {
       return typedError("open_failed", "This build cannot open a browser for cloud sign-in.");
     }
     const config = resolveControlConfig(env);
-    const base = resolveControlBase(config);
+    const base = resolveControlWebBase(config);
     if (typeof base !== "string") return base;
     const nonce = crypto.randomBytes(18).toString("base64url");
 

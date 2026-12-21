@@ -51,7 +51,9 @@ export type CloudThreadConnectOutcome = {
   code?: string;
 };
 
-const EMPTY_SNAPSHOT: CloudThreadConnectionSnapshot = {
+/// Shared initial snapshot for the controller and its React binding so both
+/// start from the same referentially stable empty state.
+export const EMPTY_CLOUD_THREAD_CONNECTION_SNAPSHOT: CloudThreadConnectionSnapshot = {
   connections: {},
   threadIds: [],
 };
@@ -63,7 +65,8 @@ export function createCloudThreadConnectionController(options: {
 }) {
   const { bridge } = options;
   const now = options.now ?? (() => Date.now());
-  let snapshot: CloudThreadConnectionSnapshot = EMPTY_SNAPSHOT;
+  let snapshot: CloudThreadConnectionSnapshot =
+    EMPTY_CLOUD_THREAD_CONNECTION_SNAPSHOT;
   let generation = 0;
 
   function publish(next: CloudThreadConnectionSnapshot) {

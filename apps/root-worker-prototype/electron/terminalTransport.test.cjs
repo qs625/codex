@@ -124,25 +124,6 @@ test("terminalTransport reads known remote threads from the thread transport", a
   assert.deepEqual(calls, []);
 });
 
-test("a thread transport without isKnownRemoteThread degrades to connected-only remote detection", async () => {
-  const localClient = {
-    async request(method) {
-      return { kind: "local", method };
-    },
-  };
-  const router = createTerminalTransportRouter({
-    localClient,
-    threadTransport: {
-      isRemoteThread: () => false,
-      async request() {
-        return { kind: "remote" };
-      },
-    },
-  });
-  assert.equal(router.kindFor("cloud-1"), "local");
-  assert.equal(router.kindFor(null), "local");
-});
-
 test("a remote request error propagates to the caller", async () => {
   const { router } = fakeRouter({ remoteThreads: ["cloud-1"], failRemote: true });
   await assert.rejects(
