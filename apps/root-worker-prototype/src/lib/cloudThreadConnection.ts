@@ -295,6 +295,29 @@ export function cloudThreadIdSet(
   return ids;
 }
 
+/// Which app-server the composer's model picker should read its catalog from:
+/// - no selected thread → `undefined` (local default, unchanged behavior);
+/// - a local thread → its own thread id (routes to the local app-server);
+/// - a cloud thread → its thread id only while the remote connection is up,
+///   otherwise `null` (clear the picker instead of showing local models).
+export function resolveComposerModelCatalogThreadId({
+  selectedThreadId,
+  isCloudThread,
+  cloudConnectionStatus,
+}: {
+  selectedThreadId: string | null;
+  isCloudThread: boolean;
+  cloudConnectionStatus?: CloudThreadConnectionStatus;
+}): string | null | undefined {
+  if (!selectedThreadId) {
+    return undefined;
+  }
+  if (!isCloudThread) {
+    return selectedThreadId;
+  }
+  return cloudConnectionStatus === "connected" ? selectedThreadId : null;
+}
+
 /// Removes cloud threads from the array the local sidebar is built from. The
 /// threads array itself still keeps them so the shared conversation panel can
 /// render them.

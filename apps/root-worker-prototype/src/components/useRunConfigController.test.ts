@@ -7,6 +7,7 @@ import type { RunModelListResponse, Thread } from "../types";
 import {
   createRunConfigController,
   createRunModelCatalogLoader,
+  createThreadScopedModelCatalog,
   subscribeModelCacheRefresh,
 } from "./useRunConfigController";
 
@@ -244,6 +245,140 @@ test("a quiet refresh surfaces failure when no catalog was ever loaded", async (
   assert.deepEqual(events, ["error:startup list failed", "loading:false"]);
 });
 
+function catalogResponse(model: string) {
+  return {
+    data: [
+      {
+        id: model,
+        model,
+        displayName: model,
+        description: "",
+        hidden: false,
+        supportedReasoningEfforts: [],
+        defaultReasoningEffort: "medium",
+        isDefault: true,
+      },
+    ],
+  } satisfies RunModelListResponse;
+}
+
+test("thread-scoped catalog passes the thread id, clears on null, and cancels stale loads on source change", async () => {
+  const requestedThreadIds: Array<string | undefined> = [];
+  const pending = deferred<RunModelListResponse>();
+  let holdNext = false;
+  const listModels = (threadId?: string) => {
+    requestedThreadIds.push(threadId);
+    if (holdNext) {
+      holdNext = false;
+      return pending.promise;
+    }
+    return Promise.resolve(catalogResponse(threadId ? `remote:${threadId}` : "local"));
+  };
+
+  // Local (undefined): calls listModels with no thread id.
+  const localEvents: string[] = [];
+  const local = createThreadScopedModelCatalog({
+    applyError: (error) => localEvents.push(`error:${error}`),
+    applyLoading: (loading) => localEvents.push(`loading:${loading}`),
+    applyModels: (models) => localEvents.push(`models:${models.map((m) => m.model).join(",")}`),
+    listModels,
+    listModelsThreadId: undefined,
+  });
+  assert.equal(local.source, undefined);
+  await local.load();
+  assert.deepEqual(requestedThreadIds, [undefined]);
+  assert.deepEqual(localEvents, ["loading:true", "error:", "models:local", "error:", "loading:false"]);
+
+  // Cloud (string): switches to that thread, cancelling the previous load.
+  holdNext = true;
+  const cloudEvents: string[] = [];
+  const cloud = createThreadScopedModelCatalog({
+    applyError: (error) => cloudEvents.push(`error:${error}`),
+    applyLoading: (loading) => cloudEvents.push(`loading:${loading}`),
+    applyModels: (models) => cloudEvents.push(`models:${models.map((m) => m.model).join(",")}`),
+    listModels,
+    listModelsThreadId: "cloud-1",
+    previous: local,
+  });
+  assert.equal(cloud.source, "cloud-1");
+  const cloudLoad = cloud.load();
+  // Switching sources cancels the in-flight cloud-1 request: resolving it must
+  // not publish into the cloud-2 catalog.
+  const switched = createThreadScopedModelCatalog({
+    applyError: (error) => cloudEvents.push(`error:${error}`),
+    applyLoading: (loading) => cloudEvents.push(`loading:${loading}`),
+    applyModels: (models) => cloudEvents.push(`models:${models.map((m) => m.model).join(",")}`),
+    listModels,
+    listModelsThreadId: "cloud-2",
+    previous: cloud,
+  });
+  pending.resolve(catalogResponse("remote:cloud-1"));
+  await cloudLoad;
+  await switched.load();
+  assert.deepEqual(requestedThreadIds, [undefined, "cloud-1", "cloud-2"]);
+  // Only cloud-2's catalog is published; the cancelled cloud-1 response is dropped.
+  assert.deepEqual(cloudEvents, [
+    "loading:true",
+    "error:",
+    "loading:true",
+    "error:",
+    "models:remote:cloud-2",
+    "error:",
+    "loading:false",
+  ]);
+
+  // null: clears the catalog without calling listModels.
+  const nullEvents: string[] = [];
+  let nullCalls = 0;
+  const cleared = createThreadScopedModelCatalog({
+    applyError: (error) => nullEvents.push(`error:${error}`),
+    applyLoading: (loading) => nullEvents.push(`loading:${loading}`),
+    applyModels: (models) => nullEvents.push(`models:${models.length}`),
+    listModels: async () => {
+      nullCalls += 1;
+      return catalogResponse("unexpected");
+    },
+    listModelsThreadId: null,
+    previous: switched,
+  });
+  assert.equal(cleared.source, null);
+  await cleared.load();
+  assert.equal(nullCalls, 0);
+  // Switching to null is a foreground load: loading flips on, then the empty
+  // catalog is published and loading settles.
+  assert.deepEqual(nullEvents, [
+    "loading:true",
+    "error:",
+    "models:0",
+    "error:",
+    "loading:false",
+  ]);
+});
+
+test("a quiet refresh keeps the source and does not flash loading", async () => {
+  const events: string[] = [];
+  const first = createThreadScopedModelCatalog({
+    applyError: (error) => events.push(`error:${error}`),
+    applyLoading: (loading) => events.push(`loading:${loading}`),
+    applyModels: (models) => events.push(`models:${models.map((m) => m.model).join(",")}`),
+    listModels: async (threadId) => catalogResponse(`remote:${threadId}`),
+    listModelsThreadId: "cloud-1",
+  });
+  await first.load();
+  events.length = 0;
+  const second = createThreadScopedModelCatalog({
+    applyError: (error) => events.push(`error:${error}`),
+    applyLoading: (loading) => events.push(`loading:${loading}`),
+    applyModels: (models) => events.push(`models:${models.map((m) => m.model).join(",")}`),
+    listModels: async (threadId) => catalogResponse(`remote:${threadId}`),
+    listModelsThreadId: "cloud-1",
+    previous: first,
+    quiet: true,
+  });
+  await second.load();
+  assert.deepEqual(events, ["models:remote:cloud-1", "error:", "loading:false"]);
+});
+
 test("same-thread updates dedupe while different threads run concurrently", async () => {
   const requests = new Map<
     string,
@@ -360,7 +495,7 @@ test("App retains submit orchestration and exposes no raw controller internals",
   );
   assert.match(
     controllerSource,
-    /const refreshModels = useCallback\(\(options\?: \{ quiet\?: boolean \}\) => \{[\s\S]*catalogLoadRef\.current\?\.cancel\(\);[\s\S]*createRunModelCatalogLoader[\s\S]*catalogLoadRef\.current = loader;[\s\S]*void loader\.load\(\);[\s\S]*useEffect\(\(\) => \{[\s\S]*refreshModels\(\);[\s\S]*subscribeModelCacheRefresh\(\{[\s\S]*return \(\) => \{[\s\S]*unsubscribe\?\.\(\);[\s\S]*catalogLoadRef\.current\?\.cancel\(\);/,
+    /const refreshModels = useCallback\(\(options\?: \{ quiet\?: boolean \}\) => \{[\s\S]*createThreadScopedModelCatalog\([\s\S]*catalogLoadRef\.current = loader;[\s\S]*void loader\.load\(\);[\s\S]*\}, \[listModelsThreadId\]\);[\s\S]*useEffect\(\(\) => \{[\s\S]*refreshModels\(\);[\s\S]*subscribeModelCacheRefresh\(\{[\s\S]*return \(\) => \{[\s\S]*unsubscribe\?\.\(\);[\s\S]*catalogLoadRef\.current\?\.cancel\(\);/,
   );
 
   const sendMessageSource = appSource.slice(

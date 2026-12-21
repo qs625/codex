@@ -395,10 +395,10 @@ test("run config controller owns the only renderer model catalog request", () =>
     "utf8",
   );
 
-  assert.doesNotMatch(appSource, /\.listModels\(\)/);
-  assert.equal(controllerSource.match(/\.listModels\(\)/g)?.length, 1);
-  assert.doesNotMatch(pickerSource, /\.listModels\(\)/);
-  assert.doesNotMatch(panelsSource, /\.listModels\(\)/);
+  assert.doesNotMatch(appSource, /\.listModels\(/);
+  assert.equal(controllerSource.match(/\.listModels\(/g)?.length, 1);
+  assert.doesNotMatch(pickerSource, /\.listModels\(/);
+  assert.doesNotMatch(panelsSource, /\.listModels\(/);
   assert.match(
     controllerSource,
     /applyModels\(normalizeModelListResponse\(response\)\)/,

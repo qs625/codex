@@ -59,6 +59,7 @@ import {
   cloudThreadDisplayName,
   cloudThreadIdSet,
   excludeCloudThreads,
+  resolveComposerModelCatalogThreadId,
   resolveCloudThreadRowState,
 } from "./lib/cloudThreadConnection";
 import { useCloudThreadConnections } from "./lib/useCloudThreadConnections";
@@ -809,6 +810,16 @@ function App() {
   const selectedCloudConnectionStatus = selectedThreadId
     ? cloudThreadConnections.connectionFor(selectedThreadId)?.status
     : undefined;
+  // The composer's model picker must read the catalog of the app-server that
+  // owns the selected thread: local threads use the local app-server, a
+  // connected cloud thread uses its remote sandbox, and a cloud thread that is
+  // not connected yet has no catalog to read (null clears the picker instead of
+  // showing the local models).
+  const listModelsThreadId = resolveComposerModelCatalogThreadId({
+    selectedThreadId,
+    isCloudThread: selectedCloudThread,
+    cloudConnectionStatus: selectedCloudConnectionStatus,
+  });
   useEffect(() => {
     if (selectedCloudConnectionStatus === "connected") {
       setThreadSelectionActivation((current) => current + 1);
@@ -1421,6 +1432,7 @@ function App() {
   } = useRunConfigController({
     applyThreadSelection: updateThreadRunConfigLocally,
     clearGlobalError: () => setError(null),
+    listModelsThreadId,
     reportGlobalError: setError,
     selectedThread,
     selectedThreadId,

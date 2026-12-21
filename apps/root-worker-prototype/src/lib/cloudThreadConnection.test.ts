@@ -14,6 +14,7 @@ import {
   excludeCloudThreads,
   initialCloudThreadConnection,
   mergeCloudThreadConnections,
+  resolveComposerModelCatalogThreadId,
   resolveCloudThreadRowState,
   setCloudThreadConnection,
 } from "./cloudThreadConnection";
@@ -244,4 +245,45 @@ test("cloud row name wins for the conversation tab title", () => {
   assert.equal(cloudThreadDisplayName(row({ name: "  " }), "thread-1"), "thread-1");
   assert.equal(cloudThreadDisplayName(null, "thread-1"), "thread-1");
   assert.equal(cloudThreadDisplayName(null, null), null);
+});
+
+test("composer model catalog source: local thread id, connected cloud id, null while cloud is not connected", () => {
+  // No thread selected: local default (no thread id).
+  assert.equal(
+    resolveComposerModelCatalogThreadId({
+      selectedThreadId: null,
+      isCloudThread: false,
+      cloudConnectionStatus: undefined,
+    }),
+    undefined,
+  );
+  // Local thread routes to its own thread id.
+  assert.equal(
+    resolveComposerModelCatalogThreadId({
+      selectedThreadId: "local-1",
+      isCloudThread: false,
+      cloudConnectionStatus: undefined,
+    }),
+    "local-1",
+  );
+  // Cloud thread: remote catalog only when connected.
+  assert.equal(
+    resolveComposerModelCatalogThreadId({
+      selectedThreadId: "cloud-1",
+      isCloudThread: true,
+      cloudConnectionStatus: "connected",
+    }),
+    "cloud-1",
+  );
+  for (const status of ["unconnected", "connecting", "disconnected", "failed"] as const) {
+    assert.equal(
+      resolveComposerModelCatalogThreadId({
+        selectedThreadId: "cloud-1",
+        isCloudThread: true,
+        cloudConnectionStatus: status,
+      }),
+      null,
+      `status=${status}`,
+    );
+  }
 });
