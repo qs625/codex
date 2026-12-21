@@ -2533,6 +2533,7 @@ test("raw workspace drag opens an unbound placeholder that still binds to a conc
     "browserWorkspaceTabId", "terminalWorkspaceTabId",
     "workspaceTabForBrowser", "workspaceTabForTerminal",
     "openBrowserInWorkspace", "openTerminalInWorkspace", "openRightPanelObjectInWorkspace",
+    "bindWorkspaceTabPlaceholder",
     "bindWorkspaceBrowserTab", "bindWorkspaceTerminalTab",
   ], {
     workspaceTabsRef,
@@ -3943,8 +3944,9 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /function activateWorkspaceFallbackTab\(tab: WorkspaceObjectTab \| null\) \{[\s\S]*setActiveWorkspaceTabId\(tab\?\.id \?\? null\)[\s\S]*tab\?\.kind === "conversation"[\s\S]*selectThread\(tab\.threadId\)[\s\S]*tab\?\.kind === "terminal"[\s\S]*setTerminalPanelFocusRequestToken[\s\S]*tab\?\.kind === "file"[\s\S]*loadFilePreview\(tab\.path, \{ preserveRightPanel: true \}\)/,
     /if \(currentVisibleWorkspaceTabId !== tabId\) \{[\s\S]*return;[\s\S]*\}[\s\S]*const fallback =[\s\S]*next\[closingIndex\][\s\S]*activateWorkspaceFallbackTab\(fallback\)/,
     /function pruneMissingWorkspaceBrowserTabs\(browserTabIds: string\[\]\)[\s\S]*tab\.kind === "browser"[\s\S]*tab\.browserTabId[\s\S]*!liveBrowserTabIds\.has\(tab\.browserTabId\)[\s\S]*commitWorkspaceTabs\(next, previousOrder\)[\s\S]*activateWorkspaceFallbackTab/,
-    /function bindWorkspaceBrowserTab\([\s\S]*setActiveWorkspaceTabId\(\(current\) =>[\s\S]*current === workspaceTabId \? nextTab\.id : current/,
-    /function bindWorkspaceTerminalTab\([\s\S]*setActiveWorkspaceTabId\(\(current\) =>[\s\S]*current === workspaceTabId \? nextTab\.id : current/,
+    /function bindWorkspaceBrowserTab\([\s\S]*bindWorkspaceTabPlaceholder\(workspaceTabId, nextTab\)/,
+    /function bindWorkspaceTerminalTab\([\s\S]*bindWorkspaceTabPlaceholder\(workspaceTabId, nextTab\)/,
+    /function bindWorkspaceTabPlaceholder\([\s\S]*setActiveWorkspaceTabId\(\(current\) =>[\s\S]*current === workspaceTabId \? nextTab\.id : current/,
     /function isBrowserTabNotFoundError\(error: unknown\)[\s\S]*browser tab not found/,
     /event\.stopPropagation\(\);[\s\S]*closeWorkspaceTab\(tab\.id,[\s\S]*closeOwnedBrowserTab: true/,
     /async function openFilePathInWorkspace\(target: string\)/,
@@ -4009,7 +4011,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     )?.length,
     1,
   );
-  assert.equal(appSource.match(/commitWorkspaceTabs\(next/g)?.length, 8);
+  assert.equal(appSource.match(/commitWorkspaceTabs\(next/g)?.length, 7);
   const workspaceBrowserPanelSource = sourceSlice(
     appSource,
     'activeWorkspaceTab?.kind === "browser"',

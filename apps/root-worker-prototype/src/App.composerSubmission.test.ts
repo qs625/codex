@@ -145,45 +145,9 @@ test("annotation-only Send now uses the shared gate and consumes only its matchi
     "  async function sendConversationAnnotation(",
     "  function runComposerSlashCommand(",
   );
-  const targetIndex = sourceIndex(
-    browserSubmissionSource,
-    "if (!targetThread) {",
-  );
-  assert.match(
-    browserSubmissionSource.slice(targetIndex),
-    /^if \(!targetThread\) \{\s*throw new UiError\([^;]+\);\s*\}/,
-  );
-  const subscriptionIndex = sourceIndex(
-    browserSubmissionSource,
-    "await ensureThreadSubscribed(threadId);",
-    targetIndex,
-  );
-  const submissionIndex = sourceIndex(
-    browserSubmissionSource,
-    "const submission = submitComposerDraftToThread({",
-    subscriptionIndex,
-  );
-  const acceptedIndex = sourceIndex(
-    browserSubmissionSource,
-    "if (!submission.accepted) {",
-    submissionIndex,
-  );
-  const completionIndex = sourceIndex(
-    browserSubmissionSource,
-    "await submission.completion;",
-    acceptedIndex,
-  );
-
-  assert.ok(
-    targetIndex <
-      subscriptionIndex &&
-      subscriptionIndex < submissionIndex &&
-      submissionIndex < acceptedIndex &&
-      acceptedIndex < completionIndex,
-  );
   assert.match(
     browserSubmissionSource,
-    /const threadId = annotation\.threadId/,
+    /threadId: annotation\.threadId/,
   );
   assert.match(
     browserSubmissionSource,
@@ -196,6 +160,44 @@ test("annotation-only Send now uses the shared gate and consumes only its matchi
   assert.doesNotMatch(
     browserSubmissionSource,
     /composerDraftsRef|getComposerDraft/,
+  );
+
+  const sendDraftSource = sourceSlice(
+    appSource,
+    "  async function sendDraftToThread(",
+    "  function addAnnotationToPrompt(",
+  );
+  const targetIndex = sourceIndex(sendDraftSource, "if (!targetThread) {");
+  assert.match(
+    sendDraftSource.slice(targetIndex),
+    /^if \(!targetThread\) \{\s*throw new UiError\([^;]+\);\s*\}/,
+  );
+  const subscriptionIndex = sourceIndex(
+    sendDraftSource,
+    "await ensureThreadSubscribed(threadId);",
+    targetIndex,
+  );
+  const submissionIndex = sourceIndex(
+    sendDraftSource,
+    "const submission = submitComposerDraftToThread({",
+    subscriptionIndex,
+  );
+  const acceptedIndex = sourceIndex(
+    sendDraftSource,
+    "if (!submission.accepted) {",
+    submissionIndex,
+  );
+  const completionIndex = sourceIndex(
+    sendDraftSource,
+    "await submission.completion;",
+    acceptedIndex,
+  );
+  assert.ok(
+    targetIndex <
+      subscriptionIndex &&
+      subscriptionIndex < submissionIndex &&
+      submissionIndex < acceptedIndex &&
+      acceptedIndex < completionIndex,
   );
 });
 

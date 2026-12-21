@@ -394,7 +394,7 @@ test("App retains notification, subscription, live-thread, and selection policy"
   );
   assert.match(
     appSource,
-    /onRequestsCommitted: \(hasPendingForThread\) => \{[\s\S]*subscribedThreadIdsRef\.current[\s\S]*hasPendingForThread\(threadId\)[\s\S]*scheduleThreadIdleUnsubscribe\(threadId\)/,
+    /onRequestsCommitted: reconcileRequestsCommitted[\s\S]*function reconcileRequestsCommitted\([\s\S]*subscribedThreadIdsRef\.current[\s\S]*hasPendingForThread\(threadId\)[\s\S]*scheduleThreadIdleUnsubscribe\(threadId\)/,
   );
 
   const timerSource = appSource.slice(

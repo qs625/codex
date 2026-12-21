@@ -517,8 +517,8 @@ test("App retains submit orchestration and exposes no raw controller internals",
   );
 
   const annotationSource = appSource.slice(
-    appSource.indexOf("async function sendConversationAnnotation("),
-    appSource.indexOf("function runComposerSlashCommand("),
+    appSource.indexOf("async function sendDraftToThread("),
+    appSource.indexOf("function addAnnotationToPrompt("),
   );
   assert.match(
     annotationSource,
