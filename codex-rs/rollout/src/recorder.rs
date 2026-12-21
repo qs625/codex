@@ -28,6 +28,7 @@ use tokio::sync::mpsc::Sender;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tracing::error;
+#[cfg(any(test, feature = "test-support"))]
 use tracing::info;
 use tracing::trace;
 use tracing::warn;
@@ -55,7 +56,9 @@ use git_info::get_git_repo_root;
 use utils_absolute_path as path_utils;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::GitInfo as ProtocolGitInfo;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::protocol::InitialHistory;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::protocol::ResumedHistory;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::RolloutLine;
@@ -948,6 +951,7 @@ impl RolloutRecorder {
     /// types (`TurnItem::Skipped`); the `fold` callback sees them. Callers that
     /// would be confused by them must filter, as the restart-history selector
     /// does.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn fold_rollout_items<S>(
         path: &Path,
         mut state: S,
@@ -1736,6 +1740,7 @@ impl RolloutRecorder {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn get_rollout_history(path: &Path) -> std::io::Result<InitialHistory> {
         let (items, thread_id, _parse_errors) = Self::load_rollout_items(path).await?;
         let conversation_id = thread_id
@@ -1830,6 +1835,7 @@ async fn resolve_fold_path(path: &Path) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(any(test, feature = "test-support"))]
 async fn read_fold_segment(path: &Path) -> std::io::Result<String> {
     let path = resolve_fold_path(path).await?;
     let text = tokio::fs::read_to_string(path).await?;

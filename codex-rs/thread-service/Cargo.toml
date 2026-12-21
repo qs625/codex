@@ -153,6 +153,7 @@ arg0 = { workspace = true }
 login = { workspace = true, features = ["model-provider-auth"] }
 network-proxy = { workspace = true }
 otel = { workspace = true }
+rollout = { workspace = true, features = ["test-support"] }
 rollout-trace = { workspace = true }
 sandboxing = { workspace = true }
 state = { workspace = true }
