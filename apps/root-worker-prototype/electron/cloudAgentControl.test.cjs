@@ -247,6 +247,99 @@ test("spawnInstance posts botSetupId + newBot when a ready bot is given", async 
   });
 });
 
+test("spawnInstance forwards builtinModel, reasoningEffort and contextWindow when given", async () => {
+  const { requests, fetchImpl } = recordingFetch(jsonResponse({ ok: true, threadId: "thread-model" }));
+  const result = await apiWithSession(fetchImpl).spawnInstance({
+    name: "客服助手",
+    description: "售前咨询",
+    builtinModel: " trae-pro ",
+    reasoningEffort: "high",
+    contextWindow: 128000,
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(JSON.parse(requests[0].init.body), {
+    name: "客服助手",
+    description: "售前咨询",
+    builtinModel: "trae-pro",
+    reasoningEffort: "high",
+    contextWindow: 128000,
+  });
+});
+
+test("spawnInstance omits blank model fields and non-positive contextWindow", async () => {
+  const { requests, fetchImpl } = recordingFetch(jsonResponse({ ok: true, threadId: "thread-default" }));
+  const result = await apiWithSession(fetchImpl).spawnInstance({
+    name: "客服助手",
+    description: "",
+    builtinModel: "  ",
+    reasoningEffort: "",
+    contextWindow: 0,
+  });
+  assert.equal(result.ok, true);
+  const body = JSON.parse(requests[0].init.body);
+  assert.deepEqual(body, { name: "客服助手", description: "" });
+  assert.equal("builtinModel" in body, false);
+  assert.equal("reasoningEffort" in body, false);
+  assert.equal("contextWindow" in body, false);
+});
+
+test("listBuiltinModels maps the model proxy catalog and drops empty ids", async () => {
+  const { requests, fetchImpl } = recordingFetch(
+    jsonResponse({
+      object: "list",
+      data: [
+        {
+          id: "trae-pro",
+          display_name: "TRAE Pro",
+          context_window: 128000,
+          max_context_window: 256000,
+        },
+        { id: "trae-lite" },
+        { id: "  ", display_name: "Broken" },
+      ],
+      models: [],
+    }),
+  );
+  const result = await apiWithSession(fetchImpl).listBuiltinModels();
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, {
+    models: [
+      {
+        id: "trae-pro",
+        displayName: "TRAE Pro",
+        contextWindow: 128000,
+        maxContextWindow: 256000,
+      },
+      {
+        id: "trae-lite",
+        displayName: "trae-lite",
+        contextWindow: null,
+        maxContextWindow: null,
+      },
+    ],
+  });
+  assert.deepEqual(result.content, []);
+  assert.equal(requests[0].url, "https://control.example/morpheus/api/model-proxy/v1/models");
+  assert.equal(requests[0].init.method, "GET");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+});
+
+test("listBuiltinModels passes typed control-service failures through", async () => {
+  const unauthorized = await apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "unauthorized", message: "no session" }, { status: 401 }),
+  ).listBuiltinModels();
+  assert.equal(unauthorized.ok, false);
+  assert.equal(unauthorized.code, "login_required");
+
+  const notConfigured = await createCloudAgentApi({
+    env: { MORPHEUS_HOME: tempHome() },
+    getSession: () => "session-cookie",
+    fetchImpl: async () => jsonResponse({}),
+  }).listBuiltinModels();
+  assert.equal(notConfigured.ok, false);
+  assert.equal(notConfigured.code, "not_configured");
+});
+
 test("spawnInstance ignores legacy appId/appSecret and never calls MCP", async () => {
   const { requests, fetchImpl } = recordingFetch(jsonResponse({ ok: true, threadId: "thread-2" }));
   const result = await apiWithSession(fetchImpl).spawnInstance({

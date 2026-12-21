@@ -94,6 +94,21 @@ const mode = new URLSearchParams(location.search).get("mode") ?? "list";
 const calls: string[] = [];
 (window as unknown as { cloudAgentCalls: string[] }).cloudAgentCalls = calls;
 
+if (mode === "wizardOpenLink") {
+  // Record whether the wizard hands the authorization URL to the desktop
+  // bridge (system browser) instead of opening an Electron popup.
+  (window as unknown as { codexDesktop: unknown }).codexDesktop = {
+    openLink: async (url: string) => {
+      calls.push(`openLink:${url}`);
+      return { ok: true };
+    },
+  };
+  window.open = ((url?: string | URL) => {
+    calls.push(`windowOpen:${String(url ?? "")}`);
+    return null;
+  }) as typeof window.open;
+}
+
 const spawnInputs: unknown[] = [];
 (window as unknown as { cloudAgentSpawnInputs: unknown[] }).cloudAgentSpawnInputs =
   spawnInputs;
@@ -101,6 +116,23 @@ const spawnInputs: unknown[] = [];
 const api: CloudAgentApi = {
   listInstances: async () => ({ ok: true, data: rows }),
   listProfiles: async () => ({ ok: true, data: [] }),
+  listBuiltinModels: async () => ({
+    ok: true,
+    data: [
+      {
+        id: "trae-pro",
+        displayName: "TRAE Pro",
+        contextWindow: 128000,
+        maxContextWindow: 256000,
+      },
+      {
+        id: "trae-lite",
+        displayName: "TRAE Lite",
+        contextWindow: 32000,
+        maxContextWindow: 64000,
+      },
+    ],
+  }),
   spawnInstance: async (input) => {
     calls.push("spawn");
     spawnInputs.push(input);
@@ -226,7 +258,7 @@ function Harness() {
       </div>
     );
   }
-  if (mode === "wizard") {
+  if (mode === "wizard" || mode === "wizardOpenLink") {
     return (
       <div className="cloud-agent-console">
         <CloudAgentCreateWizard

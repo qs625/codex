@@ -174,6 +174,64 @@ test("spawnInstance omits status when a legacy bridge returns only threadId", as
   }
 });
 
+test("listBuiltinModels normalizes the catalog and drops empty ids", async () => {
+  const api = createCloudAgentBridgeApi({
+    listCloudAgentBuiltinModels: async () => ({
+      ok: true,
+      structured: {
+        models: [
+          {
+            id: "trae-pro",
+            displayName: "TRAE Pro",
+            contextWindow: 128000,
+            maxContextWindow: 256000,
+          },
+          { id: "trae-lite", displayName: "", contextWindow: null, maxContextWindow: null },
+          { id: "   ", displayName: "broken" },
+        ],
+      },
+    }),
+  });
+  const result = await api.listBuiltinModels();
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.deepEqual(result.data, [
+      {
+        id: "trae-pro",
+        displayName: "TRAE Pro",
+        contextWindow: 128000,
+        maxContextWindow: 256000,
+      },
+      {
+        id: "trae-lite",
+        displayName: "trae-lite",
+        contextWindow: null,
+        maxContextWindow: null,
+      },
+    ]);
+  }
+});
+
+test("listBuiltinModels keeps typed failures and degrades when the bridge is missing", async () => {
+  const unauthorized = await createCloudAgentBridgeApi({
+    listCloudAgentBuiltinModels: async () => ({
+      ok: false,
+      code: "login_required",
+      message: "Sign in again",
+    }),
+  }).listBuiltinModels();
+  assert.equal(unauthorized.ok, false);
+  if (!unauthorized.ok) {
+    assert.equal(unauthorized.code, "login_required");
+  }
+
+  const missing = await createCloudAgentBridgeApi({}).listBuiltinModels();
+  assert.equal(missing.ok, false);
+  if (!missing.ok) {
+    assert.equal(missing.code, "unreachable");
+  }
+});
+
 test("getInstance forwards the id and normalizes the poll payload", async () => {
   const calls: string[] = [];
   const api = createCloudAgentBridgeApi({

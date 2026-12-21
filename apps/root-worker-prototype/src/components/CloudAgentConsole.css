@@ -964,6 +964,7 @@
 }
 
 .cloud-agent-field input,
+.cloud-agent-field select,
 .cloud-agent-field textarea {
   width: 100%;
   min-width: 0;
@@ -977,6 +978,7 @@
 }
 
 .cloud-agent-field input:focus,
+.cloud-agent-field select:focus,
 .cloud-agent-field textarea:focus {
   outline: 2px solid #3b6ef5;
   outline-offset: -1px;
