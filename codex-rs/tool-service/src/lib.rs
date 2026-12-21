@@ -530,12 +530,6 @@ mod dispatch_inventory_tests {
         // decision must still mark them direct. This drives the real
         // `build_mcp_tool_exposure` (empty config) and feeds its direct bucket
         // into the tool-spec assembly to prove the tools land in `exec`.
-        let (session, turn, _runtime) =
-            thread_service::test_support::make_session_and_context_with_native_runtime(
-                None,
-                |_| {},
-            )
-            .await;
         let codex_home = tempfile::tempdir().expect("temp dir");
         let config = config_service::ConfigBuilder::default()
             .codex_home(codex_home.path().to_path_buf())
@@ -559,13 +553,7 @@ mod dispatch_inventory_tests {
                 "mcp__morpheus_browser__",
             ),
         ];
-        let tools_config = thread_service::test_support::code_mode_tool_spec_request(&session, &turn)
-            .config;
-        let exposure = mcp_service::build_mcp_tool_exposure(
-            &mcp_tools,
-            &config,
-            tools_config,
-        );
+        let exposure = mcp_service::build_mcp_tool_exposure(&mcp_tools, &config);
         assert_eq!(
             exposure.direct_tools.len(),
             mcp_tools.len(),
