@@ -138,6 +138,7 @@ windows-sandbox = { package = "windows-sandbox", path = "../windows-sandbox-rs",
 
 [dev-dependencies]
 app-server-protocol = { workspace = true }
+model-service = { workspace = true, features = ["test-support"] }
 git-info = { workspace = true, features = ["collect-counter"] }
 code-mode = { workspace = true, features = ["test-support"] }
 approval-service = { workspace = true }
