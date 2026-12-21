@@ -22,6 +22,7 @@ const {
   isTerminalRelevantNotification,
   liveCommandSessionForTerminalFocus,
   markTerminalExited,
+  markTerminalTabsLostForThread,
   mergeTerminalSessions,
   replayBufferFromDescriptor,
   setTerminalTabSize,
@@ -1851,4 +1852,94 @@ test("focusing a running command skips exited missing-id PTY tab", () => {
   assert.equal(tab.id, "command:thread:call");
   assert.equal(state.activeTabId, tab.id);
   assert.equal(replayBufferForTab(tab).toString(), "fallback");
+});
+
+
+test("markTerminalTabsLostForThread only touches tabs of that thread", () => {
+  const state = createTerminalPanelState();
+  mergeTerminalSessions(state, [descriptor()], "thread");
+  addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:cloud",
+      generation: "cloud",
+      origin: "user",
+      threadId: "cloud-1",
+      commandItemId: null,
+      processId: "cloud",
+    }),
+  );
+  addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:local",
+      generation: "local",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "local",
+    }),
+  );
+
+  markTerminalTabsLostForThread(state, "cloud-1");
+
+  assert.equal(
+    state.tabs.find((tab) => tab.id === "user:cloud").status,
+    "lost",
+  );
+  assert.equal(
+    state.tabs.find((tab) => tab.id === "user:local").status,
+    "starting",
+  );
+  assert.equal(
+    state.tabs.find((tab) => tab.origin === "model").status,
+    "running",
+  );
+});
+
+test("a user terminal opened on a thread still matches its server listing", () => {
+  // The app-server lists user terminals with threadId: null; a tab created for
+  // a cloud thread records that thread id, and must still merge with its own
+  // listing entry (and keep its detached key).
+  const state = createTerminalPanelState();
+  const tab = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:cloud",
+      generation: "cloud",
+      origin: "user",
+      threadId: "cloud-1",
+      commandItemId: null,
+      processId: "cloud",
+    }),
+  );
+  assert.equal(
+    terminalSessionKey(tab),
+    terminalSessionKey({
+      origin: "user",
+      threadId: null,
+      processId: "cloud",
+      generation: "cloud",
+    }),
+  );
+
+  mergeTerminalSessions(
+    state,
+    [
+      descriptor({
+        sessionId: "user:cloud",
+        generation: "runtime-generation",
+        origin: "user",
+        threadId: null,
+        commandItemId: null,
+        processId: "cloud",
+      }),
+    ],
+    "cloud-1",
+  );
+
+  assert.equal(state.tabs.length, 1);
+  assert.equal(state.tabs[0], tab);
+  assert.equal(tab.status, "running");
+  assert.equal(tab.threadId, "cloud-1", "the tab keeps the thread it was opened on");
 });

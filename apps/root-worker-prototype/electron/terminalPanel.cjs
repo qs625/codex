@@ -400,6 +400,7 @@ function createTerminalTab(
 
 function mergeFocusedCommandDescriptor(tab, descriptor) {
   const normalized = normalizeDescriptor(descriptor);
+  const previousThreadId = tab.threadId ?? null;
   const currentSequence = normalizeSequence(tab.lastSequence);
   const descriptorSequence = normalizeSequence(
     descriptor.replayThroughSequence,
@@ -409,6 +410,16 @@ function mergeFocusedCommandDescriptor(tab, descriptor) {
     canWrite: tab.canWrite === true || normalized.canWrite === true,
     canTerminate: tab.canTerminate === true || normalized.canTerminate === true,
   });
+  // The app-server lists user terminals with `threadId: null`, but a tab
+  // created on a thread recorded that thread id; keep it so terminal RPCs and
+  // notifications stay routed to the thread's app-server.
+  if (
+    tab.origin === "user" &&
+    normalized.threadId == null &&
+    previousThreadId != null
+  ) {
+    tab.threadId = previousThreadId;
+  }
   if (descriptor.replayBase64 && descriptorSequence >= currentSequence) {
     const replay = replayBufferFromDescriptor(descriptor);
     const replayState = createTerminalReplayState(replay);
@@ -562,10 +573,31 @@ function markRunningTerminalsLost(state) {
   }
 }
 
+/// Marks only the running/starting tabs attributed to `threadId` as lost (a
+/// model tab names its thread; a user tab records its panel's thread).
+function markTerminalTabsLostForThread(state, threadId) {
+  if (typeof threadId !== "string" || !threadId) {
+    return;
+  }
+  for (const tab of state.tabs) {
+    if (
+      tab.threadId === threadId &&
+      (tab.status === "running" || tab.status === "starting")
+    ) {
+      tab.status = "lost";
+    }
+  }
+}
+
 function terminalSessionKey(value) {
+  // User terminals are per-connection sessions identified by their random
+  // processId; the app-server reports their threadId as null even when the
+  // client recorded the thread they were opened on. Leaving threadId out keeps
+  // a user tab created with a threadId match its own listing entry (and its
+  // detached key). Model terminals stay scoped to their thread.
   return [
     value.origin,
-    value.threadId ?? "",
+    value.origin === "user" ? "" : (value.threadId ?? ""),
     value.processId,
     value.generation,
   ].join(":");
@@ -666,6 +698,7 @@ module.exports = {
   createTerminalPanelState,
   deleteCommandOutputCache,
   markRunningTerminalsLost,
+  markTerminalTabsLostForThread,
   markTerminalExited,
   mergeTerminalSessions,
   liveCommandSessionForTerminalFocus,
