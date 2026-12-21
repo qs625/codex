@@ -120,6 +120,7 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 
 [dev-dependencies]
 app_test_support = { workspace = true }
+state = { workspace = true, features = ["test-support"] }
 thread-store = { workspace = true, features = ["test-support"] }
 skill-service = { workspace = true, features = ["test-support"] }
 thread-service = { workspace = true, features = ["test-support"] }

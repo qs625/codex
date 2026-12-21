@@ -9,6 +9,7 @@ impl StateRuntime {
     /// bookkeeping even when `source_updated_at` is older than prior maxima.
     /// Phase 2 does not use this watermark as a dirty check; git workspace diffing
     /// decides whether consolidation work exists after the lock is claimed.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn enqueue_global_consolidation(&self, input_watermark: i64) -> anyhow::Result<()> {
         enqueue_global_consolidation_with_executor(self.pool.as_ref(), input_watermark).await
     }
