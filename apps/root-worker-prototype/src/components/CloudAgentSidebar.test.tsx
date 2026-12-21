@@ -87,16 +87,19 @@ test("cloud sidebar renders a single-line parent/child tree with selected state 
   assert.match(markup, /客服助手/);
   assert.match(markup, /报价子任务/);
   assert.match(markup, /发布机器人/);
-  // No subtitle, count, or status dot in the redesigned cloud rows.
+  // No subtitle, count, or legacy head in the redesigned cloud rows.
   assert.doesNotMatch(markup, /cloud-agent-sidebar-sub/);
   assert.doesNotMatch(markup, /cloud-agent-dot/);
   assert.doesNotMatch(markup, /cloud-agent-sidebar-head/);
-  // Cloud rows render chevron + name only and expose no delete button: the
-  // cloud control API has no delete/stop endpoint.
+  // Cloud rows render chevron + status dot + name and expose no delete button:
+  // the cloud control API has no delete/stop endpoint.
   assert.doesNotMatch(markup, /tree-delete-button/);
-  assert.doesNotMatch(markup, /cloud-agent-sidebar-status/);
+  assert.doesNotMatch(markup, /class="cloud-agent-sidebar-status"/);
   assert.match(markup, /class="cloud-agent-sidebar-list"/);
   assert.match(markup, /class="cloud-agent-sidebar-children"/);
+  // Every cloud row keeps a single-line status dot driven by row.status.
+  assert.doesNotMatch(markup, /cloud-agent-sidebar-selected-dot/);
+  assert.match(markup, /class="cloud-agent-sidebar-status-dot running" title="running" aria-hidden="true"/);
 });
 
 test("cloud sidebar tree rows are keyboard focusable with roving tabindex", () => {
@@ -166,17 +169,26 @@ test("cloud sidebar uses the local VS Code guide geometry and the shared centere
     cloudCss,
     /\.cloud-agent-sidebar-node:last-child::before \{[\s\S]*bottom: auto;[\s\S]*height: 16px;/,
   );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-sidebar-node::after \{[\s\S]*left: var\(--cloud-guide-x\);[\s\S]*top: 16px;[\s\S]*width: 6px;/,
-  );
+  assert.doesNotMatch(cloudCss, /\.cloud-agent-sidebar-node::after \{/);
   assert.match(
     cloudCss,
     /\.cloud-agent-sidebar-children::before \{[\s\S]*left: calc\(14px \+ \(var\(--cloud-depth, 0\) \+ 1\) \* 16px\);[\s\S]*top: -16px;[\s\S]*height: 16px;/,
   );
   assert.match(
     cloudCss,
-    /\.cloud-agent-sidebar-row \{[\s\S]*width: calc\(100% - var\(--cloud-guide-x\) - 6px\);[\s\S]*margin-left: calc\(var\(--cloud-guide-x\) \+ 6px\);/,
+    /\.cloud-agent-sidebar-row \{[\s\S]*width: calc\(100% - var\(--cloud-guide-x\) - 1px\);[\s\S]*margin-left: calc\(var\(--cloud-guide-x\) \+ 1px\);/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-status-dot\.running \{[\s\S]*background: #16a34a;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-status-dot\.failed \{[\s\S]*background: #d97706;/,
+  );
+  assert.match(
+    cloudCss,
+    /\.cloud-agent-sidebar-status-dot\.stopped,[\s\S]*\.cloud-agent-sidebar-status-dot\.unknown \{[\s\S]*background: #a8a29e;/,
   );
 
   // Local and cloud add dialogs share one centered ~600px popup frame.

@@ -481,10 +481,10 @@
   gap: 0;
 }
 
-/* Same VS Code-style guides as the local tree: every node owns its guide
-   segment at its parent's chevron center and draws its own short elbow; a
-   last sibling stops at its elbow. The list and each children group only
-   bridge from the parent chevron center down to their first node's guide. */
+/* Same VS Code-style vertical-only guides as the local tree: every node owns
+   its guide segment at its parent's chevron center; a last sibling stops after
+   one row. The list and each children group only bridge from the parent
+   chevron center down to their first node's guide. */
 .cloud-agent-sidebar-list::before {
   content: "";
   position: absolute;
@@ -515,16 +515,6 @@
   height: 16px;
 }
 
-.cloud-agent-sidebar-node::after {
-  content: "";
-  position: absolute;
-  left: var(--cloud-guide-x);
-  top: 16px;
-  width: 6px;
-  height: 1px;
-  background: rgba(16, 24, 40, 0.14);
-}
-
 .cloud-agent-sidebar-children {
   position: relative;
   display: flex;
@@ -547,11 +537,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  width: calc(100% - var(--cloud-guide-x) - 6px);
+  width: calc(100% - var(--cloud-guide-x) - 1px);
   min-height: 32px;
-  margin-left: calc(var(--cloud-guide-x) + 6px);
+  margin-left: calc(var(--cloud-guide-x) + 1px);
   box-sizing: border-box;
-  padding: 4px 8px 4px 2px;
+  padding: 4px 8px 4px 7px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -580,12 +570,25 @@
   transform: rotate(-90deg);
 }
 
-.cloud-agent-sidebar-selected-dot {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 6px;
+.cloud-agent-sidebar-status-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
   border-radius: 999px;
-  background: #18181b;
+  background: #a8a29e;
+}
+
+.cloud-agent-sidebar-status-dot.running {
+  background: #16a34a;
+}
+
+.cloud-agent-sidebar-status-dot.failed {
+  background: #d97706;
+}
+
+.cloud-agent-sidebar-status-dot.stopped,
+.cloud-agent-sidebar-status-dot.unknown {
+  background: #a8a29e;
 }
 
 .cloud-agent-sidebar-row:hover {
@@ -601,7 +604,7 @@
   position: absolute;
   top: 5px;
   bottom: 5px;
-  left: -10px;
+  left: -5px;
   width: 3px;
   border-radius: 2px;
   background: #18181b;

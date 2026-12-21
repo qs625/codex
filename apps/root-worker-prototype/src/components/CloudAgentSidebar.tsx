@@ -215,9 +215,11 @@ function CloudAgentNode({
         ) : (
           <span className="cloud-agent-sidebar-chevron-spacer" aria-hidden="true" />
         )}
-        {isSelected ? (
-          <span className="cloud-agent-sidebar-selected-dot" aria-hidden="true" />
-        ) : null}
+        <span
+          className={`cloud-agent-sidebar-status-dot ${row.status}`}
+          title={row.statusLabel || row.status}
+          aria-hidden="true"
+        />
         <span className="cloud-agent-sidebar-name">{name}</span>
       </button>
       {hasChildren && !isCollapsed ? (
