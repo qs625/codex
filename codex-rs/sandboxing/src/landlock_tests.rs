@@ -7,9 +7,10 @@ fn legacy_landlock_flag_is_included_when_requested() {
     let command_cwd = Path::new("/tmp/link");
     let cwd = Path::new("/tmp");
 
-    let default_bwrap = create_linux_sandbox_command_args(
+    let default_bwrap = create_linux_sandbox_command_args_for_permission_profile(
         command.clone(),
         command_cwd,
+        &PermissionProfile::read_only(),
         cwd,
         /*use_legacy_landlock*/ false,
         /*allow_network_for_proxy*/ false,
@@ -19,9 +20,10 @@ fn legacy_landlock_flag_is_included_when_requested() {
         false
     );
 
-    let legacy_landlock = create_linux_sandbox_command_args(
+    let legacy_landlock = create_linux_sandbox_command_args_for_permission_profile(
         command,
         command_cwd,
+        &PermissionProfile::read_only(),
         cwd,
         /*use_legacy_landlock*/ true,
         /*allow_network_for_proxy*/ false,
@@ -38,9 +40,10 @@ fn proxy_flag_is_included_when_requested() {
     let command_cwd = Path::new("/tmp/link");
     let cwd = Path::new("/tmp");
 
-    let args = create_linux_sandbox_command_args(
+    let args = create_linux_sandbox_command_args_for_permission_profile(
         command,
         command_cwd,
+        &PermissionProfile::read_only(),
         cwd,
         /*use_legacy_landlock*/ true,
         /*allow_network_for_proxy*/ true,
