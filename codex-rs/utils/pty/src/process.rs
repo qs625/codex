@@ -256,6 +256,7 @@ fn resize_raw_pty(raw_fd: RawFd, size: TerminalSize) -> anyhow::Result<()> {
 }
 
 /// Combine split stdout/stderr receivers into a single broadcast receiver.
+#[cfg(test)]
 pub fn combine_output_receivers(
     mut stdout_rx: mpsc::Receiver<Vec<u8>>,
     mut stderr_rx: mpsc::Receiver<Vec<u8>>,
