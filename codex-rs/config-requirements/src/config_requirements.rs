@@ -423,7 +423,10 @@ impl ConfigRequirementsWithSources {
     }
 }
 
-fn normalize_hostname(hostname: &str) -> Option<String> {
+/// Trim whitespace and trailing DNS root dots, then lowercase the hostname.
+///
+/// Returns `None` when nothing remains after trimming.
+pub fn normalize_hostname(hostname: &str) -> Option<String> {
     let hostname = hostname.trim().trim_end_matches('.');
     (!hostname.is_empty()).then(|| hostname.to_ascii_lowercase())
 }

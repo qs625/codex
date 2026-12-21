@@ -33,8 +33,6 @@ pub type CompactionId = String;
 pub type CompactionRequestId = String;
 /// Reducer-owned ID for one information-flow edge.
 pub type EdgeId = String;
-/// Reducer-owned ID for request/log correlation metadata.
-pub type CorrelationId = String;
 
 /// Coarse terminal status for the rollout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

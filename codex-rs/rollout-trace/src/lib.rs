@@ -38,7 +38,6 @@ pub use rollout_trace_api::CompactionTraceContext;
 pub use rollout_trace_api::InferenceTraceAttempt;
 pub use rollout_trace_api::InferenceTraceContext;
 pub use rollout_trace_api::McpCallTraceContext;
-pub use rollout_trace_api::REDUCED_STATE_FILE_NAME;
 pub use rollout_trace_api::RawEventSeq;
 pub use rollout_trace_api::RawPayloadId;
 pub use rollout_trace_api::RawPayloadKind;

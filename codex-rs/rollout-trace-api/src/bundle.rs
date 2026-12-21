@@ -8,8 +8,6 @@ use crate::model::AgentThreadId;
 pub const MANIFEST_FILE_NAME: &str = "manifest.json";
 pub const RAW_EVENT_LOG_FILE_NAME: &str = "trace.jsonl";
 pub const PAYLOADS_DIR_NAME: &str = "payloads";
-/// Conventional file name for a reducer-written `RolloutTrace` cache.
-pub const REDUCED_STATE_FILE_NAME: &str = "state.json";
 pub const TRACE_MANIFEST_SCHEMA_VERSION: u32 = 1;
 pub const REDUCED_TRACE_SCHEMA_VERSION: u32 = 1;
 

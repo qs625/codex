@@ -24,7 +24,6 @@ pub use rollout_trace_api::model::TurnId;
 pub use rollout_trace_api::model::CompactionId;
 pub use rollout_trace_api::model::CompactionRequestId;
 pub use rollout_trace_api::model::ConversationItemId;
-pub use rollout_trace_api::model::CorrelationId;
 pub use rollout_trace_api::model::EdgeId;
 pub use rollout_trace_api::model::ExecutionStatus;
 pub use rollout_trace_api::model::InferenceCallId;
