@@ -103,16 +103,11 @@ pub async fn run_codex_tool_session(
         .insert(id.clone(), thread_id);
     let submission = Submission {
         id: sub_id,
-        op: Op::UserInput {
-            environments: None,
-            items: vec![UserInput::Text {
-                text: initial_prompt,
-                // MCP tool prompts are plain text with no UI element ranges.
-                text_elements: Vec::new(),
-            }],
-            final_output_json_schema: None,
-            responsesapi_client_metadata: None,
-        },
+        op: Op::from(vec![UserInput::Text {
+            text: initial_prompt,
+            // MCP tool prompts are plain text with no UI element ranges.
+            text_elements: Vec::new(),
+        }]),
         trace: None,
     };
 
@@ -152,16 +147,11 @@ pub async fn run_codex_tool_session_reply(
         .await
         .insert(request_id.clone(), thread_id);
     if let Err(e) = thread
-        .submit(Op::UserInput {
-            environments: None,
-            items: vec![UserInput::Text {
-                text: prompt,
-                // MCP tool prompts are plain text with no UI element ranges.
-                text_elements: Vec::new(),
-            }],
-            final_output_json_schema: None,
-            responsesapi_client_metadata: None,
-        })
+        .submit(Op::from(vec![UserInput::Text {
+            text: prompt,
+            // MCP tool prompts are plain text with no UI element ranges.
+            text_elements: Vec::new(),
+        }]))
         .await
     {
         tracing::error!("Failed to submit user input: {e}");

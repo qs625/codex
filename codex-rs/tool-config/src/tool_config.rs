@@ -15,7 +15,6 @@ use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelPreset;
 use protocol::openai_models::WebSearchToolType;
 use protocol::protocol::SessionSource;
-use protocol::protocol::SubAgentSource;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -113,8 +112,6 @@ pub struct ToolsConfig {
     pub spawn_agent_usage_hint_text: Option<String>,
     pub max_concurrent_threads_per_session: Option<usize>,
     pub experimental_supported_tools: Vec<String>,
-    pub agent_jobs_tools: bool,
-    pub agent_jobs_worker_tools: bool,
     pub agent_tool_patterns: Option<Vec<String>>,
 }
 
@@ -166,13 +163,11 @@ impl ToolsConfig {
             image_generation_available,
             web_search_mode,
             web_search_mode_explicitly_configured,
-            session_source,
             ..
         } = params;
         let include_code_mode = features.enabled(Feature::CodeMode);
         let include_code_mode_only = include_code_mode && features.enabled(Feature::CodeModeOnly);
         let include_goal_tools = features.enabled(Feature::Goals);
-        let include_agent_jobs = features.enabled(Feature::SpawnCsv);
         let include_original_image_detail = can_request_original_image_detail(model_info);
         let include_image_gen_tool = *image_generation_available
             && features.enabled(Feature::ImageGeneration)
@@ -210,13 +205,6 @@ impl ToolsConfig {
         };
 
         let apply_patch_tool_type = model_info.apply_patch_tool_type.clone();
-
-        let agent_jobs_worker_tools = include_agent_jobs
-            && matches!(
-                session_source,
-                SessionSource::SubAgent(SubAgentSource::Other(label))
-                    if label.starts_with("agent_job:")
-            );
 
         let web_search_tool_type = provider_capabilities
             .web_search_content
@@ -263,8 +251,6 @@ impl ToolsConfig {
             spawn_agent_usage_hint_text: None,
             max_concurrent_threads_per_session: None,
             experimental_supported_tools: model_info.experimental_supported_tools.clone(),
-            agent_jobs_tools: include_agent_jobs,
-            agent_jobs_worker_tools,
             agent_tool_patterns: None,
         }
     }
