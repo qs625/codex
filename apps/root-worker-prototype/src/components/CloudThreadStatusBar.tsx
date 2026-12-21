@@ -21,6 +21,12 @@ export type CloudThreadStatusBarProps = {
   onRefreshStatus?: () => void;
   onCreateInstance?: () => void;
   onOpenCloudList?: () => void;
+  /// Explicit user-triggered rebuild of a stopped instance's sandbox.
+  onResumeInstance?: () => void;
+  /// True while the resume request is in flight; the button is disabled.
+  resuming?: boolean;
+  /// Typed resume failure message; the button stays available for a retry.
+  resumeError?: string | null;
 };
 
 export function CloudThreadStatusBar({
@@ -33,10 +39,13 @@ export function CloudThreadStatusBar({
   onRefreshStatus,
   onCreateInstance,
   onOpenCloudList,
+  onResumeInstance,
+  resuming = false,
+  resumeError = null,
 }: CloudThreadStatusBarProps) {
   const { t } = useI18n("cloudAgent");
   const state = resolveCloudThreadRowState({ row, connection, loggedIn });
-  const { readOnlyReason, connection: current, canRetry } = state;
+  const { readOnly, connection: current, canRetry } = state;
 
   if (!loggedIn) {
     return (
@@ -72,35 +81,36 @@ export function CloudThreadStatusBar({
     );
   }
 
-  if (readOnlyReason) {
-    const reasonKey =
-      readOnlyReason === "stopped"
-        ? "cloudThreadStopped"
-        : "cloudThreadFailedInstance";
-    const detailKey =
-      readOnlyReason === "stopped"
-        ? "cloudThreadReadOnlyStopped"
-        : "cloudThreadReadOnlyFailed";
+  // The control service has a single non-running state (stopped); the client's
+  // `failed` bucket renders identically: one "instance stopped" bar with the
+  // explicit rebuild action (never auto-resumed to save sandbox quota).
+  if (readOnly) {
     return (
-      <div
-        className="cloud-thread-status"
-        role={readOnlyReason === "failed" ? "alert" : "status"}
-        title={t(detailKey)}
-      >
+      <div className="cloud-thread-status" role={resumeError ? "alert" : "status"}>
         <span className="cloud-thread-status-copy">
-          <span
-            className={`cloud-thread-status-dot ${
-              readOnlyReason === "failed" ? "failed" : "disconnected"
-            }`}
-            aria-hidden="true"
-          />
-          <span className="cloud-thread-status-text">{t(reasonKey)}</span>
+          <span className="cloud-thread-status-dot disconnected" aria-hidden="true" />
+          <span className="cloud-thread-status-text">
+            {t("cloudThreadStopped")}
+            {resumeError ? ` · ${resumeError}` : ` · ${t("cloudThreadStoppedHint")}`}
+          </span>
         </span>
         <span className="cloud-thread-status-actions">
+          {onResumeInstance ? (
+            <button
+              type="button"
+              className="cloud-thread-status-button primary"
+              disabled={resuming}
+              aria-busy={resuming || undefined}
+              onClick={onResumeInstance}
+            >
+              {resuming ? t("cloudThreadResuming") : t("cloudThreadResume")}
+            </button>
+          ) : null}
           {onRefreshStatus ? (
             <button
               type="button"
               className="cloud-thread-status-button"
+              disabled={resuming}
               onClick={onRefreshStatus}
             >
               {t("cloudThreadRefreshStatus")}
@@ -110,6 +120,7 @@ export function CloudThreadStatusBar({
             <button
               type="button"
               className="cloud-thread-status-button"
+              disabled={resuming}
               onClick={onCreateInstance}
             >
               {t("cloudThreadNewInstance")}

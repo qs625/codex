@@ -415,6 +415,106 @@ test("deleteInstance rejects an empty thread id before calling the service", asy
   assert.equal(calls, 0);
 });
 
+test("resumeInstance posts to /api/instances/{id}/resume with the session cookie", async () => {
+  const { requests, fetchImpl } = recordingFetch(
+    jsonResponse({ ok: true, threadId: "thread/1", status: "running", resumed: true }),
+  );
+  const result = await apiWithSession(fetchImpl).resumeInstance("thread/1");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, {
+    ok: true,
+    threadId: "thread/1",
+    status: "running",
+    resumed: true,
+  });
+  assert.deepEqual(result.content, []);
+  assert.equal(requests.length, 1);
+  assert.equal(
+    requests[0].url,
+    "https://control.example/morpheus/api/instances/thread%2F1/resume",
+  );
+  assert.equal(requests[0].init.method, "POST");
+  assert.equal(
+    requests[0].init.headers.Cookie,
+    "morpheus_session=session-cookie",
+  );
+  assert.equal("body" in requests[0].init, false);
+});
+
+test("resumeInstance gives the rebuild the long spawn budget", async () => {
+  const delays = [];
+  const realSetTimeout = global.setTimeout;
+  global.setTimeout = (fn, delay, ...rest) => {
+    delays.push(delay);
+    return realSetTimeout(fn, delay, ...rest);
+  };
+  let result;
+  try {
+    result = await apiWithSession(async () =>
+      jsonResponse({ ok: true, threadId: "thread-1", status: "running", resumed: true }),
+    ).resumeInstance("thread-1");
+  } finally {
+    global.setTimeout = realSetTimeout;
+  }
+  assert.equal(result.ok, true);
+  assert.ok(delays.includes(180_000), `expected 180s timeout, saw ${delays}`);
+});
+
+test("resumeInstance treats an already-running instance as success with resumed:false", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse({ ok: true, threadId: "thread-1", status: "running", resumed: false }),
+  );
+  const result = await api.resumeInstance("thread-1");
+  assert.equal(result.ok, true);
+  assert.equal(result.structured.resumed, false);
+  assert.equal(result.structured.status, "running");
+});
+
+test("resumeInstance maps 401 to login_required and 404 to not_found", async () => {
+  const unauthorized = await apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "unauthorized", message: "no session" }, { status: 401 }),
+  ).resumeInstance("thread-1");
+  assert.equal(unauthorized.ok, false);
+  assert.equal(unauthorized.code, "login_required");
+  assert.equal(JSON.stringify(unauthorized).includes("session-cookie"), false);
+
+  const notFound = await apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "not_found", message: "not owned" }, { status: 404 }),
+  ).resumeInstance("thread-1");
+  assert.equal(notFound.ok, false);
+  assert.equal(notFound.code, "not_found");
+  assert.equal(notFound.status, 404);
+});
+
+test("resumeInstance maps network failure to unreachable", async () => {
+  const unreachable = await apiWithSession(async () => {
+    throw new TypeError("fetch failed");
+  }).resumeInstance("thread-1");
+  assert.equal(unreachable.ok, false);
+  assert.equal(unreachable.code, "unreachable");
+});
+
+test("resumeInstance surfaces a typed failure when the service answers ok:false", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse({ ok: false, code: "resume_busy", message: "already rebuilding", threadId: "thread-1" }),
+  );
+  const result = await api.resumeInstance("thread-1");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "resume_busy");
+  assert.equal(result.threadId, "thread-1");
+});
+
+test("resumeInstance rejects an empty thread id before calling the service", async () => {
+  let calls = 0;
+  const api = apiWithSession(async () => {
+    calls += 1;
+    return jsonResponse({});
+  });
+  assert.equal((await api.resumeInstance("")).code, "invalid_thread_id");
+  assert.equal((await api.resumeInstance("  ")).code, "invalid_thread_id");
+  assert.equal(calls, 0);
+});
+
 test("user auth tools report tool_unavailable without calling the control service", async () => {
   let calls = 0;
   const api = apiWithSession(async () => {

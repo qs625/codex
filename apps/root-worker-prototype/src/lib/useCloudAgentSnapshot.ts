@@ -12,7 +12,9 @@ export type CloudAgentSnapshot = {
   rows: CloudAgentRow[];
   state: "loading" | "ready" | "error";
   failure: CloudAgentFailure | null;
-  reload: () => void;
+  /// Refetches the list. Resolves with the fresh rows (or null on failure) so
+  /// callers that must wait for a status transition (e.g. resume) can.
+  reload: () => Promise<CloudAgentRow[] | null>;
 };
 
 export function useCloudAgentSnapshot(api: CloudAgentApi): CloudAgentSnapshot {
@@ -21,27 +23,27 @@ export function useCloudAgentSnapshot(api: CloudAgentApi): CloudAgentSnapshot {
   const [failure, setFailure] = useState<CloudAgentFailure | null>(null);
   const requestRef = useRef(0);
 
-  const reload = useCallback(() => {
+  const reload = useCallback(async () => {
     const request = ++requestRef.current;
     setState("loading");
-    void api.listInstances().then((result) => {
-      if (request !== requestRef.current) {
-        return;
-      }
-      if (result.ok) {
-        setRows(result.data);
-        setFailure(null);
-        setState("ready");
-      } else {
-        setRows([]);
-        setFailure(result);
-        setState("error");
-      }
-    });
+    const result = await api.listInstances();
+    if (request !== requestRef.current) {
+      return null;
+    }
+    if (result.ok) {
+      setRows(result.data);
+      setFailure(null);
+      setState("ready");
+      return result.data;
+    }
+    setRows([]);
+    setFailure(result);
+    setState("error");
+    return null;
   }, [api]);
 
   useEffect(() => {
-    reload();
+    void reload();
   }, [reload]);
 
   return { rows, state, failure, reload };
