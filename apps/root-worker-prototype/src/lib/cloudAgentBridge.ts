@@ -128,38 +128,51 @@ function projectRequired<T>(
   return { ok: true, data: project(structuredOf(raw)) };
 }
 
-/// Projects the control service's builtin model catalog. Empty ids are
-/// dropped; missing numeric limits become null rather than invented defaults.
-function normalizeBuiltinModelList(structured: unknown): CloudAgentBuiltinModel[] {
+function builtinModelString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function builtinModelNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/// Projects the control service's builtin model catalog (single normalization
+/// layer; electron passes the proxy body through verbatim).
+///
+/// Accepts the OpenAI list shape `{ data: [...] }` as well as `{ models: [...] }`
+/// (or a bare array), and both snake_case (proxy wire) and camelCase field
+/// names. Empty ids are dropped; missing numeric limits become null rather than
+/// invented defaults; displayName falls back to the id.
+export function normalizeBuiltinModelList(structured: unknown): CloudAgentBuiltinModel[] {
   const value = (structured ?? {}) as Record<string, unknown>;
-  const raw = Array.isArray(value.models) ? value.models : [];
+  const raw = Array.isArray(structured)
+    ? structured
+    : Array.isArray(value.data)
+      ? value.data
+      : Array.isArray(value.models)
+        ? value.models
+        : [];
   const models: CloudAgentBuiltinModel[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object") {
       continue;
     }
     const entry = item as Record<string, unknown>;
-    const id = typeof entry.id === "string" ? entry.id.trim() : "";
+    const id = builtinModelString(entry.id);
     if (!id) {
       continue;
     }
     const displayName =
-      typeof entry.displayName === "string" && entry.displayName.trim()
-        ? entry.displayName.trim()
-        : id;
+      builtinModelString(entry.displayName ?? entry.display_name) || id;
     models.push({
       id,
       displayName,
-      contextWindow:
-        typeof entry.contextWindow === "number" &&
-        Number.isFinite(entry.contextWindow)
-          ? entry.contextWindow
-          : null,
-      maxContextWindow:
-        typeof entry.maxContextWindow === "number" &&
-        Number.isFinite(entry.maxContextWindow)
-          ? entry.maxContextWindow
-          : null,
+      contextWindow: builtinModelNumber(
+        entry.contextWindow ?? entry.context_window,
+      ),
+      maxContextWindow: builtinModelNumber(
+        entry.maxContextWindow ?? entry.max_context_window,
+      ),
     });
   }
   return models;
