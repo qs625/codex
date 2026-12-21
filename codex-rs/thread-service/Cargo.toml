@@ -21,7 +21,8 @@ default = []
 test-support = [
     "approval-service",
     "config-service/test-support",
-    "exec-server",
+    "context-manager/test-support",
+    "exec-server/test-support",
     "login",
     "network-proxy",
     "skill-service",
@@ -146,10 +147,11 @@ assert_matches = { workspace = true }
 async-trait = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 thread-history = { workspace = true }
+context-manager = { workspace = true, features = ["test-support"] }
 config-service = { workspace = true, features = ["test-support"] }
 skill-service = { workspace = true }
 permissions-service = { workspace = true }
-exec-server = { workspace = true }
+exec-server = { workspace = true, features = ["test-support"] }
 arg0 = { workspace = true }
 login = { workspace = true, features = ["model-provider-auth"] }
 network-proxy = { workspace = true }

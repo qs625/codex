@@ -10,6 +10,9 @@ doctest = false
 [lints]
 workspace = true
 
+[features]
+test-support = []
+
 [dependencies]
 arc-swap = { workspace = true }
 async-trait = { workspace = true }
@@ -52,6 +55,7 @@ uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+exec-server = { workspace = true, features = ["test-support"] }
 test-binary-support = { workspace = true }
 ctor = { workspace = true }
 pretty_assertions = { workspace = true }
