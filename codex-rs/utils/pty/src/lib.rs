@@ -22,6 +22,7 @@ pub use process::SpawnedProcess;
 /// Terminal size in character cells used for PTY spawn and resize operations.
 pub use process::TerminalSize;
 /// Combine stdout/stderr receivers into a single broadcast receiver.
+#[cfg(test)]
 pub use process::combine_output_receivers;
 pub use process::combine_output_receivers_lossless;
 /// Adapt an externally-driven process into the standard spawned-process handle.

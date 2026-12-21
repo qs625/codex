@@ -7,7 +7,7 @@ Lightweight helpers for spawning interactive processes either under a PTY (pseud
 - `spawn_pty_process(program, args, cwd, env, arg0, size)` → `SpawnedProcess`
 - `spawn_pipe_process(program, args, cwd, env, arg0)` → `SpawnedProcess`
 - `spawn_pipe_process_no_stdin(program, args, cwd, env, arg0)` → `SpawnedProcess`
-- `combine_output_receivers(stdout_rx, stderr_rx)` → `broadcast::Receiver<Vec<u8>>`
+- `combine_output_receivers_lossless(stdout_rx, stderr_rx)` → `mpsc::Receiver<Vec<u8>>` (does not drop chunks when the consumer is slower than the PTY reader)
 - `conpty_supported()` → `bool` (Windows only; always true elsewhere)
 - `TerminalSize { rows, cols }` selects PTY dimensions in character cells.
 - `ProcessHandle` exposes:
@@ -22,7 +22,7 @@ Lightweight helpers for spawning interactive processes either under a PTY (pseud
 ```rust
 use std::collections::HashMap;
 use std::path::Path;
-use utils_pty::combine_output_receivers;
+use utils_pty::combine_output_receivers_lossless;
 use utils_pty::spawn_pty_process;
 use utils_pty::TerminalSize;
 
@@ -41,9 +41,9 @@ let writer = spawned.session.writer_sender();
 writer.send(b"exit\n".to_vec()).await?;
 
 // Collect output until the process exits.
-let mut output_rx = combine_output_receivers(spawned.stdout_rx, spawned.stderr_rx);
+let mut output_rx = combine_output_receivers_lossless(spawned.stdout_rx, spawned.stderr_rx);
 let mut collected = Vec::new();
-while let Ok(chunk) = output_rx.try_recv() {
+while let Some(chunk) = output_rx.recv().await {
     collected.extend_from_slice(&chunk);
 }
 let exit_code = spawned.exit_rx.await.unwrap_or(-1);
