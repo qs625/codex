@@ -7,7 +7,7 @@ import type {
   RunModel,
 } from "../types";
 import {
-  buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, fieldDraftValue,
+  buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, fieldDraftValue, fieldFallbackValue,
   isCatalogRow, isOwnedProvider, isValidProviderBaseUrl, mergeCatalogRefresh, modelCatalogSignature, modelRowDraft, newModelKey, providerFields, snapshotModelKey,
   sourceFile, sourceLabel, validateWorkspaceDraft,
   workspaceReferenceErrors, type ConfigDraft,
@@ -756,13 +756,16 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   function renderField(field: ReturnType<typeof getFieldDefinitions>[number]) {
     if (!snapshot) return null;
     const value = fieldDraftValue(snapshot, draft, field.key);
-    const removing = Object.hasOwn(draft.fields, field.key) && value === null;
     const modelCatalog = scope === "user" && field.key === "model"
       ? workspaceModelChoices(snapshot, draft, props.models ?? []) : null;
     const providerField = field.key === "model_provider" || field.key === "image_provider";
     const options = providerField ? [...choices.keys()]
       : modelCatalog ? [...modelCatalog.choices.keys()] : field.options;
-    const string = typeof value === "string" ? value : "__inherit__";
+    const fieldDefault = snapshot.defaults?.[field.key];
+    const defaultValue = typeof fieldDefault === "string" ? fieldDefault : undefined;
+    const fallback = fieldFallbackValue(snapshot, field.key);
+    const string = typeof value === "string" ? value
+      : value === undefined && typeof fallback === "string" && options?.includes(fallback) ? fallback : "__inherit__";
     const unsupported = string !== "__inherit__" && options && !options.includes(string);
     const reference = references.find((item) => item.target === `config-field-${field.key}`);
     return <div className="config-workspace-field" key={field.key}>
@@ -774,9 +777,12 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           onChange={(event) => changeField(field.key, event.target.value === "__inherit__" ? null : event.target.value)}>
           <option value="__inherit__">{configT(scope === "user" ? "notSetInUser" : "useInheritedValue")}</option>
           {unsupported && <option value={string}>{string} {configT("missingUnsupported")}</option>}
-          {options.map((option) => <option key={option} value={option}>{providerField ? `${choices.get(option)} · ${option}` : modelCatalog?.choices.get(option) ?? option}</option>)}
+          {options.map((option) => {
+            const label = providerField ? `${choices.get(option)} · ${option}` : modelCatalog?.choices.get(option) ?? option;
+            return <option key={option} value={option}>{option === defaultValue ? `${label}${configT("defaultOptionSuffix")}` : label}</option>;
+          })}
         </select> : <input id={`config-field-${field.key}`} value={typeof value === "string" ? value : ""}
-          aria-describedby={reference?.id} placeholder={configT("inheritedValue", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })}
+          aria-describedby={reference?.id} placeholder={configT("inheritedValue", { value: String(snapshot.inheritedValues[field.key] ?? snapshot.defaults?.[field.key] ?? configT("default2")) })}
           onChange={(event) => changeField(field.key, event.target.value)} />}
         {reference && <small id={reference.id} className="config-field-error">{reference.message}</small>}
       </div>
@@ -784,10 +790,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         {modelCatalog && <small role="status">{props.modelsLoading ? configT("configModelsLoading")
           : props.modelsError ? configT("configModelsError", { error: props.modelsError })
           : modelCatalog.catalogCount === 0 ? configT("configModelsEmpty") : modelCatalog.provider === null ? configT("configModelsAllProviders") : null}</small>}
-        {removing ? <button type="button" className="config-link" onClick={() => {
-          const fields = { ...draft.fields }; delete fields[field.key]; setDraft({ ...draft, fields });
-        }}>{configT("undoRemoval")}</button> : snapshot.values[field.key] !== undefined && <button type="button" className="config-link"
-          disabled={scope === "thread" && (field.key === "model_provider" || field.key === "image_provider")} onClick={() => changeField(field.key, null)}>{configT("removeOverride")}</button>}
       </div>
     </div>;
   }

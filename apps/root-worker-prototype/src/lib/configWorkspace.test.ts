@@ -18,7 +18,7 @@ function snapshot(): ConfigWorkspaceReadResponse {
     target: { path: "/home/config.toml", version: "original", exists: true, identity: null, readonlyReason: null },
     values: { model: "old", model_provider: "one" },
     effectiveValues: { model: "old", model_provider: "one" },
-    inheritedValues: { model: "parent" }, origins: { model: origin },
+    inheritedValues: { model: "parent" }, defaults: { model_provider: "one", approval_policy: "on-request" }, origins: { model: origin },
     providers: ["one", "two"].map((id) => ({
       id, name: id, baseUrl: "https://example.test/v1", wireApi: "responses",
       envKey: "API_KEY", origin, readonlyReason: null,
@@ -194,6 +194,18 @@ test("remove override submits null and retains the original target/version", () 
   assert.equal(original.values.model, "old");
   delete draft.fields.model;
   assert.equal(buildWorkspaceWrite("user", original, draft), null);
+});
+
+test("choosing the built-in default value on an unset field is not a write", () => {
+  const original = snapshot();
+  original.values = {};
+  const draft = emptyConfigDraft();
+  // Selecting the default option for an unset field records the same value the
+  // form already displays; it must not create a write until it differs.
+  draft.fields.approval_policy = "on-request";
+  assert.equal(buildWorkspaceWrite("user", original, draft), null);
+  draft.fields.approval_policy = "never";
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)?.fields, { approval_policy: "never" });
 });
 
 test("provider rename requires explicit references and rejects collision with an unchanged row", () => {
