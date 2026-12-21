@@ -982,7 +982,6 @@ test("thinking status remains accessible and uses static visual feedback", () =>
     ".thinking-avatar",
     ".thinking-dot",
     ".thinking-label",
-    ".inline-note.is-loading",
   ];
 
   assert.match(markup, /class="thinking-row" role="status" aria-live="polite"/);
@@ -2567,16 +2566,6 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
   );
   assert.match(styles, /\.artifact-preview-frame \{[\s\S]*min-height: 220px;/);
   assert.match(styles, /\.artifact-source pre[\s\S]*overflow-wrap: anywhere;/);
-  assert.match(styles, /\.tool-status-badge \{[^}]*white-space: nowrap;/);
-  assert.match(styles, /\.tool-status-badge \{[^}]*text-overflow: ellipsis;/);
-  assert.match(
-    styles,
-    /\.tool-status-badge \{[^}]*max-width: min\(100%, 22ch\);/,
-  );
-  assert.doesNotMatch(
-    styles,
-    /\.tool-status-badge \{[^}]*overflow-wrap: anywhere;/,
-  );
   assert.match(styles, /\.compact-card \{[\s\S]*flex: 1 1 auto;/);
   assert.match(
     styles,

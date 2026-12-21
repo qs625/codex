@@ -130,11 +130,11 @@ const api: CloudAgentApi = {
   },
   deleteInstance: async (threadId) => {
     calls.push(`delete:${threadId}`);
-    return { ok: true, data: { threadId, deleted: true } };
+    return { ok: true, data: { threadId } };
   },
   resumeInstance: async (threadId) => {
     calls.push(`resume:${threadId}`);
-    return { ok: true, data: { threadId, status: "running", resumed: true } };
+    return { ok: true, data: { threadId, status: "running" } };
   },
 };
 

@@ -56,21 +56,16 @@ export type CloudAgentCreateResult = {
 export type CloudAgentInstance = {
   threadId: string;
   status: CloudAgentStatus;
-  error: string;
 };
 
 export type CloudAgentDeleteResult = {
   threadId: string;
-  /** True when an instance row existed and was removed; false is idempotent. */
-  deleted: boolean;
 };
 
 export type CloudAgentResumeResult = {
   threadId: string;
   /** Control-service status after the resume (running / stopped). */
   status: string;
-  /** True when the sandbox was rebuilt (false when already running). */
-  resumed: boolean;
 };
 
 export type CloudAgentSpawnInput = {
@@ -196,7 +191,6 @@ export function normalizeInstance(payload: unknown): CloudAgentInstance {
   return {
     threadId: row.threadId,
     status: row.status,
-    error: row.errorMessage,
   };
 }
 

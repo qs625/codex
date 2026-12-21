@@ -2,7 +2,6 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { useAppAnnotationController } from "../components/AppAnnotation";
-import { PlusIcon } from "../components/icons";
 import { MarkdownContent } from "../lib/markdown";
 import { localeStore } from "../i18n";
 import { UiError } from "../lib/shared";
@@ -200,16 +199,6 @@ function Harness() {
           <div className="sidebar-tab-list" role="tablist" aria-label="Agent sources">
             <button type="button" role="tab" aria-selected="true" className="sidebar-tab selected">Local</button>
             <button type="button" role="tab" aria-selected="false" className="sidebar-tab">Cloud</button>
-          </div>
-          <div className="sidebar-actions" data-testid="sidebar-actions">
-            <button
-              type="button"
-              className="sidebar-action-button project-create-button"
-              aria-label="New thread"
-              title="New thread"
-            >
-              <PlusIcon />
-            </button>
           </div>
         </div>
         <button type="button" data-testid="first-project">

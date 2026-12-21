@@ -411,14 +411,13 @@ test("getInstance maps 404 to a typed failure and rejects an empty id", async ()
 
 test("deleteInstance sends DELETE /api/instances/{id} with the session cookie", async () => {
   const { requests, fetchImpl } = recordingFetch(
-    jsonResponse({ ok: true, threadId: "thread/1", deleted: true }),
+    jsonResponse({ ok: true, threadId: "thread/1" }),
   );
   const result = await apiWithSession(fetchImpl).deleteInstance("thread/1");
   assert.equal(result.ok, true);
   assert.deepEqual(result.structured, {
     ok: true,
     threadId: "thread/1",
-    deleted: true,
   });
   assert.deepEqual(result.content, []);
   assert.equal(requests.length, 1);
@@ -436,11 +435,10 @@ test("deleteInstance sends DELETE /api/instances/{id} with the session cookie", 
 
 test("deleteInstance treats an already-missing instance as an idempotent success", async () => {
   const api = apiWithSession(async () =>
-    jsonResponse({ ok: true, threadId: "thread-gone", deleted: false }),
+    jsonResponse({ ok: true, threadId: "thread-gone" }),
   );
   const result = await api.deleteInstance("thread-gone");
   assert.equal(result.ok, true);
-  assert.equal(result.structured.deleted, false);
   assert.equal(result.structured.threadId, "thread-gone");
 });
 
@@ -499,7 +497,7 @@ test("deleteInstance rejects an empty thread id before calling the service", asy
 
 test("resumeInstance posts to /api/instances/{id}/resume with the session cookie", async () => {
   const { requests, fetchImpl } = recordingFetch(
-    jsonResponse({ ok: true, threadId: "thread/1", status: "running", resumed: true }),
+    jsonResponse({ ok: true, threadId: "thread/1", status: "running" }),
   );
   const result = await apiWithSession(fetchImpl).resumeInstance("thread/1");
   assert.equal(result.ok, true);
@@ -507,7 +505,6 @@ test("resumeInstance posts to /api/instances/{id}/resume with the session cookie
     ok: true,
     threadId: "thread/1",
     status: "running",
-    resumed: true,
   });
   assert.deepEqual(result.content, []);
   assert.equal(requests.length, 1);
@@ -533,7 +530,7 @@ test("resumeInstance gives the rebuild the long spawn budget", async () => {
   let result;
   try {
     result = await apiWithSession(async () =>
-      jsonResponse({ ok: true, threadId: "thread-1", status: "running", resumed: true }),
+      jsonResponse({ ok: true, threadId: "thread-1", status: "running" }),
     ).resumeInstance("thread-1");
   } finally {
     global.setTimeout = realSetTimeout;
@@ -542,13 +539,12 @@ test("resumeInstance gives the rebuild the long spawn budget", async () => {
   assert.ok(delays.includes(180_000), `expected 180s timeout, saw ${delays}`);
 });
 
-test("resumeInstance treats an already-running instance as success with resumed:false", async () => {
+test("resumeInstance treats an already-running instance as success", async () => {
   const api = apiWithSession(async () =>
-    jsonResponse({ ok: true, threadId: "thread-1", status: "running", resumed: false }),
+    jsonResponse({ ok: true, threadId: "thread-1", status: "running" }),
   );
   const result = await api.resumeInstance("thread-1");
   assert.equal(result.ok, true);
-  assert.equal(result.structured.resumed, false);
   assert.equal(result.structured.status, "running");
 });
 
