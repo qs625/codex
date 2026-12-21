@@ -220,7 +220,6 @@ pub use runtime::GoalPromptSource;
 pub use runtime::ConfigBuilder;
 pub use runtime::ConfigOverrides;
 pub use runtime::EffectiveSessionConfigOverlay;
-pub use runtime::GhostSnapshotConfig;
 pub use runtime::ManagedFeatures;
 pub use runtime::MultiAgentV2Config;
 pub use runtime::NetworkProxyAuditMetadata;

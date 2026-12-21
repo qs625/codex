@@ -89,46 +89,6 @@ impl ConfigEditsBuilder {
         self
     }
 
-    pub fn set_hide_world_writable_warning(mut self, acknowledged: bool) -> Self {
-        self.inner = self.inner.set_hide_world_writable_warning(acknowledged);
-        self
-    }
-
-    pub fn set_fast_default_opt_out(mut self, opted_out: bool) -> Self {
-        self.inner = self.inner.set_fast_default_opt_out(opted_out);
-        self
-    }
-
-    pub fn set_hide_rate_limit_model_nudge(mut self, acknowledged: bool) -> Self {
-        self.inner = self.inner.set_hide_rate_limit_model_nudge(acknowledged);
-        self
-    }
-
-    pub fn set_hide_model_migration_prompt(mut self, model: &str, acknowledged: bool) -> Self {
-        self.inner = self
-            .inner
-            .set_hide_model_migration_prompt(model, acknowledged);
-        self
-    }
-
-    pub fn set_hide_external_config_migration_prompt_home(mut self, acknowledged: bool) -> Self {
-        self.inner = self
-            .inner
-            .set_hide_external_config_migration_prompt_home(acknowledged);
-        self
-    }
-
-    pub fn set_hide_external_config_migration_prompt_project(
-        mut self,
-        project: &str,
-        acknowledged: bool,
-    ) -> Self {
-        self.inner = self
-            .inner
-            .set_hide_external_config_migration_prompt_project(project, acknowledged);
-        self
-    }
-
     #[cfg(test)]
     pub fn set_model_availability_nux_count(mut self, shown_count: &HashMap<String, u32>) -> Self {
         self.inner = self.inner.set_model_availability_nux_count(shown_count);

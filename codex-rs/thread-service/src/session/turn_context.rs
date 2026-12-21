@@ -7,7 +7,6 @@ use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 use sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
 use sandboxing_api::policy_transforms::effective_network_sandbox_policy;
 use config_service::EffectiveSessionConfigOverlay;
-use config_service::GhostSnapshotConfig;
 use config_service::SessionConfigOverlay;
 use config_service::build_effective_session_config_from_session_overlay;
 use config_service::build_per_turn_config_from_session_overlay;
@@ -191,7 +190,6 @@ pub struct TurnContext {
     pub(crate) shell_environment_policy: ShellEnvironmentPolicy,
     pub(crate) tools_config: ToolsConfig,
     pub features: ManagedFeatures,
-    pub(crate) ghost_snapshot: GhostSnapshotConfig,
     pub(crate) final_output_json_schema: Option<Value>,
     pub(crate) codex_self_exe: Option<PathBuf>,
     pub(crate) codex_linux_sandbox_exe: Option<PathBuf>,
@@ -751,7 +749,6 @@ impl TurnContext {
             shell_environment_policy: self.shell_environment_policy.clone(),
             tools_config,
             features,
-            ghost_snapshot: self.ghost_snapshot.clone(),
             final_output_json_schema: self.final_output_json_schema.clone(),
             codex_self_exe: self.codex_self_exe.clone(),
             codex_linux_sandbox_exe: self.codex_linux_sandbox_exe.clone(),
@@ -1069,7 +1066,6 @@ impl Session {
             shell_environment_policy: per_turn_config.permissions.shell_environment_policy.clone(),
             tools_config,
             features: per_turn_config.features.clone(),
-            ghost_snapshot: per_turn_config.ghost_snapshot.clone(),
             final_output_json_schema: None,
             codex_self_exe: per_turn_config.codex_self_exe.clone(),
             codex_linux_sandbox_exe: per_turn_config.codex_linux_sandbox_exe.clone(),

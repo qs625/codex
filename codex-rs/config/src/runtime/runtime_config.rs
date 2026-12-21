@@ -38,7 +38,6 @@ use super::DEFAULT_MULTI_AGENT_V2_DEFAULT_WAIT_TIMEOUT_MS;
 use super::DEFAULT_MULTI_AGENT_V2_MAX_CONCURRENT_THREADS_PER_SESSION;
 use super::DEFAULT_MULTI_AGENT_V2_MAX_WAIT_TIMEOUT_MS;
 use super::DEFAULT_MULTI_AGENT_V2_MIN_WAIT_TIMEOUT_MS;
-use super::GhostSnapshotConfig;
 use super::ManagedFeatures;
 use super::Permissions;
 use super::ProjectConfig;
@@ -451,10 +450,6 @@ pub struct Config {
     /// not terminate the underlying command.
     pub background_terminal_max_timeout: u64,
 
-    /// Compatibility-only settings retained for legacy `ghost_snapshot`
-    /// config loading.
-    pub ghost_snapshot: GhostSnapshotConfig,
-
     /// Settings specific to the task-path-based multi-agent tool surface.
     pub multi_agent_v2: MultiAgentV2Config,
 
@@ -473,16 +468,6 @@ pub struct Config {
 
     /// Collection of various notices we show the user
     pub notices: Notice,
-
-    /// When `true`, checks for Codex updates on startup and surfaces update prompts.
-    /// Set to `false` only if your Codex updates are centrally managed.
-    /// Defaults to `true`.
-    pub check_for_update_on_startup: bool,
-
-    /// When true, disables burst-paste detection for typed input entirely.
-    /// All characters are inserted as they are received, and no buffering
-    /// or placeholder replacement will occur for fast keypress bursts.
-    pub disable_paste_burst: bool,
 
     /// When `false`, disables analytics across Codex product surfaces in this machine.
     /// Voluntarily left as Optional because the default value might depend on the client.
