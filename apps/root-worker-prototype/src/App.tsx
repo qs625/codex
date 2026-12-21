@@ -62,10 +62,7 @@ import {
   resolveCloudThreadRowState,
 } from "./lib/cloudThreadConnection";
 import { useCloudThreadConnections } from "./lib/useCloudThreadConnections";
-import {
-  buildCloudThreadPlaceholder,
-  extractThreadFromReadPayload,
-} from "./lib/cloudThreadConversation";
+import { buildCloudThreadPlaceholder } from "./lib/cloudThreadConversation";
 import { CloudThreadStatusBar } from "./components/CloudThreadStatusBar";
 import { useI18n } from "./i18n/react";
 import type { AppProductError } from "./i18n/catalogs/app";

@@ -473,40 +473,6 @@ test("getInstance maps 404 to a typed failure and rejects an empty id", async ()
   assert.equal(calls, 1);
 });
 
-test("sendInput posts the text to /api/instances/{id}/input", async () => {
-  const { requests, fetchImpl } = recordingFetch(jsonResponse({ ok: true }));
-  const result = await apiWithSession(fetchImpl).sendInput("thread/1", "你好");
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.structured, { ok: true });
-  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances/thread%2F1/input");
-  assert.equal(requests[0].init.method, "POST");
-  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
-  assert.deepEqual(JSON.parse(requests[0].init.body), { text: "你好" });
-});
-
-test("readConversation reads GET /api/instances/{id}/thread", async () => {
-  const threadPayload = { ok: true, threadId: "thread-1", thread: { id: "thread-1", turns: [] } };
-  const { requests, fetchImpl } = recordingFetch(jsonResponse(threadPayload));
-  const result = await apiWithSession(fetchImpl).readConversation("thread-1");
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.structured, threadPayload);
-  assert.deepEqual(result.content, []);
-  assert.equal(requests[0].url, "https://control.example/morpheus/api/instances/thread-1/thread");
-  assert.equal(requests[0].init.method, "GET");
-  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
-});
-
-test("sendInput and readConversation reject an empty thread id before calling the service", async () => {
-  let calls = 0;
-  const api = apiWithSession(async () => {
-    calls += 1;
-    return jsonResponse({});
-  });
-  assert.equal((await api.sendInput("", "hi")).code, "invalid_thread_id");
-  assert.equal((await api.readConversation("  ")).code, "invalid_thread_id");
-  assert.equal(calls, 0);
-});
-
 test("deleteInstance sends DELETE /api/instances/{id} with the session cookie", async () => {
   const { requests, fetchImpl } = recordingFetch(
     jsonResponse({ ok: true, threadId: "thread/1", deleted: true }),
@@ -783,8 +749,6 @@ test("every route reports login_required without a session and never calls the s
     api.listInstances(),
     api.listProfiles(),
     api.spawnInstance({ name: "客服助手" }),
-    api.sendInput("thread-1", "hi"),
-    api.readConversation("thread-1"),
   ]);
   for (const result of results) {
     assert.equal(result.ok, false);
@@ -807,7 +771,7 @@ test("HTTP failures map to typed http_error and keep the service code and messag
   const api = apiWithSession(async () =>
     jsonResponse({ code: "instance_not_found", message: "no such instance" }, { status: 404 }),
   );
-  const result = await api.sendInput("thread-1", "hi");
+  const result = await api.getInstance("thread-1");
   assert.equal(result.ok, false);
   assert.equal(result.code, "instance_not_found");
   assert.equal(result.message, "no such instance");

@@ -151,8 +151,6 @@ declare global {
       startCloudAgentBotSetup: (name: string) => Promise<unknown>;
       getCloudAgentInstance: (threadId: string) => Promise<unknown>;
       pollCloudAgentBotSetup: (setupId: string) => Promise<unknown>;
-      sendCloudAgentInput: (threadId: string, text: string) => Promise<unknown>;
-      readCloudAgentConversation: (threadId: string) => Promise<unknown>;
       deleteCloudAgentInstance: (threadId: string) => Promise<unknown>;
       resumeCloudAgentInstance: (threadId: string) => Promise<unknown>;
       beginCloudAgentUserAuth: (profileName: string) => Promise<unknown>;

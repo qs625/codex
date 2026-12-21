@@ -3,10 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   buildCloudThreadPlaceholder,
-  extractThreadFromReadPayload,
-  isCloudThread,
 } from "./cloudThreadConversation";
-import { projectCloudAgentConversation } from "./cloudAgentConversation";
 
 function rawThread(overrides: Record<string, unknown> = {}) {
   return {
@@ -36,62 +33,6 @@ function rawThread(overrides: Record<string, unknown> = {}) {
   };
 }
 
-test("extractThreadFromReadPayload accepts bare, wrapped and bundled thread responses", () => {
-  const thread = rawThread();
-  assert.equal(extractThreadFromReadPayload(thread)?.id, "cloud-thread-1");
-  assert.equal(extractThreadFromReadPayload({ thread })?.id, "cloud-thread-1");
-  assert.equal(
-    extractThreadFromReadPayload({
-      thread,
-      effectiveInitContext: { id: "ctx", effectiveFromTurnId: "turn-1" },
-      runtimeRestartHistory: [{ eventType: "runtimeRestarted" }],
-    })?.id,
-    "cloud-thread-1",
-  );
-  assert.equal(
-    extractThreadFromReadPayload({ data: { thread } })?.id,
-    "cloud-thread-1",
-  );
-  assert.equal(extractThreadFromReadPayload(null), null);
-  assert.equal(extractThreadFromReadPayload({}), null);
-  assert.equal(extractThreadFromReadPayload("nope"), null);
-});
-
-test("projectCloudAgentConversation tolerates multi-key read responses", () => {
-  const thread = rawThread({
-    turns: [
-      {
-        id: "turn-1",
-        itemsView: "full",
-        status: "completed",
-        error: null,
-        startedAt: 1,
-        completedAt: 2,
-        durationMs: 1000,
-        items: [
-          {
-            type: "userMessage",
-            id: "user-1",
-            content: [{ type: "text", text: "你好" }],
-          },
-        ],
-      },
-    ],
-  });
-  const cells = projectCloudAgentConversation({
-    thread,
-    effectiveInitContext: { id: "ctx", effectiveFromTurnId: "turn-1" },
-    runtimeRestartHistory: [{ eventType: "runtimeRestarted" }],
-  });
-  assert.ok(cells.length > 0);
-  // Wrapped and bare shapes project the same cells.
-  assert.equal(
-    projectCloudAgentConversation({ thread }).length,
-    cells.length,
-  );
-  assert.equal(projectCloudAgentConversation(thread).length, cells.length);
-});
-
 test("buildCloudThreadPlaceholder registers identity without fabricating turns", () => {
   const placeholder = buildCloudThreadPlaceholder({
     threadId: "cloud-thread-1",
@@ -103,9 +44,6 @@ test("buildCloudThreadPlaceholder registers identity without fabricating turns",
   assert.equal(placeholder.name, "客服助手");
   assert.deepEqual(placeholder.turns, []);
   assert.equal(placeholder.cwd, "");
-  assert.equal(isCloudThread(placeholder), true);
-  assert.equal(isCloudThread({ id: "cloud-thread-1", source: "cli" }, new Set(["cloud-thread-1"])), true);
-  assert.equal(isCloudThread({ id: "local-1", source: "cli" }), false);
 });
 
 test("a cloud thread still renders through the shared conversation projection and is hidden from the local tree", async () => {

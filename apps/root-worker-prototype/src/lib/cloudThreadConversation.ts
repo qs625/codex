@@ -8,33 +8,6 @@
 import { normalizeThreadSnapshot } from "./thread";
 import type { Thread } from "../types";
 
-/// The `thread/read` response from the main process is `{ thread, ... }`.
-/// Cloud reads may also arrive wrapped as `{ data: { thread } }` or as a bare
-/// thread; accept every shape so the conversation never blanks on a transport
-/// shape difference.
-export function extractThreadFromReadPayload(payload: unknown): Thread | null {
-  const value = payload as
-    | { thread?: Thread | null; data?: unknown }
-    | Thread
-    | null
-    | undefined;
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-  const direct = (value as { thread?: Thread | null }).thread;
-  if (direct && typeof direct === "object" && typeof direct.id === "string") {
-    return direct;
-  }
-  const data = (value as { data?: unknown }).data;
-  if (data && typeof data === "object") {
-    return extractThreadFromReadPayload(data);
-  }
-  if (typeof (value as Thread).id === "string") {
-    return value as Thread;
-  }
-  return null;
-}
-
 /// Builds the minimal Thread used to register a cloud conversation before its
 /// authoritative `thread/read` snapshot arrives. It never fabricates turns or
 /// a status; it only carries identity so the workspace tab can open.
@@ -77,25 +50,4 @@ export function buildCloudThreadPlaceholder({
     skills: [],
     turns: [],
   });
-}
-
-/// True when a thread belongs to a cloud instance. Used by the sidebar filter
-/// and by components that should not treat the cloud cwd as a local project.
-export function isCloudThread(
-  thread: Pick<Thread, "id" | "source"> | null | undefined,
-  cloudThreadIds?: ReadonlySet<string>,
-): boolean {
-  if (!thread) {
-    return false;
-  }
-  if (cloudThreadIds?.has(thread.id)) {
-    return true;
-  }
-  const source = thread.source as unknown;
-  return (
-    typeof source === "object" &&
-    source !== null &&
-    "custom" in source &&
-    (source as { custom?: string }).custom === "cloud"
-  );
 }

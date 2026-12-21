@@ -4,11 +4,9 @@ import assert from "node:assert/strict";
 import {
   applyStoredWorkspaceTabOrder,
   closeWorkspaceTabById,
-  mergeWorkspaceTabOrder,
   readStoredWorkspaceTabOrder,
   reorderWorkspaceTabs,
   resolveActiveWorkspaceTabId,
-  sanitizeWorkspaceTabs,
   storeWorkspaceTabOrder,
   syncConversationWorkspaceTabs,
   upsertWorkspaceTab,
@@ -31,7 +29,7 @@ test("Config remains a singleton object tab through conversation sync and saniti
   const tabs = upsertWorkspaceTab(upsertWorkspaceTab([], config), config);
   assert.deepEqual(tabs, [config]);
   assert.deepEqual(syncConversationWorkspaceTabs(tabs, new Map()), [config]);
-  assert.deepEqual(sanitizeWorkspaceTabs([...tabs, config]), [config]);
+  assert.deepEqual(applyStoredWorkspaceTabOrder([...tabs, config], []), [config]);
 });
 
 function tab(id: string, kind: WorkspaceObjectTab["kind"]): WorkspaceObjectTab {
@@ -206,16 +204,16 @@ test("resolveActiveWorkspaceTabId keeps tab and panel visibility in sync", () =>
   );
 });
 
-test("sanitizeWorkspaceTabs drops invalid and duplicate object tabs", () => {
+test("stored tab order application drops invalid and duplicate object tabs", () => {
   assert.deepEqual(
-    sanitizeWorkspaceTabs([
+    applyStoredWorkspaceTabOrder([
       tab("conversation:root", "conversation"),
       tab("diff:worktree:unstaged:package.json", "diff"),
       tab("conversation:root", "conversation"),
       { id: "", kind: "file", title: "bad" } as WorkspaceObjectTab,
       { id: "surface:files", kind: "files", title: "Files" } as never,
       { id: "cloudAgents", kind: "cloudAgents", title: "云端 Agent" } as never,
-    ]).map((item) => item.id),
+    ], []).map((item) => item.id),
     ["conversation:root", "diff:worktree:unstaged:package.json"],
   );
 });
@@ -283,10 +281,6 @@ test("workspace tab order storage preserves ids that are not live yet", () => {
   const liveTabs = [tab("conversation:a", "conversation")];
   const previousOrder = ["conversation:b", "conversation:a"];
 
-  assert.deepEqual(mergeWorkspaceTabOrder(liveTabs, previousOrder), [
-    "conversation:b",
-    "conversation:a",
-  ]);
   assert.deepEqual(storeWorkspaceTabOrder(liveTabs, storage, previousOrder), [
     "conversation:b",
     "conversation:a",

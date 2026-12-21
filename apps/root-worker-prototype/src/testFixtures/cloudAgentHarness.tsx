@@ -185,8 +185,6 @@ const api: CloudAgentApi = {
       },
     };
   },
-  sendInput: async () => ({ ok: true, data: null }),
-  readConversation: async () => ({ ok: true, data: null }),
   deleteInstance: async (threadId) => {
     calls.push(`delete:${threadId}`);
     return { ok: true, data: { threadId, deleted: true } };
