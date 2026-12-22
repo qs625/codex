@@ -325,7 +325,7 @@ where
 
 /// Strip image content from messages and tool outputs when the model does not support images.
 /// When `input_modalities` contains `InputModality::Image`, no stripping is performed.
-pub fn strip_images_when_unsupported(
+pub(crate) fn strip_images_when_unsupported(
     input_modalities: &[InputModality],
     items: &mut [ResponseItem],
 ) {

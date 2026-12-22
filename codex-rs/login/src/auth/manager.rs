@@ -328,7 +328,7 @@ impl AuthMethod {
         }
     }
 
-    pub fn is_api_key_auth(&self) -> bool {
+    fn is_api_key_auth(&self) -> bool {
         self.auth_mode() == AuthMode::ApiKey
     }
 
@@ -547,7 +547,7 @@ pub fn read_openai_api_key_from_env() -> Option<String> {
     auth_types::read_openai_api_key_from_env()
 }
 
-pub fn read_codex_api_key_from_env() -> Option<String> {
+fn read_codex_api_key_from_env() -> Option<String> {
     read_non_empty_env_var(CODEX_API_KEY_ENV_VAR)
 }
 
@@ -2002,7 +2002,7 @@ impl AuthRuntime for AuthManager {
             uses_enterprise_default_service_tier: auth
                 .as_ref()
                 .and_then(AuthMethod::account_plan_type)
-                .is_some_and(is_enterprise_default_service_tier_plan),
+                .is_some_and(AccountPlanType::is_enterprise_default_service_tier_plan),
         }
     }
 
@@ -2013,12 +2013,6 @@ impl AuthRuntime for AuthManager {
     fn current_auth_uses_codex_backend(&self) -> bool {
         AuthManager::current_auth_uses_codex_backend(self)
     }
-}
-
-fn is_enterprise_default_service_tier_plan(plan_type: AccountPlanType) -> bool {
-    plan_type == AccountPlanType::Enterprise
-        || plan_type.is_business_like()
-        || plan_type.is_team_like()
 }
 
 #[cfg(test)]

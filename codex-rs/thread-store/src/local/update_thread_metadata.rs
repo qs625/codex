@@ -14,6 +14,7 @@ use rollout::read_session_meta_line;
 use rollout::resolve_current_segment_path;
 use rollout_api::ARCHIVED_SESSIONS_SUBDIR;
 use state::ThreadMetadataBuilder;
+use utils_absolute_path::normalize_for_path_comparison_or_original;
 
 use super::LocalThreadStore;
 use super::helpers::git_info_from_parts;
@@ -285,7 +286,11 @@ async fn write_metadata_update(
         builder.agent_role_description = patch.agent_role_description.clone().flatten();
         builder.agent_role_instructions = patch.agent_role_instructions.clone().flatten();
         builder.applied_base_instructions = patch.applied_base_instructions.clone().flatten();
-        builder.cwd = patch.cwd.clone().map(normalize_cwd).unwrap_or_default();
+        builder.cwd = patch
+            .cwd
+            .clone()
+            .map(normalize_for_path_comparison_or_original)
+            .unwrap_or_default();
         builder.cli_version = patch.cli_version.clone();
         let mut metadata = builder.build(store.config.default_model_provider_id.as_str());
         if rollout_path_archived {
@@ -365,7 +370,7 @@ async fn write_metadata_update(
         metadata.applied_base_instructions = applied_base_instructions;
     }
     if let Some(cwd) = patch.cwd {
-        metadata.cwd = normalize_cwd(cwd);
+        metadata.cwd = normalize_for_path_comparison_or_original(cwd);
     }
     if let Some(cli_version) = patch.cli_version {
         metadata.cli_version = cli_version;
@@ -547,10 +552,6 @@ fn enum_to_string<T: serde::Serialize>(value: &T) -> String {
         Ok(other) => other.to_string(),
         Err(_) => String::new(),
     }
-}
-
-fn normalize_cwd(cwd: PathBuf) -> PathBuf {
-    utils_absolute_path::normalize_for_path_comparison(cwd.as_path()).unwrap_or(cwd)
 }
 
 async fn apply_thread_git_info(

@@ -47,6 +47,10 @@ impl PlanType {
         matches!(self, Self::Business | Self::EnterpriseCbpUsageBased)
     }
 
+    pub fn is_enterprise_default_service_tier_plan(self) -> bool {
+        self == Self::Enterprise || self.is_business_like() || self.is_team_like()
+    }
+
     pub fn is_workspace_account(self) -> bool {
         matches!(
             self,

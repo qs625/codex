@@ -20,6 +20,7 @@ pub use home_dir::home_dir;
 pub use path::is_wsl;
 pub use path::normalize_for_native_workdir;
 pub use path::normalize_for_path_comparison;
+pub use path::normalize_for_path_comparison_or_original;
 pub use path::paths_match_after_normalization;
 pub use path::resolve_symlink_write_paths;
 pub use path::write_atomically;

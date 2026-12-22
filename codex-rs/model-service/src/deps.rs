@@ -119,6 +119,7 @@ fn resolve_default_provider(
 }
 
 impl ModelService {
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(deps: ModelServiceDeps) -> Self {
         Self::new_with_transport_state(deps, Arc::new(ModelTransportStateRegistry::default()))
     }

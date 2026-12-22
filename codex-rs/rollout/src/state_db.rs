@@ -8,7 +8,7 @@ use crate::metadata;
 use crate::sqlite_metrics;
 use chrono::DateTime;
 use chrono::Utc;
-use utils_absolute_path::normalize_for_path_comparison;
+use utils_absolute_path::normalize_for_path_comparison_or_original;
 use protocol::ThreadId;
 use protocol::dynamic_tools::DynamicToolSpec;
 use protocol::protocol::RolloutItem;
@@ -254,7 +254,7 @@ fn cursor_to_anchor(cursor: Option<&Cursor>) -> Option<Anchor> {
 }
 
 pub fn normalize_cwd_for_state_db(cwd: &Path) -> PathBuf {
-    normalize_for_path_comparison(cwd).unwrap_or_else(|_| cwd.to_path_buf())
+    normalize_for_path_comparison_or_original(cwd)
 }
 
 /// List thread metadata from SQLite without rollout directory traversal.

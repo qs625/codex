@@ -581,7 +581,7 @@ impl ContextManager {
         self.items.capacity()
     }
 
-    pub fn projected_model_context_items(&self) -> Vec<(usize, &ResponseItem)> {
+    fn projected_model_context_items(&self) -> Vec<(usize, &ResponseItem)> {
         let quarantined = self
             .items
             .iter()

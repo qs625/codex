@@ -36,14 +36,6 @@ impl WindowsSandboxLevelExt for WindowsSandboxLevel {
     }
 }
 
-pub fn windows_sandbox_level_from_config(config: &Config) -> WindowsSandboxLevel {
-    WindowsSandboxLevel::from_config(config)
-}
-
-pub fn windows_sandbox_level_from_features(features: &Features) -> WindowsSandboxLevel {
-    WindowsSandboxLevel::from_features(features)
-}
-
 pub use config_toml::legacy_windows_sandbox_mode;
 pub use config_toml::legacy_windows_sandbox_mode_from_entries;
 pub use config_toml::resolve_windows_sandbox_mode;
