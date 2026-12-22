@@ -46,10 +46,6 @@ pub const HTTP_REQUEST_BODY_DELTA_METHOD: &str = "http/request/bodyDelta";
 pub struct ProcessId(String);
 
 impl ProcessId {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
-    }
-
     pub fn as_str(&self) -> &str {
         &self.0
     }

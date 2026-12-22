@@ -95,7 +95,12 @@ impl ClaudeHooksEngine {
             };
         }
 
-        let _ = schema_loader::generated_hook_schemas();
+        // Fail fast if a checked-in generated hook schema fixture is malformed.
+        // The parsed values are not used by the engine at runtime.
+        assert!(
+            schema_loader::generated_hook_schemas().all_are_objects(),
+            "generated hook schemas must be JSON objects"
+        );
         let discovered = discovery::discover_handlers(config_layer_stack, bypass_hook_trust);
         Self {
             handlers: discovered.handlers,

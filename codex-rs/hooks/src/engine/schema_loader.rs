@@ -2,24 +2,52 @@ use std::sync::OnceLock;
 
 use serde_json::Value;
 
-#[allow(dead_code)]
+/// Parsed contents of all checked-in generated hook schema fixtures.
+///
+/// Parsing happens during engine startup so malformed fixtures fail fast; the
+/// values are otherwise only inspected by tests.
 pub(crate) struct GeneratedHookSchemas {
-    pub post_tool_use_command_input: Value,
-    pub post_tool_use_command_output: Value,
-    pub permission_request_command_input: Value,
-    pub permission_request_command_output: Value,
-    pub post_compact_command_input: Value,
-    pub post_compact_command_output: Value,
-    pub pre_tool_use_command_input: Value,
-    pub pre_tool_use_command_output: Value,
-    pub pre_compact_command_input: Value,
-    pub pre_compact_command_output: Value,
-    pub session_start_command_input: Value,
-    pub session_start_command_output: Value,
-    pub user_prompt_submit_command_input: Value,
-    pub user_prompt_submit_command_output: Value,
-    pub stop_command_input: Value,
-    pub stop_command_output: Value,
+    post_tool_use_command_input: Value,
+    post_tool_use_command_output: Value,
+    permission_request_command_input: Value,
+    permission_request_command_output: Value,
+    post_compact_command_input: Value,
+    post_compact_command_output: Value,
+    pre_tool_use_command_input: Value,
+    pre_tool_use_command_output: Value,
+    pre_compact_command_input: Value,
+    pre_compact_command_output: Value,
+    session_start_command_input: Value,
+    session_start_command_output: Value,
+    user_prompt_submit_command_input: Value,
+    user_prompt_submit_command_output: Value,
+    stop_command_input: Value,
+    stop_command_output: Value,
+}
+
+impl GeneratedHookSchemas {
+    pub(crate) fn all_are_objects(&self) -> bool {
+        [
+            &self.post_tool_use_command_input,
+            &self.post_tool_use_command_output,
+            &self.permission_request_command_input,
+            &self.permission_request_command_output,
+            &self.post_compact_command_input,
+            &self.post_compact_command_output,
+            &self.pre_tool_use_command_input,
+            &self.pre_tool_use_command_output,
+            &self.pre_compact_command_input,
+            &self.pre_compact_command_output,
+            &self.session_start_command_input,
+            &self.session_start_command_output,
+            &self.user_prompt_submit_command_input,
+            &self.user_prompt_submit_command_output,
+            &self.stop_command_input,
+            &self.stop_command_output,
+        ]
+        .iter()
+        .all(|schema| schema.get("type").and_then(Value::as_str) == Some("object"))
+    }
 }
 
 pub(crate) fn generated_hook_schemas() -> &'static GeneratedHookSchemas {
@@ -106,6 +134,7 @@ mod tests {
     fn loads_generated_hook_schemas() {
         let schemas = generated_hook_schemas();
 
+        assert!(schemas.all_are_objects());
         assert_eq!(schemas.post_tool_use_command_input["type"], "object");
         assert_eq!(schemas.post_tool_use_command_output["type"], "object");
         assert_eq!(schemas.permission_request_command_input["type"], "object");
