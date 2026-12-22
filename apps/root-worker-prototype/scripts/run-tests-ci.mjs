@@ -3,13 +3,14 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// CI runners have no macOS GUI, so computer-use tests (which drive native
-// window APIs) are excluded from the CI run only. The files stay in the repo
-// and `pnpm test` still discovers them locally.
+// CI runners have no macOS GUI, so the macOS native computer-use test (which
+// compiles Swift and drives native window APIs) is excluded from the CI run
+// only. Pure Node computer-use tests stay in CI, and `pnpm test` still
+// discovers every computer-use test locally.
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const isTestFile = (name) => /\.test\.(?:cjs|mjs|js|jsx|ts|tsx)$/.test(name);
-const isComputerUseTest = (name) =>
-  name.startsWith("computerUse") && name.endsWith(".test.cjs");
+const isMacNativeComputerUseTest = (name) =>
+  name === "computerUseMacNative.test.cjs";
 
 function collectTests(dir) {
   const found = [];
@@ -17,7 +18,7 @@ function collectTests(dir) {
     if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) found.push(...collectTests(full));
-    else if (isTestFile(entry.name) && !isComputerUseTest(entry.name)) found.push(full);
+    else if (isTestFile(entry.name) && !isMacNativeComputerUseTest(entry.name)) found.push(full);
   }
   return found;
 }

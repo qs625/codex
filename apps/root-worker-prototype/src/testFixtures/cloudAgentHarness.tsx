@@ -4,40 +4,9 @@ import "../styles.css";
 import { CloudAgentCreateDialog } from "../components/CloudAgentCreateDialog";
 import { CloudAgentCreateWizard } from "../components/CloudAgentCreateWizard";
 import { LocaleProvider } from "../i18n/react";
-import type { CloudAgentApi, CloudAgentRow } from "../lib/cloudAgent";
+import type { CloudAgentApi } from "../lib/cloudAgent";
 
 document.body.style.minWidth = "0";
-
-const rows: CloudAgentRow[] = [
-  {
-    threadId: "thread-0c1f0001",
-    name: "客服助手",
-    status: "running",
-    statusLabel: "运行中",
-    errorMessage: "",
-  },
-  {
-    threadId: "thread-7b2d0002",
-    name: "数据小助",
-    status: "running",
-    statusLabel: "运行中",
-    errorMessage: "",
-  },
-  {
-    threadId: "thread-2e880003",
-    name: "值班助手",
-    status: "running",
-    statusLabel: "运行中",
-    errorMessage: "",
-  },
-  {
-    threadId: "thread-9f040004",
-    name: "发布机器人",
-    status: "stopped",
-    statusLabel: "已停止",
-    errorMessage: "",
-  },
-];
 
 const mode = new URLSearchParams(location.search).get("mode") ?? "wizard";
 
@@ -63,8 +32,7 @@ const spawnInputs: unknown[] = [];
 (window as unknown as { cloudAgentSpawnInputs: unknown[] }).cloudAgentSpawnInputs =
   spawnInputs;
 
-const api: CloudAgentApi = {
-  listInstances: async () => ({ ok: true, data: rows }),
+const api = {
   listBuiltinModels: async () => ({
     ok: true,
     data: [
@@ -96,14 +64,6 @@ const api: CloudAgentApi = {
     }
     return { ok: true, data: { threadId: "thread-new" } };
   },
-  getInstance: async (threadId) => ({
-    ok: true,
-    data: {
-      threadId,
-      status: "running",
-      error: "",
-    },
-  }),
   startBotSetup: async () => {
     calls.push("botStart");
     return {
@@ -128,15 +88,10 @@ const api: CloudAgentApi = {
       },
     };
   },
-  deleteInstance: async (threadId) => {
-    calls.push(`delete:${threadId}`);
-    return { ok: true, data: { threadId } };
-  },
-  resumeInstance: async (threadId) => {
-    calls.push(`resume:${threadId}`);
-    return { ok: true, data: { threadId, status: "running" } };
-  },
-};
+} satisfies Pick<
+  CloudAgentApi,
+  "listBuiltinModels" | "spawnInstance" | "startBotSetup" | "pollBotSetup"
+>;
 
 function Harness() {
   const [open, setOpen] = useState(
@@ -157,7 +112,7 @@ function Harness() {
         </button>
         {open ? (
           <CloudAgentCreateDialog
-            api={api}
+            api={api as unknown as CloudAgentApi}
             onClose={() => setOpen(false)}
             onCreated={onCreated}
           />
@@ -171,7 +126,7 @@ function Harness() {
   return (
     <div className="cloud-agent-console">
       <CloudAgentCreateWizard
-        api={api}
+        api={api as unknown as CloudAgentApi}
         onClose={() => setOpen(false)}
         onCreated={onCreated}
       />
