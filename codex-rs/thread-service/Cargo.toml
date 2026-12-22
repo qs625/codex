@@ -24,10 +24,12 @@ test-support = [
     "context-manager/test-support",
     "exec-server/test-support",
     "login",
+    "login/test-support",
     "network-proxy",
     "skill-service",
     "state",
     "thread-store",
+    "thread-store/test-support",
 ]
 
 [dependencies]
@@ -153,15 +155,15 @@ skill-service = { workspace = true }
 permissions-service = { workspace = true }
 exec-server = { workspace = true, features = ["test-support"] }
 arg0 = { workspace = true }
-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth", "test-support"] }
 network-proxy = { workspace = true }
-otel = { workspace = true }
+otel = { workspace = true, features = ["test-support"] }
 rollout = { workspace = true, features = ["test-support"] }
 rollout-trace-api = { workspace = true, features = ["test-support"] }
 rollout-trace = { workspace = true }
 sandboxing = { workspace = true }
 state = { workspace = true }
-thread-store = { workspace = true }
+thread-store = { workspace = true, features = ["test-support"] }
 tool-service = { workspace = true }
 core_test_support = { workspace = true }
 dirs = { workspace = true }

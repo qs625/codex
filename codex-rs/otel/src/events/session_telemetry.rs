@@ -103,12 +103,14 @@ impl SessionTelemetry {
         self
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_metrics(mut self, metrics: MetricsClient) -> Self {
         self.metrics = Some(metrics);
         self.metrics_use_metadata_tags = true;
         self
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_metrics_without_metadata_tags(mut self, metrics: MetricsClient) -> Self {
         self.metrics = Some(metrics);
         self.metrics_use_metadata_tags = false;
@@ -216,6 +218,7 @@ impl SessionTelemetry {
         metrics.start_timer(name, &tags)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn shutdown_metrics(&self) -> MetricsResult<()> {
         let Some(metrics) = &self.metrics else {
             return Ok(());
@@ -231,6 +234,7 @@ impl SessionTelemetry {
     }
 
     /// Collect and discard a runtime metrics snapshot to reset delta accumulators.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn reset_runtime_metrics(&self) {
         if self.metrics.is_none() {
             return;

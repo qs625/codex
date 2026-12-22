@@ -248,6 +248,7 @@ fn stores_guard() -> MutexGuard<'static, HashMap<String, Arc<InMemoryThreadStore
 
 /// Recorded call counts for [`InMemoryThreadStore`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg(any(test, feature = "test-support"))]
 pub struct InMemoryThreadStoreCalls {
     pub create_thread: usize,
     pub resume_thread: usize,
@@ -278,6 +279,7 @@ pub struct InMemoryThreadStore {
 
 #[derive(Default)]
 struct InMemoryThreadStoreState {
+    #[cfg(any(test, feature = "test-support"))]
     calls: InMemoryThreadStoreCalls,
     fail_next_metadata_updates: usize,
     created_threads: HashMap<ThreadId, CreateThreadParams>,
@@ -311,6 +313,7 @@ impl InMemoryThreadStore {
     }
 
     /// Returns the calls observed by this store.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn calls(&self) -> InMemoryThreadStoreCalls {
         self.state.lock().await.calls.clone()
     }
@@ -332,6 +335,7 @@ impl ThreadStore for InMemoryThreadStore {
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.create_thread += 1;
             state.histories.entry(params.thread_id).or_default();
             state.created_threads.insert(params.thread_id, params);
@@ -345,6 +349,7 @@ impl ThreadStore for InMemoryThreadStore {
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.resume_thread += 1;
             state.histories.entry(params.thread_id).or_default();
             if let Some(rollout_path) = params.rollout_path {
@@ -360,6 +365,7 @@ impl ThreadStore for InMemoryThreadStore {
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.append_items += 1;
             state
                 .histories
@@ -372,14 +378,26 @@ impl ThreadStore for InMemoryThreadStore {
 
     fn persist_thread(&self, _thread_id: ThreadId) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
-            self.state.lock().await.calls.persist_thread += 1;
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                let mut state = self.state.lock().await;
+                state.calls.persist_thread += 1;
+            }
+            #[cfg(not(any(test, feature = "test-support")))]
+            let _state = self.state.lock().await;
             Ok(())
         })
     }
 
     fn flush_thread(&self, _thread_id: ThreadId) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
-            self.state.lock().await.calls.flush_thread += 1;
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                let mut state = self.state.lock().await;
+                state.calls.flush_thread += 1;
+            }
+            #[cfg(not(any(test, feature = "test-support")))]
+            let _state = self.state.lock().await;
             Ok(())
         })
     }
@@ -389,16 +407,26 @@ impl ThreadStore for InMemoryThreadStore {
         _thread_id: ThreadId,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
-            let mut state = self.state.lock().await;
-            state.calls.shutdown_thread += 1;
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                let mut state = self.state.lock().await;
+                state.calls.shutdown_thread += 1;
+            }
+            #[cfg(not(any(test, feature = "test-support")))]
+            let _state = self.state.lock().await;
             Ok(())
         })
     }
 
     fn discard_thread(&self, _thread_id: ThreadId) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
-            let mut state = self.state.lock().await;
-            state.calls.discard_thread += 1;
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                let mut state = self.state.lock().await;
+                state.calls.discard_thread += 1;
+            }
+            #[cfg(not(any(test, feature = "test-support")))]
+            let _state = self.state.lock().await;
             Ok(())
         })
     }
@@ -408,7 +436,9 @@ impl ThreadStore for InMemoryThreadStore {
         params: LoadThreadHistoryParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThreadHistory>> {
         Box::pin(async move {
+            #[cfg_attr(not(any(test, feature = "test-support")), allow(unused_mut))]
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.load_history += 1;
             let items = state.histories.get(&params.thread_id).cloned().ok_or(
                 ThreadStoreError::ThreadNotFound {
@@ -445,7 +475,9 @@ impl ThreadStore for InMemoryThreadStore {
         params: ReadThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
         Box::pin(async move {
+            #[cfg_attr(not(any(test, feature = "test-support")), allow(unused_mut))]
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.read_thread += 1;
             stored_thread_from_state(&state, params.thread_id, params.include_history)
         })
@@ -456,7 +488,9 @@ impl ThreadStore for InMemoryThreadStore {
         params: ReadThreadProviderFactsParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
         Box::pin(async move {
+            #[cfg_attr(not(any(test, feature = "test-support")), allow(unused_mut))]
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.read_thread_provider_facts += 1;
             stored_thread_from_state(&state, params.thread_id, /*include_history*/ false)
         })
@@ -467,7 +501,9 @@ impl ThreadStore for InMemoryThreadStore {
         params: ReadThreadByRolloutPathParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
         Box::pin(async move {
+            #[cfg_attr(not(any(test, feature = "test-support")), allow(unused_mut))]
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.read_thread_by_rollout_path += 1;
             let Some(thread_id) = state.rollout_paths.get(&params.rollout_path).copied() else {
                 return Err(ThreadStoreError::InvalidRequest {
@@ -486,7 +522,9 @@ impl ThreadStore for InMemoryThreadStore {
         _params: ListThreadsParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<ThreadPage>> {
         Box::pin(async move {
+            #[cfg_attr(not(any(test, feature = "test-support")), allow(unused_mut))]
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.list_threads += 1;
             let mut items = state
                 .created_threads
@@ -509,6 +547,7 @@ impl ThreadStore for InMemoryThreadStore {
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
         Box::pin(async move {
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.update_thread_metadata += 1;
             if state.fail_next_metadata_updates > 0 {
                 state.fail_next_metadata_updates -= 1;
@@ -549,6 +588,7 @@ impl ThreadStore for InMemoryThreadStore {
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<ThreadTitleUpdate>> {
         Box::pin(async move {
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.update_thread_metadata += 1;
             if state.fail_next_metadata_updates > 0 {
                 state.fail_next_metadata_updates -= 1;
@@ -622,6 +662,7 @@ impl ThreadStore for InMemoryThreadStore {
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.archive_thread += 1;
             if state.created_threads.contains_key(&params.thread_id) {
                 state
@@ -639,6 +680,7 @@ impl ThreadStore for InMemoryThreadStore {
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
         Box::pin(async move {
             let mut state = self.state.lock().await;
+            #[cfg(any(test, feature = "test-support"))]
             state.calls.unarchive_thread += 1;
             state.archived_threads.remove(&params.thread_id);
             stored_thread_from_state(&state, params.thread_id, /*include_history*/ false)

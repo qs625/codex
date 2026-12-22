@@ -7800,6 +7800,7 @@ dependencies = [
  "opentelemetry-semantic-conventions",
  "opentelemetry_sdk",
  "os_info",
+ "otel",
  "pretty_assertions",
  "protocol",
  "reqwest",

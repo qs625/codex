@@ -1,6 +1,9 @@
 use crate::config::OtelExporter;
+#[cfg(any(test, feature = "test-support"))]
 use crate::metrics::Result;
+#[cfg(any(test, feature = "test-support"))]
 use crate::metrics::validation::validate_tag_key;
+#[cfg(any(test, feature = "test-support"))]
 use crate::metrics::validation::validate_tag_value;
 use opentelemetry_sdk::metrics::InMemoryMetricExporter;
 use std::collections::BTreeMap;
@@ -42,6 +45,7 @@ impl MetricsConfig {
     }
 
     /// Create an in-memory config (used in tests).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn in_memory(
         environment: impl Into<String>,
         service_name: impl Into<String>,
@@ -66,6 +70,7 @@ impl MetricsConfig {
     }
 
     /// Add a default tag that will be sent with every metric.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_tag(mut self, key: impl Into<String>, value: impl Into<String>) -> Result<Self> {
         let key = key.into();
         let value = value.into();

@@ -12,7 +12,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::RwLock;
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicU64;
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::Ordering;
 use tokio::sync::Semaphore;
 
@@ -102,6 +104,7 @@ const REFRESH_TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 pub(super) const REVOKE_TOKEN_URL: &str = "https://auth.openai.com/oauth/revoke";
 pub const REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR: &str = "CODEX_REFRESH_TOKEN_URL_OVERRIDE";
 pub const REVOKE_TOKEN_URL_OVERRIDE_ENV_VAR: &str = "CODEX_REVOKE_TOKEN_URL_OVERRIDE";
+#[cfg(any(test, feature = "test-support"))]
 static NEXT_DUMMY_AUTH_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Error)]
@@ -482,6 +485,7 @@ impl AuthMethod {
     }
 
     /// Consider this private to integration tests.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn create_dummy_chatgpt_auth_for_testing() -> Self {
         let auth_dot_json = AuthDotJson {
             auth_mode: Some(ApiAuthMode::Chatgpt),
@@ -1389,6 +1393,7 @@ impl AuthManager {
     }
 
     /// Create an AuthManager with a specific AuthMethod, for testing only.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn from_auth_for_testing(auth: AuthMethod) -> Arc<Self> {
         let cached = CachedAuth {
             auth: Some(auth),
@@ -1408,6 +1413,7 @@ impl AuthManager {
     }
 
     /// Create an AuthManager with a specific AuthMethod and codex home, for testing only.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn from_auth_for_testing_with_home(auth: AuthMethod, codex_home: PathBuf) -> Arc<Self> {
         let cached = CachedAuth {
             auth: Some(auth),

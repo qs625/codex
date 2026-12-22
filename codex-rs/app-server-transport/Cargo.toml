@@ -55,6 +55,7 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 chrono = { workspace = true }
 config-types = { workspace = true }
 hmac = { workspace = true }
+login = { workspace = true, features = ["test-support"] }
 state = { workspace = true }
 thread-service = { workspace = true, features = ["test-support"] }
 pretty_assertions = { workspace = true }
