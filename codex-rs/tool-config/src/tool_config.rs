@@ -45,7 +45,7 @@ pub struct ZshForkConfig {
 }
 
 impl UnifiedExecShellMode {
-    pub fn for_session(
+    fn for_session(
         shell_command_backend: ShellCommandBackendConfig,
         user_shell_type: ToolUserShellType,
         shell_zsh_path: Option<&PathBuf>,

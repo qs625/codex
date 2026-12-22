@@ -80,6 +80,7 @@ mod native_workdir {
 }
 
 mod path_comparison {
+    use super::super::normalize_for_path_comparison_or_original;
     use super::super::paths_match_after_normalization;
     use std::path::PathBuf;
 
@@ -101,6 +102,13 @@ mod path_comparison {
             PathBuf::from("missing-a"),
             PathBuf::from("missing-b"),
         ));
+    }
+
+    #[test]
+    fn normalization_or_original_preserves_missing_path() {
+        let path = PathBuf::from("missing");
+
+        assert_eq!(normalize_for_path_comparison_or_original(&path), path);
     }
 
     #[cfg(windows)]

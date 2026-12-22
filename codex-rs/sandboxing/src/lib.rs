@@ -36,8 +36,6 @@ pub use windows_sandbox::run_legacy_setup_preflight;
 pub use windows_sandbox::run_setup_refresh_with_extra_read_roots;
 pub use windows_sandbox::run_windows_sandbox_setup;
 pub use windows_sandbox::sandbox_setup_is_complete;
-pub use windows_sandbox::windows_sandbox_level_from_config;
-pub use windows_sandbox::windows_sandbox_level_from_features;
 pub use windows_sandbox_read_grants::grant_read_root_non_elevated;
 
 #[cfg(not(target_os = "linux"))]

@@ -20,6 +20,13 @@ pub fn normalize_for_path_comparison(path: impl AsRef<Path>) -> std::io::Result<
     Ok(normalize_for_wsl(canonical))
 }
 
+/// Normalize a path for comparison, falling back to the original path when
+/// canonicalization fails.
+pub fn normalize_for_path_comparison_or_original(path: impl AsRef<Path>) -> PathBuf {
+    let path = path.as_ref();
+    normalize_for_path_comparison(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// Compare paths after applying Codex's filesystem normalization.
 ///
 /// If either path cannot be normalized, this falls back to direct path equality.

@@ -149,7 +149,6 @@ pub use session_settings::SessionPermissionProfileUpdate;
 pub use session_settings::SessionSettingsApplyCurrent;
 pub use session_settings::SessionSettingsApplyPlan;
 pub use session_settings::build_session_settings_apply_plan;
-pub use session_settings::is_enterprise_default_service_tier_plan;
 pub use session_settings::legacy_permission_profile_for_cwd;
 pub use session_settings::legacy_permission_profile_needs_cwd_rebind;
 pub use session_settings::model_provider_update_for_collaboration_mode;

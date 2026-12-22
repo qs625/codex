@@ -1,5 +1,4 @@
 use utils_absolute_path::AbsolutePathBuf;
-use protocol::account::PlanType as AccountPlanType;
 use protocol::config_types::CollaborationMode;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;
@@ -208,12 +207,6 @@ pub fn resolve_session_service_tier(
     uses_enterprise_default_service_tier.then_some(ServiceTier::Fast.request_value().to_string())
 }
 
-pub fn is_enterprise_default_service_tier_plan(plan_type: AccountPlanType) -> bool {
-    plan_type == AccountPlanType::Enterprise
-        || plan_type.is_business_like()
-        || plan_type.is_team_like()
-}
-
 /// Computes sticky workspace roots after a session cwd/settings update.
 ///
 /// Explicit roots from the update win. Without explicit roots, a cwd-only
@@ -322,6 +315,7 @@ pub fn permission_profile_preserving_deny_reads(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::account::PlanType as AccountPlanType;
     use protocol::config_types::ModeKind;
     use protocol::config_types::Settings;
     use protocol::permissions::FileSystemAccessMode;
@@ -412,7 +406,7 @@ mod tests {
             resolve_session_service_tier(
                 /*configured_service_tier*/ None,
                 /*fast_default_opt_out*/ false,
-                is_enterprise_default_service_tier_plan(AccountPlanType::Enterprise),
+                AccountPlanType::Enterprise.is_enterprise_default_service_tier_plan(),
                 /*fast_mode_enabled*/ true,
             ),
             Some(ServiceTier::Fast.request_value().to_string())
@@ -421,7 +415,7 @@ mod tests {
             resolve_session_service_tier(
                 /*configured_service_tier*/ None,
                 /*fast_default_opt_out*/ false,
-                is_enterprise_default_service_tier_plan(AccountPlanType::EnterpriseCbpUsageBased),
+                AccountPlanType::EnterpriseCbpUsageBased.is_enterprise_default_service_tier_plan(),
                 /*fast_mode_enabled*/ true,
             ),
             Some(ServiceTier::Fast.request_value().to_string())
@@ -430,7 +424,7 @@ mod tests {
             resolve_session_service_tier(
                 /*configured_service_tier*/ None,
                 /*fast_default_opt_out*/ false,
-                is_enterprise_default_service_tier_plan(AccountPlanType::Business),
+                AccountPlanType::Business.is_enterprise_default_service_tier_plan(),
                 /*fast_mode_enabled*/ true,
             ),
             Some(ServiceTier::Fast.request_value().to_string())
@@ -439,7 +433,7 @@ mod tests {
             resolve_session_service_tier(
                 /*configured_service_tier*/ None,
                 /*fast_default_opt_out*/ false,
-                is_enterprise_default_service_tier_plan(AccountPlanType::Team),
+                AccountPlanType::Team.is_enterprise_default_service_tier_plan(),
                 /*fast_mode_enabled*/ true,
             ),
             Some(ServiceTier::Fast.request_value().to_string())
@@ -448,9 +442,8 @@ mod tests {
             resolve_session_service_tier(
                 /*configured_service_tier*/ None,
                 /*fast_default_opt_out*/ false,
-                is_enterprise_default_service_tier_plan(
-                    AccountPlanType::SelfServeBusinessUsageBased,
-                ),
+                AccountPlanType::SelfServeBusinessUsageBased
+                    .is_enterprise_default_service_tier_plan(),
                 /*fast_mode_enabled*/ true,
             ),
             Some(ServiceTier::Fast.request_value().to_string())
@@ -463,7 +456,7 @@ mod tests {
             resolve_session_service_tier(
                 /*configured_service_tier*/ None,
                 /*fast_default_opt_out*/ true,
-                is_enterprise_default_service_tier_plan(AccountPlanType::Enterprise),
+                AccountPlanType::Enterprise.is_enterprise_default_service_tier_plan(),
                 /*fast_mode_enabled*/ true,
             ),
             None
@@ -476,7 +469,7 @@ mod tests {
             resolve_session_service_tier(
                 /*configured_service_tier*/ None,
                 /*fast_default_opt_out*/ false,
-                is_enterprise_default_service_tier_plan(AccountPlanType::Pro),
+                AccountPlanType::Pro.is_enterprise_default_service_tier_plan(),
                 /*fast_mode_enabled*/ true,
             ),
             None
@@ -485,7 +478,7 @@ mod tests {
             resolve_session_service_tier(
                 /*configured_service_tier*/ None,
                 /*fast_default_opt_out*/ false,
-                is_enterprise_default_service_tier_plan(AccountPlanType::Enterprise),
+                AccountPlanType::Enterprise.is_enterprise_default_service_tier_plan(),
                 /*fast_mode_enabled*/ false,
             ),
             None
