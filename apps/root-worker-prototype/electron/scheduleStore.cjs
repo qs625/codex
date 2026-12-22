@@ -24,8 +24,12 @@
 // Thread identity comes from the MCP connection's `initialize` `_meta.threadId`;
 // the store never trusts a model-supplied thread id.
 
-const path = require("node:path");
-const { defaultGenerateId, storeError } = require("./storeResult.cjs");
+const {
+  closeSqliteQuietly,
+  defaultGenerateId,
+  openSqliteStore,
+  storeError,
+} = require("./storeResult.cjs");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schedules (
@@ -63,16 +67,10 @@ class ScheduleStore {
     if (typeof filePath !== "string" || !filePath) {
       throw new Error("ScheduleStore requires a filePath");
     }
-    const Database = DatabaseSync ?? require("node:sqlite").DatabaseSync;
     this.now = now;
     this.generateId = generateId ?? defaultGenerateId;
     this.deliver = deliver ?? (() => false);
-    if (filePath !== ":memory:") {
-      require("node:fs").mkdirSync(path.dirname(filePath), { recursive: true });
-    }
-    this.db = new Database(filePath);
-    this.db.exec("PRAGMA journal_mode = WAL;");
-    this.db.exec(SCHEMA);
+    this.db = openSqliteStore(filePath, { DatabaseSync, schema: SCHEMA });
     // Migration: an early build created `schedules` without the `summary`
     // column. Add it idempotently so an existing client DB keeps working instead
     // of failing every INSERT.
@@ -85,11 +83,7 @@ class ScheduleStore {
 
   close() {
     this.stop();
-    try {
-      this.db.close();
-    } catch {
-      // Closing twice, or after an aborted init, must not throw at shutdown.
-    }
+    closeSqliteQuietly(this.db);
   }
 
   /**

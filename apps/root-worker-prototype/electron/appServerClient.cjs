@@ -10,7 +10,7 @@ const {
   sendRequest: sharedSendRequest,
 } = require("./appServerClientShared.cjs");
 
-const { spawn, spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -18,7 +18,11 @@ const os = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { EventEmitter } = require("node:events");
-const { buildDesktopEnvironment, currentResourcesPath } = require("./environment.cjs");
+const {
+  buildDesktopEnvironment,
+  currentResourcesPath,
+  findUpwardFile,
+} = require("./environment.cjs");
 const { ensureMorpheusHomeDefaults } = require("./homeDefaults.cjs");
 const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 const {
@@ -33,7 +37,9 @@ const {
   removeSelfProjectIfManagedSync,
 } = require("./selfProject.cjs");
 const {
+  isComputerUseHelperBundle: isInstalledArtifactComputerUseHelperBundle,
   materializeStableComputerUseHelperApp,
+  runSyncCommand,
 } = require("./installedArtifactUpdate.cjs");
 
 const DEFAULT_MOBILE_LISTEN_URL = "ws://0.0.0.0:8910";
@@ -602,7 +608,7 @@ function materializeCurrentComputerUseHelperApp(options = {}) {
   const runCommand =
     options.runCommand ??
     ((command, args, commandOptions) =>
-      runAppServerPreparationCommand(command, args, commandOptions));
+      runSyncCommand(command, args, commandOptions));
   try {
     const result = materializeStableComputerUseHelperApp({
       runCommand,
@@ -636,28 +642,6 @@ function warnComputerUseHelperSelfHeal(warn, message) {
   if (typeof logger === "function") {
     logger(`[Computer Use] ${message}`);
   }
-}
-
-function runAppServerPreparationCommand(command, args, options = {}) {
-  const result = (options.spawnSync ?? spawnSync)(command, args, {
-    cwd: options.cwd,
-    encoding: "utf8",
-    env: options.env,
-    stdio: options.stdio ?? "pipe",
-  });
-  if (result?.error) {
-    throw result.error;
-  }
-  if (result?.status !== 0) {
-    const stderr =
-      typeof result?.stderr === "string" && result.stderr.trim()
-        ? result.stderr.trim()
-        : null;
-    throw new Error(
-      `${command} ${args.join(" ")} exited with ${String(result?.status)}${stderr ? `: ${stderr}` : ""}`,
-    );
-  }
-  return result.stdout ?? "";
 }
 
 function prepareAppServerWorkspace(env, options = {}) {
@@ -1156,7 +1140,7 @@ function findPackagedComputerUseHelper(options = {}) {
   const stableHelperValid =
     !options.ignoreStableComputerUseHelperApp &&
     stableExecutableExists &&
-    isComputerUseHelperBundle(stableHelperAppPath, { readFileSync });
+    isInstalledArtifactComputerUseHelperBundle(stableHelperAppPath, { readFileSync });
   if (stableHelperValid) {
     return {
       executablePath: stableExecutablePath,
@@ -1199,29 +1183,15 @@ function findPackagedComputerUseHelper(options = {}) {
   };
 }
 
-function isComputerUseHelperBundle(appPath, { readFileSync = fs.readFileSync } = {}) {
-  try {
-    const plist = readFileSync(
-      path.join(appPath, "Contents", "Info.plist"),
-      "utf8",
-    );
-    return plist.includes(
-      `<string>${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}</string>`,
-    );
-  } catch {
-    return false;
-  }
-}
-
 function resolveWorkspaceAppServerBinary(options = {}) {
-  const workspaceBinary = findWorkspacePath(
+  const workspaceBinary = findUpwardFile(
     path.join("codex-rs", "target", "debug", "app-server"),
     options,
   );
   if (workspaceBinary) {
     return shellQuote(workspaceBinary);
   }
-  const workspaceReleaseBinary = findWorkspacePath(
+  const workspaceReleaseBinary = findUpwardFile(
     path.join("codex-rs", "target", "release", "app-server"),
     options,
   );
@@ -1229,22 +1199,6 @@ function resolveWorkspaceAppServerBinary(options = {}) {
     return shellQuote(workspaceReleaseBinary);
   }
   return "app-server";
-}
-
-function findWorkspacePath(relativePath, options = {}) {
-  const existsSync = options.existsSync ?? fs.existsSync;
-  const startDir = options.startDir ?? __dirname;
-  for (
-    let current = startDir;
-    current !== path.dirname(current);
-    current = path.dirname(current)
-  ) {
-    const candidate = path.join(current, relativePath);
-    if (existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
 }
 
 function shellQuote(value) {

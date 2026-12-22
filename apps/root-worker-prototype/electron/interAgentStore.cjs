@@ -1,7 +1,7 @@
 "use strict";
 
 const { errorMessage } = require("./errorMessage.cjs");
-const { storeError } = require("./storeResult.cjs");
+const { closeSqliteQuietly, openSqliteStore, storeError } = require("./storeResult.cjs");
 
 // Client-owned inter-agent registry.
 //
@@ -19,8 +19,6 @@ const { storeError } = require("./storeResult.cjs");
 //   reused.
 // - Closing an agent is recorded here and mirrored to app-server by the caller;
 //   this store does not duplicate thread lifecycle state.
-
-const path = require("node:path");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS inter_agents (
@@ -84,14 +82,8 @@ class InterAgentStore {
     if (typeof filePath !== "string" || !filePath) {
       throw new Error("InterAgentStore requires a filePath");
     }
-    const Database = DatabaseSync ?? require("node:sqlite").DatabaseSync;
     this.now = now;
-    if (filePath !== ":memory:") {
-      require("node:fs").mkdirSync(path.dirname(filePath), { recursive: true });
-    }
-    this.db = new Database(filePath);
-    this.db.exec("PRAGMA journal_mode = WAL;");
-    this.db.exec(SCHEMA);
+    this.db = openSqliteStore(filePath, { DatabaseSync, schema: SCHEMA });
   }
 
   /// Reserves the exact path `<parentPath>/<taskName>` for the caller.
@@ -455,11 +447,7 @@ class InterAgentStore {
   }
 
   dispose() {
-    try {
-      this.db.close();
-    } catch {
-      // Already closed.
-    }
+    closeSqliteQuietly(this.db);
   }
 }
 

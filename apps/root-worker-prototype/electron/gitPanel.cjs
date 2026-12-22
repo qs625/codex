@@ -117,10 +117,11 @@ async function readGitFileDiff(cwd, options = {}) {
     return unavailableFileDiff("No workspace is selected.");
   }
 
-  const selection = normalizeGitFileDiffSelection(options);
-  if (!selection) {
-    return unavailableFileDiff("Invalid file path.");
+  const selected = requireGitSelection(options);
+  if (!selected.ok) {
+    return selected.response;
   }
+  const { selection } = selected;
 
   const root = await resolveGitRoot(cwd);
   if (root === null) {
@@ -161,10 +162,11 @@ async function readGitCommitFileDiff(cwd, options = {}) {
   if (!isValidCommitHash(hash)) {
     return unavailableFileDiff("Invalid commit hash.");
   }
-  const selection = normalizeGitFileDiffSelection(options);
-  if (!selection) {
-    return unavailableFileDiff("Invalid file path.");
+  const selected = requireGitSelection(options);
+  if (!selected.ok) {
+    return selected.response;
   }
+  const { selection } = selected;
 
   const root = await resolveGitRoot(cwd);
   if (root === null) {
@@ -407,14 +409,8 @@ function unavailableFileDiff(reason, context = {}) {
 }
 
 async function runGit(cwd, args) {
-  const request = requireGitPanelTransport();
   try {
-    const result = await request("command/exec", {
-      command: ["git", ...args],
-      cwd: path.resolve(cwd),
-      timeoutMs: GIT_TIMEOUT_MS,
-      ...(GIT_OUTPUT_CAP_SUPPORTED ? { outputBytesCap: GIT_OUTPUT_CAP } : {}),
-    });
+    const result = await runGitExec(cwd, args);
     const stdout = typeof result?.stdout === "string" ? result.stdout : "";
     const stderr = typeof result?.stderr === "string" ? result.stderr : "";
     return {
@@ -432,14 +428,8 @@ async function runGit(cwd, args) {
 }
 
 async function runGitBuffer(cwd, args) {
-  const request = requireGitPanelTransport();
   try {
-    const result = await request("command/exec", {
-      command: ["git", ...args],
-      cwd: path.resolve(cwd),
-      timeoutMs: GIT_TIMEOUT_MS,
-      ...(GIT_OUTPUT_CAP_SUPPORTED ? { outputBytesCap: GIT_OUTPUT_CAP } : {}),
-    });
+    const result = await runGitExec(cwd, args);
     const stdout = typeof result?.stdout === "string" ? result.stdout : "";
     return {
       ok: result?.exitCode === 0 && !outputWasCapped(stdout),
@@ -453,6 +443,23 @@ async function runGitBuffer(cwd, args) {
       code: error?.code ?? null,
     };
   }
+}
+
+function requireGitSelection(options) {
+  const selection = normalizeGitFileDiffSelection(options);
+  return selection
+    ? { ok: true, selection }
+    : { ok: false, response: unavailableFileDiff("Invalid file path.") };
+}
+
+async function runGitExec(cwd, args) {
+  const request = requireGitPanelTransport();
+  return request("command/exec", {
+    command: ["git", ...args],
+    cwd: path.resolve(cwd),
+    timeoutMs: GIT_TIMEOUT_MS,
+    ...(GIT_OUTPUT_CAP_SUPPORTED ? { outputBytesCap: GIT_OUTPUT_CAP } : {}),
+  });
 }
 
 // The buffered `command/exec` response has no truncation flag, so a captured
