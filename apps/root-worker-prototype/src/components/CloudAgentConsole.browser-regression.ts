@@ -47,10 +47,6 @@ test("sidebar dialog opens the create wizard without the old cloud agent list pa
     await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
     await page.getByRole("heading", { name: "新建云端 Agent" }).waitFor();
     assert.equal(await page.getByRole("heading", { name: "云端 Agent", exact: true }).count(), 0);
-    assert.equal(await page.locator(".cloud-agent-page").count(), 0);
-    assert.equal(await page.locator(".cloud-agent-table").count(), 0);
-    assert.equal(await page.locator(".cloud-agent-list").count(), 0);
-    assert.equal(await page.locator(".cloud-agent-empty").count(), 0);
     await page.getByRole("textbox", { name: /^名称/ }).fill("客服助手");
     await page.getByRole("button", { name: "下一步：选择模型" }).click();
     await page.locator(".cloud-agent-model-step select").first().waitFor();

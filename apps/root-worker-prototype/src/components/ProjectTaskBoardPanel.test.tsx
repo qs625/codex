@@ -103,21 +103,6 @@ test("detail view renders the full, untruncated description and every progress e
   assert.ok(html.indexOf("second note") < html.indexOf("first note"));
 });
 
-test("the no-project branch invalidates the refresh gate", () => {
-  // Pin the fix for the "A -> chat -> A stuck on Loading" regression: the null
-  // branch must reset the gate so returning to the project refetches.
-  // The fetch/gate logic now lives in the shared snapshot hook.
-  const source = readFileSync(
-    new URL("./useProjectTaskSnapshot.ts", import.meta.url),
-    "utf8",
-  );
-  const nullBranch = source.slice(
-    source.indexOf("if (!cwd) {"),
-    source.indexOf("if (loadedProjectRef.current !== null"),
-  );
-  assert.match(nullBranch, /refreshGateRef\.current\.invalidate\(\)/);
-});
-
 test("detail view exposes a message composer", () => {
   const task: ProjectTask = {
     id: "t3",

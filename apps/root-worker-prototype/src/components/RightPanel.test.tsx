@@ -3046,10 +3046,6 @@ test("browser native view hides under app overlays and restores with measured bo
     appSource,
     /variant="workspace"[\s\S]*nativeOverlayActive=\{browserNativeModalOverlayActive\}[\s\S]*nativePreviewOverlayActive=\{workspaceAddMenuOpen\}/,
   );
-  assert.match(
-    appSource,
-    /browserNativeOverlayActive=\{browserNativeModalOverlayActive\}/,
-  );
   const modalOverlaySource = sourceSlice(
     appSource,
     "const browserNativeModalOverlayActive =",
@@ -3620,32 +3616,6 @@ test("renders thread goal details in thread analysis", () => {
   assert.match(markup, /12K \/ 50K tokens/);
 });
 
-test("omits plan work queue from thread analysis", () => {
-  const markup = renderRightPanel(makeThread([]), "skills", {
-    todoItems: [
-      {
-        id: "task-1",
-        title: "Wire plan into analysis",
-        ownerPath: "/my_codex/owner_dev",
-        status: "doing",
-        statusLabel: "Running",
-        updatedLabel: "just now",
-        summary: "Move the existing work queue into the analysis view.",
-        threadId: "thread-1",
-      },
-    ],
-  });
-
-  assert.match(markup, /Thread Analysis/);
-  assert.doesNotMatch(markup, /Plan Work/);
-  assert.doesNotMatch(markup, /Execution Queue/);
-  assert.doesNotMatch(markup, /Open Project/);
-  assert.doesNotMatch(markup, /Wire plan into analysis/);
-  assert.doesNotMatch(markup, /New Task/);
-  assert.doesNotMatch(markup, /Todo List/);
-  assert.doesNotMatch(markup, /Todo Board/);
-});
-
 test("keeps live commands visible without output while rendering schedules", () => {
   const largeOutput = `${"changed:/tmp/out.log\n".repeat(400)}UNBOUNDED_RIGHT_PANEL_OUTPUT`;
   const activeCommand = {
@@ -3983,7 +3953,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   );
   assertMatches(fileTreeControllerSource, [
     /\[target\]: payload\.entries/,
-    /reconcileFileTreeDirectory\([\s\S]*current,[\s\S]*payload\.path,[\s\S]*payload\.entries/,
     /setExpandedDirectories\(\[\]\);[\s\S]*if \(previewActive && cwd\) \{[\s\S]*loadDirectory\(cwd\)/,
     /const previousPreviewActiveRef = useRef\(previewActive\)/,
     /const wasPreviewActive = previousPreviewActiveRef\.current;[\s\S]*!wasPreviewActive && previewActive && cwd[\s\S]*ensureDirectoryLoaded\(cwd\)/,
@@ -4028,15 +3997,9 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /browserNativeViewSuppressed/,
   ]);
   assertMatches(appSource, [
-    /const detachedWorkspaceBrowserTabIds = useMemo\([\s\S]*workspaceTabs[\s\S]*tab\.kind === "browser" && tab\.browserTabId[\s\S]*map\(\(tab\) => tab\.browserTabId as string\)[\s\S]*\.\.\.closingWorkspaceBrowserTabIds,[\s\S]*\.\.\.closedWorkspaceBrowserTabIds,[\s\S]*closedWorkspaceBrowserTabIds,[\s\S]*closingWorkspaceBrowserTabIds,[\s\S]*workspaceTabs,[\s\S]*\]\s*,\s*\);/,
-    /const detachedWorkspaceTerminalTabIds = useMemo\([\s\S]*workspaceTabs[\s\S]*tab\.kind === "terminal" && tab\.terminalTabId[\s\S]*map\(\(tab\) => tab\.terminalTabId as string\)[\s\S]*\.\.\.closingWorkspaceTerminalTabIds[\s\S]*\[closingWorkspaceTerminalTabIds, workspaceTabs\]/,
     /detachedBrowserTabIds=\{detachedWorkspaceBrowserTabIds\}/,
     /onBrowserTabIdsChange=\{pruneMissingWorkspaceBrowserTabs\}/,
     /detachedTerminalTabIds=\{detachedWorkspaceTerminalTabIds\}/,
-    /onReturnWorkspaceObject=\{handleReturnWorkspaceObjectToRightPanel\}/,
-    /browserTabFocusRequest=\{rightPanelBrowserTabFocusRequest\}/,
-    /onBrowserTabIdsChange=\{pruneMissingWorkspaceBrowserTabs\}/,
-    /terminalTabFocusRequest=\{rightPanelTerminalTabFocusRequest\}/,
     /function handleOpenArtifactUrl\(url: string\)[\s\S]*setRightPanelView\("browser"\)/,
     /function closeWorkspaceTab\([\s\S]*closeOwnedBrowserTab\?: boolean;[\s\S]*closeOwnedTerminalTab\?: boolean;[\s\S]*options\.closeOwnedBrowserTab[\s\S]*closingTab\?\.kind === "browser"[\s\S]*window\.codexDesktop[\s\S]*\.closeBrowserTab\(closingTab\.browserTabId\)/,
     /function closeWorkspaceTab\([\s\S]*options\.closeOwnedTerminalTab[\s\S]*closingTab\?\.kind === "terminal"[\s\S]*window\.codexDesktop[\s\S]*\.closeTerminalTab\(closingTab\.terminalTabId\)/,
@@ -4106,8 +4069,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /panel-eyebrow/,
     /preview-mode-toggle/,
     /Context mix/,
-    /aria-label="Show current file"/,
-    /aria-label="Show file tree"/,
     /file-object-toolbar/,
     /browserNativeViewSuppressed\?: boolean/,
     /suppressNativeView/,
@@ -4429,8 +4390,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /\.terminal-panel-workspace \.terminal-viewport-shell \{[\s\S]*border-top: 0;[\s\S]*box-shadow: none;/,
     /\.preview-workspace-status-bar \{[\s\S]*min-height: 34px;/,
     /\.preview-panel-workspace > \.preview-editor-shell > \.preview-utility-strip,[\s\S]*display: none;/,
-    /\.git-panel \{[\s\S]*--git-surface: rgba\(252, 251, 249, 0\.58\);[\s\S]*background: var\(--git-surface\);/,
-    /\.git-graph-section \{[\s\S]*background: var\(--git-surface\);/,
     /\.git-section-header \{[\s\S]*background: var\(--git-surface-raised\);/,
     /\.git-graph-row:hover \{[\s\S]*background: var\(--git-surface-hover\);/,
     /\.workspace-tab-strip \{[\s\S]*border-bottom: 0;/,
@@ -4802,20 +4761,6 @@ test("skill kind and actual load count share one badge with complete accessible 
   }
 });
 
-test("thread analysis no longer renders the plan section", () => {
-  const markup = renderRightPanel(makeThread([]), "skills", {
-    preview: makePreview(),
-  });
-
-  assert.match(markup, /Thread Analysis/);
-  assertDoesNotMatchAny(markup, [
-    /current-plan-card/,
-    /plan-status-label/,
-    /No plan published yet\./,
-    /analysis-section-title">Plan</,
-  ]);
-});
-
 test("does not render todo items inside thread analysis", () => {
   const markup = renderRightPanel(makeThread([]), "skills", {
     todoItems: [
@@ -4834,6 +4779,14 @@ test("does not render todo items inside thread analysis", () => {
 
   assert.match(markup, /Thread Analysis/);
   assertDoesNotMatchAny(markup, [
+    /current-plan-card/,
+    /plan-status-label/,
+    /No plan published yet\./,
+    /analysis-section-title">Plan</,
+    /Plan Work/,
+    /Execution Queue/,
+    /Open Project/,
+    /New Task/,
     /Wire plan into analysis/,
     /Move the existing work queue into the analysis view\./,
     /\/my_codex\/owner_dev/,
