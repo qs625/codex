@@ -504,7 +504,7 @@ impl LarkMcpServer {
                         // thread immediately receives its own bot's events.
                         self.retarget_subscriber(
                             thread_id.clone(),
-                            Some(app_id.clone()),
+                            app_id.clone(),
                             Some(profile_name),
                             peer,
                         )
@@ -551,13 +551,13 @@ impl LarkMcpServer {
         }
     }
 
-    /// Re-register this thread with the shared router under `app_id` (or the
-    /// legacy default consumer when `None`). Used when a thread binds to an app
-    /// mid-session, so inbound push matches outbound immediately.
+    /// Re-register this thread with the shared router under `app_id`. Used when
+    /// a thread binds to an app mid-session, so inbound push matches outbound
+    /// immediately.
     async fn retarget_subscriber(
         &self,
         thread_id: String,
-        app_id: Option<String>,
+        app_id: String,
         profile_name: Option<String>,
         peer: rmcp::service::Peer<RoleServer>,
     ) {
@@ -571,16 +571,9 @@ impl LarkMcpServer {
         if !self.mcp_input_declared_cached() {
             return;
         }
-        if app_id.is_none() {
-            // Unbinding: drop any existing registration for this thread so a
-            // stale peer is not left behind. Re-registering `None` is refused
-            // by the router anyway, so this is the only way to clear it.
-            self.unregister_current();
-            return;
-        }
         let handle = self
             .router
-            .register_thread(&thread_id, app_id, profile_name, peer);
+            .register_thread(&thread_id, Some(app_id), profile_name, peer);
         if let (Some(handle), Ok(mut guard)) = (handle, self.registration.lock()) {
             *guard = Some((thread_id, handle));
         }
@@ -1058,6 +1051,15 @@ fn validate_attachments(attachments: Vec<String>) -> Result<Vec<String>, ArgErro
     Ok(attachments)
 }
 
+/// Reject `attachments` on content kinds that have no attachment zone.
+fn ensure_no_attachments(attachments: &[String]) -> Result<(), ArgError> {
+    if attachments.is_empty() {
+        Ok(())
+    } else {
+        Err(ArgError::AttachmentsNeedPost)
+    }
+}
+
 /// Reject a `post` body that already carries a non-empty top-level `files`
 /// attachment zone while `attachments` are also supplied: `lark-cli` rejects
 /// the double declaration, so catch it locally with a typed error.
@@ -1144,9 +1146,7 @@ impl ContentArgs {
             if text.trim().is_empty() {
                 return Err(ArgError::BodyEmpty);
             }
-            if !attachments.is_empty() {
-                return Err(ArgError::AttachmentsNeedPost);
-            }
+            ensure_no_attachments(&attachments)?;
             MessageBody::Text(text)
         } else if let Some(markdown) = markdown {
             if markdown.trim().is_empty() {
@@ -1166,33 +1166,23 @@ impl ContentArgs {
                 attachments,
             }
         } else if let Some(card) = interactive {
-            if !attachments.is_empty() {
-                return Err(ArgError::AttachmentsNeedPost);
-            }
+            ensure_no_attachments(&attachments)?;
             MessageBody::Interactive(validate_json_object("interactive", card)?)
         } else if let Some(image) = image {
-            if !attachments.is_empty() {
-                return Err(ArgError::AttachmentsNeedPost);
-            }
+            ensure_no_attachments(&attachments)?;
             MessageBody::Image(validate_media("image", "img_", image)?)
         } else if let Some(file) = file {
-            if !attachments.is_empty() {
-                return Err(ArgError::AttachmentsNeedPost);
-            }
+            ensure_no_attachments(&attachments)?;
             MessageBody::File(validate_media("file", "file_", file)?)
         } else if let Some(video) = video {
-            if !attachments.is_empty() {
-                return Err(ArgError::AttachmentsNeedPost);
-            }
+            ensure_no_attachments(&attachments)?;
             let cover = video_cover.ok_or(ArgError::VideoCoverMissing)?;
             MessageBody::Video {
                 video: validate_media("video", "file_", video)?,
                 cover: validate_media("video_cover", "img_", cover)?,
             }
         } else if let Some(audio) = audio {
-            if !attachments.is_empty() {
-                return Err(ArgError::AttachmentsNeedPost);
-            }
+            ensure_no_attachments(&attachments)?;
             MessageBody::Audio(validate_media("audio", "file_", audio)?)
         } else {
             return Err(ArgError::BodyMissing);
@@ -1206,6 +1196,25 @@ impl ContentArgs {
     }
 }
 
+/// Both `SendMessageArgs` and `ReplyMessageArgs` carry the identical content
+/// fields; this expands them into `ContentArgs` without repeating the list.
+macro_rules! content_args {
+    ($args:expr) => {
+        ContentArgs {
+            text: $args.text,
+            markdown: $args.markdown,
+            post: $args.post,
+            interactive: $args.interactive,
+            image: $args.image,
+            file: $args.file,
+            video: $args.video,
+            video_cover: $args.video_cover,
+            audio: $args.audio,
+            attachments: $args.attachments,
+        }
+    };
+}
+
 fn send_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
     let args: SendMessageArgs =
         serde_json::from_value(value).map_err(|err| ArgError::MalformedArgs(err.to_string()))?;
@@ -1215,19 +1224,7 @@ fn send_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> 
         (Some(_), Some(_)) => return Err(ArgError::RecipientConflict),
         (None, None) => return Err(ArgError::RecipientMissing),
     };
-    let body = ContentArgs {
-        text: args.text,
-        markdown: args.markdown,
-        post: args.post,
-        interactive: args.interactive,
-        image: args.image,
-        file: args.file,
-        video: args.video,
-        video_cover: args.video_cover,
-        audio: args.audio,
-        attachments: args.attachments,
-    }
-    .message_body()?;
+    let body = content_args!(args).message_body()?;
     let idempotency_key = validate_idempotency_key(args.idempotency_key)?;
     Ok(send_message_argv(
         identity,
@@ -1240,19 +1237,7 @@ fn send_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> 
 fn reply_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
     let args: ReplyMessageArgs =
         serde_json::from_value(value).map_err(|err| ArgError::MalformedArgs(err.to_string()))?;
-    let body = ContentArgs {
-        text: args.text,
-        markdown: args.markdown,
-        post: args.post,
-        interactive: args.interactive,
-        image: args.image,
-        file: args.file,
-        video: args.video,
-        video_cover: args.video_cover,
-        audio: args.audio,
-        attachments: args.attachments,
-    }
-    .message_body()?;
+    let body = content_args!(args).message_body()?;
     let idempotency_key = validate_idempotency_key(args.idempotency_key)?;
     Ok(reply_message_argv(
         identity,
