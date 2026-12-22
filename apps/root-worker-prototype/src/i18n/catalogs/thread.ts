@@ -8,7 +8,6 @@ export const en = {
   treeTool: "Waiting on event tool", treeSubscription: "Waiting on subscription",
   treeApproval: "Waiting on approval", treeError: "System error",
   approval: "Waiting on Approval", running: "Running",
-  updated: "Updated {{date}}", yesterday: "Updated Yesterday",
 } as const;
 export const zhCN = {
   worker: "工作 Agent", defaultAgent: "默认 Agent", chat: "对话",
@@ -19,7 +18,6 @@ export const zhCN = {
   treeTool: "等待事件 Tool", treeSubscription: "等待订阅",
   treeApproval: "等待批准", treeError: "系统错误",
   approval: "等待批准", running: "运行中",
-  updated: "更新于 {{date}}", yesterday: "昨天更新",
 } satisfies Record<keyof typeof en, string>;
 declare module "../index" { interface MessageNamespaces { thread: typeof en } }
 registerCatalog("thread", en, zhCN);

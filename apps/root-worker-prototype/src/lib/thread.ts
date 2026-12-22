@@ -3799,22 +3799,6 @@ export function formatClockTime(unixSeconds: number) {
   return createClockTimeFormatter()(unixSeconds);
 }
 
-export function formatUpdatedLabel(unixSeconds: number) {
-  const target = new Date(unixSeconds * 1000);
-  const now = new Date();
-  const diffDays = Math.floor((now.getTime() - target.getTime()) / 86_400_000);
-  if (diffDays <= 0) {
-    return threadText()("updated", { date: formatClockTime(unixSeconds) });
-  }
-  if (diffDays === 1) {
-    return threadText()("yesterday");
-  }
-  return threadText()("updated", { date: target.toLocaleDateString(localeStore.getSnapshot().locale, {
-    month: "short",
-    day: "numeric",
-  }) });
-}
-
 export function trimPath(path: string) {
   return path.split("/").slice(-2).join("/");
 }

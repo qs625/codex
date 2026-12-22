@@ -3619,10 +3619,6 @@ function buildInjectedContextEntries(
         timestamp,
         attachments: [],
         injectedContext: {
-          ...(item.kind !== undefined ? { kind: item.kind } : {}),
-          ...(item.injectionReason !== undefined
-            ? { injectionReason: item.injectionReason }
-            : {}),
           title: item.title || getTranslator("conversation")("contextRestored"),
           preview: item.preview,
           sections: visibleSections.map((section) => ({
