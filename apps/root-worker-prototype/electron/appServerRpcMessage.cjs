@@ -81,7 +81,6 @@ function handleRpcMessage(client, message, errorPrefix) {
 }
 
 module.exports = {
-  CONFIG_WRITE_ERROR_CODES,
   handleRpcMessage,
   rpcError,
 };

@@ -174,7 +174,6 @@ class ProjectTaskStore {
     }
     const Database =
       DatabaseSync ?? require("node:sqlite").DatabaseSync;
-    this.filePath = filePath;
     this.now = now;
     this.generateId = generateId ?? defaultGenerateId;
     if (filePath !== ":memory:") {

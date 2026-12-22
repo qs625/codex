@@ -1,5 +1,14 @@
 const { errorMessage } = require("./errorMessage.cjs");
 const { handleRpcMessage } = require("./appServerRpcMessage.cjs");
+const {
+  notify: sharedNotify,
+  rejectPendingRequests: sharedRejectPendingRequests,
+  rejectServerRequest: sharedRejectServerRequest,
+  request: sharedRequest,
+  resetReadyPromise: sharedResetReadyPromise,
+  respondToServerRequest: sharedRespondToServerRequest,
+  sendRequest: sharedSendRequest,
+} = require("./appServerClientShared.cjs");
 
 const { spawn, spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
@@ -86,10 +95,7 @@ class AppServerClient extends EventEmitter {
   }
 
   resetReadyPromise() {
-    this.readyPromise = new Promise((resolve, reject) => {
-      this.readyResolve = resolve;
-      this.readyReject = reject;
-    });
+    sharedResetReadyPromise(this);
   }
 
   stopMobileConnectionRefresh() {
@@ -324,40 +330,23 @@ class AppServerClient extends EventEmitter {
   }
 
   rejectPendingRequests(error) {
-    for (const pending of this.pending.values()) {
-      pending.reject(error);
-    }
-    this.pending.clear();
+    sharedRejectPendingRequests(this, error);
   }
 
   async request(method, params) {
-    if (method !== "initialize") {
-      await this.ready();
-    }
-    return this.sendRequest(method, params);
+    return sharedRequest(this, method, params);
   }
 
   async notify(method, params) {
-    if (method !== "initialized") {
-      await this.ready();
-    }
-    this.write({ method, params });
+    return sharedNotify(this, method, params);
   }
 
   async respondToServerRequest(id, result) {
-    await this.ready();
-    this.write({ id, result });
+    return sharedRespondToServerRequest(this, id, result);
   }
 
   async rejectServerRequest(id, message, code = -32601) {
-    await this.ready();
-    this.write({
-      id,
-      error: {
-        code,
-        message,
-      },
-    });
+    return sharedRejectServerRequest(this, id, message, code);
   }
 
   get status() {
@@ -500,14 +489,7 @@ class AppServerClient extends EventEmitter {
   }
 
   sendRequest(method, params) {
-    const id = this.nextRequestId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.write({ id, method, params });
-      if (method === "thread/read" && this.onThreadReadSent) {
-        try { this.onThreadReadSent(); } catch { /* Diagnostics must not affect requests. */ }
-      }
-    });
+    return sharedSendRequest(this, method, params);
   }
 
   handleMessage(message) {
