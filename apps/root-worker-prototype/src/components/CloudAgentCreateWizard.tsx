@@ -530,7 +530,7 @@ export function CloudAgentCreateWizard({
   return wizard;
 }
 
-function StepModel({
+export function StepModel({
   draft,
   models,
   modelsLoading,
@@ -667,7 +667,15 @@ function StepModel({
                     : t("contextInvalid")
                   : ""}
               </small>
-            ) : null}
+            ) : (
+              <small>
+                {maxContext !== null
+                  ? t("contextMaxHint", {
+                      max: maxContext.toLocaleString("en-US"),
+                    })
+                  : t("contextHint")}
+              </small>
+            )}
           </label>
         </>
       ) : null}

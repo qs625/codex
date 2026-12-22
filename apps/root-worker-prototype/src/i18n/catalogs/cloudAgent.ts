@@ -47,6 +47,9 @@ export const en = {
   modelsEmpty: "The model catalog is empty.",
   reasoningLabel: "Reasoning effort",
   contextLabel: "Context window",
+  contextHint: "A positive integer. Leave empty to use the model default.",
+  contextMaxHint:
+    "A positive integer, up to {{max}}. Leave empty to use the model default.",
   contextDefaultPlaceholder: "Default:",
   contextDefaultShort: "Model default",
   contextDefaultValue: "Model default ({{context}})",
@@ -117,6 +120,7 @@ export const en = {
     "This runtime cannot open a cloud connection.",
   connectionReasonClosed: "The cloud connection was closed.",
   connectionReasonGeneric: "Could not connect to the cloud instance. Try again.",
+  conversationEmpty: "No messages yet.",
 } as const;
 
 export const zhCN = {
@@ -167,6 +171,8 @@ export const zhCN = {
   modelsEmpty: "模型目录为空。",
   reasoningLabel: "reason 等级",
   contextLabel: "context 大小",
+  contextHint: "正整数；留空使用模型默认值。",
+  contextMaxHint: "正整数，最大 {{max}}；留空使用模型默认值。",
   contextDefaultPlaceholder: "默认：",
   contextDefaultShort: "模型默认",
   contextDefaultValue: "模型默认（{{context}}）",
@@ -229,6 +235,7 @@ export const zhCN = {
   connectionReasonUnsupported: "当前运行环境不支持云端连接。",
   connectionReasonClosed: "云端连接已关闭。",
   connectionReasonGeneric: "连接云端实例失败，请重试。",
+  conversationEmpty: "还没有消息。",
 } satisfies Record<keyof typeof en, string>;
 
 declare module "../index" { interface MessageNamespaces { cloudAgent: typeof en } }

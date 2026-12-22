@@ -84,7 +84,7 @@ export function CloudThreadStatusBar({
               ? ` · ${resumeError}`
               : row?.errorMessage
                 ? ` · ${row.errorMessage}`
-                : ` · ${t("cloudThreadStoppedHint")}`}
+                : null}
           </span>
         </span>
         <span className="cloud-thread-status-actions">

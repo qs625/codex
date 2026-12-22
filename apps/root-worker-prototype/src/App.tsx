@@ -5818,6 +5818,7 @@ function App() {
                 imageInputRef={imageInputRef}
                 isHydrationStale={isSelectedThreadHydrationStale}
                 isLoadingThread={isLoadingThread}
+                isCloudThread={selectedCloudThread}
                 composerBlocked={Boolean(selectedCloudComposerBlocked)}
                 composerBlockedReason={selectedCloudComposerBlockedReason}
                 isApplyingRunConfig={isApplyingSelectedRunConfig}
