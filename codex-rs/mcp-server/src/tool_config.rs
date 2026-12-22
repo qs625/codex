@@ -198,7 +198,7 @@ impl ToolCallParam {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ToolCallReplyParam {
+pub(crate) struct ToolCallReplyParam {
     /// DEPRECATED: use threadId instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conversation_id: Option<String>,

@@ -724,7 +724,8 @@ impl McpConnectionRuntimeFactory for DefaultMcpConnectionRuntimeFactory {
 }
 
 impl McpConnectionManager {
-    pub fn new_uninitialized(
+    #[cfg(test)]
+    fn new_uninitialized(
         approval_policy: &Constrained<AskForApproval>,
         permission_profile: &Constrained<PermissionProfile>,
     ) -> Self {
@@ -837,7 +838,7 @@ impl McpConnectionManager {
     /// cause: labelling a config refresh or a connector probe as a thread
     /// unload would make an idle-release measurement overstate what thread
     /// teardown actually reclaims.
-    pub fn begin_shutdown(
+    fn begin_shutdown(
         &mut self,
         reason: McpChildShutdownReason,
     ) -> impl std::future::Future<Output = ()> + Send + 'static {
@@ -907,7 +908,7 @@ impl McpConnectionManager {
     /// Servers that have not served anything since startup fall back to the
     /// manager's own start, which is the best available "not recently used"
     /// bound without adding per-server start timestamps.
-    pub fn idle_since_last_use(&self) -> HashMap<String, Duration> {
+    fn idle_since_last_use(&self) -> HashMap<String, Duration> {
         let last_used = match self.last_used_at.lock() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
@@ -934,7 +935,7 @@ impl McpConnectionManager {
     ///
     /// Emits only on a state change (see [`IdleSampleState`]); a fleet that is
     /// simply sitting idle writes nothing.
-    pub fn emit_idle_snapshot(&self) {
+    fn emit_idle_snapshot(&self) {
         if !model_service::ProviderPhase::enabled() {
             return;
         }
@@ -1538,7 +1539,7 @@ impl McpConnectionManager {
     /// has already listed tools, so a server that is still initializing is
     /// simply omitted and picked up on a later turn. Servers without non-empty
     /// instructions are omitted too.
-    pub fn settled_server_instructions(&self) -> Vec<(String, String)> {
+    fn settled_server_instructions(&self) -> Vec<(String, String)> {
         let mut servers = self
             .servers
             .iter()

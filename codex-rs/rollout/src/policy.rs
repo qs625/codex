@@ -60,7 +60,7 @@ fn sanitize_rollout_item_for_persistence(
 
 /// Whether a `ResponseItem` should be persisted in rollout files.
 #[inline]
-pub fn should_persist_response_item(item: &ResponseItem) -> bool {
+fn should_persist_response_item(item: &ResponseItem) -> bool {
     match item {
         ResponseItem::Message { .. }
         | ResponseItem::Reasoning { .. }
@@ -125,7 +125,7 @@ pub fn should_persist_response_item_for_memories(item: &ResponseItem) -> bool {
 /// Whether an `EventMsg` should be persisted in rollout files for the
 /// provided persistence `mode`.
 #[inline]
-pub fn should_persist_event_msg(ev: &EventMsg, mode: EventPersistenceMode) -> bool {
+fn should_persist_event_msg(ev: &EventMsg, mode: EventPersistenceMode) -> bool {
     match mode {
         EventPersistenceMode::Limited => should_persist_event_msg_limited(ev),
         EventPersistenceMode::Extended => should_persist_event_msg_extended(ev),

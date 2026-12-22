@@ -123,7 +123,7 @@ impl ModelService {
         Self::new_with_transport_state(deps, Arc::new(ModelTransportStateRegistry::default()))
     }
 
-    pub fn new_with_transport_state(
+    fn new_with_transport_state(
         deps: ModelServiceDeps,
         provider_transport_states: Arc<ModelTransportStateRegistry>,
     ) -> Self {
