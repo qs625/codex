@@ -6,8 +6,8 @@ handshake, JSON-RPC request/response routing, server-request resolution, and
 notification streaming. Remote connections always carry WebSocket frames, over
 either TCP WebSocket URLs or local Unix sockets. The rest of the crate uses the
 same `AppServerEvent` surface for both in-process and remote transports, so
-callers such as the TUI can switch between them without changing their
-higher-level session logic.
+callers can switch between them without changing their higher-level session
+logic.
 */
 
 use std::collections::HashMap;

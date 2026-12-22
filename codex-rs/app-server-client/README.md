@@ -20,7 +20,7 @@ Callers pass both the app-server `SessionSource` and the initialize
 `client_info.name` explicitly when starting the facade.
 
 That keeps thread metadata (for example in `thread/list` and `thread/read`)
-aligned with the originating runtime without baking TUI/exec-specific policy
+aligned with the originating runtime without baking exec-specific policy
 into the shared client layer.
 
 ## Transport model
@@ -31,7 +31,7 @@ The in-process path uses typed channels:
 - server -> client: `InProcessServerEvent`
   - `ServerRequest`
   - `ServerNotification`
-  - `LegacyNotification`
+  - `Lagged`
 
 JSON serialization is still used at external transport boundaries
 (stdio/websocket), but the in-process hot path is typed.
@@ -51,8 +51,8 @@ thread bootstrap still follows normal app-server flow:
 - richer session metadata may arrive later as a `SessionConfigured`
   legacy event
 
-Surfaces such as TUI and exec may therefore need a short bootstrap
-phase where they reconcile startup response data with later events.
+Callers may therefore need a short bootstrap phase where they reconcile
+startup response data with later events.
 
 ## Backpressure and shutdown
 

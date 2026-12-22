@@ -1,11 +1,11 @@
 //! Shared in-process app-server client facade for CLI surfaces.
 //!
 //! This crate wraps [`app_server::in_process`] behind a single async API
-//! used by surfaces like TUI and exec. It centralizes:
+//! used by `codex-exec`. It centralizes:
 //!
 //! - Runtime startup and initialize-capabilities handshake.
 //! - Typed caller-provided startup identity (`SessionSource` + client name).
-//! - Typed and raw request/notification dispatch.
+//! - Typed request dispatch and client notification dispatch.
 //! - Server request resolution and rejection.
 //! - Event consumption with backpressure signaling ([`InProcessServerEvent::Lagged`]).
 //! - Bounded graceful shutdown with abort fallback.
@@ -25,13 +25,13 @@ use std::io::Result as IoResult;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use app_server::app_server_control_socket_path;
 pub use app_server::in_process::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
 pub use app_server::in_process::InProcessServerEvent;
 use app_server::in_process::InProcessStartArgs;
 use app_server::in_process::LogDbLayer;
-pub use app_server::in_process::StateDbHandle;
+use app_server::in_process::StateDbHandle;
 use app_server_protocol::ClientInfo;
+#[cfg(test)]
 use app_server_protocol::ClientNotification;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ConfigWarningNotification;
@@ -65,7 +65,7 @@ pub use crate::remote::RemoteAppServerEndpoint;
 
 /// Transitional access to embedded thread runtime types.
 ///
-/// New TUI behavior should prefer the app-server protocol methods. This
+/// New client behavior should prefer the app-server protocol methods. This
 /// module exists so clients can remove a direct legacy runtime dependency
 /// while legacy startup/config paths are migrated to RPCs.
 pub mod legacy_core {
@@ -136,38 +136,14 @@ impl From<InProcessServerEvent> for AppServerEvent {
 fn event_requires_delivery(event: &InProcessServerEvent) -> bool {
     // These transcript and terminal events must remain lossless. Dropping
     // streamed assistant text or the authoritative completed item can leave
-    // the TUI with permanently corrupted markdown, while dropping completion
+    // a surface with permanently corrupted markdown, while dropping completion
     // notifications can leave surfaces waiting forever.
     match event {
         InProcessServerEvent::ServerNotification(notification) => {
-            server_notification_requires_delivery(notification)
+            app_server_protocol::server_notification_requires_delivery(notification)
         }
         _ => false,
     }
-}
-
-/// Returns `true` for notifications that must survive backpressure.
-///
-/// Transcript events (`AgentMessageDelta`, `PlanDelta`, reasoning deltas) and
-/// the authoritative `ItemCompleted` / `ItemRetracted` / `TurnCompleted` form
-/// the lossless tier of the event stream. Dropping any of these corrupts the
-/// visible assistant output or leaves surfaces waiting for a completion signal
-/// that already fired. Everything else (`CommandExecutionOutputDelta`,
-/// progress, etc.) is best-effort and may be dropped with only cosmetic impact.
-///
-/// Both the in-process and remote transports delegate to this function so the
-/// classification stays in sync.
-pub(crate) fn server_notification_requires_delivery(notification: &ServerNotification) -> bool {
-    matches!(
-        notification,
-        ServerNotification::TurnCompleted(_)
-            | ServerNotification::ItemCompleted(_)
-            | ServerNotification::ItemRetracted(_)
-            | ServerNotification::AgentMessageDelta(_)
-            | ServerNotification::PlanDelta(_)
-            | ServerNotification::ReasoningSummaryTextDelta(_)
-            | ServerNotification::ReasoningTextDelta(_)
-    )
 }
 
 /// Outcome of attempting to forward a single event to the consumer channel.
@@ -348,7 +324,8 @@ pub struct InProcessClientStartArgs {
     pub experimental_api: bool,
     /// Notification methods this client opts out of receiving.
     pub opt_out_notification_methods: Vec<String>,
-    /// Queue capacity for command/event channels (clamped to at least 1).
+    /// Queue capacity for command/event channels. Zero falls back to
+    /// [`DEFAULT_IN_PROCESS_CHANNEL_CAPACITY`].
     pub channel_capacity: usize,
 }
 
@@ -383,7 +360,7 @@ pub(crate) fn build_initialize_params(
 
 impl InProcessClientStartArgs {
     /// Builds initialize params from caller-provided metadata.
-    pub fn initialize_params(&self) -> InitializeParams {
+    fn initialize_params(&self) -> InitializeParams {
         build_initialize_params(
             &self.client_name,
             &self.client_version,
@@ -425,6 +402,7 @@ enum ClientCommand {
         request: Box<ClientRequest>,
         response_tx: oneshot::Sender<IoResult<RequestResult>>,
     },
+    #[cfg(test)]
     Notify {
         notification: ClientNotification,
         response_tx: oneshot::Sender<IoResult<()>>,
@@ -447,7 +425,7 @@ enum ClientCommand {
 /// Async facade over the in-process app-server runtime.
 ///
 /// This type owns a worker task that bridges between:
-/// - caller-facing async `mpsc` channels used by TUI/exec
+/// - caller-facing async `mpsc` channels used by `codex-exec`
 /// - [`app_server::in_process::InProcessClientHandle`], which speaks to
 ///   the embedded `MessageProcessor`
 ///
@@ -468,7 +446,11 @@ impl InProcessAppServerClient {
     /// internal event queue is saturated later, server requests are rejected
     /// with overload error instead of being silently dropped.
     pub async fn start(args: InProcessClientStartArgs) -> IoResult<Self> {
-        let channel_capacity = args.channel_capacity.max(1);
+        let channel_capacity = if args.channel_capacity == 0 {
+            DEFAULT_IN_PROCESS_CHANNEL_CAPACITY
+        } else {
+            args.channel_capacity
+        };
         let mut handle = app_server::in_process::start(args.into_runtime_start_args()).await?;
         let request_sender = handle.sender();
         let (command_tx, mut command_rx) = mpsc::channel::<ClientCommand>(channel_capacity);
@@ -491,6 +473,7 @@ impl InProcessAppServerClient {
                                     let _ = response_tx.send(result);
                                 });
                             }
+                            #[cfg(test)]
                             Some(ClientCommand::Notify {
                                 notification,
                                 response_tx,
@@ -589,6 +572,7 @@ impl InProcessAppServerClient {
     ///
     /// Callers that expect a concrete response type should usually prefer
     /// [`request_typed`](Self::request_typed).
+    #[cfg(test)]
     pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
         request_via_command_tx(&self.command_tx, request).await
     }
@@ -607,6 +591,7 @@ impl InProcessAppServerClient {
     }
 
     /// Sends a typed client notification.
+    #[cfg(test)]
     pub async fn notify(&self, notification: ClientNotification) -> IoResult<()> {
         let (response_tx, response_rx) = oneshot::channel();
         self.command_tx

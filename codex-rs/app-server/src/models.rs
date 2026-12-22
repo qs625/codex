@@ -15,7 +15,7 @@ use thread_service::config::Config;
 const OPENAI_PROVIDER_ID: &str = "openai";
 const AMAZON_BEDROCK_PROVIDER_ID: &str = "amazon-bedrock";
 
-pub async fn supported_models(
+pub(crate) async fn supported_models(
     thread_service: &ThreadService,
     config: &Config,
     include_hidden: bool,
@@ -32,7 +32,7 @@ pub async fn supported_models(
 /// Same per-provider catalog as [`supported_models`], with an explicit refresh
 /// policy. Read-only projections (e.g. the config workspace) pass `Offline` so
 /// they serve the existing cache without ever starting a network fetch.
-pub async fn supported_models_with_refresh(
+pub(crate) async fn supported_models_with_refresh(
     thread_service: &ThreadService,
     config: &Config,
     include_hidden: bool,
@@ -100,7 +100,10 @@ pub async fn supported_models_with_refresh(
 /// that actually applies to that model — the catalog's limit already on the
 /// entry. The per-model `max_context_window` TOML override was removed, so this
 /// is the only place the catalog limit and the configured window meet.
-pub fn add_configured_model(models: &mut Vec<Model>, config: &Config) -> Result<(), String> {
+pub(crate) fn add_configured_model(
+    models: &mut Vec<Model>,
+    config: &Config,
+) -> Result<(), String> {
     if let Some(model) = config.model.as_deref() {
         add_active_configured_model(models, config, model);
     }
