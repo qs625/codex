@@ -213,6 +213,8 @@ test("cloud connection reason keys never echo raw transport text", () => {
   assert.equal(cloudConnectionReasonKey("not_configured"), "connectionReasonNotConfigured");
   assert.equal(cloudConnectionReasonKey("websocket_unavailable"), "connectionReasonUnsupported");
   assert.equal(cloudConnectionReasonKey("disconnected"), "connectionReasonClosed");
+  assert.equal(cloudConnectionReasonKey("instance_not_running"), "connectionReasonInstanceStopped");
+  assert.equal(cloudConnectionReasonKey("not_running"), "connectionReasonInstanceStopped");
   assert.equal(cloudConnectionReasonKey("something-new"), "connectionReasonGeneric");
 });
 
