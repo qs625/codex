@@ -29,7 +29,7 @@ use crate::TurnId;
 use crate::ExecutionStatus;
 use crate::RawTraceEventPayload;
 
-struct TurnTraceEvent {
+pub(crate) struct TurnTraceEvent {
     pub context_turn_id: TurnId,
     pub payload: RawTraceEventPayload,
 }
@@ -95,7 +95,7 @@ pub(crate) enum ToolRuntimeTraceEvent<'a> {
 /// reducers consume the surrounding typed trace events. This enum lets the
 /// recorder serialize the original event by reference, without first cloning it
 /// or converting it through `serde_json::Value`.
-enum ToolRuntimePayload<'a> {
+pub(crate) enum ToolRuntimePayload<'a> {
     ExecCommandBegin(&'a ExecCommandBeginEvent),
     ExecCommandEnd(&'a ExecCommandEndEvent),
     PatchApplyBegin(&'a PatchApplyBeginEvent),
