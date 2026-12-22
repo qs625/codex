@@ -3047,7 +3047,7 @@ struct LogFileInfo {
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-pub struct SegmentManifest {
+struct SegmentManifest {
     version: u32,
     thread_id: ThreadId,
     head: String,

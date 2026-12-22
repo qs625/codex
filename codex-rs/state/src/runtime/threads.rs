@@ -1113,7 +1113,7 @@ SELECT
     );
 }
 
-pub(super) fn extract_dynamic_tools(items: &[RolloutItem]) -> Option<Option<Vec<DynamicToolSpec>>> {
+fn extract_dynamic_tools(items: &[RolloutItem]) -> Option<Option<Vec<DynamicToolSpec>>> {
     items.iter().find_map(|item| match item {
         RolloutItem::SessionMeta(meta_line) => Some(meta_line.meta.dynamic_tools.clone()),
         RolloutItem::ResponseItem(_)
@@ -1123,7 +1123,7 @@ pub(super) fn extract_dynamic_tools(items: &[RolloutItem]) -> Option<Option<Vec<
     })
 }
 
-pub(super) fn extract_thread_skills(items: &[RolloutItem]) -> Option<Option<Vec<ThreadSkill>>> {
+fn extract_thread_skills(items: &[RolloutItem]) -> Option<Option<Vec<ThreadSkill>>> {
     items.iter().rev().find_map(|item| match item {
         RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(event)) => {
             Some(Some(event.skills.clone()))
@@ -1136,7 +1136,7 @@ pub(super) fn extract_thread_skills(items: &[RolloutItem]) -> Option<Option<Vec<
     })
 }
 
-pub(super) fn extract_memory_mode(items: &[RolloutItem]) -> Option<String> {
+fn extract_memory_mode(items: &[RolloutItem]) -> Option<String> {
     items.iter().rev().find_map(|item| match item {
         RolloutItem::SessionMeta(meta_line) => meta_line.meta.memory_mode.clone(),
         RolloutItem::ResponseItem(_)
@@ -1146,7 +1146,7 @@ pub(super) fn extract_memory_mode(items: &[RolloutItem]) -> Option<String> {
     })
 }
 
-pub(super) fn extract_thread_subscriptions(
+fn extract_thread_subscriptions(
     items: &[RolloutItem],
 ) -> Option<Vec<PersistedSubscription>> {
     items.iter().rev().find_map(|item| match item {

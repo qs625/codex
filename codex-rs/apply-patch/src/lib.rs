@@ -294,7 +294,7 @@ pub async fn apply_patch(
 }
 
 /// Applies hunks and continues to update stdout/stderr
-pub async fn apply_hunks(
+async fn apply_hunks(
     hunks: &[Hunk],
     cwd: &AbsolutePathBuf,
     stdout: &mut impl std::io::Write,
@@ -332,7 +332,7 @@ pub async fn apply_hunks(
 /// Returns an error if any of the changes could not be applied.
 /// Tracks file paths affected by applying a patch, preserving the path spelling
 /// from the patch for user-facing summaries.
-pub struct AffectedPaths {
+struct AffectedPaths {
     pub added: Vec<PathBuf>,
     pub modified: Vec<PathBuf>,
     pub deleted: Vec<PathBuf>,
@@ -805,7 +805,7 @@ pub async fn unified_diff_from_chunks(
     unified_diff_from_chunks_with_context(path_abs, chunks, /*context*/ 1, fs, sandbox).await
 }
 
-pub async fn unified_diff_from_chunks_with_context(
+async fn unified_diff_from_chunks_with_context(
     path_abs: &AbsolutePathBuf,
     chunks: &[UpdateFileChunk],
     context: usize,
@@ -844,7 +844,7 @@ pub fn unified_diff_from_texts(
 
 /// Print the summary of changes in git-style format.
 /// Write a summary of changes to the given writer.
-pub fn print_summary(
+fn print_summary(
     affected: &AffectedPaths,
     out: &mut impl std::io::Write,
 ) -> std::io::Result<()> {

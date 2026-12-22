@@ -7,11 +7,11 @@ use protocol::ThreadId;
 /// First segment of a thread directory. Every thread is segmented from birth,
 /// so the base segment shares the `compact-` naming instead of a separate
 /// `rollout.jsonl`.
-pub(crate) const DIRECTORY_BASE_SEGMENT_FILE: &str = "compact-000000.jsonl";
+const DIRECTORY_BASE_SEGMENT_FILE: &str = "compact-000000.jsonl";
 /// Base segment name used before the unified naming. Existing directories keep
 /// it and must stay readable without migration.
-pub(crate) const LEGACY_DIRECTORY_BASE_SEGMENT_FILE: &str = "rollout.jsonl";
-pub(crate) const DIRECTORY_MANIFEST_FILE: &str = "segments.json";
+const LEGACY_DIRECTORY_BASE_SEGMENT_FILE: &str = "rollout.jsonl";
+const DIRECTORY_MANIFEST_FILE: &str = "segments.json";
 pub(crate) const SESSION_CONTAINER_PREFIX: &str = "rollout-";
 
 const ROLE_SEGMENT_MAX_LEN: usize = 40;
@@ -193,7 +193,7 @@ pub(crate) fn parse_uuid_from_rollout_path(path: &Path) -> Option<uuid::Uuid> {
         })
 }
 
-pub(crate) fn base_rollout_stem(path: &Path) -> Option<String> {
+fn base_rollout_stem(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_string_lossy();
     match stem.find(".compact-") {
         Some(index) => Some(stem[..index].to_string()),

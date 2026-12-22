@@ -147,7 +147,7 @@ fn write_json_file(path: &Path, value: &impl Serialize) -> Result<()> {
         .with_context(|| format!("write JSON {}", path.display()))
 }
 
-pub(crate) fn unix_time_ms() -> i64 {
+fn unix_time_ms() -> i64 {
     let duration = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
