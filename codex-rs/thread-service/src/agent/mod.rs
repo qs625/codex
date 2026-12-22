@@ -1,11 +1,6 @@
 pub(crate) mod control;
 
 
-#[cfg(test)]
-pub(crate) mod registry {
-    pub(crate) use agent_runtime::AgentMode;
-}
-
 pub(crate) mod status {
     #[cfg(test)]
     use protocol::protocol::AgentStatus;
@@ -100,5 +95,5 @@ pub(crate) mod status {
 pub(crate) use control::AgentControl;
 pub(crate) use protocol::protocol::AgentStatus;
 #[cfg(test)]
-pub(crate) use registry::AgentMode;
+pub(crate) use agent_runtime::AgentMode;
 pub(crate) use status::agent_status_from_event;

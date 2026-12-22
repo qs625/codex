@@ -5,8 +5,6 @@ use crate::planning::create_list_models_tool;
 use crate::planning::create_set_model_tool;
 use crate::planning::LIST_MODELS_TOOL_NAME;
 use crate::planning::SET_MODEL_TOOL_NAME;
-use protocol::protocol::BuiltinToolCallStatus;
-use protocol::protocol::EventMsg;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
@@ -19,71 +17,12 @@ use tool_service_api::AnyToolResult;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
-use tool_service_api::ToolPayload;
 
 use crate::context::TypedToolSpecRequest;
-use crate::support::builtin_tool_call_display_event;
+use crate::support::ToolDisplayLifecycle;
+use crate::support::function_arguments;
 use crate::support::function_tool_json_output;
 use crate::support::parse_function_arguments as parse_arguments;
-
-// Model tools act only on the calling thread/session. They deliberately accept
-// no thread id: a model can inspect and change its own run configuration, never
-// another thread's.
-struct ModelToolDisplayLifecycle<'a> {
-    session: &'a dyn ThreadContextCapability,
-    turn: &'a dyn ThreadRuntimeCapability,
-    item_id: String,
-    tool: &'static str,
-    arguments: serde_json::Value,
-}
-
-impl<'a> ModelToolDisplayLifecycle<'a> {
-    fn new(
-        session: &'a dyn ThreadContextCapability,
-        turn: &'a dyn ThreadRuntimeCapability,
-        item_id: String,
-        tool: &'static str,
-        arguments: serde_json::Value,
-    ) -> Self {
-        Self {
-            session,
-            turn,
-            item_id,
-            tool,
-            arguments,
-        }
-    }
-
-    async fn started(&self, output: Option<serde_json::Value>) {
-        self.emit(BuiltinToolCallStatus::InProgress, output).await;
-    }
-
-    async fn completed(&self, output: Option<serde_json::Value>) {
-        self.emit(BuiltinToolCallStatus::Completed, output).await;
-    }
-
-    async fn failed(&self, output: serde_json::Value) {
-        self.emit(BuiltinToolCallStatus::Failed, Some(output)).await;
-    }
-
-    async fn emit(&self, status: BuiltinToolCallStatus, output: Option<serde_json::Value>) {
-        self.session
-            .emit_event(self.turn, self.event(status, output))
-            .await;
-    }
-
-    fn event(&self, status: BuiltinToolCallStatus, output: Option<serde_json::Value>) -> EventMsg {
-        builtin_tool_call_display_event(
-            self.session,
-            self.turn,
-            &self.item_id,
-            self.tool,
-            self.arguments.clone(),
-            status,
-            output,
-        )
-    }
-}
 
 pub(crate) fn specs(_request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
     vec![create_list_models_tool(), create_set_model_tool()]
@@ -110,7 +49,7 @@ pub(crate) async fn dispatch(
             let display_arguments = json!({
                 "includeHidden": args.include_hidden,
             });
-            let lifecycle = ModelToolDisplayLifecycle::new(
+            let lifecycle = ToolDisplayLifecycle::new(
                 session_capability.as_ref(),
                 turn.as_ref(),
                 call.call_id.clone(),
@@ -152,7 +91,7 @@ pub(crate) async fn dispatch(
                 "reasoningEffort": args.reasoning_effort.clone(),
                 "serviceTier": args.service_tier.clone(),
             });
-            let lifecycle = ModelToolDisplayLifecycle::new(
+            let lifecycle = ToolDisplayLifecycle::new(
                 session_capability.as_ref(),
                 turn.as_ref(),
                 call.call_id.clone(),
@@ -238,20 +177,13 @@ struct SetModelResponse {
     run_config: protocol::protocol::ThreadRunConfig,
 }
 
-fn function_arguments(call: &ToolCall) -> Result<String, FunctionCallError> {
-    match &call.payload {
-        ToolPayload::Function { arguments } => Ok(arguments.clone()),
-        _ => Err(FunctionCallError::RespondToModel(format!(
-            "{} received unsupported payload",
-            call.tool_name
-        ))),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use protocol::protocol::BuiltinToolCallDisplayEvent;
+    use protocol::protocol::BuiltinToolCallStatus;
+    use protocol::protocol::EventMsg;
+    use tool_service_api::ToolPayload;
     use thread_service::test_support;
     use tool_service_api::ToolServiceApi;
 
@@ -408,7 +340,7 @@ mod tests {
     #[tokio::test]
     async fn model_tool_display_lifecycle_preserves_arguments_and_error() {
         let (session, turn) = test_support::make_session_and_context().await;
-        let lifecycle = ModelToolDisplayLifecycle::new(
+        let lifecycle = ToolDisplayLifecycle::new(
             session.as_ref(),
             turn.as_ref(),
             "model-call".to_string(),

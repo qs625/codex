@@ -25,8 +25,19 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
+use tool_service_api::ToolPayload;
 
 use crate::output::FunctionToolOutput;
+
+pub(crate) fn function_arguments(call: &ToolCall) -> Result<String, FunctionCallError> {
+    match &call.payload {
+        ToolPayload::Function { arguments } => Ok(arguments.clone()),
+        _ => Err(FunctionCallError::RespondToModel(format!(
+            "{} received unsupported payload",
+            call.tool_name
+        ))),
+    }
+}
 
 pub(crate) fn function_tool_json_output<T>(
     value: &T,
@@ -143,6 +154,66 @@ pub(crate) fn builtin_tool_call_display_event(
         BuiltinToolCallStatus::Completed | BuiltinToolCallStatus::Failed => {
             EventMsg::BuiltinToolCallCompleted(event)
         }
+    }
+}
+
+pub(crate) struct ToolDisplayLifecycle<'a> {
+    session: &'a dyn thread_service_api::ThreadContextCapability,
+    turn: &'a dyn thread_service_api::ThreadRuntimeCapability,
+    item_id: String,
+    tool: &'static str,
+    arguments: serde_json::Value,
+}
+
+impl<'a> ToolDisplayLifecycle<'a> {
+    pub(crate) fn new(
+        session: &'a dyn thread_service_api::ThreadContextCapability,
+        turn: &'a dyn thread_service_api::ThreadRuntimeCapability,
+        item_id: String,
+        tool: &'static str,
+        arguments: serde_json::Value,
+    ) -> Self {
+        Self {
+            session,
+            turn,
+            item_id,
+            tool,
+            arguments,
+        }
+    }
+
+    pub(crate) async fn started(&self, output: Option<serde_json::Value>) {
+        self.emit(BuiltinToolCallStatus::InProgress, output).await;
+    }
+
+    pub(crate) async fn completed(&self, output: Option<serde_json::Value>) {
+        self.emit(BuiltinToolCallStatus::Completed, output).await;
+    }
+
+    pub(crate) async fn failed(&self, output: serde_json::Value) {
+        self.emit(BuiltinToolCallStatus::Failed, Some(output)).await;
+    }
+
+    async fn emit(&self, status: BuiltinToolCallStatus, output: Option<serde_json::Value>) {
+        self.session
+            .emit_event(self.turn, self.event(status, output))
+            .await;
+    }
+
+    pub(crate) fn event(
+        &self,
+        status: BuiltinToolCallStatus,
+        output: Option<serde_json::Value>,
+    ) -> EventMsg {
+        builtin_tool_call_display_event(
+            self.session,
+            self.turn,
+            &self.item_id,
+            self.tool,
+            self.arguments.clone(),
+            status,
+            output,
+        )
     }
 }
 

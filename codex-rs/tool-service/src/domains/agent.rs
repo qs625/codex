@@ -3,8 +3,6 @@ use std::sync::Arc;
 use crate::planning::ToolSpec;
 use crate::planning::create_update_role_tool;
 use crate::planning::create_poll_event_tool;
-use protocol::protocol::BuiltinToolCallStatus;
-use protocol::protocol::EventMsg;
 use serde::Deserialize;
 use serde_json::json;
 use thread_service_api::NativeAgentRuntime;
@@ -23,11 +21,11 @@ use tool_service_api::AnyToolResult;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
-use tool_service_api::ToolPayload;
 
 use crate::context::TypedToolSpecRequest;
+use crate::support::ToolDisplayLifecycle;
+use crate::support::function_arguments;
 use crate::support::function_tool_json_output;
-use crate::support::builtin_tool_call_display_event;
 use crate::support::parse_function_arguments as parse_arguments;
 
 // The inter-agent collaboration tools (spawn_agent / followup_task / list_agents
@@ -36,62 +34,6 @@ use crate::support::parse_function_arguments as parse_arguments;
 // `poll_event` and `update_role` remain registered here.
 const POLL_EVENT_TOOL_NAME: &str = "poll_event";
 const UPDATE_ROLE_TOOL_NAME: &str = "update_role";
-
-struct BuiltinToolDisplayLifecycle<'a> {
-    session: &'a dyn ThreadContextCapability,
-    turn: &'a dyn ThreadRuntimeCapability,
-    item_id: String,
-    tool: &'static str,
-    arguments: serde_json::Value,
-}
-
-impl<'a> BuiltinToolDisplayLifecycle<'a> {
-    fn new(
-        session: &'a dyn ThreadContextCapability,
-        turn: &'a dyn ThreadRuntimeCapability,
-        item_id: String,
-        tool: &'static str,
-        arguments: serde_json::Value,
-    ) -> Self {
-        Self {
-            session,
-            turn,
-            item_id,
-            tool,
-            arguments,
-        }
-    }
-
-    async fn started(&self, output: Option<serde_json::Value>) {
-        self.emit(BuiltinToolCallStatus::InProgress, output).await;
-    }
-
-    async fn completed(&self, output: Option<serde_json::Value>) {
-        self.emit(BuiltinToolCallStatus::Completed, output).await;
-    }
-
-    async fn failed(&self, output: serde_json::Value) {
-        self.emit(BuiltinToolCallStatus::Failed, Some(output)).await;
-    }
-
-    async fn emit(&self, status: BuiltinToolCallStatus, output: Option<serde_json::Value>) {
-        self.session
-            .emit_event(self.turn, self.event(status, output))
-            .await;
-    }
-
-    fn event(&self, status: BuiltinToolCallStatus, output: Option<serde_json::Value>) -> EventMsg {
-        builtin_tool_call_display_event(
-            self.session,
-            self.turn,
-            &self.item_id,
-            self.tool,
-            self.arguments.clone(),
-            status,
-            output,
-        )
-    }
-}
 
 pub trait AgentToolRuntime: Send + Sync + 'static {
     fn update_role<'a>(
@@ -195,7 +137,7 @@ pub(crate) async fn dispatch(
     let result = match call.tool_name.name.as_str() {
         POLL_EVENT_TOOL_NAME => {
             let arguments = json!({});
-            let lifecycle = BuiltinToolDisplayLifecycle::new(
+            let lifecycle = ToolDisplayLifecycle::new(
                 session_capability.as_ref(),
                 turn.as_ref(),
                 call.call_id.clone(),
@@ -252,7 +194,7 @@ pub(crate) async fn dispatch(
                 "description": args.description.clone(),
                 "instructions": args.instructions.clone(),
             });
-            let lifecycle = BuiltinToolDisplayLifecycle::new(
+            let lifecycle = ToolDisplayLifecycle::new(
                 session_capability.as_ref(),
                 turn.as_ref(),
                 call.call_id.clone(),
@@ -312,20 +254,12 @@ struct UpdateRoleArgs {
     instructions: String,
 }
 
-fn function_arguments(call: &ToolCall) -> Result<String, FunctionCallError> {
-    match &call.payload {
-        ToolPayload::Function { arguments } => Ok(arguments.clone()),
-        _ => Err(FunctionCallError::RespondToModel(format!(
-            "{} received unsupported payload",
-            call.tool_name
-        ))),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use protocol::protocol::BuiltinToolCallDisplayEvent;
+    use protocol::protocol::BuiltinToolCallStatus;
+    use protocol::protocol::EventMsg;
 
     use thread_service::test_support;
 
@@ -370,7 +304,7 @@ mod tests {
     #[tokio::test]
     async fn builtin_tool_display_lifecycle_preserves_update_role_arguments_and_error() {
         let (session, turn) = test_support::make_session_and_context().await;
-        let lifecycle = BuiltinToolDisplayLifecycle::new(
+        let lifecycle = ToolDisplayLifecycle::new(
             session.as_ref(),
             turn.as_ref(),
             "role-call".to_string(),
