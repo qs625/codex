@@ -188,7 +188,8 @@ impl NetworkProxyState {
         Ok(guard.config.clone())
     }
 
-    pub async fn current_patterns(&self) -> Result<(Vec<String>, Vec<String>)> {
+    #[cfg(test)]
+    pub(crate) async fn current_patterns(&self) -> Result<(Vec<String>, Vec<String>)> {
         self.reload_if_needed().await?;
         let guard = self.state.read().await;
         Ok((
@@ -356,14 +357,16 @@ impl NetworkProxyState {
 
     /// Returns a snapshot of buffered blocked-request entries without consuming
     /// them.
-    pub async fn blocked_snapshot(&self) -> Result<Vec<BlockedRequest>> {
+    #[cfg(test)]
+    pub(crate) async fn blocked_snapshot(&self) -> Result<Vec<BlockedRequest>> {
         self.reload_if_needed().await?;
         let guard = self.state.read().await;
         Ok(guard.blocked.iter().cloned().collect())
     }
 
     /// Drain and return the buffered blocked-request entries in FIFO order.
-    pub async fn drain_blocked(&self) -> Result<Vec<BlockedRequest>> {
+    #[cfg(test)]
+    pub(crate) async fn drain_blocked(&self) -> Result<Vec<BlockedRequest>> {
         self.reload_if_needed().await?;
         let blocked = {
             let mut guard = self.state.write().await;
