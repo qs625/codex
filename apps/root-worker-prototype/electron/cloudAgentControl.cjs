@@ -109,7 +109,9 @@ function readConfigFile(configPath) {
 
 /// Resolves the control endpoint from the environment first, then
 /// `$MORPHEUS_HOME/cloud-control.json`. Missing configuration is reported, not
-/// guessed: there is no hard-coded production URL.
+/// guessed: there is no hard-coded production URL. The console `/api` routes
+/// authenticate with the session cookie, so an API key is optional here; it is
+/// only kept when present for older `/mcp` configurations.
 function resolveControlConfig(env = process.env) {
   const envUrl = controlMcpUrl(env.MORPHEUS_CONTROL_URL);
   const envApiKey = readSecret(env, "MORPHEUS_CONTROL_API_KEY");
@@ -139,9 +141,6 @@ function resolveControlConfig(env = process.env) {
   if (!url) {
     missing.push("MORPHEUS_CONTROL_URL");
   }
-  if (!apiKey) {
-    missing.push("MORPHEUS_CONTROL_API_KEY");
-  }
   if (missing.length > 0) {
     return {
       ok: false,
@@ -153,7 +152,7 @@ function resolveControlConfig(env = process.env) {
       ...(configPath ? { path: configPath } : {}),
     };
   }
-  return { ok: true, url, apiKey };
+  return { ok: true, url, ...(apiKey ? { apiKey } : {}) };
 }
 
 /// Calls one console HTTP endpoint with the signed-in control session cookie.

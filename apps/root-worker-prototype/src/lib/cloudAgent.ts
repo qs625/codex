@@ -25,6 +25,8 @@ export type CloudAgentFailure = {
   ok: false;
   code: string;
   message: string;
+  /** HTTP status from the control service, when the failure came from a response. */
+  status?: number;
   /** Set when the instance was already created but a later stage failed. */
   threadId?: string;
 };

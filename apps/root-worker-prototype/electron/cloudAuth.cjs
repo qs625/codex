@@ -320,7 +320,10 @@ async function requestConnectTicket(options = {}) {
 }
 
 module.exports = {
-  cloudLoginPath,
   createCloudAuth,
   requestConnectTicket,
+};
+
+module.exports.__test = {
+  cloudLoginPath,
 };

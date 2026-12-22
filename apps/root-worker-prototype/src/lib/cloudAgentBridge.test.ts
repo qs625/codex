@@ -54,11 +54,27 @@ test("deleteInstance keeps typed control-service failures (401 / 404)", async ()
       ok: false,
       code: "not_found",
       message: "not found",
+      status: 404,
     }),
   }).deleteInstance("thread-1");
   assert.equal(notFound.ok, false);
   if (!notFound.ok) {
     assert.equal(notFound.code, "not_found");
+    assert.equal(notFound.status, 404);
+  }
+});
+
+test("failure status is preserved even when the control service omits a code", async () => {
+  const result = await createCloudAgentBridgeApi({
+    deleteCloudAgentInstance: async () => ({
+      ok: false,
+      status: 404,
+    }),
+  }).deleteInstance("thread-1");
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.code, "unknown");
+    assert.equal(result.status, 404);
   }
 });
 

@@ -5,14 +5,14 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  cloudLoginPath,
   createCloudAuth,
   requestConnectTicket,
+  __test: { cloudLoginPath },
 } = require("./cloudAuth.cjs");
 const {
-  SESSION_COOKIE_NAME,
   controlWebBase,
   redactUrls,
+  __test: { SESSION_COOKIE_NAME },
 } = require("./cloudControlHttp.cjs");
 
 function tempHome(t) {

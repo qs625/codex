@@ -1787,6 +1787,8 @@ export function BrowserPanel({
   );
 }
 
+// Test seam: exported for RightPanel.test.tsx. Production never calls this
+// wrapper; the panel always projects through projectBrowserPanelStateForSurface.
 export function normalizeBrowserPanelState(
   state: BrowserPanelState | BrowserPanelActiveState,
 ): BrowserPanelState {
