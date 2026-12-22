@@ -602,6 +602,16 @@ function createBrowserMcpTools(adapter) {
   };
   const ownedEntries = (threadId) => adapter.entries().filter(({ tab }) =>
     owners.get(tab) === threadId && tab.state.threadId === threadId);
+  const ownedTabStates = (threadId, excludeTab = null) =>
+    ownedEntries(threadId)
+      .filter(({ tab }) =>
+        tab !== excludeTab && !tab.view.webContents.isDestroyed())
+      .map(({ tab }) => state(tab));
+  const closedTabsResult = (tabId, threadId, excludeTab = null) => ({
+    tabId,
+    closed: true,
+    tabs: ownedTabStates(threadId, excludeTab),
+  });
   const check = (signal) => {
     if (signal.aborted) fail("cancelled", "Browser operation cancelled.");
   };
@@ -675,9 +685,7 @@ function createBrowserMcpTools(adapter) {
         const appUi = appUiEntry(threadId);
         return { tabs: [
           ...(appUi ? [state(appUi.tab)] : []),
-          ...entries.filter(({ tab }) =>
-            tab.state.threadId === threadId && !tab.view.webContents.isDestroyed())
-            .map(({ tab }) => state(tab)),
+          ...ownedTabStates(threadId),
         ] };
       }
       let entry;
@@ -685,11 +693,11 @@ function createBrowserMcpTools(adapter) {
         // `app-ui` is only reachable for `/self` threads; any other thread gets
         // the same typed not-found it would get for an unknown tab.
         if (args.tabId === APP_UI_TAB_ID) entry = appUiEntry(threadId);
-        else entry = entries.find(({ tab }) => tab.id === args.tabId && tab.state.threadId === threadId);
+        else entry = entries.find(({ tab }) => tab.id === args.tabId);
         if (!entry) fail("tab_not_found", "This thread does not own that Browser tab. Open a URL first.");
       } else {
-        entry = entries.find(({ tab }) => tab.state.threadId === threadId &&
-          (tab.view.webContents.getURL() === url || tab.mcpLocalSourceUrl === url));
+        entry = entries.find(({ tab }) =>
+          tab.view.webContents.getURL() === url || tab.mcpLocalSourceUrl === url);
       }
       // The App window is the user's whole client: closing or navigating it
       // would destroy or hijack the app itself, so both are typed refusals.
@@ -728,8 +736,7 @@ function createBrowserMcpTools(adapter) {
         busy.set(lock, closing);
         try {
           await adapter.close(entry);
-          return { tabId: entry.tab.id, closed: true, tabs: ownedEntries(threadId).filter(({ tab }) =>
-            tab !== entry.tab && tab.state.threadId === threadId && !tab.view.webContents.isDestroyed()).map(({ tab }) => state(tab)) };
+          return closedTabsResult(entry.tab.id, threadId, entry.tab);
         } finally {
           if (busy.get(lock) === closing) {
             if (retained.settled) busy.delete(lock);
@@ -765,8 +772,7 @@ function createBrowserMcpTools(adapter) {
         if (tab.state.error && url) fail("navigation_failed", tab.state.error);
         if (name === "browser_close") {
           await adapter.close(entry);
-          return { tabId: tab.id, closed: true, tabs: ownedEntries(threadId).filter(({ tab: candidate }) =>
-            candidate.state.threadId === threadId && !candidate.view.webContents.isDestroyed()).map(({ tab: candidate }) => state(candidate)) };
+          return closedTabsResult(tab.id, threadId);
         }
         // Never execute operations while the document is being replaced.
         if (tab.view.webContents.isLoadingMainFrame()) {
