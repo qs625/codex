@@ -85,10 +85,6 @@ impl ToolServiceApi for ToolService {
         domains::supports_parallel(tool_request, request.call)
     }
 
-    fn tool_is_terminal_control(&self, _request: ToolParallelRequest<'_>) -> bool {
-        false
-    }
-
     fn dispatch_tool(
         &self,
         request: ToolDispatchRequest<'_>,

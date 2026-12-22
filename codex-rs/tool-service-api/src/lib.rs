@@ -107,12 +107,8 @@ impl AnyToolResult {
 }
 
 /// Result of dispatching one model tool call.
-///
-/// Terminal tools transfer control outside the current model turn and do not
-/// produce a normal function-call output for another sampling request.
 pub enum ToolCallOutcome {
     ReturnToModel(AnyToolResult),
-    FinishTurn,
 }
 
 #[derive(Clone)]
@@ -160,8 +156,6 @@ pub trait ToolServiceApi: Send + Sync + 'static {
     ) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>>;
 
     fn tool_supports_parallel(&self, request: ToolParallelRequest<'_>) -> bool;
-
-    fn tool_is_terminal_control(&self, request: ToolParallelRequest<'_>) -> bool;
 
     fn dispatch_tool(
         &self,

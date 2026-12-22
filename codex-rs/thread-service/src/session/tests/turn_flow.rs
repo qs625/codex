@@ -6907,9 +6907,6 @@ pub(crate) async fn dispatch_tool_via_tool_service(
     .await?
     {
         tool_service_api::ToolCallOutcome::ReturnToModel(result) => Ok(result),
-        tool_service_api::ToolCallOutcome::FinishTurn => Err(FunctionCallError::Fatal(
-            "test helper does not support terminal tool outcomes".to_string(),
-        )),
     }
 }
 

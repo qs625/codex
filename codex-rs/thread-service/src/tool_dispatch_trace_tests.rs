@@ -195,50 +195,6 @@ async fn bound_dispatch_trace_keeps_execution_owner_and_original_cell_on_success
 }
 
 #[tokio::test]
-async fn finish_turn_dispatch_is_traced_once_as_success_without_changing_outcome() -> anyhow::Result<()> {
-    use tool_service_api::*;
-    struct FinishService(std::sync::atomic::AtomicUsize);
-    impl ToolServiceApi for FinishService {
-        fn model_visible_specs(&self, _: ToolSpecRequest<'_>) -> Vec<ToolSpec> { unreachable!() }
-        fn create_diff_consumer(&self, _: ToolDiffConsumerRequest<'_>) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> { unreachable!() }
-        fn tool_supports_parallel(&self, _: ToolParallelRequest<'_>) -> bool { false }
-        fn tool_is_terminal_control(&self, _: ToolParallelRequest<'_>) -> bool { true }
-        fn dispatch_tool(&self, _: ToolDispatchRequest<'_>) -> ToolServiceFuture<'_, Result<ToolCallOutcome, FunctionCallError>> {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Box::pin(async { Ok(ToolCallOutcome::FinishTurn) })
-        }
-    }
-    let temp = TempDir::new()?;
-    let (mut session, mut turn) = make_session_and_context().await;
-    attach_test_trace(&mut session, &turn, temp.path())?;
-    let service = Arc::new(FinishService(std::sync::atomic::AtomicUsize::new(0)));
-    session.services.tool_service = service.clone();
-    let session = Arc::new(session);
-    let _ = session.self_weak.set(Arc::downgrade(&session));
-    turn.session = Arc::downgrade(&session);
-    let turn = Arc::new(turn);
-    let _ = turn.self_weak.set(Arc::downgrade(&turn));
-    let outcome = crate::session::turn::dispatch_tool_call(
-        session.services.tool_service.clone(), session.clone(), turn.clone(),
-        crate::session::tests::test_tool_inputs(session.clone(), turn.clone()),
-        Arc::new(tokio::sync::Mutex::new(thread_service_api::TurnDiffTracker::new())),
-        ToolCall { call_id: "finish".into(), tool_name: ToolName::plain("finish_probe"),
-            payload: ToolPayload::Function { arguments: "{}".into() } },
-        "finish-display".into(), ToolCallSource::Direct,
-        model_service_api::unavailable_model_attempt_context(), tokio_util::sync::CancellationToken::new(),
-    ).await?;
-    assert!(matches!(outcome, ToolCallOutcome::FinishTurn));
-    assert_eq!(service.0.load(std::sync::atomic::Ordering::SeqCst), 1);
-    let bundle = single_bundle_dir(temp.path())?;
-    assert_single_dispatch_pair(&bundle, "finish")?;
-    let replayed = rollout_trace::replay_bundle(bundle)?;
-    assert_eq!(replayed.tool_calls.len(), 1);
-    assert_eq!(replayed.tool_calls["finish"].execution.status, ExecutionStatus::Completed);
-    assert!(replayed.tool_calls["finish"].raw_result_payload_id.is_some());
-    Ok(())
-}
-
-#[tokio::test]
 async fn dispatch_lifecycle_trace_records_unsupported_tool_failures() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     let (mut session, turn) = make_session_and_context().await;

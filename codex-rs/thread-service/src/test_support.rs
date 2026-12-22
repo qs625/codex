@@ -797,11 +797,6 @@ impl ToolServiceApi for DisabledToolServiceForTests {
         false
     }
 
-    fn tool_is_terminal_control(&self, request: ToolParallelRequest<'_>) -> bool {
-        let _ = request;
-        false
-    }
-
     fn dispatch_tool(
         &self,
         request: ToolDispatchRequest<'_>,

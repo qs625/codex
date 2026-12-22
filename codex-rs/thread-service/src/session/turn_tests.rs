@@ -311,29 +311,6 @@ fn invalid_model_input_recovery_does_not_guess_for_malformed_param() {
 }
 
 #[tokio::test]
-async fn terminal_tool_outcome_fails_closed_without_persistence_backend() {
-    let (session, turn_context) = crate::session::tests::make_session_and_context().await;
-    let session = Arc::new(session);
-    let turn_context = Arc::new(turn_context);
-    let mut in_flight = FuturesOrdered::new();
-    let terminal: InFlightFuture<'static> = Box::pin(async {
-        Ok(InFlightToolResult::FinishTurn(
-            ResponseItem::FunctionCallOutput {
-                call_id: "terminal-call".to_string(),
-                output: FunctionCallOutputPayload::from_text("done".to_string()),
-            },
-        ))
-    });
-    in_flight.push_back(terminal);
-
-    assert!(matches!(
-        drain_in_flight(&mut in_flight, session, turn_context).await,
-        Err(ProtocolErr::AmbiguousToolExecution { call_id, .. })
-            if call_id == "terminal-call"
-    ));
-}
-
-#[tokio::test]
 async fn tool_search_output_without_call_id_fails_closed_before_history_write() {
     let (session, turn_context) = crate::session::tests::make_session_and_context().await;
     let output = ResponseItem::ToolSearchOutput {
