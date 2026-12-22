@@ -12,6 +12,10 @@ path = "src/lib.rs"
 [lints]
 workspace = true
 
+[features]
+default = []
+test-support = []
+
 [dependencies]
 chrono = { workspace = true }
 utils-absolute-path = { workspace = true }
@@ -58,6 +62,7 @@ tracing-opentelemetry = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
+otel = { workspace = true, features = ["test-support"] }
 opentelemetry_sdk = { workspace = true, features = [
     "experimental_metrics_custom_reader",
     "testing",

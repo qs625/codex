@@ -11,6 +11,7 @@ mod phase_trace;
 mod thread_metadata_sync;
 
 pub use in_memory::InMemoryThreadStore;
+#[cfg(any(test, feature = "test-support"))]
 pub use in_memory::InMemoryThreadStoreCalls;
 pub use live_thread::DefaultLiveThreadFactory;
 pub use live_thread::LiveThread;

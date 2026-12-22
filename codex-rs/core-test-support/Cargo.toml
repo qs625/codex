@@ -31,7 +31,7 @@ features = { workspace = true }
 goal-service = { workspace = true }
 file-system = { workspace = true }
 hooks = { workspace = true }
-login = { workspace = true }
+login = { workspace = true, features = ["test-support"] }
 memory-service-api = { workspace = true }
 mcp-service = { workspace = true }
 model-service-api = { workspace = true }
