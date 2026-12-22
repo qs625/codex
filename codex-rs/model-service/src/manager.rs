@@ -259,15 +259,10 @@ impl ModelsManager for OpenAiModelsManager {
         &self,
         refresh_strategy: RefreshStrategy,
     ) -> ModelsManagerFuture<'_, Vec<ModelPreset>> {
-        Box::pin(
-            async move {
-                let catalog = self.raw_model_catalog(refresh_strategy).await;
-                self.build_available_models(catalog.models)
-            }
-            .instrument(tracing::info_span!(
-                "list_models",
-                refresh_strategy = %refresh_strategy
-            )),
+        list_models_for(
+            refresh_strategy,
+            self.raw_model_catalog(refresh_strategy),
+            |models| self.build_available_models(models),
         )
     }
 
@@ -296,7 +291,7 @@ impl ModelsManager for OpenAiModelsManager {
     }
 
     fn list_collaboration_modes(&self) -> Vec<CollaborationModeMask> {
-        builtin_collaboration_mode_presets()
+        list_collaboration_modes_for()
     }
 
     fn get_default_model<'a>(
@@ -304,19 +299,7 @@ impl ModelsManager for OpenAiModelsManager {
         model: &'a Option<String>,
         refresh_strategy: RefreshStrategy,
     ) -> ModelsManagerFuture<'a, String> {
-        Box::pin(
-            async move {
-                if let Some(model) = model.as_ref() {
-                    return model.to_string();
-                }
-                default_model_from_available(&self.list_models(refresh_strategy).await)
-            }
-            .instrument(tracing::info_span!(
-                "get_default_model",
-                model.provided = model.is_some(),
-                refresh_strategy = %refresh_strategy
-            )),
-        )
+        get_default_model_for(self, model, refresh_strategy)
     }
 
     fn get_model_info<'a>(
@@ -324,13 +307,7 @@ impl ModelsManager for OpenAiModelsManager {
         model: &'a str,
         config: &'a ModelsManagerConfig,
     ) -> ModelsManagerFuture<'a, ModelInfo> {
-        Box::pin(
-            async move {
-                let remote_models = self.get_remote_models().await;
-                construct_model_info_from_candidates(model, &remote_models, config)
-            }
-            .instrument(tracing::info_span!("get_model_info", model = model)),
-        )
+        get_model_info_for(Box::pin(self.get_remote_models()), model, config)
     }
 
     #[expect(
@@ -646,15 +623,10 @@ impl ModelsManager for StaticModelsManager {
         &self,
         refresh_strategy: RefreshStrategy,
     ) -> ModelsManagerFuture<'_, Vec<ModelPreset>> {
-        Box::pin(
-            async move {
-                let catalog = self.raw_model_catalog(refresh_strategy).await;
-                self.build_available_models(catalog.models)
-            }
-            .instrument(tracing::info_span!(
-                "list_models",
-                refresh_strategy = %refresh_strategy
-            )),
+        list_models_for(
+            refresh_strategy,
+            self.raw_model_catalog(refresh_strategy),
+            |models| self.build_available_models(models),
         )
     }
 
@@ -674,7 +646,7 @@ impl ModelsManager for StaticModelsManager {
     }
 
     fn list_collaboration_modes(&self) -> Vec<CollaborationModeMask> {
-        builtin_collaboration_mode_presets()
+        list_collaboration_modes_for()
     }
 
     fn get_default_model<'a>(
@@ -682,19 +654,7 @@ impl ModelsManager for StaticModelsManager {
         model: &'a Option<String>,
         refresh_strategy: RefreshStrategy,
     ) -> ModelsManagerFuture<'a, String> {
-        Box::pin(
-            async move {
-                if let Some(model) = model.as_ref() {
-                    return model.to_string();
-                }
-                default_model_from_available(&self.list_models(refresh_strategy).await)
-            }
-            .instrument(tracing::info_span!(
-                "get_default_model",
-                model.provided = model.is_some(),
-                refresh_strategy = %refresh_strategy
-            )),
-        )
+        get_default_model_for(self, model, refresh_strategy)
     }
 
     fn get_model_info<'a>(
@@ -702,13 +662,7 @@ impl ModelsManager for StaticModelsManager {
         model: &'a str,
         config: &'a ModelsManagerConfig,
     ) -> ModelsManagerFuture<'a, ModelInfo> {
-        Box::pin(
-            async move {
-                let remote_models = self.get_remote_models().await;
-                construct_model_info_from_candidates(model, &remote_models, config)
-            }
-            .instrument(tracing::info_span!("get_model_info", model = model)),
-        )
+        get_model_info_for(Box::pin(self.get_remote_models()), model, config)
     }
 
     fn refresh_if_new_etag(&self, _etag: String) -> ModelsManagerFuture<'_, ()> {
@@ -756,6 +710,64 @@ fn build_available_models(
     ModelPreset::mark_default_by_picker_visibility(&mut presets);
 
     presets
+}
+
+fn list_models_for<'a, F>(
+    refresh_strategy: RefreshStrategy,
+    raw_model_catalog: ModelsManagerFuture<'a, ModelsResponse>,
+    build_available_models: F,
+) -> ModelsManagerFuture<'a, Vec<ModelPreset>>
+where
+    F: FnOnce(Vec<ModelInfo>) -> Vec<ModelPreset> + Send + 'a,
+{
+    Box::pin(
+        async move {
+            let catalog = raw_model_catalog.await;
+            build_available_models(catalog.models)
+        }
+        .instrument(tracing::info_span!(
+            "list_models",
+            refresh_strategy = %refresh_strategy
+        )),
+    )
+}
+
+fn list_collaboration_modes_for() -> Vec<CollaborationModeMask> {
+    builtin_collaboration_mode_presets()
+}
+
+fn get_default_model_for<'a>(
+    manager: &'a dyn ModelsManager,
+    model: &'a Option<String>,
+    refresh_strategy: RefreshStrategy,
+) -> ModelsManagerFuture<'a, String> {
+    Box::pin(
+        async move {
+            if let Some(model) = model.as_ref() {
+                return model.to_string();
+            }
+            default_model_from_available(&manager.list_models(refresh_strategy).await)
+        }
+        .instrument(tracing::info_span!(
+            "get_default_model",
+            model.provided = model.is_some(),
+            refresh_strategy = %refresh_strategy
+        )),
+    )
+}
+
+fn get_model_info_for<'a>(
+    remote_models: ModelsManagerFuture<'a, Vec<ModelInfo>>,
+    model: &'a str,
+    config: &'a ModelsManagerConfig,
+) -> ModelsManagerFuture<'a, ModelInfo> {
+    Box::pin(
+        async move {
+            let remote_models = remote_models.await;
+            construct_model_info_from_candidates(model, &remote_models, config)
+        }
+        .instrument(tracing::info_span!("get_model_info", model = model)),
+    )
 }
 
 #[cfg(test)]

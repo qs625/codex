@@ -83,7 +83,7 @@ fn format_si_suffix_inner(n: i64) -> String {
 ///   - 1200 -> "1.20K"
 ///   - 123456789 -> "123M"
 #[cfg(test)]
-pub fn format_si_suffix(n: i64) -> String {
+fn format_si_suffix(n: i64) -> String {
     format_si_suffix_inner(n)
 }
 

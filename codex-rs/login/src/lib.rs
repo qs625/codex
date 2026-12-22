@@ -17,7 +17,6 @@ pub use server::LoginServer;
 pub use server::ServerOptions;
 pub use server::ShutdownHandle;
 pub use server::run_login_server;
-pub use transport_client::BuildCustomCaTransportError as BuildLoginHttpClientError;
 
 pub use auth::AuthConfig;
 pub use auth::AuthDotJson;

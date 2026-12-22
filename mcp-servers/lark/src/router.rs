@@ -89,7 +89,7 @@ pub struct SessionHandle {
 
 /// Spawns the single per-app `event consume` consumer. Injectable so tests can
 /// count spawns without launching a real `lark-cli` child.
-pub trait ConsumerSpawner: Send + Sync + 'static {
+trait ConsumerSpawner: Send + Sync + 'static {
     fn spawn(
         &self,
         router: Arc<InboundRouter>,
@@ -99,7 +99,7 @@ pub trait ConsumerSpawner: Send + Sync + 'static {
 }
 
 /// Default spawner: launches the real consumer loop.
-pub struct RealConsumerSpawner;
+struct RealConsumerSpawner;
 
 impl ConsumerSpawner for RealConsumerSpawner {
     fn spawn(
@@ -173,7 +173,7 @@ impl InboundRouter {
         Self::with_spawner(store, Arc::new(RealConsumerSpawner))
     }
 
-    pub fn with_spawner(store: Arc<Store>, spawner: Arc<dyn ConsumerSpawner>) -> Self {
+    fn with_spawner(store: Arc<Store>, spawner: Arc<dyn ConsumerSpawner>) -> Self {
         Self {
             store,
             peers: Mutex::new(HashMap::new()),
