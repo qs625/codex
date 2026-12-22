@@ -124,3 +124,19 @@ test("a stale cloudStatus refresh cannot overwrite a direct auth status update",
     fake.restore();
   }
 });
+
+test("setCloudAuthStatus deduplicates identical updates", () => {
+  setCloudAuthStatusForTests({ state: "loggedOut", username: null });
+  let notifications = 0;
+  const unsubscribe = subscribeCloudAuthStatusForTests(() => {
+    notifications += 1;
+  });
+  try {
+    setCloudAuthStatusForTests({ state: "loggedIn", username: "alice" });
+    assert.equal(notifications, 1);
+    setCloudAuthStatusForTests({ state: "loggedIn", username: "alice" });
+    assert.equal(notifications, 1);
+  } finally {
+    unsubscribe();
+  }
+});

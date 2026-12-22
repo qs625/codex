@@ -109,10 +109,7 @@ export function useCloudAuthStatus(): CloudAuthStatus {
 /// sidebar and the account page update without waiting for a round trip.
 export function setCloudAuthStatus(next: CloudAuthStatus) {
   requestSequence += 1;
-  snapshot = next;
-  for (const listener of listeners) {
-    listener();
-  }
+  publish(next);
 }
 
 /// Test-only alias so unit tests can drive the shared snapshot without an

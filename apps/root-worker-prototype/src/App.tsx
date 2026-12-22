@@ -819,6 +819,9 @@ function App() {
     if (state.connection.status === "disconnected") {
       return tCloud("cloudThreadSendBlockedDisconnected");
     }
+    if (state.connection.status === "failed") {
+      return tCloud("cloudThreadSendBlockedFailed");
+    }
     return tCloud("cloudThreadSendBlockedUnconnected");
   }, [
     cloudAuth.state,
