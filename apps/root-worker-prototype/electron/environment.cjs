@@ -1,4 +1,5 @@
 const path = require("node:path");
+const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
 
 const DEFAULT_SHELL_PATH_TIMEOUT_MS = 750;
@@ -151,9 +152,26 @@ function currentResourcesPath() {
     : null;
 }
 
+function findUpwardFile(relativePath, options = {}) {
+  const existsSync = options.existsSync ?? fs.existsSync;
+  const startDir = options.startDir ?? __dirname;
+  for (
+    let current = startDir;
+    current !== path.dirname(current);
+    current = path.dirname(current)
+  ) {
+    const candidate = path.join(current, relativePath);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 module.exports = {
   resolveCargoCommand,
   buildDesktopEnvironment,
   buildDesktopPath,
   currentResourcesPath,
+  findUpwardFile,
 };

@@ -113,19 +113,19 @@ function signRuntimeBundleWithComputerUseHelper({
     ["--force", "--deep", "--sign", "-", outerAppPath],
     { cwd },
   );
-  verifyComputerUseHelperBundle({
-    appPath: helperAppPath,
-    cwd,
-    runCommand,
-  });
-  runCommand(
-    "codesign",
-    ["--verify", "--deep", "--strict", outerAppPath],
-    { cwd },
-  );
+  verifySignedRuntimeBundle({ helperAppPath, outerAppPath, cwd, runCommand });
 }
 
 function verifyRuntimeBundleWithComputerUseHelper({
+  helperAppPath,
+  outerAppPath,
+  cwd = path.dirname(outerAppPath),
+  runCommand,
+}) {
+  verifySignedRuntimeBundle({ helperAppPath, outerAppPath, cwd, runCommand });
+}
+
+function verifySignedRuntimeBundle({
   helperAppPath,
   outerAppPath,
   cwd = path.dirname(outerAppPath),
@@ -312,7 +312,7 @@ function compileComputerUseNativeHelper({
   if (runCommand) {
     runCommand("swiftc", args, { env });
   } else {
-    run("swiftc", args, { env });
+    runSyncCommand("swiftc", args, { env });
   }
   fsOps.chmodSync(targetPath, 0o755);
 }
@@ -1062,7 +1062,7 @@ function clearExtendedAttributes(root, { runCommand }) {
   runCommand("xattr", ["-cr", root], { cwd: path.dirname(root) });
 }
 
-function run(command, args, options = {}) {
+function runSyncCommand(command, args, options = {}) {
   const result = (options.spawnSync ?? spawnSync)(command, args, {
     cwd: options.cwd,
     encoding: "utf8",
@@ -1099,10 +1099,12 @@ module.exports = {
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
   clearExtendedAttributes,
+  isComputerUseHelperBundle,
   materializeStableComputerUseHelperApp,
   normalizeRuntimeCapsuleTree,
   resolveInstalledArtifactFileSystem,
   resolveRuntimeLauncherStateRoot,
+  runSyncCommand,
   stagePayloadResources,
   signRuntimeBundleWithComputerUseHelper,
   verifyRuntimeBundleWithComputerUseHelper,

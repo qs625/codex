@@ -2,7 +2,12 @@
 
 const { errorMessage } = require("./errorMessage.cjs");
 const { SELF_PROJECT_ID } = require("./selfProject.cjs");
-const { defaultGenerateId, storeError } = require("./storeResult.cjs");
+const {
+  closeSqliteQuietly,
+  defaultGenerateId,
+  openSqliteStore,
+  storeError,
+} = require("./storeResult.cjs");
 
 // Client-owned project task store.
 //
@@ -172,17 +177,13 @@ class ProjectTaskStore {
     if (typeof filePath !== "string" || !filePath) {
       throw new Error("ProjectTaskStore requires a filePath");
     }
-    const Database =
-      DatabaseSync ?? require("node:sqlite").DatabaseSync;
     this.now = now;
     this.generateId = generateId ?? defaultGenerateId;
-    if (filePath !== ":memory:") {
-      require("node:fs").mkdirSync(path.dirname(filePath), { recursive: true });
-    }
-    this.db = new Database(filePath);
-    this.db.exec("PRAGMA journal_mode = WAL;");
-    this.db.exec("PRAGMA foreign_keys = ON;");
-    this.db.exec(SCHEMA);
+    this.db = openSqliteStore(filePath, {
+      DatabaseSync,
+      pragmas: ["PRAGMA foreign_keys = ON;"],
+      schema: SCHEMA,
+    });
   }
 
   /**
@@ -263,11 +264,7 @@ class ProjectTaskStore {
   }
 
   close() {
-    try {
-      this.db.close();
-    } catch {
-      // Closing twice, or after an aborted init, must not throw at shutdown.
-    }
+    closeSqliteQuietly(this.db);
   }
 
   /** Monotonic per-project version, starting at 1 after the first mutation. */
@@ -300,7 +297,7 @@ class ProjectTaskStore {
     if (!projectResult.ok) {
       return projectResult;
     }
-    const project = projectResult.project;
+    const { project } = projectResult;
     const rows = this.db
       .prepare(
         `SELECT id, title, description, status, needs_decision, decision_prompt,
@@ -359,7 +356,7 @@ class ProjectTaskStore {
     if (!projectResult.ok) {
       return projectResult;
     }
-    const project = projectResult.project;
+    const { project } = projectResult;
     const rows = this.db
       .prepare(
         `SELECT id, title, description, status, needs_decision, decision_prompt,
@@ -415,7 +412,7 @@ class ProjectTaskStore {
     if (!projectResult.ok) {
       return projectResult;
     }
-    const project = projectResult.project;
+    const { project } = projectResult;
     const normalizedTitle = nonEmptyText(title, MAX_TITLE_CHARS);
     if (!normalizedTitle) {
       return storeError("invalidTitle", "A task title is required.");
@@ -517,7 +514,7 @@ class ProjectTaskStore {
     if (!projectResult.ok) {
       return projectResult;
     }
-    const project = projectResult.project;
+    const { project } = projectResult;
     if (!PROJECT_TASK_STATUSES.includes(status)) {
       return storeError(
         "invalidStatus",
@@ -576,7 +573,7 @@ class ProjectTaskStore {
     if (!projectResult.ok) {
       return projectResult;
     }
-    const project = projectResult.project;
+    const { project } = projectResult;
     // `null` means "not provided", same as an absent key: a stray JSON null
     // must never silently clear a description.
     const hasTitle = title !== undefined && title !== null;
@@ -649,7 +646,7 @@ class ProjectTaskStore {
     if (!projectResult.ok) {
       return projectResult;
     }
-    const project = projectResult.project;
+    const { project } = projectResult;
     const taskResult = this.requireTask(project, taskId);
     if (!taskResult.ok) {
       return taskResult;
@@ -693,7 +690,7 @@ class ProjectTaskStore {
     if (!projectResult.ok) {
       return projectResult;
     }
-    const project = projectResult.project;
+    const { project } = projectResult;
     const taskResult = this.requireTask(project, taskId);
     if (!taskResult.ok) {
       return taskResult;
@@ -714,7 +711,7 @@ class ProjectTaskStore {
     if (!projectResult.ok) {
       return projectResult;
     }
-    const project = projectResult.project;
+    const { project } = projectResult;
     const taskResult = this.requireTask(project, taskId);
     if (!taskResult.ok) {
       return taskResult;

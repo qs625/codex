@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { currentResourcesPath } = require("./environment.cjs");
+const { currentResourcesPath, findUpwardFile } = require("./environment.cjs");
 
 const PACKAGED_COMPACT_PROMPT_RELATIVE_PATH = path.join(
   "default-config",
@@ -139,19 +139,7 @@ function findExplicitOrPackagedSeedPath(
 }
 
 function findSourceCompactPromptSeedPath(options = {}) {
-  const existsSync = options.existsSync ?? fs.existsSync;
-  const startDir = options.startDir ?? __dirname;
-  for (
-    let current = startDir;
-    current !== path.dirname(current);
-    current = path.dirname(current)
-  ) {
-    const candidate = path.join(current, SOURCE_COMPACT_PROMPT_RELATIVE_PATH);
-    if (existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
+  return findUpwardFile(SOURCE_COMPACT_PROMPT_RELATIVE_PATH, options);
 }
 
 module.exports = {

@@ -42,6 +42,13 @@ function isBrowserPanelTabAlreadyAttached({ attachedTabId, tabId }) {
 }
 
 const closingTabs = new WeakMap();
+
+function attachCleanupErrors(error, cleanupErrors, message) {
+  if (cleanupErrors.length > 0 && error instanceof Error) {
+    error.cause = new AggregateError(cleanupErrors, message);
+  }
+}
+
 async function closeBrowserPanelTabLifecycle(panel, tabId, hooks) {
   const tab = panel.tabs.find(candidate => candidate.id === tabId);
   if (!tab) return false;
@@ -119,12 +126,11 @@ async function createBrowserPanelTabWithNavigation(
           cleanupErrors.push(cleanupError);
         }
       }
-      if (cleanupErrors.length > 0 && error instanceof Error) {
-        error.cause = new AggregateError(
-          cleanupErrors,
-          "Browser tab navigation rollback failed",
-        );
-      }
+      attachCleanupErrors(
+        error,
+        cleanupErrors,
+        "Browser tab navigation rollback failed",
+      );
     }
     throw error;
   }
@@ -171,12 +177,11 @@ async function createBrowserPanelTabLifecycle(
         cleanupErrors.push(cleanupError);
       }
     }
-    if (cleanupErrors.length > 0 && error instanceof Error) {
-      error.cause = new AggregateError(
-        cleanupErrors,
-        "Browser tab creation rollback failed",
-      );
-    }
+    attachCleanupErrors(
+      error,
+      cleanupErrors,
+      "Browser tab creation rollback failed",
+    );
     throw error;
   }
 }
