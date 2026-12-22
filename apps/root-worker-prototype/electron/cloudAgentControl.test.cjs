@@ -442,6 +442,18 @@ test("deleteInstance treats an already-missing instance as an idempotent success
   assert.equal(result.structured.threadId, "thread-gone");
 });
 
+test("deleteInstance normalizes a successful response without ok to structured ok:true", async () => {
+  const api = apiWithSession(async () =>
+    jsonResponse({ threadId: "thread-1" }),
+  );
+  const result = await api.deleteInstance("thread-1");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, {
+    ok: true,
+    threadId: "thread-1",
+  });
+});
+
 test("deleteInstance maps 401 to login_required without leaking the session cookie", async () => {
   const api = apiWithSession(async () =>
     jsonResponse({ ok: false, code: "unauthorized", message: "no session" }, { status: 401 }),
