@@ -1,4 +1,5 @@
 use super::TurnError;
+use super::common::ServerNotification;
 use crate::RequestId;
 #[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
@@ -133,4 +134,28 @@ fn default_retry_scope() -> String {
 pub struct ServerRequestResolvedNotification {
     pub thread_id: String,
     pub request_id: RequestId,
+}
+
+/// Returns `true` for notifications that must survive backpressure.
+///
+/// Transcript events (`AgentMessageDelta`, `PlanDelta`, reasoning deltas) and
+/// the authoritative `ItemCompleted` / `ItemRetracted` / `TurnCompleted` form
+/// the lossless tier of the notification stream. Dropping any of these corrupts
+/// the visible assistant output or leaves surfaces waiting for a completion
+/// signal that already fired. Everything else (`CommandExecutionOutputDelta`,
+/// progress, etc.) is best-effort and may be dropped with only cosmetic impact.
+///
+/// Both the in-process runtime and the client facade classify notifications
+/// through this one function so the two sides cannot drift apart.
+pub fn server_notification_requires_delivery(notification: &ServerNotification) -> bool {
+    matches!(
+        notification,
+        ServerNotification::TurnCompleted(_)
+            | ServerNotification::ItemCompleted(_)
+            | ServerNotification::ItemRetracted(_)
+            | ServerNotification::AgentMessageDelta(_)
+            | ServerNotification::PlanDelta(_)
+            | ServerNotification::ReasoningSummaryTextDelta(_)
+            | ServerNotification::ReasoningTextDelta(_)
+    )
 }

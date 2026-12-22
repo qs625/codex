@@ -10,9 +10,9 @@
 //! 1. Construct runtime state with [`InProcessStartArgs`].
 //! 2. Call [`start`], which performs the `initialize` / `initialized` handshake
 //!    internally and returns a ready-to-use [`InProcessClientHandle`].
-//! 3. Send requests via [`InProcessClientHandle::request`], notifications via
-//!    [`InProcessClientHandle::notify`], and consume events via
-//!    [`InProcessClientHandle::next_event`].
+//! 3. Send requests via [`InProcessClientHandle::request`] and consume events
+//!    via [`InProcessClientHandle::next_event`]. Server-request replies and
+//!    client notifications go through [`InProcessClientHandle::sender`].
 //! 4. Terminate with [`InProcessClientHandle::shutdown`].
 //!
 //! # Transport model
@@ -34,7 +34,7 @@
 //! # Relationship to `app-server-client`
 //!
 //! This module provides the low-level runtime handle ([`InProcessClientHandle`]).
-//! Higher-level callers (TUI, exec) should go through `app-server-client`,
+//! Higher-level callers (such as `codex-exec`) should go through `app-server-client`,
 //! which wraps this module behind a worker task with async request/response
 //! helpers, surface-specific startup policy, and bounded shutdown.
 
@@ -101,8 +101,30 @@ pub const DEFAULT_IN_PROCESS_CHANNEL_CAPACITY: usize = CHANNEL_CAPACITY;
 
 type PendingClientRequestResponse = std::result::Result<Result, JSONRPCErrorError>;
 
-fn server_notification_requires_delivery(notification: &ServerNotification) -> bool {
-    matches!(notification, ServerNotification::TurnCompleted(_))
+/// Delivers one outgoing notification to the in-process event stream.
+///
+/// Lossless notifications (see [`app_server_protocol::server_notification_requires_delivery`])
+/// wait for room so streamed assistant text and turn completion are never
+/// dropped; best-effort ones are dropped when the queue is full. Returns
+/// `false` when the consumer is gone and the runtime loop should stop.
+async fn forward_server_notification(
+    event_tx: &mpsc::Sender<InProcessServerEvent>,
+    notification: ServerNotification,
+) -> bool {
+    if app_server_protocol::server_notification_requires_delivery(&notification) {
+        return event_tx
+            .send(InProcessServerEvent::ServerNotification(notification))
+            .await
+            .is_ok();
+    }
+    match event_tx.try_send(InProcessServerEvent::ServerNotification(notification)) {
+        Ok(()) => true,
+        Err(mpsc::error::TrySendError::Full(_)) => {
+            warn!("dropping in-process server notification (queue full)");
+            true
+        }
+        Err(mpsc::error::TrySendError::Closed(_)) => false,
+    }
 }
 
 /// Input needed to start an in-process app-server runtime.
@@ -275,35 +297,6 @@ impl InProcessClientHandle {
     /// ambiguous in the caller.
     pub async fn request(&self, request: ClientRequest) -> IoResult<PendingClientRequestResponse> {
         self.client.request(request).await
-    }
-
-    /// Sends a typed client notification into the in-process runtime.
-    ///
-    /// Notifications do not have an application-level response. Transport
-    /// errors indicate queue saturation or closed runtime.
-    pub fn notify(&self, notification: ClientNotification) -> IoResult<()> {
-        self.client.notify(notification)
-    }
-
-    /// Resolves a pending [`ServerRequest`](InProcessServerEvent::ServerRequest).
-    ///
-    /// This should be used only with request IDs received from the current
-    /// runtime event stream; sending arbitrary IDs has no effect on app-server
-    /// state and can mask a stuck approval flow in the caller.
-    pub fn respond_to_server_request(&self, request_id: RequestId, result: Result) -> IoResult<()> {
-        self.client.respond_to_server_request(request_id, result)
-    }
-
-    /// Rejects a pending [`ServerRequest`](InProcessServerEvent::ServerRequest).
-    ///
-    /// Use this when the embedder cannot satisfy a server request; leaving
-    /// requests unanswered can stall turn progress.
-    pub fn fail_server_request(
-        &self,
-        request_id: RequestId,
-        error: JSONRPCErrorError,
-    ) -> IoResult<()> {
-        self.client.fail_server_request(request_id, error)
     }
 
     /// Receives the next server event from the in-process runtime.
@@ -682,25 +675,8 @@ async fn start_uninitialized(args: InProcessStartArgs) -> IoResult<InProcessClie
                             }
                         }
                         OutgoingMessage::AppServerNotification(notification) => {
-                            if server_notification_requires_delivery(&notification) {
-                                if event_tx
-                                    .send(InProcessServerEvent::ServerNotification(notification))
-                                    .await
-                                    .is_err()
-                                {
-                                    break;
-                                }
-                            } else if let Err(send_error) =
-                                event_tx.try_send(InProcessServerEvent::ServerNotification(notification))
-                            {
-                                match send_error {
-                                    mpsc::error::TrySendError::Full(_) => {
-                                        warn!("dropping in-process server notification (queue full)");
-                                    }
-                                    mpsc::error::TrySendError::Closed(_) => {
-                                        break;
-                                    }
-                                }
+                            if !forward_server_notification(&event_tx, notification).await {
+                                break;
                             }
                         }
                     }
@@ -913,22 +889,149 @@ mod tests {
         })
     }
 
-    #[test]
-    fn guaranteed_delivery_helpers_cover_terminal_server_notifications() {
-        assert!(server_notification_requires_delivery(
-            &ServerNotification::TurnCompleted(TurnCompletedNotification {
+    fn agent_message_delta(text: &str) -> ServerNotification {
+        ServerNotification::AgentMessageDelta(app_server_protocol::AgentMessageDeltaNotification {
+            thread_id: "thread-1".to_string(),
+            turn_id: "turn-1".to_string(),
+            item_id: "item-1".to_string(),
+            delta: text.to_string(),
+        })
+    }
+
+    fn command_output_delta(text: &str) -> ServerNotification {
+        ServerNotification::CommandExecutionOutputDelta(
+            app_server_protocol::CommandExecutionOutputDeltaNotification {
                 thread_id: "thread-1".to_string(),
-                turn: Turn {
-                    id: "turn-1".to_string(),
-                    items: Vec::new(),
-                    items_view: TurnItemsView::NotLoaded,
-                    status: TurnStatus::Completed,
-                    error: None,
-                    started_at: None,
-                    completed_at: Some(0),
-                    duration_ms: None,
+                turn_id: "turn-1".to_string(),
+                item_id: "item-1".to_string(),
+                process_id: None,
+                sequence: None,
+                delta: text.to_string(),
+                delta_base64: String::new(),
+            },
+        )
+    }
+
+    #[test]
+    fn guaranteed_delivery_helpers_cover_lossless_server_notifications() {
+        let turn = || Turn {
+            id: "turn-1".to_string(),
+            items: Vec::new(),
+            items_view: TurnItemsView::NotLoaded,
+            status: TurnStatus::Completed,
+            error: None,
+            started_at: None,
+            completed_at: Some(0),
+            duration_ms: None,
+        };
+        let lossless = [
+            ServerNotification::TurnCompleted(TurnCompletedNotification {
+                thread_id: "thread-1".to_string(),
+                turn: turn(),
+            }),
+            ServerNotification::ItemCompleted(app_server_protocol::ItemCompletedNotification {
+                thread_id: "thread-1".to_string(),
+                turn_id: "turn-1".to_string(),
+                completed_at_ms: 0,
+                item: app_server_protocol::ThreadItem::AgentMessage {
+                    id: "item-1".to_string(),
+                    text: "hello".to_string(),
+                    phase: None,
+                    memory_citation: None,
+                    created_at_ms: None,
                 },
-            })
+            }),
+            ServerNotification::ItemRetracted(app_server_protocol::ItemRetractedNotification {
+                thread_id: "thread-1".to_string(),
+                turn_id: "turn-1".to_string(),
+                item_ids: vec!["item-1".to_string()],
+            }),
+            agent_message_delta("hello"),
+            ServerNotification::PlanDelta(app_server_protocol::PlanDeltaNotification {
+                thread_id: "thread-1".to_string(),
+                turn_id: "turn-1".to_string(),
+                item_id: "item-1".to_string(),
+                delta: "step".to_string(),
+            }),
+            ServerNotification::ReasoningSummaryTextDelta(
+                app_server_protocol::ReasoningSummaryTextDeltaNotification {
+                    thread_id: "thread-1".to_string(),
+                    turn_id: "turn-1".to_string(),
+                    item_id: "item-1".to_string(),
+                    delta: "summary".to_string(),
+                    summary_index: 0,
+                },
+            ),
+            ServerNotification::ReasoningTextDelta(
+                app_server_protocol::ReasoningTextDeltaNotification {
+                    thread_id: "thread-1".to_string(),
+                    turn_id: "turn-1".to_string(),
+                    item_id: "item-1".to_string(),
+                    delta: "reasoning".to_string(),
+                    content_index: 0,
+                },
+            ),
+        ];
+        for notification in &lossless {
+            assert!(
+                app_server_protocol::server_notification_requires_delivery(notification),
+                "expected lossless: {notification:?}"
+            );
+        }
+        assert!(!app_server_protocol::server_notification_requires_delivery(
+            &command_output_delta("stdout")
+        ));
+    }
+
+    #[tokio::test]
+    async fn full_event_queue_does_not_drop_transcript_delta() {
+        let (event_tx, mut event_rx) = mpsc::channel(1);
+        // Fill the single slot with a best-effort notification.
+        assert!(forward_server_notification(&event_tx, command_output_delta("stdout")).await);
+
+        // A lossless delta must wait for room instead of being dropped.
+        let sender = event_tx.clone();
+        let delta_task = tokio::spawn(async move {
+            forward_server_notification(&sender, agent_message_delta("hello")).await
+        });
+
+        let first = event_rx.recv().await.expect("first event");
+        assert!(matches!(
+            first,
+            InProcessServerEvent::ServerNotification(
+                ServerNotification::CommandExecutionOutputDelta(_)
+            )
+        ));
+        let second = timeout(Duration::from_secs(2), event_rx.recv())
+            .await
+            .expect("delta should arrive after the queue drains")
+            .expect("event stream should stay open");
+        assert!(matches!(
+            second,
+            InProcessServerEvent::ServerNotification(
+                ServerNotification::AgentMessageDelta(notification)
+            ) if notification.delta == "hello"
+        ));
+        assert!(
+            delta_task.await.expect("delta task should join"),
+            "forwarding a lossless notification returns true"
+        );
+    }
+
+    #[tokio::test]
+    async fn full_event_queue_drops_best_effort_notification() {
+        let (event_tx, mut event_rx) = mpsc::channel(1);
+        assert!(forward_server_notification(&event_tx, command_output_delta("first")).await);
+        assert!(
+            forward_server_notification(&event_tx, command_output_delta("second")).await,
+            "a dropped best-effort notification keeps the stream healthy"
+        );
+        let first = event_rx.recv().await.expect("first event");
+        assert!(matches!(
+            first,
+            InProcessServerEvent::ServerNotification(
+                ServerNotification::CommandExecutionOutputDelta(notification)
+            ) if notification.delta == "first"
         ));
     }
 }
