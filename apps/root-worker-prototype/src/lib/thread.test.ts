@@ -12730,7 +12730,6 @@ test("thread path helpers read camelCase spawn metadata for display only", () =>
 });
 
 test("buildCurrentThreadTodoItems only returns direct child threads", () => {
-  const directChildUpdatedAt = Math.floor(Date.now() / 1000);
   const parent = {
     ...makeThread(),
     id: "parent",
@@ -12739,7 +12738,7 @@ test("buildCurrentThreadTodoItems only returns direct child threads", () => {
   const directChild = {
     ...makeThread(),
     id: "child",
-    updatedAt: directChildUpdatedAt,
+    updatedAt: 2,
     name: "Direct Child",
     agentParentThreadId: "parent",
     agentPath: "/root/child",
@@ -12765,18 +12764,10 @@ test("buildCurrentThreadTodoItems only returns direct child threads", () => {
     buildCurrentThreadTodoItems(
       [parent, directChild, sibling, grandchild],
       "parent",
-      "all",
     ),
     [
       {
-        id: "child",
-        title: "/root/child",
-        ownerPath: "/root/child",
         status: "todo",
-        statusLabel: "Todo",
-        updatedLabel: formatUpdatedLabel(directChildUpdatedAt),
-        summary: "",
-        threadId: "child",
       },
     ],
   );

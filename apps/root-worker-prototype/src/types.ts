@@ -1004,14 +1004,7 @@ export type NewThreadDraft = {
 export type TaskFilter = "all" | "todo" | "doing" | "blocked" | "done";
 
 export type TodoCardItem = {
-  id: string;
-  title: string;
-  ownerPath: string;
   status: Exclude<TaskFilter, "all">;
-  statusLabel: string;
-  updatedLabel: string;
-  summary: string;
-  threadId: string;
 };
 
 /// Compact facts for the message a Lark inbound message quotes. Mirrors the

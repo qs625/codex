@@ -42,14 +42,6 @@ export function findActiveCommandItem(
   );
 }
 
-export function countActiveCommandItemsWithProcess(
-  thread: Pick<Thread, "activeCommandItems"> | null | undefined,
-) {
-  return selectActiveCommandItems(thread).filter((item) =>
-    Boolean(item.processId),
-  ).length;
-}
-
 function dedupeCommandExecutionItems(items: ThreadItem[]) {
   const itemsById = new Map<string, CommandExecutionItem>();
   for (const item of items) {

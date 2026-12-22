@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 
 import {
   beginProjectTaskComposerSubmit,
-  buildProjectTaskColumns,
   buildProjectTaskMessage,
   createProjectTaskIdempotencyKey,
   createProjectTask,
@@ -12,7 +11,6 @@ import {
   finishProjectTaskComposerSubmit,
   initialProjectTaskComposerState,
   isProjectTaskSnapshotCurrent,
-  projectTaskBadgeCount,
   projectTaskAgentParts,
   projectTaskBoardStateFromSnapshot,
   projectTaskCardSummary,
@@ -21,7 +19,6 @@ import {
   projectTaskInlineText,
   projectPathFromAgentPath,
   resolveProjectTaskScope,
-  projectTaskCurrentAgent,
   projectTaskStatusGlyph,
   projectTaskTimelineEntries,
   updateProjectTaskComposerText,
@@ -75,23 +72,6 @@ function snapshot(
 ): ProjectTaskSnapshotResult {
   return { ok: true, version, projectPath: "/p", tasks };
 }
-
-test("columns are ordered todo/doing/done and partition tasks", () => {
-  const tasks = [
-    makeTask({ id: "a", status: "todo" }),
-    makeTask({ id: "b", status: "doing" }),
-    makeTask({ id: "c", status: "done" }),
-    makeTask({ id: "d", status: "todo" }),
-  ];
-  const columns = buildProjectTaskColumns(tasks);
-  assert.deepEqual(
-    columns.map((column) => column.status),
-    ["todo", "doing", "done"],
-  );
-  assert.equal(columns[0].tasks.length, 2);
-  assert.equal(columns[1].tasks.length, 1);
-  assert.equal(columns[2].tasks.length, 1);
-});
 
 test("snapshot with tasks is ready and carries the version", () => {
   const state = projectTaskBoardStateFromSnapshot(snapshot([makeTask()], 3));
@@ -188,18 +168,6 @@ test("a failed snapshot keeps the previous state", () => {
     applied,
   );
   assert.equal(failed, applied);
-});
-
-test("badge is empty for loading/uninitialized and counts otherwise", () => {
-  assert.equal(projectTaskBadgeCount({ status: "loading" }), "");
-  assert.equal(
-    projectTaskBadgeCount(projectTaskBoardStateFromSnapshot(snapshot([], 0))),
-    "",
-  );
-  assert.equal(
-    projectTaskBadgeCount(projectTaskBoardStateFromSnapshot(snapshot([makeTask(), makeTask({ id: "b" })], 2))),
-    "2",
-  );
 });
 
 test("auto message body is only title and description", () => {
@@ -609,20 +577,4 @@ test("timeline entries sort by seq descending without touching the input array",
     [1, 3, 2],
   );
   assert.deepEqual(projectTaskTimelineEntries({ progress: [] }), []);
-});
-
-test("current agent comes from the newest progress author", () => {
-  assert.equal(
-    projectTaskCurrentAgent({
-      progress: [
-        { seq: 2, text: "newest", author: "owner_dev", at: 2 },
-        { seq: 1, text: "older", author: "reviewer", at: 1 },
-      ],
-    }),
-    "owner_dev",
-  );
-  // No progress, or a blank/missing author, means no known agent.
-  assert.equal(projectTaskCurrentAgent({ progress: [] }), null);
-  assert.equal(projectTaskCurrentAgent({ progress: [{ seq: 1, text: "x", author: null, at: 1 }] }), null);
-  assert.equal(projectTaskCurrentAgent({ progress: [{ seq: 1, text: "x", author: "  ", at: 1 }] }), null);
 });

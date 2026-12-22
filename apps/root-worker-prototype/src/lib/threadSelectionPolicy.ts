@@ -88,12 +88,6 @@ export function resolveThreadReadSnapshotDecision({
   return "apply";
 }
 
-export function shouldApplyThreadReadSnapshot(
-  input: ThreadReadSnapshotPolicyInput,
-) {
-  return resolveThreadReadSnapshotDecision(input) === "apply";
-}
-
 export function nextThreadReadRequestId(
   requestIdsByThreadId: ReadonlyMap<string, number>,
   threadId: string,

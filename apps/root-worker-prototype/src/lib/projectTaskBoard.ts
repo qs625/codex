@@ -7,15 +7,6 @@ import type {
 } from "../types";
 import { stringOrNull } from "./shared";
 
-const PROJECT_TASK_COLUMNS: Array<{
-  status: ProjectTaskStatus;
-  titleKey: "columnTodo" | "columnDoing" | "columnDone";
-}> = [
-  { status: "todo", titleKey: "columnTodo" },
-  { status: "doing", titleKey: "columnDoing" },
-  { status: "done", titleKey: "columnDone" },
-];
-
 /**
  * Project id from an agent path: the first path segment.
  * `/self`, `/self/owner_dev`, `/self/owner_dev/reviewer` -> `/self`.
@@ -73,13 +64,6 @@ export type ProjectTaskBoardState =
       version: number;
       projectPath: string;
     };
-
-export function buildProjectTaskColumns(tasks: ProjectTask[]) {
-  return PROJECT_TASK_COLUMNS.map((column) => ({
-    ...column,
-    tasks: tasks.filter((task) => task.status === column.status),
-  }));
-}
 
 /**
  * Plain-text card summary for a task description.
@@ -208,10 +192,6 @@ export function projectTaskBoardStateFromSnapshot(
   return { status: "empty", ...base };
 }
 
-function projectTaskTotal(tasks: ProjectTask[]) {
-  return tasks.length;
-}
-
 /**
  * Glyph for a status column/badge. The glyph is decorative only: the adjacent
  * localized label carries the meaning, so callers must mark it aria-hidden.
@@ -219,18 +199,6 @@ function projectTaskTotal(tasks: ProjectTask[]) {
  */
 export function projectTaskStatusGlyph(status: ProjectTaskStatus): string {
   return status === "doing" ? "◐" : status === "done" ? "✓" : "○";
-}
-
-/**
- * The agent currently handling a task, derived from the newest progress entry
- * (`progress` is newest-first). No schema field is added: the author of the
- * latest progress note is the working agent. Returns null when unknown.
- */
-export function projectTaskCurrentAgent(
-  task: Pick<ProjectTask, "progress">,
-): string | null {
-  const author = task.progress?.[0]?.author;
-  return stringOrNull(author);
 }
 
 /**
@@ -270,14 +238,6 @@ export function projectTaskTimelineEntries(
   task: Pick<ProjectTask, "progress">,
 ): ProjectTaskProgress[] {
   return [...(task.progress ?? [])].sort((a, b) => b.seq - a.seq);
-}
-
-export function projectTaskBadgeCount(state: ProjectTaskBoardState): string {
-  if (state.status === "loading" || state.status === "uninitialized") {
-    return "";
-  }
-  const total = projectTaskTotal(state.tasks);
-  return total > 0 ? String(total) : "";
 }
 
 /**

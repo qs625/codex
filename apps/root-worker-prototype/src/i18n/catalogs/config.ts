@@ -369,18 +369,7 @@ export const en = {
   "enterAWsOrWssEndpoint": "Enter a ws:// or wss:// endpoint.",
   "endpointCannotContainWhitespace": "Endpoint cannot contain whitespace.",
   "endpointMustStartWithWsOrWss": "Endpoint must start with ws:// or wss://.",
-  "endpointMustBeAValidWsOrWssUrl": "Endpoint must be a valid ws:// or wss:// URL.",
-  "connectionQrIsEmpty": "Connection QR is empty.",
-  "connectionQrMustBeAMorpheusConnectionPayload": "Connection QR must be a Morpheus connection payload.",
-  "connectionQrIsNotAMorpheusAndroidPayload": "Connection QR is not a Morpheus Android payload.",
-  "connectionQrPayloadVersionIsNotSupported": "Connection QR payload version is not supported.",
-  "connectionQrPayloadIsMissingAnEndpoint": "Connection QR payload is missing an endpoint.",
-  "connectionQrTokenMustBeAString": "Connection QR token must be a string.",
-  "connectionQrContainsInvalidJson": "Connection QR contains invalid JSON.",
-  "connectionQrPayloadMustBeAnObject": "Connection QR payload must be an object.",
-  "connectionUriIsNotAMorpheusConnectUri": "Connection URI is not a Morpheus connect URI.",
-  "connectionUriIsMissingAnEndpoint": "Connection URI is missing an endpoint.",
-  "connectionUriIsInvalid": "Connection URI is invalid."
+  "endpointMustBeAValidWsOrWssUrl": "Endpoint must be a valid ws:// or wss:// URL."
 } as const;
 
 export const zhCN = {
@@ -752,18 +741,7 @@ export const zhCN = {
   "enterAWsOrWssEndpoint": "请输入 ws:// 或 wss:// 地址。",
   "endpointCannotContainWhitespace": "地址不能包含空白字符。",
   "endpointMustStartWithWsOrWss": "地址必须以 ws:// 或 wss:// 开头。",
-  "endpointMustBeAValidWsOrWssUrl": "请输入有效的 ws:// 或 wss:// URL。",
-  "connectionQrIsEmpty": "连接二维码为空。",
-  "connectionQrMustBeAMorpheusConnectionPayload": "二维码必须包含 Morpheus 连接信息。",
-  "connectionQrIsNotAMorpheusAndroidPayload": "二维码不是 Morpheus Android 连接信息。",
-  "connectionQrPayloadVersionIsNotSupported": "不支持此连接信息版本。",
-  "connectionQrPayloadIsMissingAnEndpoint": "连接信息缺少地址。",
-  "connectionQrTokenMustBeAString": "连接 token 必须是字符串。",
-  "connectionQrContainsInvalidJson": "连接二维码中的 JSON 无效。",
-  "connectionQrPayloadMustBeAnObject": "连接信息必须是对象。",
-  "connectionUriIsNotAMorpheusConnectUri": "此 URI 不是 Morpheus 连接 URI。",
-  "connectionUriIsMissingAnEndpoint": "连接 URI 缺少地址。",
-  "connectionUriIsInvalid": "连接 URI 无效。"
+  "endpointMustBeAValidWsOrWssUrl": "请输入有效的 ws:// 或 wss:// URL。"
 } satisfies Record<keyof typeof en, string>;
 
 declare module "../index" {
