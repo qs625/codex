@@ -545,14 +545,6 @@ fn select_layer<'a>(
         })
 }
 
-fn layer_path(layer: &ConfigLayerEntry) -> Option<AbsolutePathBuf> {
-    match &layer.name {
-        ConfigLayerSource::User { file, .. } => Some(file.clone()),
-        ConfigLayerSource::Project { dot_codex_folder } => Some(dot_codex_folder.join(CONFIG_TOML_FILE)),
-        _ => None,
-    }
-}
-
 fn edit(segments: Vec<String>, value: JsonValue) -> ConfigWriteEdit {
     ConfigWriteEdit { key_path: segments.join("."), segments: Some(segments), value, merge_strategy: MergeStrategy::Replace }
 }
@@ -941,7 +933,7 @@ impl ConfigManager {
     pub(crate) fn workspace_provider_patch_fields(value: &TomlValue) -> Vec<app_server_protocol::ConfigWorkspaceProviderPatchField> {
         safe_provider_patch_fields(value)
     }
-    pub(crate) fn workspace_base_user_path(&self) -> Result<AbsolutePathBuf, ConfigManagerError> {
+    fn workspace_base_user_path(&self) -> Result<AbsolutePathBuf, ConfigManagerError> {
         AbsolutePathBuf::from_absolute_path(self.codex_home().join(CONFIG_TOML_FILE))
             .map_err(|error| ConfigManagerError::io("base User config path unavailable", error))
     }
@@ -982,7 +974,7 @@ impl ConfigManager {
         let layers = self.load_config_layers(cwd.clone()).await
             .map_err(|error| ConfigManagerError::io("config layers unavailable", error))?;
         let initial = select_layer(&layers, &params.scope, &user_path);
-        let path = initial.and_then(layer_path).or_else(|| (params.scope == ConfigWorkspaceScope::User).then(|| user_path.clone()))
+        let path = initial.and_then(config_layer_path).or_else(|| (params.scope == ConfigWorkspaceScope::User).then(|| user_path.clone()))
             .ok_or_else(|| unavailable("No writable thread layer was resolved."))?;
         if path != params.target.path { return Err(conflict("Configuration target changed.")); }
         let mut restricted = None;
@@ -1029,7 +1021,7 @@ impl ConfigManager {
         if params.scope == ConfigWorkspaceScope::Thread && selected.is_none() {
             return Err(unavailable("The thread configuration layer disappeared."));
         }
-        if selected.is_some_and(|layer| layer_path(layer).as_ref() != Some(&path) || layer.disabled_reason.is_some()) {
+        if selected.is_some_and(|layer| config_layer_path(layer).as_ref() != Some(&path) || layer.disabled_reason.is_some()) {
             return Err(unavailable("Configuration layer is disabled or its target changed."));
         }
         let source = if params.scope == ConfigWorkspaceScope::User {

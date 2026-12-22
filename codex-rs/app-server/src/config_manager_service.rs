@@ -57,6 +57,15 @@ pub(crate) fn is_legacy_model_option_capacity_key(key: &str) -> bool {
     LEGACY_MODEL_OPTION_CAPACITY_KEYS.contains(&key)
 }
 
+/// Resolve the on-disk file for a configuration layer that is editable here.
+pub(crate) fn config_layer_path(layer: &ConfigLayerEntry) -> Option<AbsolutePathBuf> {
+    match &layer.name {
+        ConfigLayerSource::User { file, .. } => Some(file.clone()),
+        ConfigLayerSource::Project { dot_codex_folder } => Some(dot_codex_folder.join(CONFIG_TOML_FILE)),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Error)]
 pub(crate) enum ConfigManagerError {
     #[error("{message}")]
