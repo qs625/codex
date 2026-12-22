@@ -91,7 +91,7 @@ pub struct ThreadItem {
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
-struct HeadTailSummary {
+pub(crate) struct HeadTailSummary {
     saw_session_meta: bool,
     thread_id: Option<ThreadId>,
     first_user_message: Option<String>,
