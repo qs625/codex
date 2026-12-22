@@ -99,7 +99,6 @@ pub use tui_keymap::TuiListKeymap;
 pub use tui_keymap::TuiPagerKeymap;
 pub use tui_keymap::TuiVimNormalKeymap;
 pub use tui_keymap::TuiVimOperatorKeymap;
-pub use ui::DEFAULT_TERMINAL_RESIZE_REFLOW_FALLBACK_MAX_ROWS;
 pub use ui::ExternalConfigMigrationPrompts;
 pub use ui::ModelAvailabilityNuxConfig;
 pub use ui::Notice;

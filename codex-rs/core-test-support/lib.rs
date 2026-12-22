@@ -13,10 +13,7 @@ use utils_absolute_path::AbsolutePathBuf;
 pub use utils_absolute_path::test_support::PathBufExt;
 pub use utils_absolute_path::test_support::PathExt;
 use config_service::CloudRequirementsLoader;
-use config_service::ConfigRequirementsToml;
 use config_service::LoaderOverrides;
-use config_service::NetworkRequirementsToml;
-use regex_lite::Regex;
 use rollout::StateDbHandle;
 use std::path::PathBuf;
 use thread_service::SessionThread;
@@ -25,16 +22,13 @@ use thread_service::config::ConfigBuilder;
 use thread_service::config::ConfigOverrides;
 use thread_service::config::ThreadStoreConfig;
 
-pub mod apps_test_server;
 pub mod context_snapshot;
-pub mod hooks;
 pub mod process;
 pub mod responses;
 pub mod streaming_sse;
 pub mod test_codex;
 pub mod test_codex_exec;
 pub mod tracing;
-pub mod zsh_fork;
 
 pub fn thread_store_from_config(
     config: &Config,
@@ -80,16 +74,6 @@ fn configure_insta_workspace_root_for_snapshot_tests() {
             std::env::set_var("INSTA_WORKSPACE_ROOT", workspace_root);
         }
     }
-}
-
-#[track_caller]
-pub fn assert_regex_match<'s>(pattern: &str, actual: &'s str) -> regex_lite::Captures<'s> {
-    let regex = Regex::new(pattern).unwrap_or_else(|err| {
-        panic!("failed to compile regex {pattern:?}: {err}");
-    });
-    regex
-        .captures(actual)
-        .unwrap_or_else(|| panic!("regex {pattern:?} did not match {actual:?}"))
 }
 
 pub fn test_path_buf_with_windows(unix_path: &str, windows_path: Option<&str>) -> PathBuf {
@@ -206,19 +190,6 @@ pub async fn load_default_config_for_test_with_cloud_requirements(
         .build()
         .await
         .expect("defaults for test should always succeed")
-}
-
-pub fn managed_network_requirements_loader() -> CloudRequirementsLoader {
-    CloudRequirementsLoader::new(async {
-        Ok(Some(ConfigRequirementsToml {
-            network: Some(NetworkRequirementsToml {
-                enabled: Some(true),
-                allow_local_binding: Some(true),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }))
-    })
 }
 
 #[cfg(target_os = "linux")]
@@ -363,7 +334,6 @@ pub mod fs_wait {
     use std::time::Duration;
     use std::time::Instant;
     use tokio::task;
-    use walkdir::WalkDir;
 
     pub async fn wait_for_path_exists(
         path: impl Into<PathBuf>,
@@ -371,19 +341,6 @@ pub mod fs_wait {
     ) -> Result<PathBuf> {
         let path = path.into();
         task::spawn_blocking(move || wait_for_path_exists_blocking(path, timeout)).await?
-    }
-
-    pub async fn wait_for_matching_file(
-        root: impl Into<PathBuf>,
-        timeout: Duration,
-        predicate: impl FnMut(&Path) -> bool + Send + 'static,
-    ) -> Result<PathBuf> {
-        let root = root.into();
-        task::spawn_blocking(move || {
-            let mut predicate = predicate;
-            blocking_find_matching_file(root, timeout, &mut predicate)
-        })
-        .await?
     }
 
     fn wait_for_path_exists_blocking(path: PathBuf, timeout: Duration) -> Result<PathBuf> {
@@ -425,59 +382,6 @@ pub mod fs_wait {
         } else {
             Err(anyhow!("timed out waiting for {path:?}"))
         }
-    }
-
-    fn blocking_find_matching_file(
-        root: PathBuf,
-        timeout: Duration,
-        predicate: &mut impl FnMut(&Path) -> bool,
-    ) -> Result<PathBuf> {
-        let root = wait_for_path_exists_blocking(root, timeout)?;
-
-        if let Some(found) = scan_for_match(&root, predicate) {
-            return Ok(found);
-        }
-
-        let (tx, rx) = mpsc::channel();
-        let mut watcher = notify::recommended_watcher(move |res| {
-            let _ = tx.send(res);
-        })?;
-        watcher.watch(&root, RecursiveMode::Recursive)?;
-
-        let deadline = Instant::now() + timeout;
-
-        while Instant::now() < deadline {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(remaining) {
-                Ok(Ok(_event)) => {
-                    if let Some(found) = scan_for_match(&root, predicate) {
-                        return Ok(found);
-                    }
-                }
-                Ok(Err(err)) => return Err(err.into()),
-                Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => break,
-            }
-        }
-
-        if let Some(found) = scan_for_match(&root, predicate) {
-            Ok(found)
-        } else {
-            Err(anyhow!("timed out waiting for matching file in {root:?}"))
-        }
-    }
-
-    fn scan_for_match(root: &Path, predicate: &mut impl FnMut(&Path) -> bool) -> Option<PathBuf> {
-        for entry in WalkDir::new(root).into_iter().filter_map(Result::ok) {
-            let path = entry.path();
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            if predicate(path) {
-                return Some(path.to_path_buf());
-            }
-        }
-        None
     }
 
     fn nearest_existing_ancestor(path: &Path) -> PathBuf {
