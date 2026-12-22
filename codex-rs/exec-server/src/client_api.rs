@@ -64,3 +64,16 @@ impl ExecServerTransportParams {
         }
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+impl RemoteExecServerConnectArgs {
+    pub fn new(websocket_url: String, client_name: String) -> Self {
+        Self {
+            websocket_url,
+            client_name,
+            connect_timeout: DEFAULT_REMOTE_EXEC_SERVER_CONNECT_TIMEOUT,
+            initialize_timeout: DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT,
+            resume_session_id: None,
+        }
+    }
+}

@@ -4,7 +4,6 @@ mod registry;
 mod runtime;
 #[cfg(test)]
 mod tests;
-mod tools;
 
 use std::sync::Arc;
 
@@ -41,5 +40,4 @@ pub fn install<C>(
         activity_observer,
     ));
     registry.thread_lifecycle_contributor(extension.clone());
-    registry.tool_contributor(extension);
 }

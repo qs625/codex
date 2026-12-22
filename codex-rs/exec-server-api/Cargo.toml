@@ -8,6 +8,9 @@ license.workspace = true
 doctest = false
 name = "exec_server_api"
 
+[features]
+test-support = []
+
 [lints]
 workspace = true
 
