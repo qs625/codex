@@ -334,7 +334,7 @@ function createCloudAgentApi(options = {}) {
       return {
         ok: true,
         structured: {
-          ok: data.ok !== false,
+          ok: true,
           threadId: trimmed(data.threadId) || id,
         },
         content: [],
