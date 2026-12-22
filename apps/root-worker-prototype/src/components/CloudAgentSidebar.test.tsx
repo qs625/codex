@@ -152,7 +152,7 @@ test("App passes loaded cloud thread lifecycle statuses to the cloud sidebar", (
   const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   assert.match(
     appSource,
-    /cloudThreadStatusByThreadId = useMemo\(\(\) => \{[\s\S]*!cloudThreadIds\.has\(thread\.id\)[\s\S]*loadedThreadIdsRef\.current\.has\(thread\.id\)[\s\S]*liveThreadIdsRef\.current\.has\(thread\.id\)[\s\S]*threadStatusClass\(thread\.lifecycleStatus\)/,
+    /cloudThreadStatusByThreadId = useMemo\(\(\) => \{[\s\S]*!cloudThreadIds\.has\(thread\.id\)[\s\S]*!loadedThreadIdsRef\.current\.has\(thread\.id\)[\s\S]*threadStatusClass\(thread\.lifecycleStatus\)/,
   );
   assert.match(
     appSource,

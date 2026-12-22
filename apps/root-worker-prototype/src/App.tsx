@@ -1027,8 +1027,7 @@ function App() {
     for (const thread of threads) {
       if (
         !cloudThreadIds.has(thread.id) ||
-        (!loadedThreadIdsRef.current.has(thread.id) &&
-          !liveThreadIdsRef.current.has(thread.id))
+        !loadedThreadIdsRef.current.has(thread.id)
       ) {
         continue;
       }
