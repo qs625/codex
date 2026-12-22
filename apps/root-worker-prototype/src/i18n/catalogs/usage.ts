@@ -3,8 +3,6 @@ import { registerCatalog } from "../index";
 export const en = {
   unknown: "Unknown", unavailable: "Unavailable",
   partial: "Partial", measured: "Measured", sinceCompact: "Since compact",
-  unknownSamples_one: "{{samples}} sample · Unknown coverage",
-  unknownSamples_other: "{{samples}} samples · Unknown coverage",
   tokensPerSecond: "{{value}} tok/s", seconds: "{{value}} s", milliseconds: "{{value}} ms",
   noHistory: "No usage history.", missing: "Some usage is missing.",
   noRequests: "No reported requests yet.", noInput: "No reported input.",
@@ -52,8 +50,6 @@ export const en = {
 export const zhCN = {
   unknown: "未知", unavailable: "不可用",
   partial: "部分覆盖", measured: "已测量", sinceCompact: "自上次 Compact",
-  unknownSamples_one: "{{samples}} 个样本 · 覆盖范围未知",
-  unknownSamples_other: "{{samples}} 个样本 · 覆盖范围未知",
   tokensPerSecond: "{{value}} token/秒", seconds: "{{value}} 秒", milliseconds: "{{value}} 毫秒",
   noHistory: "暂无用量历史。", missing: "部分用量缺失。",
   noRequests: "暂无已报告请求。", noInput: "暂无已报告输入。",

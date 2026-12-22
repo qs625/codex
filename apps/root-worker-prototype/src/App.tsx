@@ -927,7 +927,6 @@ function App() {
   >(() => readDismissedAuthFailureReason(readSessionStorage()));
   const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
   const [browserNavigationRequest, setBrowserNavigationRequest] = useState<{
-    disposition: "new-tab";
     threadId: string | null;
     url: string;
     token: number;
@@ -4188,7 +4187,6 @@ function App() {
   function handleOpenArtifactUrl(url: string) {
     browserNavigationRequestTokenRef.current += 1;
     setBrowserNavigationRequest({
-      disposition: "new-tab",
       threadId: selectedThreadIdRef.current,
       url,
       token: browserNavigationRequestTokenRef.current,
