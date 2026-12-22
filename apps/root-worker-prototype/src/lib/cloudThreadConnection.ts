@@ -163,6 +163,19 @@ export function applyCloudThreadConnectionEvent(
   };
 }
 
+export function cloudThreadConnectionStateEqual(
+  left: CloudThreadConnectionState | undefined,
+  right: CloudThreadConnectionState | undefined,
+): boolean {
+  return Boolean(
+    left &&
+      right &&
+      left.status === right.status &&
+      left.reason === right.reason &&
+      left.connectedAt === right.connectedAt,
+  );
+}
+
 export function setCloudThreadConnection(
   current: CloudThreadConnectionMap,
   threadId: string,
@@ -173,12 +186,7 @@ export function setCloudThreadConnection(
     return current;
   }
   const previous = current[id];
-  if (
-    previous &&
-    previous.status === next.status &&
-    previous.reason === next.reason &&
-    previous.connectedAt === next.connectedAt
-  ) {
+  if (cloudThreadConnectionStateEqual(previous, next)) {
     return current;
   }
   return { ...current, [id]: next };
@@ -307,13 +315,11 @@ export function cloudThreadIdSet(
 export function resolveComposerModelCatalogThreadId({
   selectedThreadId,
   isCloudThread,
-  cloudConnectionStatus,
   row = null,
   connection,
 }: {
   selectedThreadId: string | null;
   isCloudThread: boolean;
-  cloudConnectionStatus?: CloudThreadConnectionStatus;
   row?: CloudAgentRow | null;
   connection?: CloudThreadConnectionState;
 }): string | null | undefined {
@@ -323,14 +329,9 @@ export function resolveComposerModelCatalogThreadId({
   if (!isCloudThread) {
     return selectedThreadId;
   }
-  const current =
-    connection ??
-    (cloudConnectionStatus
-      ? { status: cloudConnectionStatus, reason: null }
-      : undefined);
   const state = resolveCloudThreadRowState({
     row,
-    connection: current,
+    connection,
     loggedIn: true,
   });
   const usable =

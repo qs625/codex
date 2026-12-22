@@ -52,6 +52,17 @@ function structuredOf(value: RawResult): unknown {
   return value.structured ?? null;
 }
 
+function structuredThreadId(
+  value: Record<string, unknown>,
+  fallback: string,
+): string {
+  return typeof value.threadId === "string"
+    ? value.threadId
+    : typeof value.thread_id === "string"
+      ? value.thread_id
+      : fallback;
+}
+
 /// A tool that answered but returned no parseable payload is an error, not an
 /// empty list: showing "no agents" would hide a real protocol mismatch.
 function requireStructured(raw: RawResult): CloudAgentFailure | null {
@@ -190,12 +201,7 @@ export function createCloudAgentBridgeApi(
         (structured) => {
           const value = (structured ?? {}) as Record<string, unknown>;
           return {
-            threadId:
-              typeof value.threadId === "string"
-                ? value.threadId
-                : typeof value.thread_id === "string"
-                  ? value.thread_id
-                  : "",
+            threadId: structuredThreadId(value, ""),
           };
         },
       ),
@@ -236,12 +242,7 @@ export function createCloudAgentBridgeApi(
         (structured) => {
           const value = (structured ?? {}) as Record<string, unknown>;
           return {
-            threadId:
-              typeof value.threadId === "string"
-                ? value.threadId
-                : typeof value.thread_id === "string"
-                  ? value.thread_id
-                  : threadId,
+            threadId: structuredThreadId(value, threadId),
           };
         },
       ),
@@ -255,12 +256,7 @@ export function createCloudAgentBridgeApi(
         (structured) => {
           const value = (structured ?? {}) as Record<string, unknown>;
           return {
-            threadId:
-              typeof value.threadId === "string"
-                ? value.threadId
-                : typeof value.thread_id === "string"
-                  ? value.thread_id
-                  : threadId,
+            threadId: structuredThreadId(value, threadId),
             status: typeof value.status === "string" ? value.status : "",
           };
         },

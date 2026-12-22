@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buildConversationCells } from "../lib/conversationCompact";
-import { buildConversationSearchResults } from "../lib/conversationSearch";
+import { buildConversationSearchResultsAsync } from "../lib/conversationSearch";
 
 import type {
   LocalAgentSidebar,
@@ -1049,7 +1049,7 @@ test("conversation search visibly reports limited results and invalid long queri
   assert.match(searchingMarkup, /Searching…/);
 });
 
-test("existing search results translate source labels without changing preview, match offsets or ids", () => {
+test("existing search results translate source labels without changing preview, match offsets or ids", async () => {
   const cells = buildConversationCells([{
     id: "stable-search-entry", kind: "message", role: "agent", author: "",
     text: "needle 原始 text", timestamp: "", toolName: "needle Tool",
@@ -1057,7 +1057,7 @@ test("existing search results translate source labels without changing preview, 
     toolDetails: "needle details", attachments: [{ kind: "file", label: "needle file",
       url: "https://example.com/needle", path: "/raw/needle" }],
   }]);
-  const results = buildConversationSearchResults(cells, "needle");
+  const results = await buildConversationSearchResultsAsync(cells, "needle");
   const raw = JSON.stringify(results);
   const labels: Record<string, string> = {
     text: "文本", toolName: "Tool", toolStatus: "状态", toolOutput: "输出",
@@ -1081,7 +1081,7 @@ test("existing search results translate source labels without changing preview, 
         assert.ok(markup.includes(`title="${label}${locale === "en" ? ": " : "："}${result.preview}"`));
       }
       assert.equal(JSON.stringify(results), raw);
-      assert.deepEqual(buildConversationSearchResults(cells, "needle"), results);
+      assert.deepEqual(await buildConversationSearchResultsAsync(cells, "needle"), results);
     }
   } finally { localeStore.setPreference(previousLocale); }
 });

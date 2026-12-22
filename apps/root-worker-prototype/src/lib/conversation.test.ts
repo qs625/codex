@@ -5,11 +5,10 @@ import { localeStore } from "../i18n";
 import {
   buildConversationState,
 } from "./conversation";
-import { findVisibleInjectedContextItem } from "./contextInspector";
 import { buildConversationCells } from "./conversationCompact";
 import { foldConversationActivity } from "./conversationActivityFold";
 import { filterConversationCellsForDisplay } from "./conversationPresentation";
-import { buildConversationSearchResults } from "./conversationSearch";
+import { buildConversationSearchResultsAsync } from "./conversationSearch";
 import {
   buildConversationVirtualLayout,
   findConversationWindow,
@@ -4833,22 +4832,18 @@ test("a newer compact segment makes an older selected context unresolvable", () 
     ]),
   );
 
-  assert.equal(
-    findVisibleInjectedContextItem(state.cells, {
-      threadId: "thread-1",
-      itemId: "context-old",
-      sectionIndex: null,
-    }),
-    null,
+  const visibleContexts = state.cells.flatMap((cell) =>
+    cell.entries.flatMap((entry) =>
+      entry.kind === "context" && entry.injectedContext?.kind === "compactionBoundary"
+        ? [entry]
+        : [],
+    ),
   );
-  assert.equal(
-    findVisibleInjectedContextItem(state.cells, {
-      threadId: "thread-1",
-      itemId: "context-new",
-      sectionIndex: null,
-    })?.sections[0]?.text,
-    "new skill",
+  assert.deepEqual(
+    visibleContexts.map((entry) => entry.id),
+    ["context-new"],
   );
+  assert.equal(visibleContexts[0]?.injectedContext?.sections[0]?.text, "new skill");
 });
 
 test("groups consecutive agent messages without crossing semantic boundaries", () => {
@@ -5094,7 +5089,7 @@ test("builds chat-native presentation for outgoing inter-agent collaboration", (
   assert.match(entries[1]?.toolDetails ?? "", /Tool\nfollowup_task/);
 });
 
-test("shows structured follow-up text and image refs in outgoing inter-agent items", () => {
+test("shows structured follow-up text and image refs in outgoing inter-agent items", async () => {
   const imageUrl = "data:image/png;base64,cG5n";
   const entries = buildConversationState(
     makeThread([
@@ -5157,15 +5152,15 @@ test("shows structured follow-up text and image refs in outgoing inter-agent ite
   assert.doesNotMatch(entries[0]?.text ?? "", /stale previous task result/);
   const cells = buildConversationCells(entries);
   assert.equal(
-    buildConversationSearchResults(cells, "please compare this").results.length,
+    (await buildConversationSearchResultsAsync(cells, "please compare this")).results.length,
     1,
   );
   assert.equal(
-    buildConversationSearchResults(cells, "image-1").results.length,
+    (await buildConversationSearchResultsAsync(cells, "image-1")).results.length,
     1,
   );
   assert.equal(
-    buildConversationSearchResults(cells, "base64").results.length,
+    (await buildConversationSearchResultsAsync(cells, "base64")).results.length,
     0,
   );
 });
@@ -6380,7 +6375,6 @@ test("keeps the compact marker separate from its typed summary message", () => {
   );
   const compactEntry = state.cells[0]?.entries[0];
   assert.equal(compactEntry?.kind, "compact");
-  assert.equal(compactEntry?.compactSummary, null);
   assert.equal(
     state.cells[1]?.entries[0]?.text,
     "Summarizing previous context.",
@@ -6408,7 +6402,6 @@ test("keeps a compact pair atomic between adjacent agent messages", () => {
       timestamp: "09:41",
       attachments: [],
       turnId: "turn-1",
-      compactSummary: null,
     },
     {
       id: "compact-1:summary",
@@ -6487,7 +6480,6 @@ test("renders backend thread/read compact projection with summary and init conte
     ],
   );
   assert.equal(state.cells[0]?.entries[0]?.kind, "compact");
-  assert.equal(state.cells[0]?.entries[0]?.compactSummary, null);
   assert.equal(
     state.cells[1]?.entries[0]?.text,
     "compact summary body from thread/read",
@@ -6562,7 +6554,6 @@ test("compact read projection preserves command and tool evidence across the bou
 
   const compactEntry = state.cells[0]?.entries[0];
   assert.equal(compactEntry?.kind, "compact");
-  assert.equal(compactEntry?.compactSummary, null);
   assert.equal(
     state.cells.find((cell) => cell.id === "compact-1:summary")?.entries[0]
       ?.text,
@@ -6675,7 +6666,7 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
   assert.equal(compactEntry?.kind, "compact");
 });
 
-test("primary conversation starts at the latest compact pair", () => {
+test("primary conversation starts at the latest compact pair", async () => {
   const durableThread = makeThreadWithTurns([
     makeTurn(
       [
@@ -6799,7 +6790,6 @@ test("primary conversation starts at the latest compact pair", () => {
       ["ordinary:summary", "message"],
     ],
   );
-  assert.equal(state.cells[0]?.entries[0]?.compactSummary, null);
   assert.equal(state.cells[1]?.entries[0]?.text, "summary after third compact");
   assert.equal(
     state.cells[3]?.entries[0]?.text,
@@ -6810,20 +6800,18 @@ test("primary conversation starts at the latest compact pair", () => {
     ["ordinary:summary", "after-third-compact"],
   );
   assert.deepEqual(
-    buildConversationSearchResults(state.cells, "summary after first compact")
-      .results,
+    (await buildConversationSearchResultsAsync(state.cells, "summary after first compact")).results,
     [],
   );
   assert.deepEqual(
-    buildConversationSearchResults(state.cells, "summary after second compact")
-      .results,
+    (await buildConversationSearchResultsAsync(state.cells, "summary after second compact")).results,
     [],
   );
   assert.deepEqual(
-    buildConversationSearchResults(
+    (await buildConversationSearchResultsAsync(
       state.cells,
       "ordinary suffix-like evidence",
-    ).results.map((result) => result.entryId),
+    )).results.map((result) => result.entryId),
     ["ordinary:summary"],
   );
 });
@@ -7363,7 +7351,7 @@ test("selected thread normalization hides null-timestamp initialization tools", 
   );
 });
 
-test("provisional compact marker is the primary search and virtualization boundary", () => {
+test("provisional compact marker is the primary search and virtualization boundary", async () => {
   const state = buildConversationState(
     makeThreadWithTurns([
       makeTurn(
@@ -7492,7 +7480,7 @@ test("provisional compact marker is the primary search and virtualization bounda
     ],
   );
   assert.deepEqual(
-    buildConversationSearchResults(state.cells, "old searchable").results,
+    (await buildConversationSearchResultsAsync(state.cells, "old searchable")).results,
     [],
   );
 });
@@ -7773,7 +7761,6 @@ test("live compact projection matches a fresh reload build", () => {
       kind: cell.kind,
       entries: cell.entries.map((entry) => ({
         id: entry.id,
-        compactSummary: entry.compactSummary,
       })),
     }));
 
@@ -7782,7 +7769,6 @@ test("live compact projection matches a fresh reload build", () => {
     liveState.cells.map((cell) => cell.id),
     ["compact-1", "compact-1:summary", "ctx-1"],
   );
-  assert.equal(liveState.cells[0]?.entries[0]?.compactSummary, null);
   assert.equal(liveState.cells[1]?.entries[0]?.text, "summary");
 });
 

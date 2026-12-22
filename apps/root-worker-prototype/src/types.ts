@@ -1102,7 +1102,6 @@ export type ConversationEntry = {
     | "goal"
     | "external"
     | "context";
-  compactSummary?: string | null;
   injectedContext?: {
     kind?: Extract<ThreadItem, { type: "injectedContext" }>["kind"];
     injectionReason?: string;

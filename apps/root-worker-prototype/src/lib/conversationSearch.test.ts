@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  buildConversationSearchResults,
   buildConversationSearchResultsAsync,
   findCaseInsensitiveTextMatches,
   getNextConversationSearchIndex,
@@ -37,27 +36,27 @@ function makeCell(
   return { id, kind, entries };
 }
 
-function search(cells: ConversationCell[], query: string) {
-  return buildConversationSearchResults(cells, query).results;
+async function search(cells: ConversationCell[], query: string) {
+  return (await buildConversationSearchResultsAsync(cells, query)).results;
 }
 
-test("returns no conversation search results for blank queries", () => {
+test("returns no conversation search results for blank queries", async () => {
   const cells = [makeCell("cell-1", [makeEntry("entry-1", "hello world")])];
 
-  assert.deepEqual(buildConversationSearchResults(cells, "  "), {
+  assert.deepEqual(await buildConversationSearchResultsAsync(cells, "  "), {
     results: [],
     limited: false,
     queryIssue: null,
   });
 });
 
-test("matches conversation text case-insensitively in display order", () => {
+test("matches conversation text case-insensitively in display order", async () => {
   const cells = [
     makeCell("cell-1", [makeEntry("entry-1", "Alpha beta alpha")]),
     makeCell("cell-2", [makeEntry("entry-2", "Beta")]),
   ];
 
-  const results = search(cells, "ALPHA");
+  const results = await search(cells, "ALPHA");
 
   assert.deepEqual(
     results.map((result) => ({
@@ -73,7 +72,7 @@ test("matches conversation text case-insensitively in display order", () => {
   );
 });
 
-test("searches tool details and attachment text", () => {
+test("searches tool details and attachment text", async () => {
   const cells = [
     makeCell(
       "tool-cell",
@@ -97,16 +96,16 @@ test("searches tool details and attachment text", () => {
   ];
 
   assert.deepEqual(
-    search(cells, "notify").map((result) => result.source),
+    (await search(cells, "notify")).map((result) => result.source),
     ["toolDetails"],
   );
   assert.deepEqual(
-    search(cells, "build-log").map((result) => result.source),
+    (await search(cells, "build-log")).map((result) => result.source),
     ["attachment-0-label", "attachment-0-path"],
   );
 });
 
-test("searches collapsed tool output text", () => {
+test("searches collapsed tool output text", async () => {
   const cells = [
     makeCell(
       "tool-cell",
@@ -126,7 +125,7 @@ test("searches collapsed tool output text", () => {
   ];
 
   assert.deepEqual(
-    search(cells, "failure").map((result) => ({
+    (await search(cells, "failure")).map((result) => ({
       source: result.source,
       sourceLabel: result.sourceLabel,
     })),
@@ -134,7 +133,7 @@ test("searches collapsed tool output text", () => {
   );
 });
 
-test("searches the start, middle, end, and chunk boundaries of multi-megabyte sources", () => {
+test("searches the start, middle, end, and chunk boundaries of multi-megabyte sources", async () => {
   const startNeedle = "start-search-needle";
   const middleNeedle = "middle-search-needle";
   const boundaryNeedle = "cross-boundary-needle";
@@ -164,13 +163,13 @@ test("searches the start, middle, end, and chunk boundaries of multi-megabyte so
 
   for (const needle of [startNeedle, middleNeedle, boundaryNeedle, endNeedle]) {
     assert.deepEqual(
-      search(cells, needle).map((result) => result.source),
+      (await search(cells, needle)).map((result) => result.source),
       ["toolOutput"],
     );
   }
 });
 
-test("searches all inter-agent sources beyond the former source budget", () => {
+test("searches all inter-agent sources beyond the former source budget", async () => {
   const contentParts = Array.from({ length: 2_500 }, (_, index) => ({
     type: "text" as const,
     text: index === 0 ? "near global needle" : `source ${index}`,
@@ -196,8 +195,8 @@ test("searches all inter-agent sources beyond the former source budget", () => {
     ),
   ];
 
-  assert.equal(search(cells, "near global").length, 1);
-  assert.equal(search(cells, "far global").length, 1);
+  assert.equal((await search(cells, "near global")).length, 1);
+  assert.equal((await search(cells, "far global")).length, 1);
 });
 
 test("normalizes source text in bounded chunks instead of full-source lowercase copies", () => {
@@ -223,31 +222,31 @@ test("normalizes source text in bounded chunks instead of full-source lowercase 
   assert.ok(normalizedChars > text.length);
 });
 
-test("preserves Unicode case-insensitive matching", () => {
+test("preserves Unicode case-insensitive matching", async () => {
   const cells = [
     makeCell("cell-1", [
       makeEntry("entry-1", `prefix ÄPFEL ${"x".repeat(20_000)} CAFÉ suffix`),
     ]),
   ];
 
-  assert.equal(search(cells, "äpfel").length, 1);
-  assert.equal(search(cells, "café").length, 1);
+  assert.equal((await search(cells, "äpfel")).length, 1);
+  assert.equal((await search(cells, "café")).length, 1);
 });
 
-test("preserves final sigma semantics with length expansion in the same window", () => {
+test("preserves final sigma semantics with length expansion in the same window", async () => {
   const cells = [
     makeCell("cell-1", [makeEntry("entry-1", "İ prefix ΟΣ suffix")]),
   ];
 
-  assert.equal(search(cells, "ος").length, 1);
-  assert.equal(search(cells, "ς").length, 1);
+  assert.equal((await search(cells, "ος")).length, 1);
+  assert.equal((await search(cells, "ς")).length, 1);
 });
 
-test("preserves final sigma context when sigma begins a search chunk", () => {
+test("preserves final sigma context when sigma begins a search chunk", async () => {
   const text = `${"x".repeat(SEARCH_TEXT_CHUNK_CHARS - 1)}ΟΣ suffix`;
   const cells = [makeCell("cell-1", [makeEntry("entry-1", text)])];
 
-  assert.equal(search(cells, "ς").length, 1);
+  assert.equal((await search(cells, "ς")).length, 1);
 });
 
 test("preserves final sigma after a case-ignorable grapheme prepend", () => {
@@ -337,7 +336,7 @@ test("async search can abort a multi-megabyte contextual lookaround", async () =
   assert.equal(yields, 1);
 });
 
-test("async search returns the same successful result as sync search", async () => {
+test("async search returns the same successful result as the synchronous scan", async () => {
   const cells = [
     makeCell("cell-1", [
       makeEntry(
@@ -360,13 +359,13 @@ test("async search returns the same successful result as sync search", async () 
 
   assert.deepEqual(
     asyncResult,
-    buildConversationSearchResults(cells, "async needle"),
+    await buildConversationSearchResultsAsync(cells, "async needle"),
   );
   assert.ok(yields >= 1);
 });
 
-test("returns a typed query issue instead of silently truncating long queries", () => {
-  const response = buildConversationSearchResults(
+test("returns a typed query issue instead of silently truncating long queries", async () => {
+  const response = await buildConversationSearchResultsAsync(
     [makeCell("cell-1", [makeEntry("entry-1", "needle")])],
     "x".repeat(MAX_SEARCH_QUERY_CHARS + 1),
   );
@@ -381,7 +380,7 @@ test("returns a typed query issue instead of silently truncating long queries", 
   });
 });
 
-test("marks capped result sets as limited while narrower queries remain complete", () => {
+test("marks capped result sets as limited while narrower queries remain complete", async () => {
   const cells = [
     makeCell(
       "cell-1",
@@ -394,16 +393,16 @@ test("marks capped result sets as limited while narrower queries remain complete
     ),
   ];
 
-  const broad = buildConversationSearchResults(cells, "common");
+  const broad = await buildConversationSearchResultsAsync(cells, "common");
   assert.equal(broad.results.length, 2_000);
   assert.equal(broad.limited, true);
   assert.deepEqual(
-    search(cells, "target-after-cap").map((result) => result.entryId),
+    (await search(cells, "target-after-cap")).map((result) => result.entryId),
     ["entry-2000"],
   );
 });
 
-test("searches inter-agent text without indexing image payloads", () => {
+test("searches inter-agent text without indexing image payloads", async () => {
   const cells = [
     makeCell(
       "tool-cell",
@@ -432,23 +431,23 @@ test("searches inter-agent text without indexing image payloads", () => {
   ];
 
   assert.deepEqual(
-    search(cells, "searchable").map((result) => result.source),
+    (await search(cells, "searchable")).map((result) => result.source),
     ["inter-agent-content-0"],
   );
   assert.deepEqual(
-    search(cells, "image-1").map((result) => result.source),
+    (await search(cells, "image-1")).map((result) => result.source),
     ["inter-agent-image-1"],
   );
-  assert.deepEqual(search(cells, "SECRET_PAYLOAD"), []);
+  assert.deepEqual(await search(cells, "SECRET_PAYLOAD"), []);
 });
 
-test("keeps same text in different thread item entries as separate results", () => {
+test("keeps same text in different thread item entries as separate results", async () => {
   const cells = [
     makeCell("cell-1", [makeEntry("entry-1", "repeat")]),
     makeCell("cell-2", [makeEntry("entry-2", "repeat")]),
   ];
 
-  const results = search(cells, "repeat");
+  const results = await search(cells, "repeat");
 
   assert.deepEqual(
     results.map((result) => [result.cellId, result.entryId]),
@@ -459,13 +458,12 @@ test("keeps same text in different thread item entries as separate results", () 
   );
 });
 
-test("search follows the backend-projected compact timeline", () => {
+test("search follows the backend-projected compact timeline", async () => {
   const cells = buildConversationCells([
     makeEntry("compact-1", "Conversation summarized", {
       kind: "compact",
       role: "system",
       turnId: "turn-compact",
-      compactSummary: "current compact summary",
     }),
     makeEntry("compact-1:summary", "current compact summary", {
       turnId: "turn-compact",
@@ -480,14 +478,14 @@ test("search follows the backend-projected compact timeline", () => {
     ["compact-1", "compact-1:summary", "post-compact"],
   );
   assert.deepEqual(
-    search(cells, "current compact summary").map((result) => [
+    (await search(cells, "current compact summary")).map((result) => [
       result.cellId,
       result.source,
     ]),
     [["compact-1:summary", "text"]],
   );
   assert.deepEqual(
-    search(cells, "visible compact needle").map((result) => result.cellId),
+    (await search(cells, "visible compact needle")).map((result) => result.cellId),
     ["post-compact"],
   );
 });

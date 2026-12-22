@@ -3181,7 +3181,6 @@ test("compact-first snapshots follow the bottom without an explicit navigation t
           text: "Conversation summarized",
           timestamp: "09:43",
           attachments: [],
-          compactSummary: null,
         },
       ],
     },
@@ -3470,71 +3469,31 @@ test("restored conversation measurements flush before the queued frame only once
   assert.deepEqual(publications, [[36], [1200]]);
 });
 
-test("compact rows keep the structural marker for normal, legacy, null and large summaries", () => {
-  const longSummary = `${"summary line\n".repeat(400)}UNBOUNDED_COMPACT_SENTINEL`;
-  const cases = [
-    {
-      name: "normal",
-      compactSummary: "Compacted summary remains visible in the chat.",
-      forbidden: [/Compacted summary remains visible in the chat/],
-      strict: true,
-    },
-    {
-      name: "legacy",
-      compactSummary: "## Current Goal\n\n- Preserve compact summary",
-      forbidden: [/Preserve compact summary/, /Summary available/],
-      strict: true,
-    },
-    {
-      name: "null",
-      compactSummary: null,
-      forbidden: [/Summary unavailable/],
-      strict: false,
-    },
-    {
-      name: "large",
-      compactSummary: longSummary,
-      forbidden: [
-        /summary line/,
-        /\[truncated: [\d,]+ characters omitted\]/,
-        /UNBOUNDED_COMPACT_SENTINEL/,
-      ],
-      strict: false,
-    },
-  ] as const;
+test("compact rows keep the structural marker without rendering summary text", () => {
+  const markup = renderToStaticMarkup(
+    <CompactRow
+      entry={{
+        id: "compact-1",
+        kind: "compact",
+        author: "Root",
+        role: "system",
+        text: "Conversation summarized",
+        timestamp: "09:43",
+        attachments: [],
+      }}
+    />,
+  );
 
-  for (const { name, compactSummary, forbidden, strict } of cases) {
-    const markup = renderToStaticMarkup(
-      <CompactRow
-        entry={{
-          id: "compact-1",
-          kind: "compact",
-          author: "Root",
-          role: "system",
-          text: "Conversation summarized",
-          timestamp: "09:43",
-          attachments: [],
-          compactSummary,
-        }}
-      />,
-    );
-
-    assert.match(markup, /Context compacted/, name);
-    assert.doesNotMatch(markup, /<div class="compact-summary-body">/, name);
-    assert.doesNotMatch(markup, /<details class="compact-summary-details"/, name);
-    assert.doesNotMatch(markup, /View summary/, name);
-    for (const pattern of forbidden) {
-      assert.doesNotMatch(markup, pattern, `${name}: ${pattern}`);
-    }
-    if (strict) {
-      assert.match(markup, /09:43/, name);
-      assert.doesNotMatch(markup, /button/, name);
-      assert.doesNotMatch(markup, /details/, name);
-      assert.doesNotMatch(markup, /\bArchived\s+conversation\b/, name);
-      assert.doesNotMatch(markup, /recent request/, name);
-      assert.doesNotMatch(markup, /functions\/exec_command/, name);
-    }
-  }
+  assert.match(markup, /Context compacted/);
+  assert.match(markup, /09:43/);
+  assert.doesNotMatch(markup, /<div class="compact-summary-body">/);
+  assert.doesNotMatch(markup, /<details class="compact-summary-details"/);
+  assert.doesNotMatch(markup, /View summary/);
+  assert.doesNotMatch(markup, /button/);
+  assert.doesNotMatch(markup, /details/);
+  assert.doesNotMatch(markup, /\bArchived\s+conversation\b/);
+  assert.doesNotMatch(markup, /recent request/);
+  assert.doesNotMatch(markup, /functions\/exec_command/);
 });
 
 test("UserInputRequestsPanel renders options, other choice, and secret input", () => {

@@ -2268,41 +2268,39 @@ function summarizeReplyContent(content: Record<string, unknown> | null): string 
   }
 }
 
-/// Join the first readable `title`/`text`/`content` strings in a Feishu
-/// interactive card JSON, bounded to a short preview.
-function collectInteractiveText(value: unknown, out: string[] = []): string {
+/// Join every readable string under the allowed JSON keys, bounded to a short
+/// preview.
+function collectJsonText(
+  value: unknown,
+  keys: ReadonlySet<string>,
+  out: string[] = [],
+): string {
   if (Array.isArray(value)) {
-    for (const item of value) collectInteractiveText(item, out);
+    for (const item of value) collectJsonText(item, keys, out);
   } else if (value && typeof value === "object") {
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      if (
-        (key === "title" || key === "text" || key === "content") &&
-        typeof child === "string" &&
-        child.trim()
-      ) {
+      if (keys.has(key) && typeof child === "string" && child.trim()) {
         out.push(child.trim());
       } else {
-        collectInteractiveText(child, out);
+        collectJsonText(child, keys, out);
       }
     }
   }
   return previewInlineText(out.join(" "), 240) ?? out.join(" ");
 }
 
+const INTERACTIVE_TEXT_KEYS = new Set(["title", "text", "content"]);
+const POST_TEXT_KEYS = new Set(["text", "md"]);
+
+/// Join the first readable `title`/`text`/`content` strings in a Feishu
+/// interactive card JSON, bounded to a short preview.
+function collectInteractiveText(value: unknown, out: string[] = []): string {
+  return collectJsonText(value, INTERACTIVE_TEXT_KEYS, out);
+}
+
 /// Join every `text`/`md` run in a Feishu post JSON, bounded to a short preview.
 function collectPostText(value: unknown, out: string[] = []): string {
-  if (Array.isArray(value)) {
-    for (const item of value) collectPostText(item, out);
-  } else if (value && typeof value === "object") {
-    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      if ((key === "text" || key === "md") && typeof child === "string" && child.trim()) {
-        out.push(child.trim());
-      } else {
-        collectPostText(child, out);
-      }
-    }
-  }
-  return previewInlineText(out.join(" "), 240) ?? out.join(" ");
+  return collectJsonText(value, POST_TEXT_KEYS, out);
 }
 
 /// Extracts the structured `reply` payload (`{ok}` / `{ok:false,error}`) from
@@ -2351,61 +2349,13 @@ function buildContextCompactionEntry(
     text: getTranslator("conversation")("contextCompacted"),
     timestamp,
     attachments: [],
-    compactSummary: null,
   };
 }
 
-function formatItemTimestamp(
+function itemTimestampMs(
   item: ThreadItem,
-  formatClockTime: (seconds: number) => string,
-) {
-  if (
-    (item.type === "commandExecutionNotification" ||
-      item.type === "commandWait" ||
-      item.type === "commandWriteStdin") &&
-    Number.isFinite(item.createdAtMs)
-  ) {
-    return formatClockTime(item.createdAtMs / 1000);
-  }
-
-  if (
-    item.type === "workflowRunProgress" &&
-    Number.isFinite(item.event.updatedAt)
-  ) {
-    return formatClockTime(item.event.updatedAt);
-  }
-
-  if (item.type === "eventCommandEvent" && Number.isFinite(item.createdAt)) {
-    return formatClockTime(item.createdAt);
-  }
-
-  if (item.type === "clientRecovery") {
-    const occurredAtMs = Date.parse(item.occurredAt);
-    if (Number.isFinite(occurredAtMs)) {
-      return formatClockTime(occurredAtMs / 1000);
-    }
-  }
-  if (
-    item.type === "modelStreamRecovery" &&
-    Number.isFinite(item.occurredAtMs)
-  ) {
-    return formatClockTime(item.occurredAtMs / 1000);
-  }
-
-  // An MCP tool call keeps its *start* clock for the whole life of the row:
-  // the begin event stamps it, and thread/read replays the same first-known
-  // time. Falling back to `completedAtMs` first made the live row jump from
-  // start to finish the moment the call settled, which disagreed with replay.
-  const timestampMs =
-    item.type === "mcpToolCall"
-      ? (item.createdAtMs ?? item.startedAtMs ?? item.completedAtMs)
-      : (item.createdAtMs ?? item.completedAtMs ?? item.startedAtMs);
-  return timestampMs === null || timestampMs === undefined
-    ? null
-    : formatClockTime(timestampMs / 1000);
-}
-
-function itemOrderKeyMs(item: ThreadItem) {
+  { preferMcpStart = false }: { preferMcpStart?: boolean } = {},
+): number | null {
   if (
     (item.type === "commandExecutionNotification" ||
       item.type === "commandWait" ||
@@ -2439,8 +2389,28 @@ function itemOrderKeyMs(item: ThreadItem) {
     return item.occurredAtMs;
   }
 
-  const timestampMs = item.createdAtMs ?? item.completedAtMs ?? item.startedAtMs;
-  return Number.isFinite(timestampMs) ? timestampMs! : null;
+  // An MCP tool call keeps its *start* clock for the whole life of the row:
+  // the begin event stamps it, and thread/read replays the same first-known
+  // time. Falling back to `completedAtMs` first made the live row jump from
+  // start to finish the moment the call settled, which disagreed with replay.
+  const timestampMs =
+    item.type === "mcpToolCall" && preferMcpStart
+      ? (item.createdAtMs ?? item.startedAtMs ?? item.completedAtMs)
+      : (item.createdAtMs ?? item.completedAtMs ?? item.startedAtMs);
+  return timestampMs ?? null;
+}
+
+function formatItemTimestamp(
+  item: ThreadItem,
+  formatClockTime: (seconds: number) => string,
+) {
+  const timestampMs = itemTimestampMs(item, { preferMcpStart: true });
+  return timestampMs === null ? null : formatClockTime(timestampMs / 1000);
+}
+
+function itemOrderKeyMs(item: ThreadItem) {
+  const timestampMs = itemTimestampMs(item);
+  return timestampMs !== null && Number.isFinite(timestampMs) ? timestampMs : null;
 }
 
 function buildCollabAgentMessageEntry(
@@ -3185,8 +3155,8 @@ function collabAgentPresentationPaths(item: {
   senderPath?: unknown;
   recipientPath?: unknown;
 }) {
-  const typedSenderPath = stringOrNull(item.senderPath);
-  const typedRecipientPath = stringOrNull(item.recipientPath);
+  const typedSenderPath = firstKnownAgentPath([item.senderPath]);
+  const typedRecipientPath = firstKnownAgentPath([item.recipientPath]);
   return {
     senderPath: typedSenderPath ?? "unknown",
     recipientPath: typedRecipientPath ?? "unknown",
@@ -3810,7 +3780,11 @@ function supportedGeneratedImageUrl(value: string | null | undefined) {
 }
 
 function resolveAgentPath(...paths: Array<unknown>) {
-  return paths.map(stringOrNull).find((path) => path !== null) ?? "unknown";
+  return firstKnownAgentPath(paths) ?? "unknown";
+}
+
+function firstKnownAgentPath(paths: Array<unknown>) {
+  return paths.map(stringOrNull).find((path) => path !== null) ?? null;
 }
 
 function isToolStatusInProgress(status: unknown) {

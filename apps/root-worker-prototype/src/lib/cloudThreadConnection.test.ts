@@ -243,7 +243,6 @@ test("composer model catalog source: local thread id, connected cloud id, null w
     resolveComposerModelCatalogThreadId({
       selectedThreadId: null,
       isCloudThread: false,
-      cloudConnectionStatus: undefined,
     }),
     undefined,
   );
@@ -252,7 +251,6 @@ test("composer model catalog source: local thread id, connected cloud id, null w
     resolveComposerModelCatalogThreadId({
       selectedThreadId: "local-1",
       isCloudThread: false,
-      cloudConnectionStatus: undefined,
     }),
     "local-1",
   );
@@ -261,7 +259,7 @@ test("composer model catalog source: local thread id, connected cloud id, null w
     resolveComposerModelCatalogThreadId({
       selectedThreadId: "cloud-1",
       isCloudThread: true,
-      cloudConnectionStatus: "connected",
+      connection: { status: "connected", reason: null },
     }),
     "cloud-1",
   );
@@ -270,7 +268,7 @@ test("composer model catalog source: local thread id, connected cloud id, null w
       resolveComposerModelCatalogThreadId({
         selectedThreadId: "cloud-1",
         isCloudThread: true,
-        cloudConnectionStatus: status,
+        connection: { status, reason: null },
       }),
       null,
       `status=${status}`,
@@ -286,7 +284,7 @@ test("composer model catalog source reuses row state: stopped/failed/pending clo
       resolveComposerModelCatalogThreadId({
         selectedThreadId: "cloud-1",
         isCloudThread: true,
-        cloudConnectionStatus: "connected",
+        connection: { status: "connected", reason: null },
         row: row({ status: rowStatus }),
       }),
       null,
@@ -298,7 +296,7 @@ test("composer model catalog source reuses row state: stopped/failed/pending clo
     resolveComposerModelCatalogThreadId({
       selectedThreadId: "cloud-1",
       isCloudThread: true,
-      cloudConnectionStatus: "connected",
+      connection: { status: "connected", reason: null },
       row: row({ status: "running" }),
     }),
     "cloud-1",

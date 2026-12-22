@@ -1,7 +1,5 @@
 import type {
-  ConversationCell,
   InitContextStructured,
-  InjectedContextSelection,
   Thread,
   ThreadItem,
 } from "../types";
@@ -376,33 +374,6 @@ export function contextSectionsCapturedBytes(
     (total, section) => total + utf8ByteLength(section.text),
     0,
   );
-}
-
-export function findVisibleInjectedContextItem(
-  cells: Iterable<ConversationCell>,
-  selection: InjectedContextSelection,
-): InjectedContextItem | null {
-  for (const cell of cells) {
-    for (const entry of cell.entries) {
-      if (
-        entry.kind === "context" &&
-        entry.id === selection.itemId &&
-        entry.injectedContext?.kind === "compactionBoundary" &&
-        entry.injectedContext.injectionReason === "compaction"
-      ) {
-        return {
-          type: "injectedContext",
-          id: entry.id,
-          kind: entry.injectedContext.kind,
-          injectionReason: entry.injectedContext.injectionReason,
-          title: entry.injectedContext.title,
-          preview: entry.injectedContext.preview,
-          sections: entry.injectedContext.sections,
-        };
-      }
-    }
-  }
-  return null;
 }
 
 type ValueGuard = (value: unknown) => boolean;

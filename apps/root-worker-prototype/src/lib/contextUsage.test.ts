@@ -78,12 +78,10 @@ test("builds empty analysis when no thread is selected", () => {
   assert.equal(analysis.contextWindowTokens, null);
   assert.equal(analysis.loadedSkills, 0);
   assert.equal(analysis.totalSkills, 9);
-  assert.equal(analysis.totalConcreteLoads, 0);
-  assert.equal(analysis.reasoningSharePercent, 0);
   assert.deepEqual(analysis.loadedConcreteSkills, []);
   assert.equal(analysis.categories.length, 8);
   assert.equal(
-    analysis.categories.find((category) => category.id === "compact")?.units,
+    analysis.categories.find((category) => category.id === "compact")?.sharePercent,
     0,
   );
 });
@@ -222,7 +220,6 @@ test("builds compact context usage analysis with loaded skill ratios", () => {
 
   assert.equal(analysis.loadedSkills, 2);
   assert.equal(analysis.totalSkills, 12);
-  assert.equal(analysis.totalConcreteLoads, 3);
   assert.equal(analysis.hasBudgetData, false);
   assert.equal(analysis.categories.length, 8);
   assert.equal(analysis.loadedConcreteSkills[0]?.name, "openai-docs");
@@ -328,11 +325,11 @@ test("uses threadUsage snapshot before legacy token and context usage fields", (
   assert.equal(analysis.totalSkills, 2);
   assert.equal(
     analysis.categories.find((category) => category.id === "userMessages")
-      ?.units,
-    10_000,
+      ?.sharePercent,
+    10,
   );
   assert.equal(
-    analysis.categories.find((category) => category.id === "compact")?.units,
+    analysis.categories.find((category) => category.id === "compact")?.sharePercent,
     0,
   );
 });
@@ -426,10 +423,6 @@ test("uses last token usage for budget percent and context usage ratios for toke
     1.8,
   );
   assert.equal(
-    analysis.categories.find((row) => row.id === "llmMessages")?.units,
-    19900,
-  );
-  assert.equal(
     analysis.categories.find((row) => row.id === "toolCalls"),
     undefined,
   );
@@ -464,23 +457,15 @@ test("uses last token usage for budget percent and context usage ratios for toke
     "File Reads",
   );
   assert.equal(
-    analysis.categories.find((row) => row.id === "commands")?.units,
-    6100,
+    analysis.categories.find((row) => row.id === "commands")?.sharePercent,
+    0.5,
   );
   assert.equal(
     analysis.categories.find((row) => row.id === "interAgent")?.sharePercent,
     0.1,
   );
   assert.equal(
-    analysis.categories.find((row) => row.id === "searchMedia")?.units,
-    0,
-  );
-  assert.equal(
     analysis.categories.find((row) => row.id === "searchMedia")?.sharePercent,
-    0,
-  );
-  assert.equal(
-    analysis.categories.find((row) => row.id === "otherTools")?.units,
     0,
   );
   assert.equal(
@@ -575,7 +560,6 @@ test("backend explicit empty loaded skills overrides stale thread skill state", 
 
   assert.equal(analysis.loadedSkills, 0);
   assert.equal(analysis.totalSkills, 8);
-  assert.equal(analysis.totalConcreteLoads, 0);
   assert.deepEqual(analysis.loadedConcreteSkills, []);
 });
 
@@ -631,7 +615,6 @@ test("skill load inference only counts skills after latest compact", () => {
   const analysis = buildContextUsageAnalysis(thread, 8);
 
   assert.equal(analysis.loadedSkills, 1);
-  assert.equal(analysis.totalConcreteLoads, 1);
   assert.deepEqual(
     analysis.loadedConcreteSkills.map((skill) => skill.name),
     ["new-skill"],
@@ -719,7 +702,7 @@ test("does not synthesize tool buckets when top-level tool usage is zero", () =>
   const analysis = buildContextUsageAnalysis(thread, 0);
 
   assert.equal(
-    analysis.categories.find((row) => row.id === "toolCalls")?.units,
+    analysis.categories.find((row) => row.id === "toolCalls")?.sharePercent,
     0,
   );
   assert.equal(
@@ -1001,5 +984,4 @@ test("historical skill facts retain early loads and reset at each compact", () =
   analysis = buildContextUsageAnalysis(thread, 0);
   assert.deepEqual(analysis.loadedConcreteSkills.map(({ path, loadCount }) => [path, loadCount]),
     [["/kept", 2]]);
-  assert.equal(analysis.totalConcreteLoads, 2);
 });

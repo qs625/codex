@@ -137,7 +137,7 @@ test("reserves bounded height for inter-agent image content", () => {
   );
 });
 
-test("compact row height stays stable for legacy embedded summaries", () => {
+test("compact row height stays stable", () => {
   const shortCompactCell: ConversationCell = {
     id: "compact-short",
     kind: "compact",
@@ -150,7 +150,6 @@ test("compact row height stays stable for legacy embedded summaries", () => {
         text: "compacted",
         timestamp: "09:41",
         attachments: [],
-        compactSummary: "Short compact summary.",
       },
     ],
   };
@@ -161,7 +160,6 @@ test("compact row height stays stable for legacy embedded summaries", () => {
       {
         ...shortCompactCell.entries[0]!,
         id: "compact-long",
-        compactSummary: `${"summary line\n".repeat(400)}UNBOUNDED_SENTINEL`,
       },
     ],
   };
@@ -346,7 +344,6 @@ test("clamps stale recovered scroll offsets to the current compact tail", () => 
           text: "Conversation summarized",
           timestamp: "09:41",
           attachments: [],
-          compactSummary: null,
         },
       ],
     },
@@ -378,7 +375,6 @@ test("virtual layout preserves the backend-projected compact sequence", () => {
       timestamp: "09:42",
       attachments: [],
       turnId: "turn-compact",
-      compactSummary: null,
     },
     {
       ...makeMessageCell("compact-1:summary", "compact summary").entries[0]!,
