@@ -62,6 +62,15 @@ test("connect failure is an alert with a typed reason and retry", () => {
   assert.match(markup, /重试连接|Retry connection/);
 });
 
+test("a stopped-instance connect failure explains how to recover", () => {
+  const markup = renderBar({
+    connection: { status: "failed", reason: "instance_not_running" },
+    onRetryConnect: () => {},
+  });
+  assert.match(markup, /role="alert"/);
+  assert.match(markup, /实例已停止，重建实例后可继续对话。|The instance is stopped\. Rebuild it to continue chatting\./);
+});
+
 test("a stopped instance shows one unified stopped bar with the rebuild action", () => {
   let resumes = 0;
   const markup = renderBar({

@@ -119,6 +119,8 @@ export const en = {
   connectionReasonUnsupported:
     "This runtime cannot open a cloud connection.",
   connectionReasonClosed: "The cloud connection was closed.",
+  connectionReasonInstanceStopped:
+    "The instance is stopped. Rebuild it to continue chatting.",
   connectionReasonGeneric: "Could not connect to the cloud instance. Try again.",
   conversationEmpty: "No messages yet.",
 } as const;
@@ -234,6 +236,7 @@ export const zhCN = {
   connectionReasonNotConfigured: "云端服务未配置。",
   connectionReasonUnsupported: "当前运行环境不支持云端连接。",
   connectionReasonClosed: "云端连接已关闭。",
+  connectionReasonInstanceStopped: "实例已停止，重建实例后可继续对话。",
   connectionReasonGeneric: "连接云端实例失败，请重试。",
   conversationEmpty: "还没有消息。",
 } satisfies Record<keyof typeof en, string>;

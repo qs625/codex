@@ -80,6 +80,7 @@ export type CloudConnectionReasonKey =
   | "connectionReasonNotConfigured"
   | "connectionReasonUnsupported"
   | "connectionReasonClosed"
+  | "connectionReasonInstanceStopped"
   | "connectionReasonGeneric";
 
 export function cloudConnectionReasonKey(code: unknown): CloudConnectionReasonKey {
@@ -101,6 +102,9 @@ export function cloudConnectionReasonKey(code: unknown): CloudConnectionReasonKe
     case "connection_closed":
     case "disconnected":
       return "connectionReasonClosed";
+    case "instance_not_running":
+    case "not_running":
+      return "connectionReasonInstanceStopped";
     default:
       return "connectionReasonGeneric";
   }

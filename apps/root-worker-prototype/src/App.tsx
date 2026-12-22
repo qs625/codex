@@ -3276,8 +3276,10 @@ function App() {
       return;
     }
     const currentRow = cloudRowByIdRef.current.get(threadId) ?? null;
-    if (isCloudRowPending(currentRow)) {
-      // Still provisioning: there is no sandbox app-server to connect to yet.
+    if (isCloudThreadInactive(currentRow)) {
+      // Provisioning, stopped, or failed: there is no sandbox app-server to
+      // connect to. Pending rows wait for provisioning; stopped/failed rows
+      // already show the explicit rebuild action instead of a connect retry.
       return;
     }
     const before = cloudThreadConnectionsRef.current.connectionFor(threadId);
@@ -3285,6 +3287,14 @@ function App() {
       before?.status === "disconnected" || before?.status === "failed";
     const outcome = await cloudThreadConnectionsRef.current.connect(threadId);
     if (!outcome.ok) {
+      // A sandbox may have been reclaimed while the list still showed the row
+      // as running. Refresh once so a stopped instance surfaces its explicit
+      // rebuild action instead of leaving the user stuck on "retry connection".
+      try {
+        await cloudAgentSnapshotReloadRef.current();
+      } catch {
+        // Best-effort refresh; keep the typed connect failure visible.
+      }
       return;
     }
     const row = cloudRowByIdRef.current.get(threadId) ?? null;
