@@ -2,9 +2,12 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelProviderInfo;
+use crate::remote_loader::RemoteThreadConfigLoader;
+use crate::runtime::Config;
 use thiserror::Error;
 
 /// Context available to implementations when loading thread-scoped config.
@@ -123,6 +126,14 @@ impl ThreadConfigLoader for StaticThreadConfigLoader {
 /// Loader used when no external thread config source is configured.
 #[derive(Clone, Debug, Default)]
 pub struct NoopThreadConfigLoader;
+
+/// Builds the thread-config loader selected by runtime configuration.
+pub fn configured_thread_config_loader(config: &Config) -> Arc<dyn ThreadConfigLoader> {
+    match config.experimental_thread_config_endpoint.as_deref() {
+        Some(endpoint) => Arc::new(RemoteThreadConfigLoader::new(endpoint)),
+        None => Arc::new(NoopThreadConfigLoader),
+    }
+}
 
 impl ThreadConfigLoader for NoopThreadConfigLoader {
     fn load(

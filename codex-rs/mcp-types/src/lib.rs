@@ -52,7 +52,6 @@ pub use tool_approval::McpToolApprovalQuestionOption;
 pub use tool_approval::build_mcp_tool_approval_display_params;
 pub use tool_approval::build_mcp_tool_approval_elicitation_request;
 pub use tool_approval::build_mcp_tool_approval_question;
-pub use tool_approval::is_mcp_tool_approval_question_id;
 pub use tool_approval::mcp_tool_approval_prompt_options;
 pub use tool_approval::mcp_tool_approval_question_text;
 pub use tool_approval::normalize_approval_decision_for_mode;
