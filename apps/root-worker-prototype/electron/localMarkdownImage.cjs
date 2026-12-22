@@ -104,24 +104,12 @@ async function readMarkdownImage(payload, io = fs) {
       };
     }
     if (stat.size > MAX_MARKDOWN_IMAGE_BYTES) {
-      return {
-        ok: false,
-        error: {
-          code: "tooLarge",
-          message: "The image is larger than the 20 MB display limit.",
-        },
-      };
+      return markdownImageTooLarge();
     }
 
     const data = await io.readFile(filePath);
     if (data.length > MAX_MARKDOWN_IMAGE_BYTES) {
-      return {
-        ok: false,
-        error: {
-          code: "tooLarge",
-          message: "The image is larger than the 20 MB display limit.",
-        },
-      };
+      return markdownImageTooLarge();
     }
     if (!imageBytesMatchMime(data, mimeType)) {
       return {
@@ -184,6 +172,16 @@ function imageBytesMatchMime(data, mimeType) {
 
 function markdownImageError(code, message) {
   return Object.assign(new Error(message), { markdownImageCode: code });
+}
+
+function markdownImageTooLarge() {
+  return {
+    ok: false,
+    error: {
+      code: "tooLarge",
+      message: "The image is larger than the 20 MB display limit.",
+    },
+  };
 }
 
 function markdownImageFailure(error) {

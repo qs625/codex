@@ -579,11 +579,7 @@ function createCreateTargetLifecycleCoordinator({
     }
     const candidate = candidates.get(targetId);
     const observation = observations.get(targetId);
-    if (candidateHasAttached(candidate)) {
-      succeedToken(token);
-      return;
-    }
-    if (observation?.attachedForwarded) {
+    if (candidateHasAttached(candidate) || observation?.attachedForwarded) {
       succeedToken(token);
     }
   }

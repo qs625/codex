@@ -387,17 +387,21 @@ function encodeU64(value) {
   return buffer;
 }
 
+function isPortableRelativeString(value) {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 0xffff &&
+    isAscii(value) &&
+    !value.startsWith("/") &&
+    !value.endsWith("/") &&
+    !value.includes("\\") &&
+    !value.includes("\0")
+  );
+}
+
 function requirePortablePath(value, label) {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > 0xffff ||
-    !isAscii(value) ||
-    value.startsWith("/") ||
-    value.endsWith("/") ||
-    value.includes("\\") ||
-    value.includes("\0")
-  ) {
+  if (!isPortableRelativeString(value)) {
     throw new Error(`${label} is not portable ASCII: ${String(value)}`);
   }
   for (const component of value.split("/")) {
@@ -423,16 +427,7 @@ function requirePortableComponent(component, fullPath) {
 }
 
 function requireSymlinkTarget(value, entryPath) {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > 0xffff ||
-    !isAscii(value) ||
-    value.startsWith("/") ||
-    value.endsWith("/") ||
-    value.includes("\\") ||
-    value.includes("\0")
-  ) {
+  if (!isPortableRelativeString(value)) {
     throw new Error(
       `Symlink target for ${entryPath} is not portable relative ASCII`,
     );

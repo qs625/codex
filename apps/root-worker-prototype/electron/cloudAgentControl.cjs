@@ -33,6 +33,11 @@ function readSecret(env, name) {
   return trimmed(env[name]);
 }
 
+function requireTrimmedId(value, code, message) {
+  const id = trimmed(value);
+  return id ? { ok: true, id } : typedError(code, message);
+}
+
 /// Normalizes the configured control endpoint to include the MCP suffix. The
 /// web routes strip it again in `cloudControlHttp.controlWebBase`, so the same
 /// `cloud-control.json` value works for both surfaces.
@@ -255,10 +260,15 @@ function createCloudAgentApi(options = {}) {
     // spawn is pending `threadId` is the placeholder spawn id; once running it
     // is the real sandbox thread id.
     getInstance: async (threadId) => {
-      const id = trimmed(threadId);
-      if (!id) {
-        return typedError("invalid_thread_id", "A thread id is required.");
+      const required = requireTrimmedId(
+        threadId,
+        "invalid_thread_id",
+        "A thread id is required.",
+      );
+      if (!required.ok) {
+        return required;
       }
+      const { id } = required;
       const response = await call(`/api/instances/${encodeURIComponent(id)}`);
       if (!response.ok) {
         return response;
@@ -281,10 +291,15 @@ function createCloudAgentApi(options = {}) {
       return { ok: true, structured: { setupId, url }, content: [] };
     },
     pollBotSetup: async (setupId) => {
-      const id = trimmed(setupId);
-      if (!id) {
-        return typedError("invalid_setup_id", "A bot setup id is required.");
+      const required = requireTrimmedId(
+        setupId,
+        "invalid_setup_id",
+        "A bot setup id is required.",
+      );
+      if (!required.ok) {
+        return required;
       }
+      const { id } = required;
       const response = await call(`/api/bots/new/${encodeURIComponent(id)}`);
       if (!response.ok) {
         return response;
@@ -300,10 +315,15 @@ function createCloudAgentApi(options = {}) {
     // enforces ownership (404 for another owner's instance, 401 when signed
     // out) and the delete is idempotent for a missing instance.
     deleteInstance: async (threadId) => {
-      const id = trimmed(threadId);
-      if (!id) {
-        return typedError("invalid_thread_id", "A thread id is required.");
+      const required = requireTrimmedId(
+        threadId,
+        "invalid_thread_id",
+        "A thread id is required.",
+      );
+      if (!required.ok) {
+        return required;
       }
+      const { id } = required;
       const response = await call(
         `/api/instances/${encodeURIComponent(id)}`,
         { method: "DELETE" },
@@ -325,10 +345,15 @@ function createCloudAgentApi(options = {}) {
     // through the control service's owner-checked console route. The user
     // triggers this; the client never auto-resumes (sandbox quota).
     resumeInstance: async (threadId) => {
-      const id = trimmed(threadId);
-      if (!id) {
-        return typedError("invalid_thread_id", "A thread id is required.");
+      const required = requireTrimmedId(
+        threadId,
+        "invalid_thread_id",
+        "A thread id is required.",
+      );
+      if (!required.ok) {
+        return required;
       }
+      const { id } = required;
       const response = await call(
         `/api/instances/${encodeURIComponent(id)}/resume`,
         { method: "POST", timeoutMs: RESUME_TIMEOUT_MS },

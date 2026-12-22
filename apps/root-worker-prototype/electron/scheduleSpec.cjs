@@ -152,31 +152,29 @@ function mondayWeekday(year, month, day) {
 }
 
 function nextDailyFire(afterMs, time, timezone) {
-  const local = localParts(afterMs, timezone);
-  for (let offset = 0; offset <= 366; offset += 1) {
-    const date = addDays(local.year, local.month, local.day, offset);
-    const candidate = resolveLocalToUtc(
-      timezone,
-      date.year,
-      date.month,
-      date.day,
-      time.hour,
-      time.minute,
-      time.second,
-    );
-    if (candidate > afterMs) {
-      return candidate;
-    }
+  const next = nextMatchingFire(afterMs, time, timezone, 366, () => true);
+  if (next === null) {
+    throw compileError("failed to find the next daily schedule occurrence");
   }
-  throw compileError("failed to find the next daily schedule occurrence");
+  return next;
 }
 
 function nextWeeklyFire(afterMs, weekdays, time, timezone) {
   const wanted = new Set(weekdays.map((weekday) => WEEKDAY_INDEX_FROM_MONDAY[weekday]));
+  const next = nextMatchingFire(afterMs, time, timezone, 14, (date) =>
+    wanted.has(mondayWeekday(date.year, date.month, date.day)),
+  );
+  if (next === null) {
+    throw compileError("failed to find the next weekly schedule occurrence");
+  }
+  return next;
+}
+
+function nextMatchingFire(afterMs, time, timezone, maxOffsetDays, matchesDate) {
   const local = localParts(afterMs, timezone);
-  for (let offset = 0; offset <= 14; offset += 1) {
+  for (let offset = 0; offset <= maxOffsetDays; offset += 1) {
     const date = addDays(local.year, local.month, local.day, offset);
-    if (!wanted.has(mondayWeekday(date.year, date.month, date.day))) {
+    if (!matchesDate(date)) {
       continue;
     }
     const candidate = resolveLocalToUtc(
@@ -192,7 +190,7 @@ function nextWeeklyFire(afterMs, weekdays, time, timezone) {
       return candidate;
     }
   }
-  throw compileError("failed to find the next weekly schedule occurrence");
+  return null;
 }
 
 // Compile a structured schedule spec into a normalized rule with next-fire math.
