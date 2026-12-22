@@ -530,6 +530,10 @@ export function CloudAgentCreateWizard({
   return wizard;
 }
 
+// Test seam: exported for CloudAgentCreateWizard.test.tsx. Production only
+// renders it from CloudAgentCreateWizard; the full wizard cannot reach step 2
+// in the repo's server-rendered test environment because its step and model
+// catalog are effect-driven.
 export function StepModel({
   draft,
   models,

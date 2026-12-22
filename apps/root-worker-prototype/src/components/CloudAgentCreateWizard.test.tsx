@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { localeStore } from "../i18n";
+import { assertCatalogParity, localeStore } from "../i18n";
+import { en, zhCN } from "../i18n/catalogs/cloudAgent";
 import type { CloudAgentBuiltinModel } from "../lib/cloudAgent";
 import { StepModel } from "./CloudAgentCreateWizard";
 
@@ -42,6 +43,12 @@ function renderStepModel(
     />,
   );
 }
+
+test("cloudAgent catalog keeps en/zh parity without the dead identity key", () => {
+  assertCatalogParity(en, zhCN);
+  assert.equal("identity" in en, false);
+  assert.equal("identity" in zhCN, false);
+});
 
 test("model step restores the context max hint without bringing back removed explainers", () => {
   const previousLocale = localeStore.getSnapshot().preference;
