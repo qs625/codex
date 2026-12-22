@@ -1,4 +1,4 @@
-mod compact;
+pub(crate) mod compact;
 mod lifecycle;
 mod regular;
 
@@ -51,8 +51,6 @@ pub(crate) use rollout_api::interrupted_turn_history_marker;
 
 use features::Feature;
 pub(crate) use compact::CompactTask;
-#[cfg(test)]
-pub(crate) use compact::continue_compact_turn_after_success;
 pub(crate) use regular::RegularTask;
 
 const GRACEFULL_INTERRUPTION_TIMEOUT_MS: u64 = 100;
@@ -1357,7 +1355,11 @@ impl Session {
             .await;
     }
 
-    async fn handle_task_abort(self: &Arc<Self>, mut task: RunningTask, reason: TurnAbortReason) {
+    pub(super) async fn handle_task_abort(
+        self: &Arc<Self>,
+        mut task: RunningTask,
+        reason: TurnAbortReason,
+    ) {
         let sub_id = task.turn_context.sub_id.clone();
         if task.cancellation_token.is_cancelled() {
             return;
@@ -1425,15 +1427,6 @@ impl Session {
             .lock()
             .await
             .clear_turn(&task.turn_context.sub_id);
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn handle_task_abort_for_test(
-        self: &Arc<Self>,
-        task: RunningTask,
-        reason: TurnAbortReason,
-    ) {
-        self.handle_task_abort(task, reason).await;
     }
 }
 

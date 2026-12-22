@@ -257,7 +257,7 @@ async fn handle_task_abort_observes_already_fired_completion() {
     };
     let started = std::time::Instant::now();
     session
-        .handle_task_abort_for_test(task, protocol::protocol::TurnAbortReason::Interrupted)
+        .handle_task_abort(task, protocol::protocol::TurnAbortReason::Interrupted)
         .await;
     assert!(
         started.elapsed() < Duration::from_millis(90),

@@ -1,6 +1,6 @@
 use super::*;
+use approval_service_api::GUARDIAN_REVIEWER_NAME;
 use crate::environment_selection::ResolvedTurnEnvironments;
-use crate::guardian::GUARDIAN_REVIEWER_NAME;
 use crate::test_support::DisabledToolServiceForTests;
 use crate::test_support::create_model_provider_for_tests_with_provider_auth;
 use config_types::ConfigLayerSource;
@@ -527,7 +527,7 @@ async fn guardian_allows_unified_exec_additional_permissions_requests_past_polic
 #[tokio::test]
 async fn guardian_initial_context_keeps_separate_developer_message() {
     let (session, mut turn_context) = make_session_and_context().await;
-    let guardian_policy = crate::guardian::guardian_policy_prompt();
+    let guardian_policy = guardian::guardian_policy_prompt();
     let guardian_source =
         SessionSource::SubAgent(SubAgentSource::Other(GUARDIAN_REVIEWER_NAME.to_string()));
 

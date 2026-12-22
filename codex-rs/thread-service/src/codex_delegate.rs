@@ -437,7 +437,6 @@ async fn handle_exec_approval(
             &approval_id_for_op,
             &parent_ctx.sub_id,
             cancel_token,
-            /*review_cancel_token*/ None,
         )
         .await
     };
@@ -552,7 +551,6 @@ async fn handle_patch_approval(
             &approval_id,
             &parent_ctx.sub_id,
             cancel_token,
-            /*review_cancel_token*/ None,
         )
         .await
     };
@@ -635,7 +633,6 @@ async fn await_approval_with_cancel<F>(
     approval_id: &str,
     parent_turn_id: &str,
     cancel_token: &CancellationToken,
-    review_cancel_token: Option<&CancellationToken>,
 ) -> protocol::protocol::ReviewDecision
 where
     F: core::future::Future<Output = protocol::protocol::ReviewDecision>,
@@ -643,9 +640,6 @@ where
     tokio::select! {
         biased;
         _ = cancel_token.cancelled() => {
-            if let Some(review_cancel_token) = review_cancel_token {
-                review_cancel_token.cancel();
-            }
             parent_session
                 .notify_approval(
                     approval_id,

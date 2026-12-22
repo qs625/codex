@@ -1,7 +1,6 @@
 #![cfg(test)]
 
 pub(crate) use crate::session::session::approval_review_runtime_impl::GuardianReviewOutcome;
-pub(crate) use crate::session::session::approval_review_runtime_impl::record_guardian_denial_for_test;
 pub(crate) use crate::session::session::approval_review_runtime_impl::review_approval_request_with_cancel;
 pub(crate) use crate::session::session::approval_review_runtime_impl::run_review_session as run_review_session_for_test;
 pub(crate) use crate::session::session::approval_review_session_impl::build_guardian_prompt_items_from_session_history as build_guardian_prompt_items;
@@ -9,7 +8,6 @@ pub(crate) use crate::session::session::approval_review_session_impl::build_guar
 pub(crate) use approval_service::guardian::guardian_rejection_message;
 pub(crate) use approval_service::guardian::guardian_timeout_message;
 pub(crate) use approval_service::guardian::review_approval_request;
-pub(crate) use approval_service_api::GUARDIAN_REVIEWER_NAME;
 pub(crate) use guardian::GuardianMcpAnnotations;
 pub(crate) use guardian::GuardianNetworkAccessTrigger;
 pub(crate) use guardian::guardian_approval_request_to_json;

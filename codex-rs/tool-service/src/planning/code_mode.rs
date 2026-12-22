@@ -4,31 +4,37 @@ use crate::ToolSpec;
 use code_mode_api::CodeModeToolKind;
 use code_mode_api::ToolDefinition as CodeModeToolDefinition;
 
-pub fn collect_code_mode_tool_definitions<'a>(
+fn collect_code_mode_tool_definitions_impl<'a>(
     specs: impl IntoIterator<Item = &'a ToolSpec>,
+    augment: bool,
 ) -> Vec<CodeModeToolDefinition> {
     let mut tool_definitions = specs
         .into_iter()
         .flat_map(code_mode_tool_definitions_for_spec)
         .filter(|definition| code_mode_api::is_code_mode_nested_tool(&definition.name))
-        .map(code_mode_api::augment_tool_definition)
+        .map(|definition| {
+            if augment {
+                code_mode_api::augment_tool_definition(definition)
+            } else {
+                definition
+            }
+        })
         .collect::<Vec<_>>();
     tool_definitions.sort_by(|left, right| left.name.cmp(&right.name));
     tool_definitions.dedup_by(|left, right| left.name == right.name);
     tool_definitions
 }
 
+pub fn collect_code_mode_tool_definitions<'a>(
+    specs: impl IntoIterator<Item = &'a ToolSpec>,
+) -> Vec<CodeModeToolDefinition> {
+    collect_code_mode_tool_definitions_impl(specs, true)
+}
+
 pub fn collect_code_mode_exec_prompt_tool_definitions<'a>(
     specs: impl IntoIterator<Item = &'a ToolSpec>,
 ) -> Vec<CodeModeToolDefinition> {
-    let mut tool_definitions = specs
-        .into_iter()
-        .flat_map(code_mode_tool_definitions_for_spec)
-        .filter(|definition| code_mode_api::is_code_mode_nested_tool(&definition.name))
-        .collect::<Vec<_>>();
-    tool_definitions.sort_by(|left, right| left.name.cmp(&right.name));
-    tool_definitions.dedup_by(|left, right| left.name == right.name);
-    tool_definitions
+    collect_code_mode_tool_definitions_impl(specs, false)
 }
 
 fn code_mode_tool_definitions_for_spec(spec: &ToolSpec) -> Vec<CodeModeToolDefinition> {
@@ -78,7 +84,7 @@ fn code_mode_tool_definitions_for_spec(spec: &ToolSpec) -> Vec<CodeModeToolDefin
     }
 }
 
-pub fn code_mode_name_for_tool_name(tool_name: &ToolName) -> String {
+fn code_mode_name_for_tool_name(tool_name: &ToolName) -> String {
     match tool_name.namespace.as_deref() {
         Some(namespace) if namespace.ends_with('_') || tool_name.name.starts_with('_') => {
             format!("{namespace}{}", tool_name.name)

@@ -12,7 +12,7 @@ use crate::parse_mcp_tool;
 use mcp_types::McpTool;
 use protocol::dynamic_tools::DynamicToolSpec;
 
-pub fn dynamic_tool_to_responses_api_tool(
+fn dynamic_tool_to_responses_api_tool(
     tool: &DynamicToolSpec,
 ) -> Result<ResponsesApiTool, serde_json::Error> {
     Ok(tool_definition_to_responses_api_tool(parse_dynamic_tool(
@@ -52,7 +52,7 @@ pub fn mcp_tool_to_deferred_responses_api_tool(
     ))
 }
 
-pub fn tool_definition_to_responses_api_tool(tool_definition: ToolDefinition) -> ResponsesApiTool {
+fn tool_definition_to_responses_api_tool(tool_definition: ToolDefinition) -> ResponsesApiTool {
     ResponsesApiTool {
         name: tool_definition.name,
         description: tool_definition.description,
