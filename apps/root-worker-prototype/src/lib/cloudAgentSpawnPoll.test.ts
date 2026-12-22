@@ -11,6 +11,7 @@ function instance(patch: Partial<CloudAgentInstance> = {}): CloudAgentInstance {
   return {
     threadId: "spawn-1",
     status: "pending",
+    errorMessage: "",
     ...patch,
   };
 }

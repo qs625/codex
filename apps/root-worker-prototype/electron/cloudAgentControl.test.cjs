@@ -520,7 +520,7 @@ test("resumeInstance posts to /api/instances/{id}/resume with the session cookie
   assert.equal("body" in requests[0].init, false);
 });
 
-test("resumeInstance gives the rebuild the long spawn budget", async () => {
+test("resumeInstance uses the default HTTP budget because the control plane answers 202", async () => {
   const delays = [];
   const realSetTimeout = global.setTimeout;
   global.setTimeout = (fn, delay, ...rest) => {
@@ -530,13 +530,18 @@ test("resumeInstance gives the rebuild the long spawn budget", async () => {
   let result;
   try {
     result = await apiWithSession(async () =>
-      jsonResponse({ ok: true, threadId: "thread-1", status: "running" }),
+      jsonResponse(
+        { ok: true, threadId: "thread-1", status: "pending", resumed: true },
+        { status: 202 },
+      ),
     ).resumeInstance("thread-1");
   } finally {
     global.setTimeout = realSetTimeout;
   }
   assert.equal(result.ok, true);
-  assert.ok(delays.includes(180_000), `expected 180s timeout, saw ${delays}`);
+  assert.ok(delays.includes(20_000), `expected default 20s timeout, saw ${delays}`);
+  assert.equal(delays.includes(180_000), false);
+  assert.equal(result.structured.status, "pending");
 });
 
 test("resumeInstance treats an already-running instance as success", async () => {

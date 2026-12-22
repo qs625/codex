@@ -47,6 +47,7 @@ import { useCloudAgentSnapshot } from "./lib/useCloudAgentSnapshot";
 import { CloudAgentSidebarGroup } from "./components/CloudAgentSidebar";
 import "./components/CloudAgentConsole.css";
 import { createCloudAgentBridgeApi } from "./lib/cloudAgentBridge";
+import { resumeCloudThreadFlow } from "./lib/cloudAgentResume";
 import { CloudSpawnPoller } from "./components/CloudSpawnPoller";
 import {
   broadcastCloudAuthChanged,
@@ -3326,57 +3327,60 @@ function App() {
     }
     setCloudResumeError(null);
     setCloudResumingThreadIds((current) => new Set([...current, id]));
-    let result;
-    try {
-      result = await cloudAgentApiRef.current.resumeInstance(id);
-    } catch {
-      result = { ok: false, code: "resume_failed", message: "" } as const;
-    }
-    if (!result.ok) {
-      const code = result.code ?? "";
-      const status = "status" in result ? result.status : undefined;
-      const message = cloudFailureMessage({
-        code,
-        status,
-        message: result.message,
-        tCloud,
-        loginRequiredKey: "cloudThreadResumeLoginRequired",
-        notFoundKey: "cloudThreadResumeNotFound",
-        failedKey: "cloudThreadResumeFailed",
-      });
-      setCloudResumingThreadIds((current) => withoutId(current, id));
-      setCloudResumeError({ threadId: id, message });
-      return;
-    }
-    // The rebuilt sandbox only accepts a connection once the list reports it
-    // running; refresh first, then connect and re-read the thread history.
-    const freshRows = await cloudAgentSnapshot.reload();
-    const freshRow = freshRows?.find((row) => row.threadId === id) ?? null;
-    const resumedRunning =
-      result.data.status === "running" || freshRow?.status === "running";
-    if (!resumedRunning) {
-      setCloudResumingThreadIds((current) => withoutId(current, id));
-      setCloudResumeError({ threadId: id, message: tCloud("cloudThreadResumeFailed") });
-      return;
-    }
-    // A rebuilt sandbox is a fresh app-server: drop any stale snapshot markers
-    // so the shared selection effect re-reads the authoritative remote thread.
-    loadedThreadIdsRef.current.delete(id);
-    liveThreadIdsRef.current.delete(id);
-    staleThreadHydrationIdsRef.current.add(id);
-    setThreadSelectionActivation((current) => current + 1);
-    const outcome = await cloudThreadConnectionsRef.current.connect(id);
+    const outcome = await resumeCloudThreadFlow({
+      api: cloudAgentApiRef.current,
+      threadId: id,
+      reloadRows: () => cloudAgentSnapshotReloadRef.current(),
+      beforeConnect: () => {
+        // A rebuilt sandbox is a fresh app-server: drop any stale snapshot
+        // markers so the shared selection effect re-reads the remote thread.
+        loadedThreadIdsRef.current.delete(id);
+        liveThreadIdsRef.current.delete(id);
+        staleThreadHydrationIdsRef.current.add(id);
+        setThreadSelectionActivation((current) => current + 1);
+      },
+      connect: (targetId) => cloudThreadConnectionsRef.current.connect(targetId),
+    });
     setCloudResumingThreadIds((current) => withoutId(current, id));
-    if (!outcome.ok) {
-      const code = outcome.code ?? "connect_failed";
-      setCloudResumeError({
-        threadId: id,
-        message:
-          code === "login_required" || code === "unauthorized"
-            ? tCloud("cloudThreadResumeLoginRequired")
-            : tCloud("cloudThreadResumeFailed"),
-      });
-      return;
+    switch (outcome.kind) {
+      case "connected":
+        return;
+      case "request_failed": {
+        const code = outcome.failure.code ?? "";
+        const status = "status" in outcome.failure ? outcome.failure.status : undefined;
+        const message = cloudFailureMessage({
+          code,
+          status,
+          message: outcome.failure.message,
+          tCloud,
+          loginRequiredKey: "cloudThreadResumeLoginRequired",
+          notFoundKey: "cloudThreadResumeNotFound",
+          failedKey: "cloudThreadResumeFailed",
+        });
+        setCloudResumeError({ threadId: id, message });
+        return;
+      }
+      case "resume_failed":
+        setCloudResumeError({
+          threadId: id,
+          message: outcome.errorMessage || tCloud("cloudThreadResumeFailed"),
+        });
+        return;
+      case "timeout":
+      case "poll_failed":
+        setCloudResumeError({ threadId: id, message: tCloud("cloudThreadResumeFailed") });
+        return;
+      case "connect_failed": {
+        const code = outcome.code ?? "connect_failed";
+        setCloudResumeError({
+          threadId: id,
+          message:
+            code === "login_required" || code === "unauthorized"
+              ? tCloud("cloudThreadResumeLoginRequired")
+              : tCloud("cloudThreadResumeFailed"),
+        });
+        return;
+      }
     }
   }
 

@@ -118,6 +118,19 @@ test("rebuilding disables the action and shows in-flight copy", () => {
   assert.doesNotMatch(markup, /重建实例|Rebuild instance/);
 });
 
+test("rebuilding takes precedence when the row is pending during an async rebuild", () => {
+  const markup = renderBar({
+    row: row({ status: "pending" }),
+    connection: { status: "connected", reason: null },
+    resuming: true,
+    onResumeInstance: () => {},
+    onRefreshStatus: () => {},
+  });
+  assert.match(markup, /正在重建|Rebuilding/);
+  assert.doesNotMatch(markup, /正在创建云端实例|Creating the cloud instance/);
+  assert.match(markup, /class="cloud-thread-status-button primary" disabled="" aria-busy="true"/);
+});
+
 test("a resume failure is surfaced as an alert and keeps the rebuild button for retry", () => {
   const markup = renderBar({
     row: row({ status: "stopped" }),

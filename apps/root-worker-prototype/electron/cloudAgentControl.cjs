@@ -11,12 +11,11 @@ const { trimmed, typedError } = require("./textNormalize.cjs");
 const { DEFAULT_TIMEOUT_MS, requestControlJson } = require("./cloudControlHttp.cjs");
 const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 
-// Creating an instance is asynchronous on the control service: POST
-// /api/instances answers 202 with a pending placeholder id immediately and the
-// sandbox is provisioned in the background, so spawn uses the default HTTP
-// budget. Resuming a stopped instance still rebuilds the sandbox inline and
-// keeps its own long budget.
-const RESUME_TIMEOUT_MS = 180_000;
+// Creating and rebuilding an instance are asynchronous on the control service:
+// POST /api/instances and POST /api/instances/{id}/resume answer 202 with a
+// pending row immediately and the sandbox is provisioned or rebuilt in the
+// background, so both use the default HTTP budget. Callers poll
+// GET /api/instances/{id} until the row leaves pending.
 const DEFAULT_MCP_PATH = "/mcp";
 const CONTROL_CONFIG_FILE = "cloud-control.json";
 
@@ -356,7 +355,7 @@ function createCloudAgentApi(options = {}) {
       const { id } = required;
       const response = await call(
         `/api/instances/${encodeURIComponent(id)}/resume`,
-        { method: "POST", timeoutMs: RESUME_TIMEOUT_MS },
+        { method: "POST" },
       );
       if (!response.ok) {
         return response;

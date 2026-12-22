@@ -56,6 +56,7 @@ export type CloudAgentCreateResult = {
 export type CloudAgentInstance = {
   threadId: string;
   status: CloudAgentStatus;
+  errorMessage: string;
 };
 
 export type CloudAgentDeleteResult = {
@@ -64,7 +65,7 @@ export type CloudAgentDeleteResult = {
 
 export type CloudAgentResumeResult = {
   threadId: string;
-  /** Control-service status after the resume (running / stopped). */
+  /** Control-service status after the resume (pending / running / stopped). */
   status: string;
 };
 
@@ -191,6 +192,7 @@ export function normalizeInstance(payload: unknown): CloudAgentInstance {
   return {
     threadId: row.threadId,
     status: row.status,
+    errorMessage: row.errorMessage,
   };
 }
 
