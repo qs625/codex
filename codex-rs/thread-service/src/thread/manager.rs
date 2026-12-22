@@ -503,7 +503,7 @@ impl ThreadService {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn new_with_mcp_auth_runtime(
+    pub(crate) fn new_with_mcp_auth_runtime(
         config: &Config,
         auth_runtimes: ThreadAuthRuntimes,
         session_source: SessionSource,
@@ -1170,7 +1170,7 @@ impl ThreadService {
         .await
     }
 
-    pub async fn start_thread_with_tools(
+    pub(crate) async fn start_thread_with_tools(
         &self,
         config: Config,
         dynamic_tools: Vec<protocol::dynamic_tools::DynamicToolSpec>,
@@ -1480,7 +1480,7 @@ impl ThreadService {
         .await
     }
 
-    pub async fn resume_thread_with_history_source_and_agent_metadata(
+    pub(crate) async fn resume_thread_with_history_source_and_agent_metadata(
         &self,
         config: Config,
         initial_history: InitialHistory,
