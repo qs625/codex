@@ -225,6 +225,35 @@
   background: #a8a29e;
 }
 
+.cloud-agent-sidebar-status-dot.doing {
+  background: #16a34a;
+}
+
+.cloud-agent-sidebar-status-dot.waiting-approval {
+  background: #ca8a04;
+}
+
+.cloud-agent-sidebar-status-dot.waiting-subagent {
+  background: #2563eb;
+}
+
+.cloud-agent-sidebar-status-dot.waiting-eventtool {
+  background: #9333ea;
+}
+
+.cloud-agent-sidebar-status-dot.waiting-subscription {
+  background: #0891b2;
+}
+
+.cloud-agent-sidebar-status-dot.blocked {
+  background: #d97706;
+}
+
+.cloud-agent-sidebar-status-dot.todo,
+.cloud-agent-sidebar-status-dot.done {
+  background: #a8a29e;
+}
+
 .cloud-agent-sidebar-row:hover {
   background: rgba(0, 0, 0, 0.04);
 }

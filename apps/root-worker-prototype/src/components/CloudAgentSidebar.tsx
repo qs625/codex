@@ -29,6 +29,7 @@ export function CloudAgentSidebarGroup({
   deletingThreadIds,
   deleteError,
   onDismissDeleteError,
+  threadStatusByThreadId,
 }: {
   rows: CloudAgentRow[];
   state: "loading" | "ready" | "error";
@@ -43,6 +44,7 @@ export function CloudAgentSidebarGroup({
   /// owned). Shown inline above the tree so the user can retry.
   deleteError?: { threadId?: string | null; message: string } | null;
   onDismissDeleteError?: () => void;
+  threadStatusByThreadId?: ReadonlyMap<string, string>;
 }) {
   const { t } = useI18n("cloudAgent");
   const tree = useMemo(() => buildCloudAgentTree(rows), [rows]);
@@ -148,6 +150,7 @@ export function CloudAgentSidebarGroup({
               onToggle={toggle}
               onDelete={onDelete}
               deletingThreadIds={deletingThreadIds}
+              threadStatusByThreadId={threadStatusByThreadId}
             />
           ))}
         </div>
@@ -199,6 +202,7 @@ function CloudAgentNode({
   onToggle,
   onDelete,
   deletingThreadIds,
+  threadStatusByThreadId,
 }: {
   node: CloudAgentTreeNode;
   collapsed: Set<string>;
@@ -208,6 +212,7 @@ function CloudAgentNode({
   onToggle: (threadId: string) => void;
   onDelete?: (threadId: string) => void;
   deletingThreadIds?: ReadonlySet<string>;
+  threadStatusByThreadId?: ReadonlyMap<string, string>;
 }) {
   const { t } = useI18n("cloudAgent");
   const row = node.row;
@@ -216,6 +221,8 @@ function CloudAgentNode({
   const isSelected = row.threadId === selectedThreadId;
   const isDeleting = deletingThreadIds?.has(row.threadId) ?? false;
   const name = row.name || t("unnamedAgent");
+  const statusDotClass =
+    threadStatusByThreadId?.get(row.threadId) ?? row.status;
   const deleteLabel = isDeleting
     ? t("deleting")
     : row.name
@@ -257,7 +264,7 @@ function CloudAgentNode({
           <span className="cloud-agent-sidebar-chevron-spacer" aria-hidden="true" />
         )}
         <span
-          className={`cloud-agent-sidebar-status-dot ${row.status}`}
+          className={`cloud-agent-sidebar-status-dot ${statusDotClass}`}
           title={row.statusLabel || row.status}
           aria-hidden="true"
         />
@@ -291,6 +298,7 @@ function CloudAgentNode({
               onToggle={onToggle}
               onDelete={onDelete}
               deletingThreadIds={deletingThreadIds}
+              threadStatusByThreadId={threadStatusByThreadId}
             />
           ))}
         </div>
