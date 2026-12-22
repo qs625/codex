@@ -5793,7 +5793,6 @@ function App() {
                   onLogin={() => void loginCloudThread()}
                   onRetryConnect={() => void connectCloudThreadForConversation(selectedThreadId)}
                   onRefreshStatus={() => void cloudAgentSnapshot.reload()}
-                  onCreateInstance={() => setCloudAgentCreateDialogOpen(true)}
                   onResumeInstance={() => void resumeCloudThread(selectedThreadId)}
                   resuming={cloudResumingThreadIds.has(selectedThreadId)}
                   resumeError={

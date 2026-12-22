@@ -77,7 +77,6 @@ test("a stopped instance shows one unified stopped bar with the rebuild action",
     row: row({ status: "stopped" }),
     connection: { status: "connected", reason: null },
     onRefreshStatus: () => {},
-    onCreateInstance: () => {},
     onResumeInstance: () => {
       resumes += 1;
     },
@@ -86,7 +85,7 @@ test("a stopped instance shows one unified stopped bar with the rebuild action",
   assert.doesNotMatch(markup, /实例已停止，重建实例后可继续对话。|The instance is stopped\. Rebuild it to continue chatting\./);
   assert.match(markup, /重建实例|Rebuild instance/);
   assert.match(markup, /刷新状态|Refresh status/);
-  assert.match(markup, /新建云端实例|New cloud instance/);
+  assert.doesNotMatch(markup, /新建云端实例|New cloud instance/);
   // The rebuild action is the primary button and is not disabled when idle.
   assert.match(markup, /class="cloud-thread-status-button primary"/);
   assert.doesNotMatch(markup, /aria-busy/);
