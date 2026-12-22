@@ -23,12 +23,12 @@ mod start;
 #[path = "write/storage.rs"]
 mod storage;
 #[path = "write/workspace.rs"]
-pub mod workspace;
+mod workspace;
 #[path = "write/prompts.rs"]
 mod write_prompts;
 
 pub use control::clear_memory_roots_contents;
-pub use extensions::prune_old_extension_resources;
+pub(crate) use extensions::prune_old_extension_resources;
 pub use memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider;
 pub use memory_service_api::MemoryConsolidationAgent;
 pub use memory_service_api::MemoryReadFuture;
@@ -44,11 +44,11 @@ pub use memory_service_api::memory_root;
 pub use prompts::FsMemoryToolDeveloperInstructionsProvider;
 pub use prompts::build_memory_tool_developer_instructions;
 pub use start::start_memories_startup_task;
-pub use storage::rebuild_raw_memories_file_from_memories;
-pub use storage::rollout_summary_file_stem;
-pub use storage::sync_rollout_summaries_from_memories;
-pub use write_prompts::build_consolidation_prompt;
-pub use write_prompts::build_stage_one_input_message;
+pub(crate) use storage::rebuild_raw_memories_file_from_memories;
+pub(crate) use storage::rollout_summary_file_stem;
+pub(crate) use storage::sync_rollout_summaries_from_memories;
+pub(crate) use write_prompts::build_consolidation_prompt;
+pub(crate) use write_prompts::build_stage_one_input_message;
 
 const MEMORY_TOOL_DEVELOPER_INSTRUCTIONS_SUMMARY_TOKEN_LIMIT: usize = 5_000;
 
@@ -123,18 +123,18 @@ mod workspace_diff {
     pub(super) const MAX_BYTES: usize = 4 * 1024 * 1024;
 }
 
-pub fn rollout_summaries_dir(root: &std::path::Path) -> std::path::PathBuf {
+pub(crate) fn rollout_summaries_dir(root: &std::path::Path) -> std::path::PathBuf {
     root.join(artifacts::ROLLOUT_SUMMARIES_SUBDIR)
 }
 
-pub fn memory_extensions_root(root: &std::path::Path) -> std::path::PathBuf {
+pub(crate) fn memory_extensions_root(root: &std::path::Path) -> std::path::PathBuf {
     root.join(artifacts::EXTENSIONS_SUBDIR)
 }
 
-pub fn raw_memories_file(root: &std::path::Path) -> std::path::PathBuf {
+pub(crate) fn raw_memories_file(root: &std::path::Path) -> std::path::PathBuf {
     root.join(artifacts::RAW_MEMORIES_FILENAME)
 }
 
-pub async fn ensure_layout(root: &std::path::Path) -> std::io::Result<()> {
+pub(crate) async fn ensure_layout(root: &std::path::Path) -> std::io::Result<()> {
     tokio::fs::create_dir_all(rollout_summaries_dir(root)).await
 }

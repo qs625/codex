@@ -33,13 +33,13 @@ pub use command_service_api::ExecCapturePolicy;
 pub use command_service_api::ExecParams;
 pub use exec_env::create_env;
 pub use exec_request::ExecRequest;
-pub use process_exec::StdoutStream;
 pub use process_exec::build_exec_request;
 pub use process_exec::execute_exec_request;
 pub use process_exec::process_exec_tool_call;
 #[cfg(unix)]
 pub use shell_escalation::run_shell_escalation_execve_wrapper;
-pub use shell_support::maybe_wrap_shell_lc_with_snapshot;
+// Returned by the public `manager_handle()` below, so the type must stay
+// reachable from outside the crate.
 pub use unified_exec::UnifiedExecManagerHandle;
 
 pub struct CommandService;

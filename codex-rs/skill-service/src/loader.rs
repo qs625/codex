@@ -275,6 +275,7 @@ where
     outcome
 }
 
+#[cfg(test)]
 pub async fn load_skills_from_roots<I>(roots: I) -> SkillLoadOutcome
 where
     I: IntoIterator<Item = SkillRoot>,

@@ -191,7 +191,7 @@ impl<'a> ToolMentions<'a> {
         self.names.is_empty() && self.paths.is_empty()
     }
 
-    pub fn plain_names(&self) -> impl Iterator<Item = &'a str> + '_ {
+    pub(crate) fn plain_names(&self) -> impl Iterator<Item = &'a str> + '_ {
         self.plain_names.iter().copied()
     }
 
@@ -213,7 +213,7 @@ const MCP_PATH_PREFIX: &str = "mcp://";
 const SKILL_PATH_PREFIX: &str = "skill://";
 const SKILL_FILENAME: &str = "SKILL.md";
 
-pub fn tool_kind_for_path(path: &str) -> ToolMentionKind {
+pub(crate) fn tool_kind_for_path(path: &str) -> ToolMentionKind {
     if path.starts_with(APP_PATH_PREFIX) {
         ToolMentionKind::App
     } else if path.starts_with(MCP_PATH_PREFIX) {
@@ -230,7 +230,7 @@ fn is_skill_filename(path: &str) -> bool {
     file_name.eq_ignore_ascii_case(SKILL_FILENAME)
 }
 
-pub fn app_id_from_path(path: &str) -> Option<&str> {
+pub(crate) fn app_id_from_path(path: &str) -> Option<&str> {
     path.strip_prefix(APP_PATH_PREFIX)
         .filter(|value| !value.is_empty())
 }
@@ -244,11 +244,11 @@ pub(crate) fn normalize_skill_path(path: &str) -> &str {
 /// Supports explicit resource links in the form `[$tool-name](resource path)`. When a
 /// resource path is present, it is captured for exact path matching while also tracking
 /// the name for fallback matching.
-pub fn extract_tool_mentions(text: &str) -> ToolMentions<'_> {
+pub(crate) fn extract_tool_mentions(text: &str) -> ToolMentions<'_> {
     extract_tool_mentions_with_sigil(text, TOOL_MENTION_SIGIL)
 }
 
-pub fn extract_tool_mentions_with_sigil(text: &str, sigil: char) -> ToolMentions<'_> {
+pub(crate) fn extract_tool_mentions_with_sigil(text: &str, sigil: char) -> ToolMentions<'_> {
     let text_bytes = text.as_bytes();
     let mut mentioned_names: HashSet<&str> = HashSet::new();
     let mut mentioned_paths: HashSet<&str> = HashSet::new();
@@ -447,7 +447,7 @@ fn parse_linked_tool_mention<'a>(
 }
 
 #[doc(hidden)]
-pub fn is_common_env_var(name: &str) -> bool {
+pub(crate) fn is_common_env_var(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     matches!(
         upper.as_str(),

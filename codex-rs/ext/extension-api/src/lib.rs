@@ -1,8 +1,6 @@
 mod contributors;
 mod registry;
 
-pub use contributors::ApprovalReviewContributor;
-pub use contributors::ApprovalReviewFuture;
 pub use contributors::ConfigContributor;
 pub use contributors::ContextContributor;
 pub use contributors::PromptFragment;

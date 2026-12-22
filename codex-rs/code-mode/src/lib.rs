@@ -122,7 +122,6 @@ pub use code_mode_api::CodeModeTurnHost;
 pub use code_mode_api::CodeModeTurnWorker;
 pub use code_mode_api::DEFAULT_EXEC_YIELD_TIME_MS;
 pub use code_mode_api::DEFAULT_IMAGE_DETAIL;
-pub use code_mode_api::DEFAULT_MAX_OUTPUT_TOKENS_PER_EXEC_CALL;
 pub(crate) use code_mode_api::EnabledToolMetadata;
 pub use code_mode_api::ExecuteRequest;
 pub use code_mode_api::FunctionCallOutputContentItem;
