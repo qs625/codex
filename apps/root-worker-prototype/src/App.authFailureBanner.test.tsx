@@ -35,7 +35,7 @@ test("App renders the auth-failure banner only when the notice is visible, openi
   assert.match(source, /sequence !== authFailureReadSequenceRef\.current/);
 });
 
-test("AuthFailureBanner shows the reason detail and both actions", () => {
+test("AuthFailureBanner shows the expired title and both actions without backend detail", () => {
   const html = renderToStaticMarkup(
     <AuthFailureBanner
       failure={{ reason: "revoked", message: "Your refresh token was already used." }}
@@ -46,12 +46,13 @@ test("AuthFailureBanner shows the reason detail and both actions", () => {
 
   assert.match(html, /auth-failure-banner/);
   assert.match(html, /Sign-in expired/);
-  assert.match(html, /Your refresh token was already used\./);
+  assert.match(html, /Sign in again\./);
+  assert.doesNotMatch(html, /refresh token|credentials|refreshed/i);
   assert.match(html, /Sign in again/);
   assert.match(html, /Dismiss/);
 });
 
-test("AuthFailureBanner omits the detail clause when the backend message is blank", () => {
+test("AuthFailureBanner keeps the same copy when the backend message is blank", () => {
   const html = renderToStaticMarkup(
     <AuthFailureBanner
       failure={{ reason: "other", message: "   " }}
@@ -60,6 +61,7 @@ test("AuthFailureBanner omits the detail clause when the backend message is blan
     />,
   );
 
-  assert.match(html, /Your credentials can no longer be refreshed\. Sign in again/);
-  assert.doesNotMatch(html, /refreshed:\s*Sign-in expired/);
+  assert.match(html, /Sign-in expired/);
+  assert.match(html, /Sign in again\./);
+  assert.doesNotMatch(html, /refreshed:/i);
 });

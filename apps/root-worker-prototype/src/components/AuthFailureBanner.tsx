@@ -14,7 +14,6 @@ export function AuthFailureBanner({
   onDismiss: () => void;
 }) {
   const { t } = useI18n("app");
-  const detail = failure.message.trim();
   return (
     <div
       className="error-banner auth-failure-banner"
@@ -23,11 +22,7 @@ export function AuthFailureBanner({
     >
       <div className="auth-failure-banner-text">
         <strong role="status">{t("authExpiredTitle")}</strong>
-        <span>
-          {detail.length > 0
-            ? t("authExpiredDetail", { detail })
-            : t("authExpiredDetailNoReason")}
-        </span>
+        <span>{t("authExpiredDetail")}</span>
       </div>
       <div className="auth-failure-banner-actions">
         <button type="button" onClick={onSignIn}>

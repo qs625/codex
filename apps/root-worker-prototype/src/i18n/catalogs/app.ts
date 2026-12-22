@@ -18,8 +18,7 @@ export const en = {
   browserUnavailable: "A safe browser preview is unavailable for this HTML file.",
   runtimeFailed: "Runtime Capsule restart failed.",
   authExpiredTitle: "Sign-in expired",
-  authExpiredDetail: "Your credentials can no longer be refreshed: {{detail}} Sign in again to keep using connected apps.",
-  authExpiredDetailNoReason: "Your credentials can no longer be refreshed. Sign in again to keep using connected apps.",
+  authExpiredDetail: "Sign in again.",
   authExpiredSignIn: "Sign in again",
   authExpiredDismiss: "Dismiss",
 } as const;
@@ -41,8 +40,7 @@ export const zhCN = {
   browserUnavailable: "此 HTML 文件的安全浏览器预览不可用。",
   runtimeFailed: "Runtime Capsule 重启失败。",
   authExpiredTitle: "登录已失效",
-  authExpiredDetail: "凭据已无法刷新：{{detail}} 请重新登录，以继续使用已连接的 apps。",
-  authExpiredDetailNoReason: "凭据已无法刷新。请重新登录，以继续使用已连接的 apps。",
+  authExpiredDetail: "请重新登录。",
   authExpiredSignIn: "重新登录",
   authExpiredDismiss: "关闭提示",
 } satisfies Record<keyof typeof en, string>;
