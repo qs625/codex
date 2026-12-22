@@ -377,6 +377,8 @@ mod tests {
     use super::*;
     use code_mode_api::*;
     use std::sync::Mutex;
+    use thread_service::test_support::ThreadSession;
+    use thread_service::test_support::ThreadTurnContext;
 
     struct RecordingRuntime {
         calls: Mutex<Vec<String>>,
@@ -417,7 +419,7 @@ mod tests {
         fn notify(&self, _: String, _: String, _: String) -> CodeModeBoxResultFuture<'_, ()> { panic!("no notify") }
     }
 
-    async fn fixture(error: CodeModeExecutionError) -> (Arc<thread_service::ThreadSession>, Arc<thread_service::ThreadTurnContext>, Arc<RecordingRuntime>) {
+    async fn fixture(error: CodeModeExecutionError) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>, Arc<RecordingRuntime>) {
         let runtime = Arc::new(RecordingRuntime { calls: Mutex::new(Vec::new()), error });
         let (session, turn) = thread_service::test_support::make_session_and_context_with_code_mode_runtime(
             Arc::new(RecordingFactory(runtime.clone())),

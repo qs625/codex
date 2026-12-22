@@ -83,7 +83,9 @@ pub fn context_usage_from_rollout(items: &[protocol::protocol::RolloutItem]) -> 
     build_thread_context_usage_from_history(
         &history,
         skills,
-        (!has_rollback).then(|| crate::ThreadSession::last_compact_window_start_from_rollout(items)).flatten(),
+        (!has_rollback)
+            .then(|| crate::session::session::Session::last_compact_window_start_from_rollout(items))
+            .flatten(),
     )
 }
 

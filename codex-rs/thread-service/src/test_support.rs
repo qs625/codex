@@ -82,9 +82,9 @@ use transport_client::build_reqwest_client;
 use crate::ThreadAuthRuntimes;
 use crate::ThreadService;
 #[cfg(any(test, feature = "test-support"))]
-use crate::ThreadSession;
+pub use crate::ThreadSession;
 #[cfg(any(test, feature = "test-support"))]
-use crate::ThreadTurnContext;
+pub use crate::ThreadTurnContext;
 use crate::config::Config;
 use crate::thread;
 

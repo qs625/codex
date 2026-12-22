@@ -503,7 +503,7 @@ impl ThreadService {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new_with_mcp_auth_runtime(
+    fn new_with_mcp_auth_runtime(
         config: &Config,
         auth_runtimes: ThreadAuthRuntimes,
         session_source: SessionSource,
@@ -1170,7 +1170,7 @@ impl ThreadService {
         .await
     }
 
-    pub(crate) async fn start_thread_with_tools(
+    async fn start_thread_with_tools(
         &self,
         config: Config,
         dynamic_tools: Vec<protocol::dynamic_tools::DynamicToolSpec>,
@@ -1480,7 +1480,7 @@ impl ThreadService {
         .await
     }
 
-    pub(crate) async fn resume_thread_with_history_source_and_agent_metadata(
+    async fn resume_thread_with_history_source_and_agent_metadata(
         &self,
         config: Config,
         initial_history: InitialHistory,
@@ -2097,7 +2097,7 @@ impl ThreadServiceState {
     }
 
     /// Send an operation to a thread by ID.
-    pub(crate) async fn send_op(&self, thread_id: ThreadId, op: Op) -> ProtocolResult<String> {
+    async fn send_op(&self, thread_id: ThreadId, op: Op) -> ProtocolResult<String> {
         let thread = self.get_thread(thread_id).await?;
         self.record_submitted_op(thread_id, &op);
         thread.submit(op).await

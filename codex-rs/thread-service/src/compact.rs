@@ -44,12 +44,12 @@ pub const SUMMARY_PREFIX: &str = include_str!("../templates/compact/summary_pref
 pub(crate) const DEFAULT_COMPACTED_MESSAGE: &str = "Memory-backed checkpoint recorded.";
 pub(crate) const COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE: &str =
     crate::session::turn::AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE;
-pub(crate) const COMPACT_SUMMARY_UNAVAILABLE_MESSAGE: &str = "Compaction finished without a usable summary: the model returned tool-call markup instead of a plain-text handoff summary. The checkpoint was saved, but its summary is unavailable.";
+const COMPACT_SUMMARY_UNAVAILABLE_MESSAGE: &str = "Compaction finished without a usable summary: the model returned tool-call markup instead of a plain-text handoff summary. The checkpoint was saved, but its summary is unavailable.";
 
 /// Instruction appended to the compact request when the first attempt produced
 /// output that cannot be used as a summary. This is a one-shot correction; the
 /// compact loop never retries more than once.
-pub(crate) const COMPACT_SUMMARY_RETRY_CORRECTION: &str = "Your previous response could not be used as a handoff summary because it contained tool-call markup instead of plain text. Respond again with ONLY a plain-text summary of the conversation using the requested section headings. Do not call tools, do not emit tool-call syntax, and do not include any special tokens.";
+const COMPACT_SUMMARY_RETRY_CORRECTION: &str = "Your previous response could not be used as a handoff summary because it contained tool-call markup instead of plain text. Respond again with ONLY a plain-text summary of the conversation using the requested section headings. Do not call tools, do not emit tool-call syntax, and do not include any special tokens.";
 
 /// Controls where the post-compaction context segment includes fresh initial context.
 ///
@@ -1230,7 +1230,7 @@ pub(crate) fn compact_summary_is_recovered(text: &str) -> bool {
 /// Returns the one-shot correction item appended to the retried compact
 /// request. It is a developer message so it steers the model without pretending
 /// to be user intent or a fresh conversation turn.
-pub(crate) fn compact_retry_correction_item() -> ResponseItem {
+fn compact_retry_correction_item() -> ResponseItem {
     ResponseItem::Message {
         id: None,
         role: "developer".to_string(),
@@ -1605,7 +1605,7 @@ impl CompactionAnalyticsAttempt {
     }
 }
 
-pub(crate) fn compaction_status_from_result<T>(result: &ProtocolResult<T>) -> CompactionStatus {
+fn compaction_status_from_result<T>(result: &ProtocolResult<T>) -> CompactionStatus {
     match result {
         Ok(_) => CompactionStatus::Completed,
         Err(ProtocolErr::Interrupted | ProtocolErr::TurnAborted) => CompactionStatus::Interrupted,

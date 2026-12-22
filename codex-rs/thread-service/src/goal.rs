@@ -1024,7 +1024,7 @@ impl Session {
         clippy::await_holding_invalid_type,
         reason = "active and pending input are sampled together under the scheduler lock"
     )]
-    pub(crate) async fn has_active_turn_or_pending_input(&self) -> bool {
+    async fn has_active_turn_or_pending_input(&self) -> bool {
         let _scheduler = self.scheduler.lock().await;
         self.has_active_turn_or_pending_input_locked().await
     }
