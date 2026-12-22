@@ -2,7 +2,6 @@ use app_server_protocol::Model;
 use app_server_protocol::ModelServiceTier;
 use app_server_protocol::ModelUpgradeInfo;
 use app_server_protocol::ReasoningEffortOption;
-use auth_types::AuthRuntime;
 use auth_types::RequestAuthSnapshot;
 use model_service::model_info;
 use model_service_api::ModelCatalogRefresh;
