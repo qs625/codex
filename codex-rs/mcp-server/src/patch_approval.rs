@@ -12,9 +12,9 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
-use thread_service::SessionThread;
 use tracing::error;
 
+use crate::codex_tool_runner::CodexToolSession;
 use crate::outgoing_message::OutgoingMessageSender;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -41,13 +41,13 @@ pub struct PatchApprovalResponse {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn handle_patch_approval_request(
+pub(crate) async fn handle_patch_approval_request<T: CodexToolSession + 'static>(
     call_id: String,
     reason: Option<String>,
     grant_root: Option<PathBuf>,
     changes: HashMap<PathBuf, FileChange>,
     outgoing: Arc<OutgoingMessageSender>,
-    codex: Arc<SessionThread>,
+    codex: Arc<T>,
     request_id: RequestId,
     tool_call_id: String,
     event_id: String,
@@ -96,10 +96,10 @@ pub(crate) async fn handle_patch_approval_request(
     });
 }
 
-async fn on_patch_approval_response(
+async fn on_patch_approval_response<T: CodexToolSession + 'static>(
     approval_id: String,
     receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
-    codex: Arc<SessionThread>,
+    codex: Arc<T>,
 ) {
     let response = receiver.await;
     let value = match response {

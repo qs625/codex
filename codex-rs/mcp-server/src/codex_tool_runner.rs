@@ -3,6 +3,7 @@
 //! and to make future feature-growth easier to manage.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 
 use crate::exec_approval::handle_exec_approval_request;
@@ -10,6 +11,7 @@ use crate::outgoing_message::OutgoingMessageSender;
 use crate::outgoing_message::OutgoingNotificationMeta;
 use crate::patch_approval::handle_patch_approval_request;
 use protocol::ThreadId;
+use protocol::error::ProtocolResult;
 use protocol::protocol::AgentMessageEvent;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::Event;
@@ -17,6 +19,7 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::ExecApprovalRequestEvent;
 use protocol::protocol::Op;
 use protocol::protocol::Submission;
+use protocol::protocol::TurnAbortReason;
 use protocol::protocol::TurnCompleteEvent;
 use protocol::user_input::UserInput;
 use rmcp::model::CallToolResult;
@@ -28,6 +31,24 @@ use thread_service::NewThread;
 use thread_service::ThreadService;
 use thread_service::config::Config as CodexConfig;
 use tokio::sync::Mutex;
+
+/// Minimal session interface needed by the MCP tool runner. Keeping this
+/// internal lets tests drive terminal events without constructing a full
+/// session, while production continues to use [`SessionThread`] directly.
+pub(crate) trait CodexToolSession: Send + Sync {
+    fn next_event(&self) -> impl Future<Output = ProtocolResult<Event>> + Send + '_;
+    fn submit(&self, op: Op) -> impl Future<Output = ProtocolResult<String>> + Send + '_;
+}
+
+impl CodexToolSession for SessionThread {
+    fn next_event(&self) -> impl Future<Output = ProtocolResult<Event>> + Send + '_ {
+        SessionThread::next_event(self)
+    }
+
+    fn submit(&self, op: Op) -> impl Future<Output = ProtocolResult<String>> + Send + '_ {
+        SessionThread::submit(self, op)
+    }
+}
 
 /// To adhere to MCP `tools/call` response format, include the Codex
 /// `threadId` in the `structured_content` field of the response.
@@ -49,6 +70,26 @@ pub(crate) fn create_call_tool_result_with_thread_id(
         structured_content: Some(structured_content),
         meta: None,
     }
+}
+
+/// Remove the request from the cancellation map before sending its terminal
+/// response. Removing first ensures a cancellation racing with completion
+/// cannot observe a stale entry, and a client reusing the request id after
+/// receiving the response cannot have its new entry removed by this call.
+async fn finish_tool_call(
+    thread_id: ThreadId,
+    request_id: RequestId,
+    text: String,
+    is_error: Option<bool>,
+    outgoing: &OutgoingMessageSender,
+    running_requests_id_to_codex_uuid: &Mutex<HashMap<RequestId, ThreadId>>,
+) {
+    running_requests_id_to_codex_uuid
+        .lock()
+        .await
+        .remove(&request_id);
+    let result = create_call_tool_result_with_thread_id(thread_id, text, is_error);
+    outgoing.send_response(request_id, result).await;
 }
 
 /// Run a complete Codex session and stream events back to the client.
@@ -113,14 +154,15 @@ pub(crate) async fn run_codex_tool_session(
 
     if let Err(e) = thread.submit_with_id(submission).await {
         tracing::error!("Failed to submit initial prompt: {e}");
-        let result = create_call_tool_result_with_thread_id(
+        finish_tool_call(
             thread_id,
+            id,
             format!("Failed to submit initial prompt: {e}"),
             Some(true),
-        );
-        outgoing.send_response(id.clone(), result).await;
-        // unregister the id so we don't keep it in the map
-        running_requests_id_to_codex_uuid.lock().await.remove(&id);
+            outgoing.as_ref(),
+            running_requests_id_to_codex_uuid.as_ref(),
+        )
+        .await;
         return;
     }
 
@@ -155,17 +197,15 @@ pub(crate) async fn run_codex_tool_session_reply(
         .await
     {
         tracing::error!("Failed to submit user input: {e}");
-        let result = create_call_tool_result_with_thread_id(
+        finish_tool_call(
             thread_id,
+            request_id,
             format!("Failed to submit user input: {e}"),
             Some(true),
-        );
-        outgoing.send_response(request_id.clone(), result).await;
-        // unregister the id so we don't keep it in the map
-        running_requests_id_to_codex_uuid
-            .lock()
-            .await
-            .remove(&request_id);
+            outgoing.as_ref(),
+            running_requests_id_to_codex_uuid.as_ref(),
+        )
+        .await;
         return;
     }
 
@@ -179,9 +219,9 @@ pub(crate) async fn run_codex_tool_session_reply(
     .await;
 }
 
-async fn run_codex_tool_session_inner(
+async fn run_codex_tool_session_inner<T: CodexToolSession + 'static>(
     thread_id: ThreadId,
-    thread: Arc<SessionThread>,
+    thread: Arc<T>,
     outgoing: Arc<OutgoingMessageSender>,
     request_id: RequestId,
     running_requests_id_to_codex_uuid: Arc<Mutex<HashMap<RequestId, ThreadId>>>,
@@ -243,12 +283,15 @@ async fn run_codex_tool_session_inner(
                     }
                     EventMsg::Error(err_event) => {
                         // Always respond in tools/call's expected shape, and include conversationId so the client can resume.
-                        let result = create_call_tool_result_with_thread_id(
+                        finish_tool_call(
                             thread_id,
+                            request_id.clone(),
                             err_event.message,
                             Some(true),
-                        );
-                        outgoing.send_response(request_id.clone(), result).await;
+                            outgoing.as_ref(),
+                            running_requests_id_to_codex_uuid.as_ref(),
+                        )
+                        .await;
                         break;
                     }
                     EventMsg::Warning(_)
@@ -305,15 +348,33 @@ async fn run_codex_tool_session_inner(
                         last_agent_message, ..
                     }) => {
                         let text = last_agent_message.unwrap_or_default();
-                        let result = create_call_tool_result_with_thread_id(
-                            thread_id, text, /*is_error*/ None,
-                        );
-                        outgoing.send_response(request_id.clone(), result).await;
-                        // unregister the id so we don't keep it in the map
-                        running_requests_id_to_codex_uuid
-                            .lock()
-                            .await
-                            .remove(&request_id);
+                        finish_tool_call(
+                            thread_id,
+                            request_id.clone(),
+                            text,
+                            /*is_error*/ None,
+                            outgoing.as_ref(),
+                            running_requests_id_to_codex_uuid.as_ref(),
+                        )
+                        .await;
+                        break;
+                    }
+                    EventMsg::TurnAborted(event) => {
+                        let reason = match event.reason {
+                            TurnAbortReason::Cancelled => "cancelled",
+                            TurnAbortReason::Interrupted => "interrupted",
+                            TurnAbortReason::Replaced => "replaced",
+                            TurnAbortReason::BudgetLimited => "budget limited",
+                        };
+                        finish_tool_call(
+                            thread_id,
+                            request_id.clone(),
+                            format!("Codex turn aborted: {reason}"),
+                            Some(true),
+                            outgoing.as_ref(),
+                            running_requests_id_to_codex_uuid.as_ref(),
+                        )
+                        .await;
                         break;
                     }
                     EventMsg::SessionConfigured(_) => {
@@ -358,7 +419,6 @@ async fn run_codex_tool_session_inner(
                     | EventMsg::TurnDiff(_)
                     | EventMsg::WebSearchBegin(_)
                     | EventMsg::WebSearchEnd(_)
-                    | EventMsg::TurnAborted(_)
                     | EventMsg::UserMessage(_)
                     | EventMsg::ShutdownComplete
                     | EventMsg::ImageGenerationBegin(_)
@@ -418,12 +478,15 @@ async fn run_codex_tool_session_inner(
                 }
             }
             Err(e) => {
-                let result = create_call_tool_result_with_thread_id(
+                finish_tool_call(
                     thread_id,
+                    request_id.clone(),
                     format!("Codex runtime error: {e}"),
                     Some(true),
-                );
-                outgoing.send_response(request_id.clone(), result).await;
+                    outgoing.as_ref(),
+                    running_requests_id_to_codex_uuid.as_ref(),
+                )
+                .await;
                 break;
             }
         }
@@ -433,7 +496,115 @@ async fn run_codex_tool_session_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::outgoing_message::OutgoingMessage;
     use pretty_assertions::assert_eq;
+    use protocol::protocol::ErrorEvent;
+    use protocol::protocol::TurnAbortedEvent;
+    use tokio::sync::mpsc;
+
+    struct ScriptedSession {
+        events: std::sync::Mutex<std::collections::VecDeque<ProtocolResult<Event>>>,
+    }
+
+    impl ScriptedSession {
+        fn new(events: Vec<ProtocolResult<Event>>) -> Self {
+            Self {
+                events: std::sync::Mutex::new(events.into()),
+            }
+        }
+    }
+
+    impl CodexToolSession for ScriptedSession {
+        fn next_event(&self) -> impl Future<Output = ProtocolResult<Event>> + Send + '_ {
+            std::future::ready(
+                self.events
+                    .lock()
+                    .expect("scripted events mutex poisoned")
+                    .pop_front()
+                    .expect("scripted event stream exhausted"),
+            )
+        }
+
+        fn submit(&self, _op: Op) -> impl Future<Output = ProtocolResult<String>> + Send + '_ {
+            std::future::ready(Ok("submission-id".to_string()))
+        }
+    }
+
+    fn event(msg: EventMsg) -> Event {
+        Event {
+            id: "event-1".to_string(),
+            msg,
+        }
+    }
+
+    async fn run_scripted_session(
+        events: Vec<ProtocolResult<Event>>,
+    ) -> (
+        RequestId,
+        ThreadId,
+        mpsc::UnboundedReceiver<OutgoingMessage>,
+        Arc<Mutex<HashMap<RequestId, ThreadId>>>,
+    ) {
+        let request_id = RequestId::Number(1);
+        let thread_id = ThreadId::new();
+        let (outgoing_tx, outgoing_rx) = mpsc::unbounded_channel();
+        let outgoing = OutgoingMessageSender::new(outgoing_tx);
+        let running_requests = Arc::new(Mutex::new(HashMap::from([(
+            request_id.clone(),
+            thread_id,
+        )])));
+
+        run_codex_tool_session_inner(
+            thread_id,
+            Arc::new(ScriptedSession::new(events)),
+            Arc::new(outgoing),
+            request_id.clone(),
+            Arc::clone(&running_requests),
+        )
+        .await;
+
+        (request_id, thread_id, outgoing_rx, running_requests)
+    }
+
+    async fn assert_error_response_and_cleanup(
+        request_id: RequestId,
+        thread_id: ThreadId,
+        mut outgoing_rx: mpsc::UnboundedReceiver<OutgoingMessage>,
+        running_requests: Arc<Mutex<HashMap<RequestId, ThreadId>>>,
+        expected_text: &str,
+    ) {
+        let response = loop {
+            let message = outgoing_rx
+                .recv()
+                .await
+                .expect("runner should send a terminal response");
+            match message {
+                OutgoingMessage::Notification(_) => continue,
+                OutgoingMessage::Response(response) => break response,
+                _ => panic!("expected terminal CallToolResult response"),
+            }
+        };
+        assert_eq!(response.id, request_id);
+        assert_eq!(
+            response.result,
+            json!({
+                "content": [{
+                    "type": "text",
+                    "text": expected_text,
+                }],
+                "structuredContent": {
+                    "threadId": thread_id,
+                    "content": expected_text,
+                },
+                "isError": true,
+            })
+        );
+        assert!(outgoing_rx.try_recv().is_err(), "unexpected extra response");
+        assert!(
+            !running_requests.lock().await.contains_key(&request_id),
+            "request id must be removed from the running request map"
+        );
+    }
 
     #[test]
     fn call_tool_result_includes_thread_id_in_structured_content() {
@@ -450,5 +621,64 @@ mod tests {
                 "content": "done",
             }))
         );
+    }
+
+    #[tokio::test]
+    async fn event_error_sends_response_and_removes_request() {
+        let (request_id, thread_id, outgoing_rx, running_requests) = run_scripted_session(vec![
+            Ok(event(EventMsg::Error(ErrorEvent {
+                message: "model failed".to_string(),
+                codex_error_info: None,
+            }))),
+        ])
+        .await;
+
+        assert_error_response_and_cleanup(
+            request_id,
+            thread_id,
+            outgoing_rx,
+            running_requests,
+            "model failed",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn next_event_error_sends_response_and_removes_request() {
+        let (request_id, thread_id, outgoing_rx, running_requests) = run_scripted_session(vec![Err(
+            protocol::error::ProtocolErr::InternalAgentDied,
+        )])
+        .await;
+
+        assert_error_response_and_cleanup(
+            request_id,
+            thread_id,
+            outgoing_rx,
+            running_requests,
+            "Codex runtime error: internal error; agent loop died unexpectedly",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn turn_aborted_sends_response_and_removes_request() {
+        let (request_id, thread_id, outgoing_rx, running_requests) = run_scripted_session(vec![
+            Ok(event(EventMsg::TurnAborted(TurnAbortedEvent {
+                turn_id: Some("turn-1".to_string()),
+                reason: TurnAbortReason::Cancelled,
+                completed_at: None,
+                duration_ms: None,
+            }))),
+        ])
+        .await;
+
+        assert_error_response_and_cleanup(
+            request_id,
+            thread_id,
+            outgoing_rx,
+            running_requests,
+            "Codex turn aborted: cancelled",
+        )
+        .await;
     }
 }
