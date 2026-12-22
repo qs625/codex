@@ -83,7 +83,7 @@ pub(crate) fn model_visible_specs(
     model_visible_specs_for_request(request)
 }
 
-pub(crate) fn model_visible_specs_for_request(request: TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
+fn model_visible_specs_for_request(request: TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
     let mut merged_specs = model_visible_nested_specs(&request);
     // When `exec` is available, every direct (i.e. already loaded) MCP tool
     // moves out of the top-level Responses tool list and is documented inside

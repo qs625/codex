@@ -76,7 +76,7 @@ use crate::support::plan_apply_patch;
 use crate::support::should_bypass_approval;
 
 const APPLY_PATCH_TOOL_NAME: &str = "apply_patch";
-pub(crate) const APPLY_PATCH_ARGUMENT_DIFF_BUFFER_INTERVAL: Duration = Duration::from_millis(500);
+const APPLY_PATCH_ARGUMENT_DIFF_BUFFER_INTERVAL: Duration = Duration::from_millis(500);
 
 struct RuntimeApplyPatchEnvironmentAdapter {
     inner: Arc<dyn ApplyPatchEnvironment>,
@@ -818,7 +818,7 @@ fn file_paths_for_action(action: &ApplyPatchAction) -> Vec<AbsolutePathBuf> {
     keys
 }
 
-pub(crate) fn write_permissions_for_paths(
+fn write_permissions_for_paths(
     file_paths: &[AbsolutePathBuf],
     file_system_sandbox_policy: &FileSystemSandboxPolicy,
     cwd: &AbsolutePathBuf,

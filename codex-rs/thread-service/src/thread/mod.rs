@@ -16,11 +16,11 @@ pub use native_creation_runtime::NativeThreadCreationRuntime;
 pub use native_creation_runtime::NativeThreadEnvironmentRuntime;
 pub use native_memory_startup_runtime::NativeMemoryStartupConfigRuntime;
 pub use native_steer_runtime::NativeThreadSteerRuntime;
-pub use thread_service_api::ThreadTurnContextOverrides;
-pub use thread_service_api::ThreadConfigSnapshot;
-pub use thread_service_api::ThreadCreatedEvent;
-pub use thread_service_api::ThreadRuntimeStatus;
-pub use thread_service_api::ThreadShutdownReport;
+pub(crate) use thread_service_api::ThreadTurnContextOverrides;
+pub(crate) use thread_service_api::ThreadConfigSnapshot;
+pub(crate) use thread_service_api::ThreadCreatedEvent;
+pub(crate) use thread_service_api::ThreadRuntimeStatus;
+pub(crate) use thread_service_api::ThreadShutdownReport;
 
 #[cfg(test)]
 pub(crate) use manager::ResumeThreadWithHistoryOptions;

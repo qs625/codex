@@ -168,7 +168,7 @@ fn build_session_permission_profile_update(
     None
 }
 
-pub fn model_provider_update_for_collaboration_mode(
+fn model_provider_update_for_collaboration_mode(
     explicit_model_provider: Option<String>,
     collaboration_mode_updated: bool,
     model: &str,
@@ -186,7 +186,7 @@ pub fn model_provider_update_for_collaboration_mode(
     providers.all(|other| other == provider).then_some(provider)
 }
 
-pub fn normalize_service_tier_update(service_tier: Option<String>) -> Option<String> {
+fn normalize_service_tier_update(service_tier: Option<String>) -> Option<String> {
     service_tier.map(|service_tier| {
         ServiceTier::from_request_value(&service_tier).map_or(service_tier, |service_tier| {
             service_tier.request_value().to_string()
@@ -212,7 +212,7 @@ pub fn resolve_session_service_tier(
 /// Explicit roots from the update win. Without explicit roots, a cwd-only
 /// update retargets an existing workspace root equal to the old cwd onto the
 /// new cwd so project-root permissions keep following the active workspace.
-pub fn retarget_workspace_roots_for_cwd_update(
+fn retarget_workspace_roots_for_cwd_update(
     current_cwd: &AbsolutePathBuf,
     next_cwd: &AbsolutePathBuf,
     current_workspace_roots: &[AbsolutePathBuf],
@@ -242,7 +242,7 @@ pub fn retarget_workspace_roots_for_cwd_update(
 
 /// Returns true when a cwd-only update should rederive the legacy permission
 /// profile against the new cwd.
-pub fn legacy_permission_profile_needs_cwd_rebind(
+fn legacy_permission_profile_needs_cwd_rebind(
     current_sandbox_policy: &SandboxPolicy,
     current_cwd: &AbsolutePathBuf,
     current_file_system_sandbox_policy: &FileSystemSandboxPolicy,
@@ -273,7 +273,7 @@ pub fn legacy_permission_profile_needs_cwd_rebind(
 
 /// Builds a permission profile by reprojecting a legacy sandbox policy against
 /// a cwd while preserving existing filesystem deny-read restrictions.
-pub fn legacy_permission_profile_for_cwd(
+fn legacy_permission_profile_for_cwd(
     sandbox_policy: &SandboxPolicy,
     cwd: &AbsolutePathBuf,
     preserve_deny_reads_from: &FileSystemSandboxPolicy,
@@ -294,7 +294,7 @@ pub fn legacy_permission_profile_for_cwd(
 
 /// Builds an active permission-profile projection from a requested profile
 /// while preserving deny-read restrictions from the current filesystem policy.
-pub fn permission_profile_preserving_deny_reads(
+fn permission_profile_preserving_deny_reads(
     permission_profile: &PermissionProfile,
     preserve_deny_reads_from: Option<&FileSystemSandboxPolicy>,
 ) -> PermissionProfile {
