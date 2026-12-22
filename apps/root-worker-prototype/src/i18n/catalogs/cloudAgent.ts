@@ -107,6 +107,8 @@ export const en = {
   cloudThreadSendBlockedConnecting: "The cloud instance is still connecting.",
   cloudThreadSendBlockedDisconnected:
     "The cloud connection is closed. Retry the connection before sending.",
+  cloudThreadSendBlockedFailed:
+    "Could not connect to the cloud instance. Retry the connection before sending.",
   cloudThreadSendBlockedUnconnected:
     "Not connected to the cloud instance. Retry the connection before sending.",
   connectionReasonUnreachable:
@@ -225,6 +227,7 @@ export const zhCN = {
   cloudThreadCreatingHint: "沙箱还在启动，运行后即可发送消息。",
   cloudThreadSendBlockedConnecting: "云端实例仍在连接中。",
   cloudThreadSendBlockedDisconnected: "云端连接已断开，请重试连接后再发送。",
+  cloudThreadSendBlockedFailed: "连接云端实例失败，请重试连接后再发送。",
   cloudThreadSendBlockedUnconnected: "尚未连接云端实例，请重试连接后再发送。",
   connectionReasonUnreachable: "无法连接云端实例，请检查网络后重试。",
   connectionReasonTimeout: "连接云端实例超时，请重试。",
