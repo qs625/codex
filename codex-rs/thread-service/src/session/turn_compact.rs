@@ -6,6 +6,7 @@ use crate::compact::run_inline_auto_compact_task;
 use crate::compact::run_inline_auto_compact_task_with_retained_suffix;
 use crate::state::InMemoryHistorySnapshot;
 use hooks::PendingInputRecord;
+use protocol::models::ResponseInputItem;
 use utils_output_truncation::approx_token_count;
 
 const MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS: usize = 64;
