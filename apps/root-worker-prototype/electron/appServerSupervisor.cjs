@@ -94,7 +94,6 @@ function createAppServerSupervisor({
   let escalated = false;
   let retryTimer = null;
   let healthyTimer = null;
-  let pendingFacts = null;
   let disposed = false;
 
   function clearRetryTimer() {
@@ -282,7 +281,6 @@ function createAppServerSupervisor({
       return { ok: false, escalated: true, reason: classification.reason };
     }
     attempts += 1;
-    pendingFacts = facts;
     if (attempts > maxAttempts) {
       await requestEscalation(
         facts,
@@ -298,17 +296,12 @@ function createAppServerSupervisor({
     disposed = true;
     clearRetryTimer();
     clearHealthyTimer();
-    pendingFacts = null;
   }
 
   return {
     handleExit,
     dispose,
     state,
-    classify: classifyAppServerExit,
-    get pendingFacts() {
-      return pendingFacts;
-    },
   };
 }
 

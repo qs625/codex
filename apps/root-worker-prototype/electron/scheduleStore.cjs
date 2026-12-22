@@ -64,7 +64,6 @@ class ScheduleStore {
       throw new Error("ScheduleStore requires a filePath");
     }
     const Database = DatabaseSync ?? require("node:sqlite").DatabaseSync;
-    this.filePath = filePath;
     this.now = now;
     this.generateId = generateId ?? defaultGenerateId;
     this.deliver = deliver ?? (() => false);

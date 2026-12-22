@@ -85,7 +85,6 @@ class InterAgentStore {
       throw new Error("InterAgentStore requires a filePath");
     }
     const Database = DatabaseSync ?? require("node:sqlite").DatabaseSync;
-    this.filePath = filePath;
     this.now = now;
     if (filePath !== ":memory:") {
       require("node:fs").mkdirSync(path.dirname(filePath), { recursive: true });

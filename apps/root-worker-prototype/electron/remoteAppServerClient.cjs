@@ -10,6 +10,15 @@
 
 const { errorMessage } = require("./errorMessage.cjs");
 const { handleRpcMessage } = require("./appServerRpcMessage.cjs");
+const {
+  notify: sharedNotify,
+  rejectPendingRequests: sharedRejectPendingRequests,
+  rejectServerRequest: sharedRejectServerRequest,
+  request: sharedRequest,
+  resetReadyPromise: sharedResetReadyPromise,
+  respondToServerRequest: sharedRespondToServerRequest,
+  sendRequest: sharedSendRequest,
+} = require("./appServerClientShared.cjs");
 
 const { EventEmitter } = require("node:events");
 
@@ -53,12 +62,7 @@ class RemoteAppServerClient extends EventEmitter {
   }
 
   resetReadyPromise() {
-    this.readyPromise = new Promise((resolve, reject) => {
-      this.readyResolve = resolve;
-      this.readyReject = reject;
-    });
-    // Callers that never await `ready()` must not crash on a connection error.
-    this.readyPromise.catch(() => {});
+    sharedResetReadyPromise(this, { suppressUnhandled: true });
   }
 
   async ready() {
@@ -191,10 +195,7 @@ class RemoteAppServerClient extends EventEmitter {
   }
 
   rejectPendingRequests(error) {
-    for (const pending of this.pending.values()) {
-      pending.reject(error);
-    }
-    this.pending.clear();
+    sharedRejectPendingRequests(this, error);
   }
 
   async stop(reason = "remote app-server stop requested") {
@@ -213,27 +214,19 @@ class RemoteAppServerClient extends EventEmitter {
   }
 
   async request(method, params) {
-    if (method !== "initialize") {
-      await this.ready();
-    }
-    return this.sendRequest(method, params);
+    return sharedRequest(this, method, params);
   }
 
   async notify(method, params) {
-    if (method !== "initialized") {
-      await this.ready();
-    }
-    this.write({ method, params });
+    return sharedNotify(this, method, params);
   }
 
   async respondToServerRequest(id, result) {
-    await this.ready();
-    this.write({ id, result });
+    return sharedRespondToServerRequest(this, id, result);
   }
 
   async rejectServerRequest(id, message, code = -32601) {
-    await this.ready();
-    this.write({ id, error: { code, message } });
+    return sharedRejectServerRequest(this, id, message, code);
   }
 
   async initialize() {
@@ -279,15 +272,8 @@ class RemoteAppServerClient extends EventEmitter {
   }
 
   sendRequest(method, params) {
-    const id = this.nextRequestId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      try {
-        this.write({ id, method, params });
-      } catch (error) {
-        this.pending.delete(id);
-        reject(error);
-      }
+    return sharedSendRequest(this, method, params, {
+      removePendingOnWriteError: true,
     });
   }
 
