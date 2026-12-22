@@ -1,10 +1,13 @@
 use crate::AgentMetadata;
 use crate::AgentMode;
+#[cfg(any(test, feature = "test-support"))]
 use crate::SpawnReservation;
 use protocol::ThreadId;
 use protocol::error::ProtocolErr;
 use protocol::protocol::AgentStatus;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::protocol::SessionSource;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::protocol::SubAgentSource;
 use protocol::protocol::ThreadLifecycleFinalStatus;
 use protocol::protocol::ThreadLifecycleStatus;
@@ -12,6 +15,7 @@ use protocol::protocol::ThreadLifecycleWaitReason;
 use protocol::protocol::TurnEnvironmentSelection;
 use std::collections::HashMap;
 
+#[cfg(any(test, feature = "test-support"))]
 const AGENT_NAMES: &str = include_str!("agent_names.txt");
 
 #[derive(Clone, Debug, Default)]
@@ -53,6 +57,7 @@ pub struct ThreadLifecycleInputs {
     pub persisted_final_agent_status: Option<AgentStatus>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub struct ThreadSpawnPlanInput<'a> {
     pub agent_role: Option<String>,
     pub agent_mode: AgentMode,
@@ -60,6 +65,7 @@ pub struct ThreadSpawnPlanInput<'a> {
     pub preferred_agent_nickname: Option<&'a str>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub fn default_agent_nickname_list() -> Vec<&'static str> {
     AGENT_NAMES
         .lines()
@@ -68,6 +74,7 @@ pub fn default_agent_nickname_list() -> Vec<&'static str> {
         .collect()
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub fn agent_nickname_candidates(configured_candidates: Option<&[String]>) -> Vec<String> {
     if let Some(candidates) = configured_candidates {
         return candidates.to_vec();
@@ -79,6 +86,7 @@ pub fn agent_nickname_candidates(configured_candidates: Option<&[String]>) -> Ve
         .collect()
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub fn prepare_thread_spawn_plan(
     reservation: &mut SpawnReservation,
     input: ThreadSpawnPlanInput<'_>,
@@ -206,7 +214,7 @@ pub fn normalized_thread_lifecycle_from_inputs(
     }
 }
 
-pub fn thread_lifecycle_is_active(lifecycle: &ThreadLifecycleStatus) -> bool {
+fn thread_lifecycle_is_active(lifecycle: &ThreadLifecycleStatus) -> bool {
     matches!(
         lifecycle,
         ThreadLifecycleStatus::Initializing
@@ -215,7 +223,7 @@ pub fn thread_lifecycle_is_active(lifecycle: &ThreadLifecycleStatus) -> bool {
     )
 }
 
-pub fn thread_lifecycle_from_final_agent_status(status: AgentStatus) -> ThreadLifecycleStatus {
+fn thread_lifecycle_from_final_agent_status(status: AgentStatus) -> ThreadLifecycleStatus {
     match status {
         AgentStatus::Completed(last_agent_message) => ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::Completed { last_agent_message },

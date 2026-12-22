@@ -144,13 +144,6 @@ impl AgentRegistry {
         active_agents.agents.get(&thread_id).cloned()
     }
 
-    pub fn registered_agents(&self) -> Vec<AgentMetadata> {
-        self.active_agents
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .registered_agents()
-    }
-
     pub fn agent_is_unavailable(&self, thread_id: ThreadId) -> bool {
         self.active_agents
             .lock()
@@ -213,29 +206,6 @@ impl AgentRegistry {
         }
     }
 
-    pub fn extend_agent_subtree_deletion(
-        &self,
-        claimed_thread_ids: &[ThreadId],
-        thread_ids: &[ThreadId],
-    ) -> AgentSubtreeDeletionAdmission {
-        let claimed = claimed_thread_ids.iter().copied().collect::<HashSet<_>>();
-        let mut active_agents = self
-            .active_agents
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if thread_ids.iter().any(|thread_id| {
-            active_agents.deleted_agent_ids.contains(thread_id)
-                || (active_agents.deleting_agent_ids.contains(thread_id)
-                    && !claimed.contains(thread_id))
-        }) {
-            return AgentSubtreeDeletionAdmission::Conflict;
-        }
-        active_agents
-            .deleting_agent_ids
-            .extend(thread_ids.iter().copied());
-        AgentSubtreeDeletionAdmission::Started
-    }
-
     pub fn finish_agent_subtree_deletion(&self, thread_ids: &[ThreadId]) {
         let deleted_agent_ids = thread_ids.iter().copied().collect::<HashSet<_>>();
         let removed_count = {
@@ -292,6 +262,7 @@ impl AgentRegistry {
         Ok(true)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn register_agent_metadata(&self, agent_metadata: AgentMetadata) -> Result<()> {
         self.register_agent_metadata_with_outcome(agent_metadata)
             .map(|_| ())
@@ -478,19 +449,6 @@ impl ActiveAgents {
     fn agent_is_unavailable(&self, thread_id: ThreadId) -> bool {
         self.deleting_agent_ids.contains(&thread_id) || self.deleted_agent_ids.contains(&thread_id)
     }
-
-    fn registered_agents(&self) -> Vec<AgentMetadata> {
-        self.agents
-            .values()
-            .filter(|metadata| {
-                metadata.agent_id.is_some_and(|thread_id| {
-                    !self.agent_is_unavailable(thread_id)
-                        && !metadata.agent_path.as_ref().is_some_and(AgentPath::is_root)
-                })
-            })
-            .cloned()
-            .collect()
-    }
 }
 
 pub struct SpawnReservation {
@@ -520,6 +478,7 @@ impl RegisteredAgentCountReservation {
         self.active = false;
     }
 
+    #[cfg(test)]
     pub fn commit_for_parent(&mut self, parent_thread_id: ThreadId) -> bool {
         let mut active_agents = self
             .state
@@ -598,32 +557,14 @@ impl SpawnReservation {
         Ok(agent_nickname)
     }
 
-    pub fn commit(self, agent_metadata: AgentMetadata) -> Result<bool> {
-        self.commit_with_parent_guard(agent_metadata, None)
-    }
-
-    pub fn commit_for_parent(
-        self,
-        agent_metadata: AgentMetadata,
-        parent_thread_id: ThreadId,
-    ) -> Result<bool> {
-        self.commit_with_parent_guard(agent_metadata, Some(parent_thread_id))
-    }
-
-    fn commit_with_parent_guard(
-        mut self,
-        mut agent_metadata: AgentMetadata,
-        _parent_thread_id: Option<ThreadId>,
-    ) -> Result<bool> {
+    pub fn commit(mut self, mut agent_metadata: AgentMetadata) -> Result<bool> {
         agent_metadata.counted = true;
         let registered = self
             .state
             .register_agent_metadata_with_outcome(agent_metadata)?;
+        self.reserved_agent_nickname = None;
         if registered {
-            self.reserved_agent_nickname = None;
             self.active = false;
-        } else {
-            self.reserved_agent_nickname = None;
         }
         Ok(registered)
     }

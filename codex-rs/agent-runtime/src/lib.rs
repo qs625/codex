@@ -12,10 +12,12 @@ pub use control_plan::LiveAgent;
 pub use control_plan::LiveAgentShutdownAction;
 pub use control_plan::SpawnAgentOptions;
 pub use control_plan::ThreadLifecycleInputs;
+#[cfg(any(test, feature = "test-support"))]
 pub use control_plan::ThreadSpawnPlanInput;
 pub use control_plan::agent_thread_is_active_from_inputs;
 pub use control_plan::live_agent_shutdown_action;
 pub use control_plan::normalized_thread_lifecycle_from_inputs;
+#[cfg(any(test, feature = "test-support"))]
 pub use control_plan::prepare_thread_spawn_plan;
 pub use control_plan::should_ignore_descendant_shutdown_error;
 pub use control_plan::should_release_agent_after_thread_request_error;
