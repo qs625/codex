@@ -55,7 +55,7 @@ pub(crate) fn create_call_tool_result_with_thread_id(
 ///
 /// On completion (success or error) the function sends the appropriate
 /// `tools/call` response so the LLM can continue the conversation.
-pub async fn run_codex_tool_session(
+pub(crate) async fn run_codex_tool_session(
     id: RequestId,
     initial_prompt: String,
     config: CodexConfig,
@@ -134,7 +134,7 @@ pub async fn run_codex_tool_session(
     .await;
 }
 
-pub async fn run_codex_tool_session_reply(
+pub(crate) async fn run_codex_tool_session_reply(
     thread_id: ThreadId,
     thread: Arc<SessionThread>,
     outgoing: Arc<OutgoingMessageSender>,

@@ -4388,55 +4388,6 @@ async fn list_threads_search_repairs_stale_state_db_hits_before_returning() -> s
     Ok(())
 }
 
-#[tokio::test]
-async fn resume_candidate_matches_cwd_reads_latest_turn_context() -> std::io::Result<()> {
-    let home = TempDir::new().expect("temp dir");
-    let stale_cwd = home.path().join("stale");
-    let latest_cwd = home.path().join("latest");
-    fs::create_dir_all(&stale_cwd)?;
-    fs::create_dir_all(&latest_cwd)?;
-
-    let path = write_session_file(home.path(), "2025-01-03T13-00-00", Uuid::from_u128(9012))?;
-    let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
-    let turn_context = RolloutLine {
-        timestamp: "2025-01-03T13:00:01Z".to_string(),
-        item: RolloutItem::TurnContext(TurnContextItem {
-            turn_id: Some("turn-1".to_string()),
-            trace_id: None,
-            cwd: latest_cwd.clone(),
-            current_date: None,
-            timezone: None,
-            approval_policy: AskForApproval::Never,
-            sandbox_policy: SandboxPolicy::new_read_only_policy(),
-            permission_profile: None,
-            network: None,
-            file_system_sandbox_policy: None,
-            model: "test-model".to_string(),
-            personality: None,
-            collaboration_mode: None,
-            effort: None,
-            summary: ReasoningSummaryConfig::Auto,
-            user_instructions: None,
-            developer_instructions: None,
-            init_context_snapshot: None,
-            final_output_json_schema: None,
-            truncation_policy: None,
-        }),
-    };
-    writeln!(file, "{}", serde_json::to_string(&turn_context)?)?;
-
-    assert!(
-        resume_candidate_matches_cwd(
-            path.as_path(),
-            Some(stale_cwd.as_path()),
-            latest_cwd.as_path(),
-            "test-provider",
-        )
-        .await
-    );
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // TurnContext init-context dedup on resume
 // ---------------------------------------------------------------------------

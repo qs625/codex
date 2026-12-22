@@ -234,73 +234,12 @@ fn emit_startup_warning(message: &str) {
     }
 }
 
-/// Open the DB if it exists and its startup backfill has already completed.
-///
-/// Unlike [`init`], this helper does not run rollout backfill. It is for
-/// optional local reads from non-owning contexts such as remote app-server mode.
-pub async fn get_state_db(config: &impl RolloutConfigView) -> Option<StateDbHandle> {
-    let state_path = state::state_db_path(config.sqlite_home());
-    if !tokio::fs::try_exists(&state_path).await.unwrap_or(false) {
-        state::record_fallback(
-            "get_state_db",
-            "db_unavailable",
-            /*telemetry_override*/ None,
-        );
-        return None;
-    }
-    let runtime = match state::StateRuntime::init(
-        config.sqlite_home().to_path_buf(),
-        config.model_provider_id().to_string(),
-    )
-    .await
-    {
-        Ok(runtime) => runtime,
-        Err(_) => {
-            state::record_fallback("get_state_db", "db_error", /*telemetry_override*/ None);
-            return None;
-        }
-    };
-    require_backfill_complete(runtime, config.sqlite_home())
-        .await
-        .map(|runtime| runtime as StateDbHandle)
-}
-
 /// Build a SQLite telemetry recorder backed by a metrics sink.
 pub fn sqlite_telemetry_recorder(
     metrics: std::sync::Arc<dyn metrics_api::MetricsSink>,
     originator: &str,
 ) -> state::DbTelemetryHandle {
     sqlite_metrics::recorder(metrics, originator)
-}
-
-async fn require_backfill_complete(
-    runtime: std::sync::Arc<state::StateRuntime>,
-    codex_home: &Path,
-) -> Option<std::sync::Arc<state::StateRuntime>> {
-    match runtime.get_backfill_state().await {
-        Ok(state) if state.status == state::BackfillStatus::Complete => Some(runtime),
-        Ok(state) => {
-            warn!(
-                "state db backfill not complete at {} (status: {})",
-                codex_home.display(),
-                state.status.as_str()
-            );
-            state::record_fallback(
-                "get_state_db",
-                "backfill_incomplete",
-                /*telemetry_override*/ None,
-            );
-            None
-        }
-        Err(err) => {
-            warn!(
-                "failed to read backfill state at {}: {err}",
-                codex_home.display()
-            );
-            state::record_fallback("get_state_db", "db_error", /*telemetry_override*/ None);
-            None
-        }
-    }
 }
 
 fn cursor_to_anchor(cursor: Option<&Cursor>) -> Option<Anchor> {

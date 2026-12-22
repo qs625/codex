@@ -46,14 +46,12 @@ use super::list::ThreadsPage;
 use super::list::get_threads;
 use super::list::get_threads_in_root;
 use super::list::resume_head_line_is_inert;
-use super::metadata;
 use crate::config::RolloutConfigView;
 use crate::default_client::originator;
 use crate::state_db;
 use crate::state_db::StateDbHandle;
 use git_info::collect_git_info;
 use git_info::get_git_repo_root;
-use utils_absolute_path as path_utils;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::GitInfo as ProtocolGitInfo;
 #[cfg(any(test, feature = "test-support"))]
@@ -632,87 +630,6 @@ impl RolloutRecorder {
             page_size,
             sort_key,
         ))
-    }
-
-    /// Find the newest recorded thread path, optionally filtering to a matching cwd.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn find_latest_thread_path(
-        state_db_ctx: Option<StateDbHandle>,
-        config: &impl RolloutConfigView,
-        page_size: usize,
-        cursor: Option<&Cursor>,
-        sort_key: ThreadSortKey,
-        allowed_sources: &[SessionSource],
-        model_providers: Option<&[String]>,
-        default_provider: &str,
-        filter_cwd: Option<&Path>,
-    ) -> std::io::Result<Option<PathBuf>> {
-        let codex_home = config.codex_home();
-        let cwd_filter = filter_cwd.map(Path::to_path_buf);
-        let mut fallback_reason = state_db_ctx.is_none().then_some("db_unavailable");
-        if state_db_ctx.is_some() {
-            let mut db_cursor = cursor.cloned();
-            loop {
-                let Some(db_page) = state_db::list_threads_db(
-                    state_db_ctx.as_deref(),
-                    codex_home,
-                    page_size,
-                    db_cursor.as_ref(),
-                    sort_key,
-                    SortDirection::Desc,
-                    allowed_sources,
-                    model_providers,
-                    cwd_filter.as_ref().map(std::slice::from_ref),
-                    /*archived*/ false,
-                    /*search_term*/ None,
-                    /*validate_rollout_paths*/ true,
-                )
-                .await
-                else {
-                    fallback_reason = Some("db_error");
-                    break;
-                };
-                if let Some(path) =
-                    select_resume_path_from_db_page(&db_page, filter_cwd, default_provider).await
-                {
-                    return Ok(Some(path));
-                }
-                db_cursor = db_page.next_anchor.map(Into::into);
-                if db_cursor.is_none() {
-                    fallback_reason = Some("missing_row");
-                    break;
-                }
-            }
-        }
-        if let Some(reason) = fallback_reason {
-            state::record_fallback(
-                "find_latest_thread_path",
-                reason,
-                /*telemetry_override*/ None,
-            );
-        }
-
-        let mut cursor = cursor.cloned();
-        loop {
-            let page = get_threads(
-                codex_home,
-                page_size,
-                cursor.as_ref(),
-                sort_key,
-                allowed_sources,
-                model_providers,
-                cwd_filter.as_ref().map(std::slice::from_ref),
-                default_provider,
-            )
-            .await?;
-            if let Some(path) = select_resume_path(&page, filter_cwd, default_provider).await {
-                return Ok(Some(path));
-            }
-            cursor = page.next_cursor;
-            if cursor.is_none() {
-                return Ok(None);
-            }
-        }
     }
 
     /// Attempt to create a new [`RolloutRecorder`].
@@ -4292,87 +4209,6 @@ fn thread_item_from_state_metadata(item: state_api::ThreadMetadata) -> ThreadIte
         created_at: Some(item.created_at.to_rfc3339_opts(SecondsFormat::Secs, true)),
         updated_at: Some(item.updated_at.to_rfc3339_opts(SecondsFormat::Millis, true)),
     }
-}
-
-async fn select_resume_path(
-    page: &ThreadsPage,
-    filter_cwd: Option<&Path>,
-    default_provider: &str,
-) -> Option<PathBuf> {
-    match filter_cwd {
-        Some(cwd) => {
-            for item in &page.items {
-                if resume_candidate_matches_cwd(
-                    item.path.as_path(),
-                    item.cwd.as_deref(),
-                    cwd,
-                    default_provider,
-                )
-                .await
-                {
-                    return Some(item.path.clone());
-                }
-            }
-            None
-        }
-        None => page.items.first().map(|item| item.path.clone()),
-    }
-}
-
-async fn resume_candidate_matches_cwd(
-    rollout_path: &Path,
-    cached_cwd: Option<&Path>,
-    cwd: &Path,
-    default_provider: &str,
-) -> bool {
-    if cached_cwd.is_some_and(|session_cwd| cwd_matches(session_cwd, cwd)) {
-        return true;
-    }
-
-    if let Ok((items, _, _)) = RolloutRecorder::load_rollout_items(rollout_path).await
-        && let Some(latest_turn_context_cwd) = items.iter().rev().find_map(|item| match item {
-            RolloutItem::TurnContext(turn_context) => Some(turn_context.cwd.as_path()),
-            RolloutItem::SessionMeta(_)
-            | RolloutItem::ResponseItem(_)
-            | RolloutItem::Compacted(_)
-            | RolloutItem::EventMsg(_) => None,
-        })
-    {
-        return cwd_matches(latest_turn_context_cwd, cwd);
-    }
-
-    metadata::extract_metadata_from_rollout(rollout_path, default_provider)
-        .await
-        .is_ok_and(|outcome| cwd_matches(outcome.metadata.cwd.as_path(), cwd))
-}
-
-async fn select_resume_path_from_db_page(
-    page: &state_api::ThreadsPage,
-    filter_cwd: Option<&Path>,
-    default_provider: &str,
-) -> Option<PathBuf> {
-    match filter_cwd {
-        Some(cwd) => {
-            for item in &page.items {
-                if resume_candidate_matches_cwd(
-                    item.rollout_path.as_path(),
-                    Some(item.cwd.as_path()),
-                    cwd,
-                    default_provider,
-                )
-                .await
-                {
-                    return Some(item.rollout_path.clone());
-                }
-            }
-            None
-        }
-        None => page.items.first().map(|item| item.rollout_path.clone()),
-    }
-}
-
-fn cwd_matches(session_cwd: &Path, cwd: &Path) -> bool {
-    path_utils::paths_match_after_normalization(session_cwd, cwd)
 }
 
 #[cfg(test)]
