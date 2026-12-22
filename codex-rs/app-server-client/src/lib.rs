@@ -57,47 +57,6 @@ use tokio::time::timeout;
 use toml::Value as TomlValue;
 use tracing::warn;
 
-/// Transitional access to embedded thread runtime types.
-///
-/// New client behavior should prefer the app-server protocol methods. This
-/// module exists so clients can remove a direct legacy runtime dependency
-/// while legacy startup/config paths are migrated to RPCs.
-pub mod legacy_core {
-    pub use permissions_service::check_execpolicy_for_warnings;
-    pub use permissions_service::format_exec_policy_error_with_source;
-    pub use sandboxing::grant_read_root_non_elevated;
-    pub use thread_service::DEFAULT_AGENTS_MD_FILENAME;
-    pub use thread_service::LOCAL_AGENTS_MD_FILENAME;
-
-    pub mod config {
-        pub use thread_service::config::*;
-
-        pub mod edit {
-            pub use thread_service::config::edit::*;
-        }
-    }
-
-    pub mod connectors {
-        pub use mcp_service::*;
-    }
-
-    pub mod otel_init {
-        pub use otel_init::*;
-    }
-
-    pub mod personality_migration {
-        pub use thread_service::personality_migration::*;
-    }
-
-    pub mod util {
-        pub use thread_service::util::*;
-    }
-
-    pub mod windows_sandbox {
-        pub use sandboxing::*;
-    }
-}
-
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn event_requires_delivery(event: &InProcessServerEvent) -> bool {
