@@ -112,6 +112,15 @@ async fn initialized_mcp_without_api_key(codex_home: &Path) -> Result<McpProcess
     Ok(mcp)
 }
 
+async fn initialized_mcp_with_chatgpt_auth(codex_home: &Path) -> Result<McpProcess> {
+    write_chatgpt_auth(
+        codex_home,
+        ChatGptAuthFixture::new("chatgpt-access-token").plan_type("pro"),
+        AuthCredentialsStoreMode::File,
+    )?;
+    initialized_mcp_without_api_key(codex_home).await
+}
+
 async fn read_response<T: DeserializeOwned>(mcp: &mut McpProcess, request_id: i64) -> Result<T> {
     let response: JSONRPCResponse = timeout(
         DEFAULT_TIMEOUT,
@@ -298,7 +307,7 @@ provider = "openai"
 context_window = 500000
 "#,
     )?;
-    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
+    let mut mcp = initialized_mcp_with_chatgpt_auth(codex_home.path()).await?;
 
     let error = list_models_error(&mut mcp).await?;
     assert!(
@@ -316,7 +325,7 @@ context_window = 500000
 async fn list_models_returns_all_models_with_large_limit() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
-    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
+    let mut mcp = initialized_mcp_with_chatgpt_auth(codex_home.path()).await?;
 
     let ModelListResponse {
         data: items,
@@ -418,7 +427,7 @@ base_url = "https://example.invalid/v1"
 env_key = "CORP_API_KEY"
 "#,
     )?;
-    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
+    let mut mcp = initialized_mcp_with_chatgpt_auth(codex_home.path()).await?;
 
     let ModelListResponse {
         data: items,
@@ -546,7 +555,7 @@ env_key = "CORP_API_KEY"
             openai_model.model
         ),
     )?;
-    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
+    let mut mcp = initialized_mcp_with_chatgpt_auth(codex_home.path()).await?;
 
     let ModelListResponse {
         data: items,
@@ -611,7 +620,7 @@ model_provider = "openai"
             configured_model.model
         ),
     )?;
-    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
+    let mut mcp = initialized_mcp_with_chatgpt_auth(codex_home.path()).await?;
 
     let ModelListResponse { data: items, .. } =
         list_models(&mut mcp, Some(100), None, None).await?;
@@ -630,7 +639,7 @@ model_provider = "openai"
 async fn list_models_includes_hidden_models() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
-    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
+    let mut mcp = initialized_mcp_with_chatgpt_auth(codex_home.path()).await?;
 
     let ModelListResponse {
         data: items,
@@ -888,10 +897,130 @@ context_window = 640000
 }
 
 #[tokio::test]
+async fn list_models_hides_unauthenticated_openai_and_keeps_other_provider_catalog() -> Result<()> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "models": [
+                {
+                    "slug": "DeepSeek-V4.1-Flash-1214",
+                    "display_name": "DeepSeek-V4.1-Flash-1214",
+                    "description": "proxy model",
+                    "default_reasoning_level": "high",
+                    "supported_reasoning_levels": [
+                        {"effort": "low", "description": "low"},
+                        {"effort": "medium", "description": "medium"},
+                        {"effort": "high", "description": "high"}
+                    ],
+                    "shell_type": "shell_command",
+                    "visibility": "list",
+                    "supported_in_api": true,
+                    "priority": 1,
+                    "availability_nux": null,
+                    "upgrade": null,
+                    "base_instructions": "",
+                    "supports_reasoning_summaries": true,
+                    "default_reasoning_summary": "auto",
+                    "support_verbosity": false,
+                    "default_verbosity": null,
+                    "apply_patch_tool_type": null,
+                    "web_search_tool_type": "text",
+                    "truncation_policy": {"mode": "tokens", "limit": 10_000},
+                    "supports_parallel_tool_calls": true,
+                    "context_window": 200_000,
+                    "max_context_window": 1_000_000,
+                    "input_modalities": ["text", "image"],
+                    "experimental_supported_tools": []
+                }
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join("config.toml"),
+        format!(
+            r#"
+model = "DeepSeek-V4.1-Flash-1214"
+model_provider = "traex"
+
+[model_providers.traex]
+name = "traex"
+base_url = "{}"
+wire_api = "responses"
+env_key = "MORPHEUS_MODEL_TOKEN"
+"#,
+            server.uri()
+        ),
+    )?;
+    let mut mcp =
+        McpProcess::new_with_env(
+            codex_home.path(),
+            &[
+                ("OPENAI_API_KEY", None),
+                ("MORPHEUS_MODEL_TOKEN", Some("proxy-token")),
+            ],
+        )
+        .await?;
+    timeout(DEFAULT_TIMEOUT, mcp.initialize()).await??;
+
+    let ModelListResponse { data: items, .. } =
+        list_models(&mut mcp, Some(100), None, None).await?;
+
+    assert!(
+        items
+            .iter()
+            .all(|item| item.model_provider.as_deref() != Some("openai")),
+        "an unauthenticated sandbox must not expose the built-in openai group: {items:?}"
+    );
+    let traex = items
+        .iter()
+        .find(|item| item.model == "DeepSeek-V4.1-Flash-1214")
+        .expect("model-proxy catalog should be listed");
+    assert_eq!(traex.model_provider.as_deref(), Some("traex"));
+    assert_eq!(traex.context_window, Some(200_000));
+    assert_eq!(traex.max_context_window, Some(1_000_000));
+    assert_eq!(
+        traex
+            .supported_reasoning_efforts
+            .iter()
+            .map(|effort| effort.reasoning_effort.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            ReasoningEffort::LOW,
+            ReasoningEffort::MEDIUM,
+            ReasoningEffort::HIGH
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_models_keeps_openai_group_when_chatgpt_authenticated() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    write_models_cache(codex_home.path())?;
+    let mut mcp = initialized_mcp_with_chatgpt_auth(codex_home.path()).await?;
+
+    let ModelListResponse { data: items, .. } =
+        list_models(&mut mcp, Some(100), None, None).await?;
+
+    assert!(
+        items
+            .iter()
+            .any(|item| item.model_provider.as_deref() == Some("openai")),
+        "a ChatGPT-authenticated client must keep the openai group"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn list_models_pagination_works() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
-    let mut mcp = init_mcp(codex_home.path(), DEFAULT_TIMEOUT).await?;
+    let mut mcp = initialized_mcp_with_chatgpt_auth(codex_home.path()).await?;
 
     let ModelListResponse {
         data: expected_models,
