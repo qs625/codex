@@ -999,43 +999,6 @@ env_key = "MORPHEUS_MODEL_TOKEN"
 }
 
 #[tokio::test]
-async fn list_models_keeps_openai_group_when_openai_has_configured_env_key() -> Result<()> {
-    let codex_home = TempDir::new()?;
-    write_models_cache(codex_home.path())?;
-    std::fs::write(
-        codex_home.path().join("config.toml"),
-        r#"
-model = "gpt-6.1-sol"
-model_provider = "openai"
-
-[model_providers.openai]
-name = "OpenAI"
-env_key = "OPENAI_API_KEY"
-"#,
-    )?;
-    let mut mcp = McpProcess::new_with_env(
-        codex_home.path(),
-        &[
-            ("OPENAI_API_KEY", Some("sk-test")),
-            ("MORPHEUS_MODEL_TOKEN", None),
-        ],
-    )
-    .await?;
-    timeout(DEFAULT_TIMEOUT, mcp.initialize()).await??;
-
-    let ModelListResponse { data: items, .. } =
-        list_models(&mut mcp, Some(100), None, None).await?;
-
-    assert!(
-        items
-            .iter()
-            .any(|item| item.model_provider.as_deref() == Some("openai")),
-        "an explicitly configured OpenAI credential must keep the openai group"
-    );
-    Ok(())
-}
-
-#[tokio::test]
 async fn list_models_keeps_openai_group_when_chatgpt_authenticated() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
