@@ -16,10 +16,10 @@ const PENDING_SPAWN_POLL_INTERVAL_MS = 2_000;
 const PENDING_SPAWN_POLL_MAX_MS = 5 * 60_000;
 
 type PendingSpawnPollResult =
-  | { kind: "settled"; threadId: string; instance: CloudAgentInstance }
-  | { kind: "timeout"; threadId: string }
-  | { kind: "error"; threadId: string; failure: CloudAgentFailure }
-  | { kind: "cancelled"; threadId: string };
+  | { kind: "settled"; instance: CloudAgentInstance }
+  | { kind: "timeout" }
+  | { kind: "error"; failure: CloudAgentFailure }
+  | { kind: "cancelled" };
 
 export type PendingSpawnPollOptions = {
   intervalMs?: number;
@@ -56,7 +56,7 @@ export async function pollPendingSpawnInstance(
 ): Promise<PendingSpawnPollResult> {
   const id = threadId.trim();
   if (!id) {
-    return { kind: "cancelled", threadId: id };
+    return { kind: "cancelled" };
   }
   const intervalMs = options.intervalMs ?? PENDING_SPAWN_POLL_INTERVAL_MS;
   const maxMs = options.maxMs ?? PENDING_SPAWN_POLL_MAX_MS;
@@ -67,28 +67,28 @@ export async function pollPendingSpawnInstance(
 
   for (;;) {
     if (signal?.aborted) {
-      return { kind: "cancelled", threadId: id };
+      return { kind: "cancelled" };
     }
     const remaining = deadline - now();
     if (remaining <= 0) {
-      return { kind: "timeout", threadId: id };
+      return { kind: "timeout" };
     }
     await sleep(Math.min(intervalMs, remaining), signal);
     if (signal?.aborted) {
-      return { kind: "cancelled", threadId: id };
+      return { kind: "cancelled" };
     }
     const result = await api.getInstance(id);
     if (signal?.aborted) {
-      return { kind: "cancelled", threadId: id };
+      return { kind: "cancelled" };
     }
     if (!result.ok) {
-      return { kind: "error", threadId: id, failure: result };
+      return { kind: "error", failure: result };
     }
     if (result.data.status !== "pending") {
-      return { kind: "settled", threadId: id, instance: result.data };
+      return { kind: "settled", instance: result.data };
     }
     if (now() >= deadline) {
-      return { kind: "timeout", threadId: id };
+      return { kind: "timeout" };
     }
   }
 }
