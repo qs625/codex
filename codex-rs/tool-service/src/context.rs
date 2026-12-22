@@ -15,25 +15,6 @@ pub(crate) struct TypedToolSpecRequest<'a> {
     pub(crate) params: tool_service_api::ToolServiceParams<'a>,
 }
 
-impl Clone for TypedToolSpecRequest<'_> {
-    fn clone(&self) -> Self {
-        Self {
-            config: self.config,
-            session_capability: self.session_capability.clone(),
-            session: Arc::clone(&self.session),
-            approval_session: Arc::clone(&self.approval_session),
-            session_command_state: Arc::clone(&self.session_command_state),
-            session_command_interaction: Arc::clone(&self.session_command_interaction),
-            turn: Arc::clone(&self.turn),
-            params: tool_service_api::ToolServiceParams {
-                mcp_tools: self.params.mcp_tools,
-                deferred_mcp_tools: self.params.deferred_mcp_tools,
-                dynamic_tools: self.params.dynamic_tools,
-            },
-        }
-    }
-}
-
 impl<'a> TypedToolSpecRequest<'a> {
     pub(crate) fn from_request(request: ToolSpecRequest<'a>) -> TypedToolSpecRequest<'a> {
         TypedToolSpecRequest {

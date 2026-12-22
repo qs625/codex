@@ -110,6 +110,7 @@ mod session_capability;
 mod state;
 mod tasks;
 mod tool_dispatch_trace;
+#[cfg(test)]
 mod tool_output_utils;
 mod turn_context_item;
 mod turn_metadata;

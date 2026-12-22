@@ -69,7 +69,7 @@ impl ToolService {
 
 impl ToolServiceApi for ToolService {
     fn model_visible_specs(&self, request: ToolSpecRequest<'_>) -> Vec<tool_service_api::ToolSpec> {
-        domains::model_visible_specs(self, Self::typed_request(request))
+        domains::model_visible_specs(Self::typed_request(request))
     }
 
     fn create_diff_consumer(
@@ -77,12 +77,12 @@ impl ToolServiceApi for ToolService {
         request: ToolDiffConsumerRequest<'_>,
     ) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> {
         let tool_request = Self::typed_request(request.tool);
-        domains::create_diff_consumer(self, tool_request, request.tool_name)
+        domains::create_diff_consumer(tool_request, request.tool_name)
     }
 
     fn tool_supports_parallel(&self, request: ToolParallelRequest<'_>) -> bool {
         let tool_request = Self::typed_request(request.tool);
-        domains::supports_parallel(self, tool_request, request.call)
+        domains::supports_parallel(tool_request, request.call)
     }
 
     fn tool_is_terminal_control(&self, _request: ToolParallelRequest<'_>) -> bool {

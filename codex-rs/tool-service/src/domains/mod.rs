@@ -17,7 +17,6 @@ use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
 use tool_service_api::ToolSpec;
 
-use crate::ToolService;
 use crate::context::TypedToolSpecRequest;
 
 /// `ToolService` 内部的按-domain 直分发骨架。
@@ -76,10 +75,7 @@ pub(crate) fn classify_tool_name(
     }
 }
 
-pub(crate) fn model_visible_specs(
-    _service: &ToolService,
-    request: TypedToolSpecRequest<'_>,
-) -> Vec<ToolSpec> {
+pub(crate) fn model_visible_specs(request: TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
     model_visible_specs_for_request(request)
 }
 
@@ -163,7 +159,6 @@ pub(crate) fn model_visible_nested_specs(request: &TypedToolSpecRequest<'_>) -> 
 }
 
 pub(crate) fn create_diff_consumer(
-    _service: &ToolService,
     request: TypedToolSpecRequest<'_>,
     tool_name: &ToolName,
 ) -> Option<Box<dyn ErasedToolArgumentDiffConsumer>> {
@@ -173,11 +168,7 @@ pub(crate) fn create_diff_consumer(
     }
 }
 
-pub(crate) fn supports_parallel(
-    _service: &ToolService,
-    request: TypedToolSpecRequest<'_>,
-    call: &ToolCall,
-) -> bool {
+pub(crate) fn supports_parallel(request: TypedToolSpecRequest<'_>, call: &ToolCall) -> bool {
     match classify_tool_name(&request, &call.tool_name) {
         ToolDomain::Discovery => discovery::supports_parallel(&request, call),
         ToolDomain::Function => function::supports_parallel(&request, call),
