@@ -68,6 +68,46 @@ export function CloudThreadStatusBar({
     );
   }
 
+  // A rebuild in flight takes precedence over the row's current status. While
+  // the control service rebuilds a stopped instance its row can briefly read
+  // `pending`; keep showing the disabled rebuilding action instead of flashing
+  // the creation strip.
+  if (resuming) {
+    return (
+      <div className="cloud-thread-status" role="status" aria-busy="true">
+        <span className="cloud-thread-status-copy">
+          <span className="cloud-thread-status-dot connecting" aria-hidden="true" />
+          <span className="cloud-thread-status-text">
+            {t("cloudThreadResuming")}
+          </span>
+        </span>
+        <span className="cloud-thread-status-actions">
+          {onResumeInstance ? (
+            <button
+              type="button"
+              className="cloud-thread-status-button primary"
+              disabled
+              aria-busy="true"
+              onClick={onResumeInstance}
+            >
+              {t("cloudThreadResuming")}
+            </button>
+          ) : null}
+          {onRefreshStatus ? (
+            <button
+              type="button"
+              className="cloud-thread-status-button"
+              disabled
+              onClick={onRefreshStatus}
+            >
+              {t("cloudThreadRefreshStatus")}
+            </button>
+          ) : null}
+        </span>
+      </div>
+    );
+  }
+
   // The control service has a single non-running state (stopped); the client's
   // `failed` bucket renders identically: one "instance stopped" bar with the
   // explicit rebuild action (never auto-resumed to save sandbox quota).
