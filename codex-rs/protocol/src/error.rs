@@ -724,7 +724,7 @@ impl std::fmt::Display for EnvVarError {
 }
 
 #[cfg(test)]
-pub fn get_error_message_ui(e: &ProtocolErr) -> String {
+fn get_error_message_ui(e: &ProtocolErr) -> String {
     let message = match e {
         ProtocolErr::Sandbox(SandboxErr::Denied { output, .. }) => {
             let aggregated = output.aggregated_output.text.trim();

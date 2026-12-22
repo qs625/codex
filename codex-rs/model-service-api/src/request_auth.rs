@@ -26,6 +26,7 @@ impl BearerAuthProvider {
         }
     }
 
+    #[cfg(test)]
     pub fn for_test(token: Option<&str>, account_id: Option<&str>) -> Self {
         Self {
             token: token.map(str::to_string),

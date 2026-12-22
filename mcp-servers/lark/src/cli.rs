@@ -545,7 +545,7 @@ pub fn encode_addons(payload: &Value) -> String {
 /// (`base64url -> gunzip -> JSON`). Exposed for tests that assert on the link
 /// we hand out.
 #[cfg(test)]
-pub fn decode_addons(encoded: &str) -> Result<Value, String> {
+pub(crate) fn decode_addons(encoded: &str) -> Result<Value, String> {
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 

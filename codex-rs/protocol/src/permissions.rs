@@ -38,7 +38,7 @@ pub fn is_protected_metadata_name(name: &OsStr) -> bool {
 /// Returns the protected workspace metadata name when an agent write to `path`
 /// should be blocked before execution.
 #[cfg(test)]
-pub fn forbidden_agent_metadata_write(
+fn forbidden_agent_metadata_write(
     path: &Path,
     cwd: &Path,
     file_system_sandbox_policy: &FileSystemSandboxPolicy,
@@ -577,7 +577,7 @@ impl FileSystemSandboxPolicy {
     /// Use this when a durable permission profile must survive a cwd-only
     /// update without rebinding its project-root authority to the new cwd.
     #[cfg(test)]
-    pub fn materialize_project_roots_with_cwd(mut self, cwd: &Path) -> Self {
+    fn materialize_project_roots_with_cwd(mut self, cwd: &Path) -> Self {
         let cwd = AbsolutePathBuf::from_absolute_path(cwd).ok();
         for entry in &mut self.entries {
             match &entry.path {
