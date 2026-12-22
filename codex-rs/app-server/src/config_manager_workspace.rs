@@ -121,7 +121,7 @@ wire_api = "responses"
     }
 
     #[tokio::test]
-    async fn workspace_rejects_advanced_removal_unknown_field_and_stale_version() {
+    async fn workspace_allows_advanced_removal_but_rejects_unknown_field_and_stale_version() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().canonicalize().unwrap();
         let path = home.join("config.toml");
@@ -131,16 +131,49 @@ wire_api = "responses"
             file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
         }, ConfigWorkspaceScope::User, no_thread());
         let before = std::fs::read_to_string(&path).unwrap();
-        let mut removal = baseline.clone();
-        removal.providers.push(ConfigWorkspaceProviderEdit { original_id: Some("advanced".into()), value: None, patch: None });
-        assert_eq!(manager.workspace_write(removal, runtime(no_thread(), None)).await.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigLayerReadonly));
         let mut unknown = baseline.clone();
         unknown.fields.insert("experimental_bearer_token".into(), serde_json::json!("forbidden"));
         assert_eq!(manager.workspace_write(unknown, runtime(no_thread(), None)).await.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigValidationError));
-        let mut stale = baseline;
+        let mut stale = baseline.clone();
         stale.target.version = "stale".into();
         assert_eq!(manager.workspace_write(stale, runtime(no_thread(), None)).await.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigVersionConflict));
-        assert_eq!(std::fs::read_to_string(path).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+
+        // A pure removal of an advanced user-layer provider does not need the
+        // field-level capability check: the whole entry is deleted.
+        let mut removal = baseline.clone();
+        removal.providers.push(ConfigWorkspaceProviderEdit { original_id: Some("advanced".into()), value: None, patch: None });
+        manager.workspace_write(removal, runtime(no_thread(), None)).await.unwrap();
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(saved["model_providers"].get("advanced").is_none());
+
+        // In-place edits of an advanced provider still require the source file.
+        std::fs::write(&path, "[model_providers.advanced]\nname='Advanced'\nexperimental_bearer_token='private'\n").unwrap();
+        let mut edit = params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        edit.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: Some("advanced".into()),
+            value: Some(ConfigWorkspaceProviderFields {
+                id: "advanced".into(), name: "Renamed".into(), base_url: "https://example.test/v1".into(),
+                wire_api: "responses".into(), env_key: None,
+                request_max_retries: None, request_retry_base_delay_ms: None, request_retry_max_delay_ms: None,
+                stream_max_retries: None, stream_idle_timeout_ms: None,
+            }),
+            patch: None,
+        });
+        assert_eq!(manager.workspace_write(edit, runtime(no_thread(), None)).await.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigLayerReadonly));
+
+        // Removing an advanced provider that is still referenced must keep the
+        // existing reference validation error.
+        std::fs::write(&path, "model_provider = 'advanced'\n[model_providers.advanced]\nname='Advanced'\nexperimental_bearer_token='private'\n").unwrap();
+        let mut referenced = params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        referenced.providers.push(ConfigWorkspaceProviderEdit { original_id: Some("advanced".into()), value: None, patch: None });
+        let error = manager.workspace_write(referenced, runtime(no_thread(), None)).await.unwrap_err();
+        assert_eq!(error.write_error_code(), Some(ConfigWriteErrorCode::ConfigValidationError));
+        assert!(error.to_string().contains("Default provider reference must be repaired before saving."));
     }
 
     #[tokio::test]
@@ -631,7 +664,12 @@ fn workspace_edits(
                 }
                 continue;
             }
-            if !basic_provider(previous) {
+            // A pure removal deletes the whole table entry, so it does not
+            // need the field-level capability check that guards in-place edits
+            // and renames of advanced providers. References are still checked
+            // on the resulting effective config in `validate_references`.
+            let removal = provider.value.is_none() && provider.patch.is_none();
+            if !removal && !basic_provider(previous) {
                 return Err(unavailable("Advanced providers must be edited in their source file."));
             }
             edits.push(edit(vec!["model_providers".into(), id.clone()], JsonValue::Null));

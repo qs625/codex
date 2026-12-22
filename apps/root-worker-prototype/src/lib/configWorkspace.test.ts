@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
-  buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
+  buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
   mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
   snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
@@ -83,6 +83,22 @@ test("advanced provider patches preserve references, distinguish clear from unto
   assert.ok(validateWorkspaceDraft(original, draft).length > 0);
   draft.providers["provider:one"]!.patch = {};
   assert.equal(buildWorkspaceWrite("user", original, draft), null);
+});
+
+test("advanced owned providers remain removable even without an editable id field", () => {
+  const original = snapshot();
+  original.providers[0] = { ...original.providers[0]!, readonlyReason: "Advanced", editableFields: ["name", "baseUrl"] };
+  const builtin = { ...original.providers[0]!, id: "openai", origin: null, readonlyReason: "Built-in provider", editableFields: [] };
+  const projectOrigin = { name: { type: "project" as const, dotCodexFolder: "/work/.morpheus" }, version: "project" };
+  const project = { ...original.providers[0]!, id: "project-provider", origin: projectOrigin, readonlyReason: "Provider belongs to another configuration source." };
+  assert.equal(canRemoveProvider(original, original.providers[0]!), true);
+  assert.equal(canRemoveProvider(original, builtin), false);
+  assert.equal(canRemoveProvider(original, project), false);
+  // A pure removal needs no field capability and submits a null whole value.
+  const draft = emptyConfigDraft();
+  draft.providers["provider:two"] = { originalId: "two", value: null };
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)?.providers, [{ originalId: "two", value: null }]);
 });
 
 test("direct API key patches distinguish untouched, set and clear without exposing a saved value", () => {

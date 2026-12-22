@@ -82,6 +82,17 @@ export function isOwnedProvider(snapshot: ConfigWorkspaceReadResponse, row: Conf
     && row.origin.name.file === snapshot.target?.path;
 }
 
+/// Whether the user can delete this provider from the workspace.
+///
+/// Removal deletes the whole `[model_providers.<id>]` entry, so it does not
+/// require every field to be editable in place: advanced providers keep their
+/// non-safe fields read-only (only safe fields appear in `editableFields`),
+/// but they can still be removed from the user layer. Built-in and non-owned
+/// providers cannot be removed here.
+export function canRemoveProvider(snapshot: ConfigWorkspaceReadResponse, row: ConfigWorkspaceProvider): boolean {
+  return isOwnedProvider(snapshot, row);
+}
+
 /// Draft key for a snapshot model row, addressed by its position in
 /// `snapshot.modelOptions`. Catalog rows carry a `null` index, so position is
 /// the only stable identity across the catalog/override/configured mix.

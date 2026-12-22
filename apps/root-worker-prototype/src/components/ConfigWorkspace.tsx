@@ -7,7 +7,7 @@ import type {
   RunModel,
 } from "../types";
 import {
-  buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, fieldDraftValue, fieldFallbackValue,
+  buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, fieldDraftValue, fieldFallbackValue,
   isCatalogRow, isOwnedProvider, isValidProviderBaseUrl, mergeCatalogRefresh, modelCatalogSignature, modelRowDraft, newModelKey, providerFields, snapshotModelKey,
   sourceFile, sourceLabel, validateWorkspaceDraft,
   workspaceReferenceErrors, type ConfigDraft,
@@ -582,7 +582,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         {editor.startsWith("new:") ? <button type="button" className="config-open-file" title={configT("discardNewProvider")} aria-label={configT("discardNewProvider")}
           disabled={!editable}
           onClick={() => discardNewProvider(editor)}><XIcon /></button>
-          : editorOriginal?.editableFields?.includes("id") && <button type="button" className="config-open-file"
+          : snapshot && editorOriginal && canRemoveProvider(snapshot, editorOriginal) && <button type="button" className="config-open-file"
             disabled={!editable}
             title={configT(editorChange && !editorChange.value && !editorChange.patch ? "undoRemoval" : "remove")}
             aria-label={configT(editorChange && !editorChange.value && !editorChange.patch ? "undoRemoval" : "remove")}
