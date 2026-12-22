@@ -1,11 +1,5 @@
 use crate::AgentDeletionAdmission;
 use crate::AgentDeletionState;
-use crate::AgentJob;
-use crate::AgentJobCreateParams;
-use crate::AgentJobItem;
-use crate::AgentJobItemCreateParams;
-use crate::AgentJobItemStatus;
-use crate::AgentJobProgress;
 use crate::Anchor;
 use crate::LogEntry;
 use crate::Phase2JobClaimOutcome;
@@ -31,7 +25,6 @@ use protocol::protocol::RolloutItem;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadSkill;
 use protocol::subscriptions::PersistedSubscription;
-use serde_json::Value;
 use std::future::Future;
 use std::path::Path;
 use std::path::PathBuf;
@@ -272,88 +265,6 @@ pub trait GoalStateRuntime: Send + Sync {
     fn delete_thread_goal(&self, thread_id: ThreadId) -> StateApiFuture<'_, bool>;
 }
 
-/// Agent-job persistence capability required by core's generic CSV worker tool.
-pub trait AgentJobStateRuntime: Send + Sync {
-    fn create_agent_job<'a>(
-        &'a self,
-        params: &'a AgentJobCreateParams,
-        items: &'a [AgentJobItemCreateParams],
-    ) -> StateApiFuture<'a, AgentJob>;
-
-    fn get_agent_job<'a>(&'a self, job_id: &'a str) -> StateApiFuture<'a, Option<AgentJob>>;
-
-    fn list_agent_job_items<'a>(
-        &'a self,
-        job_id: &'a str,
-        status: Option<AgentJobItemStatus>,
-        limit: Option<usize>,
-    ) -> StateApiFuture<'a, Vec<AgentJobItem>>;
-
-    fn get_agent_job_item<'a>(
-        &'a self,
-        job_id: &'a str,
-        item_id: &'a str,
-    ) -> StateApiFuture<'a, Option<AgentJobItem>>;
-
-    fn mark_agent_job_running<'a>(&'a self, job_id: &'a str) -> StateApiFuture<'a, ()>;
-
-    fn mark_agent_job_completed<'a>(&'a self, job_id: &'a str) -> StateApiFuture<'a, ()>;
-
-    fn mark_agent_job_failed<'a>(
-        &'a self,
-        job_id: &'a str,
-        error_message: &'a str,
-    ) -> StateApiFuture<'a, ()>;
-
-    fn mark_agent_job_cancelled<'a>(
-        &'a self,
-        job_id: &'a str,
-        reason: &'a str,
-    ) -> StateApiFuture<'a, bool>;
-
-    fn is_agent_job_cancelled<'a>(&'a self, job_id: &'a str) -> StateApiFuture<'a, bool>;
-
-    fn mark_agent_job_item_pending<'a>(
-        &'a self,
-        job_id: &'a str,
-        item_id: &'a str,
-        error_message: Option<&'a str>,
-    ) -> StateApiFuture<'a, bool>;
-
-    fn mark_agent_job_item_running_with_thread<'a>(
-        &'a self,
-        job_id: &'a str,
-        item_id: &'a str,
-        thread_id: &'a str,
-    ) -> StateApiFuture<'a, bool>;
-
-    fn report_agent_job_item_result<'a>(
-        &'a self,
-        job_id: &'a str,
-        item_id: &'a str,
-        reporting_thread_id: &'a str,
-        result_json: &'a Value,
-    ) -> StateApiFuture<'a, bool>;
-
-    fn mark_agent_job_item_completed<'a>(
-        &'a self,
-        job_id: &'a str,
-        item_id: &'a str,
-    ) -> StateApiFuture<'a, bool>;
-
-    fn mark_agent_job_item_failed<'a>(
-        &'a self,
-        job_id: &'a str,
-        item_id: &'a str,
-        error_message: &'a str,
-    ) -> StateApiFuture<'a, bool>;
-
-    fn get_agent_job_progress<'a>(
-        &'a self,
-        job_id: &'a str,
-    ) -> StateApiFuture<'a, AgentJobProgress>;
-}
-
 /// Memory state side effects required by core while processing model output.
 pub trait MemoryStateRuntime: Send + Sync {
     fn prune_stage1_outputs_for_retention(
@@ -473,7 +384,6 @@ pub trait RemoteControlStateRuntime: Send + Sync {
 pub trait StateDbRuntime:
     ThreadStateRuntime
     + GoalStateRuntime
-    + AgentJobStateRuntime
     + MemoryStateRuntime
     + LogStateRuntime
     + RemoteControlStateRuntime
@@ -483,7 +393,6 @@ pub trait StateDbRuntime:
 impl<T> StateDbRuntime for T where
     T: ThreadStateRuntime
         + GoalStateRuntime
-        + AgentJobStateRuntime
         + MemoryStateRuntime
         + LogStateRuntime
         + RemoteControlStateRuntime
