@@ -2189,7 +2189,6 @@ test("Morpheus UI navigation preserves the active tab and creates a new active t
         return nextState;
       },
     } as never,
-    disposition: "new-tab",
     normalizedUrl: "morpheus-file-preview://document/opaque/docs/review.html",
     surfaceId: "browser-surface-manager",
     threadId: "thread-origin",
@@ -2226,7 +2225,6 @@ test("browser navigation creates exactly one targeted tab when the surface has n
         return nextState;
       },
     } as never,
-    disposition: "new-tab",
     normalizedUrl: "morpheus-file-preview://document/opaque/docs/review.html",
     surfaceId: "browser-surface-manager",
     threadId: "thread-origin",
@@ -2254,14 +2252,12 @@ test("consecutive Morpheus UI navigations create distinct tabs without URL dedup
 
   await runBrowserNavigationRequest({
     browserApi,
-    disposition: "new-tab",
     normalizedUrl: "https://example.com/review",
     surfaceId: "browser-surface-manager",
     threadId: "thread-a",
   });
   await runBrowserNavigationRequest({
     browserApi,
-    disposition: "new-tab",
     normalizedUrl: "https://example.com/review",
     surfaceId: "browser-surface-manager",
     threadId: "thread-a",
@@ -3010,7 +3006,7 @@ test("browser native view hides under app overlays and restores with measured bo
   assert.doesNotMatch(browserPanelSource, /nativeOcclusionRects/);
   assert.match(
     browserPanelSource,
-    /runBrowserNavigationRequest\(\{[\s\S]*disposition: navigationRequest\.disposition,[\s\S]*normalizedUrl: normalized\.url,[\s\S]*surfaceId: browserSurfaceIdRef\.current/,
+    /runBrowserNavigationRequest\(\{[\s\S]*normalizedUrl: normalized\.url,[\s\S]*surfaceId: browserSurfaceIdRef\.current/,
   );
   const showBranch = browserPanelSource.slice(
     browserPanelSource.indexOf(
@@ -4246,13 +4242,13 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   );
   assert.match(
     appSource,
-    /browserNavigationRequestTokenRef\.current \+= 1;[\s\S]*setBrowserNavigationRequest\(\{[\s\S]*disposition: "new-tab",[\s\S]*threadId: selectedThreadIdRef\.current,[\s\S]*token: browserNavigationRequestTokenRef\.current/,
+    /browserNavigationRequestTokenRef\.current \+= 1;[\s\S]*setBrowserNavigationRequest\(\{[\s\S]*threadId: selectedThreadIdRef\.current,[\s\S]*token: browserNavigationRequestTokenRef\.current/,
   );
   assertMatches(navigationRequestSource, [
     /claimedNavigationRequestTokensRef\.current\.has\(navigationRequest\.token\)/,
     /const normalized = normalizeBrowserUrl\(navigationRequest\.url\)/,
     /completeBrowserNavigationRequest\(\{[\s\S]*requestToken,[\s\S]*latestNavigationRequestTokenRef\.current === token/,
-    /runBrowserNavigationRequest\(\{[\s\S]*disposition: navigationRequest\.disposition,[\s\S]*normalizedUrl: normalized\.url,[\s\S]*threadId: navigationRequest\.threadId/,
+    /runBrowserNavigationRequest\(\{[\s\S]*normalizedUrl: normalized\.url,[\s\S]*threadId: navigationRequest\.threadId/,
     /onHandled: \(token\) => onNavigationRequestHandled\?\.\(token\)/,
   ]);
   assertDoesNotMatchAny(navigationRequestSource, [

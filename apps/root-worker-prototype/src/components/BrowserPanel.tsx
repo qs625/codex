@@ -62,7 +62,6 @@ export type BrowserWorkspaceTabDescriptor = Extract<
 >;
 
 export type BrowserNavigationRequest = {
-  disposition: "new-tab";
   threadId: string | null;
   token: number;
   url: string;
@@ -108,20 +107,15 @@ type BrowserPanelApi = Pick<
 
 export async function runBrowserNavigationRequest({
   browserApi,
-  disposition,
   normalizedUrl,
   surfaceId,
   threadId,
 }: {
   browserApi: BrowserPanelApi;
-  disposition: BrowserNavigationRequest["disposition"];
   normalizedUrl: string;
   surfaceId: string;
   threadId: string | null;
 }) {
-  if (disposition !== "new-tab") {
-    throw new Error(`Unsupported Browser navigation disposition: ${disposition}`);
-  }
   return browserApi.createBrowserTab({
     target: normalizedUrl,
     activate: true,
@@ -981,7 +975,6 @@ export function BrowserPanel({
       navigate: () =>
         runBrowserNavigationRequest({
           browserApi,
-          disposition: navigationRequest.disposition,
           normalizedUrl: normalized.url,
           surfaceId: browserSurfaceIdRef.current,
           threadId: navigationRequest.threadId,

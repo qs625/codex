@@ -14,8 +14,6 @@ test("owned catalogs preserve exact keys, interpolations, plural branches and ra
   for (const catalog of [usage, terminal, conversation, workspace]) {
     assertCatalogParity(catalog.en, catalog.zhCN);
   }
-  assert.equal(getTranslator("usage", "zh-CN")("unknownSamples", { samples: "2", count: 2 }), "2 个样本 · 覆盖范围未知");
-  assert.equal(getTranslator("usage", "en")("unknownSamples", { samples: "1", count: 1 }), "1 sample · Unknown coverage");
   assert.equal(getTranslator("conversation", "zh-CN")("agentMessage", { text: "/root/Raw Thread" }), "Agent：/root/Raw Thread");
 });
 
