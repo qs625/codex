@@ -69,25 +69,6 @@ pub struct StatsigMetricsSettings {
     pub environment: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolDecisionSource {
-    AutomatedReviewer,
-    Config,
-    User,
-}
-
-impl std::fmt::Display for ToolDecisionSource {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let value = match self {
-            Self::AutomatedReviewer => "automated_reviewer",
-            Self::Config => "config",
-            Self::User => "user",
-        };
-        f.write_str(value)
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RuntimeMetricTotals {
     pub count: u64,

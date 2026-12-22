@@ -21,7 +21,6 @@ pub use sandboxing_api::SandboxablePreference;
 pub use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 pub use sandboxing_api::get_platform_sandbox;
 pub use manager::SandboxManager;
-pub use windows_sandbox::ELEVATED_SANDBOX_NUX_ENABLED;
 pub use windows_sandbox::WindowsSandboxLevelExt;
 pub use windows_sandbox::WindowsSandboxSetupMode;
 pub use windows_sandbox::WindowsSandboxSetupRequest;

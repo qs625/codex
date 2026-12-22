@@ -24,7 +24,6 @@ pub use auth_types::TelemetryAuthMode;
 pub use utils_string::sanitize_metric_tag_value;
 pub use metrics_api::RuntimeMetricTotals;
 pub use metrics_api::RuntimeMetricsSummary;
-pub use metrics_api::ToolDecisionSource;
 pub use session_telemetry_api::SessionTelemetryCreateParams;
 pub use session_telemetry_api::SharedSessionTelemetry;
 pub use session_telemetry_api::SharedSessionTelemetryFactory;

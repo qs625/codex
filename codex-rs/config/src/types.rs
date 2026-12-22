@@ -28,7 +28,6 @@ pub use config_types::DEFAULT_MEMORIES_MAX_UNUSED_DAYS;
 pub use config_types::DEFAULT_MEMORIES_MIN_RATE_LIMIT_REMAINING_PERCENT;
 pub use config_types::DEFAULT_MEMORIES_MIN_ROLLOUT_IDLE_HOURS;
 pub use config_types::DEFAULT_OTEL_ENVIRONMENT;
-pub use config_types::DEFAULT_TERMINAL_RESIZE_REFLOW_FALLBACK_MAX_ROWS;
 pub use config_types::ExternalConfigMigrationPrompts;
 pub use config_types::History;
 pub use config_types::HistoryPersistence;
