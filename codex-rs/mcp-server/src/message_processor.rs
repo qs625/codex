@@ -552,11 +552,14 @@ impl MessageProcessor {
         // Create a stable string form early for logging and submission id.
         let request_id_string = request_id.to_string();
 
-        // Obtain the thread id while holding the first lock, then release.
+        // Atomically claim and unregister the request before awaiting thread
+        // lookup or interrupt submission. This mirrors the runner's terminal
+        // cleanup and prevents a delayed cancellation from removing a later
+        // request that reuses the same JSON-RPC id.
         let thread_id = {
-            let map_guard = self.running_requests_id_to_codex_uuid.lock().await;
-            match map_guard.get(&request_id) {
-                Some(id) => *id,
+            let mut map_guard = self.running_requests_id_to_codex_uuid.lock().await;
+            match map_guard.remove(&request_id) {
+                Some(id) => id,
                 None => {
                     tracing::warn!("Session not found for request_id: {request_id_string}");
                     return;
@@ -586,11 +589,6 @@ impl MessageProcessor {
             tracing::error!("Failed to submit interrupt to Codex: {e}");
             return;
         }
-        // unregister the id so we don't keep it in the map
-        self.running_requests_id_to_codex_uuid
-            .lock()
-            .await
-            .remove(&request_id);
     }
 
     fn handle_progress_notification(&self, params: rmcp::model::ProgressNotificationParam) {

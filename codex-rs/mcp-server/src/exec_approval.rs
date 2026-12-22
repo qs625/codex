@@ -11,8 +11,9 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
-use thread_service::SessionThread;
 use tracing::error;
+
+use crate::codex_tool_runner::CodexToolSession;
 
 /// Conforms to the MCP elicitation request params shape, so it can be used as
 /// the `params` field of an `elicitation/create` request.
@@ -48,11 +49,11 @@ pub struct ExecApprovalResponse {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn handle_exec_approval_request(
+pub(crate) async fn handle_exec_approval_request<T: CodexToolSession + 'static>(
     command: Vec<String>,
     cwd: PathBuf,
     outgoing: Arc<crate::outgoing_message::OutgoingMessageSender>,
-    codex: Arc<SessionThread>,
+    codex: Arc<T>,
     request_id: RequestId,
     tool_call_id: String,
     event_id: String,
@@ -104,11 +105,11 @@ pub(crate) async fn handle_exec_approval_request(
     });
 }
 
-async fn on_exec_approval_response(
+async fn on_exec_approval_response<T: CodexToolSession + 'static>(
     approval_id: String,
     event_id: String,
     receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
-    codex: Arc<SessionThread>,
+    codex: Arc<T>,
 ) {
     submit_exec_approval_response(approval_id, event_id, receiver, |op| {
         let codex = Arc::clone(&codex);
