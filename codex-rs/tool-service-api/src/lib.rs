@@ -1,5 +1,4 @@
 mod extension_data;
-mod extension_tools;
 pub mod tool_display_observation;
 
 use std::future::Future;
@@ -25,8 +24,6 @@ use tokio_util::sync::CancellationToken;
 use tool_config::ToolsConfig;
 
 pub use extension_data::ExtensionData;
-pub use extension_tools::ExtensionToolExecutor;
-pub use extension_tools::ExtensionToolOutput;
 pub use protocol::ToolName;
 pub use tool_types::AdditionalProperties;
 pub use tool_types::FreeformTool;
@@ -62,33 +59,14 @@ pub use tool_types::create_tools_json_for_responses_api;
 pub use tool_types::default_namespace_description;
 pub use tool_types::parse_tool_input_schema;
 
-/// Extension contribution that exposes native tools owned by a feature.
-pub trait ToolContributor: Send + Sync {
-    /// Returns the native tools visible for the supplied extension stores.
-    fn tools(
-        &self,
-        session_store: &ExtensionData,
-        thread_store: &ExtensionData,
-    ) -> Vec<Arc<dyn ExtensionToolExecutor>>;
-}
-
 /// Boxed future returned by object-safe tool service APIs.
 pub type ToolServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-/// Borrowed extension state required by the tool owner to discover extension tools.
-#[derive(Clone, Copy)]
-pub struct ExtensionToolBuildParams<'a> {
-    pub tool_contributors: &'a [Arc<dyn ToolContributor>],
-    pub session_store: &'a ExtensionData,
-    pub thread_store: &'a ExtensionData,
-}
 
 /// Borrowed inputs required to build one turn's tool set.
 #[derive(Clone, Copy)]
 pub struct ToolServiceParams<'a> {
     pub mcp_tools: Option<&'a [ToolInfo]>,
     pub deferred_mcp_tools: Option<&'a [ToolInfo]>,
-    pub extension_tools: Option<ExtensionToolBuildParams<'a>>,
     pub dynamic_tools: &'a [DynamicToolSpec],
 }
 

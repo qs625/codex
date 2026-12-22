@@ -111,14 +111,6 @@ impl ToolService {
         } else {
             None
         };
-        let extension_executor = if matches!(domain, domains::ToolDomain::Extension) {
-            Some(domains::extension::resolve_executor(
-                &tool_request,
-                &request.call.tool_name,
-            ))
-        } else {
-            None
-        };
         let goal_api = Arc::clone(&self.goal_api);
         let approval_api = Arc::clone(&self.approval_api);
         let command_service_api = Arc::clone(&self.command_service_api);
@@ -230,20 +222,6 @@ impl ToolService {
                         &dynamic_tools,
                         mcp_tools.as_deref(),
                         deferred_mcp_tools.as_deref(),
-                        call,
-                    )
-                    .await
-                }
-                domains::ToolDomain::Extension => {
-                    let Some(extension_executor) = extension_executor else {
-                        return Err(FunctionCallError::Fatal(
-                            "extension route executor missing".to_string(),
-                        ));
-                    };
-                    domains::extension::dispatch(
-                        Arc::clone(&session),
-                        Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-                        extension_executor?,
                         call,
                     )
                     .await

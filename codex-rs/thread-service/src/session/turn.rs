@@ -109,7 +109,6 @@ use protocol::user_input::UserInput;
 use session_telemetry_api::ResponseEvent as SessionTelemetryResponseEvent;
 use thread_service_api::TurnDiffTracker;
 use tokio_util::sync::CancellationToken;
-use tool_service_api::ExtensionToolBuildParams;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolName;
 use tool_service_api::ToolServiceParams;
@@ -2359,11 +2358,6 @@ pub(crate) fn tool_service_request<'a>(
         params: ToolServiceParams {
             mcp_tools: Some(tool_inputs.mcp_tools.as_slice()),
             deferred_mcp_tools: Some(tool_inputs.deferred_mcp_tools.as_slice()),
-            extension_tools: Some(ExtensionToolBuildParams {
-                tool_contributors: sess.services.extensions.tool_contributors(),
-                session_store: &sess.services.session_extension_data,
-                thread_store: &sess.services.thread_extension_data,
-            }),
             dynamic_tools: turn_context.dynamic_tools.as_slice(),
         },
     }

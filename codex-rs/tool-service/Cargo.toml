@@ -22,7 +22,6 @@ auth-types = { workspace = true }
 code-mode-api = { workspace = true }
 command-service-api = { workspace = true }
 config-types = { workspace = true }
-extension-api = { workspace = true }
 file-system = { workspace = true }
 hooks-api = { workspace = true }
 mcp-service = { workspace = true }

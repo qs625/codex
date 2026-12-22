@@ -11712,7 +11712,6 @@ dependencies = [
  "config-service",
  "config-types",
  "context-manager",
- "extension-api",
  "features",
  "file-system",
  "futures",
