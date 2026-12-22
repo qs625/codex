@@ -398,7 +398,7 @@ impl ConfigManager {
     }
 }
 
-pub(crate) fn protected_feature_keys(config_layer_stack: &ConfigLayerStack) -> BTreeSet<String> {
+fn protected_feature_keys(config_layer_stack: &ConfigLayerStack) -> BTreeSet<String> {
     let mut protected_features = config_layer_stack
         .effective_config()
         .get("features")
@@ -417,7 +417,7 @@ pub(crate) fn protected_feature_keys(config_layer_stack: &ConfigLayerStack) -> B
     protected_features
 }
 
-pub(crate) fn apply_runtime_feature_enablement(
+fn apply_runtime_feature_enablement(
     config: &mut Config,
     runtime_feature_enablement: &BTreeMap<String, bool>,
 ) {

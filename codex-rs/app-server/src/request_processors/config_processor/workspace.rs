@@ -7,6 +7,7 @@ use app_server_protocol::{
 use config_toml::config_toml::ConfigToml;
 use utils_absolute_path::AbsolutePathBuf;
 use config_service::{CompactPromptSource, ConfigLayerEntry, ConfigLayerStackOrdering};
+use crate::config_manager_service::config_layer_path;
 use protocol::ThreadId;
 use thread_service::config::Config;
 
@@ -302,14 +303,6 @@ fn form_defaults(
     defaults
 }
 
-fn layer_path(layer: &ConfigLayerEntry) -> Option<AbsolutePathBuf> {
-    match &layer.name {
-        ConfigLayerSource::User { file, .. } => Some(file.clone()),
-        ConfigLayerSource::Project { dot_codex_folder } => Some(dot_codex_folder.join("config.toml")),
-        _ => None,
-    }
-}
-
 fn project_provider(
     id: &str,
     value: &toml::Value,
@@ -401,13 +394,38 @@ impl ConfigRequestProcessor {
         &self,
         params: ConfigWorkspaceReadParams,
     ) -> Result<ConfigWorkspaceReadResponse, JSONRPCErrorError> {
-        self.workspace_read_prepared(params, || {}).await.map_err(safe_workspace_error)
+        self.workspace_read_inner(params).await.map_err(safe_workspace_error)
     }
 
+    #[cfg(test)]
+    async fn workspace_read_inner(
+        &self,
+        params: ConfigWorkspaceReadParams,
+    ) -> Result<ConfigWorkspaceReadResponse, JSONRPCErrorError> {
+        self.workspace_read_with_hook(params, || {}).await
+    }
+
+    #[cfg(not(test))]
+    async fn workspace_read_inner(
+        &self,
+        params: ConfigWorkspaceReadParams,
+    ) -> Result<ConfigWorkspaceReadResponse, JSONRPCErrorError> {
+        self.workspace_read_with_hook(params).await
+    }
+
+    #[cfg(test)]
     pub(super) async fn workspace_read_prepared(
         &self,
         params: ConfigWorkspaceReadParams,
         before_capture: impl FnOnce(),
+    ) -> Result<ConfigWorkspaceReadResponse, JSONRPCErrorError> {
+        self.workspace_read_with_hook(params, before_capture).await
+    }
+
+    async fn workspace_read_with_hook(
+        &self,
+        params: ConfigWorkspaceReadParams,
+        #[cfg(test)] before_capture: impl FnOnce(),
     ) -> Result<ConfigWorkspaceReadResponse, JSONRPCErrorError> {
         let context = match params.thread_id {
             Some(id) => self.reload_runtime.config_workspace_context(id).await?,
@@ -432,13 +450,14 @@ impl ConfigRequestProcessor {
         }
         let mut layers = self.config_manager.load_config_layers(verified_cwd.clone()).await
             .map_err(|error| internal_error(format!("Failed to read config context: {error}")))?;
+        #[cfg(test)]
         before_capture();
         let mut protected_snapshot = None;
         let mut protection_unavailable = false;
         if params.scope == ConfigWorkspaceScope::Thread && scope_available {
             let candidate = layers.get_layers(ConfigLayerStackOrdering::HighestPrecedenceFirst, true)
                 .into_iter().find(|layer| matches!(layer.name, ConfigLayerSource::Project { .. }))
-                .and_then(|layer| layer_path(layer).map(|path| (path, layer.name.clone())));
+                .and_then(|layer| config_layer_path(layer).map(|path| (path, layer.name.clone())));
             if let Some((path, source)) = candidate {
                 let captured_path = path.clone();
                 let captured = tokio::task::spawn_blocking(move || {
@@ -453,7 +472,7 @@ impl ConfigRequestProcessor {
                             .map_err(|error| internal_error(error.to_string()))?;
                         let selected = layers.get_layers(ConfigLayerStackOrdering::HighestPrecedenceFirst, true)
                             .into_iter().find(|layer| matches!(layer.name, ConfigLayerSource::Project { .. }));
-                        if selected.is_none_or(|layer| layer.name != source || layer_path(layer).as_ref() != Some(&path)) {
+                        if selected.is_none_or(|layer| layer.name != source || config_layer_path(layer).as_ref() != Some(&path)) {
                             return Err(config_write_error(ConfigWriteErrorCode::ConfigVersionConflict, "Thread configuration target changed while reading."));
                         }
                         let snapshot = tokio::task::spawn_blocking(move || {
@@ -491,7 +510,7 @@ impl ConfigRequestProcessor {
                 .into_iter().find(|layer| matches!(layer.name, ConfigLayerSource::Project { .. })),
         }.filter(|_| scope_available);
         let mut target = if let Some(layer) = selected_layer {
-            let path = layer_path(layer).expect("selected file layer");
+            let path = config_layer_path(layer).expect("selected file layer");
             let exists = base_user.as_ref().map(|(_, exists)| *exists)
                 .or_else(|| protected_snapshot.as_ref().map(|(_, exists, _)| *exists))
                 .unwrap_or(false);

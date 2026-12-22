@@ -1238,6 +1238,7 @@ impl Session {
         const MAX_UNLOCKED_ATTEMPTS: usize = 2;
         let mut snapshot = snapshot;
         for attempt in 0..MAX_UNLOCKED_ATTEMPTS {
+            #[cfg(test)]
             self.unlocked_turn_build_hook().await;
             let turn_context = Box::pin(self.new_turn_from_configuration(
                 snapshot.sub_id.clone(),
@@ -1315,9 +1316,6 @@ impl Session {
         hook.entered.add_permits(1);
         let _ = hook.release.acquire().await;
     }
-
-    #[cfg(not(test))]
-    async fn unlocked_turn_build_hook(&self) {}
 
     /// Applies the session-scoped MCP approval policy and permission profile so
     /// MCP elicitations follow the configuration of the turn being built.
