@@ -2551,6 +2551,7 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
     styles,
     /\.tool-v3-row-main > strong,[\s\S]*text-overflow: ellipsis;/,
   );
+  assert.match(styles, /\.markdown-content \{[\s\S]*overflow-wrap: anywhere;/);
   assert.match(styles, /\.markdown-content p[\s\S]*overflow-wrap: anywhere;/);
   assert.match(styles, /\.markdown-content a[\s\S]*overflow-wrap: anywhere;/);
   assert.match(

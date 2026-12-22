@@ -1086,7 +1086,6 @@ export function NewThreadPopover({
     >
       <header className="sidebar-create-popover-header">
         <strong>{tComposer("newThread")}</strong>
-        <span>{tComposer("newThreadHint")}</span>
       </header>
 
       <label className="sidebar-create-field">
