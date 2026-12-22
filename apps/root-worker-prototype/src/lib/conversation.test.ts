@@ -8946,29 +8946,167 @@ test("cloud stop_instance failure keeps the generic tool row", () => {
   assert.equal(entry.kind, "tool");
 });
 
-test("cloud lark_send_message renders a Feishu message card", () => {
+test("cloud lark_send_message renders an ordinary tool row", () => {
   const entry = buildConversationState(
     mcpControlThread("lark_send_message", {
       chatId: "oc_chat",
       text: "hello from the agent",
     }),
   ).entries[0]!;
-  assert.equal(entry.interAgent?.direction, "outgoing");
-  assert.deepEqual(entry.interAgent?.targetPaths, ["oc_chat"]);
-  assert.equal(entry.interAgent?.body, "hello from the agent");
-  assert.ok(entry.interAgent?.chips?.includes("Feishu"));
+  assert.equal(entry.interAgent, undefined);
+  assert.equal(entry.kind, "tool");
+  assert.equal(entry.toolName, "lark_send_message");
+  assert.equal(entry.toolStatus, "completed");
+  assert.notEqual(entry.toolCategory, "multiAgent");
 });
 
-test("cloud lark_reply_message renders a Feishu message card targeting the messageId", () => {
+test("cloud lark_reply_message renders a delivered reply card", () => {
   const entry = buildConversationState(
     mcpControlThread("lark_reply_message", {
       messageId: "om_msg",
       text: "reply text",
     }),
   ).entries[0]!;
-  assert.equal(entry.interAgent?.direction, "outgoing");
-  assert.deepEqual(entry.interAgent?.targetPaths, ["om_msg"]);
-  assert.equal(entry.interAgent?.body, "reply text");
+  assert.equal(entry.interAgent, undefined);
+  assert.equal(entry.kind, "tool");
+  assert.equal(entry.text, "reply · delivered");
+  assert.equal(entry.replyCard?.status, "delivered");
+  assert.equal(entry.replyCard?.messageId, "om_msg");
+  assert.equal(entry.replyCard?.quotedText, "reply text");
+  assert.equal(
+    entry.replyCard?.sourceLabel,
+    localeStore.getSnapshot().locale === "en" ? "External app" : "外部应用",
+  );
+});
+
+test("cloud lark inbound userMessage renders as an external app mcpInput row", () => {
+  const envelope = JSON.stringify({
+    source: "lark",
+    chat: { id: "oc_group", type: "group" },
+    thread: { thread_id: "omt_1", root_id: "om_root", reply_to: "om_parent" },
+    sender: { id: "ou_alice", type: "user" },
+    message: { id: "om_cloud_1", type: "text", create_time: "1700000000000" },
+    mentions: [],
+    quoted: {
+      message_id: "om_quoted",
+      sender_name: "Bob",
+      msg_type: "text",
+      create_time: "1700000000000",
+      content: "被引用的原始消息",
+    },
+    text: "飞书里的正文",
+  });
+  const thread = makeThread([
+    {
+      type: "userMessage",
+      id: "cloud-lark-user-1",
+      content: [{ type: "text", text: envelope }],
+    },
+  ]);
+  const entry = buildConversationState(thread).entries[0]!;
+  assert.equal(entry.id, "cloud-lark-user-1");
+  assert.equal(entry.kind, "mcpInput");
+  assert.equal(entry.role, "system");
+  assert.equal(entry.text, "飞书里的正文");
+  assert.doesNotMatch(entry.text, /"source":"lark"/);
+  assert.deepEqual(entry.mcpInput?.source, {
+    kind: "external_app",
+    label: "飞书",
+  });
+  assert.deepEqual(entry.mcpInput?.lark, {
+    chatId: "oc_group",
+    chatType: "group",
+    threadId: "omt_1",
+    senderType: "user",
+    quoted: {
+      messageId: "om_quoted",
+      senderName: "Bob",
+      msgType: "text",
+      createTime: "1700000000000",
+      content: "被引用的原始消息",
+    },
+  });
+});
+
+test("a plain user message that starts with a JSON brace stays a client input", () => {
+  for (const text of [
+    '{"source":"not-lark","text":"hello"}',
+    '{"source":"lark"}',
+    '{"source":"lark","text":"   "}',
+    '{"just":"json"}',
+  ]) {
+    const entry = buildConversationState(
+      makeThread([
+        {
+          type: "userMessage",
+          id: "plain-json-user",
+          content: [{ type: "text", text }],
+        },
+      ]),
+    ).entries[0]!;
+    assert.equal(entry.kind, "mcpInput", text);
+    assert.deepEqual(entry.mcpInput?.source, { kind: "client" }, text);
+    assert.equal(entry.text, text);
+  }
+});
+
+test("cloud lark_reply_message quotes the matched inbound body and replyInThread", () => {
+  const envelope = JSON.stringify({
+    source: "lark",
+    chat: { id: "oc_group", type: "group" },
+    thread: { thread_id: "omt_1", root_id: "om_root", reply_to: "om_parent" },
+    sender: { id: "ou_alice", type: "user" },
+    message: { id: "om_cloud_2", type: "text", create_time: "1700000000000" },
+    mentions: [],
+    text: "入站正文",
+  });
+  const thread = makeThread([
+    {
+      type: "userMessage",
+      id: "cloud-lark-user-2",
+      content: [{ type: "text", text: envelope }],
+    },
+    {
+      type: "mcpToolCall",
+      id: "cloud-lark-reply-2",
+      server: "morpheus_control",
+      tool: "lark_reply_message",
+      status: "completed",
+      arguments: {
+        messageId: "om_cloud_2",
+        text: "回复正文",
+        replyInThread: true,
+      },
+      result: { structuredContent: { message_id: "om_cloud_2" } },
+      error: null,
+      durationMs: 4,
+    },
+  ]);
+  const entry = buildConversationState(thread).entries.find(
+    (candidate) => candidate.id === "cloud-lark-reply-2",
+  )!;
+  assert.equal(entry.text, "reply · delivered");
+  assert.equal(entry.replyCard?.status, "delivered");
+  assert.equal(entry.replyCard?.messageId, "om_cloud_2");
+  assert.equal(entry.replyCard?.sourceLabel, "飞书");
+  assert.equal(entry.replyCard?.quotedText, "入站正文");
+  assert.equal(entry.replyCard?.replyInThread, true);
+});
+
+test("cloud lark_reply_message without a matching inbound still renders delivered", () => {
+  const entry = buildConversationState(
+    mcpControlThread("lark_reply_message", {
+      messageId: "om_compacted",
+      text: "still delivered",
+    }),
+  ).entries[0]!;
+  assert.equal(entry.replyCard?.status, "delivered");
+  assert.equal(entry.replyCard?.messageId, "om_compacted");
+  assert.equal(entry.replyCard?.quotedText, "still delivered");
+  assert.equal(
+    entry.replyCard?.sourceLabel,
+    localeStore.getSnapshot().locale === "en" ? "External app" : "外部应用",
+  );
 });
 
 test("failed cloud control inter-agent tools fall back to ordinary tool rows", () => {
@@ -9052,16 +9190,6 @@ test("in-progress cloud control inter-agent tools keep their sending cards", () 
       },
       kind: "followup",
     },
-    {
-      tool: "lark_send_message",
-      args: { chatId: "oc_chat", text: "hello from the agent" },
-      kind: "followup",
-    },
-    {
-      tool: "lark_reply_message",
-      args: { messageId: "om_msg", text: "reply text" },
-      kind: "followup",
-    },
   ];
 
   for (const { tool, args, result, kind } of cases) {
@@ -9071,6 +9199,21 @@ test("in-progress cloud control inter-agent tools keep their sending cards", () 
     assert.equal(entry.interAgent?.kind, kind, `${tool}: card kind`);
     assert.equal(entry.interAgent?.status, "sending", `${tool}: sending status`);
     assert.equal(entry.toolCategory, "multiAgent", `${tool}: card category`);
+  }
+});
+
+test("in-progress cloud lark tools stay ordinary tool rows", () => {
+  for (const [tool, args] of [
+    ["lark_send_message", { chatId: "oc_chat", text: "hello" }],
+    ["lark_reply_message", { messageId: "om_msg", text: "reply" }],
+  ] as const) {
+    const entry = buildConversationState(
+      mcpControlThread(tool, args, { status: "inProgress" }),
+    ).entries[0]!;
+    assert.equal(entry.interAgent, undefined, tool);
+    assert.equal(entry.replyCard, undefined, tool);
+    assert.equal(entry.kind, "tool", tool);
+    assert.equal(entry.toolStatus, "inProgress", tool);
   }
 });
 

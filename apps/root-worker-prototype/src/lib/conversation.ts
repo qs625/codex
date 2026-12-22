@@ -70,6 +70,8 @@ type ConversationBuildState = {
 
 const AGENT_STATUS_PREVIEW_MAX_CHARS = 120;
 const MAX_EAGER_TOOL_DETAIL_VALUE_UNITS = 32_000;
+const LARK_SERVER_NAME = "lark";
+const LARK_SOURCE_LABEL = "飞书";
 
 
 type ConversationCompactionBoundary = {
@@ -563,10 +565,24 @@ function collectConversationProjectionFacts(
       const item = turn.items[itemIndex]!;
       historyItemIds.add(item.id);
       if (item.type === "userMessage" && !isContextualUserMessageContent(item.content)) {
-        inputSourceById.set(item.id, {
-          kind: "client",
-          text: formatUserInputContent(item.content),
-        });
+        const larkInput = parseLarkUserMessageContent(item.content);
+        if (larkInput) {
+          const sourceEntry = {
+            kind: "external_app" as const,
+            label: LARK_SOURCE_LABEL,
+            rawText: larkInput.rawText,
+            text: larkInput.lark.text,
+          };
+          inputSourceById.set(item.id, sourceEntry);
+          if (larkInput.lark.messageId) {
+            inputSourceById.set(larkInput.lark.messageId, sourceEntry);
+          }
+        } else {
+          inputSourceById.set(item.id, {
+            kind: "client",
+            text: formatUserInputContent(item.content),
+          });
+        }
       } else if (item.type === "mcpInput" && item.source?.kind) {
         // Lark inbound text is a structured JSON envelope; keep the plain body
         // so reply cards quote readable text, not raw JSON.
@@ -730,7 +746,7 @@ function buildConversationItemEntries(
   },
 ): ConversationEntry[] {
   if (item.type === "userMessage") {
-    return buildUserMessageEntries(item, timestamp);
+    return buildUserMessageEntries(item, timestamp, author);
   }
 
   if (item.type === "agentMessage") {
@@ -1068,6 +1084,16 @@ function buildConversationItemEntries(
       if (larkReplyCardEntry) {
         return [larkReplyCardEntry];
       }
+      const cloudLarkReplyCardEntry = buildCloudLarkReplyCardEntry(
+        item,
+        author,
+        timestamp,
+        inputSourceById,
+        threadId,
+      );
+      if (cloudLarkReplyCardEntry) {
+        return [cloudLarkReplyCardEntry];
+      }
       // Client-owned inter-agent tools that send work to another agent
       // (spawn/followup) render as outgoing inter-agent cards, not generic MCP
       // tool rows; query tools (list/read/close) fall back to generic rows.
@@ -1313,6 +1339,7 @@ function buildConversationItemEntries(
 function buildUserMessageEntries(
   item: Extract<ThreadItem, { type: "userMessage" }>,
   timestamp: string,
+  author: string,
 ) {
   const annotations = item.content.map(annotationFromUserInput);
   if (!annotations.some((annotation) => annotation !== null)) {
@@ -1322,6 +1349,17 @@ function buildUserMessageEntries(
     // (goal continuation, environment context, …) are not something the user
     // typed, so they keep rendering as read-only user rows.
     if (!isContextualUserMessageContent(item.content)) {
+      const larkInput = parseLarkUserMessageContent(item.content);
+      if (larkInput) {
+        return [
+          buildCloudLarkInputEntry(
+            item,
+            larkInput.lark,
+            author,
+            timestamp,
+          ),
+        ];
+      }
       const clientInput = buildClientInputEntry(item, timestamp);
       if (clientInput) {
         return [clientInput];
@@ -1375,6 +1413,51 @@ function buildUserMessageEntries(
   });
   flushOrdinaryInputs(item.content.length);
   return entries;
+}
+
+/// The cloud control-plane `send_input` path delivers Feishu/Lark inbound
+/// messages as a plain `userMessage` whose text is the same structured Lark
+/// envelope the desktop Lark server pushes as an `mcpInput`. Project that
+/// envelope into the desktop input row shape so the body, source chips and
+/// quote render exactly like desktop inbound Feishu messages.
+function buildCloudLarkInputEntry(
+  item: Extract<ThreadItem, { type: "userMessage" }>,
+  lark: ParsedLarkInput,
+  author: string,
+  timestamp: string,
+): ConversationEntry {
+  return {
+    id: item.id,
+    kind: "mcpInput",
+    author,
+    role: "system",
+    text: lark.text,
+    timestamp,
+    attachments: attachmentsFromUserInput(item.content),
+    mcpInput: {
+      serverName: LARK_SERVER_NAME,
+      source: { kind: "external_app", label: LARK_SOURCE_LABEL },
+      lark: {
+        chatId: lark.chatId,
+        chatType: lark.chatType,
+        threadId: lark.threadId,
+        senderType: lark.senderType,
+        ...(lark.quoted ? { quoted: lark.quoted } : {}),
+      },
+    },
+  };
+}
+
+function parseLarkUserMessageContent(
+  content: Extract<ThreadItem, { type: "userMessage" }>["content"],
+): { lark: ParsedLarkInput; rawText: string } | null {
+  const textParts = content.filter((part) => part.type === "text");
+  if (textParts.length !== 1) {
+    return null;
+  }
+  const rawText = textParts[0]?.text ?? "";
+  const lark = parseLarkInputText(rawText);
+  return lark ? { lark, rawText } : null;
 }
 
 /// Projects a client-authored user message into a right-aligned input row.
@@ -1545,10 +1628,10 @@ function buildArtifactEntryFromMcpToolCall(
     : null;
 }
 
-// The TCE control-plane MCP server. Its communication tools (spawn a sandbox
-// agent, send it input, stop it, talk to Feishu) should surface as the same
-// first-class communication cards as the client-owned agent tools, instead of
-// degrading to generic tool rows.
+// The TCE control-plane MCP server. Its agent communication tools (spawn a
+// sandbox agent, send it input, stop it) surface as the same first-class
+// communication cards as the client-owned agent tools. Its Lark tools are
+// projected separately (delivered reply cards / ordinary tool rows).
 const MORPHEUS_CONTROL_SERVER_NAME = "morpheus_control";
 
 // One card builder per (server, tool). Returning `null` means "not a card":
@@ -1572,13 +1655,6 @@ type InterAgentCardBuilder = (
 
 function cloudSourceChips(): string[] {
   return [getTranslator("conversation")("sourceCloud")];
-}
-
-function larkSourceChips(): string[] {
-  return [
-    getTranslator("conversation")("sourceCloud"),
-    getTranslator("conversation")("larkChannel"),
-  ];
 }
 
 // Client-owned agent tools. A third-party server exposing the same names must
@@ -1718,56 +1794,10 @@ function buildCloudStopInstanceCard({
   };
 }
 
-function buildCloudLarkSendCard({
-  args,
-  senderPath,
-  status,
-}: InterAgentCardContext): NonNullable<ConversationEntry["interAgent"]> | null {
-  const target = stringOrNull(args.chatId) ?? stringOrNull(args.userId);
-  if (!target) {
-    return null;
-  }
-  return {
-    kind: "followup",
-    direction: "outgoing",
-    senderPath,
-    agentThreadId: null,
-    targetPaths: [target],
-    primaryPath: target,
-    title: formatAgentMention(target),
-    body: stringOrNull(args.text),
-    status,
-    chips: larkSourceChips(),
-  };
-}
-
-function buildCloudLarkReplyCard({
-  args,
-  senderPath,
-  status,
-}: InterAgentCardContext): NonNullable<ConversationEntry["interAgent"]> | null {
-  const messageId = stringOrNull(args.messageId);
-  if (!messageId) {
-    return null;
-  }
-  return {
-    kind: "followup",
-    direction: "outgoing",
-    senderPath,
-    agentThreadId: null,
-    targetPaths: [messageId],
-    primaryPath: messageId,
-    title: formatAgentMention(messageId),
-    body: stringOrNull(args.text),
-    status,
-    chips: larkSourceChips(),
-  };
-}
-
-// server -> tool -> card builder. Tools absent here (list_instances,
-// lark_whoami, lark_bind_profile, lark_list_profiles, and the client query
-// tools) intentionally fall back to the generic tool row so the activity fold
-// hides them.
+// server -> tool -> card builder. Tools absent here (list_instances, the Lark
+// tools, and the client query tools) intentionally fall back to the generic
+// tool row so the activity fold hides them; successful cloud Lark replies get
+// their own delivered reply card before this table is consulted.
 const INTER_AGENT_CARD_BUILDERS: Record<
   string,
   Record<string, InterAgentCardBuilder>
@@ -1780,8 +1810,6 @@ const INTER_AGENT_CARD_BUILDERS: Record<
     spawn_instance: buildCloudSpawnInstanceCard,
     send_input: buildCloudSendInputCard,
     stop_instance: buildCloudStopInstanceCard,
-    lark_send_message: buildCloudLarkSendCard,
-    lark_reply_message: buildCloudLarkReplyCard,
   },
 };
 
@@ -2050,7 +2078,6 @@ function buildReplyCardEntry(
 /// successful call into the same delivered card, addressed by the inbound
 /// `message_id`. Match strictly on server+tool so no other server can forge a
 /// card by naming a tool `lark_reply_message`. Failures fold as tool rows.
-const LARK_SERVER_NAME = "lark";
 const LARK_REPLY_TOOL_NAME = "lark_reply_message";
 const LARK_SEARCH_MESSAGES_TOOL_NAME = "lark_search_messages";
 const LARK_GET_MESSAGES_TOOL_NAME = "lark_get_messages";
@@ -2085,12 +2112,56 @@ function buildLarkReplyCardEntry(
   if (!messageId || !content) {
     return null;
   }
-  const source = [...inputSourceById.values()].find(
+  return buildDeliveredLarkReplyCardEntry(item, {
+    author,
+    timestamp,
+    threadId,
+    messageId,
+    quotedText: summarizeReplyContent(content),
+    replyInThread: args?.reply_in_thread === true,
+    source: findLarkReplySource(inputSourceById, messageId),
+  });
+}
+
+function findLarkReplySource(
+  inputSourceById: Map<
+    string,
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      rawText?: string;
+      text: string;
+    }
+  >,
+  messageId: string,
+) {
+  return [...inputSourceById.values()].find(
     (candidate) =>
       candidate.kind === "external_app" &&
       parseLarkMessageId(candidate.rawText) === messageId,
   );
-  const quotedText = summarizeReplyContent(content);
+}
+
+function buildDeliveredLarkReplyCardEntry(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  {
+    author,
+    timestamp,
+    threadId,
+    messageId,
+    quotedText,
+    replyInThread,
+    source,
+  }: {
+    author: string;
+    timestamp: string;
+    threadId: string;
+    messageId: string;
+    quotedText?: string;
+    replyInThread: boolean;
+    source?: { label?: string };
+  },
+): ConversationEntry {
   return {
     id: item.id,
     kind: "tool" as const,
@@ -2106,9 +2177,65 @@ function buildLarkReplyCardEntry(
       sourceLabel:
         source?.label?.trim() || getTranslator("conversation")("externalSource"),
       ...(quotedText ? { quotedText } : {}),
-      ...(args?.reply_in_thread === true ? { replyInThread: true } : {}),
+      ...(replyInThread ? { replyInThread: true } : {}),
     },
   };
+}
+
+/// Cloud threads reach Feishu through the control-plane server, whose
+/// `lark_reply_message` uses camelCase arguments (`messageId` / `text` /
+/// `replyInThread`). A successful call is the same delivered reply card as
+/// desktop Lark; failures stay ordinary tool rows.
+function buildCloudLarkReplyCardEntry(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  author: string,
+  timestamp: string,
+  inputSourceById: Map<
+    string,
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      rawText?: string;
+      text: string;
+    }
+  >,
+  threadId: string,
+): ConversationEntry | null {
+  if (
+    item.server !== MORPHEUS_CONTROL_SERVER_NAME ||
+    item.tool !== LARK_REPLY_TOOL_NAME ||
+    item.status !== "completed" ||
+    item.error != null
+  ) {
+    return null;
+  }
+  const args = objectOrNull(item.arguments);
+  const messageId =
+    typeof args?.messageId === "string"
+      ? args.messageId.trim()
+      : typeof args?.message_id === "string"
+        ? args.message_id.trim()
+        : "";
+  if (!messageId) {
+    return null;
+  }
+  const source = findLarkReplySource(inputSourceById, messageId);
+  return buildDeliveredLarkReplyCardEntry(item, {
+    author,
+    timestamp,
+    threadId,
+    messageId,
+    quotedText: source?.text ?? summarizeCloudLarkReplyText(args),
+    replyInThread: args?.replyInThread === true || args?.reply_in_thread === true,
+    source,
+  });
+}
+
+function summarizeCloudLarkReplyText(
+  args: Record<string, unknown> | null,
+): string | undefined {
+  const text = stringOrNull(args?.text);
+  return text ?? undefined;
 }
 
 /// The lark server's `lark_reply_message` takes eight mutually exclusive
