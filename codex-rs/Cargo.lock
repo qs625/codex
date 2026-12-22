@@ -567,7 +567,6 @@ dependencies = [
  "config-service",
  "exec-server",
  "feedback",
- "futures",
  "mcp-service",
  "otel-init",
  "permissions-service",
@@ -580,13 +579,8 @@ dependencies = [
  "tempfile",
  "thread-service",
  "tokio",
- "tokio-tungstenite",
  "toml 0.9.11+spec-1.1.0",
  "tracing",
- "uds",
- "url",
- "utils-absolute-path",
- "utils-rustls-provider",
 ]
 
 [[package]]

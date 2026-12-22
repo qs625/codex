@@ -28,17 +28,11 @@ mcp-service = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }
 sandboxing = { workspace = true }
-uds = { workspace = true }
-utils-absolute-path = { workspace = true }
-utils-rustls-provider = { workspace = true }
-futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "rt"] }
-tokio-tungstenite = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
-url = { workspace = true }
 
 [dev-dependencies]
 base64 = { workspace = true }
