@@ -19,7 +19,6 @@ export type CloudThreadStatusBarProps = {
   onLogin?: () => void;
   onRetryConnect?: () => void;
   onRefreshStatus?: () => void;
-  onCreateInstance?: () => void;
   /// Explicit user-triggered rebuild of a stopped instance's sandbox.
   onResumeInstance?: () => void;
   /// True while the resume request is in flight; the button is disabled.
@@ -36,7 +35,6 @@ export function CloudThreadStatusBar({
   onLogin,
   onRetryConnect,
   onRefreshStatus,
-  onCreateInstance,
   onResumeInstance,
   resuming = false,
   resumeError = null,
@@ -107,16 +105,6 @@ export function CloudThreadStatusBar({
               onClick={onRefreshStatus}
             >
               {t("cloudThreadRefreshStatus")}
-            </button>
-          ) : null}
-          {onCreateInstance ? (
-            <button
-              type="button"
-              className="cloud-thread-status-button"
-              disabled={resuming}
-              onClick={onCreateInstance}
-            >
-              {t("cloudThreadNewInstance")}
             </button>
           ) : null}
         </span>
