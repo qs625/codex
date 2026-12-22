@@ -47,10 +47,7 @@ test("missing configuration is typed, never guessed", () => {
   const config = resolveControlConfig({ MORPHEUS_HOME: home });
   assert.equal(config.ok, false);
   assert.equal(config.code, "not_configured");
-  assert.deepEqual(config.missing.sort(), [
-    "MORPHEUS_CONTROL_API_KEY",
-    "MORPHEUS_CONTROL_URL",
-  ]);
+  assert.deepEqual(config.missing, ["MORPHEUS_CONTROL_URL"]);
   assert.match(config.message, /cloud-control\.json/);
   fs.rmSync(home, { recursive: true, force: true });
 });
@@ -136,16 +133,38 @@ test("non-object JSON and read failures are typed invalid_config", () => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test("an empty apiKey in the file is not_configured", () => {
+test("an empty apiKey in the file is optional and does not block configuration", () => {
   const home = tempHome();
   fs.writeFileSync(
     path.join(home, "cloud-control.json"),
     JSON.stringify({ url: "http://file-host:10078", apiKey: "   " }),
   );
   const config = resolveControlConfig({ MORPHEUS_HOME: home });
-  assert.equal(config.ok, false);
-  assert.equal(config.code, "not_configured");
-  assert.deepEqual(config.missing, ["MORPHEUS_CONTROL_API_KEY"]);
+  assert.equal(config.ok, true);
+  assert.equal(config.url, "http://file-host:10078/mcp");
+  assert.equal("apiKey" in config, false);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("the session-cookie web routes do not require an apiKey", async () => {
+  const home = tempHome();
+  fs.writeFileSync(
+    path.join(home, "cloud-control.json"),
+    JSON.stringify({ url: "http://file-host:10078" }),
+  );
+  const { requests, fetchImpl } = recordingFetch(
+    jsonResponse({ ok: true, instances: [] }),
+  );
+  const api = createCloudAgentApi({
+    env: { MORPHEUS_HOME: home },
+    getSession: () => "session-cookie",
+    fetchImpl,
+  });
+  const result = await api.listInstances();
+  assert.equal(result.ok, true);
+  assert.equal(requests[0].url, "http://file-host:10078/api/instances");
+  assert.equal(requests[0].init.headers.Cookie, "morpheus_session=session-cookie");
+  assert.equal("Authorization" in requests[0].init.headers, false);
   fs.rmSync(home, { recursive: true, force: true });
 });
 

@@ -31,6 +31,7 @@ type RawResult = {
   ok: boolean;
   code?: string;
   message?: string;
+  status?: number;
   threadId?: string;
   structured?: unknown;
 };
@@ -44,6 +45,7 @@ function failureOf(value: RawResult): CloudAgentFailure {
     ok: false,
     code: value.code || "unknown",
     message: value.message || "cloud agent request failed",
+    ...(typeof value.status === "number" ? { status: value.status } : {}),
     threadId: typeof value.threadId === "string" ? value.threadId : undefined,
   };
 }

@@ -113,9 +113,12 @@ async function requestControlJson(pathname, options = {}) {
 
 module.exports = {
   DEFAULT_TIMEOUT_MS,
-  SESSION_COOKIE_NAME,
   controlWebBase,
   redactUrls,
   resolveControlWebBase,
   requestControlJson,
+};
+
+module.exports.__test = {
+  SESSION_COOKIE_NAME,
 };
