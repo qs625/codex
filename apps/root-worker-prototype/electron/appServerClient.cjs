@@ -37,6 +37,11 @@ const {
   removeSelfProjectIfManagedSync,
 } = require("./selfProject.cjs");
 const {
+  COMPUTER_USE_HELPER_APP_NAME,
+  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
+  COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
+  COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH,
+  COMPUTER_USE_STABLE_HELPER_APP_PATH,
   isComputerUseHelperBundle: isInstalledArtifactComputerUseHelperBundle,
   materializeStableComputerUseHelperApp,
   runSyncCommand,
@@ -52,25 +57,6 @@ const PACKAGED_APP_SERVER_RELATIVE_PATH = path.join(
   "bin",
   PACKAGED_APP_SERVER_FILE_NAME,
 );
-const COMPUTER_USE_HELPER_APP_NAME = "Root Worker Computer Use";
-const COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER =
-  "com.openai.root-worker-prototype.computer-use.dev";
-const COMPUTER_USE_STABLE_HELPER_APP_PATH = path.join(
-  "/Applications",
-  `${COMPUTER_USE_HELPER_APP_NAME}.app`,
-);
-const COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH = path.join(
-  "computer-use-helper",
-  `${COMPUTER_USE_HELPER_APP_NAME}.app`,
-  "Contents",
-  "MacOS",
-  COMPUTER_USE_HELPER_APP_NAME,
-);
-const COMPUTER_USE_HELPER_APP_RELATIVE_PATH = path.join(
-  "computer-use-helper",
-  `${COMPUTER_USE_HELPER_APP_NAME}.app`,
-);
-
 class AppServerClient extends EventEmitter {
   constructor(options = {}) {
     super();
@@ -505,12 +491,15 @@ class AppServerClient extends EventEmitter {
 
 module.exports = {
   AppServerClient,
+  findPackagedComputerUseHelper,
+  materializeCurrentComputerUseHelperApp,
+};
+
+module.exports.__test = {
   buildAppServerEnvironment,
   withAllocationStackTraceFlag,
   buildDefaultAppServerCommand,
   buildMobileConnectionLaunch,
-  findPackagedComputerUseHelper,
-  materializeCurrentComputerUseHelperApp,
   prepareAppServerWorkspace,
   readTokenFile,
   resolveDefaultAppServerBinary,

@@ -8,8 +8,10 @@
 const crypto = require("node:crypto");
 const http = require("node:http");
 const {
-  encodeWebSocketFrame,
-  parseWebSocketFrame,
+  __test: {
+    encodeWebSocketFrame,
+    parseWebSocketFrame,
+  },
 } = require("./remoteDebuggingProxy.cjs");
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";

@@ -7,18 +7,21 @@ const { EventEmitter } = require("node:events");
 
 const {
   AppServerClient,
-  buildDefaultAppServerCommand,
-  buildAppServerEnvironment,
-  withAllocationStackTraceFlag,
-  buildMobileConnectionLaunch,
   findPackagedComputerUseHelper,
-  prepareAppServerWorkspace,
-  refreshMobileConnectionInfo,
-  resolveDefaultAppServerBinary,
-  resolveAppServerLaunch,
-  resolveLanEndpoint,
-  readTokenFile,
-  writeTokenFile,
+  materializeCurrentComputerUseHelperApp,
+  __test: {
+    buildDefaultAppServerCommand,
+    buildAppServerEnvironment,
+    withAllocationStackTraceFlag,
+    buildMobileConnectionLaunch,
+    prepareAppServerWorkspace,
+    refreshMobileConnectionInfo,
+    resolveDefaultAppServerBinary,
+    resolveAppServerLaunch,
+    resolveLanEndpoint,
+    readTokenFile,
+    writeTokenFile,
+  },
 } = require("./appServerClient.cjs");
 const { ensureMorpheusHomeDefaults } = require("./homeDefaults.cjs");
 

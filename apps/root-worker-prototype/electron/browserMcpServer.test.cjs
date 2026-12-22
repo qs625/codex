@@ -671,7 +671,7 @@ test("initialize binds a thread session and GET SSE delivers mcp-input pushes", 
     });
     const sessionId = initRes.headers.get("mcp-session-id");
     assert.ok(sessionId);
-    assert.equal(server.isThreadReachable("thread-A"), false);
+    assert.equal(server.pushMcpInput("thread-A", "evt-before-connect", {}), false);
 
     // A GET opens the SSE stream for that session; the server sees the thread as
     // reachable and reports the connect.
@@ -685,7 +685,6 @@ test("initialize binds a thread session and GET SSE delivers mcp-input pushes", 
     const reader = sseRes.body.getReader();
     const decoder = new TextDecoder();
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(server.isThreadReachable("thread-A"), true);
     assert.equal(connected, "thread-A");
 
     // A push to the thread arrives as a mcp-input notification.
@@ -714,7 +713,6 @@ test("initialize binds a thread session and GET SSE delivers mcp-input pushes", 
     // Disconnect tears the session down; the thread is no longer reachable.
     controller.abort();
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(server.isThreadReachable("thread-A"), false);
     assert.equal(server.pushMcpInput("thread-A", "evt-2", {}), false);
   } finally {
     await server.stop();
@@ -743,7 +741,7 @@ test("DELETE ends a session so the thread is no longer reachable", async () => {
     });
     assert.equal(sseRes.status, 200);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(server.isThreadReachable("thread-D"), true);
+    assert.equal(server.pushMcpInput("thread-D", "evt-before-delete", {}), true);
 
     const del = await fetch(endpoint, {
       method: "DELETE",
@@ -752,7 +750,6 @@ test("DELETE ends a session so the thread is no longer reachable", async () => {
     assert.equal(del.status, 200);
     // After DELETE the thread must be unreachable and pushes must fail; a stale
     // id must not survive in sessionsByThread.
-    assert.equal(server.isThreadReachable("thread-D"), false);
     assert.equal(server.pushMcpInput("thread-D", "evt", {}), false);
     controller.abort();
   } finally {

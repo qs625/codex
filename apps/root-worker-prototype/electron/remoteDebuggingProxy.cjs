@@ -1175,6 +1175,10 @@ function buildJsonNewTargetInfo({ address, port, targetId, url }) {
 }
 
 module.exports = {
+  startRemoteDebuggingProxy,
+};
+
+module.exports.__test = {
   buildJsonNewTargetInfo,
   createCreateTargetLifecycleCoordinator,
   encodeWebSocketFrame,
@@ -1182,6 +1186,5 @@ module.exports = {
   normalizeTargetAutoAttachMessage,
   parseWebSocketFrame,
   rewriteDevToolsWebSocketUrls,
-  startRemoteDebuggingProxy,
   targetUrlFromJsonNewRequest,
 };
