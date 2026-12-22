@@ -12,6 +12,7 @@ import {
   applyCloudThreadConnectionEvent,
   beginCloudThreadConnection,
   clearCloudThreadConnections,
+  cloudThreadConnectionStateEqual,
   initialCloudThreadConnection,
   mergeCloudThreadConnections,
   setCloudThreadConnection,
@@ -90,16 +91,9 @@ export function createCloudThreadConnectionController(options: {
     if (leftKeys.length !== rightKeys.length) {
       return false;
     }
-    return leftKeys.every((key) => {
-      const a = left[key];
-      const b = right[key];
-      return (
-        Boolean(b) &&
-        a.status === b.status &&
-        a.reason === b.reason &&
-        a.connectedAt === b.connectedAt
-      );
-    });
+    return leftKeys.every((key) =>
+      cloudThreadConnectionStateEqual(left[key], right[key]),
+    );
   }
 
   function setConnections(

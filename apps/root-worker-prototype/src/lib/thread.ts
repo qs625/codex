@@ -1403,27 +1403,22 @@ function compactionTurnIdForItem(thread: Thread, item: ThreadItem) {
       : item.type === "agentMessage"
         ? legacyCompactionIdFromSummaryItemId(item.id)
         : null;
-  return compactionId
-    ? thread.turns.find((turn) =>
-        turn.items.some(
-          (candidate) =>
-            candidate.type === "contextCompaction" &&
-            candidate.id === compactionId,
-        ),
-      )?.id
-    : undefined;
+  return compactionId ? compactionTurnId(thread, compactionId) : undefined;
 }
 
 function compactionTurnIdForSummaryItemId(thread: Thread, itemId: string) {
   const compactionId = legacyCompactionIdFromSummaryItemId(itemId);
-  return compactionId
-    ? thread.turns.find((turn) =>
-        turn.items.some(
-          (item) =>
-            item.type === "contextCompaction" && item.id === compactionId,
-        ),
-      )?.id
-    : undefined;
+  return compactionId ? compactionTurnId(thread, compactionId) : undefined;
+}
+
+function compactionTurnId(thread: Thread, compactionId: string) {
+  return thread.turns.find((turn) =>
+    turn.items.some(
+      (candidate) =>
+        candidate.type === "contextCompaction" &&
+        candidate.id === compactionId,
+    ),
+  )?.id;
 }
 
 function isThreadActive(thread: Thread) {

@@ -832,7 +832,6 @@ function App() {
   const listModelsThreadId = resolveComposerModelCatalogThreadId({
     selectedThreadId,
     isCloudThread: selectedCloudThread,
-    cloudConnectionStatus: selectedCloudConnectionStatus,
     row: selectedCloudRow,
     connection: selectedCloudConnectionState?.connection,
   });

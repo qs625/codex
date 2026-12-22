@@ -8,14 +8,13 @@ import {
   contextInspectorTitle,
   initContextAgentRoleFields,
   contextSectionPreferenceId,
-  findVisibleInjectedContextItem,
   initialContextInspectorUiState,
   readInitContextPreferences,
   reduceContextInspectorUiState,
   resolveContextSectionIndex,
   storeInitContextPreferences,
 } from "./contextInspector";
-import type { ConversationCell, Thread, ThreadItem } from "../types";
+import type { Thread, ThreadItem } from "../types";
 
 test("collects atomic typed snapshots in thread history order", () => {
   const initial = {
@@ -341,96 +340,4 @@ test("counts captured context text in UTF-8 bytes", () => {
     sections: [{ label: "Apps", text: "应用" }],
   };
   assert.equal(contextCapturedBytes(contextItem), 6);
-});
-
-test("resolves selection only from the active visible conversation projection", () => {
-  const selection = {
-    threadId: "thread-1",
-    itemId: "context-visible",
-    sectionIndex: 3,
-  };
-  const visible = findVisibleInjectedContextItem(
-    [
-      {
-        id: "context-visible",
-        kind: "context",
-        entries: [
-          {
-            id: "context-visible",
-            kind: "context",
-            author: "system",
-            role: "system",
-            text: "Restored",
-            timestamp: "09:41",
-            attachments: [],
-            injectedContext: {
-              kind: "compactionBoundary",
-              injectionReason: "compaction",
-              title: "Init Context",
-              preview: "Restored",
-              sections: [
-                {
-                  id: "skills",
-                  kind: "skills",
-                  label: "Skills",
-                  text: "exact",
-                  structured: {
-                    type: "skills",
-                    skills: [],
-                    rootAliases: [],
-                    totalCount: 0,
-                    omittedCount: 0,
-                    truncatedDescriptionChars: 0,
-                    truncatedDescriptionCount: 0,
-                  },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    ],
-    selection,
-  );
-
-  assert.equal(visible?.id, "context-visible");
-  assert.equal(visible?.kind, "compactionBoundary");
-  assert.equal(visible?.injectionReason, "compaction");
-  assert.equal(visible?.sections[0]?.text, "exact");
-  assert.equal(visible?.sections[0]?.structured?.type, "skills");
-  assert.equal(findVisibleInjectedContextItem([], selection), null);
-});
-
-test("does not resolve ordinary initialization context as inspectable", () => {
-  const selection = {
-    threadId: "thread-1",
-    itemId: "ordinary-init",
-    sectionIndex: null,
-  };
-  const cells: ConversationCell[] = [
-    {
-      id: "ordinary-init",
-      kind: "context",
-      entries: [
-        {
-          id: "ordinary-init",
-          kind: "context",
-          author: "system",
-          role: "system",
-          text: "Initialization",
-          timestamp: "09:41",
-          attachments: [],
-          injectedContext: {
-            kind: "initialization",
-            injectionReason: "initialization",
-            title: "Init Context",
-            preview: "Ordinary startup context",
-            sections: [],
-          },
-        },
-      ],
-    },
-  ];
-
-  assert.equal(findVisibleInjectedContextItem(cells, selection), null);
 });

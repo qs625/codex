@@ -50,18 +50,6 @@ const MARK_CHARACTER = /^\p{Mark}$/u;
 const TURKIC_BEFORE_DOT_CACHE = new Map<string, boolean>();
 const LITHUANIAN_MORE_ABOVE_CACHE = new Map<string, boolean>();
 
-export function buildConversationSearchResults(
-  cells: ConversationCell[],
-  query: string,
-): ConversationSearchResponse {
-  const scan = scanConversationSearchResults(cells, query);
-  let step = scan.next();
-  while (!step.done) {
-    step = scan.next();
-  }
-  return step.value;
-}
-
 export async function buildConversationSearchResultsAsync(
   cells: ConversationCell[],
   query: string,

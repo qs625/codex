@@ -27,9 +27,6 @@ type ContextUsageCategoryId =
 type ContextUsageCategorySummary = {
   id: ContextUsageCategoryId;
   label: string;
-  shortLabel: string;
-  description: string;
-  units: number;
   sharePercent: number;
   unknown?: boolean;
 };
@@ -57,8 +54,6 @@ export type ContextUsageAnalysis = {
   compactTriggerTokens: number | null;
   loadedSkills: number;
   totalSkills: number;
-  totalConcreteLoads: number;
-  reasoningSharePercent: number;
   categories: ContextUsageCategorySummary[];
   loadedConcreteSkills: LoadedSkillSummary[];
 };
@@ -72,95 +67,62 @@ type ThreadUsageSnapshot = {
 function categoryOrder(): Array<{
   id: ContextUsageCategoryId;
   label: string;
-  shortLabel: string;
-  description: string;
 }> { return [
   {
     id: "compact",
     label: getTranslator("usage")("compact"),
-    shortLabel: getTranslator("usage")("compact"),
-    description: getTranslator("usage")("compactDescription"),
   },
   {
     id: "skillsMetadata",
     label: getTranslator("usage")("skillMetadata"),
-    shortLabel: getTranslator("usage")("skillMeta"),
-    description:
-      getTranslator("usage")("skillMetadataDescription"),
   },
   {
     id: "concreteSkills",
     label: getTranslator("usage")("concreteSkills"),
-    shortLabel: getTranslator("usage")("skills"),
-    description: getTranslator("usage")("concreteSkillsDescription"),
   },
   {
     id: "toolsMetadata",
     label: getTranslator("usage")("toolsMetadata"),
-    shortLabel: getTranslator("usage")("toolMeta"),
-    description: getTranslator("usage")("toolsMetadataDescription"),
   },
   {
     id: "toolCalls",
     label: getTranslator("usage")("toolCalls"),
-    shortLabel: getTranslator("usage")("toolIO"),
-    description:
-      getTranslator("usage")("toolCallsDescription"),
   },
   {
     id: "fileWrites",
     label: getTranslator("usage")("fileWrites"),
-    shortLabel: getTranslator("usage")("writes"),
-    description: getTranslator("usage")("fileWritesDescription"),
   },
   {
     id: "fileReads",
     label: getTranslator("usage")("fileReads"),
-    shortLabel: getTranslator("usage")("reads"),
-    description: getTranslator("usage")("fileReadsDescription"),
   },
   {
     id: "commands",
     label: getTranslator("usage")("commands"),
-    shortLabel: getTranslator("usage")("cmd"),
-    description:
-      getTranslator("usage")("commandsDescription"),
   },
   {
     id: "interAgent",
     label: getTranslator("usage")("interAgent"),
-    shortLabel: getTranslator("usage")("agents"),
-    description: getTranslator("usage")("interAgentDescription"),
   },
   {
     id: "searchMedia",
     label: getTranslator("usage")("searchMedia"),
-    shortLabel: getTranslator("usage")("search"),
-    description: getTranslator("usage")("searchMediaDescription"),
   },
   {
     id: "otherTools",
     label: getTranslator("usage")("otherTools"),
-    shortLabel: getTranslator("usage")("other"),
-    description: getTranslator("usage")("otherToolsDescription"),
   },
   {
     id: "userMessages",
     label: getTranslator("usage")("userMessages"),
-    shortLabel: getTranslator("usage")("user"),
-    description: getTranslator("usage")("userDescription"),
   },
   {
     id: "llmMessages",
     label: getTranslator("usage")("llmMessages"),
-    shortLabel: getTranslator("usage")("llm"),
-    description: getTranslator("usage")("llmDescription"),
   },
   {
     id: "reasoning",
     label: getTranslator("usage")("reasoning"),
-    shortLabel: getTranslator("usage")("reason"),
-    description: getTranslator("usage")("reasoningDescription"),
   },
 ]; }
 
@@ -256,11 +218,8 @@ function buildEmptyContextUsageAnalysis(
     compactTriggerTokens: null,
     loadedSkills: 0,
     totalSkills: totalSkillMetadataCount,
-    totalConcreteLoads: 0,
-    reasoningSharePercent: 0,
     categories: buildCategorySummaries(
       initializeCategoryUnits(),
-      0,
       0,
       0,
       0,
@@ -293,10 +252,6 @@ function buildEstimatedContextUsageAnalysis(
       (left, right) =>
         right.loadCount - left.loadCount || left.name.localeCompare(right.name),
     );
-  const totalConcreteLoads = loadedConcreteSkills.reduce(
-    (sum, skill) => sum + skill.loadCount,
-    0,
-  );
   const normalizedTotalSkills = Math.max(
     totalSkillMetadataCount,
     loadedConcreteSkills.length,
@@ -319,11 +274,8 @@ function buildEstimatedContextUsageAnalysis(
     compactTriggerTokens: null,
     loadedSkills: loadedConcreteSkills.length,
     totalSkills: normalizedTotalSkills,
-    totalConcreteLoads,
-    reasoningSharePercent: 0,
     categories: buildCategorySummaries(
       initializeCategoryUnits(),
-      0,
       0,
       0,
       0,
@@ -419,16 +371,9 @@ function buildBackendContextUsageAnalysis(
     snapshot.skillLoads,
     contextUsage,
   );
-  const totalConcreteLoads = loadedConcreteSkills.reduce(
-    (sum, skill) => sum + skill.loadCount,
-    0,
-  );
   const { rawCategoryUnits, hasToolBuckets } = projectedCategoryUnits(contextUsage);
 
   const totalUnits = sumCategoryUnits(rawCategoryUnits);
-  const totalUsedTokens = categoryDistributionTokensFromTokenUsage(
-    snapshot.tokenUsage,
-  );
   const lastUsedTokens = budget?.tokens ?? usedTokensFromTokenUsage(snapshot.tokenUsage) ?? 0;
   const contextWindowTokens =
     budget?.window ?? contextWindowTokensFromTokenUsage(
@@ -438,15 +383,11 @@ function buildBackendContextUsageAnalysis(
   const categories = buildCategorySummaries(
     rawCategoryUnits,
     totalUnits,
-    totalUsedTokens,
     lastUsedTokens,
     contextWindowTokens,
     hasToolBuckets,
   ).map((category) => category.id === "reasoning" && contextUsage.reasoningBytesKnown !== true
     ? { ...category, unknown: true } : category);
-  const reasoningSharePercent =
-    categories.find((category) => category.id === "reasoning")?.sharePercent ??
-    0;
   const normalizedTotalSkills =
     contextUsage.loadedSkills.totalCount ??
     Math.max(totalSkillMetadataCount, loadedConcreteSkills.length);
@@ -475,8 +416,6 @@ function buildBackendContextUsageAnalysis(
     compactTriggerTokens: compactTriggerTokens(contextUsage),
     loadedSkills: loadedSkillCount,
     totalSkills: normalizedTotalSkills,
-    totalConcreteLoads,
-    reasoningSharePercent,
     categories,
     loadedConcreteSkills,
   };
@@ -533,7 +472,6 @@ function buildToolCategoryUnits(
 function buildCategorySummaries(
   rawCategoryUnits: Record<ContextUsageCategoryId, number>,
   totalUnits: number,
-  totalUsedTokens: number,
   lastUsedTokens: number,
   contextWindowTokens: number,
   hasToolBuckets: boolean,
@@ -547,10 +485,6 @@ function buildCategorySummaries(
     const units = rawCategoryUnits[category.id];
     const mixSharePercent =
       totalUnits > 0 ? roundPercent((units / totalUnits) * 100) : 0;
-    const categoryTokens =
-      totalUsedTokens > 0
-        ? Math.round((mixSharePercent / 100) * totalUsedTokens)
-        : 0;
     const lastCategoryTokens =
       lastUsedTokens > 0
         ? Math.round((mixSharePercent / 100) * lastUsedTokens)
@@ -561,7 +495,6 @@ function buildCategorySummaries(
         : mixSharePercent;
     return {
       ...category,
-      units: categoryTokens,
       sharePercent,
     };
   });
@@ -772,13 +705,6 @@ function usedTokensFromTokenUsage(
 ) {
   const totalTokens = tokenUsage?.last.totalTokens ?? 0;
   return totalTokens > 0 ? totalTokens : null;
-}
-
-function categoryDistributionTokensFromTokenUsage(
-  tokenUsage: ThreadTokenUsage | null | undefined,
-) {
-  const totalTokens = tokenUsage?.total.totalTokens ?? 0;
-  return totalTokens > 0 ? totalTokens : 0;
 }
 
 function backendBudget(contextUsage: ThreadContextUsage | null | undefined) {
