@@ -1090,7 +1090,7 @@ mod tests {
             responses_request(vec![reasoning, tool_call]),
             ProviderCapabilities {
                 replay_reasoning_content: true,
-                requires_full_history: false,
+                ..Default::default()
             },
         );
 
