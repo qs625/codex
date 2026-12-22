@@ -225,7 +225,7 @@ impl HeadSummaryAccumulator {
     /// Whether the summary still needs a `ResponseItem` timestamp.
     ///
     /// `created_at` is the only summary field a `ResponseItem` can set, and only while it is unset.
-    pub(crate) fn needs_response_item_timestamp(&self) -> bool {
+    fn needs_response_item_timestamp(&self) -> bool {
         self.summary.created_at.is_none()
     }
 
@@ -244,7 +244,7 @@ impl HeadSummaryAccumulator {
     }
 
     /// Whether the scan was stopped early because a filter rejected the file.
-    pub(crate) fn filtered_out(&self) -> bool {
+    fn filtered_out(&self) -> bool {
         self.filtered_out
     }
 

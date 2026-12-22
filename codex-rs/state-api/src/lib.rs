@@ -119,7 +119,7 @@ impl From<ProtocolThreadGoalStatus> for ThreadGoalStatus {
     }
 }
 
-pub fn protocol_goal_status_from_state(status: ThreadGoalStatus) -> ProtocolThreadGoalStatus {
+pub(crate) fn protocol_goal_status_from_state(status: ThreadGoalStatus) -> ProtocolThreadGoalStatus {
     match status {
         ThreadGoalStatus::Active => ProtocolThreadGoalStatus::Active,
         ThreadGoalStatus::Paused => ProtocolThreadGoalStatus::Paused,
@@ -205,7 +205,7 @@ pub fn validate_thread_goal_budget(value: Option<i64>) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn goal_token_delta_for_usage(usage: &TokenUsage) -> i64 {
+pub(crate) fn goal_token_delta_for_usage(usage: &TokenUsage) -> i64 {
     usage
         .non_cached_input()
         .saturating_add(usage.output_tokens.max(0))

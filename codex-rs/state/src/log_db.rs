@@ -19,7 +19,6 @@
 //! # }
 //! ```
 
-use std::future::Future;
 use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -49,7 +48,7 @@ const LOG_BATCH_SIZE: usize = 128;
 const LOG_FLUSH_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct LogSinkQueueConfig {
+pub(crate) struct LogSinkQueueConfig {
     pub queue_capacity: usize,
     pub batch_size: usize,
     pub flush_interval: Duration,
@@ -79,18 +78,6 @@ impl LogSinkQueueConfig {
     }
 }
 
-/// A tracing log writer that can flush entries accepted by its queue.
-///
-/// Implementations should keep `Layer::on_event` non-blocking for ordinary log
-/// events. `flush` should wait for entries accepted before the flush command to
-/// be processed by the writer.
-pub trait LogWriter<S>: Layer<S>
-where
-    S: tracing::Subscriber + for<'a> LookupSpan<'a>,
-{
-    fn flush(&self) -> impl Future<Output = ()> + Send + '_;
-}
-
 pub struct LogDbLayer {
     sender: mpsc::Sender<LogDbCommand>,
     process_uuid: String,
@@ -114,7 +101,10 @@ impl LogDbLayer {
         Self::start_with_config(state_db, LogSinkQueueConfig::default())
     }
 
-    pub fn start_with_config(state_db: SharedStateDbRuntime, config: LogSinkQueueConfig) -> Self {
+    pub(crate) fn start_with_config(
+        state_db: SharedStateDbRuntime,
+        config: LogSinkQueueConfig,
+    ) -> Self {
         let config = config.normalized();
         let (sender, receiver) = mpsc::channel(config.queue_capacity);
         tokio::spawn(run_inserter(state_db, receiver, config));
@@ -212,15 +202,6 @@ where
         };
 
         self.try_send(entry);
-    }
-}
-
-impl<S> LogWriter<S> for LogDbLayer
-where
-    S: tracing::Subscriber + for<'a> LookupSpan<'a>,
-{
-    fn flush(&self) -> impl Future<Output = ()> + Send + '_ {
-        LogDbLayer::flush(self)
     }
 }
 

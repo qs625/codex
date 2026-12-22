@@ -113,7 +113,7 @@ pub struct LocalThreadStore {
 /// Upper bound on cached restart-recovery verdicts per store. Each entry is
 /// tiny (a path + two scalars + a bool), so this only exists to keep a
 /// long-lived process from growing the map without limit.
-pub(crate) const RESTART_RECOVERY_CACHE_CAPACITY: usize = 512;
+const RESTART_RECOVERY_CACHE_CAPACITY: usize = 512;
 
 /// Identity of a rollout head file that determines a cached verdict's validity.
 ///
@@ -131,7 +131,7 @@ pub(crate) struct RestartRecoveryKey {
 }
 
 #[derive(Default)]
-pub(crate) struct RestartRecoveryCache {
+struct RestartRecoveryCache {
     entries: HashMap<RestartRecoveryKey, bool>,
 }
 
