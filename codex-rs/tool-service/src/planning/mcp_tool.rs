@@ -79,7 +79,7 @@ pub fn parse_mcp_tool(tool: &McpTool) -> Result<ToolDefinition, serde_json::Erro
     })
 }
 
-pub fn mcp_call_tool_result_output_schema(structured_content_schema: JsonValue) -> JsonValue {
+fn mcp_call_tool_result_output_schema(structured_content_schema: JsonValue) -> JsonValue {
     json!({
         "type": "object",
         "properties": {

@@ -3909,7 +3909,12 @@ impl SessionTask for GuardianDeniedApprovalTask {
     ) -> Option<String> {
         let session = session.clone_session();
         for _ in 0..3 {
-            crate::guardian::record_guardian_denial_for_test(&session, &ctx, &ctx.sub_id).await;
+            crate::session::session::approval_review_runtime_impl::record_guardian_denial_for_test(
+                &session,
+                &ctx,
+                &ctx.sub_id,
+            )
+            .await;
         }
 
         cancellation_token.cancelled().await;
@@ -4115,7 +4120,7 @@ async fn guardian_helper_review_interrupts_after_three_consecutive_denials() {
             .expect("helper review runtime");
         runtime.block_on(async move {
             for _ in 0..3 {
-                crate::guardian::record_guardian_denial_for_test(
+                crate::session::session::approval_review_runtime_impl::record_guardian_denial_for_test(
                     &session_for_review,
                     &turn_for_review,
                     &turn_id,
@@ -4562,7 +4567,7 @@ async fn compact_task_continues_pending_input_with_regularized_metadata() {
 
             let observed_regular_phase = Arc::clone(&self.observed_regular_phase);
             let drained_inputs = Arc::clone(&self.drained_inputs);
-            crate::tasks::continue_compact_turn_after_success(
+            crate::tasks::compact::continue_compact_turn_after_success(
                 session,
                 ctx,
                 cancellation_token,
