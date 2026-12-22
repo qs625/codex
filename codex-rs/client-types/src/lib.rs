@@ -145,7 +145,7 @@ impl BodySizeProbe {
 /// This never re-serializes the body: the top-level object is walked once with
 /// `serde_json::RawValue`, and the `input` array is then walked a second time
 /// with `IgnoredAny` to count items without allocating.
-pub fn measure_json_body(bytes: &[u8]) -> Option<BodySizeFacts> {
+pub(crate) fn measure_json_body(bytes: &[u8]) -> Option<BodySizeFacts> {
     use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 
     struct Fields(BodySizeFacts);
@@ -285,7 +285,7 @@ impl Request {
         self
     }
 
-    pub fn with_compression(mut self, compression: RequestCompression) -> Self {
+    pub(crate) fn with_compression(mut self, compression: RequestCompression) -> Self {
         self.compression = compression;
         self
     }
@@ -460,7 +460,7 @@ impl RetryOn {
     ///
     /// Retry-budget exhaustion is decided by the caller so that an unlimited
     /// budget (`max_attempts: None`) never terminates on the attempt counter.
-    pub fn is_retryable_error(&self, err: &TransportError) -> bool {
+    pub(crate) fn is_retryable_error(&self, err: &TransportError) -> bool {
         match err {
             TransportError::Http { status, .. } => {
                 (self.retry_429 && status.as_u16() == 429)

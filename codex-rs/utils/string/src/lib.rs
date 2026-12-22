@@ -52,7 +52,8 @@ pub fn sanitize_metric_tag_value(value: &str) -> String {
 
 /// Convert a markdown-style `#L..` location suffix into a terminal-friendly
 /// `:line[:column][-line[:column]]` suffix.
-pub fn normalize_markdown_hash_location_suffix(suffix: &str) -> Option<String> {
+#[cfg(test)]
+fn normalize_markdown_hash_location_suffix(suffix: &str) -> Option<String> {
     let fragment = suffix.strip_prefix('#')?;
     let (start, end) = match fragment.split_once('-') {
         Some((start, end)) => (start, Some(end)),
@@ -77,6 +78,7 @@ pub fn normalize_markdown_hash_location_suffix(suffix: &str) -> Option<String> {
     Some(normalized)
 }
 
+#[cfg(test)]
 fn parse_markdown_hash_location_point(point: &str) -> Option<(&str, Option<&str>)> {
     let point = point.strip_prefix('L')?;
     match point.split_once('C') {

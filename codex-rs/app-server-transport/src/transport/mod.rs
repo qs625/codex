@@ -93,7 +93,7 @@ impl std::error::Error for AppServerTransportParseError {}
 impl AppServerTransport {
     pub const DEFAULT_LISTEN_URL: &'static str = "stdio://";
 
-    pub fn from_listen_url(listen_url: &str) -> Result<Self, AppServerTransportParseError> {
+    fn from_listen_url(listen_url: &str) -> Result<Self, AppServerTransportParseError> {
         if listen_url == Self::DEFAULT_LISTEN_URL {
             return Ok(Self::Stdio);
         }

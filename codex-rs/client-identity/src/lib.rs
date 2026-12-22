@@ -102,7 +102,8 @@ pub fn is_first_party_originator(originator_value: &str) -> bool {
         || originator_value.starts_with("Codex ")
 }
 
-pub fn is_first_party_chat_originator(originator_value: &str) -> bool {
+#[cfg(test)]
+fn is_first_party_chat_originator(originator_value: &str) -> bool {
     originator_value == "codex_atlas" || originator_value == "codex_chatgpt_desktop"
 }
 

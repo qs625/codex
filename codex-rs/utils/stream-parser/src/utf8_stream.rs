@@ -172,7 +172,8 @@ where
     /// Return the wrapped parser without validating or flushing buffered undecoded bytes.
     ///
     /// This may drop a partial UTF-8 code point that was buffered across chunk boundaries.
-    pub fn into_inner_lossy(self) -> P {
+    #[cfg(test)]
+    pub(crate) fn into_inner_lossy(self) -> P {
         self.inner
     }
 }

@@ -655,7 +655,7 @@ impl SessionTelemetry {
         );
     }
 
-    pub fn sse_event_failed<T>(&self, kind: Option<&String>, duration: Duration, error: &T)
+    fn sse_event_failed<T>(&self, kind: Option<&String>, duration: Duration, error: &T)
     where
         T: std::fmt::Display,
     {
