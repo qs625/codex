@@ -9109,6 +9109,50 @@ test("cloud lark_reply_message without a matching inbound still renders delivere
   );
 });
 
+test("duplicate lark inbound message ids keep the first inbound body for reply cards", () => {
+  const envelope = (messageId: string, text: string) =>
+    JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_group", type: "group" },
+      thread: { thread_id: null, root_id: null, reply_to: null },
+      sender: { id: "ou_alice", type: "user" },
+      message: { id: messageId, type: "text", create_time: "1700000000000" },
+      mentions: [],
+      text,
+    });
+  const thread = makeThread([
+    {
+      type: "userMessage",
+      id: "cloud-lark-first",
+      content: [{ type: "text", text: envelope("om_dup", "第一条正文") }],
+    },
+    {
+      type: "mcpInput",
+      id: "mcp-lark-second",
+      serverName: "lark",
+      source: { kind: "external_app", label: "飞书" },
+      text: envelope("om_dup", "第二条正文"),
+      content: null,
+    },
+    {
+      type: "mcpToolCall",
+      id: "cloud-lark-reply-dup",
+      server: "morpheus_control",
+      tool: "lark_reply_message",
+      status: "completed",
+      arguments: { messageId: "om_dup", text: "回复" },
+      result: null,
+      error: null,
+      durationMs: 1,
+    },
+  ]);
+  const card = buildConversationState(thread).entries.find(
+    (candidate) => candidate.id === "cloud-lark-reply-dup",
+  )!;
+  assert.equal(card.replyCard?.status, "delivered");
+  assert.equal(card.replyCard?.quotedText, "第一条正文");
+});
+
 test("failed cloud control inter-agent tools fall back to ordinary tool rows", () => {
   const cases: Array<{
     tool: string;

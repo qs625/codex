@@ -240,6 +240,15 @@ test("cloud row name wins for the conversation tab title", () => {
 });
 
 test("composer model catalog source: local thread id, connected cloud id, null while cloud is not connected", () => {
+  const stateFor = (
+    connection: Parameters<typeof resolveCloudThreadRowState>[0]["connection"],
+    patch: Partial<CloudAgentRow> = {},
+  ) =>
+    resolveCloudThreadRowState({
+      row: row(patch),
+      connection,
+      loggedIn: true,
+    });
   // No thread selected: local default (no thread id).
   assert.equal(
     resolveComposerModelCatalogThreadId({
@@ -261,7 +270,7 @@ test("composer model catalog source: local thread id, connected cloud id, null w
     resolveComposerModelCatalogThreadId({
       selectedThreadId: "cloud-1",
       isCloudThread: true,
-      connection: { status: "connected", reason: null },
+      state: stateFor({ status: "connected", reason: null }),
     }),
     "cloud-1",
   );
@@ -270,15 +279,33 @@ test("composer model catalog source: local thread id, connected cloud id, null w
       resolveComposerModelCatalogThreadId({
         selectedThreadId: "cloud-1",
         isCloudThread: true,
-        connection: { status, reason: null },
+        state: stateFor({ status, reason: null }),
       }),
       null,
       `status=${status}`,
     );
   }
+  // No selected cloud state (not selected / not signed in): no catalog.
+  assert.equal(
+    resolveComposerModelCatalogThreadId({
+      selectedThreadId: "cloud-1",
+      isCloudThread: true,
+      state: null,
+    }),
+    null,
+  );
 });
 
 test("composer model catalog source reuses row state: stopped/failed/pending cloud rows never read a catalog", () => {
+  const stateFor = (
+    connection: Parameters<typeof resolveCloudThreadRowState>[0]["connection"],
+    patch: Partial<CloudAgentRow> = {},
+  ) =>
+    resolveCloudThreadRowState({
+      row: row(patch),
+      connection,
+      loggedIn: true,
+    });
   // A stopped/failed/pending instance has no usable sandbox even if the socket
   // still reports connected.
   for (const rowStatus of ["stopped", "failed", "pending"] as const) {
@@ -286,8 +313,7 @@ test("composer model catalog source reuses row state: stopped/failed/pending clo
       resolveComposerModelCatalogThreadId({
         selectedThreadId: "cloud-1",
         isCloudThread: true,
-        connection: { status: "connected", reason: null },
-        row: row({ status: rowStatus }),
+        state: stateFor({ status: "connected", reason: null }, { status: rowStatus }),
       }),
       null,
       `rowStatus=${rowStatus}`,
@@ -298,17 +324,16 @@ test("composer model catalog source reuses row state: stopped/failed/pending clo
     resolveComposerModelCatalogThreadId({
       selectedThreadId: "cloud-1",
       isCloudThread: true,
-      connection: { status: "connected", reason: null },
-      row: row({ status: "running" }),
+      state: stateFor({ status: "connected", reason: null }, { status: "running" }),
     }),
     "cloud-1",
   );
-  // Local threads are unaffected by row state.
+  // Local threads are unaffected by cloud state.
   assert.equal(
     resolveComposerModelCatalogThreadId({
       selectedThreadId: "local-1",
       isCloudThread: false,
-      row: row({ status: "stopped" }),
+      state: stateFor({ status: "connected", reason: null }, { status: "stopped" }),
     }),
     "local-1",
   );

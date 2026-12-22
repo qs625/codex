@@ -835,8 +835,7 @@ function App() {
   const listModelsThreadId = resolveComposerModelCatalogThreadId({
     selectedThreadId,
     isCloudThread: selectedCloudThread,
-    row: selectedCloudRow,
-    connection: selectedCloudConnectionState?.connection,
+    state: selectedCloudConnectionState?.state,
   });
   useEffect(() => {
     if (selectedCloudConnectionStatus === "connected") {

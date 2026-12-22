@@ -73,6 +73,17 @@ const MAX_EAGER_TOOL_DETAIL_VALUE_UNITS = 32_000;
 const LARK_SERVER_NAME = "lark";
 const LARK_SOURCE_LABEL = "飞书";
 
+type InputSourceEntry = {
+  kind: "client" | "agent" | "event" | "external_app";
+  label?: string;
+  /// Raw structured `text` of an MCP input, kept so Lark replies can match
+  /// their inbound message by parsing `message.id` from Lark's own body.
+  rawText?: string;
+  text: string;
+  /// Parsed Lark envelope, cached here so projection does not parse twice.
+  lark?: ParsedLarkInput;
+};
+
 
 type ConversationCompactionBoundary = {
   id: string;
@@ -85,17 +96,9 @@ type ConversationCompactionBoundary = {
 
 type ConversationProjectionFacts = {
   eventCommandLookup: Map<string, string>;
-  inputSourceById: Map<
-    string,
-    {
-      kind: "client" | "agent" | "event" | "external_app";
-      label?: string;
-      /// Raw structured `text` of an MCP input, kept so Lark replies can match
-      /// their inbound message by parsing `message.id` from Lark's own body.
-      rawText?: string;
-      text: string;
-    }
-  >;
+  inputSourceById: Map<string, InputSourceEntry>;
+  /// First external-app inbound input per Lark `message.id`, for reply cards.
+  larkSourceByMessageId: Map<string, InputSourceEntry>;
   historyItemIds: Set<string>;
   canonicalToolsItemId: string | undefined;
   latestCompactBoundary: ConversationCompactionBoundary | null;
@@ -137,6 +140,7 @@ export function buildConversationState(
     canonicalToolsItemId,
     eventCommandLookup,
     inputSourceById,
+    larkSourceByMessageId,
     historyItemIds,
     latestCompactBoundary,
     supersededCompactSummaryIds,
@@ -279,6 +283,7 @@ export function buildConversationState(
               timestamp,
               eventCommandLookup,
               inputSourceById,
+              larkSourceByMessageId,
               threadId: thread.id,
               suppressLegacyChildCompletion:
                 displayItem.type === "collabAgentMessage" &&
@@ -539,15 +544,8 @@ function collectConversationProjectionFacts(
   thread: Thread,
 ): ConversationProjectionFacts {
   const eventCommandLookup = new Map<string, string>();
-  const inputSourceById = new Map<
-    string,
-    {
-      kind: "client" | "agent" | "event" | "external_app";
-      label?: string;
-      rawText?: string;
-      text: string;
-    }
-  >();
+  const inputSourceById = new Map<string, InputSourceEntry>();
+  const larkSourceByMessageId = new Map<string, InputSourceEntry>();
   const historyItemIds = new Set<string>();
   let canonicalToolsItemId: string | undefined;
   let latestCompactBoundary: ConversationCompactionBoundary | null = null;
@@ -567,15 +565,19 @@ function collectConversationProjectionFacts(
       if (item.type === "userMessage" && !isContextualUserMessageContent(item.content)) {
         const larkInput = parseLarkUserMessageContent(item.content);
         if (larkInput) {
-          const sourceEntry = {
+          const sourceEntry: InputSourceEntry = {
             kind: "external_app" as const,
             label: LARK_SOURCE_LABEL,
             rawText: larkInput.rawText,
             text: larkInput.lark.text,
+            lark: larkInput.lark,
           };
           inputSourceById.set(item.id, sourceEntry);
           if (larkInput.lark.messageId) {
             inputSourceById.set(larkInput.lark.messageId, sourceEntry);
+            if (!larkSourceByMessageId.has(larkInput.lark.messageId)) {
+              larkSourceByMessageId.set(larkInput.lark.messageId, sourceEntry);
+            }
           }
         } else {
           inputSourceById.set(item.id, {
@@ -589,17 +591,21 @@ function collectConversationProjectionFacts(
         const rawText = item.text ?? "";
         const lark =
           item.source.kind === "external_app" ? parseLarkInputText(rawText) : null;
-        const sourceEntry = {
+        const sourceEntry: InputSourceEntry = {
           kind: item.source.kind,
           ...(item.source.label ? { label: item.source.label } : {}),
           ...(rawText ? { rawText } : {}),
           text: lark ? lark.text : rawText,
+          ...(lark ? { lark } : {}),
         };
         inputSourceById.set(item.id, sourceEntry);
         // A pre-refactor lark reply stored the platform message id as its
         // `input_id`; index that too so genuine old replies still replay.
         if (lark?.messageId) {
           inputSourceById.set(lark.messageId, sourceEntry);
+          if (!larkSourceByMessageId.has(lark.messageId)) {
+            larkSourceByMessageId.set(lark.messageId, sourceEntry);
+          }
         }
       }
       if (item.type === "eventCommandCall") {
@@ -652,6 +658,7 @@ function collectConversationProjectionFacts(
   return {
     eventCommandLookup,
     inputSourceById,
+    larkSourceByMessageId,
     historyItemIds,
     canonicalToolsItemId,
     latestCompactBoundary,
@@ -726,27 +733,21 @@ function buildConversationItemEntries(
     timestamp,
     eventCommandLookup = new Map(),
     inputSourceById = new Map(),
+    larkSourceByMessageId = new Map(),
     threadId = "",
     suppressLegacyChildCompletion = false,
   }: {
     author: string;
     timestamp: string;
     eventCommandLookup?: Map<string, string>;
-    inputSourceById?: Map<
-      string,
-      {
-        kind: "client" | "agent" | "event" | "external_app";
-        label?: string;
-        ref?: string;
-        text: string;
-      }
-    >;
+    inputSourceById?: Map<string, InputSourceEntry>;
+    larkSourceByMessageId?: Map<string, InputSourceEntry>;
     threadId?: string;
     suppressLegacyChildCompletion?: boolean;
   },
 ): ConversationEntry[] {
   if (item.type === "userMessage") {
-    return buildUserMessageEntries(item, timestamp, author);
+    return buildUserMessageEntries(item, timestamp, author, inputSourceById);
   }
 
   if (item.type === "agentMessage") {
@@ -1069,6 +1070,7 @@ function buildConversationItemEntries(
         author,
         timestamp,
         inputSourceById,
+        larkSourceByMessageId,
         threadId,
       );
       if (replyCardEntry) {
@@ -1078,7 +1080,7 @@ function buildConversationItemEntries(
         item,
         author,
         timestamp,
-        inputSourceById,
+        larkSourceByMessageId,
         threadId,
       );
       if (larkReplyCardEntry) {
@@ -1088,7 +1090,7 @@ function buildConversationItemEntries(
         item,
         author,
         timestamp,
-        inputSourceById,
+        larkSourceByMessageId,
         threadId,
       );
       if (cloudLarkReplyCardEntry) {
@@ -1340,6 +1342,7 @@ function buildUserMessageEntries(
   item: Extract<ThreadItem, { type: "userMessage" }>,
   timestamp: string,
   author: string,
+  inputSourceById: Map<string, InputSourceEntry>,
 ) {
   const annotations = item.content.map(annotationFromUserInput);
   if (!annotations.some((annotation) => annotation !== null)) {
@@ -1349,12 +1352,12 @@ function buildUserMessageEntries(
     // (goal continuation, environment context, …) are not something the user
     // typed, so they keep rendering as read-only user rows.
     if (!isContextualUserMessageContent(item.content)) {
-      const larkInput = parseLarkUserMessageContent(item.content);
+      const larkInput = inputSourceById.get(item.id)?.lark;
       if (larkInput) {
         return [
           buildCloudLarkInputEntry(
             item,
-            larkInput.lark,
+            larkInput,
             author,
             timestamp,
           ),
@@ -1958,15 +1961,8 @@ function buildReplyCardEntry(
   item: Extract<ThreadItem, { type: "mcpToolCall" }>,
   author: string,
   timestamp: string,
-  inputSourceById: Map<
-    string,
-    {
-      kind: "client" | "agent" | "event" | "external_app";
-      label?: string;
-      rawText?: string;
-      text: string;
-    }
-  >,
+  inputSourceById: Map<string, InputSourceEntry>,
+  larkSourceByMessageId: Map<string, InputSourceEntry>,
   threadId: string,
 ): ConversationEntry | null {
   if (item.server !== MORPHEUS_BROWSER_SERVER_NAME || item.tool !== "reply") {
@@ -2012,11 +2008,7 @@ function buildReplyCardEntry(
   // quote readable body text instead of raw structured JSON. The id lives only
   // in Lark's own structured body (`message.id`), never in the protocol source.
   const source = messageId
-    ? [...inputSourceById.values()].find(
-        (candidate) =>
-          candidate.kind === "external_app" &&
-          parseLarkMessageId(candidate.rawText) === messageId,
-      )
+    ? larkSourceByMessageId.get(messageId)
     : undefined;
   const sourceLabel =
     source?.label?.trim() ||
@@ -2086,15 +2078,7 @@ function buildLarkReplyCardEntry(
   item: Extract<ThreadItem, { type: "mcpToolCall" }>,
   author: string,
   timestamp: string,
-  inputSourceById: Map<
-    string,
-    {
-      kind: "client" | "agent" | "event" | "external_app";
-      label?: string;
-      rawText?: string;
-      text: string;
-    }
-  >,
+  larkSourceByMessageId: Map<string, InputSourceEntry>,
   threadId: string,
 ): ConversationEntry | null {
   if (item.server !== LARK_SERVER_NAME || item.tool !== LARK_REPLY_TOOL_NAME) {
@@ -2119,27 +2103,8 @@ function buildLarkReplyCardEntry(
     messageId,
     quotedText: summarizeReplyContent(content),
     replyInThread: args?.reply_in_thread === true,
-    source: findLarkReplySource(inputSourceById, messageId),
+    source: larkSourceByMessageId.get(messageId),
   });
-}
-
-function findLarkReplySource(
-  inputSourceById: Map<
-    string,
-    {
-      kind: "client" | "agent" | "event" | "external_app";
-      label?: string;
-      rawText?: string;
-      text: string;
-    }
-  >,
-  messageId: string,
-) {
-  return [...inputSourceById.values()].find(
-    (candidate) =>
-      candidate.kind === "external_app" &&
-      parseLarkMessageId(candidate.rawText) === messageId,
-  );
 }
 
 function buildDeliveredLarkReplyCardEntry(
@@ -2190,15 +2155,7 @@ function buildCloudLarkReplyCardEntry(
   item: Extract<ThreadItem, { type: "mcpToolCall" }>,
   author: string,
   timestamp: string,
-  inputSourceById: Map<
-    string,
-    {
-      kind: "client" | "agent" | "event" | "external_app";
-      label?: string;
-      rawText?: string;
-      text: string;
-    }
-  >,
+  larkSourceByMessageId: Map<string, InputSourceEntry>,
   threadId: string,
 ): ConversationEntry | null {
   if (
@@ -2219,7 +2176,7 @@ function buildCloudLarkReplyCardEntry(
   if (!messageId) {
     return null;
   }
-  const source = findLarkReplySource(inputSourceById, messageId);
+  const source = larkSourceByMessageId.get(messageId);
   return buildDeliveredLarkReplyCardEntry(item, {
     author,
     timestamp,
@@ -3696,12 +3653,6 @@ function parseLarkQuoted(raw: unknown): LarkQuotedMessage | null {
     parsed.createTime !== null ||
     parsed.content !== null;
   return hasFacts ? parsed : null;
-}
-
-/// Read only the platform message id from a Lark structured body, so a Lark
-/// reply card can match its inbound input without any protocol-level `ref`.
-function parseLarkMessageId(raw: string | null | undefined): string | null {
-  return parseLarkInputText(raw ?? null)?.messageId ?? null;
 }
 
 /// Compact summary of the opaque `content` fallback used when an input has no
