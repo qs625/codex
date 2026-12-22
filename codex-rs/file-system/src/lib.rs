@@ -554,7 +554,7 @@ pub fn symlink_points_to_directory(source: &Path) -> io::Result<bool> {
 }
 
 #[doc(hidden)]
-pub fn system_time_to_unix_ms(time: SystemTime) -> i64 {
+fn system_time_to_unix_ms(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH)
         .ok()
         .and_then(|duration| i64::try_from(duration.as_millis()).ok())

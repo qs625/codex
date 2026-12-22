@@ -14,7 +14,6 @@ mod utils;
 pub use auth_status::StreamableHttpOAuthDiscovery;
 pub use auth_status::determine_streamable_http_auth_status;
 pub use auth_status::discover_streamable_http_oauth;
-pub use auth_status::supports_oauth_login;
 pub use in_process_transport::InProcessTransportFactory;
 pub use mcp_types::ElicitationAction;
 pub use mcp_types::ElicitationResponse;
