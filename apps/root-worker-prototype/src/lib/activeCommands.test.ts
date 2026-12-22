@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 
 import type { Thread } from "../types";
 import {
-  countActiveCommandItemsWithProcess,
   findActiveCommandItem,
   isRunningCommandExecutionStatus,
   selectActiveCommandItems,
@@ -74,17 +73,4 @@ test("running active command selector normalizes legacy status spellings", () =>
     selectRunningActiveCommandItems(thread).map((item) => item.id),
     ["running", "in-progress"],
   );
-});
-
-test("terminal badge selector counts command current-state items with process ids", () => {
-  const thread = {
-    activeCommandItems: [
-      command("live", "running", "pid-1"),
-      command("completed", "completed", "pid-2"),
-      command("pending", "running", null),
-    ],
-  } satisfies Pick<Thread, "activeCommandItems">;
-
-  assert.equal(countActiveCommandItemsWithProcess(thread), 2);
-  assert.equal(countActiveCommandItemsWithProcess(null), 0);
 });

@@ -229,45 +229,16 @@ export function pickBootstrapInitialLocalThread(
 export function buildCurrentThreadTodoItems(
   threads: Thread[],
   selectedThreadId: string | null,
-  filter: TaskFilter,
 ): TodoCardItem[] {
   if (!selectedThreadId) {
     return [];
   }
   const { parentIdForThread } = buildThreadTreeParentIndex(threads);
-  return filterTodoItems(
-    buildTodoCardItems(
-      threads.filter(
-        (thread) => parentIdForThread(thread) === selectedThreadId,
-      ),
-    ),
-    filter,
-  );
-}
-
-function buildTodoCardItems(threads: Thread[]): TodoCardItem[] {
-  return [...threads]
-    .sort((left, right) => right.updatedAt - left.updatedAt)
-    .map((thread) => {
-      const status = mapTaskStatus(thread.lifecycleStatus);
-      return {
-        id: thread.id,
-        title: getThreadLabel(thread),
-        ownerPath: getThreadPath(thread),
-        status,
-        statusLabel: capitalize(status),
-        updatedLabel: formatUpdatedLabel(thread.updatedAt),
-        summary: thread.preview,
-        threadId: thread.id,
-      };
-    });
-}
-
-function filterTodoItems(items: TodoCardItem[], filter: TaskFilter) {
-  if (filter === "all") {
-    return items;
-  }
-  return items.filter((item) => item.status === filter);
+  return threads
+    .filter((thread) => parentIdForThread(thread) === selectedThreadId)
+    .map((thread) => ({
+      status: mapTaskStatus(thread.lifecycleStatus),
+    }));
 }
 
 export function getThreadLabel(thread: Thread) {
@@ -3847,10 +3818,6 @@ export function formatUpdatedLabel(unixSeconds: number) {
     month: "short",
     day: "numeric",
   }) });
-}
-
-function capitalize(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 export function trimPath(path: string) {

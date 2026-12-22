@@ -11,7 +11,6 @@ import {
   isSelectedThreadLoading,
   nextThreadReadRequestId,
   resolveThreadReadSnapshotDecision,
-  shouldApplyThreadReadSnapshot,
   shouldFinalizeThreadReadRequest,
   shouldRetryThreadReadAfterConversationChange,
   shouldStartScheduledThreadReadRetry,
@@ -614,7 +613,7 @@ test("selection policy reads initialized live cached threads before subscribing"
 
 test("thread read snapshots apply only to the current latest request", () => {
   assert.equal(
-    shouldApplyThreadReadSnapshot({
+    resolveThreadReadSnapshotDecision({
       threadId: "thread-a",
       selectedThreadId: "thread-a",
       requestId: 2,
@@ -624,11 +623,11 @@ test("thread read snapshots apply only to the current latest request", () => {
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 1,
     }),
-    false,
+    "conversationChanged",
   );
 
   assert.equal(
-    shouldApplyThreadReadSnapshot({
+    resolveThreadReadSnapshotDecision({
       threadId: "thread-a",
       selectedThreadId: "thread-b",
       requestId: 2,
@@ -638,11 +637,11 @@ test("thread read snapshots apply only to the current latest request", () => {
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
     }),
-    false,
+    "staleSelection",
   );
 
   assert.equal(
-    shouldApplyThreadReadSnapshot({
+    resolveThreadReadSnapshotDecision({
       threadId: "thread-a",
       selectedThreadId: "thread-a",
       requestId: 1,
@@ -652,11 +651,11 @@ test("thread read snapshots apply only to the current latest request", () => {
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
     }),
-    false,
+    "superseded",
   );
 
   assert.equal(
-    shouldApplyThreadReadSnapshot({
+    resolveThreadReadSnapshotDecision({
       threadId: "thread-a",
       selectedThreadId: "thread-a",
       requestId: 2,
@@ -666,13 +665,13 @@ test("thread read snapshots apply only to the current latest request", () => {
       conversationEpochAtRequestStart: 4,
       currentConversationEpoch: 4,
     }),
-    true,
+    "apply",
   );
 });
 
 test("thread read snapshots never overwrite newer live facts", () => {
   assert.equal(
-    shouldApplyThreadReadSnapshot({
+    resolveThreadReadSnapshotDecision({
       threadId: "thread-a",
       selectedThreadId: "thread-a",
       requestId: 2,
@@ -682,7 +681,7 @@ test("thread read snapshots never overwrite newer live facts", () => {
       conversationEpochAtRequestStart: 4,
       currentConversationEpoch: 5,
     }),
-    false,
+    "conversationChanged",
   );
 });
 
@@ -703,7 +702,7 @@ test("thread read request ids are scoped per thread for switch away and back", (
   assert.equal(threadARequestId, 1);
   assert.equal(threadBRequestId, 1);
   assert.equal(
-    shouldApplyThreadReadSnapshot({
+    resolveThreadReadSnapshotDecision({
       threadId: "thread-a",
       selectedThreadId: "thread-a",
       requestId: threadARequestId,
@@ -713,13 +712,13 @@ test("thread read request ids are scoped per thread for switch away and back", (
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
     }),
-    true,
+    "apply",
   );
 });
 
 test("thread read snapshots reject stale A/B/A selection generations", () => {
   assert.equal(
-    shouldApplyThreadReadSnapshot({
+    resolveThreadReadSnapshotDecision({
       threadId: "thread-a",
       selectedThreadId: "thread-a",
       requestId: 1,
@@ -729,7 +728,7 @@ test("thread read snapshots reject stale A/B/A selection generations", () => {
       conversationEpochAtRequestStart: 0,
       currentConversationEpoch: 0,
     }),
-    false,
+    "staleSelection",
   );
 });
 
@@ -750,7 +749,7 @@ test("A/B/A replacement reads own finalization independently", () => {
   activeRequestIdsByThreadId.set("thread-a", replacementARequestId);
 
   assert.equal(
-    shouldApplyThreadReadSnapshot({
+    resolveThreadReadSnapshotDecision({
       threadId: "thread-a",
       selectedThreadId: "thread-a",
       requestId: firstARequestId,
@@ -760,7 +759,7 @@ test("A/B/A replacement reads own finalization independently", () => {
       conversationEpochAtRequestStart: 4,
       currentConversationEpoch: 4,
     }),
-    false,
+    "staleSelection",
   );
   assert.equal(
     shouldFinalizeThreadReadRequest({

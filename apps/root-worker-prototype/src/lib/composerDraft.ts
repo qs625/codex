@@ -302,10 +302,6 @@ export function isCompactComposerCommand(draft: ComposerDraft) {
   );
 }
 
-export function isGoalCancelComposerCommand(draft: ComposerDraft) {
-  return parseGoalComposerCommand(draft)?.type === "clear";
-}
-
 export function parseGoalComposerCommand(
   draft: ComposerDraft,
 ): GoalComposerCommand | null {

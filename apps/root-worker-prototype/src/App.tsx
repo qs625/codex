@@ -1724,7 +1724,7 @@ function App() {
     [sidebarStructureKey, locale],
   );
   const todoItems = useMemo(
-    () => buildCurrentThreadTodoItems(sessionThreads, selectedThreadId, "all"),
+    () => buildCurrentThreadTodoItems(sessionThreads, selectedThreadId),
     [selectedThreadId, sessionThreads, locale],
   );
   const sidebarNavigationIndex = useMemo(

@@ -4765,14 +4765,7 @@ test("does not render todo items inside thread analysis", () => {
   const markup = renderRightPanel(makeThread([]), "skills", {
     todoItems: [
       {
-        id: "task-1",
-        title: "Wire plan into analysis",
-        ownerPath: "/my_codex/owner_dev",
         status: "doing",
-        statusLabel: "Running",
-        updatedLabel: "just now",
-        summary: "Move the existing work queue into the analysis view.",
-        threadId: "thread-1",
       },
     ],
   });

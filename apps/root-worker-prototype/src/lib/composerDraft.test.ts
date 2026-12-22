@@ -10,7 +10,6 @@ import {
   getComposerDraft,
   isClearComposerCommand,
   isCompactComposerCommand,
-  isGoalCancelComposerCommand,
   parseGoalComposerCommand,
   planSubmittedComposerDraftConsumption,
   removeConversationAnnotationSnapshot,
@@ -697,29 +696,29 @@ test("compact snapshot consumption preserves edits made while the RPC is pending
 });
 
 test("detects goal cancel command only when the draft has no attachments", () => {
-  assert.equal(
-    isGoalCancelComposerCommand({
+  assert.deepEqual(
+    parseGoalComposerCommand({
       text: " /goal cancel ",
       skills: [],
       images: [],
     }),
-    true,
+    { type: "clear" },
   );
-  assert.equal(
-    isGoalCancelComposerCommand({
+  assert.deepEqual(
+    parseGoalComposerCommand({
       text: "/cancel-goal",
       skills: [],
       images: [],
     }),
-    true,
+    { type: "clear" },
   );
   assert.equal(
-    isGoalCancelComposerCommand({
+    parseGoalComposerCommand({
       text: "/goal cancel",
       skills: [{ name: "review", path: "skills/review.md" }],
       images: [],
     }),
-    false,
+    null,
   );
 });
 
