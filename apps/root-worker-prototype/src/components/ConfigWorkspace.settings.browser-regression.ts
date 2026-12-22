@@ -68,6 +68,16 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     assert.equal(await page.getByRole("button", { name: "Open source file", exact: true }).count(), 1);
     assert.equal(await page.locator("#provider-id").isDisabled(), true);
     assert.equal(await page.locator("#provider-wireApi").isDisabled(), true);
+    // Advanced providers keep their fields read-only, but a user-layer entry
+    // can still be removed because removal deletes the whole table entry.
+    const removeAdvanced = page.getByRole("button", { name: "Remove", exact: true });
+    assert.equal(await removeAdvanced.count(), 1);
+    assert.equal(await removeAdvanced.isDisabled(), false);
+    await removeAdvanced.click();
+    assert.equal(await page.getByRole("button", { name: "Undo removal", exact: true }).count(), 1);
+    await page.locator('[data-provider-id="advanced"] > button').click();
+    await page.getByRole("button", { name: "Undo removal", exact: true }).click();
+    assert.equal(await page.getByRole("button", { name: "Remove", exact: true }).count(), 1);
     await page.locator("#provider-name").fill("Advanced rename");
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -79,6 +89,7 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.locator('[data-provider-id="openai"] > button').click();
     assert.equal(await detail.locator(".config-connections").count(), 1);
     assert.equal(await page.locator(".config-connections").count(), 1);
+    assert.equal(await page.getByRole("button", { name: "Remove", exact: true }).count(), 0);
     const apiKey = page.getByLabel("OpenAI API key", { exact: true });
     await apiKey.fill("unsubmitted-secret");
     await page.locator('[data-provider-id="custom"] > button').click();
