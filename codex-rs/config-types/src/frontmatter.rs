@@ -64,22 +64,6 @@ pub fn strip_inline_comment(value: &str) -> &str {
     value
 }
 
-/// Counts the leading spaces of `line`, rejecting tabs with `tabs_message`.
-///
-/// `tabs_message` is the crate-specific text placed after `line {n}: `, so each
-/// caller keeps its exact wording.
-pub fn indent(line: &str, line_number: usize, tabs_message: &str) -> Result<usize, String> {
-    let mut indent = 0;
-    for byte in line.bytes() {
-        match byte {
-            b' ' => indent += 1,
-            b'\t' => return Err(format!("line {line_number}: {tabs_message}")),
-            _ => break,
-        }
-    }
-    Ok(indent)
-}
-
 /// Splits a `key: value` line, trimming the key and left-trimming the value.
 ///
 /// `empty_key_message` is the crate-specific text placed after `line {n}: ` for
@@ -119,7 +103,7 @@ pub fn validate_trailing_comment(
 ///
 /// The `invalid inline list` message is crate-agnostic (every caller shares the
 /// same wording), so it is intentionally not parameterized.
-pub fn bracketed_list(value: &str, line_number: usize) -> Result<(&str, &str), String> {
+fn bracketed_list(value: &str, line_number: usize) -> Result<(&str, &str), String> {
     let mut quote = None;
     let mut escaped = false;
     let mut iter = value.char_indices().skip(1).peekable();
@@ -160,7 +144,7 @@ pub fn bracketed_list(value: &str, line_number: usize) -> Result<(&str, &str), S
 /// `nested inline collections are not supported` messages are crate-agnostic
 /// (every caller shares the same wording), so they are intentionally not
 /// parameterized.
-pub fn parse_flow_list_item(value: &str, line_number: usize) -> Result<(String, &str), String> {
+fn parse_flow_list_item(value: &str, line_number: usize) -> Result<(String, &str), String> {
     if value.starts_with('"') {
         let end = double_quote_end(value, line_number)?;
         validate_scalar_separator(&value[end + 1..], line_number)?;
@@ -196,7 +180,7 @@ pub fn parse_flow_list_item(value: &str, line_number: usize) -> Result<(String, 
 /// The `inline list items must be separated by commas` message is crate-agnostic
 /// (every caller shares the same wording), so it is intentionally not
 /// parameterized.
-pub fn validate_scalar_separator(trailing: &str, line_number: usize) -> Result<(), String> {
+fn validate_scalar_separator(trailing: &str, line_number: usize) -> Result<(), String> {
     let trailing = trailing.trim_start();
     if trailing.is_empty() || trailing.starts_with(',') {
         return Ok(());

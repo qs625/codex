@@ -130,7 +130,7 @@ impl From<MemoriesToml> for MemoriesConfig {
 }
 
 impl MemoriesConfig {
-    pub fn from_toml_with_replacement_defaults(
+    fn from_toml_with_replacement_defaults(
         toml: MemoriesToml,
         default_compact_replacement_files: Vec<CompactReplacementFileConfig>,
     ) -> Self {

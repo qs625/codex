@@ -581,18 +581,6 @@ impl From<ModelInfo> for ModelPreset {
     }
 }
 
-impl ModelPreset {
-    pub fn supports_fast_mode(&self) -> bool {
-        self.service_tiers
-            .iter()
-            .any(|tier| tier.id == ServiceTier::Fast.request_value())
-            || self
-                .additional_speed_tiers
-                .iter()
-                .any(|tier| tier == SPEED_TIER_FAST)
-    }
-}
-
 impl ModelInfo {
     pub fn supports_service_tier(&self, service_tier: &str) -> bool {
         self.service_tiers
@@ -1184,7 +1172,12 @@ mod tests {
                 message: "Try Spark.".to_string(),
             })
         );
-        assert!(preset.supports_fast_mode());
+        assert!(
+            preset
+                .additional_speed_tiers
+                .iter()
+                .any(|tier| tier == SPEED_TIER_FAST)
+        );
     }
 
     #[test]
@@ -1198,6 +1191,11 @@ mod tests {
             ..test_model(/*spec*/ None)
         });
 
-        assert!(preset.supports_fast_mode());
+        assert!(
+            preset
+                .service_tiers
+                .iter()
+                .any(|tier| tier.id == ServiceTier::Fast.request_value())
+        );
     }
 }

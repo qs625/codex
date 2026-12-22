@@ -366,7 +366,7 @@ impl FinalizedResponsesApiRequest {
         Self::finalize_with_reasoning_content_replay(request, false)
     }
 
-    pub fn finalize_with_reasoning_content_replay(
+    fn finalize_with_reasoning_content_replay(
         mut request: ResponsesApiRequest,
         replay_reasoning_content: bool,
     ) -> Self {
@@ -459,7 +459,7 @@ impl FinalizedResponsesApiRequest {
         self.requires_full_history
     }
 
-    pub fn input_suffix(&self, start: usize) -> Option<FinalizedResponsesInputSuffix> {
+    fn input_suffix(&self, start: usize) -> Option<FinalizedResponsesInputSuffix> {
         let input = self.request.input.get(start..)?.to_vec();
         let input_sources = self.request.input_sources.get(start..)?.to_vec();
         Some(FinalizedResponsesInputSuffix {
@@ -702,19 +702,6 @@ impl FinalizedResponsesWsRequest {
 
     pub fn replay_reasoning_content(&self) -> bool {
         self.replay_reasoning_content
-    }
-
-    pub fn set_previous_response(
-        mut self,
-        response_id: String,
-        suffix: FinalizedResponsesInputSuffix,
-    ) -> Self {
-        if let ResponsesWsRequest::ResponseCreate(payload) = &mut self.request {
-            payload.previous_response_id = Some(response_id);
-            payload.input = suffix.input;
-            payload.input_sources = suffix.input_sources;
-        }
-        self
     }
 
     pub fn insert_client_metadata(&mut self, key: String, value: String) {
@@ -1099,9 +1086,12 @@ mod tests {
             arguments: "{}".to_string(),
             call_id: "call-1".to_string(),
         };
-        let finalized = FinalizedResponsesApiRequest::finalize_with_reasoning_content_replay(
+        let finalized = FinalizedResponsesApiRequest::finalize_with_provider_capabilities(
             responses_request(vec![reasoning, tool_call]),
-            true,
+            ProviderCapabilities {
+                replay_reasoning_content: true,
+                requires_full_history: false,
+            },
         );
 
         let websocket = match finalized.to_websocket_request_with_previous_response(
@@ -1210,17 +1200,8 @@ mod tests {
         };
 
         let websocket = finalized
-            .to_websocket_request(None, None)
-            .set_previous_response(
-                "response-1".to_string(),
-                FinalizedResponsesApiRequest::finalize({
-                    let mut request = responses_request(vec![call.clone()]);
-                    request.input_sources = vec![Some(source("call-1"))];
-                    request
-                })
-                .input_suffix(0)
-                .expect("valid finalized suffix"),
-            );
+            .to_websocket_request_with_previous_response(None, None, "response-1".to_string(), 0)
+            .unwrap_or_else(|_| panic!("valid suffix"));
 
         assert_eq!(websocket.previous_response_id(), Some("response-1"));
         assert_eq!(websocket.input(), &[call]);
