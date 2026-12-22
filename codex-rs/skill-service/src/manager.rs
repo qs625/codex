@@ -411,7 +411,7 @@ impl SkillService {
         outcome
     }
 
-    pub async fn skill_roots_for_config(
+    pub(crate) async fn skill_roots_for_config(
         &self,
         input: &SkillsLoadInput,
         fs: Option<Arc<dyn ExecutorFileSystem>>,
@@ -770,7 +770,7 @@ impl SkillService {
     ///
     /// Only entries that actually read from an affected path are dropped, so
     /// invalidating one project no longer discards every other project's cache.
-    pub fn invalidate_cache_for_paths(&self, paths: &[PathBuf]) {
+    pub(crate) fn invalidate_cache_for_paths(&self, paths: &[PathBuf]) {
         if paths.is_empty() {
             return;
         }

@@ -8,10 +8,10 @@ use crate::ResponsesApiTool;
 use crate::ToolSpec;
 use serde_json::json;
 use std::collections::BTreeMap;
+use tool_service_api::UPDATE_GOAL_TOOL_NAME;
 
 pub const GET_GOAL_TOOL_NAME: &str = "get_goal";
 pub const CREATE_GOAL_TOOL_NAME: &str = "create_goal";
-pub const UPDATE_GOAL_TOOL_NAME: &str = "update_goal";
 
 pub fn create_get_goal_tool() -> ToolSpec {
     ToolSpec::Function(ResponsesApiTool {

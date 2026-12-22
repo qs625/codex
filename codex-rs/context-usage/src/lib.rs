@@ -148,6 +148,7 @@ pub struct ContextUsageSkillDetection<'a> {
     pub total_count: Option<u32>,
 }
 
+#[cfg(test)]
 pub fn build_thread_context_usage_from_history(
     history: &ContextManager,
     thread_skills: &[ThreadSkill],

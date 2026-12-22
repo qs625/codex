@@ -23,7 +23,6 @@ use tracing_subscriber::registry::LookupSpan;
 
 pub(crate) mod feedback_diagnostics;
 pub use feedback_api::FeedbackRequestTags;
-pub use feedback_api::emit_feedback_request_tags;
 pub use feedback_api::emit_feedback_request_tags_with_auth_env;
 
 use feedback_diagnostics::FEEDBACK_DIAGNOSTICS_ATTACHMENT_FILENAME;
@@ -263,16 +262,12 @@ pub struct FeedbackUploadOptions<'a> {
 }
 
 impl FeedbackSnapshot {
-    pub fn feedback_diagnostics(&self) -> &FeedbackDiagnostics {
-        &self.feedback_diagnostics
-    }
-
     pub fn with_feedback_diagnostics(mut self, feedback_diagnostics: FeedbackDiagnostics) -> Self {
         self.feedback_diagnostics = feedback_diagnostics;
         self
     }
 
-    pub fn feedback_diagnostics_attachment_text(&self, include_logs: bool) -> Option<String> {
+    fn feedback_diagnostics_attachment_text(&self, include_logs: bool) -> Option<String> {
         if !include_logs {
             return None;
         }

@@ -8,24 +8,8 @@ mod reducer;
 pub use client::AnalyticsEventsClient;
 pub use events::AppServerRpcTransport;
 pub use facts::AnalyticsJsonRpcError;
-pub use facts::AppInvocation;
-pub use facts::CompactionEvent;
-pub use facts::CompactionImplementation;
-pub use facts::CompactionPhase;
-pub use facts::CompactionReason;
-pub use facts::CompactionStatus;
-pub use facts::CompactionStrategy;
-pub use facts::CompactionTrigger;
-pub use facts::HookRunFact;
 pub use facts::InputError;
-pub use facts::InvocationType;
-pub use facts::SkillInvocation;
-pub use facts::SubAgentThreadStartedInput;
-pub use facts::TrackEventsContext;
-pub use facts::TurnResolvedConfigFact;
-pub use facts::TurnStatus;
 pub use facts::TurnSteerRequestError;
-pub use facts::TurnTokenUsageFact;
 
 #[cfg(test)]
 mod analytics_client_tests;

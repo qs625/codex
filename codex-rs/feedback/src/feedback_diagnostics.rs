@@ -60,14 +60,6 @@ impl FeedbackDiagnostics {
         Self { diagnostics }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.diagnostics.is_empty()
-    }
-
-    pub fn diagnostics(&self) -> &[FeedbackDiagnostic] {
-        &self.diagnostics
-    }
-
     pub fn attachment_text(&self) -> Option<String> {
         if self.diagnostics.is_empty() {
             return None;

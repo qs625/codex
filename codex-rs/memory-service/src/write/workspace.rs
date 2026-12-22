@@ -10,7 +10,7 @@ use std::path::Path;
 /// This keeps an existing usable `.git/` baseline intact. It initializes a new git baseline when the
 /// metadata is missing or unusable, and removes any stale generated `phase2_workspace_diff.md` file
 /// so that the next diff does not include a previous prompt artifact.
-pub async fn prepare_memory_workspace(root: &Path) -> anyhow::Result<()> {
+pub(crate) async fn prepare_memory_workspace(root: &Path) -> anyhow::Result<()> {
     tokio::fs::create_dir_all(root)
         .await
         .with_context(|| format!("create memory workspace {}", root.display()))?;
@@ -23,13 +23,13 @@ pub async fn prepare_memory_workspace(root: &Path) -> anyhow::Result<()> {
 ///
 /// The removed file is only `phase2_workspace_diff.md`; memory artifacts and `.git/` metadata are
 /// left intact.
-pub async fn memory_workspace_diff(root: &Path) -> anyhow::Result<GitBaselineDiff> {
+pub(crate) async fn memory_workspace_diff(root: &Path) -> anyhow::Result<GitBaselineDiff> {
     remove_workspace_diff(root).await?;
     diff_since_latest_init(root).await
 }
 
 /// Writes `phase2_workspace_diff.md` with a bounded git-style diff from the current baseline.
-pub async fn write_workspace_diff(root: &Path, diff: &GitBaselineDiff) -> anyhow::Result<()> {
+pub(crate) async fn write_workspace_diff(root: &Path, diff: &GitBaselineDiff) -> anyhow::Result<()> {
     let path = root.join(crate::workspace_diff::FILENAME);
     tokio::fs::write(&path, render_workspace_diff_file(diff))
         .await
@@ -40,7 +40,7 @@ pub async fn write_workspace_diff(root: &Path, diff: &GitBaselineDiff) -> anyhow
 ///
 /// The generated diff file is removed before resetting the baseline so deleted memory content is
 /// not retained in the prompt artifact or in unreachable git objects.
-pub async fn reset_memory_workspace_baseline(root: &Path) -> anyhow::Result<()> {
+pub(crate) async fn reset_memory_workspace_baseline(root: &Path) -> anyhow::Result<()> {
     remove_workspace_diff(root).await?;
     reset_git_repository(root).await
 }
