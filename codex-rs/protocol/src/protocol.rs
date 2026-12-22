@@ -4,6 +4,7 @@
 //! between user and agent.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::ops::Mul;
 use std::path::Path;
 use std::path::PathBuf;
