@@ -45,6 +45,7 @@ import { AppPreferences } from "./components/AppPreferences";
 import { AuthFailureBanner } from "./components/AuthFailureBanner";
 import { useCloudAgentSnapshot } from "./lib/useCloudAgentSnapshot";
 import { CloudAgentSidebarGroup } from "./components/CloudAgentSidebar";
+import "./components/CloudAgentConsole.css";
 import { createCloudAgentBridgeApi } from "./lib/cloudAgentBridge";
 import { CloudSpawnPoller } from "./components/CloudSpawnPoller";
 import {

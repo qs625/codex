@@ -160,6 +160,24 @@ test("App passes loaded cloud thread lifecycle statuses to the cloud sidebar", (
   );
 });
 
+test("cloud agent styles are eagerly loaded with the app entry", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.ok(appSource.includes('import "./components/CloudAgentConsole.css";'));
+  const cloudCss = readFileSync(
+    new URL("./CloudAgentConsole.css", import.meta.url),
+    "utf8",
+  );
+  for (const selector of [
+    ".cloud-agent-sidebar-row",
+    ".cloud-thread-status",
+    ".workspace-tab-panel.cloud-thread-panel",
+    ".composer-blocked-reason",
+    ".composer-input:disabled",
+  ]) {
+    assert.match(cloudCss, new RegExp(selector.replace(/\./g, "\\.")));
+  }
+});
+
 test("cloud sidebar tree rows are keyboard focusable with roving tabindex", () => {
   const rows = [makeRow("parent", "客服助手"), makeRow("child", "报价子任务", "parent")];
   const markup = renderSidebar(rows, "ready", null);

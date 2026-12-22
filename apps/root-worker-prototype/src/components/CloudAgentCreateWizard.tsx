@@ -13,7 +13,6 @@ import {
   type CloudAgentBuiltinModel,
   type CloudAgentFailure,
 } from "../lib/cloudAgent";
-import "./CloudAgentConsole.css";
 
 type ReasoningEffort = "low" | "medium" | "high";
 
