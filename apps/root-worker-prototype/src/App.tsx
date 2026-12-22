@@ -1824,7 +1824,6 @@ function App() {
       const preferredProjectThread = pickBootstrapInitialLocalThread(
         normalizedThreads,
         {
-          focusThreadId: payload.autoResume?.focusThreadId,
           rememberedThreadId: readStoredSelectedThreadId(),
           excludedThreadIds: excludedInitialThreadIds,
         },

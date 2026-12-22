@@ -118,6 +118,8 @@ function createBootstrapRuntimeRecovery({
         throw error;
       }
     },
+    // Test seam: production only awaits loadMetadata(); tests await the
+    // background fanout to assert its result and cleanup.
     recoveryTask: () => recoveryTask,
     dispose() {
       disposed = true;

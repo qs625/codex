@@ -1,6 +1,7 @@
 "use strict";
 
 const { errorMessage } = require("./errorMessage.cjs");
+const { delay } = require("./delay.cjs");
 
 const crypto = require("node:crypto");
 const http = require("node:http");
@@ -172,7 +173,7 @@ function createComputerUseHttpSupervisor({
             "[prototype] Computer Use HTTP helper admission failed; retrying",
             errorMessage(error),
           );
-          await delay(retryDelayMs);
+          await delay(retryDelayMs, { unref: true });
           retryDelayMs = Math.min(Math.max(retryDelayMs * 2, 100), 1_000);
         }
       }
@@ -321,7 +322,7 @@ async function waitForHealth({
     if (identity) {
       return identity;
     }
-    await delay(healthPollIntervalMs);
+    await delay(healthPollIntervalMs, { unref: true });
   }
   child.kill?.("SIGTERM");
   throw new Error("Timed out waiting for Computer Use HTTP helper health");
@@ -363,13 +364,6 @@ async function terminateAndProveExit(child, timeoutMs) {
     error.code = "computer-use-helper-exit-unproven";
     throw error;
   }
-}
-
-function delay(timeoutMs) {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs);
-    timer.unref?.();
-  });
 }
 
 function waitForReadyLine(child, timeoutMs) {
