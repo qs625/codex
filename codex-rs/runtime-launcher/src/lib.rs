@@ -82,7 +82,7 @@ pub struct SelectCandidateRequest {
     pub reason: String,
 }
 
-pub fn read_request<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+pub(crate) fn read_request<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let bytes =
         std::fs::read(path).map_err(|error| io_error(format!("read {}", path.display()), error))?;
     serde_json::from_slice(&bytes)

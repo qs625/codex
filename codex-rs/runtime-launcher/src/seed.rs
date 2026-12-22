@@ -8,9 +8,9 @@ use crate::control::TrustedSeed;
 use crate::io_error;
 use std::path::Path;
 
-pub const SEED_RELATIVE_PATH: &str = "Contents/Resources/seed-capsule";
+pub(crate) const SEED_RELATIVE_PATH: &str = "Contents/Resources/seed-capsule";
 
-pub fn discover_seed(
+pub(crate) fn discover_seed(
     outer_bundle: &Path,
     target: &CapsuleTarget,
 ) -> Result<(TrustedSeed, CapsuleRecord)> {

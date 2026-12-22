@@ -11501,13 +11501,24 @@ fn local_image_token_estimate_uses_the_compressed_image_projection() {
     }];
 
     // The uncompressed wire form: the prompt-mode local image bytes, verbatim.
-    let uncompressed_items = model_input::local_image_content_items_with_label_number(
+    let encoded = utils_image::load_for_prompt_bytes(
         &path,
         raw.clone(),
-        Some(1),
-        Some("img-local".to_string()),
         utils_image::PromptImageMode::ResizeToFit,
-    );
+    )
+    .expect("load local image");
+    let uncompressed_items = vec![
+        protocol::models::ContentItem::InputText {
+            text: protocol::models::local_image_open_tag_text_with_attachment_id(1, "img-local"),
+        },
+        protocol::models::ContentItem::InputImage {
+            image_url: encoded.into_data_url(),
+            detail: Some(protocol::models::DEFAULT_IMAGE_DETAIL),
+        },
+        protocol::models::ContentItem::InputText {
+            text: protocol::models::image_close_tag_text(),
+        },
+    ];
     let uncompressed_tokens = crate::session::turn::estimate_response_item_tokens(
         &protocol::models::ResponseItem::Message {
             id: None,

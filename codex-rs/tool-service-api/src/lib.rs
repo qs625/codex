@@ -25,7 +25,6 @@ use tool_config::ToolsConfig;
 
 pub use extension_data::ExtensionData;
 pub use protocol::ToolName;
-pub use tool_types::AdditionalProperties;
 pub use tool_types::FreeformTool;
 pub use tool_types::FreeformToolFormat;
 pub use tool_types::FunctionCallError;

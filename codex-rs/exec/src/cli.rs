@@ -21,7 +21,7 @@ pub struct Cli {
     pub strict_config: bool,
 
     #[clap(flatten)]
-    pub shared: ExecSharedCliOptions,
+    pub(crate) shared: ExecSharedCliOptions,
 
     /// Allow running Codex outside a Git repository.
     #[arg(long = "skip-git-repo-check", global = true, default_value_t = false)]
@@ -58,7 +58,7 @@ pub struct Cli {
 
     /// Specifies color settings for use in the output.
     #[arg(long = "color", value_enum, default_value_t = Color::Auto)]
-    pub color: Color,
+    pub(crate) color: Color,
 
     /// Print events to stdout as JSONL.
     #[arg(
@@ -100,7 +100,7 @@ impl std::ops::DerefMut for Cli {
 }
 
 impl Cli {
-    pub fn removed_full_auto_warning(&self) -> Option<&'static str> {
+    pub(crate) fn removed_full_auto_warning(&self) -> Option<&'static str> {
         if self.removed_full_auto {
             return Some(
                 "warning: `--full-auto` is deprecated; use `--sandbox workspace-write` instead.",
@@ -112,10 +112,10 @@ impl Cli {
 }
 
 #[derive(Debug, Default)]
-pub struct ExecSharedCliOptions(SharedCliOptions);
+pub(crate) struct ExecSharedCliOptions(SharedCliOptions);
 
 impl ExecSharedCliOptions {
-    pub fn into_inner(self) -> SharedCliOptions {
+    pub(crate) fn into_inner(self) -> SharedCliOptions {
         self.0
     }
 }
@@ -262,7 +262,7 @@ impl FromArgMatches for ResumeArgs {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 #[value(rename_all = "kebab-case")]
-pub enum Color {
+pub(crate) enum Color {
     Always,
     Never,
     #[default]

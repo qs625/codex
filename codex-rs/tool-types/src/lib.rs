@@ -15,7 +15,6 @@ mod tool_payload;
 mod tool_spec;
 
 pub use function_call_error::FunctionCallError;
-pub use json_schema::AdditionalProperties;
 pub use json_schema::JsonSchema;
 pub use json_schema::JsonSchemaPrimitiveType;
 pub use json_schema::JsonSchemaType;
