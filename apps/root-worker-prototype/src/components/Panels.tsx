@@ -1420,6 +1420,7 @@ function ConversationPanelImpl({
   imageInputRef,
   isHydrationStale,
   isLoadingThread,
+  isCloudThread = false,
   composerBlocked = false,
   composerBlockedReason = null,
   isApplyingRunConfig,
@@ -1482,6 +1483,8 @@ function ConversationPanelImpl({
   imageInputRef: RefObject<HTMLInputElement | null>;
   isHydrationStale: boolean;
   isLoadingThread: boolean;
+  /// Cloud threads share this panel but never use the local-agent empty copy.
+  isCloudThread?: boolean;
   /// Cloud thread composer gating: when true, the composer is read-only and
   /// explains why. Local threads leave this false.
   composerBlocked?: boolean;
@@ -1547,6 +1550,7 @@ function ConversationPanelImpl({
   selectedToolTransactionId: string | null;
 }) {
   const { t: tComposer, locale } = useI18n("composer");
+  const { t: tCloud } = useI18n("cloudAgent");
   const {
     text: draft,
     images: draftImages,
@@ -2045,7 +2049,7 @@ function ConversationPanelImpl({
               {isLoadingThread ? tComposer("loadingThread") : tComposer("threadRefresh")}
             </p>
           </div>
-        ) : selectedThread ? (
+        ) : selectedThread || isCloudThread ? (
           hasConversationFlowRows ? (
             <MarkdownImageBasePathProvider
               basePath={selectedThread?.cwd ?? null}
@@ -2076,7 +2080,7 @@ function ConversationPanelImpl({
           ) : (
             <div className="conversation-empty">
               <p>
-                {tComposer("startBelow")}
+                {isCloudThread ? tCloud("conversationEmpty") : tComposer("startBelow")}
               </p>
             </div>
           )
@@ -2350,11 +2354,9 @@ function ConversationPanelImpl({
             className="composer-input"
             disabled={composerBlocked}
             placeholder={
-              composerBlocked && composerBlockedReason
-                ? composerBlockedReason
-                : selectedThread
-                  ? tComposer("messageThread", { path: getThreadPath(selectedThread) })
-                  : tComposer("selectAgent")
+              selectedThread
+                ? tComposer("messageThread", { path: getThreadPath(selectedThread) })
+                : tComposer("selectAgent")
             }
             value={draft}
             onChange={(event) => {

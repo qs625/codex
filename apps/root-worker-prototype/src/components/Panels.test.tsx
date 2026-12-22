@@ -331,6 +331,43 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(markup, /aria-label="More thread actions"/);
 });
 
+test("ConversationPanel uses cloud empty copy instead of the local start prompt", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    localeStore.setPreference("zh-CN");
+    const localMarkup = renderConversationPanel();
+    const cloudMarkup = renderConversationPanel({ isCloudThread: true });
+
+    assert.match(localMarkup, /选择此 Agent，然后在下方输入框开始任务。/);
+    assert.match(cloudMarkup, /还没有消息。/);
+    assert.doesNotMatch(cloudMarkup, /选择此 Agent，然后在下方输入框开始任务。/);
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("ConversationPanel keeps the blocked reason below the composer only", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    localeStore.setPreference("zh-CN");
+    const reason = "实例已停止，重建实例后可继续对话。";
+    const markup = renderConversationPanel({
+      selectedThread: makeThread("cloud-thread-1", "", "客服助手"),
+      isCloudThread: true,
+      composerBlocked: true,
+      composerBlockedReason: reason,
+    });
+
+    const placeholder = markup.match(/<textarea[^>]*placeholder="([^"]*)"/)?.[1];
+    assert.ok(placeholder);
+    assert.doesNotMatch(placeholder, /实例已停止/);
+    assert.equal(markup.split(reason).length - 1, 1);
+    assert.match(markup, new RegExp(`class="composer-blocked-reason"[^>]*>${reason}`));
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
 test("ConversationPanel exposes queue-send only while the turn is retrying", () => {
   const markup = renderConversationPanel({
     selectedThread: {

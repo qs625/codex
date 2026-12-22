@@ -74,6 +74,7 @@ test("a stopped instance shows one unified stopped bar with the rebuild action",
     },
   });
   assert.match(markup, /实例已停止|Instance stopped/);
+  assert.doesNotMatch(markup, /实例已停止，重建实例后可继续对话。|The instance is stopped\. Rebuild it to continue chatting\./);
   assert.match(markup, /重建实例|Rebuild instance/);
   assert.match(markup, /刷新状态|Refresh status/);
   assert.match(markup, /新建云端实例|New cloud instance/);
