@@ -4602,8 +4602,6 @@ test("renders one selectable context entry for an injected context item", () => 
         role: "system",
         text: "Workspace • Instructions",
         injectedContext: {
-          kind: "compactionBoundary",
-          injectionReason: "compaction",
           title: "Init Context",
           preview: "Workspace • Instructions",
           sections: [
@@ -4682,8 +4680,6 @@ test("renders injected init context without sections as one fallback context ent
         kind: "context",
         text: "Initial context was injected.",
         injectedContext: {
-          kind: "compactionBoundary",
-          injectionReason: "compaction",
           title: "Init Context",
           preview: "Initial context was injected.",
           sections: [],
@@ -4721,8 +4717,6 @@ test("preserves exact text in a single injected context entry", () => {
         "context",
         "Environment",
         {
-          kind: "compactionBoundary",
-          injectionReason: "compaction",
           title: "Init Context",
           preview: "Environment",
           sections: [
@@ -4769,8 +4763,6 @@ test("preserves rich injected context metadata through conversation mapping", ()
   ).entries;
 
   assert.deepEqual(entry?.injectedContext, {
-    kind: "compactionBoundary",
-    injectionReason: "compaction",
     title: "Compaction Context",
     preview: "Skills",
     sections: [
@@ -4834,7 +4826,8 @@ test("a newer compact segment makes an older selected context unresolvable", () 
 
   const visibleContexts = state.cells.flatMap((cell) =>
     cell.entries.flatMap((entry) =>
-      entry.kind === "context" && entry.injectedContext?.kind === "compactionBoundary"
+      entry.kind === "context" &&
+      entry.injectedContext?.title === "Init Context"
         ? [entry]
         : [],
     ),

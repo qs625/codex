@@ -21,7 +21,6 @@ import {
   buildSidebarNavigationIndex,
   buildSidebarStructureKey,
   buildCurrentThreadTodoItems,
-  formatUpdatedLabel,
   getAgentRoleLabel,
   getInterruptibleTurn,
   getPresenceLabel,
@@ -129,7 +128,6 @@ test("Thread presentation reprojects locale without changing lifecycle, names or
     assert.equal(threadDisplayStatusClass(thread), statusClass);
     assert.equal(getThreadLabel(thread), "RAW_THREAD_NAME");
     assert.equal(getAgentRoleLabel(thread), "RAW_ROLE");
-    assert.match(formatUpdatedLabel(Date.now() / 1000), /^更新于 /);
     assert.deepEqual(thread, original);
   } finally { localeStore.setPreference("en"); }
 });

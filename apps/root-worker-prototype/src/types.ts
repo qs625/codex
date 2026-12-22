@@ -1103,8 +1103,6 @@ export type ConversationEntry = {
     | "external"
     | "context";
   injectedContext?: {
-    kind?: Extract<ThreadItem, { type: "injectedContext" }>["kind"];
-    injectionReason?: string;
     title: string;
     preview: string;
     sections: Extract<
@@ -1169,12 +1167,6 @@ export type ConversationCell = {
     cells: ConversationCell[];
     inProgress: boolean;
   };
-};
-
-export type InjectedContextSelection = {
-  threadId: string;
-  itemId: string;
-  sectionIndex: number | null;
 };
 
 export type TreeMenuState = {
