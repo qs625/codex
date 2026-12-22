@@ -764,7 +764,6 @@ pub fn code_mode_tool_spec_request<'a>(
         params: tool_service_api::ToolServiceParams {
             mcp_tools: None,
             deferred_mcp_tools: None,
-            extension_tools: None,
             dynamic_tools: &[],
         },
     }

@@ -19,5 +19,4 @@ fn install_registers_lifecycle_only_after_schedule_moved_to_client() {
     );
     let registry = builder.build();
     assert_eq!(registry.thread_lifecycle_contributors().len(), 1);
-    assert!(registry.tool_contributors().is_empty());
 }

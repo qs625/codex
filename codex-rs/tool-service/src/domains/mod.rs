@@ -4,7 +4,6 @@ pub(crate) mod code_mode;
 pub(crate) mod command_interaction;
 pub(crate) mod discovery;
 pub(crate) mod exec_command;
-pub(crate) mod extension;
 pub(crate) mod function;
 pub(crate) mod goal;
 pub(crate) mod image_generation;
@@ -35,7 +34,6 @@ pub(crate) enum ToolDomain {
     CommandInteraction,
     Discovery,
     ExecCommand,
-    Extension,
     Function,
     Goal,
     ImageGeneration,
@@ -73,8 +71,6 @@ pub(crate) fn classify_tool_name(
         ToolDomain::Discovery
     } else if function::owns_tool_name(request, tool_name) {
         ToolDomain::Function
-    } else if extension::owns_tool_name(request, tool_name) {
-        ToolDomain::Extension
     } else {
         ToolDomain::Legacy
     }
@@ -157,7 +153,6 @@ pub(crate) fn model_visible_nested_specs(request: &TypedToolSpecRequest<'_>) -> 
     specs.extend(discovery::specs(request, has_valid_dynamic_specs));
     specs.extend(exec_command::specs(request));
     specs.extend(runtime_state::specs(request));
-    specs.extend(extension::specs(request));
     specs.extend(function::specs(request, dynamic_projection));
     specs.extend(goal::specs(request));
     specs.extend(image_generation::specs(request));

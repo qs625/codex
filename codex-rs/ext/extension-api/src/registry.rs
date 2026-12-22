@@ -4,7 +4,6 @@ use crate::ConfigContributor;
 use crate::ContextContributor;
 use crate::ThreadLifecycleContributor;
 use crate::TokenUsageContributor;
-use crate::ToolContributor;
 use crate::TurnItemContributor;
 use crate::TurnLifecycleContributor;
 
@@ -15,7 +14,6 @@ pub struct ExtensionRegistryBuilder<C> {
     config_contributors: Vec<Arc<dyn ConfigContributor<C>>>,
     token_usage_contributors: Vec<Arc<dyn TokenUsageContributor>>,
     context_contributors: Vec<Arc<dyn ContextContributor>>,
-    tool_contributors: Vec<Arc<dyn ToolContributor>>,
     turn_item_contributors: Vec<Arc<dyn TurnItemContributor>>,
 }
 
@@ -27,7 +25,6 @@ impl<C> Default for ExtensionRegistryBuilder<C> {
             config_contributors: Vec::new(),
             token_usage_contributors: Vec::new(),
             context_contributors: Vec::new(),
-            tool_contributors: Vec::new(),
             turn_item_contributors: Vec::new(),
         }
     }
@@ -67,11 +64,6 @@ impl<C> ExtensionRegistryBuilder<C> {
         self.context_contributors.push(contributor);
     }
 
-    /// Registers one native tool contributor.
-    pub fn tool_contributor(&mut self, contributor: Arc<dyn ToolContributor>) {
-        self.tool_contributors.push(contributor);
-    }
-
     /// Registers one ordered turn-item contributor.
     pub fn turn_item_contributor(&mut self, contributor: Arc<dyn TurnItemContributor>) {
         self.turn_item_contributors.push(contributor);
@@ -85,7 +77,6 @@ impl<C> ExtensionRegistryBuilder<C> {
             config_contributors: self.config_contributors,
             token_usage_contributors: self.token_usage_contributors,
             context_contributors: self.context_contributors,
-            tool_contributors: self.tool_contributors,
             turn_item_contributors: self.turn_item_contributors,
         }
     }
@@ -98,7 +89,6 @@ pub struct ExtensionRegistry<C> {
     config_contributors: Vec<Arc<dyn ConfigContributor<C>>>,
     token_usage_contributors: Vec<Arc<dyn TokenUsageContributor>>,
     context_contributors: Vec<Arc<dyn ContextContributor>>,
-    tool_contributors: Vec<Arc<dyn ToolContributor>>,
     turn_item_contributors: Vec<Arc<dyn TurnItemContributor>>,
 }
 
@@ -126,11 +116,6 @@ impl<C> ExtensionRegistry<C> {
     /// Returns the registered prompt contributors.
     pub fn context_contributors(&self) -> &[Arc<dyn ContextContributor>] {
         &self.context_contributors
-    }
-
-    /// Returns the registered native tool contributors.
-    pub fn tool_contributors(&self) -> &[Arc<dyn ToolContributor>] {
-        &self.tool_contributors
     }
 
     /// Returns the registered ordered turn-item contributors.
