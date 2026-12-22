@@ -169,38 +169,6 @@ fn test_retry_defaults_and_caps() {
 }
 
 #[test]
-fn test_supports_remote_compaction_for_openai_and_azure() {
-    assert!(ModelProviderInfo::create_openai_provider(None).supports_remote_compaction());
-    assert!(
-        ModelProviderInfo {
-            name: "Azure".into(),
-            ..ModelProviderInfo::default()
-        }
-        .supports_remote_compaction()
-    );
-    assert!(
-        ModelProviderInfo {
-            name: "Custom".into(),
-            base_url: Some("https://example.openai.azure.com/openai".into()),
-            ..ModelProviderInfo::default()
-        }
-        .supports_remote_compaction()
-    );
-}
-
-#[test]
-fn test_non_openai_non_azure_provider_does_not_support_remote_compaction() {
-    assert!(
-        !ModelProviderInfo {
-            name: "Example".into(),
-            base_url: Some("https://example.com/v1".into()),
-            ..ModelProviderInfo::default()
-        }
-        .supports_remote_compaction()
-    );
-}
-
-#[test]
 fn test_deserialize_provider_auth_config_defaults() {
     let base_dir = tempdir().unwrap();
     let provider: ModelProviderInfo = {

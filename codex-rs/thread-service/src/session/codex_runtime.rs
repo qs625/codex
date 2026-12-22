@@ -1170,14 +1170,6 @@ impl thread_service_api::SessionCommandHandle for Codex {
     }
 }
 
-impl thread_service_api::SessionStatusHandle for Codex {
-    fn agent_status(
-        &self,
-    ) -> impl std::future::Future<Output = protocol::protocol::AgentStatus> + Send + '_ {
-        Codex::agent_status(self)
-    }
-}
-
 #[cfg(test)]
 mod spawn_phase_tests {
     use super::*;

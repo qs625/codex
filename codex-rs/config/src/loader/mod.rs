@@ -30,3 +30,4 @@ pub use thread_config::ThreadConfigLoadErrorCode;
 pub use thread_config::ThreadConfigLoader;
 pub use thread_config::ThreadConfigSource;
 pub use thread_config::UserThreadConfig;
+pub use thread_config::configured_thread_config_loader;

@@ -5,7 +5,6 @@
 //!   2. User-defined entries inside `~/.morpheus/config.toml` under the `model_providers`
 //!      key. These override or extend the defaults at runtime.
 
-use crate::provider_transport::is_azure_responses_provider;
 use protocol::config_types::ModelProviderAuthInfo;
 use protocol::error::ProtocolErr;
 use protocol::error::EnvVarError;
@@ -508,10 +507,6 @@ impl ModelProviderInfo {
         self.name == AMAZON_BEDROCK_PROVIDER_NAME
     }
 
-    pub fn supports_remote_compaction(&self) -> bool {
-        self.is_openai() || is_azure_responses_provider(&self.name, self.base_url.as_deref())
-    }
-
     pub fn has_command_auth(&self) -> bool {
         self.auth.is_some()
     }
@@ -576,7 +571,7 @@ pub fn merge_configured_model_providers(
     Ok(model_providers)
 }
 
-pub fn validate_reserved_model_provider_ids(
+fn validate_reserved_model_provider_ids(
     model_providers: &HashMap<String, ModelProviderInfo>,
 ) -> Result<(), String> {
     let mut conflicts = model_providers

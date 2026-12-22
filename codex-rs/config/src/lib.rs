@@ -137,6 +137,7 @@ pub use loader::ThreadConfigLoadErrorCode;
 pub use loader::ThreadConfigLoader;
 pub use loader::ThreadConfigSource;
 pub use loader::UserThreadConfig;
+pub use loader::configured_thread_config_loader;
 pub use loader::build_cli_overrides_layer;
 pub use loader::default_project_root_markers;
 pub use loader::load_config_layers_state;

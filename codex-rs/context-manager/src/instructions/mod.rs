@@ -12,7 +12,6 @@ mod permissions_instructions;
 mod personality_spec_instructions;
 mod skill_instructions;
 mod user_instructions;
-mod user_shell_command;
 
 pub use crate::ContextualUserFragment;
 pub use approved_command_prefix_saved::ApprovedCommandPrefixSaved;
@@ -33,4 +32,3 @@ pub use permissions_instructions::PermissionsInstructions;
 pub use personality_spec_instructions::PersonalitySpecInstructions;
 pub use skill_instructions::SkillInstructions;
 pub use user_instructions::UserInstructions;
-pub use user_shell_command::UserShellCommand;

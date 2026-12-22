@@ -61,7 +61,6 @@ pub use deps::ModelService;
 pub use deps::ModelServiceDeps;
 pub use deps::ModelServiceRuntimeDeps;
 pub use model_service_api::BearerAuthProvider;
-pub use model_service_api::BearerAuthProvider as CoreAuthProvider;
 pub use model_service_api::DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL;
 pub use model_service_api::ModelProvider;
 pub use model_service_api::ModelProviderFactory;

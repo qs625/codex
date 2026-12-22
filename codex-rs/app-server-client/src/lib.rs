@@ -47,9 +47,6 @@ use arg0::Arg0DispatchPaths;
 use base64::Engine as _;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
-use config_service::NoopThreadConfigLoader;
-use config_service::RemoteThreadConfigLoader;
-use config_service::ThreadConfigLoader;
 pub use exec_server::EnvironmentManager;
 pub use exec_server::ExecServerRuntimePaths;
 use feedback::Feedback;
@@ -384,13 +381,6 @@ pub(crate) fn build_initialize_params(
     }
 }
 
-fn configured_thread_config_loader(config: &Config) -> Arc<dyn ThreadConfigLoader> {
-    match config.experimental_thread_config_endpoint.as_deref() {
-        Some(endpoint) => Arc::new(RemoteThreadConfigLoader::new(endpoint)),
-        None => Arc::new(NoopThreadConfigLoader),
-    }
-}
-
 impl InProcessClientStartArgs {
     /// Builds initialize params from caller-provided metadata.
     pub fn initialize_params(&self) -> InitializeParams {
@@ -404,7 +394,7 @@ impl InProcessClientStartArgs {
 
     fn into_runtime_start_args(self) -> InProcessStartArgs {
         let initialize = self.initialize_params();
-        let thread_config_loader = configured_thread_config_loader(&self.config);
+        let thread_config_loader = config_service::configured_thread_config_loader(&self.config);
         InProcessStartArgs {
             arg0_paths: self.arg0_paths,
             config: self.config,
@@ -469,22 +459,6 @@ pub struct InProcessAppServerClient {
     command_tx: mpsc::Sender<ClientCommand>,
     event_rx: mpsc::Receiver<InProcessServerEvent>,
     worker_handle: tokio::task::JoinHandle<()>,
-}
-
-#[derive(Clone)]
-pub struct InProcessAppServerRequestHandle {
-    command_tx: mpsc::Sender<ClientCommand>,
-}
-
-#[derive(Clone)]
-pub enum AppServerRequestHandle {
-    InProcess(InProcessAppServerRequestHandle),
-    Remote(crate::remote::RemoteAppServerRequestHandle),
-}
-
-pub enum AppServerClient {
-    InProcess(InProcessAppServerClient),
-    Remote(RemoteAppServerClient),
 }
 
 impl InProcessAppServerClient {
@@ -609,12 +583,6 @@ impl InProcessAppServerClient {
             event_rx,
             worker_handle,
         })
-    }
-
-    pub fn request_handle(&self) -> InProcessAppServerRequestHandle {
-        InProcessAppServerRequestHandle {
-            command_tx: self.command_tx.clone(),
-        }
     }
 
     /// Sends a typed client request and returns raw JSON-RPC result.
@@ -768,113 +736,10 @@ impl InProcessAppServerClient {
     }
 }
 
-impl InProcessAppServerRequestHandle {
-    pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
-        request_via_command_tx(&self.command_tx, request).await
-    }
-
-    pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
-    where
-        T: DeserializeOwned,
-    {
-        request_typed_via_command_tx(&self.command_tx, request).await
-    }
-}
-
-impl AppServerRequestHandle {
-    pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
-        match self {
-            Self::InProcess(handle) => handle.request(request).await,
-            Self::Remote(handle) => handle.request(request).await,
-        }
-    }
-
-    pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
-    where
-        T: DeserializeOwned,
-    {
-        match self {
-            Self::InProcess(handle) => handle.request_typed(request).await,
-            Self::Remote(handle) => handle.request_typed(request).await,
-        }
-    }
-}
-
-impl AppServerClient {
-    pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
-        match self {
-            Self::InProcess(client) => client.request(request).await,
-            Self::Remote(client) => client.request(request).await,
-        }
-    }
-
-    pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
-    where
-        T: DeserializeOwned,
-    {
-        match self {
-            Self::InProcess(client) => client.request_typed(request).await,
-            Self::Remote(client) => client.request_typed(request).await,
-        }
-    }
-
-    pub async fn notify(&self, notification: ClientNotification) -> IoResult<()> {
-        match self {
-            Self::InProcess(client) => client.notify(notification).await,
-            Self::Remote(client) => client.notify(notification).await,
-        }
-    }
-
-    pub async fn resolve_server_request(
-        &self,
-        request_id: RequestId,
-        result: JsonRpcResult,
-    ) -> IoResult<()> {
-        match self {
-            Self::InProcess(client) => client.resolve_server_request(request_id, result).await,
-            Self::Remote(client) => client.resolve_server_request(request_id, result).await,
-        }
-    }
-
-    pub async fn reject_server_request(
-        &self,
-        request_id: RequestId,
-        error: JSONRPCErrorError,
-    ) -> IoResult<()> {
-        match self {
-            Self::InProcess(client) => client.reject_server_request(request_id, error).await,
-            Self::Remote(client) => client.reject_server_request(request_id, error).await,
-        }
-    }
-
-    pub async fn next_event(&mut self) -> Option<AppServerEvent> {
-        match self {
-            Self::InProcess(client) => client.next_event().await.map(Into::into),
-            Self::Remote(client) => client.next_event().await,
-        }
-    }
-
-    pub async fn shutdown(self) -> IoResult<()> {
-        match self {
-            Self::InProcess(client) => client.shutdown().await,
-            Self::Remote(client) => client.shutdown().await,
-        }
-    }
-
-    pub fn request_handle(&self) -> AppServerRequestHandle {
-        match self {
-            Self::InProcess(client) => AppServerRequestHandle::InProcess(client.request_handle()),
-            Self::Remote(client) => AppServerRequestHandle::Remote(client.request_handle()),
-        }
-    }
-}
-
 /// Sends a typed client request through the in-process command channel and
 /// returns the raw JSON-RPC result.
 ///
-/// Shared by [`InProcessAppServerClient::request`] and
-/// [`InProcessAppServerRequestHandle::request`], which send the identical
-/// `ClientCommand::Request` over the same channel type.
+/// Used by [`InProcessAppServerClient::request`].
 async fn request_via_command_tx(
     command_tx: &mpsc::Sender<ClientCommand>,
     request: ClientRequest,
@@ -903,8 +768,7 @@ async fn request_via_command_tx(
 /// Sends a typed client request through the in-process command channel and
 /// decodes the successful response body.
 ///
-/// Shared by [`InProcessAppServerClient::request_typed`] and
-/// [`InProcessAppServerRequestHandle::request_typed`].
+/// Used by [`InProcessAppServerClient::request_typed`].
 async fn request_typed_via_command_tx<T>(
     command_tx: &mpsc::Sender<ClientCommand>,
     request: ClientRequest,

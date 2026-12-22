@@ -1614,9 +1614,3 @@ pub trait SessionCommandHandle: Send + Sync {
         item: ResponseItem,
     ) -> impl Future<Output = ProtocolResult<String>> + Send + '_;
 }
-
-/// Read-only live status surface for a session.
-pub trait SessionStatusHandle: Send + Sync {
-    /// Return the latest lifecycle status observed by the session runtime.
-    fn agent_status(&self) -> impl Future<Output = AgentStatus> + Send + '_;
-}

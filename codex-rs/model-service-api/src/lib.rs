@@ -680,7 +680,7 @@ impl ModelRequestError {
         }
     }
 
-    pub fn request_body_too_large(bytes: usize, limit: usize) -> Self {
+    fn request_body_too_large(bytes: usize, limit: usize) -> Self {
         Self {
             message: format!("request body is {bytes} bytes, over the configured {limit} byte limit"),
             kind: Some(ModelRequestErrorKind::RequestBodyTooLarge { bytes, limit }),

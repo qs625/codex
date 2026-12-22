@@ -9,9 +9,7 @@ use config_service::ConfigLoadError;
 use config_service::LoaderOverrides;
 use config_service::LocalConfigLayerLoader;
 use config_service::NoopThreadConfigLoader;
-use config_service::RemoteThreadConfigLoader;
 use config_service::TextRange as CoreTextRange;
-use config_service::ThreadConfigLoader;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::io::ErrorKind;
@@ -154,13 +152,6 @@ enum LogFormat {
 }
 
 type StderrLogLayer = Box<dyn Layer<Registry> + Send + Sync + 'static>;
-
-fn configured_thread_config_loader(config: &Config) -> Arc<dyn ThreadConfigLoader> {
-    match config.experimental_thread_config_endpoint.as_deref() {
-        Some(endpoint) => Arc::new(RemoteThreadConfigLoader::new(endpoint)),
-        None => Arc::new(NoopThreadConfigLoader),
-    }
-}
 
 /// Wall-clock milliseconds since the Unix epoch, used for display timestamps.
 pub(crate) fn now_unix_timestamp_ms() -> i64 {
@@ -496,7 +487,8 @@ pub async fn run_main_with_transport_options(
         .await
     {
         Ok(config) => {
-            let discovered_thread_config_loader = configured_thread_config_loader(&config);
+            let discovered_thread_config_loader =
+                config_service::configured_thread_config_loader(&config);
             config_manager
                 .replace_thread_config_loader(Arc::clone(&discovered_thread_config_loader));
             let auth_manager =
