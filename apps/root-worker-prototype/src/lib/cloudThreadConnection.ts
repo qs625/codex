@@ -313,19 +313,18 @@ export function cloudThreadIdSet(
 /// - a cloud thread → its thread id only while the remote connection is up,
 ///   otherwise `null` (clear the picker instead of showing local models).
 ///
-/// Delegates the cloud "is this connection usable" decision to
-/// `resolveCloudThreadRowState` so a stopped/failed/pending instance never
-/// reads a catalog even if a socket happens to be open.
+/// The cloud branch consumes the caller's already-resolved row state
+/// (`resolveCloudThreadRowState`), so a stopped/failed/pending instance never
+/// reads a catalog even if a socket happens to be open, and the caller's
+/// sign-in state is not overridden here.
 export function resolveComposerModelCatalogThreadId({
   selectedThreadId,
   isCloudThread,
-  row = null,
-  connection,
+  state = null,
 }: {
   selectedThreadId: string | null;
   isCloudThread: boolean;
-  row?: CloudAgentRow | null;
-  connection?: CloudThreadConnectionState;
+  state?: CloudThreadRowState | null;
 }): string | null | undefined {
   if (!selectedThreadId) {
     return undefined;
@@ -333,11 +332,9 @@ export function resolveComposerModelCatalogThreadId({
   if (!isCloudThread) {
     return selectedThreadId;
   }
-  const state = resolveCloudThreadRowState({
-    row,
-    connection,
-    loggedIn: true,
-  });
+  if (!state) {
+    return null;
+  }
   const usable =
     !state.readOnly && !state.creating && state.connection.status === "connected";
   return usable ? selectedThreadId : null;
