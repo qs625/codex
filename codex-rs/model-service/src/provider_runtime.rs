@@ -626,6 +626,32 @@ mod tests {
         .expect("valid model")
     }
 
+    struct EnvVarGuard {
+        name: &'static str,
+        previous: Option<std::ffi::OsString>,
+    }
+
+    impl EnvVarGuard {
+        fn set(name: &'static str, value: &str) -> Self {
+            let previous = std::env::var_os(name);
+            // SAFETY: this test-only env var is set and restored by one test.
+            unsafe { std::env::set_var(name, value) };
+            Self { name, previous }
+        }
+    }
+
+    impl Drop for EnvVarGuard {
+        fn drop(&mut self) {
+            // SAFETY: this test-only env var is set and restored by one test.
+            unsafe {
+                match &self.previous {
+                    Some(value) => std::env::set_var(self.name, value),
+                    None => std::env::remove_var(self.name),
+                }
+            }
+        }
+    }
+
     #[test]
     fn configured_openai_provider_exposes_standalone_image_generation() {
         let provider = create_model_provider(
@@ -1333,6 +1359,59 @@ mod tests {
                 .iter()
                 .any(|preset| preset.model == "DeepSeek-V4.1-Flash"),
             "configured models must be servable before the network returns"
+        );
+    }
+
+    #[tokio::test]
+    async fn traex_provider_refreshes_full_app_server_models_catalog() {
+        let _token = EnvVarGuard::set("MORPHEUS_MODEL_TOKEN", "proxy-token");
+        let server = MockServer::start().await;
+        let remote_models = vec![
+            remote_model("DeepSeek-V4.1-Flash-1214"),
+            remote_model("Seed-2.2-Turbo"),
+        ];
+        Mock::given(method("GET"))
+            .and(path("/models"))
+            .and(header_regex("Authorization", "Bearer proxy-token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(ModelsResponse {
+                models: remote_models,
+            }))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let mut provider_info = provider_for(server.uri());
+        provider_info.env_key = Some("MORPHEUS_MODEL_TOKEN".to_string());
+        let provider = create_model_provider_for_id(
+            TRAEX_PROVIDER_ID,
+            provider_info,
+            /*auth_manager*/ None,
+        );
+        let codex_home = tempfile::tempdir().expect("temp dir");
+        let manager = provider.models_manager(
+            TRAEX_PROVIDER_ID,
+            codex_home.path().to_path_buf(),
+            /*config_model_catalog*/ None,
+            /*model_metadata_overrides*/ &[],
+        );
+
+        let catalog = manager
+            .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+            .await;
+
+        assert_eq!(
+            catalog
+                .models
+                .iter()
+                .map(|model| model.slug.as_str())
+                .collect::<Vec<_>>(),
+            vec!["DeepSeek-V4.1-Flash-1214", "Seed-2.2-Turbo"]
+        );
+        assert_eq!(catalog.models[0].context_window, Some(272_000));
+        assert_eq!(catalog.models[0].max_context_window, Some(272_000));
+        assert_eq!(
+            catalog.models[0].default_reasoning_level,
+            Some(ReasoningEffort::MEDIUM)
         );
     }
 

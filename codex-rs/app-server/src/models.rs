@@ -2,8 +2,11 @@ use app_server_protocol::Model;
 use app_server_protocol::ModelServiceTier;
 use app_server_protocol::ModelUpgradeInfo;
 use app_server_protocol::ReasoningEffortOption;
+use auth_types::AuthRuntime;
+use auth_types::RequestAuthSnapshot;
 use model_service::model_info;
 use model_service_api::ModelCatalogRefresh;
+use model_service_api::ModelProviderInfo;
 use protocol::openai_models::ModelPreset;
 use protocol::openai_models::ReasoningEffort;
 use protocol::openai_models::ReasoningEffortPreset;
@@ -39,12 +42,22 @@ pub async fn supported_models_with_refresh(
     let mut model_provider_ids = config.model_providers.keys().collect::<Vec<_>>();
     model_provider_ids
         .sort_by(|left, right| provider_sort_key(left).cmp(&provider_sort_key(right)));
+    let openai_authenticated = thread_service
+        .auth_runtime()
+        .auth_cached()
+        .as_ref()
+        .is_some_and(RequestAuthSnapshot::is_chatgpt_auth);
 
     let mut models = Vec::new();
     for model_provider_id in model_provider_ids {
         let Some(provider_info) = config.model_providers.get(model_provider_id) else {
             continue;
         };
+        if model_provider_id == OPENAI_PROVIDER_ID
+            && !should_list_openai_catalog(provider_info, openai_authenticated)
+        {
+            continue;
+        }
         if model_provider_id == AMAZON_BEDROCK_PROVIDER_ID
             && !should_list_bedrock_catalog(
                 provider_info
@@ -334,6 +347,26 @@ fn should_list_bedrock_catalog(profile: Option<&str>, region: Option<&str>) -> b
     has_configured_aws_profile || has_configured_bearer_region
 }
 
+/// The built-in OpenAI catalog is useful only when the user has a way to reach
+/// it: a ChatGPT login, or an explicitly configured bearer/env credential on
+/// the provider. An unauthenticated cloud sandbox still receives the built-in
+/// `openai` provider from config defaults, but should not show that empty group
+/// in the model picker.
+fn should_list_openai_catalog(
+    provider: &ModelProviderInfo,
+    chatgpt_authenticated: bool,
+) -> bool {
+    let has_env_key = provider
+        .env_key
+        .as_deref()
+        .is_some_and(|env_key| !env_key.trim().is_empty());
+    let has_bearer_token = provider
+        .experimental_bearer_token
+        .as_deref()
+        .is_some_and(|token| !token.trim().is_empty());
+    chatgpt_authenticated || has_env_key || has_bearer_token
+}
+
 fn configured_model_description(provider_name: Option<&str>) -> String {
     match provider_name {
         Some(provider_name) => format!("当前配置中的模型 · {provider_name}"),
@@ -574,5 +607,28 @@ mod tests {
         assert_eq!(model.default_reasoning_effort, ReasoningEffort::HIGH);
         assert_eq!(model.context_window, Some(1_048_576));
         assert_eq!(model.max_context_window, Some(1_048_576));
+    }
+
+    #[test]
+    fn openai_catalog_visibility_requires_chatgpt_or_provider_credentials() {
+        let built_in = ModelProviderInfo::create_openai_provider(/*base_url*/ None);
+        assert!(!should_list_openai_catalog(&built_in, false));
+        assert!(should_list_openai_catalog(&built_in, true));
+
+        let mut with_env_key = built_in.clone();
+        with_env_key.env_key = Some("OPENAI_API_KEY".to_string());
+        assert!(should_list_openai_catalog(&with_env_key, false));
+
+        let mut with_blank_env_key = built_in.clone();
+        with_blank_env_key.env_key = Some("   ".to_string());
+        assert!(!should_list_openai_catalog(&with_blank_env_key, false));
+
+        let mut with_bearer = built_in.clone();
+        with_bearer.experimental_bearer_token = Some("sk-test".to_string());
+        assert!(should_list_openai_catalog(&with_bearer, false));
+
+        let mut with_blank_bearer = built_in;
+        with_blank_bearer.experimental_bearer_token = Some("  ".to_string());
+        assert!(!should_list_openai_catalog(&with_blank_bearer, false));
     }
 }

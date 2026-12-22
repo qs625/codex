@@ -8,7 +8,10 @@ use app_server_protocol::ThreadProviderListResponse;
 use app_server_protocol::ThreadProviderModelSelectionMode;
 use app_test_support::McpProcess;
 use app_test_support::to_response;
+use app_test_support::ChatGptAuthFixture;
+use app_test_support::write_chatgpt_auth;
 use app_test_support::write_models_cache;
+use config_service::types::AuthCredentialsStoreMode;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 use tokio::time::timeout;
@@ -19,7 +22,12 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 async fn thread_provider_list_scopes_native_roles_and_capabilities() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
-    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    write_chatgpt_auth(
+        codex_home.path(),
+        ChatGptAuthFixture::new("chatgpt-access-token").plan_type("pro"),
+        AuthCredentialsStoreMode::File,
+    )?;
+    let mut mcp = McpProcess::new_with_env(codex_home.path(), &[("OPENAI_API_KEY", None)]).await?;
 
     timeout(DEFAULT_TIMEOUT, mcp.initialize()).await??;
 
@@ -92,7 +100,12 @@ base_url = "https://example.invalid/v1"
 env_key = "CORP_API_KEY"
 "#,
     )?;
-    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    write_chatgpt_auth(
+        codex_home.path(),
+        ChatGptAuthFixture::new("chatgpt-access-token").plan_type("pro"),
+        AuthCredentialsStoreMode::File,
+    )?;
+    let mut mcp = McpProcess::new_with_env(codex_home.path(), &[("OPENAI_API_KEY", None)]).await?;
 
     timeout(DEFAULT_TIMEOUT, mcp.initialize()).await??;
 
