@@ -13,11 +13,11 @@ pub struct ProcessIdentity {
 }
 
 impl ProcessIdentity {
-    pub fn observe(pid: i32) -> io::Result<Option<Self>> {
+    pub(crate) fn observe(pid: i32) -> io::Result<Option<Self>> {
         Ok(process_record(pid)?.map(|record| record.identity))
     }
 
-    pub fn is_alive(self) -> io::Result<bool> {
+    pub(crate) fn is_alive(self) -> io::Result<bool> {
         Ok(Self::observe(self.pid)? == Some(self))
     }
 }

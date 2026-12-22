@@ -119,7 +119,7 @@ pub fn response_input_item_from_user_input(items: Vec<UserInput>) -> ResponseInp
     project_user_input(items).response_input_item
 }
 
-pub fn local_image_content_items_with_label_number(
+fn local_image_content_items_with_label_number(
     path: &Path,
     file_bytes: Vec<u8>,
     label_number: Option<usize>,

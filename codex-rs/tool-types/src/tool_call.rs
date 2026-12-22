@@ -105,7 +105,8 @@ impl ToolCall {
     /// Empty or whitespace-only arguments represent an empty object. Payload
     /// incompatibility remains fatal; JSON and typed argument errors are
     /// returned to the model without an additional error prefix.
-    pub fn parse_json_arguments<T: for<'de> serde::Deserialize<'de>>(
+    #[cfg(test)]
+    fn parse_json_arguments<T: for<'de> serde::Deserialize<'de>>(
         &self,
     ) -> Result<T, FunctionCallError> {
         let arguments = self.function_arguments()?;

@@ -3,7 +3,7 @@ use protocol::models::PermissionProfile;
 use protocol::protocol::NetworkAccess;
 use protocol::protocol::SandboxPolicy;
 
-pub fn summarize_sandbox_policy(sandbox_policy: &SandboxPolicy) -> String {
+fn summarize_sandbox_policy(sandbox_policy: &SandboxPolicy) -> String {
     match sandbox_policy {
         SandboxPolicy::DangerFullAccess => "danger-full-access".to_string(),
         SandboxPolicy::ReadOnly { network_access, .. } => {
@@ -36,7 +36,7 @@ pub fn summarize_sandbox_policy(sandbox_policy: &SandboxPolicy) -> String {
     }
 }
 
-pub fn summarize_permission_profile(
+pub(crate) fn summarize_permission_profile(
     permission_profile: &PermissionProfile,
     cwd: &AbsolutePathBuf,
     workspace_roots: &[AbsolutePathBuf],

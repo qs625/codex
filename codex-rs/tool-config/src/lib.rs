@@ -9,8 +9,10 @@ mod tool_config;
 
 pub use image_detail::can_request_original_image_detail;
 pub use image_detail::sanitize_original_image_detail;
+pub use tool_config::ShellCommandBackendConfig;
 pub use tool_config::ToolEnvironmentMode;
 pub use tool_config::ToolUserShellType;
 pub use tool_config::ToolsConfig;
 pub use tool_config::ToolsConfigParams;
 pub use tool_config::UnifiedExecShellMode;
+pub use tool_config::ZshForkConfig;
