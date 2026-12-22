@@ -760,13 +760,6 @@ export type BootstrapResponse = {
   threads: Thread[];
   materializedSelfThreadId?: string | null;
   selfProjectThreadId?: string | null;
-  autoResume?: {
-    resumedThreadIds: string[];
-    skippedThreadIds: string[];
-    failedThreadIds: string[];
-    focusThreadId: string | null;
-    errors: Array<{ threadId: string; message: string }>;
-  };
   appServer: {
     connected: boolean;
     pid: number | null;

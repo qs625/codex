@@ -11,6 +11,7 @@ const { createUserInputBroker } = require("./userInputRequest.cjs");
 const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./browserPanelPersistence.cjs");
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { createModelCacheWatcher } = require("./modelCacheWatch.cjs");
+const { delay } = require("./delay.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
 const {
@@ -873,8 +874,6 @@ const remoteDebuggingConfig = applyRemoteDebuggingConfig(
   process.env,
   console,
 );
-let remoteDebuggingProxy = null;
-
 function browserPanelTrace(event, tab, details = {}) {
   if (!DEBUG_BROWSER_PANEL) {
     return;
@@ -1819,13 +1818,6 @@ ipcMain.handle("codex:bootstrap", async () => {
     threads: listResult.threads,
     materializedSelfThreadId: listResult.materializedSelfThreadId,
     selfProjectThreadId: listResult.selfProjectThreadId,
-    autoResume: {
-      resumedThreadIds: [],
-      skippedThreadIds: [],
-      failedThreadIds: [],
-      errors: [],
-      focusThreadId: null,
-    },
     appServer: appServerClient.status,
   };
 });
@@ -3550,7 +3542,7 @@ function startRemoteDebuggingCompatibilityProxy() {
   if (!remoteDebuggingConfig.enabled || !remoteDebuggingConfig.proxy?.enabled) {
     return;
   }
-  remoteDebuggingProxy = startRemoteDebuggingProxy({
+  startRemoteDebuggingProxy({
     ...remoteDebuggingConfig.proxy,
     createTarget: createBrowserPanelDebugTarget,
     logger: console,
@@ -3737,10 +3729,6 @@ function fetchRemoteDebuggingJson(pathname) {
     request.on("error", reject);
     request.end();
   });
-}
-
-function delay(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 function firstAvailableWindow() {

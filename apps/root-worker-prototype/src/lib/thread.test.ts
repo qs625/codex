@@ -1194,10 +1194,9 @@ test("pickInitialLocalThread prefers the first displayed root and honors exclusi
   );
   assert.equal(
     pickBootstrapInitialLocalThread([alphaRoot, zetaRoot], {
-      focusThreadId: "zeta-root",
       rememberedThreadId: "alpha-root",
     })?.id,
-    "zeta-root",
+    "alpha-root",
   );
 });
 

@@ -201,18 +201,10 @@ export function pickInitialLocalThread(
 export function pickBootstrapInitialLocalThread(
   threads: Thread[],
   options: {
-    focusThreadId?: string | null;
     rememberedThreadId?: string | null;
     excludedThreadIds?: ReadonlySet<string>;
   } = {},
 ) {
-  const focusedThread = options.focusThreadId
-    ? (threads.find((thread) => thread.id === options.focusThreadId) ?? null)
-    : null;
-  if (focusedThread) {
-    return focusedThread;
-  }
-
   const rememberedThread = options.rememberedThreadId
     ? (threads.find((thread) => thread.id === options.rememberedThreadId) ??
       null)

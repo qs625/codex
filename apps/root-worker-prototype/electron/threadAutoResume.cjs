@@ -136,7 +136,6 @@ function createThreadAutoResumeCoordinator({
       skippedThreadIds: [],
       failedThreadIds,
       errors,
-      focusThreadId: resumedThreadIds[0] ?? null,
     };
   }
 }
@@ -180,7 +179,5 @@ function isAutoResumeTargetLifecycleStatus(status) {
 
 module.exports = {
   createThreadAutoResumeCoordinator,
-  isAutoResumeTargetLifecycleStatus,
   pickAutoResumeCandidates,
-  SUBMIT_STAGGER_MS,
 };

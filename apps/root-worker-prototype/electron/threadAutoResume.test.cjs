@@ -3,9 +3,7 @@ const assert = require("node:assert/strict");
 
 const {
   createThreadAutoResumeCoordinator,
-  isAutoResumeTargetLifecycleStatus,
   pickAutoResumeCandidates,
-  SUBMIT_STAGGER_MS,
 } = require("./threadAutoResume.cjs");
 const {
   RESTART_RECOVERY_PROMPTS,
@@ -63,20 +61,16 @@ test("without an explicit decision, interrupted display is eligible and cancelle
 });
 
 test("only shutdown-interrupted lifecycle is eligible; user cancel is not", () => {
-  assert.equal(isAutoResumeTargetLifecycleStatus(restartInterrupted), true);
-  assert.equal(
-    isAutoResumeTargetLifecycleStatus({
-      type: "final",
-      result: { type: "cancelled" },
-    }),
-    false,
-  );
-  assert.equal(
-    isAutoResumeTargetLifecycleStatus({
-      type: "final",
-      result: { type: "errored", message: "budget limited" },
-    }),
-    false,
+  assert.deepEqual(
+    pickAutoResumeCandidates([
+      { id: "interrupted", lifecycleStatus: restartInterrupted },
+      { id: "cancelled", lifecycleStatus: { type: "final", result: { type: "cancelled" } } },
+      {
+        id: "errored",
+        lifecycleStatus: { type: "final", result: { type: "errored", message: "budget limited" } },
+      },
+    ]).map((thread) => thread.id),
+    ["interrupted"],
   );
 });
 
@@ -152,7 +146,6 @@ test("restart recovery submits one ordinary input per listed durable thread", as
 
 test("no concurrency gate or turn budget remains", () => {
   const module = require("./threadAutoResume.cjs");
-  assert.equal(SUBMIT_STAGGER_MS, 200);
   for (const removed of [
     "DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT",
     "DEFAULT_RESTART_RECOVERY_TURN_BUDGET_MS",
@@ -327,7 +320,6 @@ test("candidates are submitted most-recently-updated first, regardless of agent 
   const result = await done;
   assert.deepEqual(sent, ["new", "self", "old"]);
   assert.deepEqual(result.resumedThreadIds, ["new", "self", "old"]);
-  assert.equal(result.focusThreadId, "new");
 });
 
 test("a failed send is reported and does not stop the remaining candidates", async () => {
