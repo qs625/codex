@@ -1749,8 +1749,7 @@ ipcMain.handle("codex:reportRendererContext", async (event, payload = {}) => {
 });
 
 ipcMain.handle("codex:reportRendererFatal", async (event, payload = {}) => {
-  const window = applicationWindowForEvent(windows, event);
-  const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
+  const { window, controller } = rendererRecoveryControllerForEvent(event);
   if (!controller || quittingAfterAppServerStop || fatalPayloadExitRequested) {
     return { ok: false };
   }
@@ -1770,8 +1769,7 @@ ipcMain.handle("codex:reportRendererFatal", async (event, payload = {}) => {
 });
 
 ipcMain.handle("codex:reportRendererHealthy", async (event, payload = {}) => {
-  const window = applicationWindowForEvent(windows, event);
-  const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
+  const { controller } = rendererRecoveryControllerForEvent(event);
   const generation = normalizeRendererGeneration(payload?.generation);
   if (!controller || generation === null) {
     return { ok: false };
@@ -1780,8 +1778,7 @@ ipcMain.handle("codex:reportRendererHealthy", async (event, payload = {}) => {
 });
 
 ipcMain.handle("codex:retryRendererCrash", async (event) => {
-  const window = applicationWindowForEvent(windows, event);
-  const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
+  const { controller } = rendererRecoveryControllerForEvent(event);
   if (!controller) {
     return { ok: false, reason: "Renderer recovery is unavailable" };
   }
@@ -1793,8 +1790,7 @@ ipcMain.handle("codex:retryRendererCrash", async (event) => {
 });
 
 ipcMain.handle("codex:openRendererSafeEntry", async (event) => {
-  const window = applicationWindowForEvent(windows, event);
-  const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
+  const { controller } = rendererRecoveryControllerForEvent(event);
   if (!controller) {
     return { ok: false, reason: "Renderer recovery is unavailable" };
   }
@@ -1804,6 +1800,17 @@ ipcMain.handle("codex:openRendererSafeEntry", async (event) => {
     reason: result?.reason,
   };
 });
+
+function rendererRecoveryControllerForEvent(event) {
+  const window = applicationWindowForEvent(windows, event);
+  if (!window) {
+    return { window: null, controller: null };
+  }
+  return {
+    window,
+    controller: rendererRecoveryByWindowId.get(window.id) ?? null,
+  };
+}
 
 ipcMain.handle("codex:bootstrap", async () => {
   const listResult = await getBootstrapRuntimeRecovery().loadMetadata();
@@ -2202,7 +2209,7 @@ ipcMain.handle("codex:browser:capture", async (event, options) => {
     panel.attachedTabIdBySurfaceId.get(surfaceId) ??
     null;
   const tab = tabId
-    ? (panel.tabs.find((candidate) => candidate.id === tabId) ?? null)
+    ? findBrowserPanelTab(panel, tabId)
     : activeBrowserPanelTab(panel);
   if (!tab || tab.view.webContents.isDestroyed()) {
     return { dataUrl: null };
@@ -2366,12 +2373,7 @@ ipcMain.handle("codex:setUiLocale", (event, locale) => {
 
 ipcMain.handle("codex:browser:annotation:set", async (event, options) => {
   const panel = browserPanelForEvent(event);
-  const surfaceId = browserSurfaceIdFromPayload(options);
-  const tabId = browserTabIdFromPayload(options);
-  if (!tabId || panel.attachedTabIdBySurfaceId.get(surfaceId) !== tabId) {
-    throw new Error("Browser tab is no longer active on this surface");
-  }
-  const tab = panel.tabs.find((candidate) => candidate.id === tabId);
+  const tab = requireAttachedBrowserTab(panel, options);
   if (!tab || tab.view.webContents.isDestroyed()) {
     throw new Error("Browser tab is no longer available");
   }
@@ -2390,7 +2392,7 @@ ipcMain.handle("codex:browser:annotation:set", async (event, options) => {
 
 ipcMain.handle("codex:browser:review-image:read", async (event, payload) => {
   const panel = browserPanelForEvent(event);
-  const tab = panel.tabs.find((candidate) => candidate.id === payload?.tabId);
+  const tab = findBrowserPanelTab(panel, payload?.tabId);
   const binding = tab ? trustedReviewImageBinding(tab) : null;
   if (!binding || typeof payload?.assetHandle !== "string") {
     throw new Error("Review image handle is no longer available");
@@ -2404,7 +2406,7 @@ ipcMain.handle("codex:browser:review-image:read", async (event, payload) => {
 
 ipcMain.handle("codex:browser:review-image:close", async (event, payload) => {
   const panel = browserPanelForEvent(event);
-  const tab = panel.tabs.find((candidate) => candidate.id === payload?.tabId);
+  const tab = findBrowserPanelTab(panel, payload?.tabId);
   const binding = tab ? trustedReviewImageBinding(tab) : null;
   if (
     !tab ||
@@ -2432,12 +2434,7 @@ ipcMain.handle(
   "codex:browser:annotation:selections",
   async (event, options) => {
     const panel = browserPanelForEvent(event);
-    const surfaceId = browserSurfaceIdFromPayload(options);
-    const tabId = browserTabIdFromPayload(options);
-    if (!tabId || panel.attachedTabIdBySurfaceId.get(surfaceId) !== tabId) {
-      throw new Error("Browser tab is no longer active on this surface");
-    }
-    const tab = panel.tabs.find((candidate) => candidate.id === tabId);
+    const tab = requireAttachedBrowserTab(panel, options);
     if (!tab || !tab.annotationEnabled || tab.view.webContents.isDestroyed()) {
       throw new Error("Browser annotation session is no longer available");
     }
@@ -2923,8 +2920,13 @@ ipcMain.handle("codex:rejectServerRequest", async (_event, payload) => {
   return { ok: true };
 });
 
-ipcMain.handle("codex:userInput:respond", async (_event, payload) => {
+function userInputRequestIdFromPayload(payload) {
   const requestId = typeof payload?.requestId === "string" ? payload.requestId : "";
+  return requestId || null;
+}
+
+ipcMain.handle("codex:userInput:respond", async (_event, payload) => {
+  const requestId = userInputRequestIdFromPayload(payload);
   if (!requestId) {
     return { ok: false, code: "invalid_arguments" };
   }
@@ -2932,7 +2934,7 @@ ipcMain.handle("codex:userInput:respond", async (_event, payload) => {
 });
 
 ipcMain.handle("codex:userInput:cancel", async (_event, payload) => {
-  const requestId = typeof payload?.requestId === "string" ? payload.requestId : "";
+  const requestId = userInputRequestIdFromPayload(payload);
   if (!requestId) {
     return { ok: false, code: "invalid_arguments" };
   }
@@ -3077,7 +3079,20 @@ function browserPanelTabForPayload(panel, payload) {
   if (!tabId) {
     return activeBrowserPanelTab(panel);
   }
-  return panel.tabs.find((tab) => tab.id === tabId) ?? null;
+  return findBrowserPanelTab(panel, tabId);
+}
+
+function findBrowserPanelTab(panel, tabId) {
+  return panel.tabs.find((candidate) => candidate.id === tabId) ?? null;
+}
+
+function requireAttachedBrowserTab(panel, options) {
+  const surfaceId = browserSurfaceIdFromPayload(options);
+  const tabId = browserTabIdFromPayload(options);
+  if (!tabId || panel.attachedTabIdBySurfaceId.get(surfaceId) !== tabId) {
+    throw new Error("Browser tab is no longer active on this surface");
+  }
+  return findBrowserPanelTab(panel, tabId);
 }
 
 function terminalPanelForEvent(event) {
@@ -3656,16 +3671,6 @@ async function waitForBrowserPanelVisibleNavigationTarget(
   tab,
   surfaceId = DEFAULT_BROWSER_SURFACE_ID,
 ) {
-  if (!panel.visibleSurfaceIds.has(surfaceId)) {
-    throw new Error("Browser page is not visible in the panel");
-  }
-  if (
-    !browserPanelBoundsAreVisible(
-      browserPanelBoundsForSurface(panel, surfaceId),
-    )
-  ) {
-    throw new Error("Browser page has no visible panel bounds");
-  }
   ensureBrowserPanelTabAttachedForNavigation(panel, tab, {
     raise: true,
     surfaceId,
@@ -3754,9 +3759,7 @@ function attachBrowserPanel(
   showBrowserPanelSurface(panel, surfaceId);
   attachBrowserPanelTabView(panel, {
     surfaceId,
-    tab: tabId
-      ? (panel.tabs.find((candidate) => candidate.id === tabId) ?? null)
-      : activeBrowserPanelTab(panel),
+    tab: tabId ? findBrowserPanelTab(panel, tabId) : activeBrowserPanelTab(panel),
     raise,
   });
 }
@@ -3813,9 +3816,7 @@ function setBrowserPanelBounds(
   if (surfaceId === DEFAULT_BROWSER_SURFACE_ID) {
     panel.bounds = update.bounds;
   }
-  const tab = tabId
-    ? (panel.tabs.find((candidate) => candidate.id === tabId) ?? null)
-    : activeBrowserPanelTab(panel);
+  const tab = tabId ? findBrowserPanelTab(panel, tabId) : activeBrowserPanelTab(panel);
   if (
     panel.visibleSurfaceIds.has(surfaceId) &&
     tab &&
@@ -4037,22 +4038,13 @@ async function loadBrowserPanelTabUrl(
       updateBrowserPanelLocationState(tab);
       if (browserPanelTabHasCommittedTarget(tab, normalized.url)) {
         if (tab.navigationSequence === navigationSequence) {
-          try {
-            await waitForBrowserPanelNavigationTarget(panel, tab, {
-              requireVisiblePanel,
-              surfaceId,
-            });
-            completeBrowserPanelNavigation(panel, tab, navigationSequence);
-          } catch (visibilityError) {
-            failBrowserPanelNavigation(panel, tab, {
-              errorDescription:
-                visibilityError instanceof Error
-                  ? visibilityError.message
-                  : String(visibilityError),
-              validatedUrl: normalized.url,
-            });
-            throw visibilityError;
-          }
+          await completeBrowserPanelNavigationOrFail(
+            panel,
+            tab,
+            { requireVisiblePanel, surfaceId },
+            navigationSequence,
+            normalized.url,
+          );
         }
         return;
       }
@@ -4064,22 +4056,13 @@ async function loadBrowserPanelTabUrl(
       browserPanelTabHasFinishedTarget(tab, normalized.url, navigationSequence)
     ) {
       if (tab.navigationSequence === navigationSequence) {
-        try {
-          await waitForBrowserPanelNavigationTarget(panel, tab, {
-            requireVisiblePanel,
-            surfaceId,
-          });
-          completeBrowserPanelNavigation(panel, tab, navigationSequence);
-        } catch (visibilityError) {
-          failBrowserPanelNavigation(panel, tab, {
-            errorDescription:
-              visibilityError instanceof Error
-                ? visibilityError.message
-                : String(visibilityError),
-            validatedUrl: normalized.url,
-          });
-          throw visibilityError;
-        }
+        await completeBrowserPanelNavigationOrFail(
+          panel,
+          tab,
+          { requireVisiblePanel, surfaceId },
+          navigationSequence,
+          normalized.url,
+        );
       }
       return;
     }
@@ -4569,19 +4552,38 @@ function completeBrowserPanelNavigation(panel, tab, navigationSequence = null) {
     });
     return;
   }
-  tab.pendingDeferredFailure = null;
-  clearBrowserPanelPendingNavigationTimeout(tab);
-  tab.pendingNavigationSequence = null;
-  tab.pendingNavigationRequiresVisiblePanel = true;
-  tab.pendingNavigationSurfaceId = DEFAULT_BROWSER_SURFACE_ID;
-  tab.pendingNavigationStartUrl = null;
-  tab.pendingNavigationTarget = null;
+  clearBrowserPanelPendingNavigation(tab);
   updateBrowserPanelLocationState(tab);
   tab.finishedNavigationSequence = navigationSequence ?? tab.navigationSequence;
   tab.finishedUrl = tab.state.url;
   tab.state.loading = false;
   tab.state.error = null;
   sendBrowserPanelState(panel);
+}
+
+async function completeBrowserPanelNavigationOrFail(
+  panel,
+  tab,
+  { requireVisiblePanel, surfaceId },
+  navigationSequence,
+  validatedUrl,
+) {
+  try {
+    await waitForBrowserPanelNavigationTarget(panel, tab, {
+      requireVisiblePanel,
+      surfaceId,
+    });
+    completeBrowserPanelNavigation(panel, tab, navigationSequence);
+  } catch (visibilityError) {
+    failBrowserPanelNavigation(panel, tab, {
+      errorDescription:
+        visibilityError instanceof Error
+          ? visibilityError.message
+          : String(visibilityError),
+      validatedUrl,
+    });
+    throw visibilityError;
+  }
 }
 
 async function completeBrowserPanelNavigationWhenTargetReady(
@@ -4611,13 +4613,7 @@ async function completeBrowserPanelNavigationWhenTargetReady(
 
 function failBrowserPanelNavigation(panel, tab, failure) {
   browserPanelTrace("navigation:fail", tab, failure);
-  tab.pendingDeferredFailure = null;
-  clearBrowserPanelPendingNavigationTimeout(tab);
-  tab.pendingNavigationSequence = null;
-  tab.pendingNavigationRequiresVisiblePanel = true;
-  tab.pendingNavigationSurfaceId = DEFAULT_BROWSER_SURFACE_ID;
-  tab.pendingNavigationStartUrl = null;
-  tab.pendingNavigationTarget = null;
+  clearBrowserPanelPendingNavigation(tab);
   tab.state.url = failure.validatedUrl || tab.state.url;
   tab.state.loading = false;
   tab.state.error = browserPanelLoadErrorMessage(failure);
@@ -4628,6 +4624,13 @@ function failBrowserPanelNavigation(panel, tab, failure) {
 function stopBrowserPanelNavigation(tab) {
   browserPanelTrace("navigation:stop", tab);
   tab.navigationSequence += 1;
+  clearBrowserPanelPendingNavigation(tab);
+  stopBrowserPanelWebContentsLoad(tab);
+  updateBrowserPanelLocationState(tab);
+  tab.state.loading = false;
+}
+
+function clearBrowserPanelPendingNavigation(tab) {
   tab.pendingDeferredFailure = null;
   clearBrowserPanelPendingNavigationTimeout(tab);
   tab.pendingNavigationSequence = null;
@@ -4635,9 +4638,6 @@ function stopBrowserPanelNavigation(tab) {
   tab.pendingNavigationSurfaceId = DEFAULT_BROWSER_SURFACE_ID;
   tab.pendingNavigationStartUrl = null;
   tab.pendingNavigationTarget = null;
-  stopBrowserPanelWebContentsLoad(tab);
-  updateBrowserPanelLocationState(tab);
-  tab.state.loading = false;
 }
 
 function scheduleBrowserPanelPendingNavigationTimeout(
@@ -4805,14 +4805,14 @@ function waitForBrowserPanelLoadStop(webContents, timeoutMs = 1_000) {
 
 function activeBrowserPanelTab(panel) {
   return (
-    panel.tabs.find((tab) => tab.id === panel.activeTabId) ??
+    findBrowserPanelTab(panel, panel.activeTabId) ??
     panel.tabs[0] ??
     null
   );
 }
 
 function selectBrowserPanelTab(panel, tabId) {
-  const nextTab = panel.tabs.find((tab) => tab.id === tabId);
+  const nextTab = findBrowserPanelTab(panel, tabId);
   if (!nextTab) {
     return false;
   }
@@ -4841,7 +4841,7 @@ function selectBrowserPanelTab(panel, tabId) {
 }
 
 async function closeBrowserPanelTab(panel, tabId) {
-  const tab = panel.tabs.find((candidate) => candidate.id === tabId);
+  const tab = findBrowserPanelTab(panel, tabId);
   browserPanelTrace("tab:close:start", tab, {
     activeTabId: panel.activeTabId,
     attachedTabId: panel.attachedTabId,
@@ -4994,6 +4994,13 @@ function ensureBrowserPanelTabAttachedForNavigation(
   tab,
   { raise = false, surfaceId = DEFAULT_BROWSER_SURFACE_ID } = {},
 ) {
+  assertBrowserPanelSurfaceVisible(panel, surfaceId);
+  if (!attachBrowserPanelTabView(panel, { surfaceId, tab, raise })) {
+    throw new Error("Browser page is not visible in the panel");
+  }
+}
+
+function assertBrowserPanelSurfaceVisible(panel, surfaceId) {
   if (!panel.visibleSurfaceIds.has(surfaceId)) {
     throw new Error("Browser page is not visible in the panel");
   }
@@ -5004,9 +5011,6 @@ function ensureBrowserPanelTabAttachedForNavigation(
   ) {
     throw new Error("Browser page has no visible panel bounds");
   }
-  if (!attachBrowserPanelTabView(panel, { surfaceId, tab, raise })) {
-    throw new Error("Browser page is not visible in the panel");
-  }
 }
 
 function detachAttachedBrowserPanelView(
@@ -5014,7 +5018,7 @@ function detachAttachedBrowserPanelView(
   { surfaceId = DEFAULT_BROWSER_SURFACE_ID } = {},
 ) {
   const attachedTabId = forgetBrowserPanelAttachedSurface(panel, surfaceId);
-  const tab = panel.tabs.find((candidate) => candidate.id === attachedTabId);
+  const tab = findBrowserPanelTab(panel, attachedTabId);
   browserPanelTrace("view:detach-attached", tab, { attachedTabId, surfaceId });
   if (tab) {
     detachBrowserPanelTabView(panel, tab);

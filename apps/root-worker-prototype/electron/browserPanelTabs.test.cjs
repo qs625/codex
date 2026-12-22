@@ -778,10 +778,19 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     ensureAttachedFunction,
+    /assertBrowserPanelSurfaceVisible\(panel, surfaceId\);[\s\S]*attachBrowserPanelTabView\(panel, \{ surfaceId, tab, raise \}\)/,
+  );
+  const assertVisibleFunction = sourceSlice(
+    mainSource,
+    "function assertBrowserPanelSurfaceVisible(",
+    "function detachAttachedBrowserPanelView",
+  );
+  assert.match(
+    assertVisibleFunction,
     /if \(!panel\.visibleSurfaceIds\.has\(surfaceId\)\) \{[\s\S]*throw new Error\("Browser page is not visible in the panel"\);/,
   );
   assert.match(
-    ensureAttachedFunction,
+    assertVisibleFunction,
     /browserPanelBoundsAreVisible\([\s\S]*browserPanelBoundsForSurface\(panel, surfaceId\),[\s\S]*\)[\s\S]*throw new Error\("Browser page has no visible panel bounds"\);/,
   );
   const visibleNavigationTargetFunction = sourceSlice(
@@ -791,7 +800,7 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     visibleNavigationTargetFunction,
-    /if \(!panel\.visibleSurfaceIds\.has\(surfaceId\)\) \{[\s\S]*throw new Error\("Browser page is not visible in the panel"\);[\s\S]*if \([\s\S]*!browserPanelBoundsAreVisible\([\s\S]*browserPanelBoundsForSurface\(panel, surfaceId\),[\s\S]*\)[\s\S]*\) \{[\s\S]*throw new Error\("Browser page has no visible panel bounds"\);[\s\S]*ensureBrowserPanelTabAttachedForNavigation\(panel, tab, \{[\s\S]*raise: true,[\s\S]*surfaceId,[\s\S]*\}\);/,
+    /ensureBrowserPanelTabAttachedForNavigation\(panel, tab, \{[\s\S]*raise: true,[\s\S]*surfaceId,[\s\S]*\}\);/,
     "visible Browser navigation must still require a visible attached native view",
   );
   assert.match(
@@ -801,7 +810,12 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     mainSource,
-    /async function loadBrowserPanelTabUrl\([\s\S]*\{ requireVisiblePanel = true, surfaceId = DEFAULT_BROWSER_SURFACE_ID, signal \} = \{\},[\s\S]*tab\.pendingNavigationSurfaceId = surfaceId;[\s\S]*stopBrowserPanelWebContentsLoad\(tab\);[\s\S]*if \(requireVisiblePanel\) \{[\s\S]*ensureBrowserPanelTabAttachedForNavigation\(panel, tab, \{[\s\S]*raise: true,[\s\S]*surfaceId,[\s\S]*\}\);[\s\S]*tab\.view\.webContents\.loadURL\(normalized\.url\)[\s\S]*await waitForBrowserPanelNavigationTarget\(panel, tab, \{[\s\S]*requireVisiblePanel,[\s\S]*surfaceId,[\s\S]*\}\);[\s\S]*completeBrowserPanelNavigation\(panel, tab, navigationSequence\);/,
+    /async function loadBrowserPanelTabUrl\([\s\S]*\{ requireVisiblePanel = true, surfaceId = DEFAULT_BROWSER_SURFACE_ID, signal \} = \{\},[\s\S]*tab\.pendingNavigationSurfaceId = surfaceId;[\s\S]*stopBrowserPanelWebContentsLoad\(tab\);[\s\S]*if \(requireVisiblePanel\) \{[\s\S]*ensureBrowserPanelTabAttachedForNavigation\(panel, tab, \{[\s\S]*raise: true,[\s\S]*surfaceId,[\s\S]*\}\);[\s\S]*tab\.view\.webContents\.loadURL\(normalized\.url\)[\s\S]*completeBrowserPanelNavigationOrFail\([\s\S]*\{ requireVisiblePanel, surfaceId \}[\s\S]*navigationSequence,[\s\S]*normalized\.url/,
+  );
+  assert.match(
+    mainSource,
+    /async function completeBrowserPanelNavigationOrFail\([\s\S]*await waitForBrowserPanelNavigationTarget\(panel, tab, \{[\s\S]*requireVisiblePanel,[\s\S]*surfaceId,[\s\S]*\}\);[\s\S]*completeBrowserPanelNavigation\(panel, tab, navigationSequence\);[\s\S]*failBrowserPanelNavigation\(panel, tab, \{[\s\S]*validatedUrl,[\s\S]*\}\);[\s\S]*throw visibilityError;/,
+    "committed navigation completion must still require the visible target before completing",
   );
   assert.match(
     mainSource,
@@ -826,7 +840,11 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     mainSource,
-    /function stopBrowserPanelNavigation\(tab\) \{[\s\S]*tab\.pendingNavigationSequence = null;[\s\S]*tab\.pendingNavigationRequiresVisiblePanel = true;[\s\S]*tab\.pendingNavigationSurfaceId = DEFAULT_BROWSER_SURFACE_ID;[\s\S]*tab\.pendingNavigationTarget = null;/,
+    /function stopBrowserPanelNavigation\(tab\) \{[\s\S]*clearBrowserPanelPendingNavigation\(tab\);[\s\S]*stopBrowserPanelWebContentsLoad\(tab\);/,
+  );
+  assert.match(
+    mainSource,
+    /function clearBrowserPanelPendingNavigation\(tab\) \{[\s\S]*tab\.pendingNavigationSequence = null;[\s\S]*tab\.pendingNavigationRequiresVisiblePanel = true;[\s\S]*tab\.pendingNavigationSurfaceId = DEFAULT_BROWSER_SURFACE_ID;[\s\S]*tab\.pendingNavigationTarget = null;/,
   );
   assert.match(
     mainSource,
