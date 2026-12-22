@@ -48,7 +48,6 @@ use crate::models::ThreadGoalUpdateGoal;
 use crate::models::ThreadGoalUpdateGoalStatus;
 use crate::models::WebSearchAction;
 use crate::models::WorkflowRunProgressEvent;
-use crate::num_format::format_with_separators;
 use crate::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use crate::parse_command::ParsedCommand;
 use crate::request_permissions::RequestPermissionsEvent;

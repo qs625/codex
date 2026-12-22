@@ -965,7 +965,7 @@ pub trait ModelTurnClientApi: Send {
 /// opened it.
 pub trait LogicalRequestScope: Send {}
 
-pub struct NoopLogicalRequestScope;
+struct NoopLogicalRequestScope;
 impl LogicalRequestScope for NoopLogicalRequestScope {}
 
 #[cfg(test)]
