@@ -25,29 +25,14 @@ pub fn summarize_sandbox_policy(sandbox_policy: &SandboxPolicy) -> String {
             network_access,
             exclude_tmpdir_env_var,
             exclude_slash_tmp,
-        } => {
-            let mut summary = "workspace-write".to_string();
-
-            let mut writable_entries = Vec::<String>::new();
-            writable_entries.push("workdir".to_string());
-            if !*exclude_slash_tmp {
-                writable_entries.push("/tmp".to_string());
-            }
-            if !*exclude_tmpdir_env_var {
-                writable_entries.push("$TMPDIR".to_string());
-            }
-            writable_entries.extend(
-                writable_roots
-                    .iter()
-                    .map(|p| p.to_string_lossy().to_string()),
-            );
-
-            summary.push_str(&format!(" [{}]", writable_entries.join(", ")));
-            if *network_access {
-                summary.push_str(" (network access enabled)");
-            }
-            summary
-        }
+        } => format_workspace_write_summary(
+            *exclude_tmpdir_env_var,
+            *exclude_slash_tmp,
+            *network_access,
+            writable_roots
+                .iter()
+                .map(|p| p.to_string_lossy().to_string()),
+        ),
     }
 }
 
@@ -62,28 +47,15 @@ pub fn summarize_permission_profile(
             exclude_tmpdir_env_var,
             exclude_slash_tmp,
             ..
-        }) => {
-            let mut summary = "workspace-write".to_string();
-            let mut writable_entries = vec!["workdir".to_string()];
-            if !exclude_slash_tmp {
-                writable_entries.push("/tmp".to_string());
-            }
-            if !exclude_tmpdir_env_var {
-                writable_entries.push("$TMPDIR".to_string());
-            }
-            writable_entries.extend(
-                workspace_roots
-                    .iter()
-                    .filter(|root| *root != cwd)
-                    .map(|root| root.to_string_lossy().to_string()),
-            );
-
-            summary.push_str(&format!(" [{}]", writable_entries.join(", ")));
-            if network_access {
-                summary.push_str(" (network access enabled)");
-            }
-            summary
-        }
+        }) => format_workspace_write_summary(
+            exclude_tmpdir_env_var,
+            exclude_slash_tmp,
+            network_access,
+            workspace_roots
+                .iter()
+                .filter(|root| *root != cwd)
+                .map(|root| root.to_string_lossy().to_string()),
+        ),
         Ok(policy) => summarize_sandbox_policy(&policy),
         Err(_) => {
             if permission_profile.network_sandbox_policy().is_enabled() {
@@ -93,6 +65,28 @@ pub fn summarize_permission_profile(
             }
         }
     }
+}
+
+fn format_workspace_write_summary(
+    exclude_tmpdir_env_var: bool,
+    exclude_slash_tmp: bool,
+    network_access: bool,
+    extra_roots: impl IntoIterator<Item = String>,
+) -> String {
+    let mut writable_entries = vec!["workdir".to_string()];
+    if !exclude_slash_tmp {
+        writable_entries.push("/tmp".to_string());
+    }
+    if !exclude_tmpdir_env_var {
+        writable_entries.push("$TMPDIR".to_string());
+    }
+    writable_entries.extend(extra_roots);
+
+    let mut summary = format!("workspace-write [{}]", writable_entries.join(", "));
+    if network_access {
+        summary.push_str(" (network access enabled)");
+    }
+    summary
 }
 
 #[cfg(test)]
