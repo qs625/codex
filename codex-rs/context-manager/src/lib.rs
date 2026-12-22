@@ -7,12 +7,17 @@ mod normalize;
 mod updates;
 
 pub use compact_history::COMPACT_USER_MESSAGE_MAX_TOKENS;
+#[cfg(any(test, feature = "test-support"))]
 pub use compact_history::build_compacted_history;
+#[cfg(any(test, feature = "test-support"))]
 pub use compact_history::build_compacted_history_with_limit;
+#[cfg(any(test, feature = "test-support"))]
 pub use compact_history::collect_compaction_user_messages;
 pub use compact_history::content_items_to_text;
+#[cfg(any(test, feature = "test-support"))]
 pub use compact_history::insert_initial_context_before_last_real_user_or_summary;
 pub use compact_history::is_compaction_summary_message;
+#[cfg(any(test, feature = "test-support"))]
 pub use compact_history::is_legacy_compaction_warning_message;
 pub use contextual_user_message::has_non_contextual_dev_message_content;
 pub use contextual_user_message::is_contextual_dev_message_content;

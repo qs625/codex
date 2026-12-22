@@ -835,6 +835,7 @@ impl ThreadService {
         Arc::clone(&self.state.active_event_subscriptions)
     }
 
+    #[cfg(test)]
     pub async fn maybe_notify_parent_of_final_status(&self, thread_id: ThreadId) {
         let Ok(thread) = self.state.get_thread(thread_id).await else {
             return;
@@ -1148,6 +1149,7 @@ impl ThreadService {
     }
 
     /// List `thread_id` plus all known descendants in its spawn subtree.
+    #[cfg(test)]
     pub async fn list_agent_subtree_thread_ids(
         &self,
         thread_id: ThreadId,
@@ -1350,6 +1352,7 @@ impl ThreadService {
     }
 
     /// Fork a loaded live thread after first materializing and flushing its latest rollout.
+    #[cfg(test)]
     pub async fn fork_live_thread_from_current_history<S>(
         &self,
         forked_from_thread_id: ThreadId,

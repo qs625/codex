@@ -1,21 +1,33 @@
+#[cfg(any(test, feature = "test-support"))]
 use std::borrow::Cow;
 
+#[cfg(any(test, feature = "test-support"))]
 use utils_output_truncation::TruncationPolicy;
+#[cfg(any(test, feature = "test-support"))]
 use utils_output_truncation::approx_token_count;
+#[cfg(any(test, feature = "test-support"))]
 use utils_output_truncation::truncate_text;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::models::ContentItem;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::models::ResponseItem;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::models::is_image_close_tag_text;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::models::is_image_open_tag_text;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::models::is_local_image_close_tag_text;
+#[cfg(any(test, feature = "test-support"))]
 use protocol::models::is_local_image_open_tag_text;
 
+#[cfg(any(test, feature = "test-support"))]
 use crate::is_contextual_user_message_content;
 
 pub const COMPACT_USER_MESSAGE_MAX_TOKENS: usize = 20_000;
 
 pub use protocol::models::content_items_to_text;
 
+#[cfg(any(test, feature = "test-support"))]
 pub fn collect_compaction_user_messages<'a>(
     items: &'a [ResponseItem],
     summary_prefix: Option<&str>,
@@ -28,6 +40,7 @@ pub fn collect_compaction_user_messages<'a>(
         .collect()
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn user_message_text(item: &ResponseItem) -> Option<Cow<'_, str>> {
     let ResponseItem::Message { role, content, .. } = item else {
         return None;
@@ -67,6 +80,7 @@ pub fn is_compaction_summary_message(message: &str, summary_prefix: Option<&str>
     summary_prefix.is_some_and(|prefix| message.starts_with(format!("{prefix}\n").as_str()))
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub fn is_legacy_compaction_warning_message(message: &str) -> bool {
     message.starts_with(
         "Warning: The maximum number of unified exec processes you can keep open is ",
@@ -87,6 +101,7 @@ pub fn is_legacy_compaction_warning_message(message: &str) -> bool {
 /// - If there are no user messages, insert before the last compaction item so
 ///   that item remains last.
 /// - If there are no user messages or compaction items, append the context.
+#[cfg(any(test, feature = "test-support"))]
 pub fn insert_initial_context_before_last_real_user_or_summary(
     mut compacted_history: Vec<ResponseItem>,
     initial_context: Vec<ResponseItem>,
@@ -131,6 +146,7 @@ pub fn insert_initial_context_before_last_real_user_or_summary(
     compacted_history
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub fn build_compacted_history(
     initial_context: Vec<ResponseItem>,
     user_messages: &[String],
@@ -144,6 +160,7 @@ pub fn build_compacted_history(
     )
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub fn build_compacted_history_with_limit(
     mut history: Vec<ResponseItem>,
     user_messages: &[String],
