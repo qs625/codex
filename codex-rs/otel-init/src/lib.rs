@@ -105,17 +105,6 @@ pub fn build_provider(
     })
 }
 
-/// Filter predicate for exporting only Codex-owned events via OTEL.
-///
-/// Keeps events that originated from the `codex_otel` module.
-///
-/// Retained deliberately: `app-server-client`'s `legacy_core::otel_init`
-/// facade glob-re-exports this crate, so removing it would narrow that public
-/// compatibility surface even though no in-repo caller remains.
-pub fn codex_export_filter(meta: &tracing::Metadata<'_>) -> bool {
-    meta.target().starts_with("codex_otel")
-}
-
 pub fn record_process_start(otel: Option<&OtelProvider>, originator: &str) {
     let Some(metrics) = otel.and_then(OtelProvider::metrics) else {
         return;

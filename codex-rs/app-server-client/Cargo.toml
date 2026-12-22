@@ -21,13 +21,9 @@ app-server = { workspace = true }
 app-server-protocol = { workspace = true }
 arg0 = { workspace = true }
 thread-service = { workspace = true }
-permissions-service = { workspace = true }
 exec-server = { workspace = true }
 feedback = { workspace = true }
-mcp-service = { workspace = true }
-otel-init = { workspace = true }
 protocol = { workspace = true }
-sandboxing = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "rt"] }
