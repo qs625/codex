@@ -1790,21 +1790,19 @@ function buildInterAgentEntryFromMcpToolCall(
   author: string,
   timestamp: string,
 ): ConversationEntry | null {
-  // Client-owned inter-agent sends are cards only while they succeed or are
-  // still in progress. A failed spawn/followup has no meaningful card state;
-  // fall back to the generic failed tool row instead of presenting it as an
-  // inter-agent handoff.
+  // Inter-agent sends are cards only while they succeed or are still in
+  // progress. A failed delivery has no meaningful card state; fall back to
+  // the generic failed tool row instead of presenting it as an inter-agent
+  // handoff. This applies to both client and cloud control tools.
   const normalizedStatus = item.status.toLowerCase();
-  if (
-    item.server === MORPHEUS_BROWSER_SERVER_NAME &&
-    (item.tool === "spawn_agent" || item.tool === "followup_task") &&
-    (item.error != null ||
-      (normalizedStatus !== "completed" && !isToolStatusInProgress(item.status)))
-  ) {
-    return null;
-  }
   const builder = INTER_AGENT_CARD_BUILDERS[item.server]?.[item.tool];
   if (!builder) {
+    return null;
+  }
+  if (
+    item.error != null ||
+    (normalizedStatus !== "completed" && !isToolStatusInProgress(item.status))
+  ) {
     return null;
   }
   const args = objectOrNull(item.arguments) ?? {};

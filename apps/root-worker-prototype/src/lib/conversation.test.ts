@@ -8971,6 +8971,109 @@ test("cloud lark_reply_message renders a Feishu message card targeting the messa
   assert.equal(entry.interAgent?.body, "reply text");
 });
 
+test("failed cloud control inter-agent tools fall back to ordinary tool rows", () => {
+  const cases: Array<{
+    tool: string;
+    args: Record<string, unknown>;
+    result?: unknown;
+  }> = [
+    {
+      tool: "spawn_instance",
+      args: { cwd: "/workspace/app" },
+      result: { structuredContent: { threadId: "cloud-thread-1" } },
+    },
+    {
+      tool: "send_input",
+      args: {
+        threadId: "cloud-thread-1",
+        input: [{ type: "text", text: "please continue" }],
+      },
+    },
+    {
+      tool: "lark_send_message",
+      args: { chatId: "oc_chat", text: "hello from the agent" },
+    },
+    {
+      tool: "lark_reply_message",
+      args: { messageId: "om_msg", text: "reply text" },
+    },
+  ];
+
+  for (const { tool, args, result } of cases) {
+    for (const status of ["failed", "error"] as const) {
+      const entry = buildConversationState(
+        mcpControlThread(tool, args, {
+          result,
+          status,
+          error: { message: "delivery failed" },
+        }),
+      ).entries[0]!;
+      assert.equal(entry.interAgent, undefined, `${tool} ${status}: no card`);
+      assert.equal(entry.kind, "tool", `${tool} ${status}: ordinary tool row`);
+      assert.equal(entry.toolName, tool);
+      assert.equal(entry.toolStatus, status);
+      assert.notEqual(entry.toolCategory, "multiAgent");
+    }
+  }
+});
+
+test("a completed cloud control inter-agent tool with an error still falls back to a tool row", () => {
+  const entry = buildConversationState(
+    mcpControlThread(
+      "lark_send_message",
+      { chatId: "oc_chat", text: "hello from the agent" },
+      { status: "completed", error: { message: "delivery failed" } },
+    ),
+  ).entries[0]!;
+  assert.equal(entry.interAgent, undefined);
+  assert.equal(entry.kind, "tool");
+  assert.equal(entry.toolName, "lark_send_message");
+  assert.equal(entry.toolStatus, "completed");
+});
+
+test("in-progress cloud control inter-agent tools keep their sending cards", () => {
+  const cases: Array<{
+    tool: string;
+    args: Record<string, unknown>;
+    result?: unknown;
+    kind: "spawn" | "followup";
+  }> = [
+    {
+      tool: "spawn_instance",
+      args: { cwd: "/workspace/app" },
+      result: { structuredContent: { threadId: "cloud-thread-1" } },
+      kind: "spawn",
+    },
+    {
+      tool: "send_input",
+      args: {
+        threadId: "cloud-thread-1",
+        input: [{ type: "text", text: "please continue" }],
+      },
+      kind: "followup",
+    },
+    {
+      tool: "lark_send_message",
+      args: { chatId: "oc_chat", text: "hello from the agent" },
+      kind: "followup",
+    },
+    {
+      tool: "lark_reply_message",
+      args: { messageId: "om_msg", text: "reply text" },
+      kind: "followup",
+    },
+  ];
+
+  for (const { tool, args, result, kind } of cases) {
+    const entry = buildConversationState(
+      mcpControlThread(tool, args, { result, status: "inProgress" }),
+    ).entries[0]!;
+    assert.equal(entry.interAgent?.kind, kind, `${tool}: card kind`);
+    assert.equal(entry.interAgent?.status, "sending", `${tool}: sending status`);
+    assert.equal(entry.toolCategory, "multiAgent", `${tool}: card category`);
+  }
+});
+
 test("cloud query/management tools stay generic tool rows", () => {
   for (const tool of ["list_instances", "lark_whoami", "lark_bind_profile", "lark_list_profiles"] as const) {
     const entry = buildConversationState(
