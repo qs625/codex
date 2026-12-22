@@ -3309,6 +3309,7 @@ button.input-fact-content {
 .markdown-content {
   min-width: 0;
   color: #292524;
+  overflow-wrap: anywhere;
 }
 
 .markdown-content > *:first-child {

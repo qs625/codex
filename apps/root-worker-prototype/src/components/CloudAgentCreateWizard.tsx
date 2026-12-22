@@ -345,7 +345,6 @@ export function CloudAgentCreateWizard({
           <h1 id="cloud-agent-wizard-title">
             {t("createTitle")}
           </h1>
-          <p className="cloud-agent-subtitle">{t("createSubtitle")}</p>
         </div>
         <button type="button" className="cloud-agent-text-button" onClick={closeWizard}>
           {t("cancel")}
@@ -396,9 +395,7 @@ export function CloudAgentCreateWizard({
                   <small id="cloud-agent-name-error" className="cloud-agent-field-error">
                     {nameEmpty ? t("nameRequired") : t("nameError")}
                   </small>
-                ) : (
-                  <small>{t("nameHint")}</small>
-                )}
+                ) : null}
               </label>
               <label className="cloud-agent-field">
                 <span>
@@ -407,7 +404,6 @@ export function CloudAgentCreateWizard({
                 </span>
                 <input
                   value={draft.description}
-                  placeholder={t("descriptionPlaceholder")}
                   onChange={(event) => update({ description: event.target.value })}
                 />
               </label>
@@ -444,84 +440,6 @@ export function CloudAgentCreateWizard({
             />
           ) : null}
         </div>
-
-        <aside className="cloud-agent-wizard-aside">
-          {step === 1 ? (
-            <section className="cloud-agent-panel cloud-agent-will-create">
-              <h3>{t("willCreate")}</h3>
-              <dl>
-                <div><dt>{t("controlService")}</dt><dd>sia.cp.morpheus_control</dd></div>
-                <div><dt>{t("runtime")}</dt><dd>TAE Sandbox (terminal)</dd></div>
-                <div><dt>{t("threadLabel")}</dt><dd>{t("createdAfterStart")}</dd></div>
-                <div><dt>{t("botBinding")}</dt><dd>{t("chooseNextStep")}</dd></div>
-              </dl>
-            </section>
-          ) : null}
-          {step === 2 ? (
-            <>
-              <section className="cloud-agent-panel cloud-agent-will-create">
-                <h3>{t("willCreate")}</h3>
-                <dl>
-                  <div><dt>{t("nameLabel")}</dt><dd>{draft.name || "—"}</dd></div>
-                  <div>
-                    <dt>{t("modelLabel")}</dt>
-                    <dd>{selectedModel?.displayName || selectedModel?.id || t("modelChoose")}</dd>
-                  </div>
-                  <div><dt>{t("reasoningLabel")}</dt><dd>{draft.reasoningEffort}</dd></div>
-                  <div>
-                    <dt>{t("contextLabel")}</dt>
-                    <dd>
-                      {contextInteger !== null
-                        ? contextInteger.toLocaleString("en-US")
-                        : t("contextDefaultShort")}
-                    </dd>
-                  </div>
-                </dl>
-              </section>
-              <section className="cloud-agent-panel cloud-agent-note-card">
-                <h3>{t("modelNoteTitle")}</h3>
-                <p>{t("modelNoteBody")}</p>
-              </section>
-            </>
-          ) : null}
-          {step === 3 ? (
-            <>
-              <section className="cloud-agent-panel cloud-agent-will-create">
-                <h3>{t("willCreate")}</h3>
-                <dl>
-                  <div><dt>{t("nameLabel")}</dt><dd>{draft.name || "—"}</dd></div>
-                  <div><dt>{t("controlService")}</dt><dd>sia.cp.morpheus_control</dd></div>
-                  <div>
-                    <dt>{t("modelLabel")}</dt>
-                    <dd>{selectedModel?.displayName || selectedModel?.id || "—"}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("botBinding")}</dt>
-                    <dd>
-                      {bot.state === "ready" && bot.appId
-                        ? bot.appId
-                        : t("confirmBotUnbound")}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{t("identity")}</dt>
-                    <dd>{identityLabel}</dd>
-                  </div>
-                </dl>
-              </section>
-            </>
-          ) : null}
-          {step === 4 ? (
-            <section className="cloud-agent-panel cloud-agent-will-create">
-              <h3>{t("willGet")}</h3>
-              <dl>
-                <div><dt>{t("railInstance")}</dt><dd>TAE Sandbox</dd></div>
-                <div><dt>{t("threadLabel")}</dt><dd>{t("createdAfterStart")}</dd></div>
-                <div><dt>{t("endpoint")}</dt><dd>MCP streamable HTTP</dd></div>
-              </dl>
-            </section>
-          ) : null}
-        </aside>
       </div>
 
       {step === 4 ? (
@@ -648,7 +566,6 @@ function StepModel({
   return (
     <section className="cloud-agent-panel cloud-agent-model-step">
       <h2>{t("stepModel")}</h2>
-      <p className="cloud-agent-panel-sub">{t("modelCardBody")}</p>
 
       {modelsLoading ? (
         <p className="cloud-agent-panel-sub" role="status">
@@ -696,16 +613,6 @@ function StepModel({
                 </option>
               ))}
             </select>
-            {selectedModel ? (
-              <small>
-                {selectedModel.id}
-                {defaultContext !== null
-                  ? ` · ${t("modelContextHint", {
-                      context: defaultContext.toLocaleString("en-US"),
-                    })}`
-                  : ""}
-              </small>
-            ) : null}
           </label>
 
           <label className="cloud-agent-field">
@@ -730,7 +637,6 @@ function StepModel({
                 </option>
               ))}
             </select>
-            <small>{t("reasoningHint")}</small>
           </label>
 
           <label className="cloud-agent-field">
@@ -762,15 +668,7 @@ function StepModel({
                     : t("contextInvalid")
                   : ""}
               </small>
-            ) : (
-              <small>
-                {maxContext !== null
-                  ? t("contextMaxHint", {
-                      max: maxContext.toLocaleString("en-US"),
-                    })
-                  : t("contextHint")}
-              </small>
-            )}
+            ) : null}
           </label>
         </>
       ) : null}
@@ -819,13 +717,11 @@ function StepBindBot({
   return (
     <section className="cloud-agent-panel cloud-agent-bind">
       <h2>{t("botCardTitle")}</h2>
-      <p className="cloud-agent-panel-sub">{t("botCardBody")}</p>
 
       <div className="cloud-agent-radio-card selected">
         <div className="cloud-agent-radio-head">
           <span className="cloud-agent-radio-title">{t("newBot")}</span>
         </div>
-        <p>{t("newBotBody")}</p>
         <div className="cloud-agent-new-bot">
           {bot.state === "idle" ||
           bot.state === "failed" ||
@@ -850,7 +746,6 @@ function StepBindBot({
           ) : null}
           {bot.state === "pending" || bot.state === "ready" ? (
             <>
-              <p className="cloud-agent-panel-sub">{t("botOpenInFeishu")}</p>
               {bot.state === "pending" && bot.url ? (
                 <div className="cloud-agent-auth-waiting">
                   <div className="cloud-agent-qr">
@@ -864,7 +759,7 @@ function StepBindBot({
                     )}
                   </div>
                   <div className="cloud-agent-auth-detail">
-                    <p>{qrFailed ? t("botStartFailed") : t("botScanHint")}</p>
+                    {qrFailed ? <p>{t("botStartFailed")}</p> : null}
                     <div className="cloud-agent-auth-code">
                       <code>{bot.url}</code>
                     </div>

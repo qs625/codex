@@ -206,12 +206,9 @@ test("cloud sidebar uses the local VS Code guide geometry and the shared centere
   );
   assert.match(
     cloudCss,
-    /\.cloud-agent-create-dialog-root \.cloud-agent-wizard-body \{[\s\S]*grid-template-columns: minmax\(0, 1fr\);/,
+    /\.cloud-agent-wizard-body \{[\s\S]*grid-template-columns: minmax\(0, 1fr\);/,
   );
-  assert.match(
-    cloudCss,
-    /\.cloud-agent-create-dialog-root \.cloud-agent-wizard-aside \{[\s\S]*display: none;/,
-  );
+  assert.doesNotMatch(cloudCss, /\.cloud-agent-wizard-aside/);
 });
 
 test("cloud sidebar rows expose a hover delete button only when onDelete is provided", () => {
