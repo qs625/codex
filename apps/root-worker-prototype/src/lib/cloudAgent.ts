@@ -95,7 +95,7 @@ export type CloudAgentApi = {
   listBuiltinModels: () => Promise<CloudAgentResult<CloudAgentBuiltinModel[]>>;
   spawnInstance: (input: CloudAgentSpawnInput) => Promise<CloudAgentResult<CloudAgentCreateResult>>;
   /// Reads one instance row (GET /api/instances/{id}); used to poll a pending
-  /// spawn until it leaves pending.
+  /// spawn or async rebuild/resume until it leaves pending.
   getInstance: (threadId: string) => Promise<CloudAgentResult<CloudAgentInstance>>;
   startBotSetup: (name: string) => Promise<CloudAgentResult<CloudAgentBotSetupStart>>;
   pollBotSetup: (setupId: string) => Promise<CloudAgentResult<CloudAgentBotSetupPoll>>;
