@@ -130,18 +130,15 @@ export function CloudThreadStatusBar({
             <button
               type="button"
               className="cloud-thread-status-button primary"
-              disabled={resuming}
-              aria-busy={resuming || undefined}
               onClick={onResumeInstance}
             >
-              {resuming ? t("cloudThreadResuming") : t("cloudThreadResume")}
+              {t("cloudThreadResume")}
             </button>
           ) : null}
           {onRefreshStatus ? (
             <button
               type="button"
               className="cloud-thread-status-button"
-              disabled={resuming}
               onClick={onRefreshStatus}
             >
               {t("cloudThreadRefreshStatus")}

@@ -88,6 +88,7 @@ test("a stopped instance shows one unified stopped bar with the rebuild action",
   assert.doesNotMatch(markup, /新建云端实例|New cloud instance/);
   // The rebuild action is the primary button and is not disabled when idle.
   assert.match(markup, /class="cloud-thread-status-button primary"/);
+  assert.doesNotMatch(markup, /disabled=""/);
   assert.doesNotMatch(markup, /aria-busy/);
   assert.equal(resumes, 0);
 });
