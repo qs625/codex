@@ -1,5 +1,4 @@
 use utils_absolute_path::normalize_for_path_comparison;
-use protocol::ThreadId;
 use state_api::SharedStateDbRuntime;
 use state_api::StateDbRuntime;
 use state_api::ThreadMetadata;
@@ -44,19 +43,4 @@ where
             warn!("state db insert_thread_if_absent failed during {stage} for {thread_id}: {err}");
             err
         })
-}
-
-pub async fn record_stage1_output_usage<T>(
-    context: Option<&T>,
-    thread_ids: &[ThreadId],
-    stage: &str,
-) where
-    T: StateDbRuntime + ?Sized,
-{
-    let Some(ctx) = context else {
-        return;
-    };
-    if let Err(err) = ctx.record_stage1_output_usage(thread_ids).await {
-        warn!("state db record_stage1_output_usage failed during {stage}: {err}");
-    }
 }

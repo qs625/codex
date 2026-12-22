@@ -692,6 +692,7 @@ impl ContextManager {
         Some(base_tokens.saturating_add(items_tokens))
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn remove_first_item(&mut self) {
         if !self.items.is_empty() {
             // Remove the oldest item (front of the list). Items are ordered from
