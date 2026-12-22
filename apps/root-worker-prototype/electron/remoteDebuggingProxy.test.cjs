@@ -4,15 +4,17 @@ const http = require("node:http");
 const net = require("node:net");
 
 const {
-  buildJsonNewTargetInfo,
-  createCreateTargetLifecycleCoordinator,
-  encodeWebSocketFrame,
-  filterBrowserBackendMessage,
-  normalizeTargetAutoAttachMessage,
-  parseWebSocketFrame,
-  rewriteDevToolsWebSocketUrls,
   startRemoteDebuggingProxy,
-  targetUrlFromJsonNewRequest,
+  __test: {
+    buildJsonNewTargetInfo,
+    createCreateTargetLifecycleCoordinator,
+    encodeWebSocketFrame,
+    filterBrowserBackendMessage,
+    normalizeTargetAutoAttachMessage,
+    parseWebSocketFrame,
+    rewriteDevToolsWebSocketUrls,
+    targetUrlFromJsonNewRequest,
+  },
 } = require("./remoteDebuggingProxy.cjs");
 
 test("rewriteDevToolsWebSocketUrls keeps CDP clients on the proxy port", () => {

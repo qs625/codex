@@ -10,13 +10,15 @@ const {
   COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
   COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH,
   COMPUTER_USE_HELPER_APP_NAME,
-  COMPUTER_USE_PACKAGED_MCP_CONFIG_RELATIVE_PATH,
-  COMPUTER_USE_NATIVE_SCRIPT_FILE,
   materializeStableComputerUseHelperApp,
   normalizeRuntimeCapsuleTree,
-  resolveInstalledArtifactFileSystem,
   resolveRuntimeLauncherStateRoot,
   stagePayloadResources,
+  __test: {
+    COMPUTER_USE_PACKAGED_MCP_CONFIG_RELATIVE_PATH,
+    COMPUTER_USE_NATIVE_SCRIPT_FILE,
+    resolveInstalledArtifactFileSystem,
+  },
 } = require("./installedArtifactUpdate.cjs");
 
 function writeComputerUseHelperSources(workspace, sourceAppDir) {

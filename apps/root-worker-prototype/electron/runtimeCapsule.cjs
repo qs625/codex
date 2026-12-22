@@ -529,8 +529,6 @@ function sha256(value) {
 }
 
 module.exports = {
-  PROCESS_SUPERVISION_CONTRACT,
-  PROHIBITED_PROCESS_BEHAVIORS,
   collectRuntimeCapsuleEntries,
   computeRuntimeCapsuleReleaseId,
   createRuntimeCapsule,

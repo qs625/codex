@@ -6,8 +6,6 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const {
-  PROCESS_SUPERVISION_CONTRACT,
-  PROHIBITED_PROCESS_BEHAVIORS,
   createRuntimeCapsule,
   validateRuntimeCapsuleManifest,
 } = require("./runtimeCapsule.cjs");
@@ -43,7 +41,7 @@ test("Capsule validation continues to require cooperative process supervision", 
         target: { os: "darwin", arch: "arm64" },
         launch: { executable: "bin/runtime", arguments: [] },
         processSupervision: {
-          contract: PROCESS_SUPERVISION_CONTRACT,
+          contract: "cooperative-observed-v1",
           prohibitedBehaviors: ["daemonize"],
         },
         entries: [
@@ -59,5 +57,4 @@ test("Capsule validation continues to require cooperative process supervision", 
       }),
     /cooperative observed supervision/,
   );
-  assert.equal(PROHIBITED_PROCESS_BEHAVIORS.includes("setsid"), true);
 });

@@ -1086,15 +1086,12 @@ function assertSuccessfulSpawn(result, label) {
 }
 
 module.exports = {
-  APP_NAME,
-  COMPUTER_USE_NATIVE_SCRIPT_FILE,
   COMPUTER_USE_HELPER_APP_NAME,
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
   COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH,
   COMPUTER_USE_HELPER_RESOURCE_DIR_NAME,
   COMPUTER_USE_STABLE_HELPER_APP_PATH,
-  COMPUTER_USE_PACKAGED_MCP_CONFIG_RELATIVE_PATH,
   GENERATED_SOURCE_DIR_NAMES,
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
@@ -1102,10 +1099,15 @@ module.exports = {
   isComputerUseHelperBundle,
   materializeStableComputerUseHelperApp,
   normalizeRuntimeCapsuleTree,
-  resolveInstalledArtifactFileSystem,
   resolveRuntimeLauncherStateRoot,
   runSyncCommand,
   stagePayloadResources,
   signRuntimeBundleWithComputerUseHelper,
   verifyRuntimeBundleWithComputerUseHelper,
+};
+
+module.exports.__test = {
+  COMPUTER_USE_NATIVE_SCRIPT_FILE,
+  COMPUTER_USE_PACKAGED_MCP_CONFIG_RELATIVE_PATH,
+  resolveInstalledArtifactFileSystem,
 };

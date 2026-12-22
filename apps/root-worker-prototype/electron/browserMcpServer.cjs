@@ -57,11 +57,6 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
     }
   }
 
-  // Whether `threadId` currently has at least one live SSE stream.
-  function isThreadReachable(threadId) {
-    return (sessionsByThread.get(threadId)?.size ?? 0) > 0;
-  }
-
   // Push a JSON-RPC notification to every live SSE stream of `threadId`.
   // Returns true only if at least one stream accepted the write.
   function pushNotification(threadId, notification) {
@@ -170,7 +165,7 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
         // Unregister FIRST, while the session -> thread binding still exists, so
         // `unregisterSseSession` can remove the id from `sessionsByThread`. Then
         // drop the binding. (Deleting the binding first would leave a stale id
-        // in `sessionsByThread` and make `isThreadReachable` wrongly true.)
+        // in `sessionsByThread` and make a disconnected thread look reachable.)
         unregisterSseSession(sessionId);
         sessionThreads.delete(sessionId);
         if (live && !live.destroyed && !live.writableEnded) {
@@ -395,7 +390,6 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
     },
     // Delivery seam for the client schedule store. `pushMcpInput` returns true
     // only when the owning thread had a live SSE stream that accepted the frame.
-    isThreadReachable,
     pushMcpInput,
   };
 }

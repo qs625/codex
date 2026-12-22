@@ -6,10 +6,10 @@ const { PassThrough } = require("node:stream");
 const test = require("node:test");
 
 const {
-  COMPUTER_USE_HTTP_PORT_ENV,
   COMPUTER_USE_HTTP_TOKEN_ENV,
   COMPUTER_USE_HTTP_URL_ENV,
   createComputerUseHttpSupervisor,
+  __test: { COMPUTER_USE_HTTP_PORT_ENV },
 } = require("./computerUseHttpSupervisor.cjs");
 
 function fakeChild(pid) {
