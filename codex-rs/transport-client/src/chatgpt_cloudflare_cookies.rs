@@ -49,7 +49,7 @@ impl CookieStore for ChatGptCloudflareCookieStore {
 /// small allowlist of Cloudflare cookie names and refuses all other ChatGPT cookies. Do not store
 /// ChatGPT account, session, auth, or other user-specific cookies here. If a future caller needs
 /// those cookies, the store must be scoped to the auth/session owner instead of shared globally.
-pub fn with_chatgpt_cloudflare_cookie_store(
+pub(crate) fn with_chatgpt_cloudflare_cookie_store(
     builder: reqwest::ClientBuilder,
 ) -> reqwest::ClientBuilder {
     builder.cookie_provider(Arc::clone(&SHARED_CHATGPT_CLOUDFLARE_COOKIE_STORE))

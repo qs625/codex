@@ -19,6 +19,7 @@ workspace = true
 [features]
 default = []
 test-support = [
+    "agent-runtime/test-support",
     "approval-service",
     "config-service/test-support",
     "context-manager/test-support",
@@ -140,6 +141,7 @@ openssl-sys = { workspace = true, features = ["vendored"] }
 windows-sandbox = { package = "windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
 
 [dev-dependencies]
+agent-runtime = { workspace = true, features = ["test-support"] }
 app-server-protocol = { workspace = true }
 model-service = { workspace = true, features = ["test-support"] }
 git-info = { workspace = true, features = ["collect-counter"] }

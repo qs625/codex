@@ -135,19 +135,28 @@ pub async fn run_main(
             let reader = BufReader::new(stdin);
             let mut lines = reader.lines();
 
-            while let Some(line) = lines.next_line().await.unwrap_or_default() {
-                match serde_json::from_str::<IncomingMessage>(&line) {
-                    Ok(msg) => {
-                        if incoming_tx.send(msg).await.is_err() {
-                            // Receiver gone – nothing left to do.
-                            break;
+            loop {
+                match lines.next_line().await {
+                    Ok(Some(line)) => {
+                        match serde_json::from_str::<IncomingMessage>(&line) {
+                            Ok(msg) => {
+                                if incoming_tx.send(msg).await.is_err() {
+                                    // Receiver gone – nothing left to do.
+                                    break;
+                                }
+                            }
+                            Err(e) => error!("Failed to deserialize JSON-RPC message: {e}"),
                         }
                     }
-                    Err(e) => error!("Failed to deserialize JSON-RPC message: {e}"),
+                    Ok(None) => break,
+                    Err(err) => {
+                        error!("Failed reading stdin: {err}");
+                        break;
+                    }
                 }
             }
 
-            debug!("stdin reader finished (EOF)");
+            debug!("stdin reader finished");
         }
     });
 

@@ -11,6 +11,7 @@ pub use agent_identity_api::AgentIdentityKey;
 use crypto_box::SecretKey as Curve25519SecretKey;
 use ed25519_dalek::Signer as _;
 use ed25519_dalek::SigningKey;
+#[cfg(any(test, feature = "test-support"))]
 use ed25519_dalek::pkcs8::EncodePrivateKey;
 use jsonwebtoken::Algorithm;
 use jsonwebtoken::DecodingKey;
@@ -19,7 +20,9 @@ use jsonwebtoken::decode;
 use jsonwebtoken::decode_header;
 use jsonwebtoken::jwk::JwkSet;
 use protocol::auth::PlanType as AuthPlanType;
+#[cfg(any(test, feature = "test-support"))]
 use rand::TryRngCore;
+#[cfg(any(test, feature = "test-support"))]
 use rand::rngs::OsRng;
 use serde::Deserialize;
 use serde::Serialize;
@@ -32,6 +35,7 @@ const AGENT_IDENTITY_JWKS_TIMEOUT: Duration = Duration::from_secs(10);
 const AGENT_IDENTITY_JWT_AUDIENCE: &str = "app-server";
 const AGENT_IDENTITY_JWT_ISSUER: &str = "https://chatgpt.com/codex-backend/agent-identity";
 
+#[cfg(any(test, feature = "test-support"))]
 pub struct GeneratedAgentKeyMaterial {
     pub private_key_pkcs8_base64: String,
 }
@@ -208,6 +212,7 @@ pub fn decrypt_task_id_response(
     String::from_utf8(plaintext).context("decrypted task id is not valid UTF-8")
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub fn generate_agent_key_material() -> Result<GeneratedAgentKeyMaterial> {
     let mut secret_key_bytes = [0u8; 32];
     OsRng

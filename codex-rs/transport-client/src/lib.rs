@@ -5,8 +5,7 @@ mod default_client;
 mod retry;
 mod transport;
 
-pub use crate::chatgpt_cloudflare_cookies::with_chatgpt_cloudflare_cookie_store;
-pub use crate::chatgpt_hosts::is_allowed_chatgpt_host;
+pub(crate) use crate::chatgpt_cloudflare_cookies::with_chatgpt_cloudflare_cookie_store;
 pub use crate::custom_ca::BuildCustomCaTransportError;
 /// Test-only subprocess hook for custom CA coverage.
 ///
@@ -22,9 +21,6 @@ pub use crate::default_client::TransportRequestBuilder;
 pub use crate::default_client::build_reqwest_client;
 pub use crate::default_client::create_client;
 pub use crate::default_client::try_build_reqwest_client;
-pub use crate::default_client::build_reqwest_client as build_default_reqwest_client;
-pub use crate::default_client::create_client as create_transport_client;
-pub use crate::default_client::try_build_reqwest_client as try_build_default_reqwest_client;
 pub use crate::retry::backoff;
 pub use crate::retry::run_with_retry;
 pub use crate::retry::run_with_retry_observed;
