@@ -29,13 +29,6 @@ pub use extract::rollout_item_affects_thread_metadata;
 pub use extract::strip_user_message_prefix;
 #[doc(hidden)]
 pub use extract::user_message_preview;
-pub use model::AgentJob;
-pub use model::AgentJobCreateParams;
-pub use model::AgentJobItem;
-pub use model::AgentJobItemCreateParams;
-pub use model::AgentJobItemStatus;
-pub use model::AgentJobProgress;
-pub use model::AgentJobStatus;
 pub use model::Anchor;
 pub use model::BackfillState;
 pub use model::BackfillStats;
