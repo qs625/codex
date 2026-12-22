@@ -87,7 +87,6 @@ use protocol::items::UserMessageItem;
 use protocol::items::build_hook_prompt_message;
 use protocol::models::MessagePhase;
 use protocol::models::BaseInstructions;
-use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::AgentMessageContentDeltaEvent;
 use protocol::protocol::AgentReasoningSectionBreakEvent;
@@ -840,14 +839,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 let SamplingRequestResult {
                     needs_follow_up: model_needs_follow_up,
                     last_agent_message: sampling_request_last_agent_message,
-                    finish_turn,
                     canonical_assistant_message: _,
                 } = sampling_request_output;
-                if finish_turn {
-                    sess.mark_current_turn_terminal_handoff().await;
-                    last_agent_message = sampling_request_last_agent_message;
-                    break;
-                }
                 can_drain_pending_input = true;
                 // Admit next-turn-queued input at every sampling boundary, not
                 // only once right after a retry wait. `queueForNextTurn` is the
@@ -2518,14 +2511,10 @@ async fn dispatch_traced_tool(
         // supplies execution identity, leaving the cell requester untouched.
         session.services.rollout_thread_trace.clone(),
     );
-    let terminal_call = trace.is_enabled().then(|| request.call.clone());
     let result = service.dispatch_tool(request).await;
     match &result {
         Ok(tool_service_api::ToolCallOutcome::ReturnToModel(output)) =>
             trace.record_completed(&output.call_id, &output.payload, output.result.as_ref()),
-        Ok(tool_service_api::ToolCallOutcome::FinishTurn) => {
-            if let Some(call) = terminal_call { trace.record_finished(call); }
-        }
         Err(error) => trace.record_failed(error),
     }
     result
@@ -2567,11 +2556,6 @@ pub(crate) async fn handle_tool_call(
                 crate::stream_events_utils::InFlightToolResult::ReturnToModel(item)
             })
         }
-        Ok(tool_service_api::ToolCallOutcome::FinishTurn) => {
-            Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn(
-                terminal_tool_completion_response(error_call).into(),
-            ))
-        }
         Err(FunctionCallError::AmbiguousToolExecution(reason)) => {
             Err(ProtocolErr::AmbiguousToolExecution {
                 call_id: error_call.call_id,
@@ -2610,32 +2594,6 @@ fn failure_response(call: tool_service_api::ToolCall, err: FunctionCallError) ->
                 body: protocol::models::FunctionCallOutputBody::Text(message),
                 success: Some(false),
             },
-        },
-    }
-}
-
-pub(crate) fn terminal_tool_completion_response(call: tool_service_api::ToolCall) -> protocol::models::ResponseInputItem {
-    let output = protocol::models::FunctionCallOutputPayload {
-        body: protocol::models::FunctionCallOutputBody::Text(
-            "Terminal tool completed and ended the model turn.".to_string(),
-        ),
-        success: Some(true),
-    };
-    match call.payload {
-        tool_service_api::ToolPayload::ToolSearch { .. } => protocol::models::ResponseInputItem::ToolSearchOutput {
-            call_id: call.call_id,
-            status: "completed".to_string(),
-            execution: "client".to_string(),
-            tools: Vec::new(),
-        },
-        tool_service_api::ToolPayload::Custom { .. } => protocol::models::ResponseInputItem::CustomToolCallOutput {
-            call_id: call.call_id,
-            name: None,
-            output,
-        },
-        _ => protocol::models::ResponseInputItem::FunctionCallOutput {
-            call_id: call.call_id,
-            output,
         },
     }
 }
@@ -2713,7 +2671,6 @@ pub(crate) fn map_model_response_event(
 pub(crate) struct SamplingRequestResult {
     pub(crate) needs_follow_up: bool,
     pub(crate) last_agent_message: Option<String>,
-    pub(crate) finish_turn: bool,
     pub(crate) canonical_assistant_message: Option<String>,
 }
 
@@ -3029,17 +2986,6 @@ fn response_item_checkpoint_ids(item: &ResponseItem) -> Vec<String> {
     }
 }
 
-#[cfg(test)]
-async fn drain_in_flight(
-    in_flight: &mut FuturesOrdered<InFlightFuture<'static>>,
-    sess: Arc<Session>,
-    turn_context: Arc<TurnContext>,
-) -> ProtocolResult<bool> {
-    let mut completed = Vec::new();
-    collect_in_flight(in_flight, &mut completed).await;
-    process_collected_tool_results(&mut completed, sess.as_ref(), turn_context.as_ref()).await
-}
-
 async fn collect_in_flight(
     in_flight: &mut FuturesOrdered<InFlightFuture<'static>>,
     completed: &mut Vec<ProtocolResult<crate::stream_events_utils::InFlightToolResult>>,
@@ -3053,12 +2999,11 @@ async fn process_collected_tool_results(
     completed: &mut Vec<ProtocolResult<crate::stream_events_utils::InFlightToolResult>>,
     sess: &Session,
     turn_context: &TurnContext,
-) -> ProtocolResult<bool> {
-    let mut finish_turn = false;
+) -> ProtocolResult<()> {
     let mut first_error = None;
     for result in completed.drain(..) {
         match process_in_flight_result(result, sess, turn_context).await {
-            Ok(result_finishes_turn) => finish_turn |= result_finishes_turn,
+            Ok(()) => {}
             Err(err) if first_error.is_none() => first_error = Some(err),
             Err(_) => {}
         }
@@ -3066,7 +3011,7 @@ async fn process_collected_tool_results(
     if let Some(err) = first_error {
         Err(err)
     } else {
-        Ok(finish_turn)
+        Ok(())
     }
 }
 
@@ -3074,19 +3019,15 @@ async fn process_in_flight_result(
     result: ProtocolResult<crate::stream_events_utils::InFlightToolResult>,
     sess: &Session,
     turn_context: &TurnContext,
-) -> ProtocolResult<bool> {
+) -> ProtocolResult<()> {
     match result {
         Ok(crate::stream_events_utils::InFlightToolResult::ExecInitialOutput(response_item)) => {
             sess.commit_code_mode_initial_output(turn_context.self_arc(), response_item).await?;
-            Ok(false)
+            Ok(())
         }
         Ok(crate::stream_events_utils::InFlightToolResult::ReturnToModel(response_item)) => {
             record_durable_tool_output(response_item, sess, turn_context).await?;
-            Ok(false)
-        }
-        Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn(response_item)) => {
-            record_durable_tool_output(response_item, sess, turn_context).await?;
-            Ok(true)
+            Ok(())
         }
         Err(err) => Err(err),
     }
@@ -3627,46 +3568,7 @@ async fn try_run_sampling_request_observed(
                     provisional_item_ids.remove(&item_id);
                 }
                 if let Some(tool_future) = output_result.tool_future {
-                    if output_result.tool_is_terminal_control {
-                        collect_in_flight(&mut in_flight, &mut completed_tool_results).await;
-                        match tool_future.await {
-                            Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn(
-                                response_item,
-                            )) => {
-                                completed_tool_results.push(Ok(
-                                    crate::stream_events_utils::InFlightToolResult::FinishTurn(
-                                        response_item,
-                                    ),
-                                ));
-                                match process_collected_tool_results(
-                                    &mut completed_tool_results,
-                                    sess.as_ref(),
-                                    turn_context.as_ref(),
-                                )
-                                .await
-                                {
-                                    Ok(true) => {}
-                                    Ok(false) => {
-                                        break Err(ProtocolErr::Fatal(
-                                            "terminal tool completed without finish-turn outcome"
-                                                .to_string(),
-                                        )
-                                        .into());
-                                    }
-                                    Err(err) => break Err(err.into()),
-                                }
-                                break Ok(SamplingRequestResult {
-                                    needs_follow_up: false,
-                                    last_agent_message,
-                                    finish_turn: true,
-                                    canonical_assistant_message,
-                                });
-                            }
-                            result => completed_tool_results.push(result),
-                        }
-                    } else {
-                        in_flight.push_back(tool_future);
-                    }
+                    in_flight.push_back(tool_future);
                 }
                 if let Some(agent_message) = output_result.last_agent_message {
                     if assistant_message_display_id.is_none()
@@ -3688,7 +3590,6 @@ async fn try_run_sampling_request_observed(
                     break Ok(SamplingRequestResult {
                         needs_follow_up: true,
                         last_agent_message,
-                        finish_turn: false,
                         canonical_assistant_message,
                     });
                 }
@@ -3901,7 +3802,6 @@ async fn try_run_sampling_request_observed(
                 break Ok(SamplingRequestResult {
                     needs_follow_up,
                     last_agent_message,
-                    finish_turn: false,
                     canonical_assistant_message,
                 });
             }
@@ -4054,7 +3954,7 @@ async fn try_run_sampling_request_observed(
     }
 
     collect_in_flight(&mut in_flight, &mut completed_tool_results).await;
-    let finish_turn = process_collected_tool_results(
+    process_collected_tool_results(
         &mut completed_tool_results,
         sess.as_ref(),
         turn_context.as_ref(),
@@ -4084,12 +3984,7 @@ async fn try_run_sampling_request_observed(
         }
     }
 
-    let mut outcome = outcome?;
-    if finish_turn {
-        outcome.needs_follow_up = false;
-        outcome.finish_turn = true;
-    }
-    Ok(outcome)
+    outcome
 }
 
 fn responses_model_request_from_prompt(

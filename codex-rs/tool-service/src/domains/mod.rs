@@ -23,7 +23,8 @@ use crate::context::TypedToolSpecRequest;
 /// `ToolService` 内部的按-domain 直分发骨架。
 ///
 /// 目标边界：
-/// - `ToolService` 对外仍然只有四个固定入口。
+/// - `ToolService` 对外只有四个固定入口：`model_visible_specs`、
+///   `create_diff_consumer`、`tool_supports_parallel`、`dispatch_tool`。
 /// - 各个 domain 在这里按 tool name 注册自己的 specs / parallel / dispatch。
 /// - 不再引入新的通用 handler trait；每个 domain 只是普通模块函数。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

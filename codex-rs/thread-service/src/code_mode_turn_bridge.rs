@@ -75,9 +75,6 @@ pub(crate) async fn call_nested_tool(
     .await?;
     match outcome {
         tool_service_api::ToolCallOutcome::ReturnToModel(result) => Ok(result.code_mode_result()),
-        tool_service_api::ToolCallOutcome::FinishTurn => Err(FunctionCallError::Fatal(
-            "terminal control tools cannot run as nested code-mode tools".to_string(),
-        )),
     }
 }
 

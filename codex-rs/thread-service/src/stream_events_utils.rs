@@ -207,7 +207,6 @@ async fn record_stage1_output_usage_for_memory_citation(
 pub(crate) enum InFlightToolResult {
     ExecInitialOutput(ResponseItem),
     ReturnToModel(ResponseItem),
-    FinishTurn(ResponseItem),
 }
 
 pub(crate) type InFlightFuture<'f> =
@@ -219,7 +218,6 @@ pub(crate) struct OutputItemResult {
     pub needs_follow_up: bool,
     pub model_context_rewritten: bool,
     pub tool_future: Option<InFlightFuture<'static>>,
-    pub tool_is_terminal_control: bool,
 }
 
 pub(crate) struct HandleOutputCtx {
@@ -397,17 +395,6 @@ pub(crate) async fn handle_output_item_done_observed(
             )
             .await?;
 
-            output.tool_is_terminal_control =
-                ctx.sess.services.tool_service.tool_is_terminal_control(
-                    tool_service_api::ToolParallelRequest {
-                        tool: crate::session::turn::tool_service_request(
-                            &ctx.sess,
-                            &ctx.turn_context,
-                            &ctx.tool_inputs,
-                        ),
-                        call: &call,
-                    },
-                );
             let cancellation_token = ctx.cancellation_token.child_token();
             let ambiguous_call_id = call.call_id.clone();
             let display_item_id =
