@@ -247,6 +247,7 @@ import {
   selectThreadTreeSession,
   threadSidebarSelectionReveal,
   threadDisplayStatusClass,
+  threadStatusClass,
   updateThreadItemNotification,
   updateThreadLifecycleStatusFromNotification,
   updateThreadSkills,
@@ -1021,6 +1022,23 @@ function App() {
   );
   threadsRef.current = threads;
   workspaceTabsRef.current = workspaceTabs;
+  const cloudThreadStatusByThreadId = useMemo(() => {
+    const statusByThreadId = new Map<string, string>();
+    for (const thread of threads) {
+      if (
+        !cloudThreadIds.has(thread.id) ||
+        (!loadedThreadIdsRef.current.has(thread.id) &&
+          !liveThreadIdsRef.current.has(thread.id))
+      ) {
+        continue;
+      }
+      statusByThreadId.set(
+        thread.id,
+        threadStatusClass(thread.lifecycleStatus),
+      );
+    }
+    return statusByThreadId;
+  }, [cloudThreadIds, threads]);
 
   useEffect(() => {
     void loadBootstrap();
@@ -5497,6 +5515,7 @@ function App() {
                 deletingThreadIds={cloudDeletingThreadIds}
                 deleteError={cloudDeleteError}
                 onDismissDeleteError={() => setCloudDeleteError(null)}
+                threadStatusByThreadId={cloudThreadStatusByThreadId}
               />
             </Suspense>
           }

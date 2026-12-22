@@ -93,9 +93,71 @@ test("cloud sidebar renders a single-line parent/child tree with selected state 
   assert.doesNotMatch(markup, /class="cloud-agent-sidebar-status"/);
   assert.match(markup, /class="cloud-agent-sidebar-list"/);
   assert.match(markup, /class="cloud-agent-sidebar-children"/);
-  // Every cloud row keeps a single-line status dot driven by row.status.
+  // Every cloud row keeps a single-line status dot.
   assert.doesNotMatch(markup, /cloud-agent-sidebar-selected-dot/);
   assert.match(markup, /class="cloud-agent-sidebar-status-dot running" title="running" aria-hidden="true"/);
+});
+
+test("cloud sidebar status dot prefers loaded thread lifecycle and falls back to row status", () => {
+  const rows = [
+    makeRow("done-thread", "已完成"),
+    makeRow("doing-thread", "运行中"),
+    makeRow("unloaded-thread", "回退"),
+  ];
+  const markup = renderSidebar(rows, "ready", null, {
+    threadStatusByThreadId: new Map([
+      ["done-thread", "done"],
+      ["doing-thread", "doing"],
+    ]),
+  });
+
+  assert.match(
+    markup,
+    /data-thread-id="done-thread"[\s\S]*class="cloud-agent-sidebar-status-dot done"/,
+  );
+  assert.match(
+    markup,
+    /data-thread-id="doing-thread"[\s\S]*class="cloud-agent-sidebar-status-dot doing"/,
+  );
+  assert.match(
+    markup,
+    /data-thread-id="unloaded-thread"[\s\S]*class="cloud-agent-sidebar-status-dot running"/,
+  );
+});
+
+test("cloud sidebar maps all thread lifecycle classes to workspace tab dot colors", () => {
+  const cloudCss = readFileSync(
+    new URL("./CloudAgentConsole.css", import.meta.url),
+    "utf8",
+  );
+  for (const [statusClass, color] of [
+    ["doing", "#16a34a"],
+    ["waiting-approval", "#ca8a04"],
+    ["waiting-subagent", "#2563eb"],
+    ["waiting-eventtool", "#9333ea"],
+    ["waiting-subscription", "#0891b2"],
+    ["blocked", "#d97706"],
+    ["done", "#a8a29e"],
+  ]) {
+    assert.match(
+      cloudCss,
+      new RegExp(
+        `\\.cloud-agent-sidebar-status-dot\\.${statusClass} \\{[\\s\\S]*background: ${color};`,
+      ),
+    );
+  }
+});
+
+test("App passes loaded cloud thread lifecycle statuses to the cloud sidebar", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.match(
+    appSource,
+    /cloudThreadStatusByThreadId = useMemo\(\(\) => \{[\s\S]*!cloudThreadIds\.has\(thread\.id\)[\s\S]*loadedThreadIdsRef\.current\.has\(thread\.id\)[\s\S]*liveThreadIdsRef\.current\.has\(thread\.id\)[\s\S]*threadStatusClass\(thread\.lifecycleStatus\)/,
+  );
+  assert.match(
+    appSource,
+    /<CloudAgentSidebarGroup[\s\S]*threadStatusByThreadId=\{cloudThreadStatusByThreadId\}/,
+  );
 });
 
 test("cloud sidebar tree rows are keyboard focusable with roving tabindex", () => {
