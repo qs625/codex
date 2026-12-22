@@ -53,6 +53,7 @@ test("polls until the row leaves pending and returns the settled instance", asyn
   );
   assert.equal(result.kind, "settled");
   if (result.kind === "settled") {
+    assert.equal("threadId" in result, false);
     assert.equal(result.instance.threadId, "thread-real");
     assert.equal(result.instance.status, "running");
   }
@@ -97,6 +98,7 @@ test("a poll failure is returned as a typed error instead of looping forever", a
   );
   assert.equal(result.kind, "error");
   if (result.kind === "error") {
+    assert.equal("threadId" in result, false);
     assert.equal(result.failure.code, "not_found");
   }
   assert.equal(clock.delays.length, 1);
@@ -116,6 +118,7 @@ test("stops with timeout once the polling budget is spent", async () => {
     { now: clock.now, sleep: clock.sleep, intervalMs: 2_000, maxMs: 5_000 },
   );
   assert.equal(result.kind, "timeout");
+  assert.equal("threadId" in result, false);
   // 2s, 4s and a final poll right at the 5s deadline before giving up.
   assert.equal(calls, 3);
   // The last sleep is clipped to the remaining budget.
@@ -142,6 +145,7 @@ test("an aborted poll exits as cancelled without another request", async () => {
     },
   );
   assert.equal(result.kind, "cancelled");
+  assert.equal("threadId" in result, false);
   assert.equal(calls, 1);
 });
 
@@ -159,5 +163,6 @@ test("an empty thread id is cancelled without polling", async () => {
     { now: clock.now, sleep: clock.sleep },
   );
   assert.equal(result.kind, "cancelled");
+  assert.equal("threadId" in result, false);
   assert.equal(calls, 0);
 });
