@@ -174,6 +174,7 @@ pub struct ExecProcessEventReceiver {
 }
 
 impl ExecProcessEventReceiver {
+    #[cfg(any(test, feature = "test-support"))]
     pub fn empty() -> Self {
         let (_live_tx, live_rx) = broadcast::channel(1);
         Self {

@@ -4,14 +4,12 @@ use extension_api::ExtensionData;
 use extension_api::ThreadLifecycleContributor;
 use extension_api::ThreadStartInput;
 use extension_api::ThreadStopInput;
-use extension_api::ToolContributor;
 use file_watcher::FileWatcher;
 use protocol::ThreadId;
 
 use crate::SubscriptionActivityObserver;
 use crate::registry::FsSubscriptionRegistry;
 use crate::runtime::FileSubscriptionThreadRuntime;
-use crate::tools;
 
 /// Per-thread state stored in the thread extension store.
 pub(crate) struct ThreadSubscriptionState {
@@ -68,20 +66,6 @@ impl<C> ThreadLifecycleContributor<C> for FsSubscriptionExtension {
         tokio::spawn(async move {
             registry.restore_thread_subscriptions(thread_id).await;
         });
-    }
-}
-
-impl ToolContributor for FsSubscriptionExtension {
-    fn tools(
-        &self,
-        session_store: &ExtensionData,
-        thread_store: &ExtensionData,
-    ) -> Vec<Arc<dyn extension_api::ExtensionToolExecutor>> {
-        let Some(state) = thread_store.get::<ThreadSubscriptionState>() else {
-            return Vec::new();
-        };
-        let _ = session_store;
-        tools::subscription_tools(state.thread_id, Arc::clone(&state.registry))
     }
 }
 
