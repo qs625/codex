@@ -112,7 +112,7 @@ function Harness() {
         </button>
         {open ? (
           <CloudAgentCreateDialog
-            api={api as CloudAgentApi}
+            api={api as unknown as CloudAgentApi}
             onClose={() => setOpen(false)}
             onCreated={onCreated}
           />
@@ -126,7 +126,7 @@ function Harness() {
   return (
     <div className="cloud-agent-console">
       <CloudAgentCreateWizard
-        api={api as CloudAgentApi}
+        api={api as unknown as CloudAgentApi}
         onClose={() => setOpen(false)}
         onCreated={onCreated}
       />
