@@ -352,6 +352,12 @@ test("MCP local review registration drives the real guest request into the ownin
     await controller.navigate({ tab }, pathToFileURL(html).href, new AbortController().signal);
     const ipcMain = new EventEmitter(), rootEvents = [];
     const reviewImageAssetRegistry = review.createReviewImageAssetRegistry();
+    const reviewResolutions = [];
+    const resolveTrustedReviewImageForTest = (...args) => {
+      const resolution = review.resolveTrustedReviewImage(...args);
+      reviewResolutions.push(resolution);
+      return resolution;
+    };
     let complete;
     const rootContents = { send(channel, payload) { rootEvents.push({ channel, payload }); complete?.(); } };
     const source = readFileSync(join(__dirname, "main.cjs"), "utf8");
@@ -361,6 +367,7 @@ test("MCP local review registration drives the real guest request into the ownin
     const routeEnd = source.indexOf('ipcMain.handle("codex:terminal:getState"', routeStart);
     const context = vm.createContext({
       ...review, localHtmlDocumentRegistry, sameLocalHtmlDocumentTarget,
+      resolveTrustedReviewImage: resolveTrustedReviewImageForTest,
       ipcMain, reviewImageAssetRegistry,
       browserPanelTabOwnerSurfaceIds,
       browserPanelTabOwnerForWebContents: sender => sender === contents ? { panel, tab } : null,
@@ -404,8 +411,13 @@ test("MCP local review registration drives the real guest request into the ownin
     // A tab that is no longer attached to any surface has no owner to deliver
     // to, so no handle may be issued at all.
     panel.attachedTabIdBySurfaceId.clear();
+    const resolutionsBeforeUnattachedRequest = reviewResolutions.length;
     ipcMain.emit(request.channel, event, request.payload);
-    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(reviewResolutions.length, resolutionsBeforeUnattachedRequest + 1);
+    // Wait for the real async resolution instead of a fixed sleep. If the
+    // surface is restored while this resolution is still pending, the handler's
+    // `.then` would legitimately emit an open event after restoration.
+    await reviewResolutions.at(-1);
     assert.equal(rootEvents.length, 1);
     panel.attachedTabIdBySurfaceId.set("workspace-surface", "A-tab");
     const token = tab.localDocumentToken;
