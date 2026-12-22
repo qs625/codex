@@ -890,6 +890,18 @@ function contextSectionLabel(
   return structured ? initContextSectionTypeLabel(structured.type) : section.label.trim() || t("section", { index: index + 1 });
 }
 
+function ContextInspectorHeader({ title }: { title: string }) {
+  return (
+    <header className="panel-content-header context-inspector-header">
+      <div className="panel-content-copy">
+        <h2 id="context-inspector-title" tabIndex={-1}>
+          {title}
+        </h2>
+      </div>
+    </header>
+  );
+}
+
 export function ContextInspector({
   item,
   modes = {},
@@ -944,15 +956,7 @@ export function ContextInspector({
 
   return (
     <div ref={inspectorRef} className="skills-panel context-inspector-panel">
-      {showHeader ? (
-        <header className="panel-content-header context-inspector-header">
-          <div className="panel-content-copy">
-            <h2 id="context-inspector-title" tabIndex={-1}>
-              {t("title")}
-            </h2>
-          </div>
-        </header>
-      ) : null}
+      {showHeader ? <ContextInspectorHeader title={t("title")} /> : null}
 
       <div
         className={
@@ -1061,13 +1065,7 @@ export function ContextInspectorPanel({
       aria-busy={loading}
     >
       <div className="skills-panel context-inspector-route">
-        <header className="panel-content-header context-inspector-header">
-          <div className="panel-content-copy">
-            <h2 id="context-inspector-title" tabIndex={-1}>
-              {t("title")}
-            </h2>
-          </div>
-        </header>
+        <ContextInspectorHeader title={t("title")} />
         <div
           ref={scrollRef}
           className="skills-scroll context-inspector-route-scroll"
@@ -3253,6 +3251,56 @@ export function openCwdTreeFilePreview({
   openTreeFile(path);
 }
 
+function PreviewHeaderActions({
+  editActions,
+  showOpenInBrowser,
+  onOpenPreviewInBrowser,
+  showOpenInEditor,
+  openInEditor,
+  openInEditorDisabled,
+  openBrowserLabel,
+  openInBrowserTitle,
+  openEditorLabel,
+}: {
+  editActions: ReactNode;
+  showOpenInBrowser: boolean;
+  onOpenPreviewInBrowser: () => void;
+  showOpenInEditor: boolean;
+  openInEditor: () => void;
+  openInEditorDisabled: boolean;
+  openBrowserLabel: string;
+  openInBrowserTitle: string;
+  openEditorLabel: string;
+}) {
+  return (
+    <div className="preview-header-actions">
+      {editActions}
+      {showOpenInBrowser ? (
+        <button
+          type="button"
+          className="panel-inline-action preview-open-browser-button"
+          aria-label={openBrowserLabel}
+          title={openInBrowserTitle}
+          onClick={onOpenPreviewInBrowser}
+        >
+          <BrowserIcon />
+        </button>
+      ) : null}
+      {showOpenInEditor ? (
+        <button
+          type="button"
+          className="panel-inline-action preview-open-button"
+          aria-label={openEditorLabel}
+          onClick={openInEditor}
+          disabled={openInEditorDisabled}
+        >
+          <OpenIcon />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function FilePreviewPanel({
   variant = "manager",
   expandedTreeDirectories,
@@ -3420,29 +3468,17 @@ export function FilePreviewPanel({
             </span>
           ) : null}
         </div>
-        <div className="preview-header-actions">
-          {previewHeaderEditActions}
-          {showOpenPreviewInBrowserAction ? (
-            <button
-              type="button"
-              className="panel-inline-action preview-open-browser-button"
-              aria-label={t("openBrowser")}
-              title={t("openInBrowser")}
-              onClick={onOpenPreviewInBrowser}
-            >
-              <BrowserIcon />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="panel-inline-action preview-open-button"
-            aria-label={t("openEditor")}
-            onClick={onOpenPreviewExternally}
-            disabled={!preview}
-          >
-            <OpenIcon />
-          </button>
-        </div>
+        <PreviewHeaderActions
+          editActions={previewHeaderEditActions}
+          showOpenInBrowser={showOpenPreviewInBrowserAction}
+          onOpenPreviewInBrowser={onOpenPreviewInBrowser}
+          showOpenInEditor
+          openInEditor={onOpenPreviewExternally}
+          openInEditorDisabled={!preview}
+          openBrowserLabel={t("openBrowser")}
+          openInBrowserTitle={t("openInBrowser")}
+          openEditorLabel={t("openEditor")}
+        />
       </div>
     ) : null;
 
@@ -3463,31 +3499,17 @@ export function FilePreviewPanel({
                     : t("linkedContext")}
             </h2>
           </div>
-          <div className="preview-header-actions">
-            {previewHeaderEditActions}
-            {showOpenPreviewInBrowserAction ? (
-              <button
-                type="button"
-                className="panel-inline-action preview-open-browser-button"
-                aria-label={t("openBrowser")}
-                title={t("openInBrowser")}
-                onClick={onOpenPreviewInBrowser}
-              >
-                <BrowserIcon />
-              </button>
-            ) : null}
-            {filePanelView === "preview" ? (
-              <button
-                type="button"
-                className="panel-inline-action preview-open-button"
-                aria-label={t("openEditor")}
-                onClick={onOpenPreviewExternally}
-                disabled={!preview || showingGitDiffPreview}
-              >
-                <OpenIcon />
-              </button>
-            ) : null}
-          </div>
+          <PreviewHeaderActions
+            editActions={previewHeaderEditActions}
+            showOpenInBrowser={showOpenPreviewInBrowserAction}
+            onOpenPreviewInBrowser={onOpenPreviewInBrowser}
+            showOpenInEditor={filePanelView === "preview"}
+            openInEditor={onOpenPreviewExternally}
+            openInEditorDisabled={!preview || showingGitDiffPreview}
+            openBrowserLabel={t("openBrowser")}
+            openInBrowserTitle={t("openInBrowser")}
+            openEditorLabel={t("openEditor")}
+          />
         </header>
       ) : null}
       {workspaceStatusBar}

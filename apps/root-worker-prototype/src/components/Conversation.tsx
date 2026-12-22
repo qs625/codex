@@ -422,21 +422,8 @@ export function ApprovalRequestsPanel({
             {request.reason ? (
               <p className="approval-request-reason">{request.reason}</p>
             ) : null}
-            {request.metadata.length > 0 ? (
-              <dl className="approval-request-metadata">
-                {request.metadata.map((item, index) => (
-                  <div key={index}>
-                    <dt>{item.label}</dt>
-                    <dd title={item.value}>{item.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : null}
-            {request.error ? (
-              <div className="approval-request-error" role="status">
-                {request.error}
-              </div>
-            ) : null}
+            <ApprovalRequestMetadata metadata={request.metadata} />
+            <ApprovalRequestError error={request.error} />
           </div>
           <div className="approval-request-actions">
             {request.availableDecisions.includes("accept") ? (
@@ -519,21 +506,8 @@ function UrlElicitationCard({
             </button>
           </p>
         ) : null}
-        {request.metadata.length > 0 ? (
-          <dl className="approval-request-metadata">
-            {request.metadata.map((item, index) => (
-              <div key={index}>
-                <dt>{item.label}</dt>
-                <dd title={item.value}>{item.value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-        {request.error ? (
-          <div className="approval-request-error" role="status">
-            {request.error}
-          </div>
-        ) : null}
+        <ApprovalRequestMetadata metadata={request.metadata} />
+        <ApprovalRequestError error={request.error} />
       </div>
       <div className="approval-request-actions">
         <button
@@ -563,6 +537,49 @@ function ApprovalRequestHeading({ request }: { request: ApprovalRequest }) {
       <strong>{request.title}</strong>
       <span>{approvalRequestStatusLabel(request)}</span>
     </div>
+  );
+}
+
+function ApprovalRequestMetadata({
+  metadata,
+}: {
+  metadata: ApprovalRequest["metadata"];
+}) {
+  if (metadata.length === 0) {
+    return null;
+  }
+  return (
+    <dl className="approval-request-metadata">
+      {metadata.map((item, index) => (
+        <div key={index}>
+          <dt>{item.label}</dt>
+          <dd title={item.value}>{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function ApprovalRequestError({ error }: { error: string | null }) {
+  if (!error) {
+    return null;
+  }
+  return (
+    <div className="approval-request-error" role="status">
+      {error}
+    </div>
+  );
+}
+
+function ToolDisclosure({ isOpen }: { isOpen: boolean }) {
+  return (
+    <span
+      className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`}
+      data-disclosure-state={isOpen ? "expanded" : "collapsed"}
+      aria-hidden="true"
+    >
+      <ChevronDownIcon />
+    </span>
   );
 }
 
@@ -703,11 +720,7 @@ function UserInputRequestCard({
             </fieldset>
           );
         })}
-        {request.error ? (
-          <div className="approval-request-error" role="status">
-            {request.error}
-          </div>
-        ) : null}
+        <ApprovalRequestError error={request.error} />
       </div>
       <div className="approval-request-actions">
         <button
@@ -1120,13 +1133,7 @@ export const ToolRow = memo(function ToolRow({
           }}
         >
           <strong>{tConversation("tools")}</strong>
-          <span
-            className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`}
-            data-disclosure-state={isOpen ? "expanded" : "collapsed"}
-            aria-hidden="true"
-          >
-            <ChevronDownIcon />
-          </span>
+          <ToolDisclosure isOpen={Boolean(isOpen)} />
           <span className="tool-v3-header-copy">
             {tConversation(isOpen ? "continuous" : "rowsHidden")}
           </span>
@@ -1283,15 +1290,7 @@ function GroupedPatchRow({
         />
         <span className="tool-v3-row-main">
           <strong>apply_patch</strong>
-          {hasFiles ? (
-            <span
-              className={`tool-v3-disclosure${isOpen ? " is-open" : ""}`}
-              data-disclosure-state={isOpen ? "expanded" : "collapsed"}
-              aria-hidden="true"
-            >
-              <ChevronDownIcon />
-            </span>
-          ) : null}
+          {hasFiles ? <ToolDisclosure isOpen={isOpen} /> : null}
           <span>
             {hasFiles ? t("patchFiles", { count: item.changes.length }) : t("patchNoFiles")}
           </span>

@@ -760,6 +760,32 @@ function ChatSection({
   );
 }
 
+type NewThreadFormProps = {
+  existingProjectPaths: string[];
+  onCancel: () => void;
+  onSubmit: (draft: NewThreadDraft) => void;
+  runModels: RunModel[];
+  runModelsError: string | null;
+  runModelsLoading: boolean;
+  workspacePath: string;
+};
+
+function hasComposerContent(
+  draft: string,
+  draftImages: readonly unknown[],
+  draftFiles: readonly unknown[],
+  draftSkills: readonly unknown[],
+  draftAnnotations: readonly unknown[],
+) {
+  return Boolean(
+    draft.trim() ||
+      draftImages.length > 0 ||
+      draftFiles.length > 0 ||
+      draftSkills.length > 0 ||
+      draftAnnotations.length > 0,
+  );
+}
+
 export function NewThreadDialog({
   existingProjectPaths,
   onCancel,
@@ -768,15 +794,7 @@ export function NewThreadDialog({
   runModelsError,
   runModelsLoading,
   workspacePath,
-}: {
-  existingProjectPaths: string[];
-  onCancel: () => void;
-  onSubmit: (draft: NewThreadDraft) => void;
-  runModels: RunModel[];
-  runModelsError: string | null;
-  runModelsLoading: boolean;
-  workspacePath: string;
-}) {
+}: NewThreadFormProps) {
   const { t: tComposer } = useI18n("composer");
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
@@ -838,15 +856,7 @@ export function NewThreadPopover({
   runModelsError,
   runModelsLoading,
   workspacePath,
-}: {
-  existingProjectPaths: string[];
-  onCancel: () => void;
-  onSubmit: (draft: NewThreadDraft) => void;
-  runModels: RunModel[];
-  runModelsError: string | null;
-  runModelsLoading: boolean;
-  workspacePath: string;
-}) {
+}: NewThreadFormProps) {
   const { t: tComposer } = useI18n("composer");
   const [projectPath, setProjectPath] = useState(workspacePath);
   const initialThreadStartParams = defaultNewThreadStartParams(workspacePath);
@@ -1545,6 +1555,13 @@ function ConversationPanelImpl({
     skills: draftSkills,
     annotations: draftAnnotations = [],
   } = composerDraft;
+  const hasDraftContent = hasComposerContent(
+    draft,
+    draftImages,
+    draftFiles,
+    draftSkills,
+    draftAnnotations,
+  );
   const activeTurnId = getInterruptibleTurn(selectedThread)?.id ?? null;
   // Only a live backoff countdown counts as a retry wait. The retry row stays
   // in `waiting` for the rest of the turn (until turn/completed), so keying the
@@ -2511,11 +2528,7 @@ function ConversationPanelImpl({
                     : !selectedThreadId ||
                       isSending ||
                       isApplyingRunConfig ||
-                      (!draft.trim() &&
-                        draftImages.length === 0 &&
-                        draftFiles.length === 0 &&
-                        draftSkills.length === 0 &&
-                        draftAnnotations.length === 0))
+                      !hasDraftContent)
                 }
                 aria-label={
                   activeTurnId ? tComposer("stopTurn") : tComposer("sendMessage")
@@ -2533,11 +2546,7 @@ function ConversationPanelImpl({
                     composerBlocked ||
                     isSending ||
                     isApplyingRunConfig ||
-                    (!draft.trim() &&
-                      draftImages.length === 0 &&
-                      draftFiles.length === 0 &&
-                      draftSkills.length === 0 &&
-                      draftAnnotations.length === 0)
+                    !hasDraftContent
                   }
                   aria-label={tComposer("queueSend")}
                   title={tComposer("queueSend")}
