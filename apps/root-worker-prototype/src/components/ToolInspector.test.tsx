@@ -267,6 +267,25 @@ test("inspector actions are icon buttons with accessible names and no captured-v
   assert.match(markup, /aria-live="polite"/);
 });
 
+
+test("tool and annotation inspectors dismiss on outside pointerdown while preserving trigger targets", () => {
+  const toolSource = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
+  const annotationSource = readFileSync(
+    new URL("./AnnotationInputInspector.tsx", import.meta.url),
+    "utf8",
+  );
+  for (const source of [toolSource, annotationSource]) {
+    assert.match(source, /shouldDismissOnOutsidePointer/);
+    assert.match(source, /document\.addEventListener\("pointerdown", handleOutsidePointer, true\)/);
+    assert.match(source, /panelRef\.current\?\.contains\(target\)/);
+    assert.match(source, /onCloseRef\.current\(\)/);
+  }
+  assert.match(toolSource, /data-tool-transaction-id/);
+  assert.match(toolSource, /data-tool-group-entry-ids/);
+  assert.match(toolSource, /tool-inspector-full-view/);
+  assert.match(toolSource, /image-lightbox/);
+});
+
 test("copy button falls back to execCommand when the async clipboard rejects", () => {
   const source = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
   assert.match(source, /navigator\.clipboard\?\.writeText/);

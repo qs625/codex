@@ -1735,6 +1735,7 @@ test("incoming inter-agent messages externalize typed sender without changing bo
   assert.doesNotMatch(markup, />@\/self\/owner_dev_2</);
   assert.match(markup, /I found the issue/);
   assert.match(markup, /aria-label="From \/self\/owner_dev_2"/);
+  assert.match(markup, /data-tool-transaction-id="incoming-message"/);
   assert.match(markup, />Inspect message<\/button>/);
   assert.doesNotMatch(markup, /role="button"/);
   assert.doesNotMatch(markup, /You/);
@@ -2874,6 +2875,7 @@ test("command activity stays left while completed input facts render separately"
     />,
   );
   assert.match(outputFactMarkup, /input-fact-row/);
+  assert.match(outputFactMarkup, /data-tool-transaction-id="cmd-1"/);
   assert.match(outputFactMarkup, /Command output available/);
   assert.match(outputFactMarkup, /Inspect/);
   assert.doesNotMatch(outputFactMarkup, /npm test|stdout line/);

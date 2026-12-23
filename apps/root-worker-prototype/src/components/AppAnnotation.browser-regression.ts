@@ -9,7 +9,7 @@ import { createServer, type ViteDevServer } from "vite";
 
 const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 
-test("App annotation identity, opacity and dirty switching stay consistent across batches", { timeout: 45_000 }, async () => {
+test("App annotation identity and outside-click dismissal stay consistent across batches", { timeout: 45_000 }, async () => {
   const server = await createServer({ root: appRoot, logLevel: "silent",
     server: { host: "127.0.0.1", port: 0 } });
   let browser: Browser | null = null;
@@ -38,56 +38,32 @@ test("App annotation identity, opacity and dirty switching stay consistent acros
     await pending.fill("Pending /path Tool 中文");
     const pendingNode = await pending.elementHandle();
     await page.getByTestId("business-target-1").click();
-    await page.getByRole("status").filter({ hasText: "Add the current annotation to the prompt before switching." }).waitFor();
-    assert.equal(await pending.inputValue(), "Pending /path Tool 中文");
-    assert.equal(await pendingNode!.evaluate((node) => node.isConnected && document.activeElement === node), true);
+    await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
+    assert.equal(await pendingNode!.evaluate((node) => node.isConnected), false);
     assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), firstSource);
     assert.equal(await page.evaluate(() => window.appAnnotationHarness.addCount()), 1);
-    await page.evaluate(() => window.appAnnotationHarness.setLocale("zh-CN"));
-    await page.getByRole("status").filter({ hasText: "先将当前标注加入输入框，再切换。" }).waitFor();
-    await page.evaluate(() => window.appAnnotationHarness.setLocale("en"));
-    await page.getByTestId("business-target-2").click();
-    assert.equal(await page.locator(".app-annotation-editor-status").count(), 0, "same active target is not guarded");
-    await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
-    await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
-    const source = await page.evaluate(() => window.appAnnotationHarness.composerSnapshot());
-    const batches = JSON.parse(source).annotations;
-    assert.deepEqual(batches.map((batch: { selections: Array<{ ordinal: number }> }) =>
-      batch.selections.map((selection) => selection.ordinal)), [[1], [2]]);
-    assert.notEqual(batches[0].id, batches[1].id);
-    assert.equal(batches[1].selections[0].comment, "Pending /path Tool 中文");
+    assert.equal(await page.locator(".app-annotation-outline.committed").count(), 1);
     await page.getByTestId("business-target-1").click();
     const original = page.getByLabel("Comment for selection #1");
     await original.waitFor();
     assert.equal(await original.inputValue(), "Original source comment");
     assert.equal(await page.getByRole("button", { name: "✓ Added to prompt", exact: true }).isDisabled(), true);
-    assert.equal(await page.locator(".app-annotation-outline.committed").count(), 2);
-    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), source);
     await original.fill("Edited source comment");
     await page.getByTestId("business-target-2").click();
-    await page.getByRole("status").filter({ hasText: "Add the current annotation to the prompt before switching." }).waitFor();
-    assert.equal(await original.inputValue(), "Edited source comment");
+    await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
+    await page.getByTestId("business-target-1").click();
+    const reopened = page.getByLabel("Comment for selection #1");
+    await reopened.waitFor();
+    assert.equal(await reopened.inputValue(), "Original source comment");
+    await reopened.fill("Edited source comment");
     await page.getByRole("button", { name: "Update prompt", exact: true }).click();
     await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
     const updated = JSON.parse(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot())).annotations;
-    assert.equal(updated[0].id, batches[0].id);
-    assert.equal(updated[0].selections[0].id, batches[0].selections[0].id);
+    assert.equal(updated.length, 1);
+    assert.equal(updated[0].id, JSON.parse(firstSource).annotations[0].id);
+    assert.equal(updated[0].selections[0].id, JSON.parse(firstSource).annotations[0].selections[0].id);
     assert.equal(updated[0].selections[0].ordinal, 1);
-    assert.deepEqual(updated[1], batches[1]);
-    await page.getByTestId("business-target-2").click();
-    await page.getByLabel("Comment for selection #2").waitFor();
-    assert.equal(await page.locator(".app-annotation-outline.prospective").count(), 0);
-    const beforeDelete = await page.evaluate(() => window.appAnnotationHarness.composerSnapshot());
-    await page.locator(".app-annotation-trigger").focus();
-    await page.keyboard.press("Delete");
-    assert.equal(await page.locator(".app-annotation-editor").count(), 0);
-    await page.getByTestId("business-target-1").click();
-    await page.locator(".app-annotation-switch-status").filter({
-      hasText: "Add the current annotation to the prompt before switching.",
-    }).waitFor();
-    assert.equal(await page.locator(".app-annotation-editor").count(), 0,
-      "deleting all source selections remains a dirty edit rather than a clean empty picking batch");
-    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), beforeDelete);
+    assert.equal(updated[0].selections[0].comment, "Edited source comment");
   } finally {
     await browser?.close();
     await server.close();
@@ -297,6 +273,12 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
       await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
       assert.equal(await page.locator(".app-annotation-overlays").count(), 0);
       await page.getByTestId("business-target-1").click();
+      assert.equal(await page.locator(".app-annotation-editor").count(), 1);
+      await page.getByTestId("business-target-2").click();
+      await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
+      assert.equal(await page.locator(".app-annotation-outline.committed").count(), 0);
+      await page.getByTestId("business-target-1").click();
+      await page.getByLabel("Comment for selection #1").waitFor();
       assert.equal(await page.locator(".app-annotation-editor").count(), 1);
       if (cycle === 0) {
         const editor = await page.locator(".app-annotation-editor").elementHandle();
@@ -706,22 +688,12 @@ test(
       );
       await comment.fill("One");
 
-      for (const [target, ordinal, comment] of [
-        [2, 2, "Two"],
-        [3, 3, "Three"],
-      ] as const) {
-        await page.getByTestId(`business-target-${target}`).hover();
-        assert.equal(
-          await prospective.locator(".app-annotation-badge").textContent(),
-          String(ordinal),
-        );
+      for (const [target, comment] of [[2, "Two"], [3, "Three"]] as const) {
         await page.getByTestId(`business-target-${target}`).click();
-        await page
-          .getByLabel(`Comment for selection #${ordinal}`)
-          .waitFor();
-        await page
-          .getByPlaceholder("Describe what should change…")
-          .fill(comment);
+        await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
+        await page.getByTestId(`business-target-${target}`).click();
+        await page.getByLabel(`Comment for selection #${target}`).waitFor();
+        await page.getByPlaceholder("Describe what should change…").fill(comment);
       }
       assert.deepEqual(
         await page
@@ -746,12 +718,19 @@ test(
       );
 
       await page.getByTestId("business-target-1").click();
+      await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
       assert.equal(await committed.count(), 3);
+      assert.equal(await page.locator(".app-annotation-editor").count(), 0);
+      await page.getByTestId("business-target-1").click();
+      await page.getByLabel("Comment for selection #1").waitFor();
       assert.equal(
         await page.getByPlaceholder("Describe what should change…").inputValue(),
         "One",
       );
       await page.getByTestId("business-target-2").click();
+      await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
+      await page.getByTestId("business-target-2").click();
+      await page.getByLabel("Comment for selection #2").waitFor();
       await page.evaluate(() => {
         (document.activeElement as HTMLElement | null)?.blur();
         document.body.tabIndex = -1;
@@ -769,6 +748,8 @@ test(
         await prospective.locator(".app-annotation-badge").textContent(),
         "4",
       );
+      await page.getByTestId("business-target-4").click();
+      await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
       await page.getByTestId("business-target-4").click();
       await page.getByPlaceholder("Describe what should change…").fill("Four");
       assert.deepEqual(
@@ -853,6 +834,9 @@ test(
       );
       assert.equal(await committed.count(), 3);
       await page.getByTestId("business-target-4").click();
+      await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
+      await page.getByTestId("business-target-4").click();
+      await page.getByLabel("Comment for selection #4").waitFor();
       await page.evaluate(() => {
         (document.activeElement as HTMLElement | null)?.blur();
         document.body.focus();
@@ -863,6 +847,8 @@ test(
         await prospective.locator(".app-annotation-badge").textContent(),
         "5",
       );
+      await page.getByTestId("business-target-4").click();
+      await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
       await page.getByTestId("business-target-4").click();
       await page.getByPlaceholder("Describe what should change…").fill("Five");
       await page.getByRole("button", { name: "Update prompt" }).waitFor();
@@ -883,6 +869,8 @@ test(
         await page.getByPlaceholder("Describe what should change…").inputValue(),
         "One",
       );
+      await page.getByTestId("business-target-4").click();
+      await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
       await page.getByTestId("business-target-4").click();
       assert.equal(
         await page.getByPlaceholder("Describe what should change…").inputValue(),
@@ -960,6 +948,7 @@ test(
 
       await page.getByRole("button", { name: "Annotate Morpheus UI" }).click();
       await page.getByTestId("business-target-2").click();
+      await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
       await page.getByTestId("business-target-1").click();
       await editor.waitFor();
       assert.equal(await committed.count(), 4);

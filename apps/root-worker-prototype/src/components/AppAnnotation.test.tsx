@@ -406,6 +406,18 @@ test("App and BrowserPanel selection controllers keep distinct ownership", () =>
   assert.doesNotMatch(browserSource, /AppAnnotation|appAnnotation/);
 });
 
+test("App annotation closes when an editor click leaves the active selection", () => {
+  const source = readFileSync(
+    new URL("./AppAnnotation.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /if \(editorRef\.current\) return;/);
+  assert.match(
+    source,
+    /editorRef\.current && !clickedEditor[\s\S]*const activeElement = records\.find\([\s\S]*if \(element !== activeElement\)[\s\S]*close\(\);/,
+  );
+});
+
 test("App annotation has no dedicated delivery IPC", () => {
   const preload = readFileSync(
     new URL("../../electron/preload.cjs", import.meta.url),

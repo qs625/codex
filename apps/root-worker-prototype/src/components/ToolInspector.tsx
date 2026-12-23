@@ -12,6 +12,7 @@ import {
 } from "../lib/toolInspector";
 import { TerminalOutputView } from "./TerminalOutputView";
 import { ZoomableImage } from "./ZoomableImage";
+import { shouldDismissOnOutsidePointer } from "../lib/outsidePointerDismiss";
 import { CheckIcon, CopyIcon, ExpandIcon } from "./icons";
 import {
   inspectorCode, inspectorCapturedPatch, inspectorContentParts,
@@ -31,6 +32,8 @@ export function ToolInspectorPanel({
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const [nameOverflow, setNameOverflow] = useState(false);
   const [fullNameOpen, setFullNameOpen] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const code = inspectorCode(item, model.parameters);
   const patch = inspectorCapturedPatch(item, model.parameters);
   const commandParameters = model.command ? model.parameters as { command: string; cwd: string | null } : null;
@@ -73,6 +76,35 @@ export function ToolInspectorPanel({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+  useEffect(() => {
+    function handleOutsidePointer(event: PointerEvent) {
+      const target = event.target;
+      const targetIsNode = target instanceof Node;
+      const panelContainsTarget =
+        targetIsNode && panelRef.current?.contains(target) === true;
+      const blocked =
+        document.querySelector(".tool-inspector-full-view") != null ||
+        document.querySelector(".image-lightbox") != null ||
+        (target instanceof Element &&
+          target.closest(
+            "[data-tool-transaction-id], [data-tool-group-entry-ids], .inter-agent-message, .annotation-inspect-trigger",
+          ) != null);
+      if (
+        !shouldDismissOnOutsidePointer({
+          button: event.button,
+          targetIsNode,
+          panelContainsTarget,
+          blocked,
+        })
+      ) {
+        return;
+      }
+      onCloseRef.current();
+    }
+    document.addEventListener("pointerdown", handleOutsidePointer, true);
+    return () =>
+      document.removeEventListener("pointerdown", handleOutsidePointer, true);
+  }, []);
 
   return (
     <aside
