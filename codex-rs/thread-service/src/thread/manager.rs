@@ -870,6 +870,10 @@ impl ThreadService {
         Arc::clone(&self.state.model_service)
     }
 
+    /// Test-only convenience wrapper around the default model service.
+    /// Production callers go through `list_models_for_provider` so each
+    /// provider is queried with its own catalog.
+    #[cfg(test)]
     pub async fn list_models(&self, refresh: ModelCatalogRefresh) -> Vec<ModelPreset> {
         self.state
             .model_service
@@ -911,7 +915,15 @@ impl ThreadService {
                 refresh,
             })
             .await
-            .unwrap_or_default()
+            .unwrap_or_else(|err| {
+                // Keep listing best-effort (a failing provider must not break
+                // the whole catalog), but never swallow the error silently.
+                warn!(
+                    provider_id,
+                    "failed to list models for provider; returning an empty list: {err}"
+                );
+                Vec::new()
+            })
     }
 
     pub fn list_collaboration_modes(&self) -> Vec<CollaborationModeMask> {
@@ -1675,6 +1687,10 @@ impl ThreadService {
     /// `snapshot` and starting a new thread with identical configuration
     /// (unless overridden by the caller's `config`). The new thread will have
     /// a fresh id.
+    ///
+    /// Test-only: production fork paths load history themselves and call
+    /// `fork_thread_from_history`.
+    #[cfg(test)]
     pub async fn fork_thread<S>(
         &self,
         snapshot: S,
