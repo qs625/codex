@@ -60,9 +60,9 @@ fn derive_restart_history_for_read(include_turns: bool) -> bool {
 /// the request id parses to a valid but different thread.
 fn resolve_resume_lifecycle_thread_id(
     resolved_stored_id: Option<protocol::ThreadId>,
-    request_thread_id: &str,
+    request_thread_id: Option<protocol::ThreadId>,
 ) -> Option<protocol::ThreadId> {
-    resolved_stored_id.or_else(|| protocol::ThreadId::from_string(request_thread_id).ok())
+    resolved_stored_id.or(request_thread_id)
 }
 
 #[cfg(test)]
@@ -110,26 +110,25 @@ fn resume_lifecycle_lock_prefers_resolved_path_thread_over_request_id() {
     let resolved = protocol::ThreadId::new();
     let request = protocol::ThreadId::new();
     assert_ne!(resolved, request);
-    let request_str = request.to_string();
 
     // Path mode: the resolved stored thread id wins even though the request id
     // is itself a valid, different id. This is the regression guard for the
     // path-mode lock-key bug (locking the request id left the real thread
     // unprotected).
     assert_eq!(
-        resolve_resume_lifecycle_thread_id(Some(resolved), &request_str),
+        resolve_resume_lifecycle_thread_id(Some(resolved), Some(request)),
         Some(resolved),
     );
 
     // Non-path resume: no resolved id, so the request id is the lock key.
     assert_eq!(
-        resolve_resume_lifecycle_thread_id(None, &request_str),
+        resolve_resume_lifecycle_thread_id(None, Some(request)),
         Some(request),
     );
 
     // Unparseable request id with no resolved thread: nothing to lock by.
     assert_eq!(
-        resolve_resume_lifecycle_thread_id(None, "not-a-valid-thread-id"),
+        resolve_resume_lifecycle_thread_id(None, None),
         None,
     );
 }
@@ -426,7 +425,8 @@ impl ThreadRequestProcessor {
             thread_service_api::ThreadProviderRootCapability::RestoreThread,
         )?;
         debug_assert_eq!(route, thread_service_api::RootThreadProviderRoute::Native);
-        if let Ok(thread_id) = ThreadId::from_string(&params.thread_id)
+        let request_thread_id = ThreadId::from_string(&params.thread_id).ok();
+        if let Some(thread_id) = request_thread_id
             && self
                 .pending_thread_unloads
                 .lock()
@@ -472,7 +472,7 @@ impl ThreadRequestProcessor {
                 .read_stored_thread_for_resume(
                     &params.thread_id,
                     params.path.as_ref(),
-                    /*include_history*/ true,
+                    /*include_history*/ false,
                 )
                 .await
             {
@@ -487,7 +487,7 @@ impl ThreadRequestProcessor {
         };
         let resolved_thread_id = resolve_resume_lifecycle_thread_id(
             path_probe_source.as_ref().map(|stored| stored.thread_id),
-            &params.thread_id,
+            request_thread_id,
         );
 
         // Hold the per-thread lifecycle lock for this thread only (keyed on the
@@ -502,6 +502,7 @@ impl ThreadRequestProcessor {
                 &request_id,
                 &params,
                 path_probe_source.as_ref(),
+                request_thread_id,
                 app_server_client_name.clone(),
                 app_server_client_version.clone(),
             )
@@ -866,11 +867,12 @@ impl ThreadRequestProcessor {
         request_id: &ConnectionRequestId,
         params: &ThreadResumeParams,
         path_probe_source: Option<&StoredThread>,
+        request_thread_id: Option<ThreadId>,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<bool, JSONRPCErrorError> {
         let running_thread_id = if params.history.is_some() {
-            if let Ok(existing_thread_id) = ThreadId::from_string(&params.thread_id)
+            if let Some(existing_thread_id) = request_thread_id
                 && self
                     .live_thread_inspection
                     .is_live_thread_loaded(existing_thread_id)
@@ -888,7 +890,7 @@ impl ThreadRequestProcessor {
                     self.read_stored_thread_for_resume(
                         &params.thread_id,
                         params.path.as_ref(),
-                        /*include_history*/ true,
+                        /*include_history*/ false,
                     )
                     .await?
                     .thread_id
@@ -913,7 +915,7 @@ impl ThreadRequestProcessor {
             } else {
                 None
             }
-        } else if let Ok(existing_thread_id) = ThreadId::from_string(&params.thread_id)
+        } else if let Some(existing_thread_id) = request_thread_id
             && self
                 .live_thread_inspection
                 .is_live_thread_loaded(existing_thread_id)
