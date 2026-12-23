@@ -57,7 +57,22 @@ function resolveLocalPath(targetPath, defaultWorkspace) {
     return path.join(os.homedir(), targetPath.slice(2));
   }
 
-  if (targetPath.startsWith("./") || targetPath.startsWith("../")) {
+  // Already absolute on this platform, a Windows drive path, or a UNC path.
+  // Return it untouched so it is never joined onto the workspace (a Windows
+  // drive path is not `path.isAbsolute` on POSIX).
+  if (
+    path.isAbsolute(targetPath) ||
+    /^[A-Za-z]:[\\/]/.test(targetPath) ||
+    targetPath.startsWith("\\\\")
+  ) {
+    return targetPath;
+  }
+
+  // Everything else is relative to the workspace, matching
+  // `localDirectoryListing` and `readLocalImageTarget`. Bare relative paths
+  // like `notes.md` used to fall through and resolve against the Electron
+  // process cwd.
+  if (typeof defaultWorkspace === "string" && defaultWorkspace.trim()) {
     return path.resolve(defaultWorkspace, targetPath);
   }
 

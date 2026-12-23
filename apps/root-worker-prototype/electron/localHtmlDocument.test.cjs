@@ -247,3 +247,56 @@ test("outside-root HTML is classified so callers can fall back to text", async (
     );
   });
 });
+
+test("document registry evicts least-recently-used entries past its bound", async () => {
+  await withTempTree(async (root) => {
+    const files = [];
+    for (const name of ["a.html", "b.html", "c.html"]) {
+      const target = path.join(root, name);
+      await fs.writeFile(target, `<h1>${name}</h1>`);
+      files.push({ target, canonical: await fs.realpath(target) });
+    }
+    const canonicalRoot = await fs.realpath(root);
+    let counter = 0;
+    const registry = createLocalHtmlDocumentRegistry({
+      protocolName: "morpheus-file-preview",
+      createToken: () => `token-${++counter}`,
+      maxEntries: 2,
+    });
+    const first = registry.register({ canonicalRoot, canonicalTarget: files[0].canonical });
+    const second = registry.register({ canonicalRoot, canonicalTarget: files[1].canonical });
+    assert.ok(registry.documentForToken(first.handle));
+    // Touch the first so the second becomes the least recently used.
+    assert.ok(registry.documentForToken(first.handle));
+    registry.register({ canonicalRoot, canonicalTarget: files[2].canonical });
+
+    assert.ok(registry.documentForToken(first.handle), "recently used entry survives");
+    assert.equal(registry.documentForToken(second.handle), null, "LRU entry evicted");
+    // Re-registering an evicted file mints a fresh token instead of reusing a
+    // dangling one from the reverse index.
+    const again = registry.register({ canonicalRoot, canonicalTarget: files[1].canonical });
+    assert.notEqual(again.handle, second.handle);
+    assert.ok(registry.documentForToken(again.handle));
+  });
+});
+
+test("temporary document entries can be released by their owner", async () => {
+  await withTempTree(async (root) => {
+    const target = path.join(root, "temp.html");
+    await fs.writeFile(target, "<h1>temp</h1>");
+    const canonicalRoot = await fs.realpath(root);
+    const canonicalTarget = await fs.realpath(target);
+    const registry = createLocalHtmlDocumentRegistry({
+      protocolName: "morpheus-file-preview",
+      createToken: () => "temp-token",
+      maxEntries: 1,
+    });
+    const temporary = registry.register(
+      { canonicalRoot, canonicalTarget },
+      { temporary: true },
+    );
+    assert.ok(registry.documentForToken("temp-token"));
+    temporary.release();
+    assert.equal(registry.documentForToken("temp-token"), null);
+  });
+});

@@ -55,5 +55,13 @@ module.exports = {
 // directories inside the active watch root belong to this tree's watch.
 function isSameOrDescendantDirectory(rootPath, candidatePath) {
   const relative = path.relative(path.resolve(rootPath), path.resolve(candidatePath));
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  // Compare whole path segments: a sibling named `..cache` produces
+  // `..cache/x`, which is inside the root, so a bare `..` prefix check is
+  // wrong. `..` itself and `../outside` are outside.
+  return (
+    relative === "" ||
+    (relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative))
+  );
 }

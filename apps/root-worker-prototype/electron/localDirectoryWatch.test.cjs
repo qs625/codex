@@ -283,3 +283,65 @@ test("only the latest asynchronous watch start can install", async () => {
   coordinator.dispose(7);
   assert.deepEqual(closed, ["/new"]);
 });
+
+test("backend directory watch shares one in-flight registration per directory", async () => {
+  const requests = [];
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const manager = createBackendDirectoryWatchManager({
+    request: async (method, params) => {
+      requests.push(params.path);
+      await gate;
+      return {};
+    },
+  });
+  const rootPath = path.resolve("workspace");
+  const srcPath = path.join(rootPath, "src");
+  const watch = manager.createWatch({
+    rootPath,
+    watchId: "watch-shared",
+    onChanged: () => {},
+  });
+  // Root registration is in flight; a second addDirectory for the same path
+  // must reuse it rather than issue a duplicate fs/watch.
+  const first = watch.addDirectory(rootPath);
+  const second = watch.addDirectory(rootPath);
+  release();
+  await Promise.all([first, second, watch.addDirectory(srcPath)]);
+  assert.deepEqual(requests, [rootPath, srcPath]);
+  await watch.close();
+});
+
+test("backend directory watch releases an in-flight registration after close", async () => {
+  const unwatched = [];
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const manager = createBackendDirectoryWatchManager({
+    request: async (method, params) => {
+      if (method === "fs/watch") {
+        await gate;
+        return {};
+      }
+      if (method === "fs/unwatch") {
+        unwatched.push(params.watchId);
+        return {};
+      }
+      throw new Error(`unexpected ${method}`);
+    },
+  });
+  const rootPath = path.resolve("workspace");
+  const watch = manager.createWatch({
+    rootPath,
+    watchId: "watch-close",
+    onChanged: () => {},
+  });
+  const closing = watch.close();
+  release();
+  await closing;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(unwatched, [`watch-close::${rootPath}`]);
+});

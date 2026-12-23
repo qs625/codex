@@ -147,17 +147,48 @@ function sameLocalHtmlDocumentTarget(currentUrl, entryUrl) {
 function createLocalHtmlDocumentRegistry({
   protocolName,
   createToken = randomUUID,
+  maxEntries = 128,
 } = {}) {
   const documents = new Map();
   const tokenByCanonicalTarget = new Map();
+
+  function touch(token) {
+    const document = documents.get(token);
+    if (document === undefined) {
+      return;
+    }
+    // Re-insert so the most recently used document is last in insertion order.
+    documents.delete(token);
+    documents.set(token, document);
+  }
+
+  function forget(token) {
+    const document = documents.get(token);
+    if (document === undefined) {
+      return;
+    }
+    documents.delete(token);
+    if (tokenByCanonicalTarget.get(document.canonicalTarget) === token) {
+      tokenByCanonicalTarget.delete(document.canonicalTarget);
+    }
+  }
+
+  function evictOverflow() {
+    while (documents.size > maxEntries) {
+      // Insertion order is LRU order (touched entries are re-inserted).
+      forget(documents.keys().next().value);
+    }
+  }
 
   function register(document, { temporary = false } = {}) {
     const existingToken = temporary ? null : tokenByCanonicalTarget.get(
       document.canonicalTarget,
     );
     const token = existingToken ?? createToken();
+    documents.delete(token);
     documents.set(token, document);
     if (!temporary) tokenByCanonicalTarget.set(document.canonicalTarget, token);
+    evictOverflow();
     const entrySegments = path
       .relative(document.canonicalRoot, document.canonicalTarget)
       .split(path.sep)
@@ -166,7 +197,7 @@ function createLocalHtmlDocumentRegistry({
     return {
       handle: token,
       url: `${protocolName}://document/${encodeURIComponent(token)}/${entrySegments}`,
-      ...(temporary ? { release: () => documents.delete(token) } : {}),
+      ...(temporary ? { release: () => forget(token) } : {}),
     };
   }
 
@@ -189,6 +220,7 @@ function createLocalHtmlDocumentRegistry({
     if (!document || segments.length === 0) {
       return null;
     }
+    touch(token);
     const relativePath = segments.map(decodeURIComponent).join(path.sep);
     const candidate = path.resolve(document.canonicalRoot, relativePath);
     const canonicalTarget = await canonicalReadableFile(candidate);
@@ -214,14 +246,23 @@ function createLocalHtmlDocumentRegistry({
       const token = decodeURIComponent(
         parsed.pathname.split("/").filter(Boolean)[0] ?? "",
       );
-      return documents.has(token) ? token : null;
+      if (!documents.has(token)) {
+        return null;
+      }
+      touch(token);
+      return token;
     } catch {
       return null;
     }
   }
 
   function documentForToken(token) {
-    return documents.get(token) ?? null;
+    const document = documents.get(token);
+    if (document === undefined) {
+      return null;
+    }
+    touch(token);
+    return document;
   }
 
   return { documentForToken, register, targetForUrl, tokenForUrl };

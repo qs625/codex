@@ -25,9 +25,44 @@ function buildPdfPreview(filePath, byteSize, token) {
   };
 }
 
+// Host-issued preview tokens for PDFs. The protocol handler looks a token up
+// on every request; keep a bounded LRU so long sessions that open many PDFs do
+// not grow the table forever.
+function createPdfPreviewTargetRegistry({ maxEntries = 64 } = {}) {
+  const targets = new Map();
+
+  function set(token, target) {
+    targets.delete(token);
+    targets.set(token, target);
+    while (targets.size > maxEntries) {
+      const oldest = targets.keys().next().value;
+      targets.delete(oldest);
+    }
+  }
+
+  function get(token) {
+    const target = targets.get(token);
+    if (target === undefined) {
+      return null;
+    }
+    targets.delete(token);
+    targets.set(token, target);
+    return target;
+  }
+
+  return {
+    get,
+    set,
+    get size() {
+      return targets.size;
+    },
+  };
+}
+
 module.exports = {
   buildPdfPreview,
   createPdfPreviewUrl,
+  createPdfPreviewTargetRegistry,
   FILE_PREVIEW_PROTOCOL,
   pdfMimeForExtension,
 };
