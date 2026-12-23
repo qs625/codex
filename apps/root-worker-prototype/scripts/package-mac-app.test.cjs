@@ -380,7 +380,7 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
   );
   assert.match(
     payloadMain,
-    /async function stopRootWorkerDirectChildren[\s\S]{0,900}await appServerClient\.stop\(reason\)[\s\S]{0,900}await computerUseHttpProxy\?\.stop\(\)[\s\S]{0,200}computerUseHttpSupervisor\?\.stop\(\)/,
+    /async function stopRootWorkerDirectChildren[\s\S]{0,900}await computerUseHttpProxy\?\.stop\(\)[\s\S]{0,200}computerUseHttpSupervisor\?\.stop\(\)[\s\S]{0,900}await appServerClient\.stop\(reason\)/,
   );
   assert.match(
     payloadMain,
