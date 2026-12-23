@@ -200,7 +200,6 @@ use app_server_protocol::WindowsSandboxSetupMode;
 use app_server_protocol::WindowsSandboxSetupStartParams;
 use app_server_protocol::WindowsSandboxSetupStartResponse;
 use arg0::Arg0DispatchPaths;
-use auth_types::AuthMode;
 use base64::Engine as _;
 use chrono::Duration as ChronoDuration;
 use chrono::SecondsFormat;

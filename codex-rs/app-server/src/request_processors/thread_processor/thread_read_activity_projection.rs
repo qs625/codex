@@ -5556,7 +5556,7 @@ mod restore_persisted_injected_context_turns_tests {
         populate_projected_display_turns_cached(
             &mut with_turns,
             &arc_items,
-            Some(thread_id),
+            thread_id,
             /*revision*/ 1,
             /*include_turns*/ true,
         );
@@ -5564,7 +5564,7 @@ mod restore_persisted_injected_context_turns_tests {
         populate_projected_display_turns_cached(
             &mut without_turns,
             &arc_items,
-            Some(thread_id),
+            thread_id,
             /*revision*/ 1,
             /*include_turns*/ false,
         );
@@ -5588,7 +5588,7 @@ mod restore_persisted_injected_context_turns_tests {
         populate_projected_display_turns_cached(
             &mut hit,
             &arc_items,
-            Some(thread_id),
+            thread_id,
             /*revision*/ 1,
             /*include_turns*/ true,
         );

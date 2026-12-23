@@ -48,7 +48,6 @@ use app_server_protocol::ChatgptAuthTokensRefreshReason;
 use app_server_protocol::ChatgptAuthTokensRefreshResponse;
 use app_server_protocol::ClientLifecycleRegisterResponse;
 use app_server_protocol::ClientLifecycleShutdownResponse;
-use app_server_protocol::ClientNotification;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ClientResponsePayload;
 use app_server_protocol::ConfigWarningNotification;
@@ -933,13 +932,6 @@ impl MessageProcessor {
         // Currently, we do not expect to receive any notifications from the
         // client, so we just log them.
         tracing::info!("<- notification: {:?}", notification);
-    }
-
-    /// Handles typed notifications from in-process clients.
-    pub(crate) async fn process_client_notification(&self, notification: ClientNotification) {
-        // Currently, we do not expect to receive any typed notifications from
-        // in-process clients, so we just log them.
-        tracing::info!("<- typed notification: {:?}", notification);
     }
 
     async fn run_request_with_context<F>(

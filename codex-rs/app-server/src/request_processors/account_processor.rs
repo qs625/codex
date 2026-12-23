@@ -55,12 +55,6 @@ enum CancelLoginError {
     NotFound,
 }
 
-enum RefreshTokenRequestOutcome {
-    NotAttemptedOrSucceeded,
-    FailedTransiently,
-    FailedPermanently,
-}
-
 #[derive(Clone, Copy)]
 enum AccountBackendAction {
     ReadRateLimits,
@@ -741,7 +735,7 @@ impl AccountRequestProcessor {
         }
     }
 
-    async fn logout_common(&self) -> std::result::Result<Option<AuthMode>, JSONRPCErrorError> {
+    async fn logout_common(&self) -> Result<(), JSONRPCErrorError> {
         // Serialize with credential persistence and login completion: cancel
         // any active login and clear credentials while no attempt can write or
         // publish a success state in between.
@@ -754,13 +748,7 @@ impl AccountRequestProcessor {
                 return Err(internal_error(format!("logout failed: {err}")));
             }
         }
-
-        // Reflect the current auth method after logout (likely None).
-        Ok(self
-            .auth_manager
-            .auth_cached()
-            .as_ref()
-            .map(AuthMethod::api_auth_mode))
+        Ok(())
     }
 
     async fn logout_v2(&self, request_id: ConnectionRequestId) -> Result<(), JSONRPCErrorError> {
@@ -769,7 +757,7 @@ impl AccountRequestProcessor {
         // may leave the user signed in, and clients must not keep a stale view.
         let account_updated = self.current_account_updated_notification();
         self.outgoing
-            .send_result(request_id, result.map(|_| LogoutAccountResponse {}))
+            .send_result(request_id, result.map(|()| LogoutAccountResponse {}))
             .await;
 
         self.outgoing
@@ -778,19 +766,16 @@ impl AccountRequestProcessor {
         Ok(())
     }
 
-    async fn refresh_token_if_requested(&self, do_refresh: bool) -> RefreshTokenRequestOutcome {
+    async fn refresh_token_if_requested(&self, do_refresh: bool) {
         if self.auth_manager.is_external_chatgpt_auth_active() {
-            return RefreshTokenRequestOutcome::NotAttemptedOrSucceeded;
+            return;
         }
         if do_refresh && let Err(err) = self.auth_manager.refresh_token().await {
             let failed_reason = err.failed_reason();
             if failed_reason.is_none() {
                 tracing::warn!("failed to refresh token while getting account: {err}");
-                return RefreshTokenRequestOutcome::FailedTransiently;
             }
-            return RefreshTokenRequestOutcome::FailedPermanently;
         }
-        RefreshTokenRequestOutcome::NotAttemptedOrSucceeded
     }
 
     async fn get_account_response(
@@ -799,7 +784,7 @@ impl AccountRequestProcessor {
     ) -> Result<GetAccountResponse, JSONRPCErrorError> {
         let do_refresh = params.refresh_token;
 
-        let _refresh_outcome = self.refresh_token_if_requested(do_refresh).await;
+        self.refresh_token_if_requested(do_refresh).await;
 
         let provider = create_model_provider(
             self.config.model_provider.clone(),

@@ -419,12 +419,6 @@ impl ThreadRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<(), JSONRPCErrorError> {
-        let route = resolve_root_thread_provider(
-            self.thread_provider_catalog.as_ref(),
-            None,
-            thread_service_api::ThreadProviderRootCapability::RestoreThread,
-        )?;
-        debug_assert_eq!(route, thread_service_api::RootThreadProviderRoute::Native);
         let request_thread_id = ThreadId::from_string(&params.thread_id).ok();
         if let Some(thread_id) = request_thread_id
             && self
@@ -883,19 +877,11 @@ impl ThreadRequestProcessor {
                 )));
             }
             None
-        } else if params.path.is_some() {
-            let existing_thread_id = match path_probe_source {
-                Some(source_thread) => source_thread.thread_id,
-                None => {
-                    self.read_stored_thread_for_resume(
-                        &params.thread_id,
-                        params.path.as_ref(),
-                        /*include_history*/ false,
-                    )
-                    .await?
-                    .thread_id
-                }
-            };
+        } else if let Some(source_thread) = path_probe_source {
+            // Path mode: `path_probe_source` is populated exactly when
+            // `history.is_none() && path.is_some()`, so reuse its stored id
+            // instead of reading the store a second time.
+            let existing_thread_id = source_thread.thread_id;
             if let Ok(live_info) = self
                 .live_thread_inspection
                 .live_thread_info(existing_thread_id)
@@ -2040,12 +2026,6 @@ impl ThreadRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<(), JSONRPCErrorError> {
-        let route = resolve_root_thread_provider(
-            self.thread_provider_catalog.as_ref(),
-            None,
-            thread_service_api::ThreadProviderRootCapability::ForkThread,
-        )?;
-        debug_assert_eq!(route, thread_service_api::RootThreadProviderRoute::Native);
         let ThreadForkParams {
             thread_id,
             path,

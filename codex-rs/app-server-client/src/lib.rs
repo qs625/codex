@@ -5,7 +5,7 @@
 //!
 //! - Runtime startup and initialize-capabilities handshake.
 //! - Typed caller-provided startup identity (`SessionSource` + client name).
-//! - Typed request dispatch and client notification dispatch.
+//! - Typed request dispatch.
 //! - Server request resolution and rejection.
 //! - Event consumption with backpressure signaling ([`InProcessServerEvent::Lagged`]).
 //! - Bounded graceful shutdown with abort fallback.
@@ -29,8 +29,6 @@ use app_server::in_process::InProcessStartArgs;
 use app_server::in_process::LogDbLayer;
 use app_server::in_process::StateDbHandle;
 use app_server_protocol::ClientInfo;
-#[cfg(test)]
-use app_server_protocol::ClientNotification;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ConfigWarningNotification;
 use app_server_protocol::InitializeCapabilities;
@@ -328,11 +326,6 @@ enum ClientCommand {
         request: Box<ClientRequest>,
         response_tx: oneshot::Sender<IoResult<RequestResult>>,
     },
-    #[cfg(test)]
-    Notify {
-        notification: ClientNotification,
-        response_tx: oneshot::Sender<IoResult<()>>,
-    },
     ResolveServerRequest {
         request_id: RequestId,
         result: JsonRpcResult,
@@ -398,14 +391,6 @@ impl InProcessAppServerClient {
                                     let result = request_sender.request(*request).await;
                                     let _ = response_tx.send(result);
                                 });
-                            }
-                            #[cfg(test)]
-                            Some(ClientCommand::Notify {
-                                notification,
-                                response_tx,
-                            }) => {
-                                let result = request_sender.notify(notification);
-                                let _ = response_tx.send(result);
                             }
                             Some(ClientCommand::ResolveServerRequest {
                                 request_id,
@@ -514,30 +499,6 @@ impl InProcessAppServerClient {
         T: DeserializeOwned,
     {
         request_typed_via_command_tx(&self.command_tx, request).await
-    }
-
-    /// Sends a typed client notification.
-    #[cfg(test)]
-    pub async fn notify(&self, notification: ClientNotification) -> IoResult<()> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(ClientCommand::Notify {
-                notification,
-                response_tx,
-            })
-            .await
-            .map_err(|_| {
-                IoError::new(
-                    ErrorKind::BrokenPipe,
-                    "in-process app-server worker channel is closed",
-                )
-            })?;
-        response_rx.await.map_err(|_| {
-            IoError::new(
-                ErrorKind::BrokenPipe,
-                "in-process app-server notify channel is closed",
-            )
-        })?
     }
 
     /// Resolves a pending server request.
