@@ -447,6 +447,46 @@ test("updateTask on a missing task returns taskNotFound", () => {
   assert.equal(result.error.code, "taskNotFound");
 });
 
+test("status, progress and decision writes report taskNotFound when the row vanishes mid-write", () => {
+  const cases = [
+    {
+      run: (store, taskId) => store.setStatus({ projectPath: "/p", taskId, status: "doing" }),
+      marker: "SET status = ?",
+    },
+    {
+      run: (store, taskId) => store.appendProgress({ projectPath: "/p", taskId, text: "note" }),
+      marker: "SET updated_at = ? WHERE id = ?",
+    },
+    {
+      run: (store, taskId) => store.requestDecision({ projectPath: "/p", taskId, prompt: "pick" }),
+      marker: "SET needs_decision = ?",
+    },
+  ];
+  for (const { run, marker } of cases) {
+    const store = makeStore();
+    const created = store.createTask({ projectPath: "/p", title: "A", idempotencyKey: "k" });
+    const versionBefore = store.getVersion("/p");
+    const realPrepare = store.db.prepare.bind(store.db);
+    let intercepted = false;
+    store.db.prepare = (sql) => {
+      const statement = realPrepare(sql);
+      if (!intercepted && sql.includes(marker)) {
+        intercepted = true;
+        return { ...statement, run: () => ({ changes: 0 }) };
+      }
+      return statement;
+    };
+    const result = run(store, created.task.id);
+    assert.equal(intercepted, true, marker);
+    assert.equal(result.ok, false, marker);
+    assert.equal(result.error.code, "taskNotFound", marker);
+    assert.equal(store.getVersion("/p"), versionBefore, marker);
+    // A rolled-back progress insert must not leave an orphan row behind.
+    assert.equal(store.getSnapshot("/p").tasks[0].progress.length, 0, marker);
+    store.close();
+  }
+});
+
 test("updateTask treats null title/description as not provided", () => {
   const store = makeStore();
   const created = store.createTask({ projectPath: "/p", title: "A", description: "keep", idempotencyKey: "k" });

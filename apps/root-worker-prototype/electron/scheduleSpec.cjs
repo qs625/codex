@@ -33,6 +33,46 @@ const MAX_SAFE_DELAY_MS = 8_640_000_000_000_000; // 100_000_000 days in ms.
 // outside +/-8.64e15 ms from the epoch.
 const MAX_DATE_MS = 8_640_000_000_000_000;
 
+// RFC 3339 date-time: `2026-01-01T00:05:00Z`, optional fractional seconds and
+// a numeric offset. `Date.parse` alone also accepts loose inputs like
+// `2099-01-01` that the error message promises to reject.
+const RFC3339_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
+
+function parseRfc3339(value) {
+  const match = RFC3339_PATTERN.exec(value);
+  if (!match) {
+    return null;
+  }
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) {
+    return null;
+  }
+  // Reject out-of-range calendar fields that Date.parse would silently roll
+  // over (e.g. 2026-02-30) by comparing the parsed wall-clock fields back.
+  const [, year, month, day, hour, minute, second, , offset] = match;
+  const offsetMinutes = offset === "Z" || offset === "z"
+    ? 0
+    : (offset[0] === "-" ? -1 : 1) *
+      (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(4, 6)));
+  const check = new Date(Date.UTC(
+    Number(year), Number(month) - 1, Number(day),
+    Number(hour), Number(minute), Number(second),
+  ));
+  if (
+    check.getUTCFullYear() !== Number(year) ||
+    check.getUTCMonth() !== Number(month) - 1 ||
+    check.getUTCDate() !== Number(day) ||
+    check.getUTCHours() !== Number(hour) ||
+    check.getUTCMinutes() !== Number(minute) ||
+    check.getUTCSeconds() !== Number(second) ||
+    Math.abs(check.getTime() - (parsed + offsetMinutes * 60_000)) > 1000
+  ) {
+    return null;
+  }
+  return parsed;
+}
+
 function compileError(message) {
   return new Error(message);
 }
@@ -233,8 +273,8 @@ function compileSchedule(spec, nowMs = Date.now()) {
       if (typeof raw !== "string") {
         throw compileError("run_at must be RFC 3339");
       }
-      const parsed = Date.parse(raw);
-      if (Number.isNaN(parsed)) {
+      const parsed = parseRfc3339(raw.trim());
+      if (parsed === null) {
         throw compileError("run_at must be RFC 3339");
       }
       if (parsed <= nowMs) {

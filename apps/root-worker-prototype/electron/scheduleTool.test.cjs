@@ -77,6 +77,7 @@ test("schedule_list reports the thread's active schedules", () => {
   const listed = executeScheduleTool("schedule_list", {}, { store, threadId: "thread-1" });
   assert.equal(listed.structuredContent.schedules.length, 1);
   assert.equal(listed.structuredContent.schedules[0].label, "tick");
+  assert.match(listed.structuredContent.schedules[0].schedule_summary, /every 5000 ms/);
   store.close();
 });
 

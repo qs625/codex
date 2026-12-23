@@ -757,6 +757,57 @@ test("DELETE ends a session so the thread is no longer reachable", async () => {
   }
 });
 
+test("abandoned MCP session bindings expire by TTL and are bounded in count", async () => {
+  let clock = 1_000;
+  const server = createBrowserMcpServer({
+    tools: [],
+    callTool: async () => ({}),
+    now: () => clock,
+    sessionTtlMs: 5_000,
+    maxSessionBindings: 2,
+  });
+  const endpoint = await server.start();
+  try {
+    const init = async () => {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({
+          jsonrpc: "2.0", id: 1, method: "initialize",
+          params: { protocolVersion: "2025-06-18", _meta: { threadId: "thread-T" } },
+        }),
+      });
+      return res.headers.get("mcp-session-id");
+    };
+    const first = await init();
+    const second = await init();
+    assert.ok(first && second && first !== second);
+    // The cap evicts the oldest inactive binding when a third initializes.
+    const third = await init();
+    assert.ok(third);
+    const getStatus = async (sessionId) => {
+      const controller = new AbortController();
+      const res = await fetch(endpoint, {
+        method: "GET",
+        headers: { Accept: "text/event-stream", "Mcp-Session-Id": sessionId },
+        signal: controller.signal,
+      });
+      const status = res.status;
+      controller.abort();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return status;
+    };
+    assert.equal(await getStatus(first), 404);
+    assert.equal(await getStatus(second), 200);
+    // After the TTL passes with no live SSE stream, the binding is gone.
+    clock += 6_000;
+    assert.equal(await getStatus(second), 404);
+    assert.equal(await getStatus(third), 404);
+  } finally {
+    await server.stop();
+  }
+});
+
 test("runtime restart reply is written before the shutdown it schedules can finish", async () => {
   // End-to-end over the real HTTP MCP server: the graceful shutdown models the
   // app-server, which waits for the exec cell that issued this call to settle.

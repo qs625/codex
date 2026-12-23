@@ -6,6 +6,12 @@ const { formatBrowserResponse } = require("./browserMcpResponse.cjs");
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SESSION_HEADER = "Mcp-Session-Id";
 const SSE_HEARTBEAT_MS = 25_000;
+// A session binding lives in memory until its client sends DELETE. MCP
+// clients that crash or are killed never send DELETE, so bound sessions are
+// also expired after a TTL and the oldest inactive ones are evicted once the
+// map reaches a hard cap.
+const SESSION_TTL_MS = 60 * 60 * 1000;
+const MAX_SESSION_BINDINGS = 256;
 
 // Stateless Streamable HTTP: the desktop owns this listener; Core owns its MCP
 // connection. No helper, persisted configuration, or MCP session registry.
@@ -16,12 +22,21 @@ const SSE_HEARTBEAT_MS = 25_000;
 // `Mcp-Session-Id`, and the client's follow-up GET opens an SSE stream bound to
 // that session. That stream is the only liveness signal the server trusts for
 // "this thread can receive a push"; there is no separate thread-activity state.
-function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConnect }) {
+function createBrowserMcpServer({
+  tools,
+  callTool,
+  timeoutMs = 20_000,
+  onSseConnect,
+  now = Date.now,
+  sessionTtlMs = SESSION_TTL_MS,
+  maxSessionBindings = MAX_SESSION_BINDINGS,
+}) {
   let server = null;
   let starting = null;
   let endpoint = null;
   const pending = new Map();
-  // sessionId -> threadId, created at `initialize` from `_meta.threadId`.
+  // sessionId -> { threadId, boundAt }, created at `initialize` from
+  // `_meta.threadId`.
   const sessionThreads = new Map();
   // sessionId -> res for live GET SSE streams.
   const sseSessions = new Map();
@@ -29,8 +44,41 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
   // thread (normally one).
   const sessionsByThread = new Map();
 
+  function pruneExpiredSessions(at) {
+    for (const [sessionId, binding] of sessionThreads) {
+      if (at - binding.boundAt < sessionTtlMs) continue;
+      if (sseSessions.has(sessionId)) continue;
+      sessionThreads.delete(sessionId);
+    }
+  }
+
   function bindSession(sessionId, threadId) {
-    sessionThreads.set(sessionId, threadId);
+    const at = now();
+    pruneExpiredSessions(at);
+    if (sessionThreads.size >= maxSessionBindings) {
+      // Evict the oldest binding that has no live SSE stream.
+      let evicted = false;
+      for (const id of sessionThreads.keys()) {
+        if (sseSessions.has(id)) continue;
+        sessionThreads.delete(id);
+        evicted = true;
+        break;
+      }
+      if (!evicted) return null;
+    }
+    sessionThreads.set(sessionId, { threadId, boundAt: at });
+    return sessionId;
+  }
+
+  function sessionThreadId(sessionId) {
+    const binding = sessionThreads.get(sessionId);
+    if (!binding) return null;
+    if (now() - binding.boundAt >= sessionTtlMs && !sseSessions.has(sessionId)) {
+      // Expired and not currently holding a live stream.
+      sessionThreads.delete(sessionId);
+      return null;
+    }
+    return binding.threadId;
   }
 
   function registerSseSession(sessionId, threadId, res) {
@@ -49,11 +97,15 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
     // The MCP session binding (sessionId -> threadId) intentionally survives a
     // GET-stream disconnect: rmcp reconnects the SSE stream with the same
     // session id, so dropping the binding here would strand the thread.
-    const threadId = sessionThreads.get(sessionId);
+    const binding = sessionThreads.get(sessionId);
+    const threadId = binding?.threadId ?? null;
     const set = threadId ? sessionsByThread.get(threadId) : undefined;
     if (set) {
       set.delete(sessionId);
       if (set.size === 0 && threadId) sessionsByThread.delete(threadId);
+    }
+    if (binding && now() - binding.boundAt >= sessionTtlMs) {
+      sessionThreads.delete(sessionId);
     }
   }
 
@@ -106,7 +158,7 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
       res.writeHead(400).end();
       return;
     }
-    const threadId = sessionThreads.get(sessionId);
+    const threadId = sessionThreadId(sessionId);
     if (!threadId) {
       // Unknown/expired session: tell rmcp it cannot open a stream here.
       res.writeHead(404).end();
@@ -250,10 +302,10 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
       const initThreadId = body.params?._meta?.threadId;
       const bound =
         typeof initThreadId === "string" && initThreadId.trim().length > 0;
-      const sessionId = bound ? randomUUID() : null;
-      if (bound) {
-        bindSession(sessionId, initThreadId);
-      }
+      const candidateSessionId = bound ? randomUUID() : null;
+      const sessionId = candidateSessionId
+        ? bindSession(candidateSessionId, initThreadId)
+        : null;
       if (!res.destroyed && !res.writableEnded) {
         // Only advertise a session id when we bound it to a thread. Otherwise
         // rmcp would open a GET SSE stream that must 404 (no thread to bind),

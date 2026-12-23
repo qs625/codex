@@ -111,3 +111,29 @@ test("a plain notification never derives a root for a freshly spawned child", ()
   assert.equal(store.list().length, 0);
   store.dispose();
 });
+
+test("long project basenames are truncated to a bounded segment and still register", () => {
+  const store = makeStore();
+  const longA = "a".repeat(90);
+  const longB = `${"a".repeat(80)}b`;
+  const first = registerThreadIdentity(
+    store,
+    { id: "long-1", cwd: `/work/${longA}` },
+    { deriveRoot: true },
+  );
+  assert.ok(first, "long cwd must still register an identity");
+  assert.equal(first.agentPath.length, 65); // leading "/" + 64 chars
+  assert.match(first.agentPath, /^\/[a-z0-9_]+$/);
+  assert.equal(first.parentThreadId, null);
+
+  const second = registerThreadIdentity(
+    store,
+    { id: "long-2", cwd: `/work/${longB}` },
+    { deriveRoot: true },
+  );
+  assert.ok(second);
+  assert.notEqual(second.agentPath, first.agentPath);
+  assert.equal(store.getByPath(first.agentPath).threadId, "long-1");
+  assert.equal(store.getByPath(second.agentPath).threadId, "long-2");
+  store.dispose();
+});

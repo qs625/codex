@@ -167,6 +167,7 @@ class InterAgentStore {
     }
     const { normalizedPath } = input;
     try {
+      this.db.exec("BEGIN IMMEDIATE");
       // Race guard: a concurrent list backfill can bind this just-started
       // thread to a *derived root* path (parent_thread_id IS NULL) before
       // spawn_agent attaches its real child path, which makes the unique
@@ -191,10 +192,16 @@ class InterAgentStore {
         )
         .run(threadId, parentThreadId ?? null, nickname ?? null, agentRole ?? null, normalizedPath);
       if (Number(updated.changes ?? 0) === 0) {
+        // Roll back the race-guard delete too: otherwise the derived-root row
+        // would be gone and every child pointing at this thread id would be
+        // left without a parent.
+        this.rollback();
         return storeError("not_reserved", "Agent path was not reserved or is already bound.");
       }
+      this.db.exec("COMMIT");
       return { ok: true };
     } catch (error) {
+      this.rollback();
       return storeError(
         "store_error",
         errorMessage(error),

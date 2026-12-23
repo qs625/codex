@@ -541,13 +541,18 @@ class ProjectTaskStore {
     }
     try {
       this.db.exec("BEGIN IMMEDIATE");
-      this.db
+      const updated = this.db
         .prepare(
           `UPDATE project_tasks
               SET status = ?, updated_at = ?
             WHERE id = ? AND project_path = ?`,
         )
         .run(status, this.now(), taskId, project);
+      if (!updated.changes) {
+        // The task vanished between read and write; treat it as not found.
+        this.rollback();
+        return storeError("taskNotFound", "Task does not exist in this project.");
+      }
       const version = this.bumpVersion(project);
       this.db.exec("COMMIT");
       return { ok: true, version, task: this.getTask(project, taskId) };
@@ -669,9 +674,15 @@ class ProjectTaskStore {
            VALUES (?, ?, ?, ?, ?)`,
         )
         .run(taskId, Number(seqRow.seq) + 1, normalizedText, normalizedAuthor, this.now());
-      this.db
+      const updated = this.db
         .prepare("UPDATE project_tasks SET updated_at = ? WHERE id = ?")
         .run(this.now(), taskId);
+      if (!updated.changes) {
+        // The task vanished between read and write. Rolling back also drops the
+        // progress row inserted above, so no row can outlive its task.
+        this.rollback();
+        return storeError("taskNotFound", "Task does not exist in this project.");
+      }
       const version = this.bumpVersion(project);
       this.db.exec("COMMIT");
       return { ok: true, version, task: this.getTask(project, taskId) };
@@ -722,13 +733,18 @@ class ProjectTaskStore {
   writeDecision(project, taskId, needsDecision, prompt) {
     try {
       this.db.exec("BEGIN IMMEDIATE");
-      this.db
+      const updated = this.db
         .prepare(
           `UPDATE project_tasks
               SET needs_decision = ?, decision_prompt = ?, updated_at = ?
             WHERE id = ? AND project_path = ?`,
         )
         .run(needsDecision ? 1 : 0, prompt, this.now(), taskId, project);
+      if (!updated.changes) {
+        // The task vanished between read and write; treat it as not found.
+        this.rollback();
+        return storeError("taskNotFound", "Task does not exist in this project.");
+      }
       const version = this.bumpVersion(project);
       this.db.exec("COMMIT");
       return { ok: true, version, task: this.getTask(project, taskId) };

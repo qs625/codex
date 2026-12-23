@@ -31,6 +31,34 @@ test("once_at rejects malformed timestamps", () => {
   );
 });
 
+test("once_at requires a full RFC 3339 timestamp with time and offset", () => {
+  const now = Date.parse("2026-01-01T00:00:00Z");
+  for (const runAt of [
+    "2099-01-01",
+    "2099-01-01 00:00:00",
+    "2099-01-01T00:00:00",
+    "2026-02-30T00:00:00Z",
+    "2099-13-01T00:00:00Z",
+    "tomorrow",
+  ]) {
+    assert.throws(
+      () => compileSchedule({ kind: "once_at", run_at: runAt }, now),
+      /run_at must be RFC 3339/,
+      runAt,
+    );
+  }
+  for (const runAt of [
+    "2099-01-01T00:00:00Z",
+    "2099-01-01T00:00:00.250+08:00",
+    "2099-01-01t00:00:00z",
+  ]) {
+    assert.doesNotThrow(
+      () => compileSchedule({ kind: "once_at", run_at: runAt }, now),
+      runAt,
+    );
+  }
+});
+
 test("every_interval rejects non-positive interval", () => {
   assert.throws(
     () => compileSchedule({ kind: "every_interval", interval_ms: 0 }, 1_000),

@@ -202,6 +202,7 @@ function executeScheduleTool(name, input, { store, threadId }) {
         return {
           subscription_id: entry.subscription_id,
           schedule: entry.spec,
+          schedule_summary: entry.summary,
           label: entry.label,
           next_fire_at: nextFireAt,
           pending_delivery: entry.pending_delivery,

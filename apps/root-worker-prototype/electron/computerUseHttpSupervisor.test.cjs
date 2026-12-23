@@ -244,3 +244,45 @@ test("start during stop waits for exact old exit and late old exit cannot clear 
   first.emit("exit", null, "SIGTERM");
   assert.equal(supervisor.pid, 4107);
 });
+
+test("spawn error rejects readiness immediately instead of waiting for the timeout", async () => {
+  let spawns = 0;
+  const failing = fakeChild(4201);
+  failing.kill = () => {
+    queueMicrotask(() => failing.emit("exit", null, "SIGTERM"));
+    return true;
+  };
+  const healthy = fakeChild(4202);
+  const supervisor = createComputerUseHttpSupervisor({
+    executablePath: "/helper",
+    reservePort: async () => 43126,
+    randomToken: () => "t".repeat(32),
+    readyTimeoutMs: 10_000,
+    healthPollIntervalMs: 1,
+    spawnProcess() {
+      spawns += 1;
+      if (spawns === 1) {
+        queueMicrotask(() => {
+          const error = new Error("spawn /helper ENOENT");
+          error.code = "ENOENT";
+          failing.emit("error", error);
+        });
+        return failing;
+      }
+      queueMicrotask(() => {
+        writeReady(healthy, "instance-healthy");
+      });
+      return healthy;
+    },
+    requestHealth: async () => ({ pid: 4202, instanceId: "instance-healthy" }),
+  });
+  const started = Date.now();
+  const env = await supervisor.start();
+  assert.ok(env[COMPUTER_USE_HTTP_URL_ENV]);
+  assert.equal(spawns, 2);
+  assert.ok(
+    Date.now() - started < 1000,
+    `spawn failure took ${Date.now() - started}ms instead of failing fast`,
+  );
+  await supervisor.stop();
+});
