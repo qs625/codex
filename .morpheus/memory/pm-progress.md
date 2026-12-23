@@ -1960,3 +1960,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-121（owner_dev_4，3599e4989d，13 文件 +137/-171，refactor/t67-appserver-p3）：删恒等包装+2 单测；thread_read 一次 parse_thread_id 复用；unarchive 传已解析 id、删 thread_rollback_inner 转发；gitInfo None 文案改 gitInfo is required + 测试；ops_archive 删 subtree 遥测字段+单元素 Vec；agent_delete 去 ThreadId 往返；request_errors.rs 新增 7 helper；command_exec/workspace 统一 parse_thread_id（已确认无消费方依赖旧 code/文案）；turn_processor import 整理。CI 1277206301698 succeeded 261s → merge main af3bca5217 push → main CI 1277144444418 触发（03:45:29）。
 - 全部 owner 空闲（dev_2/3/4/5、owner_control_web、ui_design）。Capsule 65 已 select（revision 550292，@ a7f99b15d6）但**未重启**（运行仍是 Capsule 60 pid 8168）。
 - 下一步：main CI 238 绿 → 触发 Capsule 66（@ af3bca5217，含 T66-118/120/121）→ 等 succeeded → 下载/解包/incoming/select-candidate → request_runtime_restart → 验收并 reply 用户（或若 Capsule 66 需长排队，可先重启到 Capsule 65）。
+
+## 2026-12-24 04:05–04:15 Capsule 66 交付完成（重启成功，运行 = sha256:0c0d164d…）
+- main CI 1277144444418（@ af3bca5217，含 T66-118/120/121）succeeded 296s（5 job 绿）。
+- Capsule 66 run 1277115858690（@ 6576d334cf）succeeded 523s；下载 /tmp/capsule66/3798643204/morpheus-capsule-6576d334c-arm64.tar.gz → 解包 capsule-1798056097861-70c8e05ece5d7e98（releaseId sha256:0c0d164d9b35d0caf7d55ff269c3122a6439d47766b77ec0df30c604311b79ab）→ incoming → select-candidate（/tmp/select-candidate-c66.json，revision 550293）→ request_runtime_restart accepted → 客户端重启完成。
+- 重启后核对：pid 28661（新 capsule artifacts/0c0d164d…），control.json revision 550295，directChild = externalCurrent = selected = 0c0d164d…（Capsule 60 ab54e8b7 退役）。
+- 安装态验收：app-ui URL = file:///…/0c0d164d…/dist/index.html?rendererGeneration=1；设置→Config→Provider→OpenAI 显示「账号 未登录 / 使用 ChatGPT 账号或 OpenAI API 密钥登录。/ 登录方式 ChatGPT 账号 使用 ChatGPT 登录 设备验证码 API 密钥 连接」；切到账号 tab 显示「云端账号 qushuo.625 已登录云端账号 退出登录」，无 .config-connections（SettingsPanel 在 Account tab 隐藏正常）。
+- Capsule 65（revision 550292）未重启即被 66 取代（同一 session 内）。
+- 待办：向用户 reply 本轮交付总结；T66-122 done；goal 保持 doing。
