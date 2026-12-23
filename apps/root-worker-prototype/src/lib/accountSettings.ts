@@ -1,5 +1,10 @@
 import { configT } from "../i18n/catalogs/config";
-import type { Account, GetAccountResponse, LoginAccountResponse } from "../types";
+import type {
+  Account,
+  ForcedLoginMethod,
+  GetAccountResponse,
+  LoginAccountResponse,
+} from "../types";
 
 type OpenAiAuthState = {
   status: "authenticated" | "expired" | "required" | "notRequired" | "unknown";
@@ -16,6 +21,15 @@ export type PendingOpenAiLogin = {
   verificationUrl?: string;
   userCode?: string;
 };
+
+export function visibleOpenAiLoginMethods(
+  forcedLoginMethod: ForcedLoginMethod | null,
+): { chatgpt: boolean; apiKey: boolean } {
+  return {
+    chatgpt: forcedLoginMethod !== "api",
+    apiKey: forcedLoginMethod !== "chatgpt",
+  };
+}
 
 export function resolveOpenAiAuthState(
   accountResponse: GetAccountResponse | null,

@@ -5,6 +5,7 @@ import type {
   ConfigLayer,
   ConfigLayerMetadata,
   ConfigReadResponse,
+  ForcedLoginMethod,
   JsonConfigValue,
 } from "../types";
 
@@ -36,6 +37,7 @@ export type SettingsConfigState = {
   resourceOverview: ResourceOverviewSection[];
   userConfigPath: string | null;
   userVersion: string | null;
+  forcedLoginMethod: ForcedLoginMethod | null;
 };
 
 export type SettingsFieldSection = {
@@ -253,7 +255,15 @@ export function buildSettingsConfigState(
     resourceOverview: buildResourceOverview(response),
     userConfigPath: findUserConfigPath(response.layers, response.origins),
     userVersion: findUserConfigVersion(response.layers, response.origins),
+    forcedLoginMethod: resolveForcedLoginMethod(response),
   };
+}
+
+function resolveForcedLoginMethod(
+  response: ConfigReadResponse,
+): ForcedLoginMethod | null {
+  const value = response.config.forced_login_method;
+  return value === "chatgpt" || value === "api" ? value : null;
 }
 
 export function buildConfigInventory(
