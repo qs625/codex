@@ -81,6 +81,42 @@ test("attachThread repairs a backfill root mis-registration of the same thread",
   store.dispose();
 });
 
+test("attachThread repairing a mis-registered root keeps existing children linked", () => {
+  const store = makeStore();
+  const allocation = store.allocatePath({ parentPath: "/self", taskName: "worker" });
+  store.registerIdentity({ agentPath: "/repo_main", threadId: "t1", parentThreadId: null });
+  store.registerIdentity({ agentPath: "/repo_main/kid", threadId: "t2", parentThreadId: "t1" });
+
+  const attached = store.attachThread({
+    agentPath: allocation.agentPath,
+    threadId: "t1",
+    parentThreadId: "caller",
+  });
+  assert.equal(attached.ok, true);
+  const child = store.getByThreadId("t2");
+  assert.equal(child.parentThreadId, "t1");
+  assert.equal(store.getByThreadId(child.parentThreadId).agentPath, "/self/worker");
+  assert.deepEqual(store.subtreeThreadIds("t1").sort(), ["t1", "t2"]);
+  store.dispose();
+});
+
+test("attachThread that misses its reservation leaves the derived root and children intact", () => {
+  const store = makeStore();
+  store.registerIdentity({ agentPath: "/repo_main", threadId: "t1", parentThreadId: null });
+  store.registerIdentity({ agentPath: "/repo_main/kid", threadId: "t2", parentThreadId: "t1" });
+
+  const attached = store.attachThread({
+    agentPath: "/self/missing_reservation",
+    threadId: "t1",
+    parentThreadId: "caller",
+  });
+  assert.equal(attached.ok, false);
+  assert.equal(attached.error.code, "not_reserved");
+  assert.equal(store.getByThreadId("t1").agentPath, "/repo_main");
+  assert.equal(store.getByThreadId("t2").parentThreadId, "t1");
+  store.dispose();
+});
+
 test("closeByThreadId is idempotent and hides the record from list", () => {
   const store = makeStore();
   store.registerIdentity({ agentPath: "/project/worker", threadId: "t1", parentThreadId: null });

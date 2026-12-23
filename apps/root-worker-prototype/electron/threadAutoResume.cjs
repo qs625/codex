@@ -85,6 +85,7 @@ function createThreadAutoResumeCoordinator({
         }
       }
       if (disposed) {
+        outcomes[index] = { skipped: true };
         return;
       }
       record("attempt", "begin", facts);
@@ -97,6 +98,7 @@ function createThreadAutoResumeCoordinator({
           disposedSignal.then(() => null),
         ]);
         if (sent === null && disposed) {
+          outcomes[index] = { skipped: true };
           record("attempt", "end", facts);
           return;
         }
@@ -117,6 +119,7 @@ function createThreadAutoResumeCoordinator({
     await Promise.allSettled(tasks);
 
     const resumedThreadIds = [];
+    const skippedThreadIds = [];
     const failedThreadIds = [];
     const errors = [];
     outcomes.forEach((outcome, index) => {
@@ -124,6 +127,10 @@ function createThreadAutoResumeCoordinator({
         return;
       }
       const threadId = candidates[index].id;
+      if (outcome.skipped) {
+        skippedThreadIds.push(threadId);
+        return;
+      }
       if (outcome.ok) {
         resumedThreadIds.push(threadId);
         return;
@@ -133,7 +140,7 @@ function createThreadAutoResumeCoordinator({
     });
     return {
       resumedThreadIds,
-      skippedThreadIds: [],
+      skippedThreadIds,
       failedThreadIds,
       errors,
     };

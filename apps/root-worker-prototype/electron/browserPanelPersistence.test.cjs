@@ -240,6 +240,25 @@ test("actual main validates Core metadata without loading turns, distinguishing 
   await assert.rejects(unavailable.validateBrowserRestoreThread("cold"), { code: "restore_backend_unavailable" });
 });
 
+test("a failed thread/list cache is cleared so a later browser restore can retry", async () => {
+  let attempts = 0;
+  const context = mainContext({
+    browserRestoreThreadsPromise: null,
+    appServerClient: { request: async (method, args) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("offline");
+      return { data: args.archived ? [] : [{ id: "cold" }] };
+    } },
+  });
+  await assert.rejects(context.validateBrowserRestoreThread("cold"), {
+    code: "restore_backend_unavailable",
+  });
+  assert.equal(context.browserRestoreThreadsPromise, null);
+  await context.validateBrowserRestoreThread("cold");
+  assert.equal(attempts, 3);
+  assert.notEqual(context.browserRestoreThreadsPromise, null);
+});
+
 test("actual main converts local preview capability to source metadata and does not promote UI ownership", t => {
   const filePath = fixture(t);
   const root = path.dirname(filePath);

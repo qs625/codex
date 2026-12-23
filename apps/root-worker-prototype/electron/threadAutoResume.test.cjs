@@ -384,6 +384,8 @@ test("dispose stops further submissions without wedging", async () => {
   const result = await done;
   assert.deepEqual(sent, ["t1"]);
   assert.deepEqual(result.resumedThreadIds, ["t1"]);
+  assert.equal(result.skippedThreadIds.length, 15);
+  assert.equal(result.skippedThreadIds.includes("t1"), false);
 });
 
 test("dispose during a hung send resolves the fanout without waiting for it", async () => {
@@ -404,6 +406,8 @@ test("dispose during a hung send resolves the fanout without waiting for it", as
   const result = await done;
   assert.deepEqual(result.resumedThreadIds, []);
   assert.deepEqual(result.failedThreadIds, []);
+  // The in-flight candidate was aborted and the remaining ones were skipped.
+  assert.equal(result.skippedThreadIds.length, 3);
 });
 
 test("a duplicate fanout call joins the running one", async () => {

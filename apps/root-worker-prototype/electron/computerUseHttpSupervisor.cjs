@@ -378,6 +378,7 @@ function waitForReadyLine(child, timeoutMs) {
       clearTimeout(timer);
       lines.close();
       child.removeListener?.("exit", onExit);
+      child.removeListener?.("error", onError);
       if (error) {
         reject(error);
       } else {
@@ -386,12 +387,19 @@ function waitForReadyLine(child, timeoutMs) {
     };
     const onExit = () =>
       finish(new Error("Computer Use HTTP helper exited before READY"));
+    const onError = (error) =>
+      finish(
+        error instanceof Error
+          ? error
+          : new Error(`Computer Use HTTP helper spawn failed: ${String(error)}`),
+      );
     const timer = setTimeout(
       () => finish(new Error("Timed out waiting for Computer Use HTTP helper READY")),
       timeoutMs,
     );
     timer.unref?.();
     child.once?.("exit", onExit);
+    child.once?.("error", onError);
     lines.once("line", (line) => {
       let ready;
       try {

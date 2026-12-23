@@ -194,6 +194,7 @@ function executeScheduleTool(name, input, { store, threadId }) {
       const schedules = store.listForThread(threadId).map((entry) => ({
         subscription_id: entry.subscription_id,
         schedule: entry.spec,
+        schedule_summary: entry.summary,
         label: entry.label,
         next_fire_at: new Date(entry.next_fire_at_ms).toISOString(),
         pending_delivery: entry.pending_delivery,

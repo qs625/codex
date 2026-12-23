@@ -1162,6 +1162,11 @@ async function validateBrowserRestoreThread(threadId) {
   let threads;
   try { threads = await browserRestoreThreadsPromise; }
   catch {
+    // A failed thread/list must not be cached forever: the app may simply be
+    // offline or still starting its backend. Clear the cached promise so the
+    // next restore attempt can retry instead of permanently reporting
+    // restore_backend_unavailable.
+    browserRestoreThreadsPromise = null;
     throw Object.assign(new Error("Core thread metadata is temporarily unavailable."), { code: "restore_backend_unavailable" });
   }
   const entry = threads.get(threadId);

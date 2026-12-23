@@ -15,8 +15,24 @@
 // this module only derives root identities.
 
 const path = require("node:path");
+const crypto = require("node:crypto");
 
 const SELF_ROOT_AGENT_PATH = "/self";
+// Matches InterAgentStore's MAX_TASK_NAME_CHARS: each path segment must fit.
+const MAX_AGENT_SEGMENT_CHARS = 64;
+
+function boundedSegment(segment, source) {
+  if (segment.length <= MAX_AGENT_SEGMENT_CHARS) {
+    return segment;
+  }
+  const suffix = crypto
+    .createHash("sha256")
+    .update(source)
+    .digest("hex")
+    .slice(0, 8);
+  const prefixLength = MAX_AGENT_SEGMENT_CHARS - suffix.length - 1;
+  return `${segment.slice(0, prefixLength).replace(/_+$/, "")}_${suffix}`;
+}
 
 /// Port of the server's `project_root_agent_path_from_cwd`.
 function projectRootAgentPathFromCwd(cwd) {
@@ -36,7 +52,9 @@ function projectRootAgentPathFromCwd(cwd) {
     }
   }
   const segment = sanitized.replace(/^_+|_+$/g, "");
-  const resolved = !segment || segment === "root" ? "project" : segment;
+  const resolved = !segment || segment === "root"
+    ? "project"
+    : boundedSegment(segment, source);
   return `/${resolved}`;
 }
 
@@ -49,7 +67,7 @@ function chatRootAgentPath(threadId) {
     return `/chat_${hex.slice(0, 32)}`;
   }
   const fallback = compact.replace(/[^a-z0-9_]/g, "_").replace(/^_+|_+$/g, "");
-  return `/chat_${fallback || "thread"}`;
+  return `/${boundedSegment(`chat_${fallback || "thread"}`, compact)}`;
 }
 
 /// True when the thread is the `/self` system root. Mirrors
@@ -89,5 +107,7 @@ function rootAgentPathForThread(thread) {
 }
 
 module.exports = {
+  MAX_AGENT_SEGMENT_CHARS,
+  projectRootAgentPathFromCwd,
   rootAgentPathForThread,
 };
