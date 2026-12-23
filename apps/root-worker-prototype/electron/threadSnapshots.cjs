@@ -1,3 +1,21 @@
+// Electron main-process thread snapshot normalization.
+//
+// This is a deliberately smaller sibling of `normalizeThreadSnapshot` in
+// `src/lib/thread.ts` (renderer). It cannot import that module: the main
+// process is plain CommonJS (`node --check` only, no TS build step), while the
+// renderer module is TypeScript compiled by Vite and carries the full display
+// pipeline. Main only receives threads that already went through
+// `normalizeThread` (turn/item status + path normalization), so all it needs is
+// the id-keyed turn/item merge, the live-derived completed-agent-turn dedupe,
+// and timestamp-ordered insertion for in-flight turns.
+//
+// The renderer copy additionally does compaction display folding, init-context
+// and reasoning-fragment dedupe, command-exit reconciliation, and active
+// subscription/command turn extraction. Do not "fix" a renderer-only behavior
+// here without first checking whether the main process actually needs it;
+// `threadSnapshots.test.cjs` pins the shared subset so the two stay aligned on
+// the parts they do share.
+
 function normalizeThreadSnapshot(thread) {
   const turns = (thread.turns ?? []).reduce((normalizedTurns, turn) => {
     const normalizedTurn = normalizeTurnSnapshot(turn);
