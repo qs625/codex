@@ -38,6 +38,7 @@ uuid = { workspace = true, features = ["v4"] }
 [dev-dependencies]
 config-service = { workspace = true }
 hooks-api = { workspace = true }
+utils-absolute-path = { workspace = true, features = ["test-support"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

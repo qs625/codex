@@ -254,6 +254,7 @@ impl From<AbsolutePathBuf> for PathBuf {
 }
 
 /// Helpers for constructing absolute paths in tests.
+#[cfg(any(test, feature = "test-support"))]
 pub mod test_support {
     use super::AbsolutePathBuf;
     use std::path::Path;

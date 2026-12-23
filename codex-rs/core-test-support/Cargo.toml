@@ -46,7 +46,7 @@ thread-service-api = { workspace = true }
 thread-store = { workspace = true }
 tool-config = { workspace = true }
 tool-service = { workspace = true }
-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true, features = ["test-support"] }
 utils-cargo-bin = { workspace = true }
 ctor = { workspace = true }
 futures = { workspace = true }

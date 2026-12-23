@@ -67,6 +67,7 @@ which = { workspace = true }
 
 [dev-dependencies]
 exec-server = { workspace = true, features = ["test-support"] }
+keyring-store = { workspace = true, features = ["test-support"] }
 utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }
 serial_test = { workspace = true }
