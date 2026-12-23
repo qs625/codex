@@ -191,13 +191,22 @@ function executeScheduleTool(name, input, { store, threadId }) {
       return okResult({ unsubscribed, subscription_id: subscriptionId });
     }
     if (name === SCHEDULE_LIST_TOOL_NAME) {
-      const schedules = store.listForThread(threadId).map((entry) => ({
-        subscription_id: entry.subscription_id,
-        schedule: entry.spec,
-        label: entry.label,
-        next_fire_at: new Date(entry.next_fire_at_ms).toISOString(),
-        pending_delivery: entry.pending_delivery,
-      }));
+      const schedules = store.listForThread(threadId).map((entry) => {
+        let nextFireAt = null;
+        try {
+          nextFireAt = new Date(entry.next_fire_at_ms).toISOString();
+        } catch {
+          // A legacy row with an out-of-range fire time must not poison the
+          // whole thread's list.
+        }
+        return {
+          subscription_id: entry.subscription_id,
+          schedule: entry.spec,
+          label: entry.label,
+          next_fire_at: nextFireAt,
+          pending_delivery: entry.pending_delivery,
+        };
+      });
       return okResult({ schedules });
     }
     return errorResult("unknown_tool", "Unknown schedule tool.");

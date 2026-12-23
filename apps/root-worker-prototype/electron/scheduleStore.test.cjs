@@ -194,3 +194,92 @@ test("deleteForThread removes only that thread's schedules", () => {
   assert.equal(store.listForThread("thread-2").length, 1);
   store.close();
 });
+
+function insertRawRow(store, overrides = {}) {
+  const row = {
+    subscription_id: "bad-1",
+    thread_id: "thread-1",
+    kind: "every_interval",
+    spec_json: "{bad",
+    label: null,
+    message: null,
+    one_shot: 0,
+    next_fire_at_ms: 1_000,
+    summary: "bad",
+    pending_delivery: 0,
+    created_at_ms: 1_000,
+    ...overrides,
+  };
+  store.db
+    .prepare(
+      `INSERT INTO schedules
+         (subscription_id, thread_id, kind, spec_json, label, message,
+          one_shot, next_fire_at_ms, summary, pending_delivery, created_at_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      row.subscription_id,
+      row.thread_id,
+      row.kind,
+      row.spec_json,
+      row.label,
+      row.message,
+      row.one_shot,
+      row.next_fire_at_ms,
+      row.summary,
+      row.pending_delivery,
+      row.created_at_ms,
+    );
+}
+
+test("a corrupt spec_json row is skipped instead of blocking the rest of the batch", () => {
+  const nowRef = { value: 1_000 };
+  const store = makeStore({ nowRef });
+  create(store, { kind: "every_interval", interval_ms: 1_000 }, nowRef.value);
+  insertRawRow(store, { subscription_id: "bad-1", next_fire_at_ms: 1_000 });
+  nowRef.value = 2_000;
+
+  const fired = store.tick(recomputeNextFire);
+
+  assert.deepEqual(fired, ["sub-1"]);
+  assert.ok(store.row("sub-1"), "the healthy schedule must still be present");
+  assert.equal(store.row("sub-1").next_fire_at_ms, 3_000);
+  store.close();
+});
+
+test("listForThread skips rows with invalid spec_json or out-of-range fire times", () => {
+  const nowRef = { value: 1_000 };
+  const store = makeStore({ nowRef });
+  create(store, { kind: "every_interval", interval_ms: 1_000 }, nowRef.value);
+  insertRawRow(store, { subscription_id: "bad-spec", spec_json: "{bad" });
+  insertRawRow(store, {
+    subscription_id: "bad-time",
+    spec_json: JSON.stringify({ kind: "every_interval", interval_ms: 1_000 }),
+    next_fire_at_ms: 9e15,
+  });
+
+  const rows = store.listForThread("thread-1");
+
+  assert.deepEqual(rows.map((row) => row.subscription_id), ["sub-1"]);
+  store.close();
+});
+
+test("createSchedule does not insert a row whose fire time cannot be serialized", () => {
+  const nowRef = { value: 1_000 };
+  const store = makeStore({ nowRef });
+  const result = store.createSchedule({
+    threadId: "thread-1",
+    spec: { kind: "every_interval", interval_ms: 9e15 },
+    compiled: {
+      kind: "every_interval",
+      oneShot: false,
+      summary: "every 9000000000000000 ms",
+      nextFireAt: () => 9e15,
+    },
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "invalid_schedule");
+  assert.deepEqual(store.listForThread("thread-1"), []);
+  store.close();
+});

@@ -492,8 +492,7 @@ async function readGitTextObject(root, spec) {
 async function readWorkingTreeText(root, gitPath) {
   const request = requireGitPanelTransport();
   const target = path.resolve(root, gitPath);
-  const relative = path.relative(root, target);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (!isGitPathWithinRoot(root, gitPath)) {
     throw new Error("Git path escapes the repository root.");
   }
   // `fs/getMetadata` carries no size, so oversized files are read once and then
@@ -519,6 +518,17 @@ function bufferToGitPreviewText(buffer) {
     throw error;
   }
   return buffer.toString("utf8");
+}
+
+// `relative.startsWith("..")` would also reject in-repo entries whose names
+// start with dots (for example `..cache/x`), so compare whole path segments.
+function isGitPathWithinRoot(root, gitPath) {
+  const relative = path.relative(root, path.resolve(root, gitPath));
+  return (
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
 }
 
 function isBinaryReadError(error) {
@@ -552,6 +562,7 @@ async function readCommitUnifiedDiff(root, hash, file) {
 module.exports = {
   ...gitPanelParsing,
   configureGitPanelTransport,
+  isGitPathWithinRoot,
   readGitFileDiff,
   readGitCommitFileDiff,
   readGitCommitFiles,

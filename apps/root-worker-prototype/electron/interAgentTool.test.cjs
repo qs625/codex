@@ -307,7 +307,9 @@ test("list_agents and read_agent report stored identity plus live status", async
       agentNickname: null,
       agentRole: null,
       description: null,
-      lifecycleStatus: "running",
+      // No live thread backs the caller's root in this fake, and a missing
+      // thread is reported as shutdown rather than running.
+      lifecycleStatus: "shutdown",
     },
     {
       agentName: "/self/worker",
@@ -540,4 +542,65 @@ test("lifecycle status maps app-server states into agent statuses", () => {
     { errored: "bad" },
   );
   assert.equal(toolLifecycleStatus({ lifecycleStatus: { type: "notLoaded" } }), "shutdown");
+});
+
+test("lifecycle status reports shutdown for a missing thread", () => {
+  assert.equal(toolLifecycleStatus(null), "shutdown");
+  assert.equal(toolLifecycleStatus(undefined), "shutdown");
+});
+
+test("a reserved agent (no thread yet) is not addressable by followup_task or close_agent", async () => {
+  const { deps, store } = makeDeps();
+  const allocation = store.allocatePath({ parentPath: "/self", taskName: "pending" });
+  assert.equal(allocation.ok, true);
+
+  const followup = await executeInterAgentTool(
+    "followup_task",
+    { target: "/self/pending", content: [{ type: "text", text: "x" }] },
+    deps,
+  );
+  assert.equal(followup.isError, true);
+  assert.equal(followup.structuredContent.error.code, "target_not_found");
+
+  const closed = await executeInterAgentTool("close_agent", { target: "/self/pending" }, deps);
+  assert.equal(closed.isError, true);
+  assert.equal(closed.structuredContent.error.code, "target_not_found");
+});
+
+test("relative task names resolve against the caller's path for target tools", async () => {
+  const { deps, sent, store } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "task_3", message: "a" }, deps);
+  const record = store.getByPath("/self/task_3");
+  assert.ok(record, "spawned agent should be stored");
+
+  // A relative task name resolves to the caller's child path.
+  const read = await executeInterAgentTool("read_agent", { target: "task_3" }, deps);
+  assert.equal(read.isError, false);
+  assert.equal(read.structuredContent.agent.agentName, "/self/task_3");
+
+  const followup = await executeInterAgentTool(
+    "followup_task",
+    { target: "task_3", content: [{ type: "text", text: "again" }] },
+    deps,
+  );
+  assert.equal(followup.isError, false);
+  assert.equal(followup.structuredContent.target, "/self/task_3");
+  assert.equal(sent.at(-1).threadId, record.threadId);
+
+  // The absolute path and the thread id keep working and win over relative resolution.
+  const byPath = await executeInterAgentTool("read_agent", { target: "/self/task_3" }, deps);
+  assert.equal(byPath.isError, false);
+  const byThread = await executeInterAgentTool("read_agent", { target: record.threadId }, deps);
+  assert.equal(byThread.isError, false);
+  assert.equal(byThread.structuredContent.agent.agentName, "/self/task_3");
+});
+
+test("a relative target from another tree is rejected", async () => {
+  const { deps, store } = makeDeps();
+  const other = store.allocatePath({ parentPath: "/other_project", taskName: "worker" });
+  store.attachThread({ agentPath: other.agentPath, threadId: "thread-other", parentThreadId: "x" });
+
+  const result = await executeInterAgentTool("read_agent", { target: "worker" }, deps);
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "target_not_found");
 });

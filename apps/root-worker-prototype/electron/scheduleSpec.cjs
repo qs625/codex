@@ -29,6 +29,9 @@ const WEEKDAY_INDEX_FROM_MONDAY = {
 };
 
 const MAX_SAFE_DELAY_MS = 8_640_000_000_000_000; // 100_000_000 days in ms.
+// `Date` (and therefore RFC 3339 serialization) cannot represent instants
+// outside +/-8.64e15 ms from the epoch.
+const MAX_DATE_MS = 8_640_000_000_000_000;
 
 function compileError(message) {
   return new Error(message);
@@ -77,6 +80,9 @@ function formatTime({ hour, minute, second }) {
 // RFC 3339 in the backend's `to_rfc3339()` shape: `...T00:05:00+00:00` (no
 // fractional seconds when they are zero), so model-visible summaries match.
 function toRfc3339(ms) {
+  if (!Number.isFinite(ms) || Math.abs(ms) > MAX_DATE_MS) {
+    throw compileError("time is out of range");
+  }
   const iso = new Date(ms).toISOString();
   // `2026-01-01T00:05:00.000Z` -> `2026-01-01T00:05:00+00:00`
   return iso.replace(/\.000Z$/, "+00:00").replace(/Z$/, "+00:00");
@@ -209,6 +215,9 @@ function compileSchedule(spec, nowMs = Date.now()) {
       if (delayMs > MAX_SAFE_DELAY_MS) {
         throw compileError("delay_ms is too large");
       }
+      if (nowMs + delayMs > MAX_DATE_MS) {
+        throw compileError("delay_ms is too large");
+      }
       return {
         kind: "once_after",
         oneShot: true,
@@ -246,6 +255,9 @@ function compileSchedule(spec, nowMs = Date.now()) {
       const intervalMs = spec.interval_ms;
       if (!Number.isSafeInteger(intervalMs) || intervalMs <= 0) {
         throw compileError("interval_ms must be greater than zero");
+      }
+      if (intervalMs > MAX_SAFE_DELAY_MS || nowMs + intervalMs > MAX_DATE_MS) {
+        throw compileError("interval_ms is too large");
       }
       return {
         kind: "every_interval",

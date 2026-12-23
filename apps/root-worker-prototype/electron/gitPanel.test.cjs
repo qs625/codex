@@ -13,6 +13,7 @@ const {
   buildGitLogArgs,
   buildGitRefsArgs,
   configureGitPanelTransport,
+  isGitPathWithinRoot,
   isValidCommitHash,
   languageFromPath,
   normalizeGitPath,
@@ -358,6 +359,57 @@ test("readGitFileDiff reads unstaged modified files from index to working tree",
   assert.equal(diff.newContent, "export const value = 2;\n");
   assert.equal(diff.oldLabel, "Index");
   assert.equal(diff.newLabel, "Working tree");
+});
+
+test("readGitFileDiff accepts in-repo paths whose names start with ..", async (t) => {
+  const repo = createTempGitRepo(t);
+  writeRepoFile(repo, "..cache/x.ts", "export const value = 1;\n");
+  git(repo, ["add", "--", "..cache/x.ts"]);
+  git(repo, ["commit", "-m", "initial"]);
+  writeRepoFile(repo, "..cache/x.ts", "export const value = 2;\n");
+
+  const diff = await readGitFileDiff(repo, {
+    path: "..cache/x.ts",
+    staged: false,
+  });
+
+  assert.equal(diff.available, true);
+  assert.equal(diff.oldContent, "export const value = 1;\n");
+  assert.equal(diff.newContent, "export const value = 2;\n");
+});
+
+test("isGitPathWithinRoot is segment-aware for dot-prefixed names", () => {
+  const root = path.resolve("/ws/repo");
+  assert.equal(isGitPathWithinRoot(root, "..cache/x.ts"), true);
+  assert.equal(isGitPathWithinRoot(root, "src/..cache/x.ts"), true);
+  assert.equal(isGitPathWithinRoot(root, "../outside.ts"), false);
+  assert.equal(isGitPathWithinRoot(root, ".."), false);
+  assert.equal(isGitPathWithinRoot(root, "/elsewhere/x.ts"), false);
+});
+
+test("readGitFileDiff rejects paths that escape the repository root", async (t) => {
+  const repo = createTempGitRepo(t);
+  const outside = `${repo}-outside.ts`;
+  fs.writeFileSync(outside, "outside\n");
+  t.after(() => fs.rmSync(outside, { force: true }));
+  writeRepoFile(repo, "src/app.ts", "export const value = 1;\n");
+  git(repo, ["add", "src/app.ts"]);
+  git(repo, ["commit", "-m", "initial"]);
+  writeRepoFile(repo, "src/app.ts", "export const value = 2;\n");
+
+  const escaped = await readGitFileDiff(repo, {
+    path: "../outside.ts",
+    staged: false,
+  });
+  assert.equal(escaped.available, false);
+  assert.equal(escaped.error, "Invalid file path.");
+
+  const parent = await readGitFileDiff(repo, {
+    path: "..",
+    staged: false,
+  });
+  assert.equal(parent.available, false);
+  assert.equal(parent.error, "Invalid file path.");
 });
 
 test("readGitSnapshot includes the caller-spelled tree root", async (t) => {

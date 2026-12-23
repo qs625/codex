@@ -102,3 +102,17 @@ test("closeByThreadId is idempotent and hides the record from list", () => {
   assert.equal(store.closeByThreadId("").ok, true);
   store.dispose();
 });
+
+test("a reserved row (empty thread id) is not addressable until spawn_agent attaches a thread", () => {
+  const store = makeStore();
+  const allocation = store.allocatePath({ parentPath: "/self", taskName: "worker" });
+  assert.equal(allocation.ok, true);
+
+  // `thread/start` has not finished yet, so there is no thread to talk to.
+  assert.equal(store.resolveTarget("/self/worker"), null);
+  assert.equal(store.resolveTarget(allocation.agentPath), null);
+
+  store.attachThread({ agentPath: allocation.agentPath, threadId: "thread-1", parentThreadId: "caller" });
+  assert.equal(store.resolveTarget("/self/worker").threadId, "thread-1");
+  store.dispose();
+});
