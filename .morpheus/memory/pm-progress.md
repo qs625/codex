@@ -1887,3 +1887,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-111（owner_dev_3，fix/t67-state-atomic-remaining @ 4efe023ad6）：rollout/src/state_db.rs reconcile_rollout / read_repair_rollout_path、state/runtime/threads.rs apply_rollout_items 的 get→upsert 改原子；P2 mark_archived/unarchived 等；避开 owner_dev_4 的 T66-107 文件。
 - 派 T66-107（owner_dev_4，refactor/t67-thread-store @ 4efe023ad6）：基于新代码重新评估 P1-2/P2/P3（resolve_rollout_path/archived 语义统一、兼容路径重复持久化、has_observed_metadata_facts agent_path、P3 重复）。
 - 当前在途：T66-111（dev_3）、T66-107（dev_4）。owner_dev_2/5 空闲。尚未 request_runtime_restart（运行仍是 Capsule 60，control 已 select Capsule 63 revision 550290）。
+
+## 2026-12-24 01:10–01:40 main CI 绿；Capsule 64 完成并 select-candidate（revision 550291）；派 T66-112（electron 只读审计）
+- main CI 1277063410946（@ 4efe023ad6，含 T66-105）succeeded 320s。
+- Capsule 64 run 1277131439618（@ 8796379a67，含 T66-104/105/110）succeeded 1141s；下载 /tmp/capsule64/3798226213/morpheus-capsule-8796379a6-arm64.tar.gz → 解包 capsule-1798047232313-8aec53633d11f19e → incoming → select-candidate（/tmp/select-candidate-c64.json）→ control.json revision 550291，selected releaseId sha256:5e98354e49e66c69a64955f544baeb881f09715f0fbecbb21b019aba624f56db。**尚未 request_runtime_restart**（运行 pid 8168 仍 Capsule 60）。
+- 在途：T66-111（owner_dev_3，fix/t67-state-atomic-remaining，dev-3 无改动）、T66-107（owner_dev_4，refactor/t67-thread-store，dev-4 改了 helpers.rs/read_thread.rs）、T66-112（owner_dev_2 只读，audit/t67-electron-main，报告 /tmp/t66-112-report.md）。3 槽满。
+- 下一步：等 T66-111/T66-107 完成后 merge → main CI → 触发 Capsule 65 → 等所有 owner 空闲 → request_runtime_restart 到最新 Capsule → 安装态验收并 reply 用户。
