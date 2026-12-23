@@ -85,6 +85,7 @@ Electron main 起本地 HTTP listener（`browserMcpServer.cjs`，路径 `/mcp`�
 
 **选型结论**：需要随版本演进的客户端能力走 MCP；不需要的才用 dynamic tool。
 
+**模型工具归属（2026-12-20 用户明确）**：`list_models` / `set_model` 不再属于客户端 MCP，而是后端内置工具（tool-service model domain / `model_visible_specs` + builtin display），只作用于当前 agent 自己的 thread，不提供 `threadId` 去改其它 subagent；跨 agent 由父 agent 用 `followup_task` 让子 agent 自己查询/修改（TAE 沙箱各自模型不同）。`model/list` 以远端 provider `/models` 为准：远端存在且本地 `model_options` 有参数配置时合并本地覆盖；远端成功且非空时删除该 provider 中远端已不存在的本地 `model_options` 记录（失败/离线/空不删，不动其它 provider/顶层格式，active model 保留兜底）。
 ### 4.3 init context 的 section 模型
 
 init context 的 `sections` **不是独立数据**，它是实际发送内容的投影：
@@ -120,7 +121,7 @@ init context 的 `sections` **不是独立数据**，它是实际发送内容的
 
 - 历史错误：早期用 cwd 分区，导致子 agent（cwd 是各自 dev checkout）看到另一个空板，
   PM 建的任务子 agent 看不见、无法更新进度。
-- 正确模型：**用 agent path 首段作项目 id**。`/self`、`/self/owner_dev`、`/self/owner_dev/reviewer`
+- 正确模型：**用 agent path 首段作项目 id**。`/self`、`/self/owner_dev`、`/self/owner_dev/explorer`
   同属 `/self`；`/psm_analysis/...` 属 `/psm_analysis`。
 - 语义：cwd 是「代码在哪」，agentPath 是「归属哪个项目」。面板表达后者。
 
@@ -172,8 +173,8 @@ init context 的 `sections` **不是独立数据**，它是实际发送内容的
 ## 9. 交付与验证
 
 - 固定 checkout 独立开发；owner 本人实现、自测、提交，child 只做只读探索或独立 review。
-- PM 负责 canonical 集成（Git merge）、完整 Capsule 构建、安装与 restart。
-- 重大改动合并后立即构建完整 Capsule 并做**安装态验收**：manifest、entrypoint、payload、
+- PM 负责 canonical 集成（Git merge）、触发 CI `morpheus capsule` pipeline 构建 Capsule、下载制品安装激活（select-candidate + request_runtime_restart）与验收。
+- 重大改动合并后立即触发 CI `morpheus capsule` pipeline 构建完整 Capsule、下载安装并做**安装态验收**：manifest、entrypoint、payload、
   app-server、control state；低风险可标 `pending_capsule_delivery`。
 - 验证分级：源码实现 ≠ 合并 ≠ 构建 ≠ 安装生效 ≠ 用户验收。不可混称。
 - 桌面 manifest 不含独立 CLI 时，不能说 TUI/CLI 已安装。
@@ -233,10 +234,11 @@ init context 的 `sections` **不是独立数据**，它是实际发送内容的
 - 每轮只 append 本轮基线与结论，不关闭、不新建替代任务。
 - 新的性能方向一律并入该任务，不单开。
 - 原则：先测量再改；只做有证据的高杠杆项；不做无测量依据的优化。
-- 每轮流程：采基线 → 选 1 个可独立归因目标 → owner 实现 + 固定 reviewer → 合并 → 安装态复测确认真的变快 → 下一轮。
+- 每轮流程：采基线 → 选 1 个可独立归因目标 → owner 实现 + PM 简单 review → 合并 → 安装态复测确认真的变快 → 下一轮。
 
 ### 13.1 磁盘与共享 target 的操作禁忌（已踩过）
 
+- 本地 Capsule/cargo 构建已改为 CI `morpheus capsule`（bitscloud-onesite-mac arm64）后通常不再需要本地 target；以下禁忌仅在确需本地 release 构建（CI 不可用且用户同意）时适用。
 - `~/.cargo/targets/shared-deps` 是**跨项目共享**的依赖产物，删除其中 `release/build/*` 会让后续 release 构建报
   `extern location for libc does not exist` 或 `No such file or directory (os error 2)`（写 fingerprint 时）。
   `~/.morpheus/bin/disk-cleanup.sh` 会清理它，因此**不要在 Capsule release 构建前后跑该脚本**，也不要手工 prune shared-deps。
@@ -261,15 +263,16 @@ init context 的 `sections` **不是独立数据**，它是实际发送内容的
 - **byted_sqlx**：`Endpoint::new_tce_endpoint` 自动拼 `_read`/`_write`，PSM 必须传基名（如 `toutiao.mysql.sia`）。
 - **沙箱调用控制面 MCP 的调用者身份只能用 `_meta.threadId`，不能用 HTTP header**（2026-12-16 owner_dev 纠正 PM 的错误 brief）：一个沙箱内所有 thread 共用一个长生命周期的 HTTP MCP client，header 是连接级的、无法区分 thread；而 thread id 在 `thread/start` 之后才产生，进程启动时根本不存在。app-server 每次 MCP 工具调用都会在 `_meta.threadId` 注入调用线程（`mcp-types` 的 `MCP_TOOL_THREAD_ID_META_KEY`），控制面 handler 从 `context.meta` 读它。凡「按调用线程区分身份/权限」的需求都走这条通道。
 - **控制面 MCP 必须同时挂在 base path 下**：TLB 只转发 `/morpheus/*`，根 `/mcp` 到不了。若只 nest 在根，`/morpheus/mcp` 会被控制台 web_router 的 session 保护兜住，返回 SSO 401 而不是 MCP 401，沙箱永远调不到。`src/http.rs` 现已在 base_path 非空时额外 `nest_service("<base><mcp_path>")`，与根挂载共用同一 `require_bearer`。
-- **沙箱模型 context window 需显式下发**：dev 机器 traex 网关 `/v1/models` 对 DeepSeek-V4.1-Flash 报 200000，本地客户端显示 500K 是因为 `~/.morpheus/config.toml` 的 `model_options` 显式写了 500000。沙箱侧要用 `MORPHEUS_SANDBOX_MODEL_CONTEXT_WINDOW` 写进 config.toml 顶层 `model_context_window`，不能依赖 provider 目录。
-
-
 ### 14.0 沙箱模型 provider = dev 机器上的 traex-responses（用户指定，勿再质疑）
 
 - 沙箱 app-server 的模型网关固定为 `http://10.37.63.25:8766/v1`，provider `traex`，wire_api `responses`，默认模型 `GPT-6.1-Sol`，**不配 token**（该代理无鉴权或已内置）。
 - `10.37.63.25` 是 **dev 机器**，其上运行着 `traex-responses`（协议转换代理，源码 `~/traex-responses`，本机也有一份监听 127.0.0.1:8766）。这是**用户 2026-12-08 明确要求**的部署方案：proxy 放 dev 机器、TAE/TCE 沙箱通过内网访问，镜像里只放 app-server（任务 3298e3bb）。
 - 因此「沙箱连不上 10.37.63.25」不是配置错误，而是 dev 机器上进程挂了/端口没监听/网络策略变了；排查方向是去 dev 机器看进程与监听，而不是改 base_url 或质疑地址来源。PM 2026-12-16 曾误判为「来历不明的第三方网关」，被用户当场纠正。
-- 已知历史抖动：沙箱内访问 `/v1/responses` 曾出现 30–50% 瞬时 502（TCP 通、重试即 200），属该代理/上游抖动，非网络不通。
+- **2026-12-17 更正「已知历史抖动」的归因**：那 30–50% 的 502 **不是**代理/上游抖动。沙箱内直连 `10.37.63.25:8766` 24 次实测：200 全部来自 agent gateway pod 组 `dp-60fd541246-64c84678dc-*`，502 全部来自 `dp-8c0abb0359-*` / `dp-dfab2368cc-*` / `dp-7d37617aa1-*` / `dp-2f0aba7947-*`；502 响应体是纯文本 `Bad Gateway`（0.14–0.21s 立即拒绝），不是 traex 的 JSON 错误体。交叉验证：沙箱发 6 次（4×200、2×502），dev 机 traex 日志只增加 4 条 —— 两个 502 从未到达 traex。这三组 pod 访问 `example.com` / `sia-workflow.byted.org` 均正常，故为**部分 gateway 副本到该内网 IP 的定向不可达**。架构含义：把某台 dev 机器的内网 IP 当生产模型出口，可靠性取决于每个 gateway 出口副本都能路由到该机器，这本身就是不可靠的架构。
+- **dev 机上没有 traex CLI**：`command -v traex` 为空，`TRAEX_BIN=/tmp/traex-shim` 是 285 字节 bash 脚本只实现 `traex models`（cat 静态 `/tmp/traex-models.json`）。`~/.trae/cli/auth.json` 是 2026-12-08 16:05 从别处拷来的副本：`last_refresh=2026-12-07T06:39:21Z`、JWT `exp=2026-12-21T06:39:21Z`，**再未刷新且无法自动刷新**（traex-responses 仅在 401 时调 TRAEX_BIN 刷新，而 shim 不支持）。2026-12-21 之后必然全线失败。本机（Mac）才有真 traex（`~/.local/bin/traex`）+ launchd 常驻 `127.0.0.1:8766`。
+- **2026-12-17 13:53 决定性对照实验（结论升级）**：把目标换成另一台 dev 机 `dev_gpu = 10.37.108.140:8799`（临时 python http.server，本机 200 确认在听），12 次探测 8×200 / 4×502，**pod 分布与 10.37.63.25 完全一致**（200 全在 `dp-60fd541246-64c84678dc-*`，502 全在 `dp-8c0abb0359-*` / `dp-dfab2368cc-*` / `dp-7d37617aa1-*` / `dp-2f0aba7947-*`）；域名形式 `n37-108-140.byted.org:8799` 结果相同。对照组 `ark-cn-beijing.bytedance.net` 打 20 次，**13 个 pod 组全部 401（都能连通），零 502**。结论：不是单机/单端口问题，而是**整个 10.37.x.x dev 网段只有一组 gateway pod 能路由到**。因此「traex-responses 放 dev 机」在任何 dev 机上都会 2/3 失败；可行方向只有把 traex-responses 部署到 TCE（沙箱已验证可访问 `sia-workflow.byted.org`）或改用全 pod 可达端点（ark 已验证）。
+- **TAE 出网白名单当前并未拦截**：2026-12-17 沙箱内 `example.com` / `github.com` / `cloud.bytedance.net` 全部 200（12-16 记录里前两个是 403 `no matching resource for GET <host>`）。白名单拦截特征是 403 + 该文案，与 502 无关。
+- **PM 可直接进沙箱取证**：`bytedcli tae sandbox bash --session-id <v1-cs5qpgd1-...> --region cn_east --auth-site cn --command '<cmd>'`；沙箱内 `/opt/morpheus-volume/morpheus-home/logs_2.sqlite` 表 `logs`（`id/ts/level/target/feedback_log_body`），有 python3、无 sqlite3 CLI。
 
 ### 14.1 TLB 域名接入与对话回显的实测硬约束（2026-12-15）
 
@@ -288,10 +291,13 @@ init context 的 `sections` **不是独立数据**，它是实际发送内容的
 
 - **plugin 是 feature flag，不是独立配置字段**：`codex-rs/features/src/lib.rs` 里 `Feature::Plugins`（key `plugins`）、`PluginHooks`（key `plugin_hooks`）默认 true，`RemotePlugin`（key `remote_plugin`）默认 false。`config/src/runtime/builder.rs` 把 `features.enabled(Feature::Plugins)` 直接喂给 `PluginsConfigInput.plugins_enabled`，plugin-service 内部所有发现/加载路径第一行都是 `if !config.plugins_enabled { return default }`。所以运行期关掉就等价于不加载，无需编译期裁剪（后者要跨 app-server 60+ 处、thread-service 21 处做 cfg 分支，代价不成比例）。
 - **沙箱关 plugin 的落点是 run.sh 合并 `[features]`**，不是改 config.toml 渲染：`sandbox_config_toml()` 在无 model provider 时返回 `None`（不写文件），若在那里塞 `[features]` 会破坏「无 provider 不写文件」的既有契约。正确做法是 run.sh 在写完 config.toml 之后用「临时文件 + 原子换入 + 校验」合并 `[features]`（plugins=false、plugin_hooks=false），文件不存在就创建一个只含该段的；已有 `[features]` 整表替换（TOML 不允许两个同名表），其它表逐字节保留。
-- **agent role 目录**：`$MORPHEUS_HOME/agents` 与 `<cwd>/.morpheus/agents`，每 turn 由 `refresh_agent_roles_for_turn_config` 重新扫描（`thread-service/src/session/turn_context.rs`），写完下一轮即生效。frontmatter 只接受 `name` / `description` / `model` / `effort` / `model_reasoning_effort` / `tools` / `skills`；解析失败的文件被静默跳过并产生 startup warning。
+- **agent role 现状与方向（2026-12-17 用户明确）**：当前 role 从 `$MORPHEUS_HOME/agents` 与 `<cwd>/.morpheus/agents` 扫描，每 turn 由 `refresh_agent_roles_for_turn_config` 重扫（`thread-service/src/session/turn_context.rs`）；`agent_role_load` 工具把命名 role 应用到 live session 并写 thread metadata 的 `agent_role`；role 文本经 `base_instructions_for_turn` 折进顶层 `instructions`，compact 由 `build_fresh_compact_initial_context` 重建。**用户已否定「控制面维护/下发 role 文件」方案**：role 是 runtime 内置一等能力，直接后端持久化（thread metadata / state DB），模型用 `update_role` 工具改自己的 role，compact 后必须保留；任务 `f84b9ddb`。frontmatter 只接受 `name` / `description` / `model` / `effort` / `model_reasoning_effort` / `tools` / `skills`。
+- **2026-12-23 用户明确「把 agent.md 文件都删掉吧，用你的 role 维护」**：仓库内 `.morpheus/agents/*.agent.md`（feature-owner / project-pm / ui-design / code-review）已删除并提交 main 2527df0bcb；PM、owner、designer 的规则分别通过各自 thread 的 `update_role` 持久化维护（PM 已更新自身、owner、designer 角色；各 owner thread 下次接到任务时需自检 role 是否仍指向旧 agent.md 文本并 update_role）。不再依赖 `$MORPHEUS_HOME/agents` 或 cwd `.morpheus/agents` 扫描；代码里 role 扫描机制保留但仓库不再放 role 文件。
+
 - **内嵌系统 skill 的安装机制**：`codex-rs/skills/src/lib.rs` 用 `include_dir!` 把 `src/assets/samples` 编进二进制，`SkillManager::new` 调 `install_system_skills` 写到 `$MORPHEUS_HOME/skills/.system`，并用指纹 marker 判断是否需要重写。新增系统 skill 只需放进 `src/assets/samples/`。当前 7 个：imagegen / init / openai-docs / plugin-creator / skill-creator / skill-installer / agent-role。
-- **agent 身份注入走 thread input，不走 env 也不走协议字段**：`spawn_instance_for` 落库后用 `store::instance_paths`（与画布同一投影）算 path，把「你在 /a/b、你的 threadId 是 X、spawn 子 agent 时 parentThreadId 设 X、请把这个身份写进 `$MORPHEUS_HOME/agents/<name>.md`」作为第一条 input 发出；有 initialInstruction 时 prompt 在前、instruction 在后同一条。best-effort：算不出 path 或发送失败只 warn，绝不让 spawn 失败或回滚。
+- **spawn 不再自动发身份 prompt（2026-12-17 b87fcca 已合并）**：`spawn_instance` 不发任何 input；注册页显式填写的「启动后发送的初始指令」由 web handler 在 spawn 后单独发一条 input，失败保留 `stage=input` 语义。
 - **per-agent provider 的三态语义**：`Option<ModelOverride>` 外层表达「有没有用户 provider」，内层 `context_window: Option<i64>` 表达「provider 报没报」。`None` → 走部署 env；`Some{context_window: None}` → 沙箱**不写** `model_context_window`，绝不回落 env（这正是用户否掉「写死 500K」的原因）；`Some{context_window: Some(n)}` → 写 n。空覆盖时 `sandbox_config_toml` 输出必须逐字节不变，因此覆盖是在 launch 时 clone 一份 config 临时改，不污染渲染函数。
 - **模型 context window 不再由部署 env 写死**：生产集群已删除 `MORPHEUS_SANDBOX_MODEL_CONTEXT_WINDOW`（工单 437045038），窗口改由 provider `/models` 返回或用户手填。
 - **飞书事件 scope**：bot 只有 `im:message.group_at_msg:readonly` 时，群里**必须 @ 它**才会推送事件；普通群消息永不投递。要收全部群消息需加 `im:message.group_msg`，或走私聊（`im:message.p2p_msg:readonly`）。
 - **读 CI 结果的正确命令**：`bytedcli codebase pipeline status --repo <repo> --branch <branch> --pipeline ci.yaml`。`bytedcli bits pipeline <id>` 查的是 pipeline 定义而非 run，永远返回 count 0。
+- **runConfig 热更新缺口（2026-12-20 定位）**：当前 `thread/runConfig/set` 只更新后端 runConfig，没有向订阅连接广播；Electron main 的 `setThreadRunConfig` 只改内存 `threadRuntimeById`，renderer 不刷新；非 live/未加载线程调用会 `ThreadNotFound`；state DB 的 `model`/`model_provider` 投影列也可能与 `run_config` 不同步。整体热更新需 typed 通知广播 + 非 live 持久化 + renderer 同步 + subagent 批量切换走持久化。

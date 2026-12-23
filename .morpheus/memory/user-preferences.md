@@ -11,14 +11,14 @@
 - 用户说“打开”页面或设计稿时，默认使用 Morpheus 内部浏览器，不调用系统浏览器。
 - 磁盘可用空间低于 50G 时主动清理闲置可再生缓存，保留源码、会话与验收证据、唯一符号、当前及回滚安装版本；先核活跃构建，避免清理在途缓存。每小时检查阈值。
 
-- UI design 的设计产物验证不需要浏览器：使用静态结构/资源检查与固定 reviewer 独立视觉和 contract 审查；不例行要求 CDP、CU 或 installed host 测试。真实 baseline/参考取证、用户明确要求的交互演示，以及产品实现后安装验收分开处理。
+- UI design 的设计产物验证不需要浏览器：使用静态结构/资源检查与 designer 自检；不例行要求 CDP、CU 或 installed host 测试。真实 baseline/参考取证、用户明确要求的交互演示，以及产品实现后安装验收分开处理。
 
 ## Stable Preferences
-- owner 复用纪律（2026-12-14 用户明确纠正「为啥不复用 owner 而是创建了这么多」）：每个固定 checkout 只维护**一个**长期复用的 owner thread，不得用 `spawn_agent` 反复传同一 task_name 生成带后缀的新 owner。当前固定映射：`source_workspace-dev`→`owner_dev`、`source_workspace-dev-2`→`owner_dev_2_4`、`source_workspace-dev-3`→`owner_dev_3_5`、CI→`owner_ci`；reviewer 由各自 owner 自建并长期复用（`<owner>/reviewer`）。只有当固定线程确实失效（followup 报 thread not found）时才重建一次并替换映射，重建后立刻关闭被替换的旧线程，不保留并行 owner。临时 explorer/调研也优先复用同一 owner，不另开新 thread。
+- owner 复用纪律（2026-12-14 用户明确纠正「为啥不复用 owner 而是创建了这么多」）：每个固定 checkout 只维护**一个**长期复用的 owner thread，不得用 `spawn_agent` 反复传同一 task_name 生成带后缀的新 owner。当前固定映射：`source_workspace-dev`→`owner_dev`、`source_workspace-dev-2`→`owner_dev_2_4`、`source_workspace-dev-3`→`owner_dev_3_5`、CI→`owner_ci`。只有当固定线程确实失效（followup 报 thread not found）时才重建一次并替换映射，重建后立刻关闭被替换的旧线程，不保留并行 owner。临时 explorer/调研也优先复用同一 owner，不另开新 thread。
 - 审批/求助联系人优先级：**马诗麒（mashiqi，ou_1b168ce549dfca588d3e5ac8a3cc35b7）是非必要的最后选项**——他已经帮忙批过一次 RDS 工单，明确要求「非必要尽量找其他 owner，把我的名字存入 default info」。后续需要审批人时先找 gushixin、liuqiang.06 或其他对应 owner，只有确实找不到人时才回头找他（2026-12-11 明确要求）。
 - 提审批类工单后**不要主动私聊/建群联系审批人催办**，先安静等审批流转；只有确实卡死、且用户明确同意时才去联系（2026-12-11 用户明确要求「除非必要不要私聊审批人，先等审批」）。此条优先于此前「建群找审批人」的临时做法。
-- reviewer 一律由对应的 designer / owner 自己创建和维护（`spawn_agent` 用相对 task_name，如 `reviewer`，canonical path 即为 `<parent>/reviewer`）；PM 不代建、不直接操作 child 的 reviewer，只接收 designer/owner 转达的 PASS/FAIL 结论（2026-12-07 用户明确要求）。
-- 修改产品代码时 PM 不自己定位/自己改：直接派给对应 owner，由 owner 定位、实现、自测并走 reviewer。PM 只负责判断方向、验收、合并与安装态交付（2026-12-07 用户明确要求「修改代码不要老自己定位直接让 owner 改就行了」）。PM 只在纯文档、agent 规则、memory 文件这类非产品代码上直接改。
+- **开发流程不设独立 reviewer**（2026-12-17 用户明确要求「先改下 owner 的 role 吧不需要 reviewer 了，实现好后由你来简单 review 一下」「把 review 的 agent 都删掉吧」）：不再创建、复用或委派 `<owner>/reviewer` / `@code-review`，已有 review agent 已关闭；owner 实现并自测/CI 后直接回报 PM，由 PM 做简单 review（核对 committed diff、范围、不变量、测试与残余风险）。`code-review` agent 角色文件已删除。
+- 修改产品代码时 PM 不自己定位/自己改：直接派给对应 owner，由 owner 定位、实现、自测后回报 PM。PM 只负责判断方向、简单 review、验收、合并与安装态交付（2026-12-07 用户明确要求「修改代码不要老自己定位直接让 owner 改就行了」）。PM 只在纯文档、agent 规则、memory 文件这类非产品代码上直接改。
 - 设计稿准备好或用户询问时，直接在内置 Browser 打开，不只提供链接或等用户要求打开；已有对应 tab 优先复用，不重复打开外部浏览器（2026-11-13明确要求）。
   正确做法是 `morpheus_browser` MCP 的 `open` 接受绝对本地路径；`open -a` 只会交给 Finder 默认程序，不算「打开」。用户 2026-11-25 因此两次指出未打开，属执行缺陷。
 - 产品界面和 footer 弹层保持简洁，只呈现用户需要的指标、范围与必要状态；不堆叠测量公式、内部机制或实现原理说明。TTFT/token 速率 popup 去掉长解释，精简文案并保持数值、单位与短状态对齐（2026-11-13再次明确）。
@@ -28,20 +28,20 @@
 - i18n 使用自然中文，关键专业名词和产品名保留原文，不为全中文逐词硬译；Agent、Thread、Skill、Tool、Provider、MCP、API、TTFT 等按统一术语表使用，模型/工具标识、配置键与原始内容不翻译。
 - 已批准的 UI 设计文档含图片链接时，开发 owner 直接按文档实现，不另安排 designer 交接、图片协调或例行放行；仅文档无法回答的具体歧义再协调。代码审查与必要安装验收仍由既有流程负责。
 - 直接复用既有 UI 交互的简单修复，不要一律另走设计稿/审批；用户明确要求连续 patch 像 tool 一样合成 group 时直接实现，不新增设计，逐条 patch 和原 diff 交互完整保留（2026-11-18）。
-- 只有**大的 UI 改动**才走 ui_design / 权威 review.html / reviewer PASS 门禁；复用既有组件与交互、只调整合并边界、文案、计数或单个组件的局部行为，属小改动，直接由开发 owner 实现 + 独立 code review + 安装态验收，不要拉 designer 出稿（2026-12-07 用户两次明确纠正：把 apply_patch 与 tool 合并成一组、以及把组内 apply_patch 从嵌套折叠 header 改成同级单行，都不需要 UI 设计）。PM 不要在派发小 UI 修复后再向 designer 追加设计变更要求。
-- **「不用 review」不等于「不用确认」**（2026-12-16 用户明确纠正「不是谁又把客户端 UI 改了我也没让改啊」）：即使设计稿已有 reviewer PASS、或用户说过「先自己实现打通流程 / 不用 review」，**大 UI 改动（整体视觉、配色/字体/密度体系、信息层级重排）在进入产品代码和安装版本前仍必须得到用户对该具体设计的明确确认**。豁免只针对「设计评审环节」，不针对「用户授权」。落地前若要绕开确认门禁，必须先拿到用户一句明确同意，不能把任务记录里的宽泛表述解释成授权。
+- 只有**大的 UI 改动**才走 ui_design / 权威 review.html / 用户确认门禁；复用既有组件与交互、只调整合并边界、文案、计数或单个组件的局部行为，属小改动，直接由开发 owner 实现 + PM 简单 review + 安装态验收，不要拉 designer 出稿（2026-12-07 用户两次明确纠正：把 apply_patch 与 tool 合并成一组、以及把组内 apply_patch 从嵌套折叠 header 改成同级单行，都不需要 UI 设计）。PM 不要在派发小 UI 修复后再向 designer 追加设计变更要求。
+- **「不用 review」不等于「不用确认」**（2026-12-16 用户明确纠正「不是谁又把客户端 UI 改了我也没让改啊」）：即使设计稿已自检、或用户说过「先自己实现打通流程 / 不用 review」，**大 UI 改动（整体视觉、配色/字体/密度体系、信息层级重排）在进入产品代码和安装版本前仍必须得到用户对该具体设计的明确确认**。豁免只针对「设计评审环节」，不针对「用户授权」。落地前若要绕开确认门禁，必须先拿到用户一句明确同意，不能把任务记录里的宽泛表述解释成授权。
 - 本地代理（`~/traex-responses`）只做协议转换，**不得**自带并发上限、自造 429、或对总时长设上限。遇到 429 先确认是上游返回还是本地编造；本地 `Semaphore` 闸门、`max_concurrency` 配置、`busy_error()` 已全部删除，不要再加回来（2026-12-07 用户明确要求「本地代理不要做这些乱七八糟的东西」）。
 - Runtime restart 必须可靠完成；发生失败把具体报错作为正常后续输入送到发起的 self 线程，不能只弹错误后留下不可用会话。prepare 只完成退出前必须的状态稳定与持久化，不等待整套 teardown，也不把它搬到 stop 阶段；普通连接、内存等资源交进程退出后系统回收。本次修复不得以升级 Launcher 或新增 closed-writer 机制为前提（2026-11-18）。
 - Tools Metadata 只统计当前实际提供给模型的已注册工具名称、描述、schema 等定义；instruction、角色、环境和异步上下文应计入各自语义类别，保留真实占用。未观测到定义集合与已知空集合必须区分，不将逻辑字节或估算 token 说成实际传输/精确 token。
 - 请求缓存命中率参考dsh放在composer，与composer整体布局一起设计，不放右侧Thread Analysis面板；保持输入区与usage入口一体化。
 - R203修订：附件入口用Add，先支持File；context usage比例条放composer footer，popover只覆盖composer、不侵conversation。模型选择比较provider tabs与标题分组list。缓存率按compact epoch的sum(cache)/sum(input)，compact后重置，不按turn；发request时保留此前值、不显示Requesting。缺失usage仍须明确unknown/覆盖不完整，不伪造统计。本次为设计修订，非实施批准。
 - 上下文指令刷新按变化的文件加载/发送；只改项目说明中的一个文件时，不重发其它未变文件、角色说明或skill目录，不因整份初始化快照变化而全量追加。
-- 用户要求以持续 active goal 推进代码清理优化，重点减少冗余防御编程、重复校验和复杂错误处理。以真实调用链、类型保证和状态 ownership 证明可删除性；保留外部边界校验、必要诊断与自动恢复活性，不将错误吞掉或用 panic 替代正常错误。按有界 tranche 持续审计、独立 review、验证和交付。
+- 用户要求以持续 active goal 推进代码清理优化，重点减少冗余防御编程、重复校验和复杂错误处理。以真实调用链、类型保证和状态 ownership 证明可删除性；保留外部边界校验、必要诊断与自动恢复活性，不将错误吞掉或用 panic 替代正常错误。按有界 tranche 持续审计、PM 简单 review、验证和交付。
 - 自动 Compact 的正常阈值优先使用模型服务端或显式模型配置返回的正数 `auto_compact_token_limit`，该字段本身就是绝对触发 token 数，不再额外乘比例；字段缺失时才使用 `ceil(model context_window × model_auto_compact_ratio)`，默认比例为 90%。manual Compact 与真正的 context-window exceeded recovery 仍是独立安全路径。
 - Computer Use 的 persistent virtual cursor overlay 应持续绑定并发布在 exact target window 的紧邻上层，不以目标 app/window 是否 frontmost 为绘制门槛；后台时由 macOS 正常窗口层级自然遮挡，用户切回目标 app/window 后无需新 action 自动看到最后逻辑位置。不得自动 activate/raise、使用全局置顶 overlay、移动真实系统鼠标或走坐标 fallback。
 - Morpheus 自身源码的主 checkout 固定为 `~/.morpheus/source_workspace`；普通开发 worktree 固定使用相邻的 `source_workspace-dev`、`source_workspace-dev-2`、`source_workspace-dev-3`，后续构建也从这套 checkout 执行，不再使用 `~/Projects/my-codex*`。
-- 产品改动要选择合适的构建重启时机：重大 bugfix、重大 feature、Launcher/runtime/安装恢复链路改动，或需要真实安装态验收的修改，应从 `~/.morpheus/source_workspace` 立即构建 Launcher 期望的完整 Runtime Capsule并 full restart；低风险小修复不必每次单独重启，可以记录后与后续改动批量交付。必须区分“已 merge”和“已安装生效”，并持续记录待交付 commit 与当前 installed release。纯文档/协作规则修改无需构建重启。
-- 普通 dev checkout 的 owner 阶段不要求 release 构建；涉及 Rust/app-server/backend 启动路径时，owner 只需跑相关 focused tests 和 debug 后端编译（例如 `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`）。release build、完整 Runtime Capsule 构建、full restart 和安装态 self-debug 验证由 PM 在合并 canonical main 后负责。
+- 产品改动要选择合适的构建重启时机：重大 bugfix、重大 feature、Launcher/runtime/安装恢复链路改动，或需要真实安装态验收的修改，合并 canonical main 后应立即触发 Bits `morpheus capsule` pipeline（`.codebase/pipelines/capsule.yaml`，manual，arm64 macOS 集群）构建 Launcher 期望的完整 Runtime Capsule，下载制品安装并 full restart；低风险小修复不必每次单独重启，可以记录后与后续改动批量交付。必须区分“已 merge”和“已安装生效”，并持续记录待交付 commit 与当前 installed release。纯文档/协作规则修改无需构建重启。
+- 编译与测试一律走 Bits CI（`morpheus ci`），owner 和 PM 都不在本地跑 cargo/pnpm 编译测试；完整 Runtime Capsule 构建也由 Bits CI 的 `morpheus capsule` pipeline 完成，PM 负责合并 canonical main 后触发该 pipeline、下载制品、安装激活（select-candidate + request_runtime_restart）和安装态 self-debug 验证。
 - 涉及 Morpheus 客户端、前端 UI、Browser/Terminal 或用户可见安装态行为的修复，Runtime Capsule 重启后使用 `self-debug` 验收：网页使用所属线程 Browser MCP，客户端 UI 使用 Computer Use，版本与日志只读检查；禁止 App 级 CDP。发现问题继续修复，不把“已 merge / 已构建 / 已重启”当成完成。
 - 预期 Runtime Capsule 重启恢复提示只应防止为了同一个已完成 restart 请求连续重复调用 `request_runtime_restart`；如果后续又完成新的代码修改或需要交付新的 Runtime Capsule，应按正常构建交付规则继续调用 restart。
 - Morpheus 的 runtime、transport、agent lifecycle 和状态机改动必须把“让模型持续运行”作为最高级产品原则。安全性、持久化或一致性增强不能通过把原本可恢复/retryable 的路径改成 terminal error、静默停 turn 或要求用户手工重发来实现；应优先自动恢复、持久化重试、transport fallback、降级和 typed reconciliation。只有用户明确取消，或存在无法安全自动推进的明确 non-retryable 错误/外部副作用歧义时才可停止；停止时也必须保留 durable 状态、原因和可继续/接管入口。替换既有自动恢复路径时，新的恢复闭环必须与保护性限制一起交付和安装验收，不能让安装版本停留在“旧恢复已禁用、新恢复尚未生效”的中间状态。
@@ -55,15 +55,14 @@
 - **读 CI 结果的唯一正确命令**：`bytedcli codebase pipeline status --repo <repo> --branch <branch> --pipeline ci.yaml`，输出含 Run ID / Run Status / **Commit sha** / 每个 step 状态。不要用 `bytedcli bits pipeline <id>`——那个查的是 pipeline 定义而不是 run，永远返回空（这是之前误以为「拿不到 CI 结果」而转本地跑的真实原因）。
 - CI 的 Rust job 已是 8 core / 32G（cgroup 800000 100000），无需再申请 ResourceCombo；`rust-target` 单一固定 key 缓存命中约 4GiB、restore 约 114s（2026-12-04）。
 - CI 的自动门禁在功能分支与 main 都要有：`main` 是 merge-only（只允许 `merge_commit`），Bits 把「MR 合并到目标分支」投递为 **`submit`** 事件而不是 `push`，所以 `ci.yaml` / `mcp-servers.yaml` 的 `trigger.change.types` 必须含 `submit`（当前为 `create/push/update/submit`，block 列表写法；inline flow 列表会把 submit 静默丢掉）。不要再尝试用 `branches: ['!main']` 关闭 main，也不要假设 main 直推会触发 `push`。
-- 实测（2026-12-07 03:1x）main 上的 submit 触发**不可靠**：`ci.yaml` 在 main 上总共只有 1 个 submit run（`1267851132162` @ `30793287b0`，正是改 trigger 的那次 merge），之后 `d1c2ba4987` / `5c51845fea` / `9e19a6f699` 三次 main merge 都没有产生 run（`runs list --branch main --file ci.yaml` 最新仍停在 `30793287b0`）。已排除分支过滤（`branches: ['!main']` 早已移除）与缺 submit 两种解释。结论：不要为了「让 main 触发」再改 trigger；分支 CI 是唯一可靠自动门禁，main 侧以 PM 本地完整 Capsule 构建 + 安装态验收为准，main run 只当作可遇不可求的补充。
-- CI 只挡「会破坏 main 的错误」，不做全量门禁：只跑 `cargo check --all-targets`、前端 `tsc`、前端单测 + renderer build；不跑全量 `cargo test`、clippy/fmt、release 构建、Capsule、macOS 测试。新增 CI 步骤必须能说明「不加会漏掉什么错误」。CI 目标时间 ≤5 分钟，要权衡开发时间，不能要求太全面（2026-12-04）。
-- Runtime Capsule **不在 CI 构建**，由 PM 在本地 macOS 构建、下载安装与验收。原因：Capsule 必须 arm64 macOS（脚本硬编码 `--arch=arm64`、Swift helper 需 swiftc 原生编译），Bits 公共 macOS 池是 Intel，arm64 Tron 环境 `tron.macOS_applesilicon.nvm` 需平台开通且当前无权限（2026-12-04）。
+- 实测（2026-12-07 03:1x）main 上的 submit 触发**不可靠**：`ci.yaml` 在 main 上总共只有 1 个 submit run（`1267851132162` @ `30793287b0`，正是改 trigger 的那次 merge），之后 `d1c2ba4987` / `5c51845fea` / `9e19a6f699` 三次 main merge 都没有产生 run（`runs list --branch main --file ci.yaml` 最新仍停在 `30793287b0`）。已排除分支过滤（`branches: ['!main']` 早已移除）与缺 submit 两种解释。结论：不要为了「让 main 触发」再改 trigger；分支 CI 是唯一可靠自动门禁；main 合并后需要手动触发 `morpheus capsule` pipeline 构建 Capsule 并做安装态验收，main `morpheus ci` run 只当作可遇不可求的补充。
+- `morpheus ci` 只挡「会破坏 main 的错误」，不做全量门禁：只跑 `cargo check --all-targets`、前端 `tsc`、前端单测 + renderer build；不跑全量 `cargo test`、clippy/fmt、release 构建、macOS 测试。新增 CI 步骤必须能说明「不加会漏掉什么错误」。CI 目标时间 ≤5 分钟，要权衡开发时间，不能要求太全面（2026-12-04）。Capsule 打包是单独的 manual pipeline `morpheus capsule`（`.codebase/pipelines/capsule.yaml`），不在 `morpheus ci` 里。
+- Runtime Capsule **在 CI 构建**（2026-12-21 用户纠正）：由 Bits manual pipeline `morpheus capsule`（`.codebase/pipelines/capsule.yaml`，bitscloud-onesite-mac Apple Silicon arm64 集群，`python3.11.3:1.2` 镜像）打包并上传 artifact；PM 合并 main 后手动触发（`bytedcli codebase pipeline run --repo sia/sia-code-agent --branch main --pipeline 'morpheus capsule'`），下载 artifact、解包到 `~/.morpheus/runtime-launcher/incoming/<activationId>`、MorpheusLauncher `select-candidate` + `request_runtime_restart` 并安装态验收。PM 不再默认在本地跑 `pnpm package:root-worker-prototype:mac:capsule`（仅 CI 不可用且用户同意时作为备选）；本地 `codex-rs/target` 等编译产物不要长期保留。
 - 代码已托管到公司仓库 `sia/sia-code-agent`（remote `sia`），并配置 Bits CI（`.codebase/pipelines/ci.yaml`，pipeline `morpheus ci`）。CI 全绿后它是 owner 的默认验证入口：owner 推分支等 CI，不再本地跑 `cargo check`/`cargo test`/`pnpm test`/`tsc`；仅 CI 覆盖不到的场景（macOS computer-use、安装态）才本地补跑。CI 由专职 `owner_ci` 维护，产品 owner 不顺手改 CI。不考虑与上游同步，这是独立产品（2026-12-04）。
 - CI 不跑 computer-use 相关测试（`apps/root-worker-prototype/electron/computerUse*.test.cjs`），仅在 CI 执行侧排除，测试文件本身保留（2026-12-04）。
 - 多个 CI run 并发时缓存不得互相覆盖：`actions/cache` 的 save key 必须 per-commit 不可变（如 `rust-target-<branch>-<lockhash>-<shortsha>`），恢复靠前缀 `restore_keys`；不要用全局兜底 key（2026-12-04）。
 - 不要把 `dev` checkout 的改动文件手工复制、覆盖或 apply 回主仓库代替 merge。
 - 固定 owner 空闲时不要主动关闭；后续同一 checkout 优先直接续用 `followup_task`，只有 thread 不可用时才重建。
-- 固定 owner 的 reviewer 也应长期复用：每个 owner 使用同一个 `<owner>/reviewer` child，不要每个任务或每轮 review 新建 reviewer。
 - 对 subagent 交互不要频繁查看状态或发送催促；大多数情况下派发后等待 subagent 完成通知即可，除非用户明确询问状态、存在超时/阻塞风险，或需要处理已到达的完成通知。
 - `.morpheus/memory/pm-progress.md` 只保留最近半个月左右的活跃/近期进度和当前约束；更早的完成记录和过期 known issues 归档到 `.morpheus/memory/pm-progress-archive/`，通过目录 index 管理。PM 必须及时归档，不能等 live progress 膨胀到几千行；完成高频任务、批量合并或发现文件明显变长时，应在同轮或下一次交接前瘦身归档。
 - 我们自己的 agent/runtime 产品名定为 Morpheus；外部官方 Codex provider 仍称 `codex_cli` / external Codex CLI provider。
@@ -86,7 +85,7 @@
 ## Working Style
 - 性能优化默认优先小而局部的高收益改动，避免大规模重构或上千行 diff；大改动须单独论证必要性、风险和收益上限，已有大 diff 建议拆成多个小 MR。每个热点最终报告必须记录改动规模（文件数与增删行数）。
 - 优先直接修改代码或文档，不要只停留在分析。
-- 对当前项目的 PM/owner 协作规则，应遵循 `.morpheus/agents/project-pm.agent.md`。
+- 对当前项目的 PM/owner 协作规则，由各 thread 的持久化 role（update_role 维护）承载；`.morpheus/agents/*.agent.md` 已于 2026-12-23 按用户要求删除，不再从仓库文件扫描角色规则。
 - 工作过程中如果识别到新的稳定用户偏好或长期项目事实，应通过对应维护 skill 分别更新 `.morpheus/memory/user-preferences.md` 和 `.morpheus/memory/project-understanding.md`；不在配置中注册 instruction_files，也不放入 instructions 目录。
 - 用户明确稳定的项目规范或工作偏好后，应及时同步到相应 memory，并同步检查 PM/owner agent 规则是否需要一致更新；不能只留在当前 conversation、临时 progress 或一次性 owner brief 中。
 - 以后开发新功能前要先说清楚实现方式；如果需求、语义边界或实现细节有不清楚的地方，先问清楚再推进。
@@ -98,13 +97,13 @@
 - R203最新：Add仅加号图标按钮、不显示文字；空composer初始高度降低，随内容/附件增长；取消专门窄版设计，最小宽度以真实控件完整显示为准，560px只是待测假设。
 - 协作分工：每个worktree独立开发，owner自行完成开发、review、测试和构建（含Cargo），完成后通知PM。不要Node/Cargo槽、逐阶段重复申请/确认；仅真实阻塞、范围变化或冲突升级。PM处理完成通知、验收合并，安装和重启只由PM负责。
 - 用户要求删除build-morpheus skill，后续不再使用该skill；构建仍由各owner自主负责，PM负责安装和重启。
-- 最新分工覆盖此前构建owner说法：完整Capsule只由PM构建、安装和重启；普通worktree开发测试/Cargo/前端构建仍由owner自主，完成后通知PM，不增加日常审批。
-- 开发owner必须亲自实现，不使用subagent或外部agent分包开发；固定reviewer只独立审查、不代写，允许明确只读研究。PM仍按固定worktree分派独立owner任务。
+- 最新分工覆盖此前构建owner说法：完整Capsule由 CI `morpheus capsule` pipeline 构建，PM 负责触发、下载、安装激活（select-candidate + request_runtime_restart）与验收；owner 与 PM 均不在本地做 cargo/pnpm 编译测试（一律走 Bits CI）。
+- 开发owner必须亲自实现，不使用subagent或外部agent分包开发；subagent 只允许明确只读研究。PM仍按固定worktree分派独立owner任务，并在 owner 完成后做简单 review。
 - Provider 模型容量参数（context window / max context window / auto compact limit）只保留**一份**配置，不要做 Provider 默认 / 目录值 / User override 的分层合成，也不要在 UI 出现 Inherited、Override、effective、also in User config 这类概念。用户要的是直接编辑、直接保存的单一事实。
 - 用户明确要求：以后让 PM 或 agent 打开设计稿/HTML 预览时，必须用内部 Morpheus Browser（`mcp__morpheus_browser__browser` 打开本地文件路径），不要用系统默认 `open`。
 - Terminal 面板 manager 视图**不要**显示标题与 tabs 之间那条“运行中命令 / Live Commands”条（`.terminal-live-commands`）。这是用户反复提出的冗余 UI，删除后不得以替代入口或状态解释补回。
 - Terminal 面板标题显示“终端 / Terminal”，**不要**显示 `fish` / `zsh` / `bash` 等 shell 可执行文件名；模型执行的命令 tab 仍显示命令文本。
-- 已通过 reviewer PASS 的设计稿不等于已实现。派发实现前必须核对代码现状（设计目录里的状态可能是 `design_complete_awaiting_user_approval` 而代码仍保留旧 UI）；用户重复提出的问题应先查是否卡在“设计已过、实现未派”。
+- 已通过自检并获用户确认的设计稿不等于已实现。派发实现前必须核对代码现状（设计目录里的状态可能是 `design_complete_awaiting_user_approval` 而代码仍保留旧 UI）；用户重复提出的问题应先查是否卡在“设计已过、实现未派”。
 - 派发任务时，`followup_task` 的 `content` 必须是结构化 parts 数组（`[{"type":"text","text":...}]`），不能传 JSON 字符串；调用报解析失败必须立即补发并确认送达，不能因为下一条用户消息换了话题就当作没发生。派发完成的判据是目标确认收到，不是“我调用了工具”。
 - 这条已在 2026-11-24 复发过一次：写长 brief 时正文里带大量反引号、引号和中文标点，很容易整段被当成字符串塞进 `content`。写长消息后先自检 `content` 是数组、每个元素有 `type`/`text` 两个键，再发；报 `expected a sequence` 就是同一个错误，立刻重发而不是换个说法绕开。
 - 任务面板及其他 UI 不要放说明性/解释性文案（例如「看板数据只读；你在这里输入的内容会作为消息发给模型处理」「客户端存储 · 实时快照」「新任务会进入待处理，之后由模型推进状态」这类）。界面只呈现必要信息与可操作控件，不解释系统如何工作；后续新增 UI 默认也不加此类文案。
@@ -113,7 +112,24 @@
 - 日志噪声治理不是批量降级：每一项必须先判定是「有意采样」还是「真实缺陷」，只有前者才降级别；真实失败（HTTP 429/5xx、schema rejection、超时、tool 丢弃）级别不得降低。去重必须是进程级（同 manifest 路径+原因只报一次）。
 - 切换/重置 owner 的 checkout 前，若 `git status` 非空，必须先 `git diff` 看清内容并确认归属；禁止用 `git checkout -- .`、`git reset --hard`、`git clean -fd` 清理 owner 工作区。应保留的改动先 stash 或提交再操作。2026-11-27 PM 在 dev checkout 上因此丢弃过一个未归档改动（后证实与已提交内容一致，未造成实际损失），但流程本身错误。
 
-- 构建/重编译（Capsule、cargo release 等）要低优先级运行，避免拖慢用户机器：优先 `nice -n 15` 或限制 `CARGO_BUILD_JOBS`；用户反馈 2026-11-30 构建期间机器明显卡顿（load 61，rustc 300%+ CPU）。
+- 若确需本地编译（仅 CI 不可用的备选，需用户同意），要低优先级运行，避免拖慢用户机器：优先 `nice -n 15` 或限制 `CARGO_BUILD_JOBS`，用完清理 `codex-rs/target`；用户反馈 2026-11-30 构建期间机器明显卡顿（load 61，rustc 300%+ CPU）。
 
 - 代码去品牌化已定方案（2026-12-01）：直接去掉 codex 前缀（`CodexTurn`→`Turn`、`codex-app-server`→`app-server`），不换成 Morpheus/RootWorker 等新品牌名；范围包含 crate 名整体重命名与全仓 `use` 重写，不只是类型名。必须等当前在途功能（code-mode yield/wait 删除、external agent 运行时删除、exec cell 事件 UI）全部合并后再开始，不并行。保留 `CODEX_HOME`、provider id `codex`、`gpt-*-codex` 模型名、`.codex-plugin` 格式、跨进程 env、已上报遥测名、`codex_cli_rs` originator。
 - 本机内存紧张（2026-12-01 实测 free 曾降到 4 页 / 约 65MB），并发 cargo 编译或全量测试会被 jetsam SIGKILL。跑 workspace 级测试必须 `CARGO_BUILD_JOBS=2` + `--test-threads=2`，且不要同时开多个 cargo 进程。
+- 2026-12-19 用户明确要求：provider 会限流，同一时间最多派发 3 个 agent 任务；并行时按 3 槽位分批/排队，前面完成后才补派。
+- 左侧 Agent Tree 设计（2026-12-20 用户明确）：优先做设计；按 parent→child 纯树结构展示，节点标签压缩成一行，长名截断+tooltip；不要「已完成/运行中」这类状态分组或状态分类；必须由 ui_design 出唯一权威设计并等用户明确确认后才派实现。
+- spawn_agent / followup_task 失败展示（2026-12-20 用户明确）：失败时不要显示失败卡片，降级显示一个失败的普通 tool item。
+- 重试状态清理（2026-12-20 用户反馈）：compact 后不应继续显示上一轮的重试提示。
+- 左侧 Agent Tree 去 agent role（2026-12-20 用户明确）：树里不要显示 agent role / roleDescription / agent type 作为副标题，节点只保留单行线程名。
+- 左侧 Agent Tree 最终形态（2026-12-20 用户明确，覆盖此前「保留状态显示」）：参考 VS Code 文件树，每节点单行只保留展开箭头 + 名称；不要 robot icon、不要状态点/状态文字、不要右侧 subagent 计数；竖线从展开箭头正下方开始并带短横肘线，折叠/展开后几何还原必须正确；所有 thread item hover 时右侧都要显示删除按钮（本地 root 走 archiveRootThread、subagent 走 deleteAgent；云端暂无删除 API）。
+- 本地与云端新建 popup（2026-12-20 用户明确）：外框必须同样大小的居中 popup，不铺满窗口，内部 UI 各自不同；当前统一 600px 宽、max-height 720px、内部滚动。
+- 云端新建向导（2026-12-20 用户明确）：点取消立即关闭不弹确认；网页端与客户端都去掉「初始指令」字段；绑定飞书 bot 步骤可跳过；客户端绑定飞书 bot 不要让用户手填 appId/appSecret，直接打开网页授权流程，并支持扫二维码（网页 console 已支持自动开授权页 + 内联二维码）。
+- 云端登录配置页（2026-12-20 用户要求）：把云端登录/账号状态做到配置页（Config）里，由 ui_design 先按真实 baseline 出设计，等用户明确确认后再派实现。
+- 模型可见工具归属（2026-12-20 用户明确）：`list_models` / `set_model` 改为后端内置工具，只作用于当前 agent 自己（当前 thread），不提供 threadId 改其它 subagent；跨 agent 由父 agent 用 `followup_task` 让子 agent 自己查询/修改模型（TAE 各沙箱模型不同）。
+- `model/list` 远端权威（2026-12-20 用户明确）：以远端 provider `/models` 为准；远端存在但本地 `model_options` 有参数配置（如 context_window）时保留并合并本地配置；远端成功且非空时，本地该 provider 的 `model_options` 中已不存在于远端的模型记录要真实删除（失败/离线/空列表不删，不动其它 provider/顶层格式，active model 保留兜底）。
+- **Runtime Capsule 在 CI 构建（2026-12-21 用户纠正）**：Capsule 制品由 Bits pipeline `.codebase/pipelines/capsule.yaml`（「morpheus capsule」，manual 触发，bitscloud-onesite-mac arm64）构建；main 合并后用 `bytedcli codebase pipeline run --repo sia/sia-code-agent --branch main --pipeline 'morpheus capsule'` 触发，完成后 `bytedcli codebase pipeline artifacts download` 下载、解包到 runtime-launcher incoming、select-candidate + request_runtime_restart 并验收。不要默认在本地跑 `pnpm package:root-worker-prototype:mac:capsule`（本地构建仅作 CI 不可用时的备选，需用户同意）。
+- **UI 不放说明文字（2026-12-21 用户再次强调「以后都不要把说明文字写到ui上啊」）**：界面只呈现必要标签、控件、状态；不要把实现细节/后端能力说明/解释段落（如「调用 spawn_instance 创建沙箱实例…」「当前中心服务还没有 stop / delete 工具…」「tool 审计抽屉里的 capturedBounded 提示」）写到 UI 上；能用 icon 表达的动作就用 icon（aria-label/title 保留）。
+- **创建流程也不放说明文字（2026-12-22 用户再次强调「为啥创建流程还是一堆说明文字啊 我不是说不要吗」）**：本地新建 Thread 弹窗、云端新建 Agent 向导（客户端 + 控制面网页）都只保留字段 label、控件、步骤条、按钮、错误/状态提示；不要 subtitle、hint、note、示例 placeholder、aside「将会创建什么」说明块。
+- **消息/文本容器里长 token 不得溢出 cell（2026-12-22 用户反馈「还会出现文字超出cell的情况」）**：Markdown 内容（列表项/段落/code）必须 overflow-wrap: anywhere 换行，不冲出气泡被裁。
+- **配置页面（2026-12-21 用户要求）**：不要每项都挂「移除覆盖」按钮；有默认值的配置直接在下拉选项里标注哪个是 default（默认项标注「默认/default」），未覆盖时直接选中默认项。
+- **云端 agent 删除（2026-12-21 用户要求）**：云端 agent 也支持删除，和本地一样 hover 行尾出现删除按钮；必须鉴权，只能删自己创建的（控制面 DELETE /api/instances/{id} require_session + owner 校验）。

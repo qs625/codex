@@ -380,3 +380,4 @@
 - [R299 unified open icons installed](round299-installed.md):073c0ec0/source9e51dd277, all3surfaces actual SVG/title/aria/28px verified; no persistent label.
 - [R301 Annotate visibility installed](round301-installed.md):bb28827a/sourcef3e8b0795, opacity/new ordinal/source activation and pending guard; exact integrity and limited live entry checks.
 - [R302–304 installed and research](round302-304-installed.md):6b138394/source55687a92b, lifecycle metadata/stream opening fixes, actual Browser layout and static Codex MCP findings.
+- [2026-12-10 至 2026-12-18 云端控制面、客户端 UI 与 Capsule 交付](2026-12-10-18-cloud-and-client.md)：原样归档 12-10 至 12-18 记录（TAE 沙箱接入、云部署 1.0.0.x、账号/BYOK、Capsule 20–35、Tranche 1–61 前期、UI 重设计）；当前队列在 ../pm-progress.md，旧安装版本与授权不作当前依据。
