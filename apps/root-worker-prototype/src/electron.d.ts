@@ -207,16 +207,6 @@ declare global {
         path: string;
       }) => Promise<{ path: string; content: string }>;
       writeWorkspaceConfig: (payload: ConfigWorkspaceWriteParams) => Promise<ConfigWorkspaceWriteResult>;
-      batchWriteConfig: (payload: {
-        edits: Array<{
-          keyPath: string;
-          value: unknown;
-          mergeStrategy: "replace" | "upsert";
-        }>;
-        filePath?: string | null;
-        expectedVersion?: string | null;
-        reloadUserConfig?: boolean;
-      }) => Promise<unknown>;
       readAccount: (payload?: { refreshToken?: boolean }) => Promise<unknown>;
       getAndroidConnectionInfo: () => Promise<AndroidConnectionInfo>;
       startAccountLogin: (

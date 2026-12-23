@@ -9,51 +9,19 @@ import {
   applyAndroidConnectionInfoDraft,
 } from "./SettingsPanel";
 
-test("config load and save share one settings state applier", () => {
+test("SettingsPanel stays embedded-only and reads forced_login_method from config/read", () => {
   const source = readFileSync(
     new URL("./SettingsPanel.tsx", import.meta.url),
     "utf8",
   );
-  const applyStart = source.indexOf("  function applyConfigState(");
-  const loadStart = source.indexOf("    async function loadConfig()");
-  const saveStart = source.indexOf("  async function saveSettings()");
-  const updateDraftStart = source.indexOf("  function updateDraft(");
-
-  assert.notEqual(applyStart, -1);
-  assert.notEqual(loadStart, -1);
-  assert.notEqual(saveStart, -1);
-  assert.notEqual(updateDraftStart, -1);
-
-  const applySource = source.slice(applyStart, loadStart);
-  const loadSource = source.slice(loadStart, saveStart);
-  const saveSource = source.slice(saveStart, updateDraftStart);
-
-  for (const setter of [
-    "setFields",
-    "setProviderRegistry",
-    "setModelOptions",
-    "setConfigInventory",
-    "setResourceOverview",
-    "setUserConfigPath",
-    "setUserVersion",
-    "setForcedLoginMethod",
-  ]) {
-    assert.equal(
-      source.match(new RegExp(`${setter}\\(state\\.`, "g"))?.length,
-      1,
-    );
-    assert.match(applySource, new RegExp(`${setter}\\(state\\.`));
-  }
-  assert.match(
-    loadSource,
-    /applyConfigState\(buildSettingsConfigState\(response\)\)/,
-  );
-  assert.match(
-    saveSource,
-    /applyConfigState\(buildSettingsConfigState\(nextRead\), \{[\s\S]*userConfigPath: response\.filePath,[\s\S]*userVersion: response\.version/,
-  );
-  assert.doesNotMatch(loadSource, /setUserConfigPath|setUserVersion/);
-  assert.doesNotMatch(saveSource, /setUserConfigPath|setUserVersion/);
+  assert.doesNotMatch(source, /accountOnly/);
+  assert.doesNotMatch(source, /onClose/);
+  assert.doesNotMatch(source, /batchWriteConfig/);
+  assert.doesNotMatch(source, /settings-layer/);
+  assert.match(source, /window\.codexDesktop\.readConfig\(/);
+  assert.match(source, /resolveForcedLoginMethod\(response\)/);
+  assert.match(source, /window\.codexDesktop\.subscribe\(/);
+  assert.match(source, /\}, \[\]\);/);
 });
 
 test("embedded provider controls honor forced_login_method", () => {

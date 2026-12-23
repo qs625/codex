@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { localeStore } from "../i18n";
-import { setCloudAuthStatusForTests } from "../lib/useCloudAuthStatus";
+import { setCloudAuthStatus } from "../lib/useCloudAuthStatus";
 import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -1611,7 +1611,7 @@ test("SidebarPanel tab buttons and new-thread button invoke their callbacks", ()
 });
 
 test("SidebarPanel cloud tab shows the signed-out state and account entry when not logged in", () => {
-  setCloudAuthStatusForTests({ state: "loggedOut", username: null });
+  setCloudAuthStatus({ state: "loggedOut", username: null });
   const markup = renderSidebar(makeLocalSidebar(), {
     sidebarTab: "cloud",
     cloudAgentGroup: <div data-cloud-group="true">cloud rows</div>,
@@ -1629,7 +1629,7 @@ test("SidebarPanel cloud tab shows the signed-out state and account entry when n
 test("SidebarPanel cloud tab renders the cloud tree and account status when logged in", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   localeStore.setPreference("zh-CN");
-  setCloudAuthStatusForTests({ state: "loggedIn", username: "马诗麒" });
+  setCloudAuthStatus({ state: "loggedIn", username: "马诗麒" });
   try {
     const markup = renderSidebar(makeLocalSidebar(), {
       sidebarTab: "cloud",
@@ -1641,7 +1641,7 @@ test("SidebarPanel cloud tab renders the cloud tree and account status when logg
     assert.match(markup, /aria-label="新建云端 Agent"/);
     assert.doesNotMatch(markup, /class="sidebar-cloud-signed-out"/);
   } finally {
-    setCloudAuthStatusForTests({ state: "loggedOut", username: null });
+    setCloudAuthStatus({ state: "loggedOut", username: null });
     localeStore.setPreference(previousLocale);
   }
 });

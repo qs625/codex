@@ -5,7 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
 import { cloudLoginErrorMessage } from "../lib/cloudLogin";
-import { setCloudAuthStatusForTests } from "../lib/useCloudAuthStatus";
+import { setCloudAuthStatus } from "../lib/useCloudAuthStatus";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 const { ConfigAccount } = await import("./ConfigAccount");
@@ -13,7 +13,7 @@ const { ConfigAccount } = await import("./ConfigAccount");
 test("ConfigAccount renders the signed-out card with a primary sign-in button", () => {
   const previous = localeStore.getSnapshot().preference;
   localeStore.setPreference("zh-CN");
-  setCloudAuthStatusForTests({ state: "loggedOut", username: null });
+  setCloudAuthStatus({ state: "loggedOut", username: null });
   try {
     const markup = renderToStaticMarkup(<ConfigAccount />);
     assert.match(markup, /<h2[^>]*>云端账号<\/h2>/);
@@ -27,7 +27,7 @@ test("ConfigAccount renders the signed-out card with a primary sign-in button", 
 });
 
 test("ConfigAccount renders the signed-in card with initial avatar and sign-out action", () => {
-  setCloudAuthStatusForTests({ state: "loggedIn", username: "alice" });
+  setCloudAuthStatus({ state: "loggedIn", username: "alice" });
   try {
     const markup = renderToStaticMarkup(<ConfigAccount />);
     assert.match(markup, /config-account-avatar signed-in/);
@@ -38,7 +38,7 @@ test("ConfigAccount renders the signed-in card with initial avatar and sign-out 
     // Never leak session/connection details.
     assert.doesNotMatch(markup, /session|ticket|jwt/i);
   } finally {
-    setCloudAuthStatusForTests({ state: "loggedOut", username: null });
+    setCloudAuthStatus({ state: "loggedOut", username: null });
   }
 });
 

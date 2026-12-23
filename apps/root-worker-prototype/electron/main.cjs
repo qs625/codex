@@ -1831,7 +1831,6 @@ ipcMain.handle("codex:bootstrap", async () => {
       cwd: payload?.cwd ?? null,
     }),
   ],
-  ["codex:batchWriteConfig", "config/batchWrite", (payload) => payload],
   [
     "codex:readAccount",
     "account/read",
