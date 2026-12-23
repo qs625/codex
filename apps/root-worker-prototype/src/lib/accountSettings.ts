@@ -133,6 +133,84 @@ export function pendingLoginFromResponse(
   return null;
 }
 
+const AUTH_ERROR_MAX_CHARS = 240;
+
+/**
+ * Turns an auth action failure into a short, user-facing line.
+ *
+ * app-server returns actionable messages for account/login and account/logout
+ * failures (e.g. "ChatGPT login is disabled. Use API key login instead.").
+ * Those reach the renderer wrapped in JSON-RPC / Electron IPC prefixes, so pull
+ * out the server message and keep only the first line, bounded in length. If
+ * there is no usable message, fall back to the caller's localized copy.
+ */
+export function authActionErrorText(error: unknown, fallback: string): string {
+  const raw = rawErrorMessage(error);
+  if (!raw) {
+    return fallback;
+  }
+  const firstLine = raw.split(/\r?\n/, 1)[0]?.trim() ?? "";
+  const stripped = stripErrorPrefixes(firstLine);
+  if (!isUserFacingAuthMessage(stripped)) {
+    return fallback;
+  }
+  return stripped.length > AUTH_ERROR_MAX_CHARS
+    ? `${stripped.slice(0, AUTH_ERROR_MAX_CHARS - 1).trimEnd()}…`
+    : stripped;
+}
+
+/**
+ * Only surface messages that read like server-authored copy. Raw sentinels and
+ * machine tokens (single word, URLs, stack frames) would leak internals into
+ * the UI, so those fall back to the localized copy instead.
+ */
+function isUserFacingAuthMessage(message: string): boolean {
+  if (!message || !/\s/.test(message)) {
+    return false;
+  }
+  if (/:\/\//.test(message) || /\bhttps?\b/i.test(message)) {
+    return false;
+  }
+  if (/^\s*at\s|stack\s*:|traceback/i.test(message)) {
+    return false;
+  }
+  return true;
+}
+
+function rawErrorMessage(error: unknown): string {
+  if (typeof error === "string") {
+    return error;
+  }
+  if (error && typeof error === "object") {
+    const record = error as { rpcMessage?: unknown; message?: unknown };
+    if (typeof record.rpcMessage === "string" && record.rpcMessage.trim()) {
+      return record.rpcMessage;
+    }
+    if (typeof record.message === "string") {
+      return record.message;
+    }
+  }
+  return "";
+}
+
+function stripErrorPrefixes(message: string): string {
+  let current = message;
+  // Unwrap the Electron IPC envelope ("Error invoking remote method 'x': Error: …")
+  // and the app-server JSON-RPC wrapper ("app-server request failed (-32600): …").
+  for (let depth = 0; depth < 4; depth += 1) {
+    const next = current
+      .replace(/^Error invoking remote method '[^']*':\s*/i, "")
+      .replace(/^Error:\s*/i, "")
+      .replace(/^(?:remote )?app-server request failed \([^)]*\):\s*/i, "")
+      .trim();
+    if (next === current) {
+      break;
+    }
+    current = next;
+  }
+  return current;
+}
+
 function accountLabel(account: Account) {
   switch (account.type) {
     case "apiKey":

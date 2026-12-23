@@ -7,6 +7,7 @@ import { ApplicationSettings } from "./ApplicationSettings";
 import { CopyIcon, RefreshIcon } from "./icons";
 
 import {
+  authActionErrorText,
   pendingLoginFromResponse,
   resolveOpenAiAuthState,
   resolveOpenAiProviderAuthState,
@@ -398,8 +399,10 @@ export function SettingsPanel({
       setApiKeyDraft("");
       setNotice(() => () => configT("apiKeyConnected"));
       await loadAccount();
-    } catch {
-      setAuthError(() => () => configT("openaiAuthenticationFailed"));
+    } catch (error) {
+      setAuthError(() => () =>
+        authActionErrorText(error, configT("openaiAuthenticationFailed")),
+      );
     } finally {
       finishAuthMutation();
     }
@@ -436,8 +439,10 @@ export function SettingsPanel({
         await window.codexDesktop.openLink(nextPending.authUrl);
         setNotice(() => () => configT("openedChatgptSigninInYourBrowser"));
       }
-    } catch {
-      setAuthError(() => () => configT("openaiAuthenticationFailed"));
+    } catch (error) {
+      setAuthError(() => () =>
+        authActionErrorText(error, configT("openaiAuthenticationFailed")),
+      );
     } finally {
       finishAuthMutation();
       startingLogin.current = false;
@@ -459,8 +464,10 @@ export function SettingsPanel({
       setPendingLogin(null);
       setNotice(() => () => configT("openaiSigninCanceled"));
       await loadAccount();
-    } catch {
-      setAuthError(() => () => configT("cancelLoginFailed"));
+    } catch (error) {
+      setAuthError(() => () =>
+        authActionErrorText(error, configT("cancelLoginFailed")),
+      );
     } finally {
       finishAuthMutation();
     }
@@ -476,8 +483,10 @@ export function SettingsPanel({
       setPendingLogin(null);
       setAuthError(null);
       await loadAccount();
-    } catch {
-      setAuthError(() => () => configT("signOutFailed"));
+    } catch (error) {
+      setAuthError(() => () =>
+        authActionErrorText(error, configT("signOutFailed")),
+      );
     } finally {
       finishAuthMutation();
     }
@@ -488,9 +497,11 @@ export function SettingsPanel({
     beginAuthMutation();
     try {
       await window.codexDesktop.logoutAccount();
-    } catch {
+    } catch (error) {
       finishAuthMutation();
-      setAuthError(() => () => configT("switchAccountFailed"));
+      setAuthError(() => () =>
+        authActionErrorText(error, configT("switchAccountFailed")),
+      );
       return;
     }
 
