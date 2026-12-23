@@ -135,7 +135,10 @@ fn validate_listen_addr(addr: &str) -> anyhow::Result<SocketAddr> {
     let Some(first) = resolved.first().copied() else {
         anyhow::bail!("lark MCP listen address {addr} resolved to no addresses");
     };
-    if resolved.iter().all(|candidate| candidate.ip().is_loopback()) {
+    if resolved
+        .iter()
+        .all(|candidate| candidate.ip().is_loopback())
+    {
         return Ok(first);
     }
     anyhow::bail!(
@@ -292,10 +295,7 @@ mod tests {
             "127.0.0.1:1111"
         );
         assert_eq!(
-            resolve_listen_addr_from(
-                ["--listen=127.0.0.1:2222"].map(str::to_string),
-                None
-            ),
+            resolve_listen_addr_from(["--listen=127.0.0.1:2222"].map(str::to_string), None),
             "127.0.0.1:2222"
         );
     }
@@ -329,14 +329,13 @@ mod tests {
         ));
         assert!(!token.is_cancelled());
         token.cancel();
-        waiter.await.expect("waiter completes when already cancelled");
+        waiter
+            .await
+            .expect("waiter completes when already cancelled");
         assert!(token.is_cancelled());
 
         let token = CancellationToken::new();
-        let waiter = tokio::spawn(wait_for_shutdown_signal(
-            token.clone(),
-            async { "SIGTERM" },
-        ));
+        let waiter = tokio::spawn(wait_for_shutdown_signal(token.clone(), async { "SIGTERM" }));
         waiter.await.expect("waiter completes on signal");
         assert!(token.is_cancelled());
     }
