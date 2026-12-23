@@ -1,5 +1,6 @@
 use super::*;
 use crate::adapters::LegacyModelClientAdapter;
+use crate::client::ModelClient;
 use model_service_api::CreateModelClientRequest;
 use model_service_api::ListModelsRequest;
 use model_service_api::ModelCatalogRefresh;

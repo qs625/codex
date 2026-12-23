@@ -1,7 +1,7 @@
-use crate::ChatCompletionsClient;
 use crate::ResponsesClient;
-use crate::ResponsesWebsocketClient;
+use crate::chat_completions_client::ChatCompletionsClient;
 use crate::image_generation_client::ImageGenerationClient;
+use crate::responses_websocket_client::ResponsesWebsocketClient;
 use model_service_api::ApiError;
 use model_service_api::ApiRuntimeFactory;
 use model_service_api::ApiRuntimeFuture;

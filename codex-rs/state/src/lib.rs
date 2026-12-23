@@ -37,6 +37,7 @@ pub use model::ExtractionOutcome;
 pub use model::SortDirection;
 pub use model::SortKey;
 pub use model::Stage1JobClaim;
+#[cfg(any(test, feature = "test-support"))]
 pub use model::Stage1JobClaimOutcome;
 pub use model::Stage1Output;
 pub use model::Stage1StartupClaimParams;
@@ -46,13 +47,10 @@ pub use model::ThreadMetadata;
 pub use model::ThreadMetadataBuilder;
 pub use model::ThreadsPage;
 pub use runtime::RemoteControlEnrollmentRecord;
-pub use runtime::ThreadFilterOptions;
 pub use runtime::ThreadGoalAccountingMode;
 pub use runtime::ThreadGoalAccountingOutcome;
 pub use runtime::ThreadGoalUpdate;
 pub use runtime::logs_db_path;
-#[cfg(test)]
-pub use runtime::sqlite_integrity_check;
 pub use runtime::state_db_path;
 pub use telemetry::DbTelemetry;
 pub use telemetry::DbTelemetryHandle;

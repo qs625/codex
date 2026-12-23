@@ -125,7 +125,10 @@ mod first_item_delivery_tests {
             },
             stream_idle_timeout: std::time::Duration::from_secs(2),
         };
-        let client = crate::ResponsesWebsocketClient::new(provider, Arc::new(NoAuth));
+        let client = crate::responses_websocket_client::ResponsesWebsocketClient::new(
+            provider,
+            Arc::new(NoAuth),
+        );
         let connection = client.connect(http::HeaderMap::new(), http::HeaderMap::new(), None, None)
             .await.unwrap();
         let stream = connection.stream_request(

@@ -5,13 +5,13 @@ use std::num::NonZeroU64;
 use std::pin::Pin;
 use std::time::Duration;
 
-use crate::SessionThreadConfig;
+use crate::loader::SessionThreadConfig;
 use crate::ThreadConfigContext;
 use crate::ThreadConfigLoadError;
 use crate::ThreadConfigLoadErrorCode;
 use crate::ThreadConfigLoader;
 use crate::ThreadConfigSource;
-use crate::UserThreadConfig;
+use crate::loader::UserThreadConfig;
 use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelProviderInfo;
 use model_service_api::WireApi;
@@ -333,8 +333,8 @@ mod tests {
     use super::proto::thread_config_loader_server;
     use super::proto::thread_config_loader_server::ThreadConfigLoaderServer;
     use super::*;
-    use config_service::SessionThreadConfig;
-    use config_service::UserThreadConfig;
+    use crate::loader::SessionThreadConfig;
+    use crate::loader::UserThreadConfig;
 
     struct TestServer {
         sources: Vec<proto::ThreadConfigSource>,

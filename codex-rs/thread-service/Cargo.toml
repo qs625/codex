@@ -161,6 +161,7 @@ login = { workspace = true, features = ["model-provider-auth", "test-support"] }
 network-proxy = { workspace = true }
 otel = { workspace = true, features = ["test-support"] }
 rollout = { workspace = true, features = ["test-support"] }
+rollout-api = { workspace = true, features = ["test-support"] }
 rollout-trace-api = { workspace = true, features = ["test-support"] }
 rollout-trace = { workspace = true }
 sandboxing = { workspace = true }

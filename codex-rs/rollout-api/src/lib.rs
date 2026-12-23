@@ -10,22 +10,22 @@ use std::sync::Arc;
 
 pub use fork_snapshot::ForkSnapshot;
 pub use fork_snapshot::InterruptedTurnHistoryMarker;
+#[cfg(any(test, feature = "test-support"))]
 pub use fork_snapshot::SnapshotTurnState;
 pub use fork_snapshot::TurnAborted;
+#[cfg(any(test, feature = "test-support"))]
 pub use fork_snapshot::append_interrupted_boundary;
 pub use fork_snapshot::fork_history_from_snapshot;
 pub use fork_snapshot::interrupted_turn_history_marker;
+#[cfg(any(test, feature = "test-support"))]
 pub use fork_snapshot::snapshot_turn_state;
+#[cfg(any(test, feature = "test-support"))]
 pub use fork_snapshot::truncate_before_nth_user_message;
 pub use reconstruction::PreviousTurnSettings;
 pub use reconstruction::RolloutReconstruction;
 pub use reconstruction::RolloutReconstructionOptions;
 pub use reconstruction::reconstruct_history_from_rollout;
-pub use truncation::fork_turn_positions_in_rollout;
 pub use truncation::initial_history_has_prior_user_turns;
-pub use truncation::truncate_rollout_before_nth_user_message_from_start;
-pub use truncation::truncate_rollout_to_last_n_fork_turns;
-pub use truncation::user_message_positions_in_rollout;
 
 pub const SESSIONS_SUBDIR: &str = "sessions";
 pub const ARCHIVED_SESSIONS_SUBDIR: &str = "archived_sessions";

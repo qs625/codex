@@ -118,6 +118,7 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 
 [dev-dependencies]
 app_test_support = { workspace = true }
+config-service = { workspace = true, features = ["test-support"] }
 exec-server = { workspace = true, features = ["test-support"] }
 login = { workspace = true, features = ["test-support"] }
 state = { workspace = true, features = ["test-support"] }
