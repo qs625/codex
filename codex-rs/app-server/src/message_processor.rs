@@ -1197,8 +1197,10 @@ impl MessageProcessor {
             ClientRequest::ThreadList { .. } => Some("thread/list"),
             _ => None,
         };
+        // thread/read emits its own summary below, so it is deliberately absent
+        // here; parsing its id once in the handler avoids a second parse that
+        // can never be observed in this dispatch-level event.
         let measured_thread_id = match &codex_request {
-            ClientRequest::ThreadRead { params, .. } => Some(params.thread_id.as_str()),
             ClientRequest::AgentDelete { params, .. } => Some(params.thread_id.as_str()),
             ClientRequest::ThreadArchive { params, .. } => Some(params.thread_id.as_str()),
             _ => None,

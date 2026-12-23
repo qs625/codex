@@ -1,4 +1,7 @@
 use super::*;
+use crate::request_processors::thread_processor::compact_native_turn_resume_display_input;
+use crate::request_processors::thread_processor::prepare_persisted_display_projection_owned;
+use crate::request_processors::thread_processor::thread_id_for_display_projection;
 
 /// Output of the offloaded cold display projection.
 struct OffloadedDisplayProjection {
@@ -287,7 +290,7 @@ impl TurnRequestProcessor {
             return Ok(false);
         }
         if stored_thread.archived_at.is_some() {
-            return Err(invalid_request(format!("thread {thread_id} is archived")));
+            return Err(thread_archived_error(thread_id));
         }
         let mut persisted_metadata = match self.state_db.as_ref() {
             Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
@@ -305,11 +308,7 @@ impl TurnRequestProcessor {
                 .history
                 .take()
                 .map(|history| history.items)
-                .ok_or_else(|| {
-                    internal_error(format!(
-                        "thread {thread_id} did not include persisted history"
-                    ))
-                })?,
+                .ok_or_else(|| thread_missing_history_error(thread_id))?,
             rollout_path: stored_thread.rollout_path.clone(),
         });
         let session_source = stored_thread_session_source_with_agent_metadata(&stored_thread);
@@ -381,11 +380,7 @@ impl TurnRequestProcessor {
             {
                 Ok(snapshot) => Some(snapshot),
                 Err(ProtocolErr::ThreadNotFound(_)) if projected => return Ok(false),
-                Err(err) => {
-                    return Err(internal_error(format!(
-                        "failed to read live config for thread {thread_id}: {err}"
-                    )));
-                }
+                Err(err) => return Err(live_config_read_error(thread_id, err)),
             }
         } else {
             None
@@ -669,9 +664,7 @@ fn projected_resume_live_config(
     match result {
         Ok(live_config) => Ok(Some(live_config)),
         Err(ProtocolErr::ThreadNotFound(_)) => Ok(None),
-        Err(err) => Err(internal_error(format!(
-            "failed to read live config for thread {thread_id}: {err}"
-        ))),
+        Err(err) => Err(live_config_read_error(thread_id, err)),
     }
 }
 

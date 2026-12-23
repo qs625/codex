@@ -444,15 +444,16 @@ impl ThreadRequestProcessor {
     pub(super) async fn thread_read_response_inner(
         &self,
         params: ThreadReadParams,
+        parsed_thread_id: Result<ThreadId, JSONRPCErrorError>,
         connection_id: ConnectionId,
         timings: &mut ThreadReadTimings,
     ) -> Result<ThreadReadResponse, JSONRPCErrorError> {
         let ThreadReadParams {
-            thread_id,
+            thread_id: _,
             include_turns,
         } = params;
 
-        let thread_uuid = parse_thread_id(&thread_id)?;
+        let thread_uuid = parsed_thread_id?;
 
         let phase_started = std::time::Instant::now();
         // `thread/read` auto-resumes a cold thread, and it may be issued
@@ -1165,9 +1166,7 @@ impl ThreadRequestProcessor {
             Err(ThreadStoreError::InvalidRequest { message }) => {
                 Err(ThreadReadViewError::InvalidRequest(message))
             }
-            Err(err) => Err(ThreadReadViewError::Internal(format!(
-                "failed to read thread: {err}"
-            ))),
+            Err(err) => Err(ThreadReadViewError::Internal(thread_read_error(err))),
         }
     }
 
@@ -1407,9 +1406,7 @@ impl ThreadRequestProcessor {
                 return Err(ThreadReadViewError::InvalidRequest(message));
             }
             Err(err) => {
-                return Err(ThreadReadViewError::Internal(format!(
-                    "failed to read thread: {err}"
-                )));
+                return Err(ThreadReadViewError::Internal(thread_read_error(err)));
             }
         }
 

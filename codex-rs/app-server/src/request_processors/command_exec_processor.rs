@@ -102,8 +102,7 @@ impl CommandExecRequestProcessor {
             })
             .collect::<Vec<_>>();
         if let Some(thread_id) = params.thread_id {
-            let parsed_thread_id = protocol::ThreadId::from_string(&thread_id)
-                .map_err(|err| invalid_params(format!("invalid threadId: {err}")))?;
+            let parsed_thread_id = parse_thread_id(&thread_id)?;
             let commands = self
                 .thread_service
                 .live_terminal_commands(parsed_thread_id)
@@ -487,8 +486,7 @@ impl CommandExecRequestProcessor {
                 if target.generation != command_item_id {
                     return Err(invalid_request("stale model terminal generation"));
                 }
-                let parsed_thread_id = protocol::ThreadId::from_string(&thread_id)
-                    .map_err(|err| invalid_params(format!("invalid threadId: {err}")))?;
+                let parsed_thread_id = parse_thread_id(&thread_id)?;
                 let process_id = target
                     .process_id
                     .parse::<i32>()
