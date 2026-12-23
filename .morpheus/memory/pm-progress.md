@@ -1867,3 +1867,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-104（owner_dev_2，c19d7ef1c4，16 文件 +85/-3331）：SettingsPanel 收窄 embedded-only（删 standalone 分支/dead state/helpers/batchWriteConfig IPC）、保留 T66-101 forced login readConfig 与 T66-103 sectionVisible 登录监听、useCloudAuthStatus 测试别名收窄、同步测试与 styles.css。首次 CI 1277036581122 Frontend Unit tests 异常挂起 ~3255s，重跑 1277079717634 succeeded → merge --no-ff main a5656460fb push → main CI 1277008962562 触发（23:42:56）。
 - T66-105（owner_dev_3）仍 doing（已转 T66-106 P1-1 线索：DEFERRED begin 升级写锁不走 busy_timeout）。T66-107（owner_dev_4）todo，等 T66-105 合并后派。
 - Capsule 62 已 select-candidate（revision 550289，@ d1400d938d，含 T66-101/102/103），尚未重启；T66-104 之后需新 Capsule 63 才能含它。
+
+## 2026-12-23 23:45–00:20 T66-104 main CI 绿；Capsule 63 完成并 select-candidate（revision 550290）；T66-105 转派 owner_dev_2
+- main CI 1277008962562（@ a5656460fb，含 T66-104）succeeded 527s（4 job 绿）。
+- Capsule 63 run 1277071433474（@ ee861b0cda，含 T66-104）succeeded 624s；下载 /tmp/capsule63/3797935901/morpheus-capsule-ee861b0cd-arm64.tar.gz → 解包 capsule-1798041717982-c616b1a6bab55984 → incoming → select-candidate（/tmp/select-candidate-c63.json）→ control.json revision 550290，selected releaseId sha256:0120c7f59eca0bfcdd457588eca779832fb148f80a8f7edcb8f47b97edbce4cb。**尚未 request_runtime_restart**（运行 pid 8168 仍 Capsule 60）。
+- T66-105（owner_dev_3）超过 20 分钟未回报、dev-3 checkout 无提交（branch fix/t67-thread-test-lock 未提交改动）→ 已让 owner_dev_3 停止、不再 push；任务转派 owner_dev_2（新 checkout dev-2，分支同名 fix/t67-thread-test-lock @ main ee861b0cda），并把 /tmp/t66-106-report.md P1-1 线索转给它。
+- 注意：owner_dev_3 线程收到过「Morpheus 客户端已完成重启」消息（可能是 system 提示），但实际 pid 8168 未重启（仍 18:55 启动）。当前运行仍是 Capsule 60；待 T66-105/T66-107 完成后重启到最新 Capsule。
+- 运行中的 Capsule 交付阻塞：owner_dev_2 T66-105 在途；重启前需空闲。
