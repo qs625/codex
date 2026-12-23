@@ -1874,3 +1874,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-105（owner_dev_3）超过 20 分钟未回报、dev-3 checkout 无提交（branch fix/t67-thread-test-lock 未提交改动）→ 已让 owner_dev_3 停止、不再 push；任务转派 owner_dev_2（新 checkout dev-2，分支同名 fix/t67-thread-test-lock @ main ee861b0cda），并把 /tmp/t66-106-report.md P1-1 线索转给它。
 - 注意：owner_dev_3 线程收到过「Morpheus 客户端已完成重启」消息（可能是 system 提示），但实际 pid 8168 未重启（仍 18:55 启动）。当前运行仍是 Capsule 60；待 T66-105/T66-107 完成后重启到最新 Capsule。
 - 运行中的 Capsule 交付阻塞：owner_dev_2 T66-105 在途；重启前需空闲。
+
+## 2026-12-24 00:20–00:45 T66-109 审计完成；T66-108 复核完成（T66-104 无 P1 回归）；派 T66-110；T66-105 由 owner_dev_2 实现中
+- T66-109（owner_dev_3 只读，/tmp/t66-109-report.md）：state runtime 14 处 pool.begin() 首条均为写，无 DEFERRED 事务内先读后写；5 处读后写事务已 BEGIN IMMEDIATE。P1 在无事务 get_thread→内存合并→upsert_thread：update_thread_metadata.rs:247-435 write_metadata_update（get 261→upsert 405）、live_writer.rs:141-182 sync_materialized_rollout_path（get 158→upsert 169）、rollout/src/state_db.rs:435-530 reconcile_rollout、534-590 read_repair_rollout_path、state/runtime/threads.rs:811-876 apply_rollout_items。建议 BEGIN IMMEDIATE 或单条条件 UPDATE。已转给 owner_dev_2。
+- T66-108（owner_dev_5 只读，/tmp/t66-108-report.md）：T66-104 无 P1 回归；forced_login_method、sectionVisible 登录监听、configSettings 导出、styles 类、electron 通道、pendingLoginRef 均核对 OK。P2：forced_login_method 只在进入/离开 provider 刷新；Account 页不显示 OpenAI 登录 UI（T66-103 取舍）；i18n/catalogs/config.ts 约 67 个死 key（T66-104 后）；sectionVisible 在 Account 页跳过主动刷新。→ 派 T66-110（owner_dev_5，refactor/t67-config-i18n-dead）删 67 个死 key（保留 items_one/items_other）。
+- T66-105 转派 owner_dev_2：已接手，分支 fix/t67-thread-test-lock-2 @ c03b9a217c，计划改 live_writer.rs（单条条件 UPDATE）与 update_thread_metadata.rs（BEGIN IMMEDIATE 原子 read-modify-write）+ state runtime 原子入口；无阻塞，实现中。
+- 注意：owner_dev_2/3 收到过「Morpheus 客户端已完成重启」system 消息，但实际 pid 8168 未变（仍 Capsule 60，control revision 550290 已 select Capsule 63）。尚未重启。
