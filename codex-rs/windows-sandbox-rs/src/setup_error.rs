@@ -146,7 +146,7 @@ pub fn extract_failure(err: &anyhow::Error) -> Option<&SetupFailure> {
     err.downcast_ref::<SetupFailure>()
 }
 
-pub fn setup_error_path(codex_home: &Path) -> PathBuf {
+pub(crate) fn setup_error_path(codex_home: &Path) -> PathBuf {
     codex_home.join(".sandbox").join("setup_error.json")
 }
 

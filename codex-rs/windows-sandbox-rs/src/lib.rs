@@ -10,8 +10,6 @@ mod acl;
 #[cfg(target_os = "windows")]
 mod allow;
 #[cfg(target_os = "windows")]
-mod audit;
-#[cfg(target_os = "windows")]
 mod cap;
 #[cfg(target_os = "windows")]
 mod deny_read_acl;
@@ -85,32 +83,20 @@ pub(crate) use elevated::runner_client;
 pub(crate) use elevated::runner_pipe;
 
 #[cfg(target_os = "windows")]
-pub use acl::add_deny_read_ace;
-#[cfg(target_os = "windows")]
 pub use acl::add_deny_write_ace;
 
 #[cfg(target_os = "windows")]
 pub use acl::allow_null_device;
 #[cfg(target_os = "windows")]
-pub use acl::ensure_allow_mask_aces;
-#[cfg(target_os = "windows")]
 pub use acl::ensure_allow_mask_aces_with_inheritance;
 #[cfg(target_os = "windows")]
 pub use acl::ensure_allow_write_aces;
 #[cfg(target_os = "windows")]
-pub use acl::fetch_dacl_handle;
-#[cfg(target_os = "windows")]
 pub use acl::path_mask_allows;
-#[cfg(target_os = "windows")]
-pub use audit::apply_world_writable_scan_and_denies;
 #[cfg(target_os = "windows")]
 pub use cap::load_or_create_cap_sids;
 #[cfg(target_os = "windows")]
-pub use cap::workspace_cap_sid_for_cwd;
-#[cfg(target_os = "windows")]
 pub use cap::workspace_write_cap_sid_for_root;
-#[cfg(target_os = "windows")]
-pub use cap::workspace_write_root_contains_path;
 #[cfg(target_os = "windows")]
 pub use cap::workspace_write_root_overlaps_path;
 pub use sandboxing_api::resolve_windows_deny_read_paths;
@@ -119,29 +105,17 @@ pub use conpty::ConptyInstance;
 #[cfg(target_os = "windows")]
 pub use conpty::spawn_conpty_process_as_user;
 #[cfg(target_os = "windows")]
-pub use deny_read_acl::apply_deny_read_acls;
-#[cfg(target_os = "windows")]
-pub use deny_read_acl::plan_deny_read_acl_paths;
-#[cfg(target_os = "windows")]
 pub use deny_read_state::sync_persistent_deny_read_acls;
 #[cfg(target_os = "windows")]
-pub use desktop::LaunchDesktop;
-#[cfg(target_os = "windows")]
 pub use dpapi::protect as dpapi_protect;
-#[cfg(target_os = "windows")]
-pub use dpapi::unprotect as dpapi_unprotect;
 #[cfg(target_os = "windows")]
 pub use elevated_impl::ElevatedSandboxCaptureRequest;
 #[cfg(target_os = "windows")]
 pub use elevated_impl::run_windows_sandbox_capture as run_windows_sandbox_capture_elevated;
 #[cfg(target_os = "windows")]
-pub use helper_materialization::resolve_current_exe_for_launch;
-#[cfg(target_os = "windows")]
 pub use hide_users::hide_current_user_profile_dir;
 #[cfg(target_os = "windows")]
 pub use hide_users::hide_newly_created_users;
-#[cfg(target_os = "windows")]
-pub use identity::require_logon_sandbox_creds;
 #[cfg(target_os = "windows")]
 pub use identity::sandbox_setup_is_complete;
 #[cfg(target_os = "windows")]
@@ -187,8 +161,6 @@ pub use process::StderrMode;
 #[cfg(target_os = "windows")]
 pub use process::StdinMode;
 #[cfg(target_os = "windows")]
-pub use process::create_process_as_user;
-#[cfg(target_os = "windows")]
 pub use process::read_handle_loop;
 #[cfg(target_os = "windows")]
 pub use process::spawn_process_with_pipes;
@@ -219,8 +191,6 @@ pub use setup_error::extract_failure as extract_setup_failure;
 #[cfg(target_os = "windows")]
 pub use setup_error::sanitize_setup_metric_tag_value;
 #[cfg(target_os = "windows")]
-pub use setup_error::setup_error_path;
-#[cfg(target_os = "windows")]
 pub use setup_error::write_setup_error_report;
 #[cfg(target_os = "windows")]
 #[doc(hidden)]
@@ -228,21 +198,15 @@ pub use token::LocalSid;
 #[cfg(target_os = "windows")]
 pub use token::convert_string_sid_to_sid;
 #[cfg(target_os = "windows")]
-pub use token::create_readonly_token_with_cap_from;
-#[cfg(target_os = "windows")]
 pub use token::create_readonly_token_with_caps_and_user_from;
 #[cfg(target_os = "windows")]
 pub use token::create_workspace_write_token_with_caps_and_user_from;
-#[cfg(target_os = "windows")]
-pub use token::create_workspace_write_token_with_caps_from;
 #[cfg(target_os = "windows")]
 pub use token::get_current_token_for_restriction;
 #[cfg(target_os = "windows")]
 pub use unified_exec::spawn_windows_sandbox_session_elevated;
 #[cfg(target_os = "windows")]
 pub use unified_exec::spawn_windows_sandbox_session_legacy;
-#[cfg(target_os = "windows")]
-pub use wfp::install_wfp_filters_for_account;
 #[cfg(target_os = "windows")]
 pub use wfp_setup::install_wfp_filters;
 #[cfg(target_os = "windows")]
@@ -254,8 +218,6 @@ pub use windows_impl::run_windows_sandbox_capture_with_filesystem_overrides;
 #[cfg(target_os = "windows")]
 pub use windows_impl::run_windows_sandbox_legacy_preflight;
 #[cfg(target_os = "windows")]
-pub use winutil::quote_windows_arg;
-#[cfg(target_os = "windows")]
 pub use winutil::string_from_sid_bytes;
 #[cfg(target_os = "windows")]
 pub use winutil::to_wide;
@@ -264,8 +226,6 @@ pub use workspace_acl::is_command_cwd_root;
 
 #[cfg(not(target_os = "windows"))]
 pub use stub::CaptureResult;
-#[cfg(not(target_os = "windows"))]
-pub use stub::apply_world_writable_scan_and_denies;
 #[cfg(not(target_os = "windows"))]
 pub use stub::run_windows_sandbox_capture;
 #[cfg(not(target_os = "windows"))]
@@ -686,16 +646,6 @@ mod stub {
         _timeout_ms: Option<u64>,
         _use_private_desktop: bool,
     ) -> Result<CaptureResult> {
-        bail!("Windows sandbox is only available on Windows")
-    }
-
-    pub fn apply_world_writable_scan_and_denies(
-        _codex_home: &Path,
-        _cwd: &Path,
-        _env_map: &HashMap<String, String>,
-        _sandbox_policy: &SandboxPolicy,
-        _logs_base_dir: Option<&Path>,
-    ) -> Result<()> {
         bail!("Windows sandbox is only available on Windows")
     }
 

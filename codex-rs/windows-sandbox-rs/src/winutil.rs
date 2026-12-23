@@ -26,7 +26,7 @@ pub fn to_wide<S: AsRef<OsStr>>(s: S) -> Vec<u16> {
 /// CommandLineToArgvW/CRT so that spaces, quotes, and backslashes are preserved.
 /// Reference behavior matches Rust std::process::Command on Windows.
 #[cfg(target_os = "windows")]
-pub fn quote_windows_arg(arg: &str) -> String {
+pub(crate) fn quote_windows_arg(arg: &str) -> String {
     let needs_quotes = arg.is_empty()
         || arg
             .chars()

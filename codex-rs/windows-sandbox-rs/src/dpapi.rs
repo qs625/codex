@@ -51,7 +51,7 @@ pub fn protect(data: &[u8]) -> Result<Vec<u8>> {
 }
 
 #[allow(clippy::unnecessary_mut_passed)]
-pub fn unprotect(blob: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn unprotect(blob: &[u8]) -> Result<Vec<u8>> {
     let mut in_blob = make_blob(blob);
     let mut out_blob = CRYPT_INTEGER_BLOB {
         cbData: 0,

@@ -59,7 +59,7 @@ const DENY_ACCESS: i32 = 3;
 ///
 /// # Safety
 /// Caller must free the returned security descriptor with `LocalFree` and pass an existing path.
-pub unsafe fn fetch_dacl_handle(path: &Path) -> Result<(*mut ACL, *mut c_void)> {
+pub(crate) unsafe fn fetch_dacl_handle(path: &Path) -> Result<(*mut ACL, *mut c_void)> {
     let wpath = to_wide(path);
     let h = CreateFileW(
         wpath.as_ptr(),
@@ -394,7 +394,7 @@ pub unsafe fn ensure_allow_mask_aces_with_inheritance(
 ///
 /// # Safety
 /// Caller must pass valid SID pointers and an existing path; free the returned security descriptor with `LocalFree`.
-pub unsafe fn ensure_allow_mask_aces(
+pub(crate) unsafe fn ensure_allow_mask_aces(
     path: &Path,
     sids: &[*mut c_void],
     allow_mask: u32,
@@ -586,7 +586,7 @@ unsafe fn add_deny_ace(path: &Path, psid: *mut c_void, kind: DenyAceKind) -> Res
 ///
 /// # Safety
 /// Caller must ensure `psid` points to a valid SID and `path` refers to an existing file or directory.
-pub unsafe fn add_deny_read_ace(path: &Path, psid: *mut c_void) -> Result<bool> {
+pub(crate) unsafe fn add_deny_read_ace(path: &Path, psid: *mut c_void) -> Result<bool> {
     add_deny_ace(path, psid, DenyAceKind::Read)
 }
 
