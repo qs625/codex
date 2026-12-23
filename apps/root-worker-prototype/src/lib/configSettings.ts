@@ -259,7 +259,7 @@ export function buildSettingsConfigState(
   };
 }
 
-function resolveForcedLoginMethod(
+export function resolveForcedLoginMethod(
   response: ConfigReadResponse,
 ): ForcedLoginMethod | null {
   const value = response.config.forced_login_method;

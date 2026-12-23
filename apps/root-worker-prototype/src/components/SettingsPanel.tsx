@@ -30,6 +30,7 @@ import {
   resetModelOptionDrafts,
   resetFieldDrafts,
   resetProviderRegistryDrafts,
+  resolveForcedLoginMethod,
   updateFieldDraft,
   validateSettingsDrafts,
   type ConfigInventoryRow,
@@ -236,6 +237,30 @@ export function SettingsPanel({
   }, [workspacePath, accountOnly]);
 
   useEffect(() => {
+    if (accountOnly || embeddedSection !== "provider") return;
+    let cancelled = false;
+    setForcedLoginMethod(null);
+    async function loadForcedLoginMethod() {
+      try {
+        const response = (await window.codexDesktop.readConfig({
+          includeLayers: true,
+          cwd: workspacePath || null,
+        })) as ConfigReadResponse;
+        if (!cancelled) {
+          setForcedLoginMethod(resolveForcedLoginMethod(response));
+        }
+      } catch {
+        // Provider sign-in controls remain available; app-server still
+        // enforces forced_login_method and returns actionable errors.
+      }
+    }
+    void loadForcedLoginMethod();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountOnly, embeddedSection, workspacePath]);
+
+  useEffect(() => {
     void loadAccount();
   }, []);
 
@@ -372,7 +397,10 @@ export function SettingsPanel({
     }
     pendingLoginRef.current = null;
     setPendingLogin(null);
-    setAuthError(() => () => configT("openaiAuthenticationFailed"));
+    setAuthError(() => () =>
+      authActionErrorText(notification.error, configT("openaiAuthenticationFailed")),
+    );
+    void loadAccount();
   }
 
   function beginAuthMutation() {
@@ -1117,7 +1145,7 @@ function SelectInput({
   );
 }
 
-function OpenAiAuthControls({
+export function OpenAiAuthControls({
   accountStatus,
   apiKeyDraft,
   authError,
