@@ -1799,3 +1799,6 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 1276881645570（15b541db64）succeeded 292s；main CI 1276904983042（db0e62ac83）succeeded 1376s。已提交 memory 9f67133c1a。
 - 任务面板：T66-90、T66-93 done；todo 仅 T66-67（等用户 MORPHEUS_SCM_JWT 决策）；doing 为 goal 4e87fe3b。所有 owner 空闲（无在途）。
 - 待办：可重打 DMG（含 T66-88/90/92/93）给用户；T66-89 剩余 P2-2~P2-6 可另派；T66-90 的 app-server 集成测试 CI 未实际执行（仅 cargo check）。
+
+## 2026-12-23 19:00–19:10 派发 T66-94（账号 P2/P3 审计）、T66-95（thread-service 残余）、T66-96（控制面残余）
+- 并发 3 槽：owner_dev_4 T66-94（只读审计 /tmp/t66-89-report.md 剩余 P2-2~P2-6、P3-1~P3-5 现状 + CI 为何不跑 app-server 集成测试，报告 /tmp/t66-94-report.md）；owner_dev_3 T66-95（refactor/t67-thread-residual @ sia/main cf28ab8c88：T66-79 P2-3 list_models/fork_thread 仅测试调用收窄、P3-3 compact tool-marker helper 复用、P3-4 list_models_for_provider 吞错加 warn）；owner_control_web T66-96（fix/t67-control-p2web @ origin/main 44b8d06：T66-80 P2-4 web ownership 重复 resolve、P2-5 backfill/reconcile 重复 list_instances、P2-6 read_thread 错误按字符串判状态码改 typed code、P3-4 注释）。不做：T66-79 P2-2（finalize_finished_turn_state 语义）、T66-80 P2-7/P2-8（竞态/迁移另议）。
