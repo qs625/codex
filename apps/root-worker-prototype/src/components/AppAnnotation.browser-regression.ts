@@ -293,6 +293,11 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
       assert.equal(await page.locator(".app-annotation-editor").count(), 0);
       await page.getByTestId("business-target-1").click();
       assert.equal(await page.locator(".app-annotation-editor").count(), 1);
+      await page.getByTestId("projects-header").click();
+      await page.waitForFunction(() => document.querySelector(".app-annotation-editor") === null);
+      assert.equal(await page.locator(".app-annotation-overlays").count(), 0);
+      await page.getByTestId("business-target-1").click();
+      assert.equal(await page.locator(".app-annotation-editor").count(), 1);
       if (cycle === 0) {
         const editor = await page.locator(".app-annotation-editor").elementHandle();
         const summary = await page.locator(".app-annotation-editor-summary").textContent();

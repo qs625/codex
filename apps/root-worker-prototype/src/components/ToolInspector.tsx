@@ -14,7 +14,7 @@ import { TerminalOutputView } from "./TerminalOutputView";
 import { ZoomableImage } from "./ZoomableImage";
 import { CheckIcon, CopyIcon, ExpandIcon } from "./icons";
 import {
-  inspectorCode, inspectorCapturedPatch, inspectorContentParts, inspectorInputMayBeBounded,
+  inspectorCode, inspectorCapturedPatch, inspectorContentParts,
   inspectorJavaScriptTokens, type InspectorPart,
 } from "../lib/toolInspectorContent";
 
@@ -33,7 +33,6 @@ export function ToolInspectorPanel({
   const [fullNameOpen, setFullNameOpen] = useState(false);
   const code = inspectorCode(item, model.parameters);
   const patch = inspectorCapturedPatch(item, model.parameters);
-  const boundedInput = inspectorInputMayBeBounded(model.parameters);
   const commandParameters = model.command ? model.parameters as { command: string; cwd: string | null } : null;
   useEffect(() => {
     setFullNameOpen(false);
@@ -92,26 +91,26 @@ export function ToolInspectorPanel({
       </button>
       <header className="panel-content-header tool-inspector-header">
         <div className="panel-content-copy">
-          <h2 ref={titleRef} id="tool-inspector-title" tabIndex={-1}>
-            {model.name}
-          </h2>
-          {nameOverflow ? (
-            <button
-              type="button"
-              className="tool-inspector-icon-button"
-              aria-label={t("fullName")}
-              title={t("fullName")}
-              onClick={() => setFullNameOpen(true)}
-            >
-              <ExpandIcon />
-            </button>
-          ) : null}
-          <div className="tool-inspector-header-meta">
+          <div className="tool-inspector-title-row">
+            <h2 ref={titleRef} id="tool-inspector-title" tabIndex={-1}>
+              {model.name}
+            </h2>
+            {nameOverflow ? (
+              <button
+                type="button"
+                className="tool-inspector-icon-button"
+                aria-label={t("fullName")}
+                title={t("fullName")}
+                onClick={() => setFullNameOpen(true)}
+              >
+                <ExpandIcon />
+              </button>
+            ) : null}
             <span className={`tool-inspector-status ${statusTone(model.status)}`}>
               {statusLabel(model.status)}
             </span>
             {model.durationMs != null && !model.command ? (
-              <span>{formatDuration(model.durationMs)}</span>
+              <span className="tool-inspector-duration">{formatDuration(model.durationMs)}</span>
             ) : null}
           </div>
         </div>
@@ -128,15 +127,13 @@ export function ToolInspectorPanel({
           </section>
         ) : patch !== null ? <section className="tool-inspector-section" aria-label={t("input")}>
           <div className="tool-inspector-section-header"><h3>{t("capturedPatch")}</h3><CopyButton value={patch} label={t("copyCaptured")} /></div>
-          <p className="tool-inspector-empty-hint">{t("capturedBounded")}</p>
-          <BoundedValue key={`${model.id}:patch`} text={patch} fullLabel={t("openCaptured")} mayBeBounded />
+          <BoundedValue key={`${model.id}:patch`} text={patch} fullLabel={t("openCaptured")} />
         </section> : <InspectorValueSection
           key={`${model.id}:parameters`}
           title={t("input")}
           value={model.parameters}
           emptyCopy={t("noParameters")}
           fullLabel={t("fullParameters")}
-          mayBeBounded={boundedInput}
         />}
         <section className="tool-inspector-section" aria-labelledby="tool-result-title">
           <div className="tool-inspector-section-header">
@@ -151,12 +148,6 @@ export function ToolInspectorPanel({
             <OrdinaryResult key={model.id} item={item} result={model.result} recordedResult={model.recordedResult} />
           )}
         </section>
-        <details className="tool-inspector-audit" key={`${model.id}:audit`}>
-          <summary>{t("rawAudit")}</summary>
-          <InspectorValueSection audit title={t("parameters")} value={model.parameters} emptyCopy={t("noParameters")} fullLabel={t("fullParameters")} mayBeBounded={boundedInput} />
-          <InspectorValueSection audit title={t("recordedResult")} value={model.recordedResult} emptyCopy={t("noResult")} fullLabel={t("fullRecorded")} />
-          <InspectorValueSection audit title={t("sourceMetadata")} value={model.source} emptyCopy={t("noSource")} fullLabel={t("fullSource")} />
-        </details>
       </div>
       {fullNameOpen ? <FullValueDialog text={model.name} label={t("fullName")} onClose={() => setFullNameOpen(false)} /> : null}
     </aside>
@@ -164,19 +155,15 @@ export function ToolInspectorPanel({
 }
 
 function InspectorValueSection({
-  audit = false,
   emptyCopy,
   fullLabel,
   title,
   value,
-  mayBeBounded = false,
 }: {
-  audit?: boolean;
   emptyCopy: string;
   fullLabel: string;
   title: string;
   value: unknown;
-  mayBeBounded?: boolean;
 }) {
   const { t } = useI18n("inspect");
   const formatted = formatInspectorValue(value);
@@ -191,11 +178,10 @@ function InspectorValueSection({
         <h3>{title}</h3>
         <CopyButton value={formatted} />
       </div>
-      {isEmptyObject && !audit ? (
+      {isEmptyObject ? (
         <p className="tool-inspector-empty-hint">{emptyCopy}</p>
       ) : null}
-      {mayBeBounded && !audit ? <p className="tool-inspector-empty-hint">{t("capturedBounded")}</p> : null}
-      <BoundedValue text={formatted} fullLabel={fullLabel} mayBeBounded={mayBeBounded} />
+      <BoundedValue text={formatted} fullLabel={fullLabel} />
     </section>
   );
 }
@@ -360,12 +346,10 @@ function BoundedValue({
   fullLabel,
   text,
   javascript = false,
-  mayBeBounded = false,
 }: {
   fullLabel: string;
   text: string;
   javascript?: boolean;
-  mayBeBounded?: boolean;
 }) {
   const { t } = useI18n("inspect");
   const [fullOpen, setFullOpen] = useState(false);
@@ -377,11 +361,6 @@ function BoundedValue({
         {tokens ? tokens.map((token, index) => <span key={index} className={`tool-js-${token.kind}`}>{token.text}</span>) : display.preview}
       </pre>
       <div className="tool-inspector-value-footer">
-        <span>
-          {display.truncated
-            ? t("previewLines", { visible: display.visibleLines, total: display.totalLines })
-            : mayBeBounded ? t("capturedLines", { count: display.totalLines }) : t("availableLines", { count: display.totalLines })}
-        </span>
         <button
           type="button"
           className="tool-inspector-icon-button"
@@ -460,7 +439,7 @@ function CopyButton({
       onClick={() => {
         void (async () => {
           try {
-            await navigator.clipboard.writeText(value);
+            await copyText(value);
             setStatus("copied");
           } catch {
             setStatus("failed");
@@ -473,6 +452,41 @@ function CopyButton({
     <span className="sr-only" aria-live="polite">{status === "copied" ? t("copied", { label: displayLabel }) : status === "failed" ? t("copyFailed") : ""}</span>
     </span>
   );
+}
+
+async function copyText(value: string) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch {
+      // Fall through to execCommand for environments that reject the async
+      // clipboard permission (for example a default Electron session).
+    }
+  }
+  if (!copyTextWithExecCommand(value)) {
+    throw new Error("Clipboard write failed");
+  }
+}
+
+function copyTextWithExecCommand(value: string) {
+  if (typeof document === "undefined") return false;
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  textarea.style.pointerEvents = "none";
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, textarea.value.length);
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
 }
 
 function emptyResultCopy(type: "null" | "array" | "object" | "text") {

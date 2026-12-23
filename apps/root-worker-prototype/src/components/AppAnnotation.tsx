@@ -269,7 +269,23 @@ export function useAppAnnotationController({
     };
     const onClick = (event: MouseEvent) => {
       if (sendingRef.current) return;
+      const owner = annotationOwnerFromEvent(event);
       const element = appAnnotationTargetFromEvent(event);
+      const clickedEditor =
+        event.target instanceof Node &&
+        editorRef.current?.contains(event.target);
+      if (
+        editorRef.current &&
+        owner === null &&
+        !element &&
+        !clickedEditor
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        close();
+        return;
+      }
       if (!element) return;
       event.preventDefault();
       event.stopPropagation();

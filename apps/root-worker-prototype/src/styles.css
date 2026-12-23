@@ -5174,6 +5174,19 @@ button.input-fact-content {
 
 .tool-inspector-header .panel-content-copy {
   min-width: 0;
+  flex: 1;
+}
+
+.tool-inspector-title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.tool-inspector-title-row h2 {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .tool-inspector-header h2 {
@@ -5185,7 +5198,7 @@ button.input-fact-content {
   white-space: nowrap;
 }
 
-.tool-inspector-header-meta,
+.tool-inspector-duration,
 .tool-inspector-section-header,
 .tool-inspector-section-actions,
 .tool-inspector-value-footer,
@@ -5262,12 +5275,16 @@ button.input-fact-content {
 .patch-line-sign { position: sticky; left: 9em; width: 2em; min-width: 2em; background: inherit; text-align: center; user-select: none; }
 .patch-code { padding: 0 12px; white-space: pre; }
 
-.tool-inspector-header-meta {
+.tool-inspector-duration {
+  flex: none;
   color: #78716c;
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .tool-inspector-status {
+  flex: none;
+  white-space: nowrap;
   border-radius: 999px;
   padding: 2px 7px;
   font-weight: 650;
@@ -5372,7 +5389,7 @@ button.input-fact-content {
 }
 
 .tool-inspector-value-footer {
-  justify-content: space-between;
+  justify-content: flex-end;
   min-height: 32px;
   padding: 0 11px;
   border-top: 1px solid rgba(120, 113, 108, 0.1);
@@ -9642,13 +9659,6 @@ button.input-fact-content {
 }
 .tool-inspector-section-header { flex-wrap: wrap; }
 .tool-inspector-copy-control { display: inline-flex; font-size: 11px; }
-.tool-inspector-audit {
-  margin-top: 14px;
-  color: #57534e;
-  font-size: 11px;
-}
-.tool-inspector-audit > summary { cursor: pointer; padding: 8px 0; }
-.tool-inspector-audit .tool-inspector-section { padding: 8px 0; }
 .tool-inspector-status.unknown { color: #57534e; background: #f2f4f7; }
 .tool-inspector-image { min-width: 0; margin: 12px 0; }
 .tool-inspector-image > img { display: block; max-width: 100%; max-height: 420px; object-fit: contain; }
@@ -9663,8 +9673,7 @@ button.input-fact-content {
 .tool-inspector-full-view pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-inspector-value:focus-visible,
 .tool-inspector-full-view pre:focus-visible,
-.tool-inspector-header button:focus-visible,
-.tool-inspector-audit summary:focus-visible {
+.tool-inspector-header button:focus-visible {
   outline: 2px solid #b45309;
   outline-offset: 2px;
 }
