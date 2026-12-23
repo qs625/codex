@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import {
   AndroidConnectionSection,
+  OpenAiAuthControls,
   applyAndroidConnectionInfoDraft,
 } from "./SettingsPanel";
 
@@ -53,10 +54,40 @@ test("config load and save share one settings state applier", () => {
   );
   assert.doesNotMatch(loadSource, /setUserConfigPath|setUserVersion/);
   assert.doesNotMatch(saveSource, /setUserConfigPath|setUserVersion/);
-  assert.equal(
-    source.match(/forcedLoginMethod=\{forcedLoginMethod\}/g)?.length,
-    3,
+});
+
+test("embedded provider controls honor forced_login_method", () => {
+  const baseProps = {
+    accountStatus: "ready" as const,
+    apiKeyDraft: "",
+    authError: null,
+    authState: {
+      status: "required" as const,
+      accountKind: null,
+      label: "Not signed in",
+      detail: "",
+    },
+    onApiKeyChange: () => {},
+    onCancelLogin: () => {},
+    onSignOut: () => {},
+    onStartApiKeyLogin: () => {},
+    onStartChatgptLogin: () => {},
+    onStartDeviceLogin: () => {},
+    onSwitchAccount: () => {},
+    pendingLogin: null,
+  };
+  const api = renderToStaticMarkup(
+    <OpenAiAuthControls {...baseProps} forcedLoginMethod="api" />,
   );
+  assert.doesNotMatch(api, /Sign in with ChatGPT/);
+  assert.doesNotMatch(api, /Device code/);
+  assert.match(api, /OpenAI API key/);
+  const chatgpt = renderToStaticMarkup(
+    <OpenAiAuthControls {...baseProps} forcedLoginMethod="chatgpt" />,
+  );
+  assert.match(chatgpt, /Sign in with ChatGPT/);
+  assert.match(chatgpt, /Device code/);
+  assert.doesNotMatch(chatgpt, /OpenAI API key/);
 });
 
 test("Android connection section renders typed QR payload inputs", () => {

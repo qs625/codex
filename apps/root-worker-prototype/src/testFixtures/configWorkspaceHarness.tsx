@@ -50,6 +50,7 @@ let accountConnected = false;
 let accountType = "apiKey";
 let logoutFails = false;
 let loginFails = false;
+let forcedLoginMethod: "chatgpt" | "api" | null = null;
 let cancelFails = false;
 let loginNumber = 0;
 let completeDuringStart = false;
@@ -162,7 +163,8 @@ window.codexDesktop = {
     return {
       config: { model: "raw-model", model_provider: "custom", approval_policy: "on-request",
         model_providers: { custom: { name: "Raw Provider", base_url: "https://raw.test/v1", wire_api: "responses", env_key: "RAW_API_KEY" } },
-        model_options: [{ model: "raw-model", provider: "custom" }] },
+        model_options: [{ model: "raw-model", provider: "custom" }],
+        ...(forcedLoginMethod ? { forced_login_method: forcedLoginMethod } : {}) },
       origins: { model: origin, model_provider: origin },
       layers: [{ ...origin, config: {}, disabledReason: null }],
     };
@@ -296,6 +298,9 @@ function Harness() {
       <button onClick={() => { cancelFails = !cancelFails; }}>Toggle cancel failure</button>
       <button onClick={() => { logoutFails = !logoutFails; }}>Toggle logout failure</button>
       <button onClick={() => { loginFails = !loginFails; }}>Toggle login failure</button>
+      <button onClick={() => { forcedLoginMethod = "api"; }}>Force API login</button>
+      <button onClick={() => { forcedLoginMethod = "chatgpt"; }}>Force ChatGPT login</button>
+      <button onClick={() => { forcedLoginMethod = null; }}>Clear forced login</button>
       <button onClick={() => {
         for (const callback of notifications) callback({ type: "notification", notification: {
           method: "account/login/completed", params: { loginId: "old-login", success: true },
@@ -307,6 +312,12 @@ function Harness() {
           method: "account/login/completed", params: { loginId: `login-${loginNumber}`, success: true },
         } });
       }}>Complete current login</button>
+      <button onClick={() => {
+        for (const callback of notifications) callback({ type: "notification", notification: {
+          method: "account/login/completed",
+          params: { loginId: `login-${loginNumber}`, success: false, error: "ChatGPT login is disabled. Use API key login instead." },
+        } });
+      }}>Complete current login with error</button>
       {["ready", "loading", "error", "empty"].map((state) => <button key={state} onClick={() => setCatalogState(state)}>Model catalog {state}</button>)}
       <button onClick={() => { const model = `live-added-model-${catalogGeneration + 1}`; liveAddedModels.push(model); setCatalogGeneration((value) => value + 1); }}>Refresh model catalog</button>
       <button onClick={() => setOpened(JSON.stringify({ writes: directKeyFixture ? writes.map(write => ({

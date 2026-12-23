@@ -199,5 +199,33 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
       .getByText("ChatGPT login is disabled. Use API key login instead.", { exact: true })
       .waitFor();
     await page.getByRole("button", { name: "Toggle login failure", exact: true }).click();
+    // A completed login notification carries the server's failure message;
+    // surface it and refresh the account state after clearing pending login.
+    await page.getByRole("button", { name: "Device code", exact: true }).click();
+    await page.getByText(/FIXTURE-CODE/).waitFor();
+    await page.getByRole("button", { name: "Complete current login with error", exact: true }).click();
+    await page
+      .getByText("ChatGPT login is disabled. Use API key login instead.", { exact: true })
+      .waitFor();
+    await page.getByText(/FIXTURE-CODE/).waitFor({ state: "detached" });
+    assert.equal(await page.getByText("Not signed in", { exact: true }).count(), 1);
+
+    // The embedded provider view is the only production SettingsPanel mount,
+    // so it must read config/read itself to honor forced_login_method.
+    await page.getByRole("button", { name: "Force API login", exact: true }).click();
+    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("button", { name: "Device code", exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("OpenAI API key", { exact: true }).count(), 1);
+    await page.getByRole("button", { name: "Force ChatGPT login", exact: true }).click();
+    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).waitFor();
+    assert.equal(await page.getByLabel("OpenAI API key", { exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Clear forced login", exact: true }).click();
+    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.getByLabel("OpenAI API key", { exact: true }).waitFor();
   } finally { await browser?.close(); await server.close(); }
 });
