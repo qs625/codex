@@ -2022,3 +2022,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-138 决策项（todo, needsDecision）：browser panel 权限恒 true（T66-133 P2-3）与 markdown 图片无 workspace 边界（P2-4）是否收紧，等用户决策。
 - 派 T66-139（owner_dev_4，fix/t67-android-p3-15 @ 9c59a8965d）：Android P3-15 local.properties 入库/硬编码、sendMessage/startThread 单测、applyNotification 仅测试使用。
 - 在途：T66-137（owner_dev_5 锁竞争 flake）、T66-139（owner_dev_4）。空闲：dev_2、dev_3、owner_dev、owner_control_web。
+
+## 2026-12-24 06:55–07:15 T66-139 合并；main CI 248 绿；Capsule 70 select（revision 550301）；派 T66-140
+- T66-139（owner_dev_4，4cdbbea040，7 文件 +219/-10，fix/t67-android-p3-15）：local.properties 移出 git + example + .gitignore + README；CompanionViewModelTest +5 用例（sendMessage/startThread 含错误与 isSending 复位）；applyNotification 移到 test 源集。本地 gradle 70 tests 全过。merge main 981c9adeeb → main CI 1277108651010（runSeq 248）succeeded 348s。
+- Capsule 70 run 1277133291010（runSeq 70，@ 9c59a8965d，含 T66-134/135/136）succeeded 533s；解包 capsule-1798066716711-83e0c4560af276fe（releaseId sha256:345cb469188ea1078c362454d585823ccbc317b92ec94fa2e74cad2d0277e38f）→ incoming → select-candidate（/tmp/select-candidate-c70.json，revision 550301）成功；因 owner_dev_3/5 在途（T66-140、T66-137）**尚未重启**。
+- 派 T66-140（owner_dev_3，fix/t67-capsule-node22 @ f9daa3ea22）：capsule.yaml NODE_VERSION v20.18.1 → v22.24.0，已提交 441f68c3de，触发分支 capsule pipeline 验证中。
