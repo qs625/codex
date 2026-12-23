@@ -223,9 +223,11 @@ impl SkillsWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use utils_absolute_path::AbsolutePathBuf;
+    use app_server_protocol::ConfigLayerSource;
+    use skill_service_api::SkillConfigLayerEntry;
     use skill_service_api::SkillConfigLayerStack;
     use skill_service_api::SkillsLoadInput;
+    use utils_absolute_path::AbsolutePathBuf;
 
     fn write_skill(codex_home: &std::path::Path, description: &str) {
         let skill_dir = codex_home.join("skills").join("attach-fixture");
@@ -237,13 +239,30 @@ mod tests {
         .expect("write skill");
     }
 
+    /// The user layer rooted at `codex_home`, so the legacy `$MORPHEUS_HOME/skills`
+    /// root (and the embedded system skills root) is discovered like production.
+    fn user_skill_stack(codex_home: &std::path::Path) -> SkillConfigLayerStack {
+        let folder = AbsolutePathBuf::try_from(codex_home.to_path_buf())
+            .expect("absolute codex home");
+        let file = folder.join("config.toml");
+        SkillConfigLayerStack::new(vec![SkillConfigLayerEntry::new_with_config_folder(
+            ConfigLayerSource::User {
+                file,
+                profile: None,
+            },
+            toml::Value::Table(toml::map::Map::new()),
+            Some(folder),
+            /*disabled*/ false,
+        )])
+    }
+
     async fn load_description(
         skill_service: &SharedSkillServiceApi,
         codex_home: &std::path::Path,
     ) -> String {
         let input = SkillsLoadInput::new(
             AbsolutePathBuf::try_from(codex_home.to_path_buf()).expect("absolute codex home"),
-            SkillConfigLayerStack::new(Vec::new()),
+            user_skill_stack(codex_home),
             /*bundled_skills_enabled*/ true,
         );
         let outcome = skill_service.skills_for_config(&input, None).await;
@@ -401,10 +420,14 @@ mod tests {
 
         write_project_skill(project_a.path(), "skill-a", "a");
         write_project_skill(project_b.path(), "skill-b", "b");
-        let _a = watcher
-            .register_thread_skill_watch_paths(ThreadId::new(), watch_paths_for(project_a.path()));
-        let _b = watcher
-            .register_thread_skill_watch_paths(ThreadId::new(), watch_paths_for(project_b.path()));
+        let _a = watcher.register_thread_skill_watch_paths(
+            ThreadId::new(),
+            project_watch_paths_for(project_a.path()),
+        );
+        let _b = watcher.register_thread_skill_watch_paths(
+            ThreadId::new(),
+            project_watch_paths_for(project_b.path()),
+        );
 
         // Populate both caches through the event-loop invalidation path only.
         let description_a = load_project_description(&skill_service, project_a.path()).await;
@@ -416,6 +439,7 @@ mod tests {
         write_project_skill(project_a.path(), "skill-a", "a2");
         skill_service.invalidate_skill_cache_for_paths(&[project_a
             .path()
+            .join(".morpheus")
             .join("skills")
             .join("skill-a")
             .join("SKILL.md")]);
@@ -432,8 +456,15 @@ mod tests {
         );
     }
 
+    fn project_watch_paths_for(project: &std::path::Path) -> Vec<SkillWatchPath> {
+        vec![SkillWatchPath {
+            path: project.join(".morpheus").join("skills"),
+            recursive: true,
+        }]
+    }
+
     fn write_project_skill(project: &std::path::Path, name: &str, description: &str) {
-        let skill_dir = project.join("skills").join(name);
+        let skill_dir = project.join(".morpheus").join("skills").join(name);
         std::fs::create_dir_all(&skill_dir).expect("create skill dir");
         std::fs::write(
             skill_dir.join("SKILL.md"),

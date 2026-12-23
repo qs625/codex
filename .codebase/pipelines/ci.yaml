@@ -6,9 +6,7 @@
 # test codegen does not extend the check job:
 #   - rust-thread-service-tests : `cargo test -p thread-service --lib`
 #   - app-server-account-tests  : `cargo test -p app-server --test all -- account::` + `cargo test -p login --test all`
-#   - app-server-lib-tests      : `cargo test -p app-server --lib` (temporarily skips
-#                                 the 2 stale modules config_manager_service:: /
-#                                 skills_watcher::; see the job comment)
+#   - app-server-lib-tests      : `cargo test -p app-server --lib`
 #   - state-rollout-tests       : `cargo test -p state --lib` + `cargo test -p rollout --lib`
 #   - node-test                 : frontend typecheck / unit tests / renderer build
 # Add a new job when another lib target gains regression value; keep the
@@ -435,16 +433,7 @@ jobs:
           # Populate the registry/git caches with the same retry budget as
           # rust-check, then run offline. RUST_MIN_STACK raises the blocking
           # pool stack the same way the thread-service job does.
-          #
-          # KNOWN-STALE EXCLUSIONS: the full lib target has 6 pre-existing red
-          # tests that this job is the first CI to execute (they drifted after
-          # the plugin-feature removal and the config provider-validation
-          # changes; see T66-130 report). Until they are repaired in their own
-          # task, skip the two affected modules so the remaining 770 tests
-          # (message_processor host_lifecycle/turn_ack, request processors,
-          # thread_status, ...) still gate the pipeline. Drop these two
-          # `--skip` flags as soon as the stale tests are fixed.
-          - 'cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=16777216 cargo test -p app-server --lib --offline -- --skip config_manager_service:: --skip skills_watcher::'
+          - 'cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=16777216 cargo test -p app-server --lib --offline'
 
   # `rust-check` only type-checks; it never runs `#[test]` bodies, so the
   # `state` and `rollout` lib suites (thread metadata atomic read-modify-write,
