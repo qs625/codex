@@ -83,8 +83,6 @@ pub(crate) use process_manager::UnifiedExecCommandSessionController;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
 use thread_service_api::ToolRuntimeNetworkApprovalHandle;
-pub(crate) use unified_exec_process::NoopSpawnLifecycle;
-pub(crate) use unified_exec_process::SpawnLifecycleHandle;
 pub(crate) use unified_exec_process::UnifiedExecProcess;
 
 pub(crate) const MAX_UNIFIED_EXEC_PROCESSES: usize = 64;
