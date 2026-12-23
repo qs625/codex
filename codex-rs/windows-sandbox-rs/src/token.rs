@@ -362,7 +362,7 @@ pub unsafe fn create_readonly_token_with_cap(
 /// Caller must close the returned token handle; base_token must be a valid primary token.
 /// # Safety
 /// Caller must close the returned token handle; base_token must be a valid primary token.
-pub unsafe fn create_readonly_token_with_cap_from(
+pub(crate) unsafe fn create_readonly_token_with_cap_from(
     base_token: HANDLE,
     psid_capability: *mut c_void,
 ) -> Result<(HANDLE, *mut c_void)> {
@@ -374,7 +374,7 @@ pub unsafe fn create_readonly_token_with_cap_from(
 ///
 /// # Safety
 /// Caller must close the returned token handle; base_token must be a valid primary token.
-pub unsafe fn create_workspace_write_token_with_caps_from(
+pub(crate) unsafe fn create_workspace_write_token_with_caps_from(
     base_token: HANDLE,
     psid_capabilities: &[*mut c_void],
 ) -> Result<HANDLE> {

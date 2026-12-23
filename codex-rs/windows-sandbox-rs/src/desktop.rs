@@ -54,7 +54,7 @@ const DESKTOP_ALL_ACCESS: u32 = DESKTOP_READOBJECTS
     | DESKTOP_WRITE_DAC
     | DESKTOP_WRITE_OWNER;
 
-pub struct LaunchDesktop {
+pub(crate) struct LaunchDesktop {
     _private_desktop: Option<PrivateDesktop>,
     startup_name: Vec<u16>,
 }

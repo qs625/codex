@@ -86,7 +86,7 @@ pub fn load_or_create_cap_sids(codex_home: &Path) -> Result<CapSids> {
 }
 
 /// Returns the workspace-specific capability SID for `cwd`, creating and persisting it if missing.
-pub fn workspace_cap_sid_for_cwd(codex_home: &Path, cwd: &Path) -> Result<String> {
+pub(crate) fn workspace_cap_sid_for_cwd(codex_home: &Path, cwd: &Path) -> Result<String> {
     let path = cap_sid_file(codex_home);
     let mut caps = load_or_create_cap_sids(codex_home)?;
     let key = canonical_path_key(cwd);
@@ -125,7 +125,7 @@ pub fn workspace_write_cap_sid_for_root(
     }
 }
 
-pub fn workspace_write_root_contains_path(root: &Path, path: &Path) -> bool {
+pub(crate) fn workspace_write_root_contains_path(root: &Path, path: &Path) -> bool {
     canonicalize_path(path).starts_with(canonicalize_path(root))
 }
 

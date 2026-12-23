@@ -130,7 +130,7 @@ fn select_identity(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn require_logon_sandbox_creds(
+pub(crate) fn require_logon_sandbox_creds(
     policy: &SandboxPolicy,
     policy_cwd: &Path,
     command_cwd: &Path,

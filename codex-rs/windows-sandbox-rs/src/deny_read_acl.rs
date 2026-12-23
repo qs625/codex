@@ -15,7 +15,7 @@ use std::path::PathBuf;
 /// missing exact denies be materialized later; the canonical path also covers
 /// an existing reparse-point target so a sandbox cannot read the same object
 /// through the resolved location.
-pub fn plan_deny_read_acl_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
+pub(crate) fn plan_deny_read_acl_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut planned = Vec::new();
     let mut seen = HashSet::new();
     for path in paths {
@@ -48,7 +48,7 @@ pub(crate) fn lexical_path_key(path: &Path) -> String {
 ///
 /// # Safety
 /// Caller must pass a valid SID pointer for the sandbox principal being denied.
-pub unsafe fn apply_deny_read_acls(paths: &[PathBuf], psid: *mut c_void) -> Result<Vec<PathBuf>> {
+pub(crate) unsafe fn apply_deny_read_acls(paths: &[PathBuf], psid: *mut c_void) -> Result<Vec<PathBuf>> {
     let planned = plan_deny_read_acl_paths(paths);
     let mut applied = Vec::new();
     let mut seen = HashSet::new();
