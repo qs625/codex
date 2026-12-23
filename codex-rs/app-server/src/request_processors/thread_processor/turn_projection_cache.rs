@@ -224,21 +224,11 @@ impl TurnProjectionCache {
 pub(crate) fn populate_projected_display_turns_cached(
     thread: &mut Thread,
     items: &[Arc<RolloutItem>],
-    requested_thread_id: Option<ThreadId>,
+    thread_id: ThreadId,
     revision: u64,
     include_turns: bool,
 ) -> bool {
-    let Some((turns, cache_hit)) =
-        projected_display_turns_cached(thread, items, requested_thread_id, revision)
-    else {
-        // Without an id there is nothing to key on; fall back to a direct build.
-        populate_projected_display_turns_from_shared_rollout_items(
-            thread,
-            &items.iter().map(std::convert::AsRef::as_ref).collect::<Vec<_>>(),
-            requested_thread_id,
-        );
-        return false;
-    };
+    let (turns, cache_hit) = projected_display_turns_cached(thread, items, thread_id, revision);
 
     // `include_turns=false` never returns turns, and the caller derives
     // active-command items from an already-cleared turn list either way, so
@@ -258,16 +248,14 @@ pub(crate) fn populate_projected_display_turns_cached(
 /// Returns the cached projected turns (and whether it was a hit) without
 /// writing them into `thread.turns`.
 ///
-/// Returns `None` when there is no thread id to key the cache on, in which case
-/// the caller must fall back to the direct (uncached) populate path. Splitting
-/// the lookup from the write lets the caller time the deep clone separately.
+/// Splitting the lookup from the write lets the caller time the deep clone
+/// separately.
 pub(crate) fn projected_display_turns_cached(
     thread: &Thread,
     items: &[Arc<RolloutItem>],
-    requested_thread_id: Option<ThreadId>,
+    thread_id: ThreadId,
     revision: u64,
-) -> Option<(Arc<Vec<app_server_protocol::Turn>>, bool)> {
-    let thread_id = requested_thread_id.or_else(|| ThreadId::from_string(&thread.id).ok())?;
+) -> (Arc<Vec<app_server_protocol::Turn>>, bool) {
     let (turns, cache_hit) = shared().get_or_compute(thread_id, revision, || {
         let mut scratch = thread.clone();
         scratch.turns = Vec::new();
@@ -275,7 +263,7 @@ pub(crate) fn projected_display_turns_cached(
         let projected = populate_projected_display_turns_from_shared_rollout_items(
             &mut scratch,
             &borrowed,
-            requested_thread_id,
+            Some(thread_id),
         );
         if !projected {
             let owned: Vec<RolloutItem> = items
@@ -286,7 +274,7 @@ pub(crate) fn projected_display_turns_cached(
         }
         scratch.turns
     });
-    Some((turns, cache_hit))
+    (turns, cache_hit)
 }
 
 #[cfg(test)]
@@ -345,7 +333,7 @@ mod tests {
         super::populate_projected_display_turns_cached(
             &mut prime,
             &items,
-            Some(thread_id),
+            thread_id,
             revision,
             /*include_turns*/ true,
         );
@@ -355,7 +343,7 @@ mod tests {
         super::populate_projected_display_turns_cached(
             &mut without,
             &items,
-            Some(thread_id),
+            thread_id,
             revision,
             /*include_turns*/ false,
         );
@@ -368,7 +356,7 @@ mod tests {
         super::populate_projected_display_turns_cached(
             &mut with,
             &items,
-            Some(thread_id),
+            thread_id,
             revision,
             /*include_turns*/ true,
         );

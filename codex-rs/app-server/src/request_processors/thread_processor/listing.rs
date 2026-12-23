@@ -1836,7 +1836,6 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     let mut pending_copy: Option<std::sync::Arc<Vec<app_server_protocol::Turn>>> = None;
     let mut turns_copy_elapsed: Option<std::time::Duration> = None;
     let mut turns_clear_elapsed: Option<std::time::Duration> = None;
-    let requested_thread_id = ThreadId::from_string(&thread.id).ok();
     // `thread/read` supplies a display revision and reuses the cached turns;
     // the other callers (start/resume/fork) pass 0 and behave as before.
     //
@@ -1846,51 +1845,32 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     // `thread.turns` inline as before, so `view_proj_turns_copy` is only
     // reported on the cached path.
     let turns_cache_hit = if let Some(revision) = display_items_revision {
-        match super::turn_projection_cache::projected_display_turns_cached(
+        let (turns, cache_hit) = super::turn_projection_cache::projected_display_turns_cached(
             &thread,
             &items,
-            requested_thread_id,
+            thread_id,
             revision,
-        ) {
-            Some((turns, cache_hit)) => {
-                if include_turns {
-                    pending_copy = Some(turns);
-                }
-                // `include_turns=false` does not put the projected turns into
-                // the response: `thread.turns` stays the empty vec
-                // `build_thread_from_live_snapshot` produced (the tail lap's
-                // clear is a no-op). The projection is NOT wasted, though — on
-                // a miss `projected_display_turns_cached` publishes the result
-                // into the revision-keyed cache, which is what lets the
-                // immediately-following `include_turns=true` read on the same
-                // thread+revision hit. Do not "optimize" this by skipping the
-                // build for `!include_turns`: that would turn those true-read
-                // hits into full rebuilds (the build cost just moves onto the
-                // true read; net ~0, but true-read latency regresses).
-                Some(cache_hit)
-            }
-            None => {
-                // No cache key (no thread id): fall back to a direct build.
-                let projected = populate_projected_display_turns_from_shared_rollout_items(
-                    &mut thread,
-                    &borrowed,
-                    requested_thread_id,
-                );
-                if !projected {
-                    let owned: Vec<RolloutItem> = items
-                        .iter()
-                        .map(|item| std::sync::Arc::unwrap_or_clone(std::sync::Arc::clone(item)))
-                        .collect();
-                    populate_projected_display_turns_from_owned_rollout_items(&mut thread, owned);
-                }
-                None
-            }
+        );
+        if include_turns {
+            pending_copy = Some(turns);
         }
+        // `include_turns=false` does not put the projected turns into the
+        // response: `thread.turns` stays the empty vec
+        // `build_thread_from_live_snapshot` produced (the tail lap's clear is a
+        // no-op). The projection is NOT wasted, though — on a miss
+        // `projected_display_turns_cached` publishes the result into the
+        // revision-keyed cache, which is what lets the immediately-following
+        // `include_turns=true` read on the same thread+revision hit. Do not
+        // "optimize" this by skipping the build for `!include_turns`: that
+        // would turn those true-read hits into full rebuilds (the build cost
+        // just moves onto the true read; net ~0, but true-read latency
+        // regresses).
+        Some(cache_hit)
     } else {
         let projected = populate_projected_display_turns_from_shared_rollout_items(
             &mut thread,
             &borrowed,
-            requested_thread_id,
+            Some(thread_id),
         );
         if !projected {
             let owned: Vec<RolloutItem> = items

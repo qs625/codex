@@ -11,8 +11,8 @@
 //! 2. Call [`start`], which performs the `initialize` / `initialized` handshake
 //!    internally and returns a ready-to-use [`InProcessClientHandle`].
 //! 3. Send requests via [`InProcessClientHandle::request`] and consume events
-//!    via [`InProcessClientHandle::next_event`]. Server-request replies and
-//!    client notifications go through [`InProcessClientHandle::sender`].
+//!    via [`InProcessClientHandle::next_event`]. Server-request replies go
+//!    through [`InProcessClientHandle::sender`].
 //! 4. Terminate with [`InProcessClientHandle::shutdown`].
 //!
 //! # Transport model
@@ -66,7 +66,6 @@ use crate::outgoing_message::QueuedOutgoingMessage;
 use crate::transport::CHANNEL_CAPACITY;
 use crate::transport::OutboundConnectionState;
 use crate::transport::route_outgoing_envelope;
-use app_server_protocol::ClientNotification;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ConfigWarningNotification;
 use app_server_protocol::InitializeParams;
@@ -188,16 +187,13 @@ pub enum InProcessServerEvent {
 
 /// Internal message sent from [`InProcessClientHandle`] methods to the runtime task.
 ///
-/// Requests carry a oneshot sender for the response; notifications and server-request
-/// replies are fire-and-forget from the caller's perspective (transport errors are
-/// caught by `try_send` on the outer channel).
+/// Requests carry a oneshot sender for the response; server-request replies are
+/// fire-and-forget from the caller's perspective (transport errors are caught
+/// by `try_send` on the outer channel).
 enum InProcessClientMessage {
     Request {
         request: Box<ClientRequest>,
         response_tx: oneshot::Sender<PendingClientRequestResponse>,
-    },
-    Notification {
-        notification: ClientNotification,
     },
     ServerRequestResponse {
         request_id: RequestId,
@@ -214,7 +210,6 @@ enum InProcessClientMessage {
 
 enum ProcessorCommand {
     Request(Box<ClientRequest>),
-    Notification(ClientNotification),
 }
 
 #[derive(Clone)]
@@ -235,10 +230,6 @@ impl InProcessClientSender {
                 format!("in-process request response channel closed: {err}"),
             )
         })
-    }
-
-    pub fn notify(&self, notification: ClientNotification) -> IoResult<()> {
-        self.try_send_client_message(InProcessClientMessage::Notification { notification })
     }
 
     pub fn respond_to_server_request(&self, request_id: RequestId, result: Result) -> IoResult<()> {
@@ -497,9 +488,6 @@ async fn start_uninitialized(args: InProcessStartArgs) -> IoResult<InProcessClie
                                     processor.send_initialize_notifications().await;
                                 }
                             }
-                            Some(ProcessorCommand::Notification(notification)) => {
-                                processor.process_client_notification(notification).await;
-                            }
                             None => {
                                 break;
                             }
@@ -582,17 +570,6 @@ async fn start_uninitialized(args: InProcessStartArgs) -> IoResult<InProcessClie
                                             "in-process app-server request processor is closed",
                                         )));
                                     }
-                                    break;
-                                }
-                            }
-                        }
-                        Some(InProcessClientMessage::Notification { notification }) => {
-                            match processor_tx.try_send(ProcessorCommand::Notification(notification)) {
-                                Ok(()) => {}
-                                Err(mpsc::error::TrySendError::Full(_)) => {
-                                    warn!("dropping in-process client notification (queue full)");
-                                }
-                                Err(mpsc::error::TrySendError::Closed(_)) => {
                                     break;
                                 }
                             }
