@@ -131,7 +131,12 @@ test("real main shutdown seam coalesces concurrent attempts and retries a failed
   const normal = context.stopRootWorkerDirectChildren("retry normal quit");
   context.fatalPayloadExitRequested = true;
   const fatal = context.stopRootWorkerDirectChildren("concurrent fatal");
-  assert.equal(normal, fatal); assert.equal(attempts, 2);
+  assert.equal(normal, fatal);
+  // The helper/proxy stops run before the app-server stop, so the retry
+  // reaches the second app-server attempt after those awaits settle.
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attempts, 2);
   release(); await fatal;
   await context.stopRootWorkerDirectChildren("already stopped update exit");
   // The helper is proven stopped before the app-server is stopped; a failed
