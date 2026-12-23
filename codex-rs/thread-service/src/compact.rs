@@ -1296,7 +1296,7 @@ impl CompactSummaryStreamGuard {
             return String::new();
         }
         self.pending.push_str(delta);
-        if self.pending.contains("<｜｜") || contains_ascii_special_token(&self.pending) {
+        if compact_summary_contains_tool_marker(&self.pending) {
             self.suppress();
             return String::new();
         }
@@ -1322,7 +1322,7 @@ impl CompactSummaryStreamGuard {
             return turn_items::ParsedAssistantTextDelta::default();
         }
         self.pending.push_str(&parsed.visible_text);
-        if self.pending.contains("<｜｜") || contains_ascii_special_token(&self.pending) {
+        if compact_summary_contains_tool_marker(&self.pending) {
             self.suppress();
             return turn_items::ParsedAssistantTextDelta::default();
         }
