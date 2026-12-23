@@ -255,6 +255,89 @@ jobs:
           # blocking-pool threads don't overflow on CI.
           - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=16777216 cargo test -p thread-service --lib --offline
 
+  # `rust-check` only type-checks, so the app-server account integration suite
+  # (including the login cancellation/logout races) and the login crate's
+  # integration suite never executed in CI. These tests use local wiremock /
+  # 127.0.0.1 servers and can run on Linux. Keep this as a separate job so the
+  # cold test codegen does not extend rust-check or thread-service.
+  app-server-account-tests:
+    name: App-server account tests
+    image: hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
+    timeout: 90
+    envs:
+      RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout
+        inputs:
+          depth: 1
+      - uses: actions/setup-proxy
+      - name: Install system dependencies
+        commands:
+          - apt-get update
+          - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+      - id: cargo_checksum
+        uses: actions/checksum@v1
+        inputs:
+          paths:
+            - codex-rs/Cargo.lock
+            - codex-rs/rust-toolchain.toml
+      # Same registry/git caches as rust-check; cargo fetch below populates them
+      # before the offline test runs.
+      - name: Cache cargo registry
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/registry
+          key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      - name: Cache cargo git deps
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/git
+          key: cargo-git-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - cargo-git-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Keep this job's test-codegen target cache separate from rust-check and
+      # thread-service so first-writer-wins keys do not collide. Fall back to
+      # the thread-service and rust-check caches for dependency metadata.
+      - name: Cache rust target
+        uses: actions/cache
+        inputs:
+          paths:
+            - codex-rs/target
+          key: rust-target-app-tests-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - rust-target-app-tests-main-
+            - rust-target-ts-main-
+            - rust-target-main-
+      - name: Report runner resources
+        commands:
+          - echo "nproc=$(nproc) cgroup=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown) mem=$(free -g 2>/dev/null | awk '/Mem:/{print $2"G"}' || echo unknown)"
+          - echo "rustc=$(rustc --version 2>&1 || echo missing) cargo=$(cargo --version 2>&1 || echo missing)"
+      - name: App-server account tests
+        commands:
+          - git config --global http.proxy "$http_proxy"
+          # `--test all` builds the complete integration suite (and the
+          # app-server bin needed by its subprocess tests), while the trailing
+          # filter executes only the account:: subset.
+          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && cargo test -p app-server --test all --offline -- account::
+      - name: Login integration tests
+        commands:
+          # `login` has the same aggregate tests/all target as app-server.
+          - cd codex-rs && cargo test -p login --test all --offline
+
   node-test:
     name: Frontend tests and build
     image: hub.byted.org/compile/toutiao.compile_nodejs.v24
