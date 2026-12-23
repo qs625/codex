@@ -252,6 +252,7 @@ export function useAppAnnotationController({
     if (!sessionIsVisible) return;
     const onMove = (event: PointerEvent) => {
       if (sendingRef.current) return;
+      if (editorRef.current) return;
       if (annotationOwnerFromEvent(event) === "visual") return;
       const element = appAnnotationTargetFromEvent(event);
       setCandidate(
@@ -270,6 +271,23 @@ export function useAppAnnotationController({
     const onClick = (event: MouseEvent) => {
       if (sendingRef.current) return;
       const element = appAnnotationTargetFromEvent(event);
+      const clickedEditor =
+        event.target instanceof Node &&
+        editorRef.current?.contains(event.target);
+      const owner = annotationOwnerFromEvent(event);
+      if (editorRef.current && !clickedEditor) {
+        if (owner !== null) return;
+        const activeElement = records.find(
+          (record) => record.selection.id === currentSelectionId,
+        )?.element;
+        if (element !== activeElement) {
+          event.preventDefault();
+          event.stopPropagation();
+          event.stopImmediatePropagation();
+          close();
+          return;
+        }
+      }
       if (!element) return;
       event.preventDefault();
       event.stopPropagation();
@@ -331,7 +349,7 @@ export function useAppAnnotationController({
       document.removeEventListener("pointerdown", suppress, true);
       document.removeEventListener("click", onClick, true);
     };
-  }, [records, sessionIsVisible, sourceMaxOrdinal, snapshotSynced, editingDraft]);
+  }, [records, currentSelectionId, sessionIsVisible, sourceMaxOrdinal, snapshotSynced, editingDraft]);
 
   useEffect(() => {
     if (!sessionIsVisible) return;

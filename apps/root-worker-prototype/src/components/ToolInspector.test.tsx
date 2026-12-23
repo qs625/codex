@@ -76,7 +76,7 @@ test("tool inspector Escape handlers yield to an already-consumed top overlay", 
   assert.equal(source.match(/event\.stopImmediatePropagation\(\)/g)?.length, 2);
 });
 
-test("ordinary inspector has Input and Result plus a disclosed redacted audit", () => {
+test("ordinary inspector has one-row header and only Input and Result sections", () => {
   const item = {
     type: "builtinToolCall",
     id: "tool-1",
@@ -90,14 +90,22 @@ test("ordinary inspector has Input and Result plus a disclosed redacted audit", 
   );
   assert.equal(
     [...markup.matchAll(/class="tool-inspector-section"/g)].length,
-    5,
+    2,
   );
   assert.match(markup, />Input</);
   assert.match(markup, />Result</);
   assert.match(markup, /Open full result/);
   assert.match(markup, /Copy full/);
   assert.doesNotMatch(markup, />Overview</);
-  assert.match(markup, /<details class="tool-inspector-audit"><summary>Raw audit · captured values · redacted/);
+  assert.doesNotMatch(markup, /tool-inspector-audit|Raw audit|Source metadata|Recorded result/);
+  assert.doesNotMatch(markup, /Captured input — may be bounded|available captured value/);
+  const titleRow = markup.slice(
+    markup.indexOf("tool-inspector-title-row"),
+    markup.indexOf("</header>"),
+  );
+  assert.match(titleRow, /<h2[^>]*>list_agents<\/h2>/);
+  assert.match(titleRow, /tool-inspector-status completed/);
+  assert.doesNotMatch(markup, /tool-inspector-header-meta/);
 });
 
 test("pending, empty, and error result states stay distinct", () => {
@@ -224,11 +232,11 @@ test("unknown status remains neutral and bounded fallback does not claim origina
     status: "brand_new_status", output: null,
   }} onClose={() => {}} />);
   assert.match(markup, /tool-inspector-status unknown/);
-  assert.match(markup, /Original completeness unknown/);
   assert.doesNotMatch(markup, /· complete</);
+  assert.doesNotMatch(markup, /Captured input — may be bounded|Original completeness unknown/);
 });
 
-test("inspector actions are icon buttons with accessible names and the audit drawer drops prose hints", () => {
+test("inspector actions are icon buttons with accessible names and no captured-value footer copy", () => {
   const markup = renderToStaticMarkup(
     <ToolInspectorPanel
       item={{
@@ -247,19 +255,43 @@ test("inspector actions are icon buttons with accessible names and the audit dra
   for (const label of [
     "Open full parameters",
     "Open full result",
-    "Open full recorded result",
-    "Open full source metadata",
     "Copy full",
     "Copy",
   ]) {
     assert.match(markup, iconButton(label), label);
   }
+  assert.doesNotMatch(markup, /Open full recorded result|Open full source metadata/);
   assert.doesNotMatch(markup, />Open full [^<]+</);
   assert.doesNotMatch(markup, />Copy[^<]*</);
-  const audit = markup.slice(markup.indexOf("tool-inspector-audit"));
-  assert.doesNotMatch(audit, /Captured input — may be bounded/);
-  assert.match(markup, /Captured input — may be bounded/);
+  assert.doesNotMatch(markup, /Captured input — may be bounded|available captured value/);
   assert.match(markup, /aria-live="polite"/);
+});
+
+
+test("tool and annotation inspectors dismiss on outside pointerdown while preserving trigger targets", () => {
+  const toolSource = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
+  const annotationSource = readFileSync(
+    new URL("./AnnotationInputInspector.tsx", import.meta.url),
+    "utf8",
+  );
+  for (const source of [toolSource, annotationSource]) {
+    assert.match(source, /shouldDismissOnOutsidePointer/);
+    assert.match(source, /document\.addEventListener\("pointerdown", handleOutsidePointer, true\)/);
+    assert.match(source, /panelRef\.current\?\.contains\(target\)/);
+    assert.match(source, /onCloseRef\.current\(\)/);
+  }
+  assert.match(toolSource, /data-tool-transaction-id/);
+  assert.match(toolSource, /data-tool-group-entry-ids/);
+  assert.match(toolSource, /tool-inspector-full-view/);
+  assert.match(toolSource, /image-lightbox/);
+});
+
+test("copy button falls back to execCommand when the async clipboard rejects", () => {
+  const source = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
+  assert.match(source, /navigator\.clipboard\?\.writeText/);
+  assert.match(source, /document\.execCommand\("copy"\)/);
+  assert.match(source, /textarea\.select\(\)/);
+  assert.match(source, /textarea\.setSelectionRange\(0, textarea\.value\.length\)/);
 });
 
 test("the tool inspector stays off the first-paint bundle", () => {

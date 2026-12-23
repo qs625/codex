@@ -7,7 +7,14 @@ function allowDefaultSessionPermission({
   permission,
   isBrowserPanelWebContents,
 }) {
-  return permission === "media" && !isBrowserPanelWebContents(webContents);
+  if (isBrowserPanelWebContents(webContents)) {
+    return false;
+  }
+  return (
+    permission === "media" ||
+    permission === "clipboard-sanitized-write" ||
+    permission === "clipboard-read"
+  );
 }
 
 function configurePermissionHandlers(targetSession, isAllowed) {

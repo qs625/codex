@@ -54,6 +54,37 @@ test("allowDefaultSessionPermission keeps media scoped out of Browser panel cont
   );
 });
 
+test("allowDefaultSessionPermission grants clipboard access to app windows only", () => {
+  const appWebContents = { id: 1 };
+  const browserPanelWebContents = { id: 2 };
+  const isBrowserPanelWebContents = (webContents) =>
+    webContents === browserPanelWebContents;
+
+  for (const permission of [
+    "clipboard-sanitized-write",
+    "clipboard-read",
+  ]) {
+    assert.equal(
+      allowDefaultSessionPermission({
+        webContents: appWebContents,
+        permission,
+        isBrowserPanelWebContents,
+      }),
+      true,
+      `app window should be allowed ${permission}`,
+    );
+    assert.equal(
+      allowDefaultSessionPermission({
+        webContents: browserPanelWebContents,
+        permission,
+        isBrowserPanelWebContents,
+      }),
+      false,
+      `browser panel keeps its own permission policy for ${permission}`,
+    );
+  }
+});
+
 test("configurePermissionHandlers wires check and request details", () => {
   const calls = [];
   const fakeSession = {

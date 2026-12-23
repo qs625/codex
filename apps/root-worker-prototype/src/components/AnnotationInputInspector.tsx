@@ -1,6 +1,7 @@
 import "../i18n/catalogs/conversation";
 import { useI18n } from "../i18n/react";
 import { useEffect, useRef } from "react";
+import { shouldDismissOnOutsidePointer } from "../lib/outsidePointerDismiss";
 
 import type { ConversationEntry } from "../types";
 
@@ -13,6 +14,8 @@ export function AnnotationInputInspector({
 }) {
   const { t: tConversation } = useI18n("conversation");
   const panelRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const scroll = panelRef.current?.querySelector<HTMLElement>(
@@ -37,6 +40,28 @@ export function AnnotationInputInspector({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+  useEffect(() => {
+    function handleOutsidePointer(event: PointerEvent) {
+      const target = event.target;
+      const targetIsNode = target instanceof Node;
+      const panelContainsTarget =
+        targetIsNode && panelRef.current?.contains(target) === true;
+      if (
+        !shouldDismissOnOutsidePointer({
+          button: event.button,
+          targetIsNode,
+          panelContainsTarget,
+          blocked: false,
+        })
+      ) {
+        return;
+      }
+      onCloseRef.current();
+    }
+    document.addEventListener("pointerdown", handleOutsidePointer, true);
+    return () =>
+      document.removeEventListener("pointerdown", handleOutsidePointer, true);
+  }, []);
 
   const modelInput =
     entry.modelInputContent?.map((content) =>

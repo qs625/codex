@@ -980,6 +980,7 @@ export const EventRow = memo(function EventRow({
               type="button"
               className="input-fact-content"
               aria-pressed={selected}
+              data-tool-transaction-id={inspectItemId}
               onClick={(event) =>
                 onInspectEntry?.(inspectItemId, event.currentTarget)
               }
@@ -1460,6 +1461,7 @@ function InterAgentMessageRow({
               className={`inter-agent-message-content ${
                 selectedEntryId === entry.id ? "selected" : ""
               }`}
+              data-tool-transaction-id={entry.id}
               onClick={(event) => {
                 if (
                   event.target instanceof Element &&
@@ -1516,6 +1518,7 @@ function InterAgentMessageRow({
             <button
               type="button"
               className="inter-agent-inspect"
+              data-tool-transaction-id={entry.id}
               onClick={(event) =>
                 onInspectEntry?.(entry.id, event.currentTarget)
               }
