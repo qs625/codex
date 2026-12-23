@@ -2301,7 +2301,7 @@ fn model_service_with_overrides_for_tests(
     model_metadata_overrides: Vec<model_service_api::ModelMetadataOverride>,
 ) -> crate::ModelService {
     let provider = provider_info_for_tests();
-    crate::ModelService::new(crate::ModelServiceDeps {
+    crate::ModelService::new(crate::deps::ModelServiceDeps {
         models_manager: Arc::new(models_manager),
         model_catalog_provider_id: provider.name.clone(),
         api_runtime_factory: Arc::new(crate::DefaultApiRuntimeFactory::default()),

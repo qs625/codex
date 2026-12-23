@@ -615,7 +615,7 @@ fn formatted_responses_input_preserves_sources_and_freeform_gate() {
 #[cfg(test)]
 mod image_generation_provider_tests {
     use super::*;
-    use crate::ModelClient;
+    use crate::client::ModelClient;
     use crate::ModelTransportStateRegistry;
     use crate::client::AttemptInvocationBackend;
     use model_service_api::ApiRuntimeFactory;

@@ -6,20 +6,10 @@ mod instructions;
 mod normalize;
 mod updates;
 
-pub use compact_history::COMPACT_USER_MESSAGE_MAX_TOKENS;
-#[cfg(any(test, feature = "test-support"))]
-pub use compact_history::build_compacted_history;
 #[cfg(any(test, feature = "test-support"))]
 pub use compact_history::build_compacted_history_with_limit;
-#[cfg(any(test, feature = "test-support"))]
-pub use compact_history::collect_compaction_user_messages;
 pub use compact_history::content_items_to_text;
-#[cfg(any(test, feature = "test-support"))]
-pub use compact_history::insert_initial_context_before_last_real_user_or_summary;
 pub use compact_history::is_compaction_summary_message;
-#[cfg(any(test, feature = "test-support"))]
-pub use compact_history::is_legacy_compaction_warning_message;
-pub use contextual_user_message::has_non_contextual_dev_message_content;
 pub use contextual_user_message::is_contextual_dev_message_content;
 pub use contextual_user_message::is_contextual_user_fragment;
 pub use contextual_user_message::is_contextual_user_message_content;
@@ -28,10 +18,7 @@ pub use contextual_user_message::parse_visible_hook_prompt_message;
 pub use fragment::ContextualUserFragment;
 pub use history::ContextManager;
 pub use history::ReferenceUserInstructionsView;
-#[cfg(any(test, feature = "test-support"))]
-pub use history::TotalTokenUsageBreakdown;
 pub use history::TokenUsageEstimate;
-pub use history::estimate_response_item_byte_costs;
 pub use history::estimate_response_item_model_visible_bytes;
 pub use history::estimate_response_item_wire_bytes;
 pub use history::is_real_user_message_boundary;
@@ -45,13 +32,11 @@ pub use instructions::AvailableSkillsInstructions;
 pub use instructions::CollaborationModeInstructions;
 pub use instructions::EnvironmentContext;
 pub use instructions::EnvironmentContextEnvironment;
-pub use instructions::EnvironmentContextEnvironments;
 pub use instructions::GuardianFollowupReviewReminder;
 pub use instructions::HookAdditionalContext;
 pub use instructions::ImageGenerationInstructions;
 pub use instructions::McpServerInstructionsEntry;
 pub use instructions::McpServersInstructions;
-pub use instructions::ModelSwitchInstructions;
 pub use instructions::NetworkContext;
 pub use instructions::NetworkRuleSaved;
 pub use instructions::PermissionsInstructions;

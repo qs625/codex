@@ -59,14 +59,16 @@ pub use policy::normalize_host;
 pub use proxy::Args;
 pub use proxy::DefaultNetworkProxyRuntimeFactory;
 pub use proxy::NetworkProxy;
-pub use proxy::NetworkProxyBuilder;
-pub use proxy::NetworkProxyHandle;
 pub use proxy::StartedNetworkProxy;
 pub use runtime::BlockedRequest;
 pub use runtime::BlockedRequestArgs;
 pub use runtime::BlockedRequestObserver;
+#[cfg(any(test, feature = "test-support"))]
 pub use runtime::ConfigReloader;
+#[cfg(any(test, feature = "test-support"))]
 pub use runtime::ConfigState;
+#[cfg(any(test, feature = "test-support"))]
 pub use runtime::NetworkProxyState;
 pub use state::NetworkProxyAuditMetadata;
+#[cfg(any(test, feature = "test-support"))]
 pub use state::build_config_state;

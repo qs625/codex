@@ -15,7 +15,7 @@ use protocol::protocol::TurnContextItem;
 use crate::CollaborationModeInstructions;
 use crate::ContextualUserFragment;
 use crate::EnvironmentContext;
-use crate::ModelSwitchInstructions;
+use crate::instructions::ModelSwitchInstructions;
 use crate::PermissionsInstructions;
 use crate::PersonalitySpecInstructions;
 

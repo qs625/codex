@@ -1,4 +1,6 @@
 use super::*;
+use crate::client::ModelClient;
+use crate::client::ResponseEvent as LegacyResponseEvent;
 use model_service_api::ModelFuture;
 use model_service_api::ModelServiceError;
 use model_service_api::PreparedModelProviderRequest;

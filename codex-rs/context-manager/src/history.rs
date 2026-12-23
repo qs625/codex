@@ -1,4 +1,4 @@
-use crate::has_non_contextual_dev_message_content;
+use crate::contextual_user_message::has_non_contextual_dev_message_content;
 use crate::is_contextual_dev_message_content;
 use crate::is_contextual_user_message_content;
 use crate::normalize;

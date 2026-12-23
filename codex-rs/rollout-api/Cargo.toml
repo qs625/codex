@@ -9,6 +9,9 @@ doctest = false
 name = "rollout_api"
 path = "src/lib.rs"
 
+[features]
+test-support = []
+
 [dependencies]
 context-manager = { workspace = true }
 protocol = { workspace = true }

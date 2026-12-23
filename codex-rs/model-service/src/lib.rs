@@ -34,9 +34,6 @@ mod phase_trace;
 pub use phase_trace::ProviderPhase;
 pub use phase_trace::performance_timings_enabled;
 pub use phase_trace::initialize_performance_timings;
-#[cfg(test)]
-#[doc(hidden)]
-pub use phase_trace::set_performance_timings_for_test;
 #[doc(hidden)]
 pub use phase_trace::initialize_provider_phase_trace;
 pub use phase_trace::trace_first_visible_text;
@@ -44,21 +41,20 @@ pub use phase_trace::trace_first_visible_item;
 pub use phase_trace::trace_subagent_turn_start;
 
 pub use api_runtime_factory::DefaultApiRuntimeFactory;
+#[cfg(any(test, feature = "test-support"))]
 pub use chat_completions_client::ChatCompletionsClient;
 pub use client::AttestationContext;
 pub use client::AttestationProvider;
 pub use client::GenerateAttestationFuture;
+#[cfg(any(test, feature = "test-support"))]
 pub use client::ModelClient;
 pub use client::ModelClientSession;
 pub use client::Prompt;
 pub use client::PromptBuildParams;
-pub use client::ResponseEvent as LegacyResponseEvent;
 pub use client::ResponseStream;
-pub use client::X_OAI_ATTESTATION_HEADER;
 pub use client::build_prompt;
 pub use collaboration_mode_presets::builtin_collaboration_mode_presets;
 pub use deps::ModelService;
-pub use deps::ModelServiceDeps;
 pub use deps::ModelServiceRuntimeDeps;
 pub use model_service_api::BearerAuthProvider;
 pub use model_service_api::DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL;
@@ -81,8 +77,8 @@ pub use provider_runtime::create_model_provider;
 pub use provider_runtime::create_model_provider_for_id;
 pub use provider_runtime::model_provider_info_to_api_provider;
 pub use responses_client::ResponsesClient;
+#[cfg(any(test, feature = "test-support"))]
 pub use responses_websocket_client::ResponsesWebsocketClient;
-pub use responses_websocket_client::ResponsesWebsocketConnection;
 pub use transport_state::ModelTransportStateRegistry;
 
 use std::fmt;
