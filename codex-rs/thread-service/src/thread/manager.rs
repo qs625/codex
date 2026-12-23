@@ -1690,7 +1690,7 @@ impl ThreadService {
     ///
     /// Test-only: production fork paths load history themselves and call
     /// `fork_thread_from_history`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn fork_thread<S>(
         &self,
         snapshot: S,
