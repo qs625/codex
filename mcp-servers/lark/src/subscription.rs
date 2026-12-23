@@ -43,6 +43,12 @@ pub const MCP_INPUT_METHOD: &str = "notifications/mcp-input";
 /// How long to wait for the `[event] ready` marker before giving up.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long to wait for the child to exit after its stderr closed before the
+/// ready marker appeared. Without this bound a wedged child that closed stderr
+/// would hang the supervisor forever, so neither the restart budget nor
+/// `on_consumer_stopped` would ever fire.
+pub const EARLY_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Bound for the best-effort quoted-message lookup so a slow `lark-cli` never
 /// delays delivering the inbound message itself.
 pub const QUOTED_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -210,7 +216,13 @@ async fn run_once(
     }
     if !ready {
         // stderr closed before ready: the process likely failed to start.
-        let status = child.wait().await;
+        let status = match tokio::time::timeout(EARLY_EXIT_TIMEOUT, child.wait()).await {
+            Ok(status) => status,
+            Err(_) => anyhow::bail!(
+                "lark-cli event consumer closed stderr before ready but did not exit within {}s",
+                EARLY_EXIT_TIMEOUT.as_secs()
+            ),
+        };
         anyhow::bail!("lark-cli event consumer exited before ready marker ({status:?})");
     }
     tracing::info!("lark-cli event consumer ready");

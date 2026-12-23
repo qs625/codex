@@ -632,7 +632,27 @@ impl InboundRouter {
         app_id: Option<&str>,
     ) -> Option<String> {
         match self.store.get_chat_route(chat_id).await {
-            Ok(Some(route)) => return Some(route.thread_id),
+            Ok(Some(route)) => {
+                // A chat can be visible to several bots (different apps bound
+                // to different threads). The pin is keyed by chat_id, so make
+                // sure the event's app actually owns that pin before routing;
+                // otherwise a second bot's message would land in the first
+                // bot's thread. Rows written before app_id was recorded keep
+                // working (app_id is NULL).
+                if let (Some(route_app), Some(event_app)) = (route.app_id.as_deref(), app_id)
+                    && route_app != event_app
+                {
+                    tracing::warn!(
+                        chat_id = %chat_id,
+                        route_app = %route_app,
+                        event_app = %event_app,
+                        thread_id = %route.thread_id,
+                        "chat pin belongs to a different app; refusing to route"
+                    );
+                    return None;
+                }
+                return Some(route.thread_id);
+            }
             Ok(None) => {}
             Err(err) => {
                 tracing::warn!(chat_id = %chat_id, error = %err, "failed to read chat route");
@@ -1090,6 +1110,40 @@ mod tests {
         assert_eq!(sink.delivered(), vec!["om_1".to_string()]);
         let route = store.get_chat_route("oc_new").await.unwrap().unwrap();
         assert_eq!(route.thread_id, "only");
+    }
+
+    #[tokio::test]
+    async fn chat_pin_for_a_different_app_is_not_delivered() {
+        let (spawner, _spawns) = spawner();
+        let (router, store) = router_with(spawner).await;
+        let sink_a = RecordingDelivery::healthy();
+        let sink_b = RecordingDelivery::healthy();
+        router.register_test_thread("thread-a", Some("cli_a".into()), sink_a.clone());
+        router.register_test_thread("thread-b", Some("cli_b".into()), sink_b.clone());
+        store
+            .upsert_chat_route("oc_shared", "thread-a", Some("cli_a"))
+            .await
+            .unwrap();
+
+        // Same chat is also visible to bot B; its message must not land in
+        // bot A's thread (nor be silently re-pinned or broadcast).
+        assert!(
+            !router
+                .dispatch(Some("cli_b"), &inbound("om_b", Some("oc_shared")))
+                .await
+        );
+        assert!(sink_a.delivered().is_empty());
+        assert!(sink_b.delivered().is_empty());
+        // The pin is untouched, so bot A's own events still route.
+        assert!(
+            router
+                .dispatch(Some("cli_a"), &inbound("om_a", Some("oc_shared")))
+                .await
+        );
+        assert_eq!(sink_a.delivered(), vec!["om_a".to_string()]);
+        let route = store.get_chat_route("oc_shared").await.unwrap().unwrap();
+        assert_eq!(route.thread_id, "thread-a");
+        assert_eq!(route.app_id.as_deref(), Some("cli_a"));
     }
 
     #[tokio::test]

@@ -598,8 +598,16 @@ fn crc32(data: &[u8]) -> u32 {
 /// link, replacing any `addons` already present. Returns the link unchanged if
 /// it cannot be parsed as a URL.
 pub fn verification_url_with_addons(verification_url: &str, addons: &str) -> String {
-    let Ok(mut url) = url::Url::parse(verification_url) else {
-        return verification_url.to_string();
+    let mut url = match url::Url::parse(verification_url) {
+        Ok(url) => url,
+        Err(err) => {
+            tracing::warn!(
+                verification_url = %verification_url,
+                error = %err,
+                "failed to parse verification_url; returning it without addons"
+            );
+            return verification_url.to_string();
+        }
     };
     let existing: Vec<(String, String)> = url
         .query_pairs()
@@ -1146,5 +1154,12 @@ mod tests {
             .map(|(_, value)| value.into_owned())
             .collect();
         assert_eq!(addons, vec!["fresh".to_string()]);
+    }
+
+    #[test]
+    fn verification_url_with_addons_returns_unparseable_url_unchanged() {
+        // Not a valid absolute URL: warn and pass it through untouched.
+        let raw = "not a url";
+        assert_eq!(verification_url_with_addons(raw, "fresh"), raw);
     }
 }

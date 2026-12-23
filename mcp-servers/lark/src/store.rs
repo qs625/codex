@@ -53,6 +53,11 @@ pub fn db_path(home: &Path) -> PathBuf {
     home.join("state.db")
 }
 
+/// How long an undelivered or delivered `pending_inputs` row is kept before a
+/// startup sweep deletes it. Rows for archived/deleted threads otherwise stay
+/// forever and keep showing up in `pending_input_threads`.
+pub const PENDING_INPUT_TTL_DAYS: i64 = 30;
+
 /// The log directory within a state home.
 pub fn logs_dir(home: &Path) -> PathBuf {
     home.join("logs")
@@ -261,10 +266,13 @@ impl Store {
             .run(&pool)
             .await
             .context("apply lark state migrations")?;
-        // SQLite creates the file with the process umask; tighten it to 0600.
-        set_file_permissions_private(&path)?;
         let store = Self { pool };
         store.cleanup_expired_pending(now_unix_seconds()).await?;
+        store.cleanup_stale_pending_inputs().await?;
+        // SQLite creates the DB and its WAL/SHM sidecars with the process umask;
+        // tighten all of them to 0600 once migrations and the startup sweeps
+        // have run (WAL/SHM carry message payloads and bindings too).
+        tighten_db_file_permissions(&path)?;
         Ok(store)
     }
 
@@ -501,11 +509,9 @@ impl Store {
     /// after a successful send, so a reconnect never re-sends an already
     /// delivered row.
     ///
-    /// NOTE: rows for a thread that is later archived/deleted are intentionally
-    /// left in place this round. Nothing will ever deliver them (the thread is
-    /// gone), so they only occupy space; actively pruning them on archive is a
-    /// separate follow-up and is deliberately not done here to keep this change
-    /// scoped to delivery.
+    /// NOTE: rows for a thread that is later archived/deleted are not pruned on
+    /// archive; they age out via [`cleanup_stale_pending_inputs`] (30-day TTL),
+    /// which runs on startup.
     pub async fn pending_input_threads(&self) -> Result<Vec<String>> {
         let rows = sqlx::query_as::<_, (String,)>(
             "SELECT DISTINCT c.thread_id FROM pending_inputs p \
@@ -533,6 +539,27 @@ impl Store {
         }
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Delete `pending_inputs` rows that are already delivered or older than
+    /// [`PENDING_INPUT_TTL_DAYS`]. Called on open; returns the number of rows
+    /// removed.
+    pub async fn cleanup_stale_pending_inputs(&self) -> Result<u64> {
+        let cutoff =
+            (chrono::Utc::now() - chrono::Duration::days(PENDING_INPUT_TTL_DAYS)).to_rfc3339();
+        self.cleanup_pending_inputs_older_than(&cutoff).await
+    }
+
+    /// Testable sweep: delete delivered rows and undelivered rows created
+    /// before `cutoff_iso` (RFC3339 UTC, comparable as text).
+    pub async fn cleanup_pending_inputs_older_than(&self, cutoff_iso: &str) -> Result<u64> {
+        let result = sqlx::query(
+            "DELETE FROM pending_inputs WHERE delivered_at IS NOT NULL OR created_at < ?",
+        )
+        .bind(cutoff_iso)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
     }
 
     /// Complete a binding with the default `lark-cli` env (existing-profile app):
@@ -629,6 +656,22 @@ fn set_file_permissions_private(path: &Path) -> Result<()> {
 
 #[cfg(not(unix))]
 fn set_file_permissions_private(_path: &Path) -> Result<()> {
+    Ok(())
+}
+
+/// Tighten the DB file and any SQLite WAL/SHM sidecars that exist to 0600.
+fn tighten_db_file_permissions(db_path: &Path) -> Result<()> {
+    let mut candidates = vec![db_path.to_path_buf()];
+    for suffix in ["-wal", "-shm"] {
+        let mut sidecar = db_path.as_os_str().to_os_string();
+        sidecar.push(suffix);
+        candidates.push(PathBuf::from(sidecar));
+    }
+    for path in candidates {
+        if path.exists() {
+            set_file_permissions_private(&path)?;
+        }
+    }
     Ok(())
 }
 
@@ -834,5 +877,84 @@ mod tests {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         format!("{nanos}-{}", std::process::id())
+    }
+
+    #[tokio::test]
+    async fn cleanup_pending_inputs_drops_delivered_and_expired_rows() {
+        let store = Store::open_in_memory().await.unwrap();
+        let now = chrono::Utc::now();
+        let old = (now - chrono::Duration::days(PENDING_INPUT_TTL_DAYS + 1)).to_rfc3339();
+        let fresh = now.to_rfc3339();
+        let cutoff = (now - chrono::Duration::days(PENDING_INPUT_TTL_DAYS)).to_rfc3339();
+
+        // Old undelivered row: expired by TTL.
+        sqlx::query(
+            "INSERT INTO pending_inputs (input_id, chat_id, app_id, payload, created_at) \
+             VALUES ('old', 'oc_1', 'cli_a', '{}', ?)",
+        )
+        .bind(&old)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        // Fresh undelivered row: must survive.
+        sqlx::query(
+            "INSERT INTO pending_inputs (input_id, chat_id, app_id, payload, created_at) \
+             VALUES ('fresh', 'oc_1', 'cli_a', '{}', ?)",
+        )
+        .bind(&fresh)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        // Delivered row (even if fresh): dropped.
+        sqlx::query(
+            "INSERT INTO pending_inputs \
+               (input_id, chat_id, app_id, payload, created_at, delivered_at) \
+             VALUES ('done', 'oc_1', 'cli_a', '{}', ?, ?)",
+        )
+        .bind(&fresh)
+        .bind(&fresh)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+
+        let removed = store
+            .cleanup_pending_inputs_older_than(&cutoff)
+            .await
+            .unwrap();
+        assert_eq!(removed, 2);
+        let remaining: Vec<(String,)> = sqlx::query_as("SELECT input_id FROM pending_inputs")
+            .fetch_all(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(remaining, vec![("fresh".to_string(),)]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn open_tightens_db_and_wal_sidecar_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("lark-perms-{}", uuid_like()));
+        let store = Store::open(&dir).await.unwrap();
+        // A write guarantees the WAL/SHM sidecars exist while the pool is open.
+        store
+            .upsert_binding("thread-a", "cli_a", None, &now_iso())
+            .await
+            .unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let path = dir.join(format!("state.db{suffix}"));
+            if !path.exists() {
+                continue;
+            }
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(
+                mode,
+                0o600,
+                "{} should be 0600, got {mode:o}",
+                path.display()
+            );
+        }
+        store.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

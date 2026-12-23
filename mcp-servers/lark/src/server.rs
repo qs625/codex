@@ -384,11 +384,22 @@ impl LarkMcpServer {
                     .get_binding(&thread_id)
                     .await
                     .map_err(store_error)?;
-                let summary = match binding.as_ref() {
-                    Some(b) => crate::auth::status(b.profile_name_or_app_id()).await.ok(),
-                    None => None,
+                let (summary, auth_error) = match binding.as_ref() {
+                    Some(b) => match crate::auth::status(b.profile_name_or_app_id()).await {
+                        Ok(summary) => (Some(summary), None),
+                        Err(err) => {
+                            tracing::warn!(
+                                thread_id = %thread_id,
+                                app_id = %b.app_id,
+                                error = %err,
+                                "lark-cli auth status failed for bound app"
+                            );
+                            (None, Some(err.to_string()))
+                        }
+                    },
+                    None => (None, None),
                 };
-                let payload = serde_json::json!({
+                let mut payload = serde_json::json!({
                     "ok": true,
                     "thread_id": thread_id,
                     "bound": binding.is_some(),
@@ -405,6 +416,9 @@ impl LarkMcpServer {
                         "expires_at": s.expires_at,
                     })),
                 });
+                if let Some(err) = auth_error {
+                    payload["auth_error"] = serde_json::json!(err);
+                }
                 Ok(typed_tool_ok(payload))
             }
             AUTH_LOGIN_TOOL => {
@@ -473,7 +487,10 @@ impl LarkMcpServer {
                 if pending.mode != crate::store::PendingMode::Create {
                     // A leftover device-flow row from an older version has no
                     // creation child to poll; drop it so the caller restarts.
-                    let _ = self.store.delete_pending(&thread_id).await;
+                    self.store
+                        .delete_pending(&thread_id)
+                        .await
+                        .map_err(store_error)?;
                     return Ok(typed_tool_error(serde_json::json!({
                         "ok": false,
                         "error": {
@@ -528,7 +545,10 @@ impl LarkMcpServer {
                         })))
                     }
                     Ok(crate::create::PollOutcome::Failed(message)) => {
-                        let _ = self.store.delete_pending(&thread_id).await;
+                        self.store
+                            .delete_pending(&thread_id)
+                            .await
+                            .map_err(store_error)?;
                         Ok(typed_tool_error(serde_json::json!({
                             "ok": false,
                             "error": { "code": "lark_auth_failed", "message": message }
@@ -694,9 +714,8 @@ impl ServerHandler for LarkMcpServer {
         };
 
         // Argument validation errors are returned as typed tool errors (not
-        // JSON-RPC errors) so the model can see the stable `code` and correct
-        // the call. Uploading is a write, so it goes through the same bound-app
-        // path as sends.
+        // JSON-RPC errors) for every IM tool, so the model can see the stable
+        // `code` and correct the call.
         let argv = match tool_name.as_str() {
             SEND_MESSAGE_TOOL => match send_argv(self.identity, value) {
                 Ok(argv) => argv,
@@ -714,10 +733,22 @@ impl ServerHandler for LarkMcpServer {
                 Ok(argv) => argv,
                 Err(err) => return Ok(err.into_tool_error()),
             },
-            LIST_MESSAGES_TOOL => list_argv(self.identity, value)?,
-            SEARCH_MESSAGES_TOOL => search_argv(self.identity, value)?,
-            GET_MESSAGES_TOOL => get_messages_argv_for(self.identity, value)?,
-            GET_CHAT_TOOL => get_chat_argv_for(self.identity, value)?,
+            LIST_MESSAGES_TOOL => match list_argv(self.identity, value) {
+                Ok(argv) => argv,
+                Err(err) => return Ok(err.into_tool_error()),
+            },
+            SEARCH_MESSAGES_TOOL => match search_argv(self.identity, value) {
+                Ok(argv) => argv,
+                Err(err) => return Ok(err.into_tool_error()),
+            },
+            GET_MESSAGES_TOOL => match get_messages_argv_for(self.identity, value) {
+                Ok(argv) => argv,
+                Err(err) => return Ok(err.into_tool_error()),
+            },
+            GET_CHAT_TOOL => match get_chat_argv_for(self.identity, value) {
+                Ok(argv) => argv,
+                Err(err) => return Ok(err.into_tool_error()),
+            },
             other => {
                 return Err(McpError::invalid_params(
                     format!("unknown tool: {other}"),
@@ -813,7 +844,17 @@ impl ServerHandler for LarkMcpServer {
             // Scope inbound push to the thread's bound app when one exists, so a
             // per-thread bot receives its own events rather than the CLI's
             // currently-active app.
-            let binding = self.store.get_binding(&thread_id).await.ok().flatten();
+            let binding = match self.store.get_binding(&thread_id).await {
+                Ok(binding) => binding,
+                Err(err) => {
+                    tracing::warn!(
+                        thread_id = %thread_id,
+                        error = %err,
+                        "failed to read thread binding; inbound Lark push not registered"
+                    );
+                    return;
+                }
+            };
             let Some(binding) = binding else {
                 // Unbound thread: nothing to consume yet. Auth retarget will
                 // register once an app is bound.
@@ -840,6 +881,10 @@ impl ServerHandler for LarkMcpServer {
 
 fn parse_args<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, McpError> {
     serde_json::from_value(value).map_err(|err| McpError::invalid_params(err.to_string(), None))
+}
+
+fn parse_im_args<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ArgError> {
+    serde_json::from_value(value).map_err(|err| ArgError::MalformedArgs(err.to_string()))
 }
 
 /// The thread identity a tool call targets, read from request `_meta`.
@@ -896,6 +941,11 @@ enum ArgError {
         field: &'static str,
     },
     MalformedArgs(String),
+    MessageIdsMissing,
+    MessageIdsTooMany {
+        max: usize,
+        count: usize,
+    },
     UploadNotFound(String),
     UploadNotAFile(String),
     UploadOutsideAllowedRoot(String),
@@ -920,7 +970,9 @@ impl ArgError {
             | ArgError::ReactionEmojiMissing
             | ArgError::InvalidMedia { .. }
             | ArgError::InvalidJson { .. }
-            | ArgError::MalformedArgs(_) => "lark_invalid_argument",
+            | ArgError::MalformedArgs(_)
+            | ArgError::MessageIdsMissing
+            | ArgError::MessageIdsTooMany { .. } => "lark_invalid_argument",
             ArgError::UploadNotFound(_)
             | ArgError::UploadNotAFile(_)
             | ArgError::UploadOutsideAllowedRoot(_)
@@ -978,6 +1030,13 @@ impl ArgError {
                 format!("`{field}` must be a JSON object string")
             }
             ArgError::MalformedArgs(detail) => format!("invalid arguments: {detail}"),
+            ArgError::MessageIdsMissing => {
+                "`message_ids` or `message_ids_csv` must provide at least one message id"
+                    .to_string()
+            }
+            ArgError::MessageIdsTooMany { max, count } => {
+                format!("at most {max} message ids may be requested at once (got {count})")
+            }
             ArgError::UploadNotFound(path) => {
                 format!("upload path does not exist: {path}")
             }
@@ -1302,8 +1361,8 @@ fn upload_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError
     Ok(upload_file_argv(identity, kind, &path, &file_name))
 }
 
-fn list_argv(identity: Identity, value: Value) -> Result<Vec<String>, McpError> {
-    let args: ListMessagesArgs = parse_args(value)?;
+fn list_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
+    let args: ListMessagesArgs = parse_im_args(value)?;
     let order = args
         .order
         .map(MessageOrder::from)
@@ -1316,8 +1375,8 @@ fn list_argv(identity: Identity, value: Value) -> Result<Vec<String>, McpError> 
     ))
 }
 
-fn search_argv(identity: Identity, value: Value) -> Result<Vec<String>, McpError> {
-    let args: SearchMessagesArgs = parse_args(value)?;
+fn search_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
+    let args: SearchMessagesArgs = parse_im_args(value)?;
     Ok(search_messages_argv(
         identity,
         &args.query,
@@ -1328,8 +1387,8 @@ fn search_argv(identity: Identity, value: Value) -> Result<Vec<String>, McpError
     ))
 }
 
-fn get_messages_argv_for(identity: Identity, value: Value) -> Result<Vec<String>, McpError> {
-    let args: GetMessagesArgs = parse_args(value)?;
+fn get_messages_argv_for(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
+    let args: GetMessagesArgs = parse_im_args(value)?;
     let mut ids: Vec<String> = args
         .message_ids
         .into_iter()
@@ -1345,22 +1404,19 @@ fn get_messages_argv_for(identity: Identity, value: Value) -> Result<Vec<String>
         );
     }
     if ids.is_empty() {
-        return Err(McpError::invalid_params(
-            "`message_ids` or `message_ids_csv` must provide at least one message id".to_string(),
-            None,
-        ));
+        return Err(ArgError::MessageIdsMissing);
     }
     if ids.len() > crate::cli::MAX_GET_MESSAGES {
-        let max = crate::cli::MAX_GET_MESSAGES;
-        let count = ids.len();
-        let detail = format!("at most {max} message ids may be requested at once (got {count})");
-        return Err(McpError::invalid_params(detail, None));
+        return Err(ArgError::MessageIdsTooMany {
+            max: crate::cli::MAX_GET_MESSAGES,
+            count: ids.len(),
+        });
     }
     Ok(get_messages_argv(identity, &ids))
 }
 
-fn get_chat_argv_for(identity: Identity, value: Value) -> Result<Vec<String>, McpError> {
-    let args: GetChatArgs = parse_args(value)?;
+fn get_chat_argv_for(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
+    let args: GetChatArgs = parse_im_args(value)?;
     Ok(get_chat_argv(identity, &args.chat_id))
 }
 
@@ -1990,12 +2046,45 @@ mod tests {
         );
         assert!(argv.windows(2).any(|w| w == ["--format", "json"]));
 
-        assert!(get_messages_argv_for(Identity::Bot, json!({})).is_err());
-        assert!(get_messages_argv_for(Identity::Bot, json!({"message_ids_csv": " , "})).is_err());
+        let missing = get_messages_argv_for(Identity::Bot, json!({})).unwrap_err();
+        assert_eq!(missing, ArgError::MessageIdsMissing);
+        assert_eq!(missing.code(), "lark_invalid_argument");
+        let blank_csv =
+            get_messages_argv_for(Identity::Bot, json!({"message_ids_csv": " , "})).unwrap_err();
+        assert_eq!(blank_csv, ArgError::MessageIdsMissing);
         let too_many: Vec<String> = (0..51).map(|index| format!("om_{index}")).collect();
         let err =
             get_messages_argv_for(Identity::Bot, json!({"message_ids": too_many})).unwrap_err();
-        assert!(err.message.contains("50"));
+        assert_eq!(
+            err,
+            ArgError::MessageIdsTooMany {
+                max: crate::cli::MAX_GET_MESSAGES,
+                count: 51
+            }
+        );
+        assert_eq!(err.code(), "lark_invalid_argument");
+        assert!(err.message().contains("50"));
+    }
+
+    #[test]
+    fn list_search_and_get_chat_return_typed_errors_for_unknown_fields() {
+        let list = list_argv(Identity::Bot, json!({"chat_id": "oc_1", "bogus": 1})).unwrap_err();
+        assert!(matches!(&list, ArgError::MalformedArgs(_)));
+        assert_eq!(list.code(), "lark_invalid_argument");
+
+        let search = search_argv(Identity::Bot, json!({"query": "hi", "bogus": 1})).unwrap_err();
+        assert!(matches!(&search, ArgError::MalformedArgs(_)));
+        assert_eq!(search.code(), "lark_invalid_argument");
+
+        let get_chat =
+            get_chat_argv_for(Identity::Bot, json!({"chat_id": "oc_1", "bogus": 1})).unwrap_err();
+        assert!(matches!(&get_chat, ArgError::MalformedArgs(_)));
+        assert_eq!(get_chat.code(), "lark_invalid_argument");
+
+        let tool_error = list.into_tool_error();
+        assert_eq!(tool_error.is_error, Some(true));
+        let payload = tool_error.structured_content.expect("structured error");
+        assert_eq!(payload["error"]["code"], json!("lark_invalid_argument"));
     }
 
     #[test]
