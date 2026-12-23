@@ -26,7 +26,6 @@ use super::events::emit_unified_exec_end;
 use super::events::emit_unified_exec_end_with_output;
 use super::resolve_aggregated_output;
 use super::split_valid_utf8_prefix;
-use crate::time_utils::now_unix_timestamp_ms;
 use shell_utils::parse_command::parse_command;
 use utils_absolute_path::AbsolutePathBuf;
 use protocol::exec_output::ExecToolCallOutput;
@@ -40,6 +39,7 @@ use protocol::protocol::ExecCommandOutputDeltaEvent;
 use protocol::protocol::ExecCommandSource;
 use protocol::protocol::ExecCommandStatus;
 use protocol::protocol::ExecOutputStream;
+use protocol::unix_time::now_unix_timestamp_ms;
 
 pub(crate) const TRAILING_OUTPUT_GRACE: Duration = Duration::from_millis(100);
 #[cfg(test)]

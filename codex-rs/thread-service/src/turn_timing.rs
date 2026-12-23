@@ -1,12 +1,11 @@
 use std::time::Duration;
 use std::time::Instant;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use turn_items::raw_assistant_output_text_from_item;
 use metrics_api::TURN_TTFM_DURATION_METRIC;
 use protocol::items::TurnItem;
 use protocol::models::ResponseItem;
+use protocol::unix_time::now_unix_timestamp_ms;
 use tokio::sync::Mutex;
 
 use crate::client_common::ResponseEvent;
@@ -102,13 +101,6 @@ impl TurnTimingState {
 
 fn now_unix_timestamp_secs() -> i64 {
     now_unix_timestamp_ms() / 1000
-}
-
-pub(crate) fn now_unix_timestamp_ms() -> i64 {
-    let duration = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
 impl TurnTimingStateInner {

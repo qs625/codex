@@ -12,6 +12,7 @@ use protocol::protocol::FileChange;
 use protocol::protocol::ItemCompletedEvent;
 use protocol::protocol::ItemStartedEvent;
 use protocol::protocol::PatchApplyStatus;
+use protocol::unix_time::now_unix_timestamp_ms;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
@@ -84,7 +85,7 @@ impl ToolEmitter {
                             stdout: None,
                             stderr: None,
                         }),
-                        started_at_ms: crate::support::now_unix_timestamp_ms(),
+                        started_at_ms: now_unix_timestamp_ms(),
                     }))
                     .await;
             }
@@ -191,7 +192,7 @@ impl ToolEmitter {
                     stdout: Some(stdout),
                     stderr: Some(stderr),
                 }),
-                completed_at_ms: crate::support::now_unix_timestamp_ms(),
+                completed_at_ms: now_unix_timestamp_ms(),
             }))
             .await;
         ctx.host.update_patch_diff(tracker_update).await;

@@ -17,6 +17,7 @@ use mcp_types::McpInputPayload;
 use mcp_types::McpInputSinkFuture;
 use mcp_types::McpPushChannelSink;
 use protocol::ThreadId;
+use protocol::unix_time::now_unix_timestamp_ms;
 
 use crate::request_processors::thread_processor::ThreadRequestProcessor;
 
@@ -86,7 +87,7 @@ impl McpPushChannelSink for PushChannelInputSink {
                     attachments: payload.attachments,
                     content: payload.content,
                     source,
-                    created_at_ms: Some(crate::now_unix_timestamp_ms()),
+                    created_at_ms: Some(now_unix_timestamp_ms()),
                 },
             };
             deliver.deliver(thread_id, response_item).await

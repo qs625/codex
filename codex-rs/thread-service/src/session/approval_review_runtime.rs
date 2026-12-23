@@ -25,13 +25,13 @@ use protocol::protocol::GuardianUserAuthorization;
 use protocol::protocol::TurnAbortReason;
 #[cfg(test)]
 use protocol::protocol::WarningEvent;
+#[cfg(test)]
+use protocol::unix_time::now_unix_timestamp_ms;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
-#[cfg(test)]
-use crate::turn_timing::now_unix_timestamp_ms;
 
 use crate::session::session::approval_review_session_impl::GuardianReviewSessionOutcome;
 use crate::session::session::approval_review_session_impl::GuardianReviewSessionRequest;

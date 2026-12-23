@@ -7,6 +7,7 @@ use command_service_api::WriteStdinRequest;
 use protocol::models::FunctionCallOutputContentItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::TerminalInteractionEvent;
+use protocol::unix_time::now_unix_timestamp_ms;
 use serde::Deserialize;
 use serde::Serialize;
 use thread_service_api::ThreadContextCapability;
@@ -112,7 +113,7 @@ async fn dispatch_command_write_stdin(
         command_id: response.process_id.to_string(),
         bytes_written: response.bytes_written,
         contains_newline: chars.contains('\n'),
-        created_at_ms: crate::support::now_unix_timestamp_ms(),
+        created_at_ms: now_unix_timestamp_ms(),
     };
     session
         .record_model_items_and_emit_display_events(turn, vec![response_item])

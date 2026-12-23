@@ -6,7 +6,6 @@ mod runtime_support;
 mod shell_escalation;
 mod shell_support;
 mod spawn;
-mod time_utils;
 mod unified_exec;
 
 use std::sync::Arc;
