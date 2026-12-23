@@ -1949,3 +1949,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-121（owner_dev_4，refactor/t67-appserver-p3 @ 95c596cbbc）：T66-117 P3 低风险项（恒等包装内联、thread_id 重复解析、unarchive/rollback、gitInfo 文案、archive subtree 遥测残留、agent_delete ThreadId 往返、错误文案去重、P3-8 评估）。
 - T66-118（owner_dev_3）在途；T66-120/121 在途 → 3 槽满。
 - Capsule 65 已 select（revision 550292）但**尚未重启**：运行仍是 Capsule 60（pid 8168）。待 T66-118/120/121 完成后合并、main CI 绿、Capsule 66 → 统一重启交付；或若用户等待过久先重启到 Capsule 65。
+
+## 2026-12-24 03:36–03:40 T66-118 合并（sqlite transaction depth 残留修复）；main CI 237 触发
+- T66-118（owner_dev_3，685bb06817，6 文件 +174/-20，fix/t67-begin-immediate-depth @ 35a572c952）：state/runtime.rs 新增 acquire_clean_connection（conn.is_in_transaction() → warn + close + 重试）、begin_immediate/begin_deferred、open_sqlite after_release(discard_dirty_connection)（ping 冲刷后 is_in_transaction → Ok(false) 关闭）；state 内 20 处 pool.begin()/begin_with 切 helper（threads/memories/memories_phase2/threads_agent_deletion/logs）；新增 2 单测（poison_connection → atomic 写恢复；无 after_release 时 begin_immediate 仍丢弃污染连接）。分支 CI 1277151670018 succeeded（Thread service lib 1022 passed 含原失败用例；State and rollout lib state 170/rollout 219 passed）→ merge --no-ff main 61070d4f23 push → main CI 1277169181186 触发（03:36:35）。
+- 在途：T66-120（dev_2 refactor/t67-appserver-p2，已改 app-server-client/in_process/message_processor/request_processors/account_processor）、T66-121（dev_4 refactor/t67-appserver-p3）。T66-118 done。
