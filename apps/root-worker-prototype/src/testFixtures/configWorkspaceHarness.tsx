@@ -49,6 +49,7 @@ let runApplies = 0;
 let accountConnected = false;
 let accountType = "apiKey";
 let logoutFails = false;
+let loginFails = false;
 let cancelFails = false;
 let loginNumber = 0;
 let completeDuringStart = false;
@@ -179,6 +180,13 @@ window.codexDesktop = {
   startAccountLogin: async (params: { type: string }) => {
     loginStarts++;
     if (deferLogin) await new Promise<void>((resolve) => { finishLogin = resolve; });
+    if (loginFails) {
+      throw Error(
+        params.type === "apiKey"
+          ? "API key login is disabled. Use ChatGPT login instead."
+          : "ChatGPT login is disabled. Use API key login instead.",
+      );
+    }
     if (params.type === "apiKey") { accountType = "apiKey"; accountConnected = true; return { type: "apiKey" }; }
     accountType = "chatgpt";
     const loginId = `login-${++loginNumber}`;
@@ -287,6 +295,7 @@ function Harness() {
       <button onClick={() => setPaneWidth(undefined)}>Pane full</button>
       <button onClick={() => { cancelFails = !cancelFails; }}>Toggle cancel failure</button>
       <button onClick={() => { logoutFails = !logoutFails; }}>Toggle logout failure</button>
+      <button onClick={() => { loginFails = !loginFails; }}>Toggle login failure</button>
       <button onClick={() => {
         for (const callback of notifications) callback({ type: "notification", notification: {
           method: "account/login/completed", params: { loginId: "old-login", success: true },

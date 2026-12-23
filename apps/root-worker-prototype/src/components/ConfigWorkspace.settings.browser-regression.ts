@@ -191,5 +191,13 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByText("Not signed in", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).waitFor();
+    // A rejected login surfaces the server's actionable message instead of the
+    // generic failure copy.
+    await page.getByRole("button", { name: "Toggle login failure", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).click();
+    await page
+      .getByText("ChatGPT login is disabled. Use API key login instead.", { exact: true })
+      .waitFor();
+    await page.getByRole("button", { name: "Toggle login failure", exact: true }).click();
   } finally { await browser?.close(); await server.close(); }
 });

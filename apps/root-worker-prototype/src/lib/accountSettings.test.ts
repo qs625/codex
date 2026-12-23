@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  authActionErrorText,
   pendingLoginFromResponse,
   resolveOpenAiAuthState,
   resolveOpenAiProviderAuthState,
@@ -181,4 +182,73 @@ test("pendingLoginFromResponse maps managed login responses without secrets", ()
     userCode: "ABCD-1234",
   });
   assert.equal(apiKey, null);
+});
+
+test("authActionErrorText surfaces the server message for login failures", () => {
+  assert.equal(
+    authActionErrorText(
+      new Error("ChatGPT login is disabled. Use API key login instead."),
+      "fallback",
+    ),
+    "ChatGPT login is disabled. Use API key login instead.",
+  );
+  assert.equal(
+    authActionErrorText(
+      { message: "API key login is disabled. Use ChatGPT login instead." },
+      "fallback",
+    ),
+    "API key login is disabled. Use ChatGPT login instead.",
+  );
+});
+
+test("authActionErrorText unwraps Electron IPC and app-server JSON-RPC prefixes", () => {
+  assert.equal(
+    authActionErrorText(
+      new Error(
+        "Error invoking remote method 'codex:startAccountLogin': Error: app-server request failed (-32602): ChatGPT login is disabled. Use API key login instead.",
+      ),
+      "fallback",
+    ),
+    "ChatGPT login is disabled. Use API key login instead.",
+  );
+  assert.equal(
+    authActionErrorText(
+      new Error("app-server request failed (-32602): logout failed: permission denied"),
+      "fallback",
+    ),
+    "logout failed: permission denied",
+  );
+});
+
+test("authActionErrorText prefers the raw rpcMessage over the wrapped message", () => {
+  const error = new Error("app-server request failed (-32602): wrapped");
+  (error as Error & { rpcMessage?: string }).rpcMessage =
+    "External auth is active. Use account/login/start (chatgptAuthTokens) to update it or account/logout to clear it.";
+  assert.equal(
+    authActionErrorText(error, "fallback"),
+    "External auth is active. Use account/login/start (chatgptAuthTokens) to update it or account/logout to clear it.",
+  );
+});
+
+test("authActionErrorText falls back for empty, sentinel, URL, or stack messages", () => {
+  for (const error of [
+    null,
+    undefined,
+    new Error(""),
+    new Error("   "),
+    new Error("RAW_SECRET_URL"),
+    new Error("failed to reach https://auth.example/token"),
+    new Error("boom\n    at fn (/tmp/x.ts:1:1)"),
+  ]) {
+    assert.equal(authActionErrorText(error, "fallback"), "fallback");
+  }
+});
+
+test("authActionErrorText truncates overlong server messages to one bounded line", () => {
+  const long = `${"x".repeat(300)}`;
+  const error = new Error(`ChatGPT login is disabled. ${long}\nsecond line`);
+  const text = authActionErrorText(error, "fallback");
+  assert.equal(text.length, 240);
+  assert.equal(text.endsWith("…"), true);
+  assert.doesNotMatch(text, /second line/);
 });
