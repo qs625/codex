@@ -17,7 +17,7 @@ app-server owns thread runtime, tools, filesystem access, auth, and persistence.
   calls `thread/resume` with `excludeTurns: true` so live notifications stream
   into the selected conversation.
 - Starts a new thread with `thread/start`.
-- Sends text input with `turn/start`.
+- Sends text input with `thread/input`.
 - Merges typed `thread/*`, `turn/*`, and `item/*` notifications into the same
   reducer used for read snapshots.
 
@@ -113,6 +113,16 @@ payload above.
 Treat the QR code like a bearer credential when it includes a token. Avoid
 sharing screenshots, keep auth enabled for tunnel/public networks, and rotate
 the token if it is exposed.
+
+### Local token storage
+
+The last successful endpoint and bearer token are stored in the app's private
+`SharedPreferences` (`connection_settings`, `MODE_PRIVATE`). This is app-private
+storage, not Android Keystore/EncryptedSharedPreferences: on a non-rooted device
+other apps cannot read it, but a rooted device, a device backup, or an ADB
+backup of the app data can. `allowBackup` is disabled in the manifest, and
+tokens should be rotated if a device is lost or its data is exported. Moving
+token storage to a Keystore-backed store is tracked separately.
 
 ## Build The App
 

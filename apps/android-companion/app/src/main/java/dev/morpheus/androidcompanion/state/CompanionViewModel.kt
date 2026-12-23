@@ -138,7 +138,7 @@ class CompanionViewModel(
                 if (generation != connectionGeneration) {
                     return@launch
                 }
-                if (isReconnect && allowReconnect) {
+                if (isReconnect && allowReconnect && attempt < MAX_RECONNECT_ATTEMPTS) {
                     mutableState.update { it.copy(error = reconnectMessage(error)) }
                     scheduleReconnect(error)
                 } else {
@@ -193,6 +193,16 @@ class CompanionViewModel(
     private fun scheduleReconnect(error: Throwable) {
         val settings = lastSuccessfulSettings ?: return
         if (!allowReconnect || reconnectJob?.isActive == true) return
+        if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+            allowReconnect = false
+            mutableState.update {
+                it.copy(
+                    connection = ConnectionState.Failed(error.toUserMessage()),
+                    error = error.toUserMessage(),
+                )
+            }
+            return
+        }
         connectionGeneration += 1
         closeCurrentClient()
         reconnectAttempt += 1
@@ -429,6 +439,8 @@ private fun RpcConnectionEvent.toThrowable(): Throwable {
         is RpcConnectionEvent.Failed -> error
     }
 }
+
+private const val MAX_RECONNECT_ATTEMPTS = 6
 
 private fun reconnectDelayMillis(attempt: Int): Long {
     val clamped = attempt.coerceIn(1, 6)

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -39,7 +40,10 @@ class AppServerRpcClient(
     },
 ) : AppServerConnection {
     private val nextId = AtomicLong(1)
-    private val pending = ConcurrentHashMap<Long, CompletableDeferred<JsonElement>>()
+    // Client request ids live in their own string namespace. The app-server
+    // numbers its own server-initiated requests (approvals, elicitations) from
+    // 0 upward, so a numeric client id space would collide with them.
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
     private val notifications = MutableSharedFlow<RpcNotification>(
         replay = 0,
         extraBufferCapacity = 128,
@@ -109,7 +113,7 @@ class AppServerRpcClient(
         timeoutMs: Long,
     ): JsonElement {
         val socket = webSocket ?: throw RpcConnectionException("WebSocket is not connected")
-        val id = nextId.getAndIncrement()
+        val id = clientRequestId(nextId.getAndIncrement())
         val deferred = CompletableDeferred<JsonElement>()
         pending[id] = deferred
         val payload = buildJsonObject {
@@ -154,26 +158,50 @@ class AppServerRpcClient(
 
     private fun handleMessage(text: String) {
         val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
-        val id = root["id"]?.jsonPrimitive?.longOrNull
-        if (id != null) {
-            val deferred = pending.remove(id) ?: return
-            val error = root["error"]?.jsonObject
-            if (error != null) {
-                deferred.completeExceptionally(
-                    RpcError(
-                        code = error["code"]?.jsonPrimitive?.longOrNull ?: -1,
-                        message = error["message"]?.jsonPrimitive?.content ?: "JSON-RPC error",
-                        data = error["data"],
-                    ),
-                )
+        val method = root["method"]?.jsonPrimitive?.content
+        val id = root["id"]
+        if (method != null) {
+            // A message with a `method` is server-initiated. With an `id` it is
+            // a JSON-RPC request (for example an approval prompt); without one
+            // it is a notification. Server requests must never be matched
+            // against our own pending table.
+            if (id != null && id !is JsonNull) {
+                replyMethodNotFound(id, method)
             } else {
-                deferred.complete(root["result"] ?: JsonNull)
+                notifications.tryEmit(RpcNotification(method, root["params"]))
             }
             return
         }
 
-        val method = root["method"]?.jsonPrimitive?.content ?: return
-        notifications.tryEmit(RpcNotification(method, root["params"]))
+        val responseId = id?.jsonPrimitive?.contentOrNull ?: return
+        val deferred = pending.remove(responseId) ?: return
+        val error = root["error"]?.jsonObject
+        if (error != null) {
+            deferred.completeExceptionally(
+                RpcError(
+                    code = error["code"]?.jsonPrimitive?.longOrNull ?: -1,
+                    message = error["message"]?.jsonPrimitive?.content ?: "JSON-RPC error",
+                    data = error["data"],
+                ),
+            )
+        } else {
+            deferred.complete(root["result"] ?: JsonNull)
+        }
+    }
+
+    private fun replyMethodNotFound(id: JsonElement, method: String) {
+        val socket = webSocket ?: return
+        val payload = buildJsonObject {
+            put("id", id)
+            put(
+                "error",
+                buildJsonObject {
+                    put("code", JsonPrimitive(METHOD_NOT_FOUND_CODE))
+                    put("message", JsonPrimitive("Method not found: $method"))
+                },
+            )
+        }
+        socket.send(json.encodeToString(JsonElement.serializer(), payload))
     }
 
     private fun failPending(error: Throwable) {
@@ -203,6 +231,10 @@ class AppServerRpcClient(
         }
     }
 }
+
+internal const val METHOD_NOT_FOUND_CODE = -32601L
+
+internal fun clientRequestId(sequence: Long): String = "android-$sequence"
 
 interface AppServerConnection : AutoCloseable {
     val serverNotifications: SharedFlow<RpcNotification>

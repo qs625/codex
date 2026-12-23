@@ -144,6 +144,38 @@ class CompanionViewModelTest {
     }
 
     @Test
+    fun repeatedReconnectFailuresTerminateInFailedState() = runTest(mainDispatcherRule.scheduler) {
+        val store = InMemoryConnectionSettingsStore()
+        val clients = mutableListOf<FakeConnection>()
+        val viewModel = CompanionViewModel(
+            settingsStore = store,
+            clientFactory = { endpoint, token ->
+                val index = clients.size
+                FakeConnection(
+                    endpoint = endpoint,
+                    token = token,
+                    connectError = if (index == 0) null else RpcConnectionException("offline"),
+                ).also { clients.add(it) }
+            },
+        )
+        try {
+            viewModel.connect("wss://public.example/root-worker", "token")
+            advanceUntilIdle()
+            clients.first().emitFailure()
+            viewModel.awaitConnection<ConnectionState.Reconnecting>()
+            // Exhaust the bounded reconnect attempts.
+            advanceTimeBy(60_000)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.state.value.connection is ConnectionState.Failed)
+            assertEquals(7, clients.size)
+        } finally {
+            viewModel.disconnect()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
     fun staleSlowConnectCannotOverwriteNewerSuccessfulConnection() = runTest(mainDispatcherRule.scheduler) {
         val store = InMemoryConnectionSettingsStore()
         val firstConnectGate = CompletableDeferred<Unit>()
