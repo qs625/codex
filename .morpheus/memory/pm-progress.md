@@ -1828,3 +1828,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-97 合并 52b90e6bc4 后 main CI 1276953338370 的 App-server account tests（login 步骤）失败：新增测试 `refresh_token_treats_bad_request_invalid_grant_as_permanent` 期望 Expired 实际 Other（classify invalid_grant→Other）→ owner_dev_4 修 49d40c0b45 期望 Other → merge --no-ff main df26c79d5c push → main CI 1276968464386 触发（19:56）。
 - T66-99（owner_dev_2，547cfac86d + 3f3c07f74f，7 文件 +89/-5，fix/t67-forced-login-ui）：ForcedLoginMethod 类型；configSettings.buildSettingsConfigState 解析 forced_login_method（仅 chatgpt/api，其余 null）；SettingsPanel 同步 forcedLoginMethod state（applyConfigState）并传 embedded OpenAiAuthControls 与 OpenAiProviderCard；accountSettings.visibleOpenAiLoginMethods 隐藏不支持组；测试 accountSettings/configSettings/SettingsPanel。CI 1276969067778 succeeded 834s → merge --no-ff main 44cafed4fc push → main CI 1276924612098 触发（20:11:17）。
 - 20:11 状态：main CI 1276968464386（df26c79d5c）running 929s（Rust check + Thread service lib running，account/frontend succeeded）；t97c 1276953963522 running 965s（同上）；main CI 1276924612098（44cafed4fc）刚触发。全部 owner 空闲（T66-99 done）。T66-97 任务 done，T66-99 done。待办：等 main CI 绿后触发 Capsule 61（@ 最新 main，含 T66-95/97/98/99）并交付；可选重打 DMG。
+
+## 2026-12-23 20:15–21:05 main CI 全绿；触发 Capsule 61（排队中）
+- main CI 1276968464386（@ df26c79d5c，含 T66-97 修复）succeeded 3829s（20:?? 完成；Rust check 因 runner 缓存慢 3000s+，其余 3 job succeeded）。
+- main CI 1276924612098（@ 44cafed4fc，含 T66-95/97/98/99）succeeded 1240s（Rust check 成功，4 job 全绿）。
+- 20:34:43 触发 morpheus capsule run 1276909218562（runSeq 61，@ c7e9050908，含 T66-95/97/98/99）；job macOS Runtime Capsule（jobRunId 3796940972）长时间 queuing（21:02 已 1686s 仍 queuing，等 macOS runner）。
+- 待办：Capsule 61 succeeded 后下载/解包 → incoming → select-candidate → request_runtime_restart → 验收并 reply 用户；更新 T66 任务/内存；可选重打 DMG。
