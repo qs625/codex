@@ -188,11 +188,12 @@ jobs:
           - set -Eeo pipefail
           - . /etc/profile || true
           - . "$HOME/.capsule_env"
-          # The host node is v18, but electron-packager's yargs-parser needs
-          # Node >= 20. Install a user-local Node 20 (official arm64 build) and
-          # put it first on PATH; then install pnpm into a user prefix (corepack
-          # cannot symlink into the read-only /opt/homebrew/bin).
-          - NODE_VERSION=v20.18.1
+          # The host node is v18. @electron/packager@20.3.0 (tools/macos-packager
+          # lock) requires Node >= 22.12.0 and the workspace root declares
+          # "node": ">=22". Install a user-local Node 22 LTS (official arm64
+          # build) and put it first on PATH; then install pnpm into a user
+          # prefix (corepack cannot symlink into the read-only /opt/homebrew/bin).
+          - NODE_VERSION=v22.24.0
           - NODE_DIR="$HOME/.local/node-$NODE_VERSION"
           - if [ ! -x "$NODE_DIR/bin/node" ]; then curl -fsSL --retry 3 "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz || curl -fsSL --retry 3 "https://cdn.npmmirror.com/binaries/node/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz; mkdir -p "$NODE_DIR" && tar -xzf /tmp/node.tar.gz -C "$NODE_DIR" --strip-components=1; fi
           - export npm_config_prefix="$HOME/.local"
