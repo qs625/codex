@@ -201,8 +201,6 @@ pub use setup::SetupRootOverrides;
 #[cfg(target_os = "windows")]
 pub use setup::run_elevated_setup;
 #[cfg(target_os = "windows")]
-pub use setup::run_setup_refresh;
-#[cfg(target_os = "windows")]
 pub use setup::run_setup_refresh_with_extra_read_roots;
 #[cfg(target_os = "windows")]
 pub use setup::sandbox_bin_dir;
@@ -233,8 +231,6 @@ pub use token::convert_string_sid_to_sid;
 pub use token::create_readonly_token_with_cap_from;
 #[cfg(target_os = "windows")]
 pub use token::create_readonly_token_with_caps_and_user_from;
-#[cfg(target_os = "windows")]
-pub use token::create_readonly_token_with_caps_from;
 #[cfg(target_os = "windows")]
 pub use token::create_workspace_write_token_with_caps_and_user_from;
 #[cfg(target_os = "windows")]

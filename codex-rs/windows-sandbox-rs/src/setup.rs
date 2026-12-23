@@ -102,27 +102,6 @@ pub struct SetupRootOverrides {
     pub deny_write_paths: Option<Vec<PathBuf>>,
 }
 
-pub fn run_setup_refresh(
-    policy: &SandboxPolicy,
-    policy_cwd: &Path,
-    command_cwd: &Path,
-    env_map: &HashMap<String, String>,
-    codex_home: &Path,
-    proxy_enforced: bool,
-) -> Result<()> {
-    run_setup_refresh_inner(
-        SandboxSetupRequest {
-            policy,
-            policy_cwd,
-            command_cwd,
-            env_map,
-            codex_home,
-            proxy_enforced,
-        },
-        SetupRootOverrides::default(),
-    )
-}
-
 pub fn run_setup_refresh_with_overrides(
     request: SandboxSetupRequest<'_>,
     overrides: SetupRootOverrides,

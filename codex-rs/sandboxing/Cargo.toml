@@ -12,6 +12,9 @@ doctest = false
 [lints]
 workspace = true
 
+[features]
+test-support = []
+
 [dependencies]
 anyhow = { workspace = true }
 transport-client-identity = { workspace = true }
