@@ -385,7 +385,7 @@ impl ConfigRequestProcessor {
             .map_err(safe_workspace_error)?;
         if is_user_scope {
             self.reload_user_config().await;
-            self.handle_config_mutation().await;
+            self.handle_config_mutation();
         }
         Ok(response)
     }
