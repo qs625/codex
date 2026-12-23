@@ -1,3 +1,18 @@
+# Morpheus CI coverage map (morpheus ci).
+#
+# `rust-check` only type-checks (`cargo check --workspace --all-targets`) plus
+# the schema fixtures test; it never runs `#[test]` bodies. Lib/integration
+# suites that must actually execute live in their own parallel jobs so cold
+# test codegen does not extend the check job:
+#   - rust-thread-service-tests : `cargo test -p thread-service --lib`
+#   - app-server-account-tests  : `cargo test -p app-server --test all -- account::` + `cargo test -p login --test all`
+#   - app-server-lib-tests      : `cargo test -p app-server --lib`
+#   - state-rollout-tests       : `cargo test -p state --lib` + `cargo test -p rollout --lib`
+#   - node-test                 : frontend typecheck / unit tests / renderer build
+# Add a new job when another lib target gains regression value; keep the
+# per-job target caches keyed separately (`rust-target-<job>-`) so parallel
+# jobs on separate runners do not race on first-writer-wins cache keys.
+
 name: morpheus ci
 trigger:
   change:
@@ -337,6 +352,88 @@ jobs:
         commands:
           # `login` has the same aggregate tests/all target as app-server.
           - cd codex-rs && cargo test -p login --test all --offline
+
+  # `rust-check` never runs `#[test]` bodies, so app-server's own lib unit
+  # tests (message_processor.rs `host_lifecycle_eligibility_tests`,
+  # `turn_ack_budget_tests`, request-processor tests, ...) were compiled but
+  # never executed in CI. This job runs the app-server lib test target. Keep
+  # it as its own job so cold test codegen does not extend rust-check or the
+  # account integration job.
+  app-server-lib-tests:
+    name: App-server lib tests
+    image: hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
+    timeout: 90
+    envs:
+      RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout
+        inputs:
+          depth: 1
+      - uses: actions/setup-proxy
+      - name: Install system dependencies
+        commands:
+          - apt-get update
+          - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+      - id: cargo_checksum
+        uses: actions/checksum@v1
+        inputs:
+          paths:
+            - codex-rs/Cargo.lock
+            - codex-rs/rust-toolchain.toml
+      # Same registry/git caches as rust-check; cargo fetch below populates them
+      # before the offline test runs.
+      - name: Cache cargo registry
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/registry
+          key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      - name: Cache cargo git deps
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/git
+          key: cargo-git-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - cargo-git-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Distinct key prefix (`rust-target-app-lib-tests-`) from the other test
+      # jobs so first-writer-wins keys do not collide. Fall back to the
+      # app-server integration, thread-service and rust-check caches for
+      # dependency metadata.
+      - name: Cache rust target
+        uses: actions/cache
+        inputs:
+          paths:
+            - codex-rs/target
+          key: rust-target-app-lib-tests-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - rust-target-app-lib-tests-main-
+            - rust-target-app-tests-main-
+            - rust-target-ts-main-
+            - rust-target-main-
+      - name: Report runner resources
+        commands:
+          - echo "nproc=$(nproc) cgroup=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown) mem=$(free -g 2>/dev/null | awk '/Mem:/{print $2"G"}' || echo unknown)"
+          - echo "rustc=$(rustc --version 2>&1 || echo missing) cargo=$(cargo --version 2>&1 || echo missing)"
+      - name: App-server lib tests
+        commands:
+          - git config --global http.proxy "$http_proxy"
+          # Populate the registry/git caches with the same retry budget as
+          # rust-check, then run offline. RUST_MIN_STACK raises the blocking
+          # pool stack the same way the thread-service job does.
+          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=16777216 cargo test -p app-server --lib --offline
 
   # `rust-check` only type-checks; it never runs `#[test]` bodies, so the
   # `state` and `rollout` lib suites (thread metadata atomic read-modify-write,
