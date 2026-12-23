@@ -11,6 +11,7 @@ import {
   pendingLoginFromResponse,
   resolveOpenAiAuthState,
   resolveOpenAiProviderAuthState,
+  visibleOpenAiLoginMethods,
   type PendingOpenAiLogin,
 } from "../lib/accountSettings";
 import {
@@ -45,6 +46,7 @@ import type {
   AccountLoginCompletedNotification,
   ConfigReadResponse,
   ConfigWriteResponse,
+  ForcedLoginMethod,
   GetAccountResponse,
   LoginAccountResponse,
 } from "../types";
@@ -92,6 +94,8 @@ export function SettingsPanel({
   >([]);
   const [userConfigPath, setUserConfigPath] = useState<string | null>(null);
   const [userVersion, setUserVersion] = useState<string | null>(null);
+  const [forcedLoginMethod, setForcedLoginMethod] =
+    useState<ForcedLoginMethod | null>(null);
   const [accountResponse, setAccountResponse] =
     useState<GetAccountResponse | null>(null);
   const [accountStatus, setAccountStatus] =
@@ -156,6 +160,7 @@ export function SettingsPanel({
     setResourceOverview(state.resourceOverview);
     setUserConfigPath(state.userConfigPath ?? fallback.userConfigPath ?? null);
     setUserVersion(state.userVersion ?? fallback.userVersion ?? null);
+    setForcedLoginMethod(state.forcedLoginMethod);
   }
 
   useEffect(() => {
@@ -530,6 +535,7 @@ export function SettingsPanel({
           onStartDeviceLogin={() => void startDeviceLogin()}
           onSignOut={() => void signOut()} onSwitchAccount={() => void switchAccount()}
           onRetryAccount={() => void loadAccount()}
+          forcedLoginMethod={forcedLoginMethod}
           pendingLogin={pendingLogin} />
         {notice && <p role="status">{notice()}</p>}
       </>}
@@ -621,6 +627,7 @@ export function SettingsPanel({
                   onStartDeviceLogin={() => void startDeviceLogin()}
                   onSignOut={() => void signOut()}
                   onSwitchAccount={() => void switchAccount()}
+                  forcedLoginMethod={forcedLoginMethod}
                   pendingLogin={pendingLogin}
                 />
               </div>
@@ -915,6 +922,7 @@ function OpenAiProviderCard({
   apiKeyDraft,
   authError,
   authState,
+  forcedLoginMethod,
   onApiKeyChange,
   onCancelLogin,
   onRetryAccount,
@@ -929,6 +937,7 @@ function OpenAiProviderCard({
   apiKeyDraft: string;
   authError: string | null;
   authState: ReturnType<typeof resolveOpenAiAuthState>;
+  forcedLoginMethod: ForcedLoginMethod | null;
   onApiKeyChange: (value: string) => void;
   onCancelLogin: () => void;
   onRetryAccount?: () => void;
@@ -952,6 +961,7 @@ function OpenAiProviderCard({
         apiKeyDraft={apiKeyDraft}
         authError={authError}
         authState={authState}
+        forcedLoginMethod={forcedLoginMethod}
         onApiKeyChange={onApiKeyChange}
         onCancelLogin={onCancelLogin}
         onRetryAccount={onRetryAccount}
@@ -1112,6 +1122,7 @@ function OpenAiAuthControls({
   apiKeyDraft,
   authError,
   authState,
+  forcedLoginMethod,
   onApiKeyChange,
   onCancelLogin,
   onRetryAccount,
@@ -1126,6 +1137,7 @@ function OpenAiAuthControls({
   apiKeyDraft: string;
   authError: string | null;
   authState: ReturnType<typeof resolveOpenAiAuthState>;
+  forcedLoginMethod: ForcedLoginMethod | null;
   onApiKeyChange: (value: string) => void;
   onCancelLogin: () => void;
   onRetryAccount?: () => void;
@@ -1145,6 +1157,7 @@ function OpenAiAuthControls({
     !isAuthenticated &&
     !pendingLogin &&
     !unknownAfterFailure;
+  const visibleLoginMethods = visibleOpenAiLoginMethods(forcedLoginMethod);
   const statusLabel = isChecking
     ? configT("checkingSignInStatus")
     : unknownAfterFailure
@@ -1226,7 +1239,7 @@ function OpenAiAuthControls({
           <span className="settings-auth-methods-title">
             {configT("signInMethods")}
           </span>
-          <div className="settings-auth-method">
+          {visibleLoginMethods.chatgpt ? <div className="settings-auth-method">
             <span className="settings-auth-method-title">
               {configT("chatgptAccount")}
             </span>
@@ -1247,8 +1260,8 @@ function OpenAiAuthControls({
                 {configT("deviceCode")}
               </button>
             </div>
-          </div>
-          <div className="settings-auth-method">
+          </div> : null}
+          {visibleLoginMethods.apiKey ? <div className="settings-auth-method">
             <span className="settings-auth-method-title">
               {configT("apiKeyMethod")}
             </span>
@@ -1269,7 +1282,7 @@ function OpenAiAuthControls({
                 {configT("connect")}
               </button>
             </div>
-          </div>
+          </div> : null}
         </div>
       ) : null}
     </div>

@@ -1481,6 +1481,9 @@ export type Account =
   | { type: "chatgpt"; email: string; planType: string }
   | { type: "amazonBedrock" };
 
+// Mirrors the app-server protocol's `ForcedLoginMethod` enum.
+export type ForcedLoginMethod = "chatgpt" | "api";
+
 // Mirrors the app-server protocol's `RefreshTokenFailedReason` enum
 // (codex-rs/app-server-protocol/schema/typescript/RefreshTokenFailedReason.ts).
 type RefreshTokenFailedReason =

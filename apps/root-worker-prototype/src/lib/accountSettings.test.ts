@@ -6,7 +6,23 @@ import {
   pendingLoginFromResponse,
   resolveOpenAiAuthState,
   resolveOpenAiProviderAuthState,
+  visibleOpenAiLoginMethods,
 } from "./accountSettings";
+
+test("visibleOpenAiLoginMethods hides only the method disallowed by forced_login_method", () => {
+  assert.deepEqual(visibleOpenAiLoginMethods(null), {
+    chatgpt: true,
+    apiKey: true,
+  });
+  assert.deepEqual(visibleOpenAiLoginMethods("chatgpt"), {
+    chatgpt: true,
+    apiKey: false,
+  });
+  assert.deepEqual(visibleOpenAiLoginMethods("api"), {
+    chatgpt: false,
+    apiKey: true,
+  });
+});
 
 test("resolveOpenAiAuthState maps unauthenticated required account", () => {
   const state = resolveOpenAiAuthState({

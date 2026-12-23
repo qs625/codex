@@ -111,6 +111,29 @@ test("buildSettingsConfigState maps supported global config fields", () => {
     state.fields.find((field) => field.keyPath === "sandbox_mode")?.originLabel,
     "Project",
   );
+  assert.equal(state.forcedLoginMethod, null);
+});
+
+test("buildSettingsConfigState reads only supported forced_login_method values", () => {
+  assert.equal(
+    buildSettingsConfigState(
+      readResponse({ forced_login_method: "chatgpt" }),
+    ).forcedLoginMethod,
+    "chatgpt",
+  );
+  assert.equal(
+    buildSettingsConfigState(readResponse({ forced_login_method: "api" }))
+      .forcedLoginMethod,
+    "api",
+  );
+  for (const value of ["", "other", true, 1, null]) {
+    assert.equal(
+      buildSettingsConfigState(
+        readResponse({ forced_login_method: value }),
+      ).forcedLoginMethod,
+      null,
+    );
+  }
 });
 
 test("buildConfigSaveParams saves multiple dirty fields with reloadUserConfig", () => {

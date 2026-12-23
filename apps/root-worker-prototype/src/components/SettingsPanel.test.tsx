@@ -35,6 +35,7 @@ test("config load and save share one settings state applier", () => {
     "setResourceOverview",
     "setUserConfigPath",
     "setUserVersion",
+    "setForcedLoginMethod",
   ]) {
     assert.equal(
       source.match(new RegExp(`${setter}\\(state\\.`, "g"))?.length,
@@ -52,6 +53,10 @@ test("config load and save share one settings state applier", () => {
   );
   assert.doesNotMatch(loadSource, /setUserConfigPath|setUserVersion/);
   assert.doesNotMatch(saveSource, /setUserConfigPath|setUserVersion/);
+  assert.equal(
+    source.match(/forcedLoginMethod=\{forcedLoginMethod\}/g)?.length,
+    2,
+  );
 });
 
 test("Android connection section renders typed QR payload inputs", () => {
