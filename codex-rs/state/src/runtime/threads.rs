@@ -80,6 +80,30 @@ WHERE id = ? AND rollout_path != ?
         Ok(())
     }
 
+    pub async fn update_thread_metadata_atomic_if<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<
+            dyn FnOnce(Option<crate::ThreadMetadata>) -> Option<crate::ThreadMetadata> + Send + 'a,
+        >,
+    ) -> anyhow::Result<state_api::ThreadMetadataAtomicWrite> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let existing = get_thread_with_executor(&mut *transaction, thread_id).await?;
+        let existed = existing.is_some();
+        let Some(metadata) = update(existing) else {
+            transaction.commit().await?;
+            return Ok(if existed {
+                state_api::ThreadMetadataAtomicWrite::Unchanged
+            } else {
+                state_api::ThreadMetadataAtomicWrite::Missing
+            });
+        };
+        self.upsert_thread_with_executor(&mut *transaction, &metadata, None)
+            .await?;
+        transaction.commit().await?;
+        Ok(state_api::ThreadMetadataAtomicWrite::Written)
+    }
+
     pub async fn get_thread_memory_mode(&self, id: ThreadId) -> anyhow::Result<Option<String>> {
         let row = sqlx::query("SELECT memory_mode FROM threads WHERE id = ?")
             .bind(id.to_string())
@@ -448,10 +472,23 @@ ON CONFLICT(id) DO NOTHING
         thread_id: ThreadId,
         memory_mode: &str,
     ) -> anyhow::Result<bool> {
+        self.set_thread_memory_mode_with_executor(self.pool.as_ref(), thread_id, memory_mode)
+            .await
+    }
+
+    async fn set_thread_memory_mode_with_executor<'e, E>(
+        &self,
+        executor: E,
+        thread_id: ThreadId,
+        memory_mode: &str,
+    ) -> anyhow::Result<bool>
+    where
+        E: Executor<'e, Database = Sqlite>,
+    {
         let result = sqlx::query("UPDATE threads SET memory_mode = ? WHERE id = ?")
             .bind(memory_mode)
             .bind(thread_id.to_string())
-            .execute(self.pool.as_ref())
+            .execute(executor)
             .await?;
         Ok(result.rows_affected() > 0)
     }
@@ -768,50 +805,11 @@ ON CONFLICT(id) DO UPDATE SET
         thread_id: ThreadId,
         tools: Option<&[DynamicToolSpec]>,
     ) -> anyhow::Result<()> {
-        let Some(tools) = tools else {
+        let Some(serialized_tools) = serialize_dynamic_tools(tools)? else {
             return Ok(());
         };
-        if tools.is_empty() {
-            return Ok(());
-        }
-        let serialized_tools = tools
-            .iter()
-            .enumerate()
-            .map(|(idx, tool)| {
-                Ok((
-                    i64::try_from(idx).unwrap_or(i64::MAX),
-                    tool,
-                    serde_json::to_string(&tool.input_schema)?,
-                ))
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        let thread_id = thread_id.to_string();
         let mut tx = self.pool.begin().await?;
-        for chunk in serialized_tools.chunks(DYNAMIC_TOOLS_INSERT_CHUNK_SIZE) {
-            let mut builder = QueryBuilder::<Sqlite>::new(
-                r#"
-INSERT INTO thread_dynamic_tools (
-    thread_id,
-    position,
-    namespace,
-    name,
-    description,
-    input_schema,
-    defer_loading
-) "#,
-            );
-            builder.push_values(chunk, |mut row, (position, tool, input_schema)| {
-                row.push_bind(thread_id.as_str())
-                    .push_bind(*position)
-                    .push_bind(tool.namespace.as_deref())
-                    .push_bind(tool.name.as_str())
-                    .push_bind(tool.description.as_str())
-                    .push_bind(input_schema.as_str())
-                    .push_bind(tool.defer_loading);
-            });
-            builder.push(" ON CONFLICT(thread_id, position) DO NOTHING");
-            builder.build().execute(&mut *tx).await?;
-        }
+        insert_dynamic_tools(&mut *tx, thread_id, &serialized_tools).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -822,47 +820,9 @@ INSERT INTO thread_dynamic_tools (
         thread_id: ThreadId,
         skills: Option<&[ThreadSkill]>,
     ) -> anyhow::Result<()> {
-        let serialized_skills = skills
-            .unwrap_or_default()
-            .iter()
-            .enumerate()
-            .map(|(idx, skill)| {
-                Ok((
-                    i64::try_from(idx).unwrap_or(i64::MAX),
-                    skill,
-                    serde_json::to_value(skill.kind)?
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_string(),
-                ))
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        let thread_id = thread_id.to_string();
+        let serialized_skills = serialize_thread_skills(skills)?;
         let mut tx = self.pool.begin().await?;
-        sqlx::query("DELETE FROM thread_skills WHERE thread_id = ?")
-            .bind(thread_id.as_str())
-            .execute(&mut *tx)
-            .await?;
-        for chunk in serialized_skills.chunks(THREAD_SKILLS_INSERT_CHUNK_SIZE) {
-            let mut builder = QueryBuilder::<Sqlite>::new(
-                r#"
-INSERT INTO thread_skills (
-    thread_id,
-    position,
-    name,
-    path,
-    kind
-) "#,
-            );
-            builder.push_values(chunk, |mut row, (position, skill, kind)| {
-                row.push_bind(thread_id.as_str())
-                    .push_bind(*position)
-                    .push_bind(skill.name.as_str())
-                    .push_bind(skill.path.as_str())
-                    .push_bind(kind.as_str());
-            });
-            builder.build().execute(&mut *tx).await?;
-        }
+        replace_thread_skills(&mut *tx, thread_id, &serialized_skills).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -878,7 +838,18 @@ INSERT INTO thread_skills (
         if items.is_empty() {
             return Ok(());
         }
-        let existing_metadata = self.get_thread(builder.id).await?;
+        let updated_at = match updated_at_override {
+            Some(updated_at) => Some(updated_at),
+            None => file_modified_time_utc(builder.rollout_path.as_path()).await,
+        };
+        let dynamic_tools = extract_dynamic_tools(items);
+        let thread_skills = extract_thread_skills(items);
+        // The metadata read-modify-write and the follow-up rows run in one IMMEDIATE
+        // transaction: a concurrent writer (metadata update, reconcile, another rollout
+        // flush) can neither interleave a stale snapshot nor make the first write
+        // upgrade a read snapshot and fail with SQLITE_BUSY.
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let existing_metadata = get_thread_with_executor(&mut *transaction, builder.id).await?;
         let mut metadata = existing_metadata
             .clone()
             .unwrap_or_else(|| builder.build(&self.default_provider));
@@ -893,45 +864,36 @@ INSERT INTO thread_skills (
             metadata.prefer_existing_git_info(existing_metadata);
             metadata.prefer_existing_reconciled_run_config(existing_metadata);
         }
-        let updated_at = match updated_at_override {
-            Some(updated_at) => Some(updated_at),
-            None => file_modified_time_utc(builder.rollout_path.as_path()).await,
-        };
         if let Some(updated_at) = updated_at {
             metadata.updated_at = updated_at;
         }
         // Keep the thread upsert before dynamic tools to satisfy the foreign key constraint:
         // thread_dynamic_tools.thread_id -> threads.id.
-        let upsert_result = if existing_metadata.is_none() {
-            self.upsert_thread_with_creation_memory_mode(&metadata, new_thread_memory_mode)
-                .await
+        let creation_memory_mode = if existing_metadata.is_none() {
+            new_thread_memory_mode
         } else {
-            self.upsert_thread(&metadata).await
+            None
         };
-        upsert_result?;
-        if let Some(memory_mode) = extract_memory_mode(items)
-            && let Err(err) = self
-                .set_thread_memory_mode(builder.id, memory_mode.as_str())
-                .await
-        {
-            return Err(err);
+        self.upsert_thread_with_executor(&mut *transaction, &metadata, creation_memory_mode)
+            .await?;
+        if let Some(memory_mode) = extract_memory_mode(items) {
+            self.set_thread_memory_mode_with_executor(
+                &mut *transaction,
+                builder.id,
+                memory_mode.as_str(),
+            )
+            .await?;
         }
-        let dynamic_tools = extract_dynamic_tools(items);
         if let Some(dynamic_tools) = dynamic_tools
-            && let Err(err) = self
-                .persist_dynamic_tools(builder.id, dynamic_tools.as_deref())
-                .await
+            && let Some(serialized_tools) = serialize_dynamic_tools(dynamic_tools.as_deref())?
         {
-            return Err(err);
+            insert_dynamic_tools(&mut *transaction, builder.id, &serialized_tools).await?;
         }
-        let thread_skills = extract_thread_skills(items);
-        if let Some(thread_skills) = thread_skills
-            && let Err(err) = self
-                .persist_thread_skills(builder.id, thread_skills.as_deref())
-                .await
-        {
-            return Err(err);
+        if let Some(thread_skills) = thread_skills {
+            let serialized_skills = serialize_thread_skills(thread_skills.as_deref())?;
+            replace_thread_skills(&mut *transaction, builder.id, &serialized_skills).await?;
         }
+        transaction.commit().await?;
         Ok(())
     }
 
@@ -942,21 +904,22 @@ INSERT INTO thread_skills (
         rollout_path: &Path,
         archived_at: DateTime<Utc>,
     ) -> anyhow::Result<()> {
-        let Some(mut metadata) = self.get_thread(thread_id).await? else {
-            return Ok(());
-        };
-        metadata.archived_at = Some(archived_at);
-        metadata.rollout_path = rollout_path.to_path_buf();
-        if let Some(updated_at) = file_modified_time_utc(rollout_path).await {
-            metadata.updated_at = updated_at;
-        }
-        if metadata.id != thread_id {
-            warn!(
-                "thread id mismatch during archive: expected {thread_id}, got {}",
-                metadata.id
-            );
-        }
-        self.upsert_thread(&metadata).await
+        let updated_at = file_modified_time_utc(rollout_path).await;
+        let rollout_path = rollout_path.to_path_buf();
+        self.update_thread_metadata_atomic_if(
+            thread_id,
+            Box::new(move |existing| {
+                let mut metadata = existing?;
+                metadata.archived_at = Some(archived_at);
+                metadata.rollout_path = rollout_path;
+                if let Some(updated_at) = updated_at {
+                    metadata.updated_at = updated_at;
+                }
+                Some(metadata)
+            }),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Settle a just-archived thread's persisted lifecycle to a terminal status.
@@ -1057,21 +1020,22 @@ WHERE archived = 1
         thread_id: ThreadId,
         rollout_path: &Path,
     ) -> anyhow::Result<()> {
-        let Some(mut metadata) = self.get_thread(thread_id).await? else {
-            return Ok(());
-        };
-        metadata.archived_at = None;
-        metadata.rollout_path = rollout_path.to_path_buf();
-        if let Some(updated_at) = file_modified_time_utc(rollout_path).await {
-            metadata.updated_at = updated_at;
-        }
-        if metadata.id != thread_id {
-            warn!(
-                "thread id mismatch during unarchive: expected {thread_id}, got {}",
-                metadata.id
-            );
-        }
-        self.upsert_thread(&metadata).await
+        let updated_at = file_modified_time_utc(rollout_path).await;
+        let rollout_path = rollout_path.to_path_buf();
+        self.update_thread_metadata_atomic_if(
+            thread_id,
+            Box::new(move |existing| {
+                let mut metadata = existing?;
+                metadata.archived_at = None;
+                metadata.rollout_path = rollout_path;
+                if let Some(updated_at) = updated_at {
+                    metadata.updated_at = updated_at;
+                }
+                Some(metadata)
+            }),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Delete a thread metadata row by id.
@@ -1171,6 +1135,116 @@ SELECT
     threads.thread_status
 "#,
     );
+}
+
+fn serialize_dynamic_tools(
+    tools: Option<&[DynamicToolSpec]>,
+) -> anyhow::Result<Option<Vec<(i64, &DynamicToolSpec, String)>>> {
+    let Some(tools) = tools else {
+        return Ok(None);
+    };
+    if tools.is_empty() {
+        return Ok(None);
+    }
+    let serialized = tools
+        .iter()
+        .enumerate()
+        .map(|(idx, tool)| {
+            Ok((
+                i64::try_from(idx).unwrap_or(i64::MAX),
+                tool,
+                serde_json::to_string(&tool.input_schema)?,
+            ))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(Some(serialized))
+}
+
+async fn insert_dynamic_tools(
+    conn: &mut SqliteConnection,
+    thread_id: ThreadId,
+    serialized_tools: &[(i64, &DynamicToolSpec, String)],
+) -> anyhow::Result<()> {
+    let thread_id = thread_id.to_string();
+    for chunk in serialized_tools.chunks(DYNAMIC_TOOLS_INSERT_CHUNK_SIZE) {
+        let mut builder = QueryBuilder::<Sqlite>::new(
+            r#"
+INSERT INTO thread_dynamic_tools (
+    thread_id,
+    position,
+    namespace,
+    name,
+    description,
+    input_schema,
+    defer_loading
+) "#,
+        );
+        builder.push_values(chunk, |mut row, (position, tool, input_schema)| {
+            row.push_bind(thread_id.as_str())
+                .push_bind(*position)
+                .push_bind(tool.namespace.as_deref())
+                .push_bind(tool.name.as_str())
+                .push_bind(tool.description.as_str())
+                .push_bind(input_schema.as_str())
+                .push_bind(tool.defer_loading);
+        });
+        builder.push(" ON CONFLICT(thread_id, position) DO NOTHING");
+        builder.build().execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
+fn serialize_thread_skills(
+    skills: Option<&[ThreadSkill]>,
+) -> anyhow::Result<Vec<(i64, &ThreadSkill, String)>> {
+    skills
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .map(|(idx, skill)| {
+            Ok((
+                i64::try_from(idx).unwrap_or(i64::MAX),
+                skill,
+                serde_json::to_value(skill.kind)?
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+            ))
+        })
+        .collect()
+}
+
+async fn replace_thread_skills(
+    conn: &mut SqliteConnection,
+    thread_id: ThreadId,
+    serialized_skills: &[(i64, &ThreadSkill, String)],
+) -> anyhow::Result<()> {
+    let thread_id = thread_id.to_string();
+    sqlx::query("DELETE FROM thread_skills WHERE thread_id = ?")
+        .bind(thread_id.as_str())
+        .execute(&mut *conn)
+        .await?;
+    for chunk in serialized_skills.chunks(THREAD_SKILLS_INSERT_CHUNK_SIZE) {
+        let mut builder = QueryBuilder::<Sqlite>::new(
+            r#"
+INSERT INTO thread_skills (
+    thread_id,
+    position,
+    name,
+    path,
+    kind
+) "#,
+        );
+        builder.push_values(chunk, |mut row, (position, skill, kind)| {
+            row.push_bind(thread_id.as_str())
+                .push_bind(*position)
+                .push_bind(skill.name.as_str())
+                .push_bind(skill.path.as_str())
+                .push_bind(kind.as_str());
+        });
+        builder.build().execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 fn extract_dynamic_tools(items: &[RolloutItem]) -> Option<Option<Vec<DynamicToolSpec>>> {
@@ -4116,6 +4190,214 @@ END
             .expect("thread should exist");
         assert_eq!(persisted.tokens_used, 321);
         assert_eq!(persisted.updated_at, override_updated_at);
+    }
+
+    #[tokio::test]
+    async fn mark_archived_and_unarchived_do_not_clobber_concurrent_metadata() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("initial upsert should succeed");
+
+        // A concurrent metadata write lands between the archive read and write.
+        sqlx::query("UPDATE threads SET title = ?, preview = ? WHERE id = ?")
+            .bind("concurrent title")
+            .bind("concurrent preview")
+            .bind(thread_id.to_string())
+            .execute(runtime.pool.as_ref())
+            .await
+            .expect("concurrent metadata write should succeed");
+
+        let archived_path = codex_home.join("archived_sessions/rollout.jsonl");
+        runtime
+            .mark_archived(thread_id, archived_path.as_path(), Utc::now())
+            .await
+            .expect("mark archived should succeed");
+        let archived = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("thread should load")
+            .expect("thread should exist");
+        assert_eq!(archived.title, "concurrent title");
+        assert_eq!(archived.preview.as_deref(), Some("concurrent preview"));
+        assert_eq!(archived.rollout_path, archived_path);
+        assert!(archived.archived_at.is_some());
+
+        let restored_path = codex_home.join("sessions/rollout.jsonl");
+        runtime
+            .mark_unarchived(thread_id, restored_path.as_path())
+            .await
+            .expect("mark unarchived should succeed");
+        let restored = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("thread should load")
+            .expect("thread should exist");
+        assert_eq!(restored.title, "concurrent title");
+        assert_eq!(restored.preview.as_deref(), Some("concurrent preview"));
+        assert_eq!(restored.rollout_path, restored_path);
+        assert!(restored.archived_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn mark_archived_missing_thread_is_a_noop() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let path = codex_home.join("archived_sessions/rollout.jsonl");
+        runtime
+            .mark_archived(thread_id, path.as_path(), Utc::now())
+            .await
+            .expect("missing thread archive should be a no-op");
+        runtime
+            .mark_unarchived(thread_id, path.as_path())
+            .await
+            .expect("missing thread unarchive should be a no-op");
+        assert!(runtime.get_thread(thread_id).await.expect("load").is_none());
+    }
+
+    #[tokio::test]
+    async fn apply_rollout_items_commits_metadata_and_followups_together() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("initial upsert should succeed");
+
+        let builder = ThreadMetadataBuilder::new(
+            thread_id,
+            metadata.rollout_path.clone(),
+            metadata.created_at,
+            SessionSource::Cli,
+        );
+        let items = vec![
+            RolloutItem::SessionMeta(SessionMetaLine {
+                meta: SessionMeta {
+                    id: thread_id,
+                    forked_from_id: None,
+                    timestamp: metadata.created_at.to_rfc3339(),
+                    cwd: PathBuf::new(),
+                    originator: String::new(),
+                    cli_version: String::new(),
+                    source: SessionSource::Cli,
+                    thread_source: None,
+                    root_thread_mode: None,
+                    agent_nickname: None,
+                    agent_role: None,
+                    model_provider: None,
+                    base_instructions: None,
+                    dynamic_tools: Some(vec![dynamic_tool(0, None)]),
+                    subscriptions: None,
+                    memory_mode: Some("polluted".to_string()),
+                },
+                git: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(
+                protocol::protocol::ThreadSkillsUpdatedEvent {
+                    skills: vec![thread_skill(0)],
+                },
+            )),
+        ];
+        runtime
+            .apply_rollout_items(
+                &builder,
+                &items,
+                /*new_thread_memory_mode*/ None,
+                /*updated_at_override*/ None,
+            )
+            .await
+            .expect("apply_rollout_items should succeed");
+
+        let persisted = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("thread should load")
+            .expect("thread should exist");
+        assert_eq!(persisted.title, metadata.title);
+        assert_eq!(
+            runtime
+                .get_thread_memory_mode(thread_id)
+                .await
+                .expect("memory mode should load"),
+            Some("polluted".to_string())
+        );
+        assert_eq!(
+            runtime
+                .get_dynamic_tools(thread_id)
+                .await
+                .expect("dynamic tools should load")
+                .map(|tools| tools.len()),
+            Some(1)
+        );
+        assert_eq!(
+            runtime
+                .get_thread_skills(thread_id)
+                .await
+                .expect("skills should load")
+                .map(|skills| skills.len()),
+            Some(1)
+        );
+    }
+
+    #[tokio::test]
+    async fn update_thread_metadata_atomic_if_skips_missing_and_unchanged_rows() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let missing = runtime
+            .update_thread_metadata_atomic_if(thread_id, Box::new(|existing| existing))
+            .await
+            .expect("missing atomic update should succeed");
+        assert_eq!(missing, state_api::ThreadMetadataAtomicWrite::Missing);
+
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("initial upsert should succeed");
+        let unchanged = runtime
+            .update_thread_metadata_atomic_if(thread_id, Box::new(|existing| {
+                let metadata = existing.expect("thread should exist");
+                assert_eq!(metadata.title, "");
+                None
+            }))
+            .await
+            .expect("unchanged atomic update should succeed");
+        assert_eq!(unchanged, state_api::ThreadMetadataAtomicWrite::Unchanged);
+
+        let written = runtime
+            .update_thread_metadata_atomic_if(thread_id, Box::new(|existing| {
+                let mut metadata = existing.expect("thread should exist");
+                metadata.title = "atomic title".to_string();
+                Some(metadata)
+            }))
+            .await
+            .expect("written atomic update should succeed");
+        assert_eq!(written, state_api::ThreadMetadataAtomicWrite::Written);
+        assert_eq!(
+            runtime
+                .get_thread(thread_id)
+                .await
+                .expect("thread should load")
+                .expect("thread should exist")
+                .title,
+            "atomic title"
+        );
     }
 
 

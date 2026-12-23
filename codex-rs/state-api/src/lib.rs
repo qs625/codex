@@ -66,6 +66,17 @@ pub enum AgentDeletionAdmission {
     Conflict,
 }
 
+/// Outcome of an atomic read-modify-write of a thread metadata row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadMetadataAtomicWrite {
+    /// No row existed and the update requested no write.
+    Missing,
+    /// The row existed and the update requested no write.
+    Unchanged,
+    /// The update wrote the row.
+    Written,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThreadGoalStatus {
     Active,

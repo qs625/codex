@@ -472,13 +472,24 @@ pub async fn reconcile_rollout(
     let mut metadata = outcome.metadata;
     let memory_mode = outcome.memory_mode.unwrap_or_else(|| "enabled".to_string());
     metadata.cwd = normalize_cwd_for_state_db(&metadata.cwd);
-    if let Ok(Some(existing_metadata)) = ctx.get_thread(metadata.id).await {
-        metadata.prefer_existing_identity(&existing_metadata);
-        metadata.prefer_existing_git_info(&existing_metadata);
-        metadata.prefer_existing_reconciled_run_config(&existing_metadata);
-    }
-    apply_archived_only(&mut metadata, archived_only);
-    if let Err(err) = ctx.upsert_thread(&metadata).await {
+    // Merge the stored row and upsert in one IMMEDIATE transaction so a
+    // concurrent writer cannot interleave a stale snapshot.
+    let thread_id = metadata.id;
+    let upsert_result = ctx
+        .update_thread_metadata_atomic_if(
+            thread_id,
+            Box::new(move |existing| {
+                if let Some(existing_metadata) = existing.as_ref() {
+                    metadata.prefer_existing_identity(existing_metadata);
+                    metadata.prefer_existing_git_info(existing_metadata);
+                    metadata.prefer_existing_reconciled_run_config(existing_metadata);
+                }
+                apply_archived_only(&mut metadata, archived_only);
+                Some(metadata)
+            }),
+        )
+        .await;
+    if let Err(err) = upsert_result {
         warn!(
             "state db reconcile_rollout upsert failed {}: {err}",
             rollout_path.display()
@@ -486,7 +497,7 @@ pub async fn reconcile_rollout(
         return;
     }
     if let Err(err) = ctx
-        .set_thread_memory_mode(metadata.id, memory_mode.as_str())
+        .set_thread_memory_mode(thread_id, memory_mode.as_str())
         .await
     {
         warn!(
@@ -542,27 +553,44 @@ pub async fn read_repair_rollout_path(
     };
 
     // Fast path: update an existing metadata row in place, but avoid writes when
-    // read-repair computes no effective change.
+    // read-repair computes no effective change. The read, comparison and write
+    // happen in one IMMEDIATE transaction so a concurrent writer cannot
+    // interleave a stale snapshot.
     let mut saw_existing_metadata = false;
-    if let Some(thread_id) = thread_id
-        && let Ok(Some(metadata)) = ctx.get_thread(thread_id).await
-    {
-        saw_existing_metadata = true;
-        let mut repaired = metadata.clone();
-        repaired.rollout_path = rollout_path.to_path_buf();
-        repaired.cwd = normalize_cwd_for_state_db(&repaired.cwd);
-        apply_archived_only(&mut repaired, archived_only);
-        if repaired == metadata {
-            return;
-        }
-        warn!("state db discrepancy during read_repair_rollout_path: upsert_needed (fast path)");
-        if let Err(err) = ctx.upsert_thread(&repaired).await {
-            warn!(
-                "state db read-repair upsert failed for {}: {err}",
-                rollout_path.display()
-            );
-        } else {
-            return;
+    if let Some(thread_id) = thread_id {
+        let repaired_rollout_path = rollout_path.to_path_buf();
+        match ctx
+            .update_thread_metadata_atomic_if(
+                thread_id,
+                Box::new(move |existing| {
+                    let metadata = existing?;
+                    let mut repaired = metadata.clone();
+                    repaired.rollout_path = repaired_rollout_path;
+                    repaired.cwd = normalize_cwd_for_state_db(&repaired.cwd);
+                    apply_archived_only(&mut repaired, archived_only);
+                    if repaired == metadata {
+                        return None;
+                    }
+                    warn!(
+                        "state db discrepancy during read_repair_rollout_path: upsert_needed (fast path)"
+                    );
+                    Some(repaired)
+                }),
+            )
+            .await
+        {
+            Ok(
+                state_api::ThreadMetadataAtomicWrite::Written
+                | state_api::ThreadMetadataAtomicWrite::Unchanged,
+            ) => return,
+            Ok(state_api::ThreadMetadataAtomicWrite::Missing) => {}
+            Err(err) => {
+                warn!(
+                    "state db read-repair upsert failed for {}: {err}",
+                    rollout_path.display()
+                );
+                saw_existing_metadata = true;
+            }
         }
     }
 
