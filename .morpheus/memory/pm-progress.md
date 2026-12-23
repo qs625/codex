@@ -1834,3 +1834,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 1276924612098（@ 44cafed4fc，含 T66-95/97/98/99）succeeded 1240s（Rust check 成功，4 job 全绿）。
 - 20:34:43 触发 morpheus capsule run 1276909218562（runSeq 61，@ c7e9050908，含 T66-95/97/98/99）；job macOS Runtime Capsule（jobRunId 3796940972）长时间 queuing（21:02 已 1686s 仍 queuing，等 macOS runner）。
 - 待办：Capsule 61 succeeded 后下载/解包 → incoming → select-candidate → request_runtime_restart → 验收并 reply 用户；更新 T66 任务/内存；可选重打 DMG。
+
+## 2026-12-23 21:05–21:35 T66-100 客户端残余只读审计完成；派 T66-101/102/103
+- Capsule 61（run 1276909218562 @ c7e9050908）长时间 queuing（20:34 触发，21:23 才进入 running，macOS runner 排队 ~2900s），继续等。
+- T66-100（owner_dev_5 只读，报告 /tmp/t66-100-report.md 181 行）：**P1-1 T66-99 的 forced_login_method 隐藏逻辑真实 UI 恒不生效**——ConfigWorkspace.tsx:914 唯一生产调用传 accountOnly=true 且 embeddedSection 恒非 undefined，SettingsPanel accountOnly 时跳过 loadConfig，forcedLoginMethod 只在不可达的 loadConfig/saveSettings 经 applyConfigState 写入；FORM_FIELDS 也不含 forced_login_method；SettingsPanel.test.tsx 只做源码计数断言。P1-2 inspectorInputMayBeBounded 仅测试引用；P1-3 config i18n 死 key checking/edit；P1-4 ToolInspector :200/:386 未用 t（:29 locale 有意保留）。P2-1 handleLoginCompleted 忽略 notification.error；P2-2 SettingsPanel standalone 分支不可达（大 diff，暂不做）；P2-3 切 Account tab 卸载 SettingsPanel 丢登录订阅/pendingLogin；P2-4 boundedInspectorText visibleLines/totalLines 仅测试用；P2-5/6/7 另议。P3 保留。
+- 派 T66-101（owner_dev_2，fix/t67-forced-login-real @ main 207bb8db55）：P1-1 最小客户端修复（embedded provider 模式单独 readConfig 取 forcedLoginMethod）+ P2-1 handleLoginCompleted 用 authActionErrorText(notification.error) + loadAccount 刷新；行为测试替代源码计数断言。
+- 派 T66-102（owner_dev_3，refactor/t67-client-cleanups）：P1-2/P1-3/P1-4/P2-4。
+- 派 T66-103（owner_dev_4，fix/t67-login-lifetime）：P2-3 登录订阅生命周期（SettingsPanel 在 account tab 保持挂载或订阅上提），避开 T66-101 的 SettingsPanel 行以减少冲突。
+- 当前 3 槽满：T66-101（dev_2）、T66-102（dev_3）、T66-103（dev_4）；owner_dev_5、owner_control_web、ui_design 空闲。T66-100 done。
