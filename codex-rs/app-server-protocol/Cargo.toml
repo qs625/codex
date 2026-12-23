@@ -51,6 +51,7 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["serde", "v7"] }
 
 [dev-dependencies]
+utils-absolute-path = { workspace = true, features = ["test-support"] }
 utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }
 similar = { workspace = true }

@@ -66,7 +66,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 [dev-dependencies]
 config-types = { workspace = true }
 exec-server = { workspace = true, features = ["test-support"] }
-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true, features = ["test-support"] }
 core_test_support = { workspace = true }
 mcp_test_support = { workspace = true }
 pretty_assertions = { workspace = true }

@@ -70,6 +70,7 @@ windows-sys = { version = "0.52", features = [
 assert_matches = { workspace = true }
 permissions-service = { workspace = true }
 model-service = { workspace = true }
+utils-absolute-path = { workspace = true, features = ["test-support"] }
 utils-cargo-bin = { workspace = true }
 dirs = { workspace = true }
 pretty_assertions = { workspace = true }

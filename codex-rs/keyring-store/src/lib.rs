@@ -106,6 +106,7 @@ impl KeyringStore for DefaultKeyringStore {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     use super::CredentialStoreError;
     use super::KeyringStore;

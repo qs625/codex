@@ -168,6 +168,7 @@ sandboxing = { workspace = true }
 state = { workspace = true }
 thread-store = { workspace = true, features = ["test-support"] }
 tool-service = { workspace = true }
+utils-absolute-path = { workspace = true, features = ["test-support"] }
 core_test_support = { workspace = true }
 dirs = { workspace = true }
 insta = { workspace = true }

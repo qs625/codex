@@ -125,6 +125,7 @@ state = { workspace = true, features = ["test-support"] }
 thread-store = { workspace = true, features = ["test-support"] }
 skill-service = { workspace = true, features = ["test-support"] }
 thread-service = { workspace = true, features = ["test-support"] }
+utils-absolute-path = { workspace = true, features = ["test-support"] }
 utils-cargo-bin = { workspace = true }
 core_test_support = { workspace = true }
 hmac = { workspace = true }
