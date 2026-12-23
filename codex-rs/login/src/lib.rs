@@ -11,12 +11,15 @@ mod server;
 pub use config_types::AuthCredentialsStoreMode;
 pub use device_code_auth::DeviceCode;
 pub use device_code_auth::complete_device_code_login;
+pub use device_code_auth::complete_device_code_login_with_gate;
 pub use device_code_auth::request_device_code;
 #[cfg(any(test, feature = "test-support"))]
 pub use device_code_auth::run_device_code_login;
 pub use server::ServerOptions;
 pub use server::ShutdownHandle;
+pub use server::LoginPersistGate;
 pub use server::run_login_server;
+pub use server::run_login_server_with_gate;
 
 pub use auth::AuthConfig;
 pub use auth::AuthDotJson;
