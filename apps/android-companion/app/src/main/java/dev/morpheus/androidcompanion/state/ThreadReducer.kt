@@ -59,15 +59,6 @@ fun applySelectedThreadRead(
     }
 }
 
-fun applyNotification(
-    threads: List<ThreadSummary>,
-    selected: ConversationThread?,
-    notification: RpcNotification,
-): Pair<List<ThreadSummary>, ConversationThread?> {
-    val projected = projectNotification(notification) ?: return threads to selected
-    return applyProjectedNotification(threads, selected, projected)
-}
-
 fun projectNotification(notification: RpcNotification): ProjectedNotification? {
     val params = notification.params?.jsonObjectOrNull() ?: return null
     return when (notification.method) {

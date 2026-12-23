@@ -24,6 +24,10 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import dev.morpheus.androidcompanion.rpc.RpcError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -230,6 +234,156 @@ class CompanionViewModelTest {
         assertEquals(ConnectionState.Disconnected, viewModel.state.value.connection)
         assertTrue(client.closed)
     }
+
+    @Test
+    fun sendMessagePostsTrimmedTextToSelectedThreadAndTracksSendingState() = runTest(mainDispatcherRule.scheduler) {
+        val inputGate = CompletableDeferred<Unit>()
+        val client = FakeConnection(inputGate = inputGate)
+        val viewModel = CompanionViewModel(
+            settingsStore = InMemoryConnectionSettingsStore(),
+            clientFactory = { _, _ -> client },
+        )
+        try {
+            viewModel.connect("wss://public.example/root-worker", "token")
+            advanceUntilIdle()
+            viewModel.awaitState { it.selectedThreadId == "t1" }
+
+            viewModel.sendMessage("  hello there  ")
+
+            assertTrue(viewModel.state.value.isSending)
+            val (method, params) = client.awaitRequest("thread/input")
+            assertEquals("thread/input", method)
+            val input = params.jsonObject["input"]!!.jsonArray.single().jsonObject
+            assertEquals("text", input["type"]!!.jsonPrimitive.content)
+            assertEquals("hello there", input["text"]!!.jsonPrimitive.content)
+            assertEquals("t1", params.jsonObject["threadId"]!!.jsonPrimitive.content)
+
+            inputGate.complete(Unit)
+            viewModel.awaitState { !it.isSending }
+
+            assertEquals(false, viewModel.state.value.isSending)
+            assertEquals(null, viewModel.state.value.error)
+        } finally {
+            viewModel.disconnect()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun sendMessageClearsSendingAndSurfacesServerError() = runTest(mainDispatcherRule.scheduler) {
+        val client = FakeConnection(
+            inputError = RpcError(500, "boom"),
+        )
+        val viewModel = CompanionViewModel(
+            settingsStore = InMemoryConnectionSettingsStore(),
+            clientFactory = { _, _ -> client },
+        )
+        try {
+            viewModel.connect("wss://public.example/root-worker", "token")
+            advanceUntilIdle()
+            viewModel.awaitState { it.selectedThreadId == "t1" }
+
+            viewModel.sendMessage("hello")
+            viewModel.awaitState { it.error != null }
+
+            assertEquals(false, viewModel.state.value.isSending)
+            assertEquals("Server error 500: boom", viewModel.state.value.error)
+            assertTrue(viewModel.state.value.canSend)
+        } finally {
+            viewModel.disconnect()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun sendMessageIgnoresBlankTextAndMissingSelection() = runTest(mainDispatcherRule.scheduler) {
+        val client = FakeConnection()
+        val viewModel = CompanionViewModel(
+            settingsStore = InMemoryConnectionSettingsStore(),
+            clientFactory = { _, _ -> client },
+        )
+        try {
+            viewModel.sendMessage("hello")
+            advanceUntilIdle()
+            assertTrue(client.requests.isEmpty())
+
+            viewModel.connect("wss://public.example/root-worker", "token")
+            advanceUntilIdle()
+            viewModel.awaitState { it.selectedThreadId == "t1" }
+            client.awaitRequest("thread/resume")
+            client.requests.clear()
+            client.requestParams.clear()
+
+            viewModel.sendMessage("   ")
+            advanceUntilIdle()
+
+            assertTrue(client.requests.isEmpty())
+            assertEquals(false, viewModel.state.value.isSending)
+        } finally {
+            viewModel.disconnect()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun startThreadCreatesAndSelectsNewThread() = runTest(mainDispatcherRule.scheduler) {
+        val client = FakeConnection()
+        val viewModel = CompanionViewModel(
+            settingsStore = InMemoryConnectionSettingsStore(),
+            clientFactory = { _, _ -> client },
+        )
+        try {
+            viewModel.connect("wss://public.example/root-worker", "token")
+            advanceUntilIdle()
+            viewModel.awaitState { it.selectedThreadId == "t1" }
+            client.requests.clear()
+            client.requestParams.clear()
+
+            viewModel.startThread(" /repo ")
+            viewModel.awaitState { it.selectedThreadId == "t2" }
+
+            val (method, params) = client.awaitRequest("thread/start")
+            assertEquals("thread/start", method)
+            assertEquals("/repo", params.jsonObject["cwd"]!!.jsonPrimitive.content)
+            assertEquals("user", params.jsonObject["threadSource"]!!.jsonPrimitive.content)
+            assertEquals("t2", viewModel.state.value.selectedThreadId)
+            assertEquals("t2", viewModel.state.value.selectedThread?.id)
+            assertEquals("t2", viewModel.state.value.threads.first().id)
+            assertEquals(null, viewModel.state.value.error)
+        } finally {
+            viewModel.disconnect()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun startThreadOmitsBlankCwdAndSurfacesServerError() = runTest(mainDispatcherRule.scheduler) {
+        val client = FakeConnection(
+            threadStartError = RpcError(400, "bad cwd"),
+        )
+        val viewModel = CompanionViewModel(
+            settingsStore = InMemoryConnectionSettingsStore(),
+            clientFactory = { _, _ -> client },
+        )
+        try {
+            viewModel.connect("wss://public.example/root-worker", "token")
+            advanceUntilIdle()
+            viewModel.awaitState { it.selectedThreadId == "t1" }
+            client.requestParams.clear()
+
+            viewModel.startThread("   ")
+            viewModel.awaitState { it.error != null }
+
+            val (method, params) = client.awaitRequest("thread/start")
+            assertEquals("thread/start", method)
+            assertEquals(null, params.jsonObject["cwd"])
+            assertEquals("Server error 400: bad cwd", viewModel.state.value.error)
+            assertEquals("t1", viewModel.state.value.selectedThreadId)
+        } finally {
+            viewModel.disconnect()
+            advanceUntilIdle()
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -271,6 +425,31 @@ private suspend inline fun <reified T : ConnectionState> CompanionViewModel.awai
     }
 }
 
+private suspend fun CompanionViewModel.awaitState(predicate: (CompanionUiState) -> Boolean) {
+    try {
+        withTimeout(2_000) {
+            while (!predicate(state.value)) {
+                delay(1)
+            }
+        }
+    } catch (error: TimeoutCancellationException) {
+        assertTrue("Condition not reached: ${state.value}", predicate(state.value))
+    }
+}
+
+private suspend fun FakeConnection.awaitRequest(method: String): Pair<String, JsonElement> {
+    try {
+        withTimeout(2_000) {
+            while (requestParams.none { it.first == method }) {
+                delay(1)
+            }
+        }
+    } catch (error: TimeoutCancellationException) {
+        assertTrue("No ${method} request: ${requestParams.map { it.first }}", requestParams.any { it.first == method })
+    }
+    return requestParams.last { it.first == method }
+}
+
 private class InMemoryConnectionSettingsStore(
     initial: ConnectionSettings? = null,
 ) : ConnectionSettingsStore {
@@ -288,10 +467,14 @@ private class FakeConnection(
     val token: String? = "token",
     private val connectError: Throwable? = null,
     private val connectGate: CompletableDeferred<Unit>? = null,
+    private val inputGate: CompletableDeferred<Unit>? = null,
+    private val inputError: Throwable? = null,
+    private val threadStartError: Throwable? = null,
 ) : AppServerConnection {
     private val notifications = MutableSharedFlow<RpcNotification>()
     private val events = MutableSharedFlow<RpcConnectionEvent>(extraBufferCapacity = 8)
     val requests = mutableListOf<String>()
+    val requestParams = mutableListOf<Pair<String, JsonElement>>()
     var closed = false
 
     override val serverNotifications: SharedFlow<RpcNotification> = notifications.asSharedFlow()
@@ -308,6 +491,7 @@ private class FakeConnection(
         timeoutMs: Long,
     ): JsonElement {
         requests.add(method)
+        requestParams.add(method to params)
         return when (method) {
             "thread/list" -> json.parseToJsonElement(
                 """{"data":[{"id":"t1","sessionId":"s1","preview":"hello","ephemeral":false,"modelProvider":"openai","createdAt":1,"updatedAt":2,"lifecycleStatus":"active","path":null,"cwd":"/repo","cliVersion":"0","source":"appServer","threadSource":"user","agentNickname":null,"agentRole":null,"agentPath":"/root","gitInfo":null,"name":"Demo","skills":[],"tokenUsage":null,"contextUsage":null}],"nextCursor":null,"backwardsCursor":null}""",
@@ -318,6 +502,17 @@ private class FakeConnection(
             "thread/resume" -> json.parseToJsonElement(
                 """{"thread":{"id":"t1","sessionId":"s1","preview":"hello","ephemeral":false,"modelProvider":"openai","createdAt":1,"updatedAt":2,"lifecycleStatus":"active","path":null,"cwd":"/repo","cliVersion":"0","source":"appServer","threadSource":"user","agentNickname":null,"agentRole":null,"agentPath":"/root","gitInfo":null,"name":"Demo","skills":[],"tokenUsage":null,"contextUsage":null}}""",
             )
+            "thread/input" -> {
+                inputGate?.await()
+                inputError?.let { throw it }
+                JsonObject(emptyMap())
+            }
+            "thread/start" -> {
+                threadStartError?.let { throw it }
+                json.parseToJsonElement(
+                    """{"thread":{"id":"t2","sessionId":"s2","preview":"new thread","ephemeral":false,"modelProvider":"openai","createdAt":3,"updatedAt":4,"lifecycleStatus":"active","path":null,"cwd":"/repo","cliVersion":"0","source":"appServer","threadSource":"user","agentNickname":null,"agentRole":null,"agentPath":"/root","gitInfo":null,"name":"New","skills":[],"tokenUsage":null,"contextUsage":null,"turns":[]}}""",
+                )
+            }
             else -> JsonObject(emptyMap())
         }
     }

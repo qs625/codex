@@ -133,6 +133,16 @@ rtk gradle -p apps/android-companion testDebugUnitTest
 rtk gradle -p apps/android-companion assembleDebug
 ```
 
+Gradle needs a local Android SDK path. `local.properties` is machine-specific
+and is git-ignored; copy the checked-in template once per checkout:
+
+```sh
+cp apps/android-companion/local.properties.example apps/android-companion/local.properties
+```
+
+Then set `sdk.dir` in `local.properties` to your SDK location (for example
+`/Users/you/Library/Android/sdk` on macOS or `/home/you/Android/Sdk` on Linux).
+
 If your environment does not have Gradle or the Android SDK installed, open
 `apps/android-companion` in Android Studio and let it sync the project. The
 core JSON-RPC and thread reducer logic lives outside Compose UI so it can be

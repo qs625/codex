@@ -2,6 +2,8 @@ package dev.morpheus.androidcompanion.state
 
 import dev.morpheus.androidcompanion.rpc.RpcNotification
 import dev.morpheus.androidcompanion.model.buildConversationCells
+import dev.morpheus.androidcompanion.model.ConversationThread
+import dev.morpheus.androidcompanion.model.ThreadSummary
 import dev.morpheus.androidcompanion.model.toConversationItem
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -926,4 +928,13 @@ class ThreadReducerTest {
 
 private fun assertTrueCompat(value: Boolean) {
     org.junit.Assert.assertTrue(value)
+}
+
+private fun applyNotification(
+    threads: List<ThreadSummary>,
+    selected: ConversationThread?,
+    notification: RpcNotification,
+): Pair<List<ThreadSummary>, ConversationThread?> {
+    val projected = projectNotification(notification) ?: return threads to selected
+    return applyProjectedNotification(threads, selected, projected)
 }
