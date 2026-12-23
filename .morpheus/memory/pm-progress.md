@@ -1854,3 +1854,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-103（owner_dev_4，d9f5cdfda6 rebase，3 文件 +26/-4）：分支 CI 1277079537666 succeeded 363s（seq2 1277046350338 因 thread-service 2 个 DB locked flaky 失败）→ merge --no-ff main d1400d938d push → main CI 1277046946050 succeeded 336s（4 job 绿）。
 - Capsule 62 run 1277080061698（@ d1400d938d，含 T66-101/102/103）22:07 触发，22:32 仍 running 1440s（runner 排队/构建）。
 - 观察：Thread service lib tests 偶发 database is locked（agent::control::tests::resume_agent_from_rollout_*，large-resume-agent-test 并发写 sqlite；state runtime busy_timeout 5s）。暂不处理，如频繁出现再派 owner 加串行/重试。
+
+## 2026-12-23 22:32–22:40 派 T66-104（SettingsPanel embedded-only）、T66-105（thread-service 测试 flake）、T66-106（thread-store 只读审计）
+- 3 槽满：T66-104（owner_dev_2，refactor/t67-settings-embedded-only @ d1400d938d：P2-2 SettingsPanel 收窄 embedded-only + P2-5/6/7/P3-3）、T66-105（owner_dev_3，fix/t67-thread-test-lock：修 agent::control::tests::resume_agent_from_rollout_* sqlite database is locked flake）、T66-106（owner_dev_4 只读，audit/t67-thread-store：thread-store/local + state runtime 重复写/锁/死代码，报告 /tmp/t66-106-report.md）。
+- Capsule 62（1277080061698 @ d1400d938d）22:37 queuing 中（runner 排队）；Capsule 61 已 select-candidate（revision 550288）但**未重启**——因 3 owner 在途，重启会打断；等 Capsule 62 完成且 owner 空闲后一次交付最新 Capsule。
