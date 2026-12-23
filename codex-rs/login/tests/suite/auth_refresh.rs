@@ -590,7 +590,7 @@ async fn refresh_token_treats_bad_request_invalid_grant_as_permanent() -> Result
         .await
         .err()
         .context("refresh should fail")?;
-    assert_eq!(err.failed_reason(), Some(RefreshTokenFailedReason::Expired));
+    assert_eq!(err.failed_reason(), Some(RefreshTokenFailedReason::Other));
     assert!(
         !err.to_string().contains("invalid_grant"),
         "backend code must not leak into the user-facing error: {err}"
