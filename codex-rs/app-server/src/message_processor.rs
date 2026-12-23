@@ -93,12 +93,19 @@ use tracing::Instrument;
 
 const HOST_LIFECYCLE_CLIENT_NAME: &str = "root_worker_prototype_electron";
 
+/// Shared host-lifecycle eligibility rule: only the Electron stdio client is
+/// allowed to drive host lifecycle. `transport_eligible` is precomputed by
+/// callers that only have the transport-eligibility flag rather than the
+/// transport value itself.
+fn is_host_lifecycle_client(transport_eligible: bool, client_name: Option<&str>) -> bool {
+    transport_eligible && client_name == Some(HOST_LIFECYCLE_CLIENT_NAME)
+}
+
 pub(crate) fn is_host_lifecycle_connection(
     transport: &AppServerTransport,
     client_name: Option<&str>,
 ) -> bool {
-    matches!(transport, AppServerTransport::Stdio)
-        && client_name == Some(HOST_LIFECYCLE_CLIENT_NAME)
+    is_host_lifecycle_client(matches!(transport, AppServerTransport::Stdio), client_name)
 }
 
 const EXTERNAL_AUTH_REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -315,8 +322,8 @@ impl TurnAckBudget {
 fn select_turn_ack_budget<'a>(
     test_budget: Option<&'a TurnAckBudget>,
     connection_budget: &'a TurnAckBudget,
-) -> Option<&'a TurnAckBudget> {
-    test_budget.or(Some(connection_budget))
+) -> &'a TurnAckBudget {
+    test_budget.unwrap_or(connection_budget)
 }
 
 /// Rate limit for routine per-request INFO timings.
@@ -1114,8 +1121,10 @@ impl MessageProcessor {
     ) -> Result<(), JSONRPCErrorError> {
         let connection_id = connection_request_id.connection_id;
         if let ClientRequest::Initialize { request_id, params } = codex_request {
-            let host_lifecycle_eligible = host_lifecycle_transport_eligible
-                && params.client_info.name == HOST_LIFECYCLE_CLIENT_NAME;
+            let host_lifecycle_eligible = is_host_lifecycle_client(
+                host_lifecycle_transport_eligible,
+                Some(params.client_info.name.as_str()),
+            );
             let connection_initialized = self
                 .initialize_processor
                 .initialize(
@@ -1188,7 +1197,7 @@ impl MessageProcessor {
         let test_budget: Option<&TurnAckBudget> = None;
         let turn_ack_budget = select_turn_ack_budget(test_budget, &session.turn_ack_budget);
         let measure_turn_ack = matches!(&codex_request, ClientRequest::ThreadInput { .. })
-            && turn_ack_budget.is_some_and(TurnAckBudget::try_acquire);
+            && turn_ack_budget.try_acquire();
         let measured_method = match &codex_request {
             ClientRequest::ThreadInput { .. } if measure_turn_ack => Some("thread/input"),
             ClientRequest::ThreadRead { .. } => Some("thread/read"),
@@ -1637,8 +1646,8 @@ impl MessageProcessor {
             ClientRequest::ThreadTurnsList { params, .. } => {
                 self.thread_processor.thread_turns_list(params).await
             }
-            ClientRequest::ThreadTurnsItemsList { params, .. } => {
-                self.thread_processor.thread_turns_items_list(params).await
+            ClientRequest::ThreadTurnsItemsList { params: _, .. } => {
+                self.thread_processor.thread_turns_items_list().await
             }
             ClientRequest::ThreadApproveGuardianDeniedAction { params, .. } => {
                 self.thread_processor
@@ -1651,11 +1660,10 @@ impl MessageProcessor {
             ClientRequest::HooksList { params, .. } => {
                 self.catalog_processor.hooks_list(params).await
             }
-            ClientRequest::AppsList { params, .. } => {
+            ClientRequest::AppsList { params: _, .. } => {
                 // The host-owned `codex_apps` MCP server was removed (62b5e939),
                 // so no apps/connectors are ever available. Keep the RPC for
                 // protocol compatibility and return an empty page.
-                let _ = params;
                 Ok(Some(
                     app_server_protocol::AppsListResponse {
                         data: Vec::new(),
@@ -1875,6 +1883,14 @@ mod host_lifecycle_eligibility_tests {
     use super::*;
 
     #[test]
+    fn is_host_lifecycle_client_requires_eligibility_and_client_name() {
+        assert!(is_host_lifecycle_client(true, Some(HOST_LIFECYCLE_CLIENT_NAME)));
+        assert!(!is_host_lifecycle_client(false, Some(HOST_LIFECYCLE_CLIENT_NAME)));
+        assert!(!is_host_lifecycle_client(true, Some("other-client")));
+        assert!(!is_host_lifecycle_client(true, None));
+    }
+
+    #[test]
     fn only_electron_stdio_connection_is_host_lifecycle_eligible() {
         assert!(is_host_lifecycle_connection(
             &AppServerTransport::Stdio,
@@ -1990,23 +2006,17 @@ mod turn_ack_budget_tests {
 
         // An explicit test budget must win; the ack tests rely on forcing
         // exactly one measured turn.
-        assert!(
-            std::ptr::eq(
-                select_turn_ack_budget(Some(&test_budget), &connection_budget)
-                    .expect("test budget is selected"),
-                &test_budget,
-            )
-        );
+        assert!(std::ptr::eq(
+            select_turn_ack_budget(Some(&test_budget), &connection_budget),
+            &test_budget,
+        ));
 
         // Ack timing must not depend on the provider-phase marker, so the
         // connection budget is selected even when that marker is off.
-        assert!(
-            std::ptr::eq(
-                select_turn_ack_budget(None, &connection_budget)
-                    .expect("connection budget is always selected"),
-                &connection_budget,
-            )
-        );
+        assert!(std::ptr::eq(
+            select_turn_ack_budget(None, &connection_budget),
+            &connection_budget,
+        ));
     }
 
     #[test]
@@ -2017,23 +2027,18 @@ mod turn_ack_budget_tests {
         busy.turn_ack_budget = TurnAckBudget::with_window(/*per_window*/ 1, Duration::from_secs(3600));
         let idle = ConnectionSessionState::new();
 
-        let busy_budget =
-            select_turn_ack_budget(None, &busy.turn_ack_budget).expect("selects");
+        let busy_budget = select_turn_ack_budget(None, &busy.turn_ack_budget);
         assert!(
             std::ptr::eq(busy_budget, &busy.turn_ack_budget),
             "dispatch must use the serving connection's budget, not a shared one"
         );
         assert!(busy_budget.try_acquire(), "busy connection spends its only slot");
         assert!(
-            !select_turn_ack_budget(None, &busy.turn_ack_budget)
-                .expect("selects")
-                .try_acquire(),
+            !select_turn_ack_budget(None, &busy.turn_ack_budget).try_acquire(),
             "the same connection is now exhausted"
         );
         assert!(
-            select_turn_ack_budget(None, &idle.turn_ack_budget)
-                .expect("selects")
-                .try_acquire(),
+            select_turn_ack_budget(None, &idle.turn_ack_budget).try_acquire(),
             "another connection still has its own allowance"
         );
     }

@@ -2370,7 +2370,6 @@ impl ThreadRequestProcessor {
 
     pub(crate) async fn thread_turns_items_list(
         &self,
-        _params: ThreadTurnsItemsListParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         Err(method_not_found(
             "thread/turns/items/list is not supported yet",

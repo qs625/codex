@@ -299,8 +299,7 @@ impl AccountRequestProcessor {
         self.outgoing.send_result(request_id, result).await;
 
         if logged_in {
-            self.send_login_success_notifications(/*login_id*/ None)
-                .await;
+            self.send_login_success_notifications().await;
         }
     }
 
@@ -564,8 +563,7 @@ impl AccountRequestProcessor {
         self.outgoing.send_result(request_id, result).await;
 
         if logged_in {
-            self.send_login_success_notifications(/*login_id*/ None)
-                .await;
+            self.send_login_success_notifications().await;
         }
     }
 
@@ -615,7 +613,9 @@ impl AccountRequestProcessor {
         Ok(LoginAccountResponse::ChatgptAuthTokens {})
     }
 
-    async fn send_login_success_notifications(&self, login_id: Option<Uuid>) {
+    async fn send_login_success_notifications(&self) {
+        // The api_key and external-auth-tokens login paths carry no login id,
+        // so `AccountLoginCompletedNotification.login_id` is always absent here.
         // The account credentials just changed. Re-arm MCP servers for live
         // threads so any child that failed earlier with `Auth required` (e.g.
         // codex_apps) is rebuilt with the fresh auth instead of staying cached
@@ -628,7 +628,7 @@ impl AccountRequestProcessor {
         .await;
 
         let payload_login_completed = AccountLoginCompletedNotification {
-            login_id: login_id.map(|id| id.to_string()),
+            login_id: None,
             success: true,
             error: None,
         };

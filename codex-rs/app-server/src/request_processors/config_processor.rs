@@ -273,7 +273,7 @@ impl ConfigRequestProcessor {
         })
     }
 
-    pub(crate) async fn handle_config_mutation(&self) {
+    pub(crate) fn handle_config_mutation(&self) {
         self.skill_service.clear_cache();
     }
 
@@ -282,7 +282,7 @@ impl ConfigRequestProcessor {
         result: std::result::Result<T, JSONRPCErrorError>,
     ) -> Result<T, JSONRPCErrorError> {
         let response = result?;
-        self.handle_config_mutation().await;
+        self.handle_config_mutation();
         Ok(response)
     }
 
