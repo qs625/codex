@@ -2015,3 +2015,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 日志获取方法（owner_dev_2 发现）：bytedcli --json codebase checks log -R sia/sia-code-agent <jobRunId> <stepUid> → data.text；jobRunId/stepUid 从 codebase pipeline runs get 的 data.run.jobs[].jobRunId 与 steps[].name（failed 的 name 如 app-server-lib-tests-step_10）。bits step-logs 返回空。
 - T66-137 派发（owner_dev_5，fix/t67-config-lock-flake @ ddcd49811c）：app-server lib tests 间歇失败 config_manager_service::tests::absent_nested_home / dangling_config_symlink → 'Another configuration write is in progress'（.toml.lock try_lock WouldBlock；775 passed/1 failed）。main 1277116752130 jobRunId 3798983122 日志同样失败。
 - 在途：T66-136（owner_dev_4 argument-comment-lint）、T66-137（owner_dev_5）；空闲：dev_2、dev_3、owner_dev、owner_control_web。Capsule 69 已 select（revision 550300）未重启——待 T66-136 完成（或提前重启会打断）。
+
+## 2026-12-24 06:40–06:55 T66-136 合并；main CI 247 绿；Capsule 70 触发；派 T66-139；T66-138 决策项
+- T66-136（owner_dev_4，c1eadfa19f，4 文件 +430/-21，fix/t67-arg-comment-lint）：新增 workspace_crates.rs 从 codex-rs/Cargo.toml members + path 依赖递归收集 132 个 crate 名（OnceLock 缓存）；is_workspace_crate_name 改集合判定；单测/README/test_wrapper_common 更新旧名；不接 CI（粗估 ~3.6 万 uncommented literal 参数）。分支 CI 1277103528962 succeeded 502s → merge main 9c59a8965d → main CI 1277074961410（runSeq 247）succeeded 380s（6 job 绿）。
+- Capsule 70 run 1277133291010（runSeq 70，@ 9c59a8965d，含 T66-134/135/136）06:50:09 触发，构建中。Capsule 69 已 select 未重启（revision 550300）。
+- T66-138 决策项（todo, needsDecision）：browser panel 权限恒 true（T66-133 P2-3）与 markdown 图片无 workspace 边界（P2-4）是否收紧，等用户决策。
+- 派 T66-139（owner_dev_4，fix/t67-android-p3-15 @ 9c59a8965d）：Android P3-15 local.properties 入库/硬编码、sendMessage/startThread 单测、applyNotification 仅测试使用。
+- 在途：T66-137（owner_dev_5 锁竞争 flake）、T66-139（owner_dev_4）。空闲：dev_2、dev_3、owner_dev、owner_control_web。
