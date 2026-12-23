@@ -245,6 +245,7 @@ use memory_service::clear_memory_roots_contents;
 use model_service::builtin_collaboration_mode_presets;
 use model_service::create_model_provider;
 use model_service_api::ProviderAccountError;
+use model_service_api::ProviderAccountState;
 use openai_backend_client::AddCreditsNudgeCreditType as BackendAddCreditsNudgeCreditType;
 use openai_backend_client::Client as BackendClient;
 use protocol::ThreadId;

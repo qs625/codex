@@ -149,6 +149,13 @@ impl AuthStorageBackend for FileAuthStorage {
         let mut file = options.open(auth_file)?;
         file.write_all(json_data.as_bytes())?;
         file.flush()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // `mode` only applies when the file is created. Tighten an existing
+            // auth.json after the write so a chmod failure cannot leave it truncated.
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
         Ok(())
     }
 

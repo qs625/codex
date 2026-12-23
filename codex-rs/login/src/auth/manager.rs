@@ -39,7 +39,6 @@ pub use crate::auth::storage::AgentIdentityAuthRecord;
 pub use crate::auth::storage::AuthDotJson;
 use crate::auth::storage::AuthStorageBackend;
 use crate::auth::storage::create_auth_storage;
-use crate::auth::util::try_parse_error_message;
 use crate::default_client::build_reqwest_client;
 use crate::default_client::create_client;
 use crate::token_data::TokenData;
@@ -96,7 +95,7 @@ const TOKEN_REFRESH_INTERVAL: i64 = 8;
 const REFRESH_TOKEN_EXPIRED_MESSAGE: &str = "Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again.";
 const REFRESH_TOKEN_REUSED_MESSAGE: &str = "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.";
 const REFRESH_TOKEN_INVALIDATED_MESSAGE: &str = "Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.";
-const REFRESH_TOKEN_UNKNOWN_MESSAGE: &str =
+pub const REFRESH_TOKEN_UNKNOWN_MESSAGE: &str =
     "Your access token could not be refreshed. Please log out and sign in again.";
 const REFRESH_TOKEN_ACCOUNT_MISMATCH_MESSAGE: &str = "Your access token could not be refreshed because you have since logged out or signed in to another account. Please sign in again.";
 const DEFAULT_CHATGPT_BACKEND_BASE_URL: &str = "https://chatgpt.com/backend-api";
@@ -124,10 +123,10 @@ pub enum ExternalAuthRefreshError {
 }
 
 impl ExternalAuthRefreshError {
-    pub fn permanent(message: impl Into<String>) -> Self {
+    pub fn permanent(_message: impl Into<String>) -> Self {
         Self::Permanent(RefreshTokenFailedError::new(
             RefreshTokenFailedReason::Other,
-            message,
+            REFRESH_TOKEN_UNKNOWN_MESSAGE.to_string(),
         ))
     }
 
@@ -236,9 +235,13 @@ impl From<ExternalAuthRefreshError> for RefreshTokenError {
 }
 
 fn permanent_external_refresh_error(error: std::io::Error) -> RefreshTokenError {
+    // The underlying detail comes from a host-supplied refresh response and may
+    // contain tokens or arbitrary payloads. Keep it out of logs and user-facing
+    // errors; the fixed message below is what clients display.
+    tracing::warn!(error_kind = ?error.kind(), "external auth refresh failed permanently");
     RefreshTokenError::Permanent(RefreshTokenFailedError::new(
         RefreshTokenFailedReason::Other,
-        error.to_string(),
+        REFRESH_TOKEN_UNKNOWN_MESSAGE.to_string(),
     ))
 }
 
@@ -916,20 +919,38 @@ async fn request_chatgpt_token_refresh(
         Ok(refresh_response)
     } else {
         let body = response.text().await.unwrap_or_default();
-        if status == StatusCode::UNAUTHORIZED {
+        if is_permanent_refresh_failure(status, &body) {
             let failed = classify_refresh_token_failure(&body);
             Err(RefreshTokenError::Permanent(failed))
         } else {
             // Transient failures have no recording step, so this is the only
             // place that reports them. A permanent (401) failure is logged
             // once, by whoever records it, to avoid one line per caller.
-            tracing::error!("Failed to refresh token: {status}: {body}");
-            let message = try_parse_error_message(&body);
+            tracing::error!(status = %status, "Failed to refresh token");
             Err(RefreshTokenError::Transient(std::io::Error::other(
-                format!("Failed to refresh token: {status}: {message}"),
+                format!("Failed to refresh token: {status}"),
             )))
         }
     }
+}
+
+fn is_permanent_refresh_failure(status: StatusCode, body: &str) -> bool {
+    if status == StatusCode::UNAUTHORIZED {
+        return true;
+    }
+    if status != StatusCode::BAD_REQUEST {
+        return false;
+    }
+    let Some(code) = extract_refresh_token_error_code(body) else {
+        return false;
+    };
+    matches!(
+        code.to_ascii_lowercase().as_str(),
+        "invalid_grant"
+            | "refresh_token_expired"
+            | "refresh_token_reused"
+            | "refresh_token_invalidated"
+    )
 }
 
 fn classify_refresh_token_failure(body: &str) -> RefreshTokenFailedError {
@@ -937,6 +958,7 @@ fn classify_refresh_token_failure(body: &str) -> RefreshTokenFailedError {
 
     let normalized_code = code.as_deref().map(str::to_ascii_lowercase);
     let reason = match normalized_code.as_deref() {
+        Some("invalid_grant") => RefreshTokenFailedReason::Other,
         Some("refresh_token_expired") => RefreshTokenFailedReason::Expired,
         Some("refresh_token_reused") => RefreshTokenFailedReason::Exhausted,
         Some("refresh_token_invalidated") => RefreshTokenFailedReason::Revoked,
@@ -946,8 +968,7 @@ fn classify_refresh_token_failure(body: &str) -> RefreshTokenFailedError {
     if reason == RefreshTokenFailedReason::Other {
         tracing::warn!(
             backend_code = normalized_code.as_deref(),
-            backend_body = body,
-            "Encountered unknown 401 response while refreshing token"
+            "Encountered unknown refresh response while refreshing token"
         );
     }
 
@@ -1839,10 +1860,10 @@ impl AuthManager {
     /// reloads the in‑memory auth cache so callers immediately observe the
     /// unauthenticated state.
     pub async fn logout(&self) -> std::io::Result<bool> {
-        let removed = logout_all_stores(&self.codex_home, self.auth_credentials_store_mode)?;
+        let result = logout_all_stores(&self.codex_home, self.auth_credentials_store_mode);
         // Always reload to clear any cached auth (even if file absent).
         self.reload().await;
-        Ok(removed)
+        result
     }
 
     pub async fn logout_with_revoke(&self) -> std::io::Result<bool> {
@@ -1852,10 +1873,11 @@ impl AuthManager {
         if let Err(err) = revoke_auth_tokens(auth_dot_json.as_ref()).await {
             tracing::warn!("failed to revoke auth tokens during logout: {err}");
         }
-        let result = logout_all_stores(&self.codex_home, self.auth_credentials_store_mode)?;
-        // Always reload to clear any cached auth (even if file absent).
+        let result = logout_all_stores(&self.codex_home, self.auth_credentials_store_mode);
+        // Always reload so the cache reflects the actual store state, even when
+        // deletion failed and the caller receives an error.
         self.reload().await;
-        Ok(result)
+        result
     }
 
     #[cfg(test)]

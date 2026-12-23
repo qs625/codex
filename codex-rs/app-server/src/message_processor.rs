@@ -113,8 +113,8 @@ fn external_auth_refresh_transport_error(message: String) -> ExternalAuthRefresh
     ExternalAuthRefreshError::transient(std::io::Error::other(message))
 }
 
-fn external_auth_refresh_protocol_error(message: String) -> ExternalAuthRefreshError {
-    ExternalAuthRefreshError::permanent(message)
+fn external_auth_refresh_protocol_error() -> ExternalAuthRefreshError {
+    ExternalAuthRefreshError::permanent("external auth refresh failed")
 }
 
 #[async_trait]
@@ -152,10 +152,8 @@ impl ExternalAuth for ExternalAuthRefreshBridge {
                     ))
                 })?;
                 result.map_err(|err| {
-                    external_auth_refresh_protocol_error(format!(
-                        "auth refresh request failed: code={} message={}",
-                        err.code, err.message
-                    ))
+                    tracing::debug!(code = err.code, "external auth refresh request failed");
+                    external_auth_refresh_protocol_error()
                 })?
             }
             Err(_) => {
@@ -168,7 +166,7 @@ impl ExternalAuth for ExternalAuthRefreshBridge {
         };
 
         let response: ChatgptAuthTokensRefreshResponse = serde_json::from_value(result)
-            .map_err(|error| external_auth_refresh_protocol_error(error.to_string()))?;
+            .map_err(|_error| external_auth_refresh_protocol_error())?;
 
         Ok(ExternalAuthTokens::chatgpt(
             response.access_token,
@@ -1917,7 +1915,7 @@ mod external_auth_refresh_error_classification_tests {
 
     #[test]
     fn client_and_protocol_failures_are_permanent() {
-        let error = external_auth_refresh_protocol_error("client rejected refresh".to_string());
+        let error = external_auth_refresh_protocol_error();
 
         let ExternalAuthRefreshError::Permanent(error) = error else {
             panic!("expected permanent external auth refresh error");
@@ -1926,7 +1924,10 @@ mod external_auth_refresh_error_classification_tests {
             error.reason,
             login::auth::RefreshTokenFailedReason::Other
         );
-        assert_eq!(error.to_string(), "client rejected refresh");
+        assert_eq!(
+            error.to_string(),
+            login::REFRESH_TOKEN_UNKNOWN_MESSAGE
+        );
     }
 }
 

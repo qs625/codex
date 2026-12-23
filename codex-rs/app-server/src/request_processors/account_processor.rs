@@ -590,9 +590,6 @@ impl AccountRequestProcessor {
             ));
         }
 
-        // Cancel any active login attempt to avoid persisting managed auth state.
-        self.cancel_active_login().await;
-
         if let Some(expected_workspaces) = self.config.forced_chatgpt_workspace_id.as_deref()
             && !expected_workspaces.contains(&chatgpt_account_id)
         {
@@ -600,6 +597,10 @@ impl AccountRequestProcessor {
                 "External auth must use one of workspace(s) {expected_workspaces:?}, but received {chatgpt_account_id:?}.",
             )));
         }
+
+        // Cancel any active login attempt only after the request has passed
+        // validation, so a rejected external token does not abort a login in progress.
+        self.cancel_active_login().await;
 
         login_with_chatgpt_auth_tokens(
             &self.config.codex_home,
@@ -764,24 +765,16 @@ impl AccountRequestProcessor {
 
     async fn logout_v2(&self, request_id: ConnectionRequestId) -> Result<(), JSONRPCErrorError> {
         let result = self.logout_common().await;
-        let account_updated =
-            result
-                .as_ref()
-                .ok()
-                .cloned()
-                .map(|auth_mode| AccountUpdatedNotification {
-                    auth_mode,
-                    plan_type: None,
-                });
+        // Publish the real auth state even on failure: a failed local delete
+        // may leave the user signed in, and clients must not keep a stale view.
+        let account_updated = self.current_account_updated_notification();
         self.outgoing
             .send_result(request_id, result.map(|_| LogoutAccountResponse {}))
             .await;
 
-        if let Some(payload) = account_updated {
-            self.outgoing
-                .send_server_notification(ServerNotification::AccountUpdated(payload))
-                .await;
-        }
+        self.outgoing
+            .send_server_notification(ServerNotification::AccountUpdated(account_updated))
+            .await;
         Ok(())
     }
 
@@ -815,9 +808,13 @@ impl AccountRequestProcessor {
         let account_state = match provider.account_state() {
             Ok(account_state) => account_state,
             Err(ProviderAccountError::MissingChatgptAccountDetails) => {
-                return Err(invalid_request(
-                    "email and plan type are required for chatgpt authentication",
-                ));
+                // ChatGPT credentials without an email claim still authenticate
+                // the account; `account/read` degrades to an empty account instead
+                // of failing the whole RPC (clients need logout/switch to work).
+                ProviderAccountState {
+                    account: None,
+                    requires_openai_auth: self.config.model_provider.requires_openai_auth,
+                }
             }
         };
         let account = account_state.account.map(Account::from);
