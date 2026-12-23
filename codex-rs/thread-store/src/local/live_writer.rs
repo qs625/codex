@@ -9,6 +9,7 @@ use super::LocalThreadStore;
 use super::create_thread;
 use super::helpers::local_thread_cwd;
 use super::helpers::rollout_config_for_metadata;
+use super::helpers::thread_metadata_update_error;
 use crate::AppendThreadItemsParams;
 use crate::CreateThreadParams;
 use crate::ReadThreadParams;
@@ -79,13 +80,25 @@ pub(super) async fn persist_thread(
     store: &LocalThreadStore,
     thread_id: ThreadId,
 ) -> ThreadStoreResult<()> {
+    persist_thread_recorder(store, thread_id).await?;
+    sync_materialized_rollout_path(store, thread_id).await
+}
+
+/// Persist the live recorder without re-syncing the rollout path.
+///
+/// Callers that already wrote the live rollout path through metadata storage
+/// (for example `update_thread_metadata`) use this to avoid a redundant SQLite
+/// update after materializing the rollout file.
+pub(super) async fn persist_thread_recorder(
+    store: &LocalThreadStore,
+    thread_id: ThreadId,
+) -> ThreadStoreResult<()> {
     store
         .live_recorder(thread_id)
         .await?
         .persist()
         .await
-        .map_err(thread_store_io_error)?;
-    sync_materialized_rollout_path(store, thread_id).await
+        .map_err(thread_store_io_error)
 }
 
 pub(super) async fn flush_thread(
@@ -155,9 +168,7 @@ async fn sync_materialized_rollout_path(
     let result = state_db
         .update_thread_rollout_path(thread_id, rollout_path.as_path())
         .await
-        .map_err(|err| ThreadStoreError::Internal {
-            message: format!("failed to update thread metadata for {thread_id}: {err}"),
-        });
+        .map_err(|err| thread_metadata_update_error(thread_id, err));
     if let Err(err) = result {
         warn!("failed to sync materialized rollout path for thread {thread_id}: {err}");
     }

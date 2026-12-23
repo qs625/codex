@@ -7,7 +7,6 @@ use protocol::protocol::SessionMetaLine;
 use protocol::protocol::ThreadSkill;
 use protocol::subscriptions::PersistedSubscription;
 use rollout::RolloutRecorder;
-use rollout::find_archived_thread_path_by_id_str;
 use rollout::find_thread_path_by_id_str;
 use rollout::latest_subscriptions_from_rollout_items;
 use rollout::read_session_meta_line;
@@ -19,6 +18,7 @@ use std::path::PathBuf;
 use super::LocalThreadStore;
 use super::helpers::parse_rfc3339;
 use super::helpers::matching_rollout_file_name;
+use super::helpers::find_rollout_path_for_thread;
 use super::helpers::rollout_path_is_archived;
 use super::helpers::stored_thread_from_rollout_item;
 use super::live_writer;
@@ -694,57 +694,22 @@ async fn resolve_rollout_path(
         }
     }
 
-    let state_db_ctx = store.state_db().await;
-
+    // `!include_archived` cannot reach an archived rollout: the active lookup
+    // either missed or was skipped above (the live path is missing, so the
+    // file is not under the active sessions root), and archived rollouts are
+    // not eligible here. This matches the old behavior of searching and
+    // finding nothing.
+    #[cfg(test)]
     if !live_path_missing {
-        #[cfg(test)]
         store
             .rollout_path_active_searches
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let active_path = find_thread_path_by_id_str(
-            store.config.codex_home.as_path(),
-            &thread_id.to_string(),
-            state_db_ctx.as_deref(),
-        )
-        .await
-        .map_err(|err| ThreadStoreError::InvalidRequest {
-            message: format!("failed to locate thread id {thread_id}: {err}"),
-        })?;
-        if let Some(path) = active_path {
-            return Ok(Some(
-                resolve_current_segment_path(path.as_path())
-                    .await
-                    .unwrap_or(path),
-            ));
-        }
     }
-
-    if include_archived {
-        let archived_path = find_archived_thread_path_by_id_str(
-            store.config.codex_home.as_path(),
-            &thread_id.to_string(),
-            state_db_ctx.as_deref(),
-        )
-        .await
-        .map_err(|err| ThreadStoreError::InvalidRequest {
-            message: format!("failed to locate archived thread id {thread_id}: {err}"),
-        })?;
-        Ok(match archived_path {
-            Some(path) => Some(
-                resolve_current_segment_path(path.as_path())
-                    .await
-                    .unwrap_or(path),
-            ),
-            None => None,
-        })
-    } else {
-        // `!include_archived` cannot reach an archived rollout: the active
-        // lookup either missed or was skipped above (the live path is missing,
-        // so the file is not under the active sessions root), and archived
-        // rollouts are not eligible here. This matches the old behavior of
-        // searching and finding nothing.
-        Ok(None)
-    }
+    Ok(
+        find_rollout_path_for_thread(store, thread_id, include_archived, live_path_missing)
+            .await?
+            .map(|resolved| resolved.path),
+    )
 }
 
 async fn read_thread_from_rollout_path(
