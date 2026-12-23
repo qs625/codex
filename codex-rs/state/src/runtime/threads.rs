@@ -71,7 +71,7 @@ WHERE id = ? AND rollout_path != ?
             dyn FnOnce(Option<crate::ThreadMetadata>) -> crate::ThreadMetadata + Send + 'a,
         >,
     ) -> anyhow::Result<()> {
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut transaction = begin_immediate(&self.pool).await?;
         let existing = get_thread_with_executor(&mut *transaction, thread_id).await?;
         let metadata = update(existing);
         self.upsert_thread_with_executor(&mut *transaction, &metadata, None)
@@ -87,7 +87,7 @@ WHERE id = ? AND rollout_path != ?
             dyn FnOnce(Option<crate::ThreadMetadata>) -> Option<crate::ThreadMetadata> + Send + 'a,
         >,
     ) -> anyhow::Result<state_api::ThreadMetadataAtomicWrite> {
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut transaction = begin_immediate(&self.pool).await?;
         let existing = get_thread_with_executor(&mut *transaction, thread_id).await?;
         let existed = existing.is_some();
         let Some(metadata) = update(existing) else {
@@ -808,7 +808,7 @@ ON CONFLICT(id) DO UPDATE SET
         let Some(serialized_tools) = serialize_dynamic_tools(tools)? else {
             return Ok(());
         };
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin_deferred(&self.pool).await?;
         insert_dynamic_tools(&mut *tx, thread_id, &serialized_tools).await?;
         tx.commit().await?;
         Ok(())
@@ -821,7 +821,7 @@ ON CONFLICT(id) DO UPDATE SET
         skills: Option<&[ThreadSkill]>,
     ) -> anyhow::Result<()> {
         let serialized_skills = serialize_thread_skills(skills)?;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin_deferred(&self.pool).await?;
         replace_thread_skills(&mut *tx, thread_id, &serialized_skills).await?;
         tx.commit().await?;
         Ok(())
@@ -848,7 +848,7 @@ ON CONFLICT(id) DO UPDATE SET
         // transaction: a concurrent writer (metadata update, reconcile, another rollout
         // flush) can neither interleave a stale snapshot nor make the first write
         // upgrade a read snapshot and fail with SQLITE_BUSY.
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut transaction = begin_immediate(&self.pool).await?;
         let existing_metadata = get_thread_with_executor(&mut *transaction, builder.id).await?;
         let mut metadata = existing_metadata
             .clone()
@@ -1049,7 +1049,7 @@ WHERE archived = 1
 
     /// Atomically delete persisted thread metadata and spawn edges, then commit deleted tombstones.
     pub async fn delete_thread_subtree(&self, thread_ids: &[ThreadId]) -> anyhow::Result<u64> {
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut transaction = begin_immediate(&self.pool).await?;
         let mut deleted_threads = 0;
         for chunk in thread_ids.chunks(THREAD_SUBTREE_DELETE_CHUNK_SIZE) {
             let mut builder = QueryBuilder::<Sqlite>::new("DELETE FROM threads WHERE id IN (");

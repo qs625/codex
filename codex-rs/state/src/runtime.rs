@@ -27,12 +27,15 @@ use protocol::dynamic_tools::DynamicToolSpec;
 use protocol::protocol::RolloutItem;
 use serde_json::Value;
 use sqlx::ConnectOptions;
+use sqlx::Connection;
 use sqlx::QueryBuilder;
 use sqlx::Row;
 use sqlx::Sqlite;
 use sqlx::SqliteConnection;
 use sqlx::SqlitePool;
+use sqlx::Transaction;
 use sqlx::migrate::Migrator;
+use sqlx::pool::PoolConnection;
 use sqlx::sqlite::SqliteAutoVacuum;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::sqlite::SqliteJournalMode;
@@ -192,6 +195,63 @@ fn base_sqlite_options(path: &Path) -> SqliteConnectOptions {
         .log_statements(LevelFilter::Off)
 }
 
+/// Acquire a pooled connection that is not still marked as being inside a
+/// transaction. sqlx-sqlite tracks transaction depth in the connection worker;
+/// a transaction whose future is dropped mid-`COMMIT`/`ROLLBACK` can leave the
+/// connection at `transaction_depth > 0`, after which every
+/// `begin_with("BEGIN IMMEDIATE")` on it fails with
+/// `attempted to call begin_with at non-zero transaction depth`. Closing such
+/// a connection lets the pool open a clean replacement.
+async fn acquire_clean_connection(
+    pool: &SqlitePool,
+) -> Result<PoolConnection<Sqlite>, sqlx::Error> {
+    loop {
+        let conn = pool.acquire().await?;
+        if !conn.is_in_transaction() {
+            return Ok(conn);
+        }
+        warn!("discarding sqlite connection left at non-zero transaction depth");
+        let _ = conn.close().await;
+    }
+}
+
+/// Begin an IMMEDIATE transaction on a clean pooled connection.
+pub(super) async fn begin_immediate(
+    pool: &SqlitePool,
+) -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
+    let conn = acquire_clean_connection(pool).await?;
+    Transaction::begin(conn, Some("BEGIN IMMEDIATE".into())).await
+}
+
+/// Begin a deferred transaction on a clean pooled connection.
+pub(super) async fn begin_deferred(
+    pool: &SqlitePool,
+) -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
+    let conn = acquire_clean_connection(pool).await?;
+    Transaction::begin(conn, None).await
+}
+
+type ReleaseFuture<'c> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, sqlx::Error>> + Send + 'c>>;
+
+/// Reject connections that are still inside a transaction when they are
+/// returned to the pool. `ping` flushes any queued rollback first, so a healthy
+/// connection that just dropped a transaction is not discarded.
+fn discard_dirty_connection<'c>(
+    conn: &'c mut SqliteConnection,
+    _meta: sqlx::pool::PoolConnectionMetadata,
+) -> ReleaseFuture<'c> {
+    Box::pin(async move {
+        conn.ping().await?;
+        if conn.is_in_transaction() {
+            warn!("sqlite connection returned to pool inside a transaction; closing it");
+            Ok(false)
+        } else {
+            Ok(true)
+        }
+    })
+}
+
 async fn open_state_sqlite(
     path: &Path,
     migrator: &Migrator,
@@ -239,6 +299,7 @@ async fn open_sqlite(
     let started = Instant::now();
     let pool_result = SqlitePoolOptions::new()
         .max_connections(5)
+        .after_release(discard_dirty_connection)
         .connect_with(options)
         .await
         .map_err(anyhow::Error::from);
@@ -316,6 +377,7 @@ mod tests {
     use super::sqlite_integrity_check;
     use super::state_db_path;
     use super::test_support::open_db_pool;
+    use super::test_support::test_thread_metadata;
     use super::test_support::unique_temp_dir;
     use crate::DB_INIT_METRIC;
     use crate::DbTelemetry;
@@ -495,6 +557,98 @@ mod tests {
 
         runtime.pool.close().await;
         runtime.logs_pool.close().await;
+        let _ = tokio::fs::remove_dir_all(codex_home).await;
+    }
+
+    /// Put a pooled connection into the state sqlx-sqlite reports after a
+    /// cancelled `COMMIT`/`ROLLBACK`: `transaction_depth > 0` on the worker.
+    async fn poison_connection(pool: &SqlitePool) {
+        use sqlx::TransactionManager;
+        use sqlx::sqlite::SqliteTransactionManager;
+
+        let mut conn = pool.acquire().await.expect("acquire connection to poison");
+        SqliteTransactionManager::begin(&mut conn, Some("BEGIN IMMEDIATE".into()))
+            .await
+            .expect("begin transaction on poisoned connection");
+        drop(conn);
+    }
+
+    #[tokio::test]
+    async fn begin_immediate_recovers_from_poisoned_connection() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = protocol::ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("initial upsert should succeed");
+
+        poison_connection(runtime.pool.as_ref()).await;
+
+        runtime
+            .update_thread_metadata_atomic(
+                thread_id,
+                Box::new(|existing| {
+                    let mut metadata = existing.expect("thread should exist");
+                    metadata.title = "recovered title".to_string();
+                    metadata
+                }),
+            )
+            .await
+            .expect("atomic update should recover from poisoned connection");
+        assert_eq!(
+            runtime
+                .get_thread(thread_id)
+                .await
+                .expect("thread should load")
+                .expect("thread should exist")
+                .title,
+            "recovered title"
+        );
+        let _ = tokio::fs::remove_dir_all(codex_home).await;
+    }
+
+    #[tokio::test]
+    async fn begin_immediate_discards_poisoned_connection_without_release_guard() {
+        let codex_home = unique_temp_dir();
+        tokio::fs::create_dir_all(&codex_home)
+            .await
+            .expect("create codex home");
+        let path = state_db_path(codex_home.as_path());
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .expect("open sqlite pool");
+        sqlx::query("CREATE TABLE sample (id INTEGER PRIMARY KEY, value TEXT)")
+            .execute(&pool)
+            .await
+            .expect("create sample table");
+
+        poison_connection(&pool).await;
+
+        let mut tx = super::begin_immediate(&pool)
+            .await
+            .expect("begin_immediate should discard the poisoned connection");
+        sqlx::query("INSERT INTO sample (value) VALUES ('recovered')")
+            .execute(&mut *tx)
+            .await
+            .expect("insert inside recovered transaction");
+        tx.commit().await.expect("commit recovered transaction");
+
+        let value: String = sqlx::query_scalar("SELECT value FROM sample")
+            .fetch_one(&pool)
+            .await
+            .expect("read committed value");
+        assert_eq!(value, "recovered");
+        pool.close().await;
         let _ = tokio::fs::remove_dir_all(codex_home).await;
     }
 }

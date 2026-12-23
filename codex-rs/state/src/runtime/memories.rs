@@ -33,7 +33,7 @@ impl StateRuntime {
     /// stage-1 (`memory_stage1`) and phase-2 (`memory_consolidate_global`)
     /// memory pipelines.
     pub async fn clear_memory_data(&self) -> anyhow::Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin_deferred(&self.pool).await?;
 
         sqlx::query(
             r#"
@@ -76,7 +76,7 @@ WHERE kind = ? OR kind = ?
             *usage_increments.entry(thread_id.to_string()).or_default() += 1;
         }
 
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin_deferred(&self.pool).await?;
         let mut updated_rows = 0;
 
         let usage_increments = usage_increments.into_iter().collect::<Vec<_>>();
@@ -430,7 +430,7 @@ ORDER BY selected.thread_id ASC
     ) -> anyhow::Result<bool> {
         let now = Utc::now().timestamp();
         let thread_id = thread_id.to_string();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin_deferred(&self.pool).await?;
         let rows_affected = sqlx::query(
             r#"
 UPDATE threads
@@ -498,7 +498,7 @@ WHERE thread_id = ?
         let thread_id = thread_id.to_string();
         let worker_id = worker_id.to_string();
 
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = begin_immediate(&self.pool).await?;
 
         let existing_output = sqlx::query(
             r#"
@@ -682,7 +682,7 @@ WHERE kind = ? AND job_key = ?
         let now = Utc::now().timestamp();
         let thread_id = thread_id.to_string();
 
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin_deferred(&self.pool).await?;
         let rows_affected =
             mark_stage1_job_done_row(&mut *tx, thread_id.as_str(), ownership_token, now).await?;
 
@@ -741,7 +741,7 @@ WHERE excluded.source_updated_at >= stage1_outputs.source_updated_at
         let now = Utc::now().timestamp();
         let thread_id = thread_id.to_string();
 
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin_deferred(&self.pool).await?;
         let rows_affected =
             mark_stage1_job_done_row(&mut *tx, thread_id.as_str(), ownership_token, now).await?;
 
