@@ -1197,6 +1197,59 @@ test("unexpected app-server exit emits typed exit facts for Host supervision", a
   assert.equal(client.status.lastExit.expected, false);
 });
 
+test("spawn error before a child pid is recorded as a typed exit instead of crashing Main", async () => {
+  const child = makeRunningChild();
+  child.pid = undefined;
+  const client = makeClientSpawning(child);
+  const exits = [];
+  const statuses = [];
+  client.on("exit", (facts) => exits.push(facts));
+  client.on("status", (status) => statuses.push(status));
+  const pending = client.pending;
+  let rejected = null;
+  pending.set(1, { reject: (error) => { rejected = error; } });
+
+  await client.start();
+  child.emit("error", Object.assign(new Error("spawn /missing/app-server ENOENT"), { code: "ENOENT" }));
+
+  assert.equal(exits.length, 1);
+  assert.match(exits[0].reason, /app-server failed to start: spawn \/missing\/app-server ENOENT/);
+  assert.equal(exits[0].expected, false);
+  assert.equal(exits[0].pid, null);
+  assert.match(rejected.message, /app-server failed to start/);
+  assert.equal(client.pending.size, 0);
+  assert.equal(client.child, null);
+  assert.equal(statuses.at(-1).connected, false);
+
+  // A later real exit for the same child must not emit a second exit fact.
+  child.exitCode = -2;
+  child.emit("exit", -2, null);
+  assert.equal(exits.length, 1);
+});
+
+test("a post-spawn child error without a failed spawn is logged and left to the exit event", async () => {
+  const child = makeRunningChild({ pid: 99 });
+  const client = makeClientSpawning(child);
+  const exits = [];
+  const errors = [];
+  const originalError = console.error;
+  console.error = (...args) => errors.push(args);
+  try {
+    client.on("exit", (facts) => exits.push(facts));
+    await client.start();
+    child.emit("error", new Error("kill EPERM"));
+    assert.equal(exits.length, 0);
+    assert.equal(client.child, child);
+    assert.equal(errors.length, 1);
+    assert.match(String(errors[0][1]), /kill EPERM/);
+    child.exitCode = 1;
+    child.emit("exit", 1, null);
+    assert.equal(exits.length, 1);
+  } finally {
+    console.error = originalError;
+  }
+});
+
 test("host-initiated stop marks the exit as expected", async () => {
   const child = makeRunningChild({ pid: 77 });
   child.kill = () => {

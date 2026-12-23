@@ -404,12 +404,19 @@ class AppServerClient extends EventEmitter {
 
     // The stream can report EPIPE after the process has emitted exit.
     child.stdin?.on?.("error", () => {});
-    child.on("exit", (code, signal) => {
+    let exitRecorded = false;
+    const recordChildExit = (code, signal, reasonOverride = null) => {
       if (this.child === child) {
         this.child = null;
       }
       this.stopMobileConnectionRefresh();
-      const reason = `app-server exited (${code ?? "null"} / ${signal ?? "null"})`;
+      if (exitRecorded) {
+        return;
+      }
+      exitRecorded = true;
+      const reason =
+        reasonOverride ??
+        `app-server exited (${code ?? "null"} / ${signal ?? "null"})`;
       const error = new Error(reason);
       this.rejectPendingRequests(error);
       // Typed exit facts let the Host supervision layer decide whether this
@@ -424,6 +431,25 @@ class AppServerClient extends EventEmitter {
       this.expectedExits.delete(child);
       this.emit("exit", { ...this.lastExit, reason });
       this.emit("status", { connected: false, reason });
+    };
+    child.on("exit", (code, signal) => {
+      recordChildExit(code, signal);
+    });
+    // A spawn failure (for example ENOENT/EACCES on the direct diagnostic
+    // launch) emits `error` without necessarily emitting `exit`. Treat it as a
+    // typed exit so Host supervision can recover or escalate instead of an
+    // unhandled error crashing Main. Errors after a successful spawn (such as a
+    // failed kill) are left to the real exit event. Registered for every spawn
+    // because some post-spawn ChildProcess errors are emitted more than once.
+    child.on?.("error", (error) => {
+      if (child.pid != null) {
+        console.error(
+          "[prototype] app-server child error",
+          errorMessage(error),
+        );
+        return;
+      }
+      recordChildExit(null, null, `app-server failed to start: ${errorMessage(error)}`);
     });
 
     const stdout = createInterface({ input: child.stdout });
