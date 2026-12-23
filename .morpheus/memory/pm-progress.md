@@ -1989,3 +1989,5 @@ Earlier records are archived verbatim and do not override the active queue:
 - control 1.0.0.111（T66-126 @ 97c53f58e4c15e7165649f3bb8eea59948433e4c）SCM build 04:35:58 build_ok → TCE 工单 440199142（人工确认 1357761394 手动 start）→ 新 pod dp-a39ecf76ae-6d4b98fdf8-rrmc8 / x299t Running（ticket 仍在收尾上线检测）。
 - T66-125 只读审计完成（/tmp/t66-125-report.md，P1=2/P2=7/P3=15）。已派：T66-127（owner_dev_2，fix/t67-lark-p2）：lark P2-2 Spawning 槽泄漏 / P2-3 非回环监听拒绝 / P2-4 SIGTERM 优雅停机；T66-128（owner_dev_4，fix/t67-android-p1p2）：Android P1-1 JSON-RPC 服务端请求处理+id 冲突 / P2-6 重连保留页面 / P2-7 query 解码+token 说明 / P3-13 死代码 / P3-14 README；T66-129（owner_dev，fix/t67-scripts-p1）：install.ps1 PS5.1 LinkType P1-2 / P3-12 回滚 junction / P3-11 install.sh latest / P3-9 computer-use-helper quiet 与测试 / P3-10 构建脚本增量判断。
 - 3 槽满：T66-127/128/129。owner_dev_3、owner_dev_5、owner_control_web、ui_design 空闲。
+- control 1.0.0.111 TCE 工单 440199142 04:44:20 finished；集群 running，pod dp-a39ecf76ae-6d4b98fdf8-rrmc8 / x299t Running。
+- 当前在途：T66-127（dev_2 lark）、T66-128（dev_4 Android）、T66-129（owner_dev scripts）；空闲：dev_3、dev_5、owner_control_web、ui_design。
