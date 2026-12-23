@@ -1975,3 +1975,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-124（owner_dev_3，refactor/t67-appserver-p3-remaining @ main bd543022be）：T66-117 P3-9（let _ = params、async 无 await、select_turn_ack_budget 恒 Some）、P3-10 host lifecycle helper、P3-13 send_login_success_notifications 参数评估。
 - 派 T66-125（owner_dev_5 只读，audit/t67-125-remaining-surfaces @ bd543022be）：mcp-servers/lark、scripts/computer-use-helper、tools/macos-packager、android-companion Kotlin 残余审计，报告 /tmp/t66-125-report.md。
 - 3 槽满：T66-123（control）、T66-124（dev_3）、T66-125（dev_5 只读）。owner_dev_2/4、ui_design 空闲。
+
+## 2026-12-24 04:18–04:35 T66-124 合并（main c980b9200c）、T66-123 控制面 1.0.0.110 发布中、T66-126 派发并合并（control main 97c53f5）
+- T66-124（owner_dev_3，263e2aa4da，6 文件 +47/-44，refactor/t67-appserver-p3-remaining）：is_host_lifecycle_client helper+单测；select_turn_ack_budget 返回 &TurnAckBudget；AppsList/ThreadTurnsItemsList params: _；handle_config_mutation 同步；send_login_success_notifications() 去 login_id；删 1 import。分支 CI 1277132779266 succeeded 386s → merge main c980b9200c push → main CI 1277116588546 succeeded 391s（5 job 绿）。
+- Capsule 67（run 1277088074754，runSeq 67，@ c980b9200c）04:26:16 触发，04:31 起 macOS Build Runtime Capsule running。
+- T66-123 控制面：control main CI 1277010525186 succeeded 155s → SCM online build 1.0.0.110（@ 2bd863ad94，04:24:52 build_ok）→ TCE 工单 440195654（04:26:24，service 212187630 / cluster 221149752）→ 小流量 finished、人工确认 step 1357760622 手动 start → 单机/上线检测 running（新 pod dp-a39ecf76ae-5bc7bdf94f-2tj8n NotReady、7lzxb Running）。
+- T66-126（owner_control_web，622b4e6979，5 文件 +267/-15，refactor/t67-control-profiles-join @ 2bd863a）：Store trait 新增 list_lark_profiles_for_owner；SqlStore LIST_LARK_PROFILES_BY_OWNER JOIN；MemoryStore 等价；lark_list_profiles_for_owner 单查询；7 测试桩补委托；web_console 断言单次调用；memory store 单测。分支 CI 1277102505218 succeeded → merge --no-ff control main 97c53f5（owner 分支 checkout 在 control 工作树，PM 先 checkout main 再 merge）→ push origin main → control main CI 1277171447298（runSeq 65，04:28:59）running。
+- T66-125（owner_dev_5 只读）仍在途。
