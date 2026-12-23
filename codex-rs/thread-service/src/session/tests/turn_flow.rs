@@ -2520,7 +2520,6 @@ async fn spawn_timings_reach_the_caller_sink_for_deep_turn_sub_laps() {
         ("turn_sync_mcp_policy", timings.turn_sync_mcp_policy),
         ("turn_build_config", timings.turn_build_config),
         ("turn_model_info", timings.turn_model_info),
-        ("turn_list_models", timings.turn_list_models),
         ("turn_skills", timings.turn_skills),
         ("turn_make_context", timings.turn_make_context),
         ("turn_tools_config", timings.turn_tools_config),

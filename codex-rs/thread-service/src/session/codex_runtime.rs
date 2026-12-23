@@ -204,7 +204,6 @@ pub(crate) struct SessionInitTimings {
     pub(crate) turn_sync_mcp_policy: Option<std::time::Duration>,
     pub(crate) turn_build_config: Option<std::time::Duration>,
     pub(crate) turn_model_info: Option<std::time::Duration>,
-    pub(crate) turn_list_models: Option<std::time::Duration>,
     pub(crate) turn_role_instructions: Option<std::time::Duration>,
     /// Covers the skill input build, the optional per-turn cache clear, and
     /// the `skills_for_config` await.
@@ -396,7 +395,6 @@ impl SpawnPhases {
             turn_sync_mcp_policy_ms = ms(self.session_init.turn_sync_mcp_policy),
             turn_build_config_ms = ms(self.session_init.turn_build_config),
             turn_model_info_ms = ms(self.session_init.turn_model_info),
-            turn_list_models_ms = ms(self.session_init.turn_list_models),
             turn_role_instructions_ms = ms(self.session_init.turn_role_instructions),
             turn_skills_ms = ms(self.session_init.turn_skills),
             turn_make_context_ms = ms(self.session_init.turn_make_context),
@@ -1445,7 +1443,6 @@ mod spawn_phase_tests {
         assert!(enabled.turn_sync_mcp_policy.is_none());
         assert!(enabled.turn_build_config.is_none());
         assert!(enabled.turn_model_info.is_none());
-        assert!(enabled.turn_list_models.is_none());
         assert!(enabled.turn_role_instructions.is_none());
         assert!(enabled.turn_skills.is_none());
         assert!(enabled.turn_make_context.is_none());

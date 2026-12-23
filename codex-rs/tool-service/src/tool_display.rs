@@ -153,7 +153,6 @@ mod tests {
             .clone();
         config.environment_mode = tool_config::ToolEnvironmentMode::Single;
         config.shell_type = protocol::openai_models::ConfigShellToolType::UnifiedExec;
-        config.apply_patch_tool_type = Some(protocol::openai_models::ApplyPatchToolType::Freeform);
         config.image_gen_tool = true;
         let mut request =
             thread_service::test_support::code_mode_tool_spec_request(&session, &turn);

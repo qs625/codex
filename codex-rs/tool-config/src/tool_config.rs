@@ -1,4 +1,3 @@
-use crate::can_request_original_image_detail;
 use features::Feature;
 use features::Features;
 use utils_absolute_path::AbsolutePathBuf;
@@ -6,15 +5,10 @@ use model_service_api::HostedWebSearchCapability;
 use model_service_api::ProviderCapabilities;
 use protocol::config_types::WebSearchConfig;
 use protocol::config_types::WebSearchMode;
-use protocol::config_types::WindowsSandboxLevel;
-use protocol::models::PermissionProfile;
-use protocol::openai_models::ApplyPatchToolType;
 use protocol::openai_models::ConfigShellToolType;
 use protocol::openai_models::InputModality;
 use protocol::openai_models::ModelInfo;
-use protocol::openai_models::ModelPreset;
 use protocol::openai_models::WebSearchToolType;
-use protocol::protocol::SessionSource;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -83,41 +77,27 @@ impl UnifiedExecShellMode {
 
 #[derive(Debug, Clone)]
 pub struct ToolsConfig {
-    pub available_models: Vec<ModelPreset>,
     pub shell_type: ConfigShellToolType,
     pub shell_command_backend: ShellCommandBackendConfig,
     pub unified_exec_shell_mode: UnifiedExecShellMode,
     pub environment_mode: ToolEnvironmentMode,
     pub allow_login_shell: bool,
-    pub apply_patch_tool_type: Option<ApplyPatchToolType>,
     pub web_search_mode: Option<WebSearchMode>,
     pub web_search_config: Option<WebSearchConfig>,
     pub web_search_tool_type: WebSearchToolType,
     pub unsupported_hosted_web_search_mode: Option<WebSearchMode>,
     pub image_gen_tool: bool,
-    pub namespace_tools: bool,
     pub exec_permission_approvals_enabled: bool,
-    pub request_permissions_tool_enabled: bool,
-    pub code_mode_enabled: bool,
     pub code_mode_only_enabled: bool,
     /// Whether the active provider accepts the grammar-backed free-form `exec`
     /// tool. When false, `exec` is removed from the model-visible specs and
     /// nested-only tools must stay exposed at the top level.
     pub freeform_exec_tool: bool,
-    pub can_request_original_image_detail: bool,
     pub goal_tools: bool,
-    pub multi_agent_v2_non_code_mode_only: bool,
-    pub hide_spawn_agent_metadata: bool,
-    pub spawn_agent_usage_hint: bool,
-    pub spawn_agent_usage_hint_text: Option<String>,
-    pub max_concurrent_threads_per_session: Option<usize>,
-    pub experimental_supported_tools: Vec<String>,
-    pub agent_tool_patterns: Option<Vec<String>>,
 }
 
 pub struct ToolsConfigParams<'a> {
     pub model_info: &'a ModelInfo,
-    pub available_models: &'a [ModelPreset],
     pub features: &'a Features,
     pub provider_capabilities: ProviderCapabilities,
     /// Whether a standalone image generation provider is available. This is
@@ -127,9 +107,6 @@ pub struct ToolsConfigParams<'a> {
     pub image_generation_available: bool,
     pub web_search_mode: Option<WebSearchMode>,
     pub web_search_mode_explicitly_configured: bool,
-    pub session_source: SessionSource,
-    pub permission_profile: &'a PermissionProfile,
-    pub windows_sandbox_level: WindowsSandboxLevel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,23 +134,19 @@ impl ToolsConfig {
     pub fn new(params: &ToolsConfigParams<'_>) -> Self {
         let ToolsConfigParams {
             model_info,
-            available_models,
             features,
             provider_capabilities,
             image_generation_available,
             web_search_mode,
             web_search_mode_explicitly_configured,
-            ..
         } = params;
         let include_code_mode = features.enabled(Feature::CodeMode);
         let include_code_mode_only = include_code_mode && features.enabled(Feature::CodeModeOnly);
         let include_goal_tools = features.enabled(Feature::Goals);
-        let include_original_image_detail = can_request_original_image_detail(model_info);
         let include_image_gen_tool = *image_generation_available
             && features.enabled(Feature::ImageGeneration)
             && supports_image_generation(model_info);
         let exec_permission_approvals_enabled = features.enabled(Feature::ExecPermissionApprovals);
-        let request_permissions_tool_enabled = features.enabled(Feature::RequestPermissionsTool);
         let shell_command_backend =
             if features.enabled(Feature::ShellTool) && features.enabled(Feature::ShellZshFork) {
                 ShellCommandBackendConfig::ZshFork
@@ -204,8 +177,6 @@ impl ToolsConfig {
             model_shell_type
         };
 
-        let apply_patch_tool_type = model_info.apply_patch_tool_type.clone();
-
         let web_search_tool_type = provider_capabilities
             .web_search_content
             .negotiate(model_info.web_search_tool_type);
@@ -225,77 +196,25 @@ impl ToolsConfig {
             .filter(|mode| *mode != WebSearchMode::Disabled);
 
         Self {
-            available_models: available_models.to_vec(),
             shell_type,
             shell_command_backend,
             unified_exec_shell_mode: UnifiedExecShellMode::Direct,
             environment_mode: ToolEnvironmentMode::Single,
             allow_login_shell: true,
-            apply_patch_tool_type,
             web_search_mode: effective_web_search_mode,
             web_search_config: None,
             web_search_tool_type: web_search_tool_type.unwrap_or(WebSearchToolType::Text),
             unsupported_hosted_web_search_mode,
             image_gen_tool: include_image_gen_tool,
-            namespace_tools: provider_capabilities.namespace_tools,
             exec_permission_approvals_enabled,
-            request_permissions_tool_enabled,
-            code_mode_enabled: include_code_mode,
             code_mode_only_enabled: include_code_mode_only,
             freeform_exec_tool: provider_capabilities.freeform_exec_tool,
-            can_request_original_image_detail: include_original_image_detail,
             goal_tools: include_goal_tools,
-            multi_agent_v2_non_code_mode_only: false,
-            hide_spawn_agent_metadata: false,
-            spawn_agent_usage_hint: true,
-            spawn_agent_usage_hint_text: None,
-            max_concurrent_threads_per_session: None,
-            experimental_supported_tools: model_info.experimental_supported_tools.clone(),
-            agent_tool_patterns: None,
         }
-    }
-
-    pub fn with_agent_tool_patterns(mut self, agent_tool_patterns: Option<Vec<String>>) -> Self {
-        self.agent_tool_patterns = agent_tool_patterns;
-        self
-    }
-
-    pub fn with_spawn_agent_usage_hint(mut self, spawn_agent_usage_hint: bool) -> Self {
-        self.spawn_agent_usage_hint = spawn_agent_usage_hint;
-        self
-    }
-
-    pub fn with_spawn_agent_usage_hint_text(
-        mut self,
-        spawn_agent_usage_hint_text: Option<String>,
-    ) -> Self {
-        self.spawn_agent_usage_hint_text = spawn_agent_usage_hint_text;
-        self
-    }
-
-    pub fn with_hide_spawn_agent_metadata(mut self, hide_spawn_agent_metadata: bool) -> Self {
-        self.hide_spawn_agent_metadata = hide_spawn_agent_metadata;
-        self
-    }
-
-    pub fn with_multi_agent_v2_non_code_mode_only(
-        mut self,
-        multi_agent_v2_non_code_mode_only: bool,
-    ) -> Self {
-        self.multi_agent_v2_non_code_mode_only = multi_agent_v2_non_code_mode_only;
-        self
     }
 
     pub fn with_goal_tools_allowed(mut self, allowed: bool) -> Self {
         self.goal_tools = self.goal_tools && allowed;
-        self
-    }
-
-    pub fn with_max_concurrent_threads_per_session(
-        mut self,
-        max_concurrent_threads_per_session: Option<usize>,
-    ) -> Self {
-        self.max_concurrent_threads_per_session = max_concurrent_threads_per_session;
         self
     }
 

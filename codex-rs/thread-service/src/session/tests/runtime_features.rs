@@ -2973,12 +2973,6 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
     let config = Arc::new(config);
     let thread_id = ThreadId::default();
     let auth_manager = AuthManager::from_auth_for_testing(AuthMethod::from_api_key("Test API Key"));
-    let models_manager = models_manager_with_provider(
-        &config.model_provider_id,
-        config.codex_home.to_path_buf(),
-        auth_manager.clone(),
-        config.model_provider.clone(),
-    );
     let agent_control = AgentControl::default();
     let exec_policy = Arc::new(ExecPolicyManager::default());
     let (agent_status_tx, _agent_status_rx) = watch::channel(AgentStatus::PendingInit);
@@ -3225,9 +3219,6 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
             .skills_for_config(&skills_input, Some(Arc::clone(&skill_fs)))
             .await,
     );
-    let available_models = models_manager
-        .try_list_models()
-        .expect("available models for tests");
     let turn_environments = turn_environments_for_tests(&environment, &session_configuration.cwd);
     let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
     let turn_context = Session::make_turn_context(
@@ -3244,7 +3235,6 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         services.main_execve_wrapper_exe.as_ref(),
         per_turn_config,
         model_info,
-        &available_models,
         /*network*/ None,
         turn_environments,
         session_configuration.cwd.clone(),

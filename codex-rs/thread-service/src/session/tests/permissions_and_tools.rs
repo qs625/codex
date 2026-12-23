@@ -515,16 +515,6 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
         without_skills.turn_skills.outcome.skills.is_empty(),
         "Reconstruction must skip the scan and carry an empty outcome"
     );
-    // The `list_models` catalog is skipped for Reconstruction: its timing lap
-    // must be recorded for Interactive but stay `None` for Reconstruction.
-    assert!(
-        interactive_timings.turn_list_models.is_some(),
-        "Interactive must load the model catalog"
-    );
-    assert!(
-        reconstruction_timings.turn_list_models.is_none(),
-        "Reconstruction must skip the model catalog load"
-    );
     // The two fields the resume reconstruction actually consumes must be
     // identical regardless of whether the skill scan ran.
     assert_eq!(
@@ -1952,12 +1942,6 @@ where
     let config = Arc::new(config);
     let thread_id = ThreadId::default();
     let auth_manager = AuthManager::from_auth_for_testing(auth);
-    let models_manager = models_manager_with_provider(
-        &config.model_provider_id,
-        config.codex_home.to_path_buf(),
-        auth_manager.clone(),
-        config.model_provider.clone(),
-    );
     // `AgentControl` only holds a weak handle to the owning `ThreadService`.
     // When the caller does not provide a control, build a real service and keep
     // it alive for the whole session by parking it in the session extension data
@@ -2229,9 +2213,6 @@ where
             .skills_for_config(&skills_input, Some(Arc::clone(&skill_fs)))
             .await,
     );
-    let available_models = models_manager
-        .try_list_models()
-        .expect("available models for tests");
     let turn_environments = turn_environments_for_tests(&environment, &session_configuration.cwd);
     let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
     let turn_context = Session::make_turn_context(
@@ -2248,7 +2229,6 @@ where
         services.main_execve_wrapper_exe.as_ref(),
         per_turn_config,
         model_info,
-        &available_models,
         /*network*/ None,
         turn_environments,
         session_configuration.cwd.clone(),
