@@ -338,6 +338,84 @@ jobs:
           # `login` has the same aggregate tests/all target as app-server.
           - cd codex-rs && cargo test -p login --test all --offline
 
+  # `rust-check` only type-checks; it never runs `#[test]` bodies, so the
+  # `state` and `rollout` lib suites (thread metadata atomic read-modify-write,
+  # reconcile/read-repair, backfill) had no CI coverage. This runs both lib
+  # targets. Keep it as its own job so the cold test codegen does not extend
+  # rust-check or the other test jobs.
+  state-rollout-tests:
+    name: State and rollout lib tests
+    image: hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
+    timeout: 90
+    envs:
+      RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout
+        inputs:
+          depth: 1
+      - uses: actions/setup-proxy
+      - name: Install system dependencies
+        commands:
+          - apt-get update
+          - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+      - id: cargo_checksum
+        uses: actions/checksum@v1
+        inputs:
+          paths:
+            - codex-rs/Cargo.lock
+            - codex-rs/rust-toolchain.toml
+      - name: Cache cargo registry
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/registry
+          key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
+      - name: Cache cargo git deps
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/git
+          key: cargo-git-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - cargo-git-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      # Distinct key prefix (`rust-target-state-tests-`) from the other test
+      # jobs so first-writer-wins keys do not collide. Fall back to the
+      # app-server, thread-service and rust-check caches for dependency metadata.
+      - name: Cache rust target
+        uses: actions/cache
+        inputs:
+          paths:
+            - codex-rs/target
+          key: rust-target-state-tests-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - rust-target-state-tests-main-
+            - rust-target-app-tests-main-
+            - rust-target-ts-main-
+            - rust-target-main-
+      - name: Report runner resources
+        commands:
+          - echo "nproc=$(nproc) cgroup=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown) mem=$(free -g 2>/dev/null | awk '/Mem:/{print $2"G"}' || echo unknown)"
+          - echo "rustc=$(rustc --version 2>&1 || echo missing) cargo=$(cargo --version 2>&1 || echo missing)"
+      - name: State and rollout lib tests
+        commands:
+          - git config --global http.proxy "$http_proxy"
+          # Populate the registry/git caches with the same retry budget as
+          # rust-check, then run offline. RUST_MIN_STACK raises the blocking
+          # pool stack the same way the thread-service job does.
+          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && RUST_MIN_STACK=16777216 cargo test -p state --lib --offline && RUST_MIN_STACK=16777216 cargo test -p rollout --lib --offline
+
   node-test:
     name: Frontend tests and build
     image: hub.byted.org/compile/toutiao.compile_nodejs.v24
