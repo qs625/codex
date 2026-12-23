@@ -106,6 +106,23 @@ pub trait ThreadStateRuntime: Send + Sync {
 
     fn upsert_thread<'a>(&'a self, metadata: &'a ThreadMetadata) -> StateApiFuture<'a, ()>;
 
+    /// Update only the rollout path when it changed, without rewriting the rest
+    /// of the row. This avoids a read-modify-write race under concurrent SQLite
+    /// writers.
+    fn update_thread_rollout_path<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        rollout_path: &'a std::path::Path,
+    ) -> StateApiFuture<'a, ()>;
+
+    /// Atomically read the current metadata, apply `update`, and upsert the
+    /// result in a single IMMEDIATE transaction.
+    fn update_thread_metadata_atomic<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<dyn FnOnce(Option<ThreadMetadata>) -> ThreadMetadata + Send + 'a>,
+    ) -> StateApiFuture<'a, ()>;
+
     fn mark_archived<'a>(
         &'a self,
         thread_id: ThreadId,

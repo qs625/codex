@@ -166,6 +166,26 @@ impl ThreadStateRuntime for StateRuntime {
         Box::pin(async move { StateRuntime::upsert_thread(self, metadata).await })
     }
 
+    fn update_thread_rollout_path<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        rollout_path: &'a std::path::Path,
+    ) -> StateApiFuture<'a, ()> {
+        Box::pin(async move {
+            StateRuntime::update_thread_rollout_path(self, thread_id, rollout_path).await
+        })
+    }
+
+    fn update_thread_metadata_atomic<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<dyn FnOnce(Option<ThreadMetadata>) -> ThreadMetadata + Send + 'a>,
+    ) -> StateApiFuture<'a, ()> {
+        Box::pin(async move {
+            StateRuntime::update_thread_metadata_atomic(self, thread_id, update).await
+        })
+    }
+
     fn mark_archived<'a>(
         &'a self,
         thread_id: ThreadId,
