@@ -16,7 +16,6 @@ export const en = {
   relatedThread: "Related thread is unavailable.", configUpdating: "Thread configuration is still updating.",
   alreadySending: "Another message is already being sent.",
   browserUnavailable: "A safe browser preview is unavailable for this HTML file.",
-  runtimeFailed: "Runtime Capsule restart failed.",
   authExpiredTitle: "Sign-in expired",
   authExpiredDetail: "Sign in again.",
   authExpiredSignIn: "Sign in again",
@@ -38,7 +37,6 @@ export const zhCN = {
   relatedThread: "关联的 Thread 不可用。", configUpdating: "Thread 配置仍在更新。",
   alreadySending: "已有另一条消息正在发送。",
   browserUnavailable: "此 HTML 文件的安全浏览器预览不可用。",
-  runtimeFailed: "Runtime Capsule 重启失败。",
   authExpiredTitle: "登录已失效",
   authExpiredDetail: "请重新登录。",
   authExpiredSignIn: "重新登录",
@@ -50,7 +48,7 @@ export const appText = () => getTranslator("app");
 export type AppProductError =
   | { messageKey: "refreshConflict" | "workspaceRequired" | "turnChanged" | "historicalContext"
       | "rootDelete" | "chatDelete" | "deleteUnavailable" | "archiveUnavailable"
-      | "browserUnavailable" | "runtimeFailed" }
+      | "browserUnavailable" }
   | { messageKey: "eventError"; error: string };
 
 export function appErrorText(value: string | AppProductError | UiError | null) {

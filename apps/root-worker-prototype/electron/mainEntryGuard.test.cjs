@@ -123,6 +123,7 @@ test("real main shutdown seam coalesces concurrent attempts and retries a failed
     } },
     computerUseHttpSupervisor: { async stop() { helperStops++; return { stopped: true }; } },
     computerUseHttpProxy: { async stop() { helperStops++; return { stopped: true }; } },
+    remoteThreadRegistry: { async closeAll() {} },
     browserMcpServer: { async stop() { browserStops++; } },
   });
   vm.runInContext(source.slice(start, end), context);

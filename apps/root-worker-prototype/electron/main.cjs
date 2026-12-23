@@ -393,9 +393,7 @@ async function stopRootWorkerDirectChildrenOnce(reason) {
   }
   // Remote app-server sockets are not child processes; close them before the
   // process exits so sandbox connections are released promptly.
-  if (typeof remoteThreadRegistry !== "undefined") {
-    await remoteThreadRegistry.closeAll(reason);
-  }
+  await remoteThreadRegistry.closeAll(reason);
   await browserMcpServer.stop();
   return { appServer: appServerStop, computerUse: computerUseStop };
 }
@@ -711,34 +709,10 @@ if (payloadLaunchClaim.ok) {
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
 let rendererRecoveryBudget;
-function runtimeLauncherFacts() {
-  if (!runtimeLauncher.supported) {
-    return {};
-  }
-  try {
-    const control = runtimeLauncher.status()?.control;
-    return control && typeof control === "object"
-      ? {
-          runtimeLauncher: {
-            selected: control.selected ?? null,
-            directChild: control.directChild ?? null,
-            lastDiagnostic: control.lastDiagnostic ?? null,
-          },
-        }
-      : {};
-  } catch (error) {
-    console.warn(
-      "[prototype] failed to read Runtime Launcher facts",
-      error,
-    );
-    return {};
-  }
-}
 function broadcastRuntimeStatus(status) {
   broadcast("codex:status", {
     ...appServerClient.status,
     ...status,
-    ...runtimeLauncherFacts(),
   });
 }
 const appRelaunch = createAppRelaunchAdapter({
@@ -794,6 +768,9 @@ const appServerSupervisor = createAppServerSupervisor({
   logger: console,
 });
 const windows = new Set();
+function hasLiveWindow() {
+  return [...windows].some((window) => !window.isDestroyed());
+}
 const rendererRecoveryByWindowId = new Map();
 const rendererThreadContextByWindowId = new Map();
 const browserPanelsByWindowId = new Map();
@@ -1040,7 +1017,7 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
     rendererThreadContextByWindowId.delete(window.id);
     stopLocalDirectoryWatch(rendererWebContentsId);
     windows.delete(window);
-    if (windows.size === 0) userInputBroker.cancelAll("window_unavailable");
+    if (!hasLiveWindow()) userInputBroker.cancelAll("window_unavailable");
   });
   rootContents.on("render-process-gone", (_event, details) => {
     if (quittingAfterAppServerStop || fatalPayloadExitRequested) {
@@ -1269,10 +1246,7 @@ function resumeBrowserNavigationAfterQuitFailure() {
   // A failed quit may already have closed the Computer Use proxy listener.
   // The app-server keeps the endpoint it was spawned with, so reopen it on the
   // same port/token; the helper itself stays lazy and starts on demand.
-  if (
-    typeof computerUseHttpProxy !== "undefined" &&
-    typeof computerUseHttpProxy?.start === "function"
-  ) {
+  if (computerUseHttpProxy?.start) {
     void computerUseHttpProxy.start().catch((error) => {
       console.error(
         "[prototype] Computer Use proxy resume failed",
@@ -1419,7 +1393,7 @@ function broadcast(channel, payload) {
 // answer. Broadcast reaches every window; the first response wins.
 const userInputBroker = createUserInputBroker({
   sendRequest: (payload) => {
-    if (![...windows].some((window) => !window.isDestroyed())) {
+    if (!hasLiveWindow()) {
       throw Object.assign(new Error("Open a Morpheus client window, then retry."), {
         code: "window_unavailable",
       });
@@ -1460,19 +1434,27 @@ appServerClient.on("notification", (notification) => {
   broadcast("codex:notification", normalizedNotification);
 });
 
+function rejectUnsupportedServerRequest(client, request) {
+  return client.rejectServerRequest(
+    request.id,
+    `Unsupported server request from app-server: ${request.method}`,
+  );
+}
+
+function rejectNoRendererServerRequest(client, request) {
+  return client.rejectServerRequest(
+    request.id,
+    `No renderer available for app-server request: ${request.method}`,
+  );
+}
+
 appServerClient.on("request", (request) => {
   if (!isApprovalServerRequest(request)) {
-    void appServerClient.rejectServerRequest(
-      request.id,
-      `Unsupported server request from app-server: ${request.method}`,
-    );
+    void rejectUnsupportedServerRequest(appServerClient, request);
     return;
   }
-  if (windows.size === 0) {
-    void appServerClient.rejectServerRequest(
-      request.id,
-      `No renderer available for app-server request: ${request.method}`,
-    );
+  if (!hasLiveWindow()) {
+    void rejectNoRendererServerRequest(appServerClient, request);
     return;
   }
   broadcast("codex:request", request);
@@ -1498,25 +1480,17 @@ function routeRemoteNotification(threadId, notification) {
 
 function routeRemoteServerRequest(threadId, request) {
   const client = remoteThreadRegistry.clientFor(threadId);
+  // When the remote socket has already closed there is no connection left to
+  // carry a rejection back; the server drops the request with the socket.
   if (!isApprovalServerRequest(request)) {
     if (client) {
-      void client
-        .rejectServerRequest(
-          request.id,
-          `Unsupported server request from app-server: ${request.method}`,
-        )
-        .catch(() => {});
+      void rejectUnsupportedServerRequest(client, request).catch(() => {});
     }
     return;
   }
-  if (windows.size === 0) {
+  if (!hasLiveWindow()) {
     if (client) {
-      void client
-        .rejectServerRequest(
-          request.id,
-          `No renderer available for app-server request: ${request.method}`,
-        )
-        .catch(() => {});
+      void rejectNoRendererServerRequest(client, request).catch(() => {});
     }
     return;
   }
@@ -2132,12 +2106,7 @@ ipcMain.handle("codex:unsubscribeThread", async (_event, threadId) => {
 });
 
 ipcMain.handle("codex:compactThread", async (_event, threadId) => {
-  if (threadTransport.isRemoteThread(threadId)) {
-    return threadTransport.request(threadId, "thread/compact/start", {
-      threadId,
-    });
-  }
-  return appServerClient.request("thread/compact/start", {
+  return threadTransport.request(threadId, "thread/compact/start", {
     threadId,
   });
 });

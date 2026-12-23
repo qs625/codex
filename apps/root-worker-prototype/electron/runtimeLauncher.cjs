@@ -1,6 +1,5 @@
 "use strict";
 
-const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
@@ -19,86 +18,13 @@ function createRuntimeLauncher({
     supported: Boolean(launcherPath),
     launcherPath,
     stateRoot,
-    selectCandidate: ({ activationId, reason, target }) => {
-      const response = invokeLauncherRequest(
-        launcherPath,
-        stateRoot,
-        "select-candidate",
-        {
-          schemaVersion: 1,
-          activationId: requiredString(activationId),
-          target: requireTarget(target),
-          reason: normalizeString(reason) ?? "",
-        },
-        invocationOptions,
-      );
-      return normalizeSelectionResult(response, activationId);
-    },
     status: () =>
       normalizeStatusResult(
         invokeLauncher(launcherPath, ["--state-root", stateRoot, "status"], {
           ...invocationOptions,
         }),
       ),
-    activeSourceGeneration: () =>
-      canonicalActiveSourceGeneration(
-        normalizeStatusResult(
-          invokeLauncher(launcherPath, ["--state-root", stateRoot, "status"], {
-            ...invocationOptions,
-          }),
-        ),
-        process.pid,
-      ),
   };
-}
-
-function canonicalActiveSourceGeneration(status, expectedPid) {
-  const selectedReleaseId = normalizeString(
-    status?.control?.selected?.capsule?.releaseId,
-  );
-  const directChild = status?.control?.directChild;
-  const directChildReleaseId = normalizeString(directChild?.releaseId);
-  if (
-    !selectedReleaseId ||
-    !directChildReleaseId ||
-    selectedReleaseId !== directChildReleaseId
-  ) {
-    throw new Error(
-      "Runtime launcher status does not identify the selected active payload generation",
-    );
-  }
-  if (
-    !Number.isSafeInteger(directChild?.pid) ||
-    directChild.pid <= 0 ||
-    !Number.isSafeInteger(expectedPid) ||
-    expectedPid <= 0 ||
-    directChild.pid !== expectedPid ||
-    !Number.isSafeInteger(directChild?.startIdentity) ||
-    directChild.startIdentity <= 0
-  ) {
-    throw new Error(
-      "Runtime launcher active payload generation does not match this Host process identity",
-    );
-  }
-  return JSON.stringify({
-    releaseId: directChildReleaseId,
-    pid: directChild.pid,
-    startIdentity: directChild.startIdentity,
-  });
-}
-
-function normalizeSelectionResult(response, activationId) {
-  const result = response?.result ?? response;
-  if (!result || typeof result !== "object") {
-    throw new Error("Runtime launcher selection did not return a typed result");
-  }
-  if (result.activationId !== requiredString(activationId)) {
-    throw new Error("Runtime launcher selection result does not match the request");
-  }
-  if (!normalizeString(result.releaseId) || !result.control || typeof result.control !== "object") {
-    throw new Error("Runtime launcher selection result is incomplete");
-  }
-  return result;
 }
 
 function normalizeStatusResult(response) {
@@ -136,37 +62,6 @@ function resolveRuntimeLauncherStateRoot(env = process.env) {
   return morpheusHome
     ? path.join(morpheusHome, "runtime-launcher")
     : path.join(os.tmpdir(), "morpheus-runtime-launcher");
-}
-
-function invokeLauncherRequest(
-  launcherPath,
-  stateRoot,
-  command,
-  request,
-  options = {},
-) {
-  assertLauncherAvailable(launcherPath);
-  const temporaryRoot = (options.mkdtempSync ?? fs.mkdtempSync)(
-    path.join(os.tmpdir(), "runtime-capsule-launch-request-"),
-  );
-  const requestPath = path.join(temporaryRoot, "request.json");
-  try {
-    (options.writeFileSync ?? fs.writeFileSync)(
-      requestPath,
-      `${JSON.stringify(request, null, 2)}\n`,
-      { encoding: "utf8", mode: 0o600 },
-    );
-    return invokeLauncher(
-      launcherPath,
-      ["--state-root", stateRoot, command, "--request", requestPath],
-      options,
-    );
-  } finally {
-    (options.rmSync ?? fs.rmSync)(temporaryRoot, {
-      force: true,
-      recursive: true,
-    });
-  }
 }
 
 function invokeLauncher(launcherPath, args, options = {}) {
@@ -208,29 +103,10 @@ function assertLauncherAvailable(launcherPath) {
   }
 }
 
-function requireTarget(value) {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    !normalizeString(value.os) ||
-    !normalizeString(value.arch)
-  ) {
-    throw new Error("Runtime Capsule target must include os and arch");
-  }
-  return { os: value.os.trim(), arch: value.arch.trim() };
-}
-
-function requiredString(value) {
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error("Runtime launcher argument must be a non-empty string");
-  }
-  return value;
-}
-
 module.exports = {
   RUNTIME_LAUNCHER_MAX_BUFFER_BYTES,
-  canonicalActiveSourceGeneration,
   createRuntimeLauncher,
   invokeLauncher,
+  resolveRuntimeLauncherPath,
   resolveRuntimeLauncherStateRoot,
 };

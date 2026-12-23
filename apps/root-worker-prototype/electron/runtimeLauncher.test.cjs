@@ -3,127 +3,11 @@ const test = require("node:test");
 
 const {
   RUNTIME_LAUNCHER_MAX_BUFFER_BYTES,
-  canonicalActiveSourceGeneration,
   createRuntimeLauncher,
   invokeLauncher,
+  resolveRuntimeLauncherPath,
+  resolveRuntimeLauncherStateRoot,
 } = require("./runtimeLauncher.cjs");
-
-test("runtime launcher canonicalizes the exact selected direct child generation", () => {
-  const status = {
-    control: {
-      selected: {
-        kind: "external",
-        capsule: { releaseId: "release-old" },
-      },
-      directChild: {
-        releaseId: "release-old",
-        pid: 41,
-        startIdentity: 1_700_000_000_000_000,
-      },
-    },
-  };
-
-  assert.equal(
-    canonicalActiveSourceGeneration(status, 41),
-    '{"releaseId":"release-old","pid":41,"startIdentity":1700000000000000}',
-  );
-});
-
-test("runtime launcher rejects ambiguous or invalid active generations", () => {
-  const selected = {
-    kind: "external",
-    capsule: { releaseId: "release-old" },
-  };
-  for (const directChild of [
-    null,
-    { releaseId: "release-other", pid: 41, startIdentity: 9 },
-    { releaseId: "release-old", pid: 0, startIdentity: 9 },
-    { releaseId: "release-old", pid: 41, startIdentity: 0 },
-  ]) {
-    assert.throws(
-      () =>
-        canonicalActiveSourceGeneration(
-          {
-            control: { selected, directChild },
-          },
-          41,
-        ),
-      /active payload generation|process identity/,
-    );
-  }
-});
-
-test("runtime launcher rejects another Host with the same selected release", () => {
-  assert.throws(
-    () =>
-      canonicalActiveSourceGeneration(
-        {
-          control: {
-            selected: {
-              kind: "external",
-              capsule: { releaseId: "release-old" },
-            },
-            directChild: {
-              releaseId: "release-old",
-              pid: 42,
-              startIdentity: 9,
-            },
-          },
-        },
-        41,
-      ),
-    /does not match this Host process identity/,
-  );
-});
-
-test("runtime launcher adapter selects a complete Capsule without status CAS", () => {
-  const calls = [];
-  const requests = [];
-  const launcher = createRuntimeLauncher({
-    env: {
-      MORPHEUS_HOME: "/tmp/morpheus",
-      RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/MorpheusLauncher",
-    },
-    spawnSync(_command, args) {
-      calls.push(args);
-      if (args.includes("select-candidate")) {
-        const requestPath = args.at(-1);
-        requests.push(
-          JSON.parse(require("node:fs").readFileSync(requestPath, "utf8")),
-        );
-        return {
-          status: 0,
-          stdout: JSON.stringify({
-            ok: true,
-            result: {
-              activationId: "candidate-1",
-              releaseId: `sha256:${"a".repeat(64)}`,
-              control: { selected: { kind: "external" } },
-            },
-          }),
-          stderr: "",
-        };
-      }
-      throw new Error(`unexpected launcher arguments: ${args.join(" ")}`);
-    },
-  });
-
-  const result = launcher.selectCandidate({
-    activationId: "candidate-1",
-    target: { os: "darwin", arch: "arm64" },
-    reason: "update",
-  });
-
-  assert.equal(calls.length, 1);
-  assert.ok(calls[0].includes("select-candidate"));
-  assert.deepEqual(requests[0], {
-    schemaVersion: 1,
-    activationId: "candidate-1",
-    target: { os: "darwin", arch: "arm64" },
-    reason: "update",
-  });
-  assert.equal(result.releaseId, `sha256:${"a".repeat(64)}`);
-});
 
 test("runtime launcher adapter returns typed status without projecting legacy phases", () => {
   const launcher = createRuntimeLauncher({
@@ -148,27 +32,49 @@ test("runtime launcher adapter returns typed status without projecting legacy ph
   assert.deepEqual(launcher.status().control.selected, { kind: "seed" });
 });
 
-test("runtime launcher adapter rejects an invalid selection response", () => {
+test("runtime launcher status reports unsupported when no launcher path is configured", () => {
+  const launcher = createRuntimeLauncher({ env: {} });
+  assert.equal(launcher.supported, false);
+  assert.equal(launcher.launcherPath, null);
+  assert.throws(() => launcher.status(), /Runtime Capsule launcher is unavailable/);
+});
+
+
+test("runtime launcher path prefers explicit launcher env vars", () => {
+  assert.equal(
+    resolveRuntimeLauncherPath({ env: { RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/CapsuleLauncher" } }),
+    "/tmp/CapsuleLauncher",
+  );
+  assert.equal(
+    resolveRuntimeLauncherPath({ env: { MORPHEUS_LAUNCHER_PATH: "/tmp/MorpheusLauncher" } }),
+    "/tmp/MorpheusLauncher",
+  );
+  assert.equal(resolveRuntimeLauncherPath({ env: {} }), null);
+});
+
+test("runtime launcher state root prefers configured homes over MORPHEUS_HOME", () => {
+  assert.equal(
+    resolveRuntimeLauncherStateRoot({ RUNTIME_CAPSULE_LAUNCHER_HOME: "/tmp/explicit" }),
+    "/tmp/explicit",
+  );
+  assert.equal(
+    resolveRuntimeLauncherStateRoot({ MORPHEUS_HOME: "/tmp/home" }),
+    "/tmp/home/runtime-launcher",
+  );
+  assert.equal(
+    resolveRuntimeLauncherStateRoot({ HOME: "/tmp/user" }),
+    "/tmp/user/.morpheus/runtime-launcher",
+  );
+});
+
+test("runtime launcher status rejects a malformed control payload", () => {
   const launcher = createRuntimeLauncher({
     env: { RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/MorpheusLauncher" },
     spawnSync() {
-      return {
-        status: 0,
-        stdout:
-          '{"ok":true,"result":{"activationId":"candidate-1","releaseId":"release-1"}}',
-        stderr: "",
-      };
+      return { status: 0, stdout: '{"ok":true,"result":{}}', stderr: "" };
     },
   });
-
-  assert.throws(
-    () =>
-      launcher.selectCandidate({
-        activationId: "candidate-1",
-        target: { os: "darwin", arch: "arm64" },
-      }),
-    /selection result is incomplete/,
-  );
+  assert.throws(() => launcher.status(), /typed control state/);
 });
 
 test("launcher invocation surfaces typed launcher failures", () => {
