@@ -737,7 +737,7 @@ async fn run_compact_task_inner_impl(
         thread_id: sess.conversation_id,
         turn_id: turn_context.sub_id.clone(),
         item: TurnItem::InjectedContext(fresh_initial_context.initialization_display_item),
-        completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
+        completed_at_ms: protocol::unix_time::now_unix_timestamp_ms(),
     });
     sess.replace_compacted_history_with_context_fact(
         post_compact_history,

@@ -1,4 +1,5 @@
 use super::*;
+use protocol::unix_time::now_unix_timestamp_ms;
 
 /// Parses per-turn metadata into an HTTP header value.
 ///
@@ -19,16 +20,6 @@ pub(super) fn stamp_ws_stream_request_start_ms(request: &mut FinalizedResponsesW
         X_CODEX_WS_STREAM_REQUEST_START_MS_CLIENT_METADATA_KEY.to_string(),
         now_unix_timestamp_ms().to_string(),
     );
-}
-
-fn now_unix_timestamp_ms() -> i64 {
-    use std::time::SystemTime;
-    use std::time::UNIX_EPOCH;
-
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
 
 /// Builds the extra headers attached to Responses API requests.

@@ -455,7 +455,7 @@ async fn request_dynamic_tool(
             EventMsg::DynamicToolCallRequest(DynamicToolCallRequest {
                 call_id: call_id.clone(),
                 turn_id: turn.turn_id_str().to_string(),
-                started_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
+                started_at_ms: protocol::unix_time::now_unix_timestamp_ms(),
                 namespace: tool_name.namespace.clone(),
                 tool: tool_name.name.clone(),
                 arguments: arguments.clone(),
@@ -474,7 +474,7 @@ async fn request_dynamic_tool(
         Some(response) => EventMsg::DynamicToolCallResponse(DynamicToolCallResponseEvent {
             call_id,
             turn_id: turn.turn_id_str().to_string(),
-            completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
+            completed_at_ms: protocol::unix_time::now_unix_timestamp_ms(),
             namespace: tool_name.namespace,
             tool: tool_name.name,
             arguments,
@@ -486,7 +486,7 @@ async fn request_dynamic_tool(
         None => EventMsg::DynamicToolCallResponse(DynamicToolCallResponseEvent {
             call_id,
             turn_id: turn.turn_id_str().to_string(),
-            completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
+            completed_at_ms: protocol::unix_time::now_unix_timestamp_ms(),
             namespace: tool_name.namespace,
             tool: tool_name.name,
             arguments,

@@ -11,6 +11,7 @@ use protocol::protocol::ExecCommandEndEvent;
 use protocol::protocol::ExecCommandNotifyOn;
 use protocol::protocol::ExecCommandSource;
 use protocol::protocol::ExecCommandStatus;
+use protocol::unix_time::now_unix_timestamp_ms;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
 use tokio::sync::Mutex;
@@ -62,7 +63,7 @@ pub(crate) async fn emit_unified_exec_begin(
                 call_id: call_id.to_string(),
                 process_id,
                 turn_id: turn_ref.runtime_turn_id_str().to_string(),
-                started_at_ms: crate::time_utils::now_unix_timestamp_ms(),
+                started_at_ms: now_unix_timestamp_ms(),
                 command: command.to_vec(),
                 cwd: cwd.clone(),
                 parsed_cmd: parse_command(command),
@@ -124,7 +125,7 @@ pub(crate) async fn emit_unified_exec_end_with_output(
     notify_on: ExecCommandNotifyOn,
     status: ExecCommandStatus,
 ) {
-    let completed_at_ms = crate::time_utils::now_unix_timestamp_ms();
+    let completed_at_ms = now_unix_timestamp_ms();
     session_ref
         .emit_event(
             turn_ref.as_ref(),

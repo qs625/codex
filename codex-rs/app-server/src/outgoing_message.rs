@@ -16,6 +16,7 @@ use otel::span_w3c_trace_context;
 use protocol::ThreadId;
 use protocol::protocol::W3cTraceContext;
 use protocol::request_permissions::RequestPermissionsResponse;
+use protocol::unix_time::now_unix_timestamp_ms;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
@@ -205,7 +206,7 @@ impl ThreadScopedOutgoingMessageSender {
         self.outgoing
             .analytics_events_client
             .track_effective_permissions_approval_response(
-                crate::now_unix_timestamp_ms() as u64,
+                now_unix_timestamp_ms() as u64,
                 request_id,
                 response,
             );
@@ -429,7 +430,7 @@ impl OutgoingMessageSender {
 
         match entry {
             Some((id, entry)) => {
-                let completed_at_ms = crate::now_unix_timestamp_ms() as u64;
+                let completed_at_ms = now_unix_timestamp_ms() as u64;
                 if let Ok(response) = entry.request.response_from_result(result.clone())
                     && !matches!(response, ServerResponse::PermissionsRequestApproval { .. })
                 {
@@ -453,7 +454,7 @@ impl OutgoingMessageSender {
             Some((id, entry)) => {
                 warn!("client responded with error for {id:?}: {error:?}");
                 self.analytics_events_client.track_server_request_aborted(
-                    crate::now_unix_timestamp_ms() as u64,
+                    now_unix_timestamp_ms() as u64,
                     id.clone(),
                 );
                 if let Err(err) = entry.callback.send(Err(error)) {
@@ -470,7 +471,7 @@ impl OutgoingMessageSender {
         let entry = self.take_request_callback(id).await;
         if let Some((request_id, _entry)) = entry {
             self.analytics_events_client
-                .track_server_request_aborted(crate::now_unix_timestamp_ms() as u64, request_id);
+                .track_server_request_aborted(now_unix_timestamp_ms() as u64, request_id);
             true
         } else {
             false
@@ -517,7 +518,7 @@ impl OutgoingMessageSender {
     ) {
         for entry in entries {
             self.analytics_events_client.track_server_request_aborted(
-                crate::now_unix_timestamp_ms() as u64,
+                now_unix_timestamp_ms() as u64,
                 entry.request.id().clone(),
             );
             if let Some(error) = error.as_ref()

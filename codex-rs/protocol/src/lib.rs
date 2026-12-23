@@ -30,4 +30,5 @@ pub mod protocol;
 pub mod request_permissions;
 pub mod shell_environment;
 pub mod subscriptions;
+pub mod unix_time;
 pub mod user_input;

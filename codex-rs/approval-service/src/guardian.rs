@@ -16,6 +16,7 @@ use guardian::guardian_assessment_action;
 use guardian::guardian_request_target_item_id;
 use guardian::guardian_request_turn_id;
 use guardian::guardian_reviewed_action;
+use protocol::unix_time::now_unix_timestamp_ms;
 use thread_service_api::ThreadTurnCapability;
 
 #[derive(serde::Serialize)]
@@ -194,8 +195,8 @@ async fn run_guardian_review(
                         assessment_turn_id,
                         started_at_ms,
                         action_summary,
-                        now_unix_timestamp_ms().try_into().unwrap_or_default(),
                         now_unix_timestamp_ms(),
+                        u64::try_from(now_unix_timestamp_ms()).unwrap_or_default(),
                         GuardianReviewAnalyticsResult::without_session(),
                         ReviewRuntimeError::PromptBuild { message },
                     )
@@ -206,8 +207,8 @@ async fn run_guardian_review(
         )
         .await;
 
-    let completed_at_ms_u64 = now_unix_timestamp_ms();
-    let completed_at_ms: i64 = completed_at_ms_u64.try_into().unwrap_or_default();
+    let completed_at_ms = now_unix_timestamp_ms();
+    let completed_at_ms_u64 = u64::try_from(completed_at_ms).unwrap_or_default();
     match runtime_result.outcome {
         ReviewRuntimeOutcome::Completed(assessment) => {
             let approved = matches!(
@@ -710,13 +711,4 @@ fn serialize_guardian_request(
         },
     };
     serde_json::to_value(payload).map_err(|err| err.to_string())
-}
-
-fn now_unix_timestamp_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .try_into()
-        .unwrap_or_default()
 }

@@ -19,6 +19,7 @@ use utils_output_truncation::truncate_function_output_items_with_policy;
 use command_service_api::resolve_max_tokens;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
 use protocol::protocol::{BuiltinToolCallDisplayEvent, BuiltinToolCallStatus, EventMsg};
+use protocol::unix_time::now_unix_timestamp_ms;
 use serde::Deserialize;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
@@ -92,7 +93,7 @@ pub(crate) async fn dispatch(
         arguments: arguments.clone(),
         status,
         output,
-        lifecycle_at_ms: crate::support::now_unix_timestamp_ms(),
+        lifecycle_at_ms: now_unix_timestamp_ms(),
     };
     session
         .emit_event(

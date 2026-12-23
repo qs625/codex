@@ -3,7 +3,6 @@ use super::thread_wait::ThreadWaitOutcome;
 use super::thread_wait::poll_event_result;
 use super::thread_wait::poll_event_timeout_result;
 use super::*;
-use crate::turn_timing::now_unix_timestamp_ms;
 
 impl Session {
     pub(crate) async fn sync_mailbox_pending_buffer(&self) {

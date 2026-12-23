@@ -14,6 +14,7 @@ use protocol::protocol::BuiltinToolCallDisplayEvent;
 use protocol::protocol::BuiltinToolCallStatus;
 use protocol::protocol::EventMsg;
 use protocol::protocol::FileChange;
+use protocol::unix_time::now_unix_timestamp_ms;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -21,8 +22,6 @@ use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 use tool_service_api::FunctionCallError;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolPayload;
@@ -121,13 +120,6 @@ where
 {
     let _guard = utils_absolute_path::AbsolutePathBufGuard::new(base_path);
     parse_function_arguments(arguments)
-}
-
-pub(crate) fn now_unix_timestamp_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
 }
 
 pub(crate) fn builtin_tool_call_display_event(

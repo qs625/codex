@@ -2001,7 +2001,7 @@ async fn emit_retry_attempt_scoped(
     limit: Option<u64>,
 ) {
     let delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
-    let now_ms = crate::turn_timing::now_unix_timestamp_ms();
+    let now_ms = protocol::unix_time::now_unix_timestamp_ms();
     let next_attempt_at_ms = now_ms.saturating_add(i64::try_from(delay_ms).unwrap_or(i64::MAX));
     let event = RetryAttemptEvent {
         turn_id: turn_context.sub_id.clone(),
@@ -2755,7 +2755,7 @@ async fn record_model_stream_recovery(
     committed_item_count: usize,
     reason: ModelStreamRecoveryReason,
 ) -> ModelStreamRecoveryEvent {
-    let occurred_at_ms = crate::turn_timing::now_unix_timestamp_ms();
+    let occurred_at_ms = protocol::unix_time::now_unix_timestamp_ms();
     let recovery_id = format!("model-stream-recovery-{}", uuid::Uuid::new_v4());
     let recovery = ModelStreamRecoveryEvent {
         thread_id: sess.conversation_id,
