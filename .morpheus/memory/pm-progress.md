@@ -1904,3 +1904,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-114（owner_dev_4，refactor/t67-electron-dead-protocol）：P2-1/P2-2/P2-3/P2-4/P3-1/P3-2（先发评估再实现；避免改 main.cjs 生命周期区）。
 - T66-111（owner_dev_3，fix/t67-state-atomic-remaining @ cca3a94682 基于 4efe023ad6）已 push 并触发 CI 1277124854274，但 main 已含 T66-107（8412e91143）与其冲突 → 已要求 rebase sia/main 解冲突后 force-with-lease push 重跑 CI。
 - 当前在途：T66-111（dev_3）、T66-113（dev_2）、T66-114（dev_4）。Capsule 64 已 select（revision 550291，@ 8796379a67）不含 T66-107/111/113/114。
+
+## 2026-12-24 02:20–02:25 T66-111 合并（state/rollout 剩余读后写原子化）；main CI 233 触发
+- T66-111（owner_dev_3，058c408351，7 文件 +782/-175，rebase 到含 T66-107 的 main c138914858 无冲突）：state-api 新增 ThreadMetadataAtomicWrite + update_thread_metadata_atomic_if（BEGIN IMMEDIATE get→闭包→可选 upsert）；state/runtime/threads.rs 新增实现、apply_rollout_items 单事务（metadata+memory_mode+tools+skills）、mark_archived/unarchived 改 atomic_if；rollout/state_db.rs reconcile_rollout / read_repair_rollout_path fast path 事务化；rollout/metadata.rs backfill_sessions 事务化；新增 state 4 + rollout 5 单测。分支 CI 1277205588482 succeeded 560s → merge --no-ff main c23e01737b push → main CI 1277115249154 触发（02:22:09）。
+- 残余：state/rollout lib 单测 CI 未运行（只 cargo check --all-targets 编译）；reconcile/backfill 的 set_thread_memory_mode/persist_dynamic_tools 仍在主事务外。
+- 在途：T66-113（owner_dev_2，fix/t67-electron-lifecycle）、T66-114（owner_dev_4，refactor/t67-electron-dead-protocol，方案已批）。Capsule 64 已 select（revision 550291，@ 8796379a67）不含 T66-107/111/113/114。
