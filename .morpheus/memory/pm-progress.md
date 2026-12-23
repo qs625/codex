@@ -1968,3 +1968,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 安装态验收：app-ui URL = file:///…/0c0d164d…/dist/index.html?rendererGeneration=1；设置→Config→Provider→OpenAI 显示「账号 未登录 / 使用 ChatGPT 账号或 OpenAI API 密钥登录。/ 登录方式 ChatGPT 账号 使用 ChatGPT 登录 设备验证码 API 密钥 连接」；切到账号 tab 显示「云端账号 qushuo.625 已登录云端账号 退出登录」，无 .config-connections（SettingsPanel 在 Account tab 隐藏正常）。
 - Capsule 65（revision 550292）未重启即被 66 取代（同一 session 内）。
 - 待办：向用户 reply 本轮交付总结；T66-122 done；goal 保持 doing。
+
+## 2026-12-24 04:10–04:20 交付后收尾：T66-105/T66-118 任务状态置 done；派 T66-123/124/125
+- 任务面板：T66-105（7cba9557，曾残留 doing）与 T66-118（fce0d8bf）已 set_status done；doing 仅剩 goal 4e87fe3b；todo 仅 T66-67（等用户决策 MORPHEUS_SCM_JWT）。
+- 派 T66-123（owner_control_web，refactor/t67-control-p3 @ control main 73e12a4）：T66-116 P3-3 InstanceListItem From<&InstanceRecord> 收敛、P3-4 connect_instance 传 record 避免二次读、P2-4 lark_list_profiles_for_owner 单查询评估（不扩大范围）。
+- 派 T66-124（owner_dev_3，refactor/t67-appserver-p3-remaining @ main bd543022be）：T66-117 P3-9（let _ = params、async 无 await、select_turn_ack_budget 恒 Some）、P3-10 host lifecycle helper、P3-13 send_login_success_notifications 参数评估。
+- 派 T66-125（owner_dev_5 只读，audit/t67-125-remaining-surfaces @ bd543022be）：mcp-servers/lark、scripts/computer-use-helper、tools/macos-packager、android-companion Kotlin 残余审计，报告 /tmp/t66-125-report.md。
+- 3 槽满：T66-123（control）、T66-124（dev_3）、T66-125（dev_5 只读）。owner_dev_2/4、ui_design 空闲。
