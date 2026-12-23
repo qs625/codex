@@ -21,13 +21,12 @@ const helperExecutablePath = path.join(
 export function buildComputerUseHelper({
   platform = process.platform,
   spawnSyncImpl = spawnSync,
-  quiet = false,
 } = {}) {
   if (platform !== "darwin") {
     return { status: "skipped", reason: "macOS-only" };
   }
   const result = spawnSyncImpl(buildScriptPath, [], {
-    stdio: quiet ? ["ignore", "ignore", "inherit"] : "inherit",
+    stdio: "inherit",
   });
   if (result.error) {
     throw result.error;

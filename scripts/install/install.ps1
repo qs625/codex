@@ -288,8 +288,11 @@ namespace CodexInstaller
         private const uint OPEN_EXISTING = 3;
         private const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
         private const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+        private const uint FILE_READ_ATTRIBUTES = 0x0080;
         private const uint FSCTL_SET_REPARSE_POINT = 0x000900A4;
+        private const uint FSCTL_GET_REPARSE_POINT = 0x000900A8;
         private const uint IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003;
+        private const int MaximumReparseDataBufferSize = 16 * 1024;
         private const int HeaderLength = 20;
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -312,6 +315,20 @@ namespace CodexInstaller
             int nOutBufferSize,
             out int lpBytesReturned,
             IntPtr lpOverlapped);
+
+        [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", SetLastError = true)]
+        private static extern bool DeviceIoControlOutput(
+            SafeFileHandle hDevice,
+            uint dwIoControlCode,
+            IntPtr lpInBuffer,
+            int nInBufferSize,
+            byte[] lpOutBuffer,
+            int nOutBufferSize,
+            out int lpBytesReturned,
+            IntPtr lpOverlapped);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool RemoveDirectoryW(string lpPathName);
 
         public static void SetTarget(string linkPath, string targetPath)
         {
@@ -359,6 +376,111 @@ namespace CodexInstaller
             }
         }
 
+        public static string GetTarget(string linkPath)
+        {
+            using (SafeFileHandle handle = CreateFileW(
+                linkPath,
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero))
+            {
+                if (handle.IsInvalid)
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
+
+                byte[] reparseBuffer = new byte[MaximumReparseDataBufferSize];
+                int bytesReturned;
+                if (!DeviceIoControlOutput(
+                    handle,
+                    FSCTL_GET_REPARSE_POINT,
+                    IntPtr.Zero,
+                    0,
+                    reparseBuffer,
+                    reparseBuffer.Length,
+                    out bytesReturned,
+                    IntPtr.Zero))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
+
+                if (bytesReturned < 16 ||
+                    ReadUInt32(reparseBuffer, 0) != IO_REPARSE_TAG_MOUNT_POINT)
+                {
+                    return null;
+                }
+
+                // REPARSE_DATA_BUFFER header is 8 bytes; MountPointReparseBuffer
+                // then stores SubstituteNameOffset/Length (8/10) and
+                // PrintNameOffset/Length (12/14), relative to PathBuffer (16).
+                string target = ReadReparseString(reparseBuffer, bytesReturned, 8, 10);
+                if (string.IsNullOrEmpty(target))
+                {
+                    target = ReadReparseString(reparseBuffer, bytesReturned, 12, 14);
+                }
+                if (string.IsNullOrEmpty(target))
+                {
+                    return null;
+                }
+                target = target.TrimEnd('\0');
+
+                const string ntPrefix = "\\??\\";
+                if (target.StartsWith(ntPrefix, StringComparison.Ordinal))
+                {
+                    target = target.Substring(ntPrefix.Length);
+                }
+                const string win32Prefix = "\\\\?\\";
+                if (target.StartsWith(win32Prefix, StringComparison.Ordinal))
+                {
+                    target = target.Substring(win32Prefix.Length);
+                }
+
+                return target;
+            }
+        }
+
+        public static void DeleteJunction(string linkPath)
+        {
+            if (!RemoveDirectoryW(linkPath))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+        }
+
+        private static string ReadReparseString(byte[] buffer, int bufferLength, int offsetField, int lengthField)
+        {
+            if (bufferLength > buffer.Length)
+            {
+                bufferLength = buffer.Length;
+            }
+            int offset = ReadUInt16(buffer, offsetField);
+            int length = ReadUInt16(buffer, lengthField);
+            length -= length % 2;
+            int start = 16 + offset;
+            if (length <= 0 || start < 16 || start + length > bufferLength)
+            {
+                return null;
+            }
+
+            return Encoding.Unicode.GetString(buffer, start, length);
+        }
+
+        private static ushort ReadUInt16(byte[] buffer, int offset)
+        {
+            return (ushort)(buffer[offset] | (buffer[offset + 1] << 8));
+        }
+
+        private static uint ReadUInt32(byte[] buffer, int offset)
+        {
+            return (uint)buffer[offset] |
+                ((uint)buffer[offset + 1] << 8) |
+                ((uint)buffer[offset + 2] << 16) |
+                ((uint)buffer[offset + 3] << 24);
+        }
+
         private static void WriteUInt16(byte[] buffer, int offset, ushort value)
         {
             buffer[offset] = (byte)value;
@@ -387,17 +509,63 @@ function Set-JunctionTarget {
     [CodexInstaller.Junction]::SetTarget($LinkPath, $TargetPath)
 }
 
+function Get-JunctionTarget {
+    param(
+        [string]$Path
+    )
+
+    Add-JunctionSupportType
+    return [CodexInstaller.Junction]::GetTarget($Path)
+}
+
 function Test-IsJunction {
     param(
         [string]$Path
     )
 
-    if (-not (Test-Path -LiteralPath $Path)) {
+    try {
+        $attributes = [System.IO.File]::GetAttributes($Path)
+    } catch {
+        return $false
+    }
+    if (-not ($attributes -band [IO.FileAttributes]::ReparsePoint)) {
         return $false
     }
 
-    $item = Get-Item -LiteralPath $Path -Force
-    return ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.LinkType -eq "Junction"
+    try {
+        return $null -ne (Get-JunctionTarget -Path $Path)
+    } catch {
+        return $false
+    }
+}
+
+function Remove-JunctionOrDirectory {
+    param(
+        [string]$Path
+    )
+
+    if (Test-IsJunction -Path $Path) {
+        # RemoveDirectoryW deletes only the junction itself; unlike
+        # Remove-Item -Recurse on Windows PowerShell 5.1, it never walks into
+        # the target directory.
+        Add-JunctionSupportType
+        [CodexInstaller.Junction]::DeleteJunction($Path)
+        return
+    }
+
+    try {
+        $attributes = [System.IO.File]::GetAttributes($Path)
+    } catch {
+        return
+    }
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+        # An unknown reparse point (or one whose target could not be read)
+        # must never be removed recursively, because that can delete through
+        # it into the target directory.
+        throw "Refusing to remove non-junction reparse point at $Path."
+    }
+
+    Remove-Item -LiteralPath $Path -Recurse -Force
 }
 
 function Ensure-Junction {
@@ -414,14 +582,15 @@ function Ensure-Junction {
 
     $item = Get-Item -LiteralPath $LinkPath -Force
     if (Test-IsJunction -Path $LinkPath) {
-        $existingTarget = [string]$item.Target
+        $existingTarget = [System.IO.Path]::GetFullPath((Get-JunctionTarget -Path $LinkPath)).TrimEnd("\")
+        $expectedTarget = [System.IO.Path]::GetFullPath($TargetPath).TrimEnd("\")
         if (-not [string]::IsNullOrWhiteSpace($InstallerOwnedTargetPrefix)) {
             $ownedTargetPrefix = $InstallerOwnedTargetPrefix.TrimEnd("\\")
             if (-not $existingTarget.StartsWith($ownedTargetPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 throw "Refusing to retarget junction at $LinkPath because it is not managed by this installer."
             }
         }
-        if ($existingTarget.Equals($TargetPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+        if ($existingTarget.Equals($expectedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
             return
         }
 
@@ -698,9 +867,7 @@ try {
             Test-VisibleCodexCommand -VisibleBinDir $visibleBinDir
         } catch {
             if ($null -ne $oldStandaloneBackup -and (Test-Path -LiteralPath $oldStandaloneBackup)) {
-                if (Test-Path -LiteralPath $visibleBinDir) {
-                    Remove-Item -LiteralPath $visibleBinDir -Recurse -Force
-                }
+                Remove-JunctionOrDirectory -Path $visibleBinDir
                 Move-Item -LiteralPath $oldStandaloneBackup -Destination $visibleBinDir
             }
             throw

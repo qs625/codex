@@ -94,12 +94,34 @@ download_text() {
   url="$1"
 
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$url"
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+      case "$url" in
+        https://api.github.com/*)
+          curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "$url"
+          ;;
+        *)
+          curl -fsSL "$url"
+          ;;
+      esac
+    else
+      curl -fsSL "$url"
+    fi
     return
   fi
 
   if command -v wget >/dev/null 2>&1; then
-    wget -q -O - "$url"
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+      case "$url" in
+        https://api.github.com/*)
+          wget -q -O - --header="Authorization: Bearer $GITHUB_TOKEN" "$url"
+          ;;
+        *)
+          wget -q -O - "$url"
+          ;;
+      esac
+    else
+      wget -q -O - "$url"
+    fi
     return
   fi
 
@@ -123,7 +145,11 @@ release_metadata_url() {
 release_asset_digest() {
   asset="$1"
   resolved_version="$2"
-  release_json="$(download_text "$(release_metadata_url "$resolved_version")")"
+  if ! release_json="$(download_text "$(release_metadata_url "$resolved_version")")"; then
+    echo "Failed to fetch release metadata for Codex $resolved_version from GitHub." >&2
+    echo "If anonymous API access was rate-limited, set GITHUB_TOKEN and retry." >&2
+    exit 1
+  fi
 
   digest="$(printf '%s\n' "$release_json" | awk -v asset="$asset" '
     {
@@ -215,11 +241,19 @@ resolve_version() {
     return
   fi
 
-  release_json="$(download_text "https://api.github.com/repos/openai/codex/releases/latest")"
+  if ! release_json="$(download_text "https://api.github.com/repos/openai/codex/releases/latest")"; then
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+      echo "Failed to fetch the latest Codex release from GitHub." >&2
+    else
+      echo "Failed to fetch the latest Codex release from GitHub (anonymous API access may be rate-limited; set GITHUB_TOKEN or pass --release VERSION)." >&2
+    fi
+    exit 1
+  fi
   resolved="$(printf '%s\n' "$release_json" | sed -n 's/.*"tag_name":[[:space:]]*"rust-v\([^"]*\)".*/\1/p' | head -n 1)"
 
   if [ -z "$resolved" ]; then
     echo "Failed to resolve the latest Codex release version." >&2
+    echo "If GitHub API access was rate-limited, set GITHUB_TOKEN or pass --release VERSION." >&2
     exit 1
   fi
 

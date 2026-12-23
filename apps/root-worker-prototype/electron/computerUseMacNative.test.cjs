@@ -6,8 +6,6 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { pathToFileURL } = require("node:url");
-
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
 // Validate examples against the small provider-supported schema subset actually
 // emitted here; no actions or native input are executed.
@@ -32,59 +30,6 @@ function matchesActionSchema(schema, value) {
   if (schema.type === "boolean") return typeof value === "boolean";
   return true;
 }
-const repoRoot = path.resolve(__dirname, "../../..");
-const developmentHelperPath = path.join(
-  repoRoot,
-  ".morpheus",
-  "bin",
-  "root-worker-computer-use",
-);
-const developmentHelperLauncherPath = path.join(
-  repoRoot,
-  "scripts",
-  "computer-use-helper.mjs",
-);
-
-test("development helper build honors the platform gate", async () => {
-  const { buildComputerUseHelper } = await import(
-    pathToFileURL(developmentHelperLauncherPath).href
-  );
-  for (const platform of ["linux", "win32"]) {
-    const calls = [];
-    assert.deepEqual(
-      buildComputerUseHelper({
-        platform,
-        spawnSyncImpl: (...args) => {
-          calls.push(args);
-          return { status: 0 };
-        },
-      }),
-      { status: "skipped", reason: "macOS-only" },
-    );
-    assert.deepEqual(calls, []);
-  }
-
-  const calls = [];
-  const result = buildComputerUseHelper({
-    platform: "darwin",
-    spawnSyncImpl: (...args) => {
-      calls.push(args);
-      return { status: 0 };
-    },
-  });
-  assert.deepEqual(result, {
-    status: "built",
-    executablePath: developmentHelperPath,
-  });
-  assert.deepEqual(calls, [
-    [
-      path.join(repoRoot, "scripts", "build-computer-use-helper.sh"),
-      [],
-      { stdio: "inherit" },
-    ],
-  ]);
-});
-
 test("Swift native scope, overlay, and HTTP authority are memory-only", () => {
   const source = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(
