@@ -14,6 +14,8 @@ use crate::reasons::REASON_METHOD_NOT_ALLOWED;
 use crate::reasons::REASON_PROXY_DISABLED;
 use crate::responses::PolicyDecisionDetails;
 use crate::responses::blocked_message_with_policy;
+use crate::responses::policy_decision_details;
+use crate::responses::record_blocked_request;
 use crate::state::BlockedRequest;
 use crate::state::BlockedRequestArgs;
 use crate::state::NetworkProxyState;
@@ -255,27 +257,23 @@ async fn handle_socks5_tcp(
             source,
             decision,
         }) => {
-            let details = PolicyDecisionDetails {
+            let details = policy_decision_details(
                 decision,
-                reason: &reason,
+                &reason,
                 source,
-                protocol: NetworkProtocol::Socks5Tcp,
-                host: &host,
+                NetworkProtocol::Socks5Tcp,
+                &host,
                 port,
-            };
-            let _ = app_state
-                .record_blocked(BlockedRequest::new(BlockedRequestArgs {
-                    host: host.clone(),
-                    reason: reason.clone(),
-                    client: client.clone(),
-                    method: None,
-                    mode: None,
-                    protocol: "socks5".to_string(),
-                    decision: Some(details.decision.as_str().to_string()),
-                    source: Some(details.source.as_str().to_string()),
-                    port: Some(port),
-                }))
-                .await;
+            );
+            record_blocked_request(
+                &app_state,
+                &details,
+                client.clone(),
+                /*method*/ None,
+                /*mode*/ None,
+                "socks5",
+            )
+            .await;
             let client = client.as_deref().unwrap_or_default();
             warn!("SOCKS blocked (client={client}, host={host}, reason={reason})");
             return Err(policy_denied_error(&reason, &details).into());

@@ -22,6 +22,8 @@ use crate::responses::blocked_header_value;
 use crate::responses::blocked_message_with_policy;
 use crate::responses::blocked_text_response_with_policy;
 use crate::responses::json_response;
+use crate::responses::policy_decision_details;
+use crate::responses::record_blocked_request;
 use crate::responses::text_response;
 use crate::runtime::unix_socket_permissions_supported;
 use crate::state::BlockedRequest;
@@ -209,27 +211,23 @@ async fn http_connect_accept(
             source,
             decision,
         }) => {
-            let details = PolicyDecisionDetails {
+            let details = policy_decision_details(
                 decision,
-                reason: &reason,
+                &reason,
                 source,
-                protocol: NetworkProtocol::HttpsConnect,
-                host: &host,
-                port: authority.port,
-            };
-            let _ = app_state
-                .record_blocked(BlockedRequest::new(BlockedRequestArgs {
-                    host: host.clone(),
-                    reason: reason.clone(),
-                    client: client.clone(),
-                    method: Some("CONNECT".to_string()),
-                    mode: None,
-                    protocol: "http-connect".to_string(),
-                    decision: Some(details.decision.as_str().to_string()),
-                    source: Some(details.source.as_str().to_string()),
-                    port: Some(authority.port),
-                }))
-                .await;
+                NetworkProtocol::HttpsConnect,
+                &host,
+                authority.port,
+            );
+            record_blocked_request(
+                &app_state,
+                &details,
+                client.clone(),
+                Some("CONNECT".to_string()),
+                /*mode*/ None,
+                "http-connect",
+            )
+            .await;
             let client = client.as_deref().unwrap_or_default();
             warn!("CONNECT blocked (client={client}, host={host}, reason={reason})");
             return Err(blocked_text_with_details(&reason, &details));
@@ -679,27 +677,23 @@ async fn http_plain_proxy(
             source,
             decision,
         }) => {
-            let details = PolicyDecisionDetails {
+            let details = policy_decision_details(
                 decision,
-                reason: &reason,
+                &reason,
                 source,
-                protocol: NetworkProtocol::Http,
-                host: &host,
+                NetworkProtocol::Http,
+                &host,
                 port,
-            };
-            let _ = app_state
-                .record_blocked(BlockedRequest::new(BlockedRequestArgs {
-                    host: host.clone(),
-                    reason: reason.clone(),
-                    client: client.clone(),
-                    method: Some(req.method().as_str().to_string()),
-                    mode: None,
-                    protocol: "http".to_string(),
-                    decision: Some(details.decision.as_str().to_string()),
-                    source: Some(details.source.as_str().to_string()),
-                    port: Some(port),
-                }))
-                .await;
+            );
+            record_blocked_request(
+                &app_state,
+                &details,
+                client.clone(),
+                Some(req.method().as_str().to_string()),
+                /*mode*/ None,
+                "http",
+            )
+            .await;
             let client = client.as_deref().unwrap_or_default();
             warn!("request blocked (client={client}, host={host}, reason={reason})");
             return Ok(json_blocked(&host, &reason, Some(&details)));
