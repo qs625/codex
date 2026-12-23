@@ -22,9 +22,10 @@ function controlWebBase(rawUrl) {
 }
 
 /// Turns a resolved control config into the web base URL, or a typed error
-/// when the service is not configured (missing config, `!config.ok`, or an
-/// empty base). Shared by `cloudAuth.login` and `requestControlJson` so both
-/// report the same typed failure.
+/// when the config is absent/invalid (`!config.ok`, or an empty base). The
+/// resolver normally supplies the production default, so this is a defensive
+/// guard for callers that pass an explicit config. Shared by `cloudAuth.login`
+/// and `requestControlJson` so both report the same typed failure.
 function resolveControlWebBase(config) {
   if (!config) {
     return typedError("not_configured", "control service is not configured");

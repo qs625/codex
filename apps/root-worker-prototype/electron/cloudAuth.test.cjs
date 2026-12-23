@@ -165,19 +165,21 @@ test("cloud login times out, closes its listener, and writes nothing", async (t)
   await assert.rejects(fetch(`http://127.0.0.1:${port}/callback?state=x&session=y&username=z`));
 });
 
-test("cloud login reports missing configuration without opening a browser", async (t) => {
+test("cloud login uses the default production control URL when no config is present", async (t) => {
   const home = tempHome(t);
-  let opened = 0;
+  const browser = fakeBrowser();
   const auth = createCloudAuth({
     env: { MORPHEUS_HOME: home },
-    openExternal: async () => {
-      opened += 1;
-    },
+    openExternal: browser.openExternal,
   });
   const result = await auth.login();
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "not_configured");
-  assert.equal(opened, 0);
+  assert.deepEqual(result, { ok: true, username: "alice" });
+  assert.equal(browser.opened.length, 1);
+  const start = new URL(browser.opened[0]);
+  assert.equal(
+    start.origin + start.pathname,
+    "https://sia-workflow.byted.org/morpheus/api/auth/client/start",
+  );
 });
 
 test("control web base strips the MCP suffix from the configured control URL", () => {
