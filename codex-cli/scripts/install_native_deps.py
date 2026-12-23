@@ -3,6 +3,7 @@
 
 import argparse
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 import shutil
@@ -356,10 +357,10 @@ def _fetch_single_rg(
     if not providers:
         raise RuntimeError(f"No providers listed for platform '{platform_key}' in {manifest_path}.")
 
-    url = providers[0]["url"]
     archive_format = platform_info.get("format", "zst")
     archive_member = platform_info.get("path")
     digest = platform_info.get("digest")
+    hash_algorithm = platform_info.get("hash")
     expected_size = platform_info.get("size")
 
     dest_dir = vendor_dir / target / "path"
@@ -371,24 +372,53 @@ def _fetch_single_rg(
 
     with tempfile.TemporaryDirectory() as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
-        archive_filename = os.path.basename(urlparse(url).path)
-        download_path = tmp_dir / archive_filename
-        print(
-            f"  downloading ripgrep for {target} ({platform_key}) from {url}",
-            flush=True,
-        )
-        try:
-            _download_file(url, download_path)
-        except Exception as exc:
+        download_path = None
+        download_url = None
+        download_errors: list[str] = []
+        for provider in providers:
+            url = provider.get("url")
+            if not url:
+                continue
+            archive_filename = os.path.basename(urlparse(url).path) or f"ripgrep-{platform_key}"
+            candidate_path = tmp_dir / archive_filename
+            print(
+                f"  downloading ripgrep for {target} ({platform_key}) from {url}",
+                flush=True,
+            )
+            try:
+                _download_file(
+                    url,
+                    candidate_path,
+                    expected_size=expected_size,
+                    hash_algorithm=hash_algorithm,
+                    expected_digest=digest,
+                )
+            except Exception as exc:
+                download_errors.append(f"{url}: {exc!r}")
+                candidate_path.unlink(missing_ok=True)
+                print(
+                    f"  failed to download ripgrep for {target} from {url}: {exc}",
+                    flush=True,
+                )
+                continue
+            download_path = candidate_path
+            download_url = url
+            break
+
+        if download_path is None:
             _gha_error(
                 title="ripgrep download failed",
-                message=f"target={target} platform={platform_key} url={url} error={exc!r}",
+                message=(
+                    f"target={target} platform={platform_key} "
+                    f"providers={providers!r} errors={download_errors!r}"
+                ),
             )
             raise RuntimeError(
                 "Failed to download ripgrep "
                 f"(target={target}, platform={platform_key}, format={archive_format}, "
-                f"expected_size={expected_size!r}, digest={digest!r}, url={url}, dest={download_path})."
-            ) from exc
+                f"expected_size={expected_size!r}, digest={digest!r}, "
+                f"providers={providers!r}, errors={download_errors!r})."
+            )
 
         dest.unlink(missing_ok=True)
         try:
@@ -397,7 +427,7 @@ def _fetch_single_rg(
             raise RuntimeError(
                 "Failed to extract ripgrep "
                 f"(target={target}, platform={platform_key}, format={archive_format}, "
-                f"member={archive_member!r}, url={url}, archive={download_path})."
+                f"member={archive_member!r}, url={download_url}, archive={download_path})."
             ) from exc
 
     if not is_windows:
@@ -406,12 +436,52 @@ def _fetch_single_rg(
     return dest
 
 
-def _download_file(url: str, dest: Path) -> None:
+def _download_file(
+    url: str,
+    dest: Path,
+    *,
+    expected_size: int | None = None,
+    hash_algorithm: str | None = None,
+    expected_digest: str | None = None,
+) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.unlink(missing_ok=True)
 
+    digest_hasher = None
+    if expected_digest is not None:
+        if not hash_algorithm:
+            raise RuntimeError("Manifest provides a digest but no hash algorithm.")
+        try:
+            digest_hasher = hashlib.new(hash_algorithm)
+        except ValueError as exc:
+            raise RuntimeError(f"Unsupported digest algorithm '{hash_algorithm}'.") from exc
+
+    size = 0
     with urlopen(url, timeout=DOWNLOAD_TIMEOUT_SECS) as response, open(dest, "wb") as out:
-        shutil.copyfileobj(response, out)
+        while True:
+            chunk = response.read(1 << 20)
+            if not chunk:
+                break
+            size += len(chunk)
+            out.write(chunk)
+            if digest_hasher is not None:
+                digest_hasher.update(chunk)
+
+    try:
+        if expected_size is not None and size != expected_size:
+            raise RuntimeError(
+                f"Downloaded size mismatch for {url}: expected {expected_size}, got {size}."
+            )
+        if digest_hasher is not None and expected_digest is not None:
+            actual_digest = digest_hasher.hexdigest()
+            if actual_digest.lower() != str(expected_digest).lower():
+                raise RuntimeError(
+                    f"Downloaded digest mismatch for {url}: expected {expected_digest}, "
+                    f"got {actual_digest}."
+                )
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
 
 
 def extract_archive(

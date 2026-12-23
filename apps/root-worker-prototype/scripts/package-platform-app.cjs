@@ -88,6 +88,8 @@ function buildElectronPackagerArgs({
     "--overwrite",
     "--ignore=^/dist-app($|/)",
     "--ignore=^/dist-package-resources($|/)",
+    "--ignore=^/dist-capsule-payload($|/)",
+    "--ignore=^/dist-seed-capsule($|/)",
     `--icon=${APP_ICON_BASE_PATH}`,
     "--no-prune",
     `--extra-resource=${path.relative(cwd, binResourceDir)}`,

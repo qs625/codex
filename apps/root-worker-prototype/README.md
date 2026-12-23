@@ -45,6 +45,10 @@ pnpm --filter @my-codex/root-worker-prototype package:win
 pnpm --filter @my-codex/root-worker-prototype package:linux
 ```
 
+Those two scripts shell out through the internal `rtk` wrapper (`rtk pnpm ...`)
+to run the renderer build and `@electron/packager`, so `rtk` must be on `PATH`
+in addition to `pnpm` and Cargo.
+
 The macOS package is a stable, read-only outer app whose entrypoint is
 `Contents/MacOS/MorpheusLauncher`. The outer app also contains a complete,
 signed Seed Runtime Capsule under `Contents/Resources/seed-capsule`; that
