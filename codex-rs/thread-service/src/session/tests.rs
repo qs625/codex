@@ -14,7 +14,6 @@ use crate::config::test_config;
 use crate::runtime_shell_model::default_user_shell;
 use crate::session::history_test_support::SessionHistoryTestSupport;
 use crate::session::history_test_support::SessionStateHistoryTestSupport;
-use crate::test_support::models_manager_with_provider;
 use approval_service::network::NetworkApprovalService;
 use approval_service_api::SessionNetworkApprovalApi;
 use context_manager::ContextualUserFragment;

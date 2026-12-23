@@ -11,8 +11,6 @@ use config_service::SessionConfigOverlay;
 use config_service::build_effective_session_config_from_session_overlay;
 use config_service::build_per_turn_config_from_session_overlay;
 use exec_server_api::ExecEnvironment;
-use model_service_api::ListModelsRequest;
-use model_service_api::ModelCatalogRefresh;
 use model_service_api::ModelProviderFactory;
 use model_service_api::PreparedModelProviderRequest;
 use model_service_api::ProviderCapabilities;
@@ -21,7 +19,6 @@ use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::SharedModelServiceApi;
 use protocol::SessionId;
 use protocol::models::AdditionalPermissionProfile;
-use protocol::openai_models::ModelPreset;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TurnEnvironmentSelection;
 use skill_service_api::SkillLoadOutcome;
@@ -141,8 +138,8 @@ pub(crate) fn skill_cache_needs_per_turn_clear(
 pub(crate) enum TurnContextPurpose {
     /// A real turn (turn/start, compact, goal continuation, startup prewarm,
     /// tasks). It is fed to `build_initial_context`, executed, or persisted, so
-    /// it needs the full skill scan, agent-role refresh, `list_models`,
-    /// agent-role merge and derived developer instructions.
+    /// it needs the full skill scan, agent-role refresh, agent-role merge and
+    /// derived developer instructions.
     Interactive,
     /// A throwaway context built only to reconstruct a resumed/forked thread's
     /// rollout history. It is consumed solely for `truncation_policy` and the
@@ -675,16 +672,8 @@ impl TurnContext {
         let features = self.features.clone();
         let prepared_model_provider_request = prepare_model_provider_request(&self.provider).await;
         let provider_capabilities = prepared_model_provider_request.capabilities;
-        let available_models = model_service
-            .list_models(ListModelsRequest {
-                include_hidden: true,
-                refresh: ModelCatalogRefresh::OnlineIfUncached,
-            })
-            .await
-            .unwrap_or_default();
         let tools_config = ToolsConfig::new(&ToolsConfigParams {
             model_info: &model_info,
-            available_models: &available_models,
             features: &features,
             provider_capabilities,
             image_generation_available: image_generation_available(
@@ -695,23 +684,12 @@ impl TurnContext {
             web_search_mode_explicitly_configured: self
                 .config
                 .web_search_mode_explicitly_configured,
-            session_source: self.session_source.clone(),
-            permission_profile: &self.permission_profile,
-            windows_sandbox_level: self.windows_sandbox_level,
         })
         .with_unified_exec_shell_mode(self.tools_config.unified_exec_shell_mode.clone())
         .with_web_search_config(self.tools_config.web_search_config.clone())
         .with_allow_login_shell(self.tools_config.allow_login_shell)
         .with_environment_mode(self.tools_config.environment_mode)
-        .with_spawn_agent_usage_hint(config.multi_agent_v2.usage_hint_enabled)
-        .with_spawn_agent_usage_hint_text(config.multi_agent_v2.usage_hint_text.clone())
-        .with_hide_spawn_agent_metadata(config.multi_agent_v2.hide_spawn_agent_metadata)
-        .with_multi_agent_v2_non_code_mode_only(config.multi_agent_v2.non_code_mode_only)
-        .with_goal_tools_allowed(self.tools_config.goal_tools)
-        .with_max_concurrent_threads_per_session(Some(
-            config.multi_agent_v2.max_concurrent_threads_per_session,
-        ))
-        .with_agent_tool_patterns(config.agent_tool_patterns.clone());
+        .with_goal_tools_allowed(self.tools_config.goal_tools);
 
         Self {
             session: self.session.clone(),
@@ -940,7 +918,6 @@ impl Session {
         main_execve_wrapper_exe: Option<&PathBuf>,
         per_turn_config: Config,
         model_info: ModelInfo,
-        available_models: &[ModelPreset],
         network: Option<SharedNetworkProxyRuntime>,
         environments: ResolvedTurnEnvironments,
         cwd: AbsolutePathBuf,
@@ -977,7 +954,6 @@ impl Session {
         let tools_started = timings.as_ref().map(|_| std::time::Instant::now());
         let tools_config = ToolsConfig::new(&ToolsConfigParams {
             model_info: &model_info,
-            available_models,
             features: &per_turn_config.features,
             provider_capabilities,
             image_generation_available: image_generation_available(
@@ -987,9 +963,6 @@ impl Session {
             web_search_mode: Some(per_turn_config.web_search_mode.value()),
             web_search_mode_explicitly_configured: per_turn_config
                 .web_search_mode_explicitly_configured,
-            session_source: session_source.clone(),
-            permission_profile: &session_configuration.permission_profile(),
-            windows_sandbox_level: session_configuration.windows_sandbox_level,
         })
         .with_unified_exec_shell_mode_for_session(
             user_shell.shell_type.tool_user_shell_type(),
@@ -1001,17 +974,7 @@ impl Session {
         .with_environment_mode(ToolEnvironmentMode::from_count(
             environments.turn_environments.len(),
         ))
-        .with_spawn_agent_usage_hint(per_turn_config.multi_agent_v2.usage_hint_enabled)
-        .with_spawn_agent_usage_hint_text(per_turn_config.multi_agent_v2.usage_hint_text.clone())
-        .with_hide_spawn_agent_metadata(per_turn_config.multi_agent_v2.hide_spawn_agent_metadata)
-        .with_multi_agent_v2_non_code_mode_only(per_turn_config.multi_agent_v2.non_code_mode_only)
-        .with_goal_tools_allowed(goal_tools_supported)
-        .with_max_concurrent_threads_per_session(Some(
-            per_turn_config
-                .multi_agent_v2
-                .max_concurrent_threads_per_session,
-        ))
-        .with_agent_tool_patterns(per_turn_config.agent_tool_patterns.clone());
+        .with_goal_tools_allowed(goal_tools_supported);
         if let (Some(timings), Some(started)) = (timings, tools_started) {
             timings.turn_tools_config = Some(started.elapsed());
         }
@@ -1416,10 +1379,9 @@ impl Session {
         // The throwaway reconstruction context built while restoring a
         // resumed/forked thread passes `Reconstruction`: it is consumed solely
         // for `truncation_policy` and the recorded model slug (plus `sub_id` for
-        // events), so the cold skill scan and the `list_models` catalog — both
-        // of which
-        // only feed values this context never reads — are skipped. Real turns
-        // and the startup prewarm always pass `Interactive`.
+        // events), so the cold skill scan — which only feeds values this context
+        // never reads — is skipped. Real turns and the startup prewarm always
+        // pass `Interactive`.
         purpose: TurnContextPurpose,
     ) -> Arc<TurnContext> {
         let interactive = purpose == TurnContextPurpose::Interactive;
@@ -1447,26 +1409,6 @@ impl Session {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), model_info_started) {
             timings.turn_model_info = Some(started.elapsed());
         }
-        // Reconstruction discards `available_models` (only read by `ToolsConfig`),
-        // so skip the catalog scan. Real turns keep the full path unchanged.
-        let available_models = if interactive {
-            let list_models_started = timings.as_ref().map(|_| std::time::Instant::now());
-            let available_models = self
-                .services
-                .model_service
-                .list_models(ListModelsRequest {
-                    include_hidden: true,
-                    refresh: ModelCatalogRefresh::Offline,
-                })
-                .await
-                .unwrap_or_default();
-            if let (Some(timings), Some(started)) = (timings.as_deref_mut(), list_models_started) {
-                timings.turn_list_models = Some(started.elapsed());
-            }
-            available_models
-        } else {
-            Vec::new()
-        };
         let skills_started = timings.as_ref().map(|_| std::time::Instant::now());
         let skills_input = crate::build_skill_service_input_from_config(&per_turn_config);
         let fs = primary_turn_environment
@@ -1509,7 +1451,6 @@ impl Session {
             self.services.main_execve_wrapper_exe.as_ref(),
             per_turn_config,
             model_info,
-            &available_models,
             self.services
                 .network_proxy
                 .as_ref()

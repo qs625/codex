@@ -9,11 +9,8 @@ use model_service_api::ProviderCapabilities;
 use model_service_api::WebSearchContentCapability;
 use pretty_assertions::assert_eq;
 use protocol::config_types::WebSearchMode;
-use protocol::config_types::WindowsSandboxLevel;
-use protocol::models::PermissionProfile;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::WebSearchToolType;
-use protocol::protocol::SessionSource;
 use serde_json::json;
 use std::collections::BTreeMap;
 use tool_config::ToolsConfigParams;
@@ -23,18 +20,13 @@ fn hosted_model_tool_specs_exclude_native_image_generation() {
     let mut features = Features::with_defaults();
     features.enable(Feature::ImageGeneration);
     let model_info = model_info();
-    let available_models = Vec::new();
     let config = ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
-        available_models: &available_models,
         features: &features,
         provider_capabilities: ProviderCapabilities::default(),
         image_generation_available: false,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: false,
-        session_source: SessionSource::Cli,
-        permission_profile: &PermissionProfile::Disabled,
-        windows_sandbox_level: WindowsSandboxLevel::Disabled,
     });
 
     assert_eq!(
@@ -54,10 +46,8 @@ fn unavailable_image_generation_does_not_remove_hosted_web_search() {
     let mut features = Features::with_defaults();
     features.enable(Feature::ImageGeneration);
     let model_info = model_info();
-    let available_models = Vec::new();
     let config = ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
-        available_models: &available_models,
         features: &features,
         provider_capabilities: ProviderCapabilities {
             image_generation: false,
@@ -66,9 +56,6 @@ fn unavailable_image_generation_does_not_remove_hosted_web_search() {
         image_generation_available: false,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: false,
-        session_source: SessionSource::Cli,
-        permission_profile: &PermissionProfile::Disabled,
-        windows_sandbox_level: WindowsSandboxLevel::Disabled,
     });
 
     assert_eq!(
@@ -167,10 +154,8 @@ fn unavailable_hosted_web_search_does_not_remove_non_hosted_search_tool() {
     features.enable(Feature::ToolSearch);
     let mut model_info = model_info();
     model_info.supports_search_tool = true;
-    let available_models = Vec::new();
     let config = ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
-        available_models: &available_models,
         features: &features,
         provider_capabilities: ProviderCapabilities {
             hosted_web_search: HostedWebSearchCapability::Unavailable,
@@ -180,9 +165,6 @@ fn unavailable_hosted_web_search_does_not_remove_non_hosted_search_tool() {
         image_generation_available: false,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: false,
-        session_source: SessionSource::Cli,
-        permission_profile: &PermissionProfile::Disabled,
-        windows_sandbox_level: WindowsSandboxLevel::Disabled,
     });
 
     assert!(hosted_model_tool_specs(&config).is_empty());
@@ -192,10 +174,8 @@ fn unavailable_hosted_web_search_does_not_remove_non_hosted_search_tool() {
 #[test]
 fn explicit_unavailable_hosted_web_search_is_recorded_for_local_rejection() {
     let model_info = model_info();
-    let available_models = Vec::new();
     let config = ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
-        available_models: &available_models,
         features: &Features::with_defaults(),
         provider_capabilities: ProviderCapabilities {
             hosted_web_search: HostedWebSearchCapability::Unavailable,
@@ -205,9 +185,6 @@ fn explicit_unavailable_hosted_web_search_is_recorded_for_local_rejection() {
         image_generation_available: false,
         web_search_mode: Some(WebSearchMode::Live),
         web_search_mode_explicitly_configured: true,
-        session_source: SessionSource::Cli,
-        permission_profile: &PermissionProfile::Disabled,
-        windows_sandbox_level: WindowsSandboxLevel::Disabled,
     });
 
     assert!(hosted_model_tool_specs(&config).is_empty());
@@ -313,10 +290,8 @@ fn web_search_tools_config(
     let features = Features::with_defaults();
     let mut model_info = model_info();
     model_info.web_search_tool_type = model_preference;
-    let available_models = Vec::new();
     ToolsConfig::new(&ToolsConfigParams {
         model_info: &model_info,
-        available_models: &available_models,
         features: &features,
         provider_capabilities: ProviderCapabilities {
             web_search_content: provider_capability,
@@ -325,9 +300,6 @@ fn web_search_tools_config(
         image_generation_available: false,
         web_search_mode,
         web_search_mode_explicitly_configured: false,
-        session_source: SessionSource::Cli,
-        permission_profile: &PermissionProfile::Disabled,
-        windows_sandbox_level: WindowsSandboxLevel::Disabled,
     })
 }
 
