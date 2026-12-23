@@ -1920,3 +1920,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 1277106771202（@ bc56d71de5，T66-114）succeeded 371s。
 - T66-113（owner_dev_2，fix/t67-electron-lifecycle @ cf892dd027）刚开工（之前只读代码），方案已确认：P1-1 gracefulShutdownAppServer 失败复位、P1-2 before-quit dispose 后移、P2-5 appServerClient child error、P2-6 stopRootWorkerDirectChildrenOnce 顺序调整。
 - 当前在途：T66-113（dev_2）。dev_3/4/5 空闲。Capsule 64 已 select（revision 550291，@ 8796379a67）不含 T66-107/111/114/115。等 T66-113 合并后触发 Capsule 65 并重启交付。
+
+## 2026-12-24 02:40–02:55 main CI 1277150476546 失败（T66-111 引入 begin_with transaction depth）；派 T66-118 修复；T66-116 审计完成；派 T66-119
+- main CI 1277150476546（@ c5542a8016，T66-115）Thread service lib tests failed：agent::control::tests::retained_native_resume_close_race_preserves_existing_owner_without_revival panic at control_tests.rs:1739 flush_rollout → "failed to update thread metadata: attempted to call begin_with at non-zero transaction depth"（sqlx-sqlite InvalidSavePointStatement）。分析：T66-105/T66-111 的 pool.begin_with("BEGIN IMMEDIATE") 在事务错误/取消（测试 timeout(5s) 包 resume）后连接 transaction_depth 残留 >0 回池被后续 begin_with 拒绝；或 drop 异步 rollback/COMMIT ack 丢失。其余 4 job succeeded。
+- 派 T66-118（owner_dev_3，fix/t67-begin-immediate-depth @ c5542a8016）：定位并确定性修复（begin_immediate 辅助检查 conn.is_in_transaction() 丢弃 poisoned 连接重试 / 显式 await rollback / 覆盖 memories、threads_agent_deletion 等 begin_with 调用点），补单测。
+- T66-116（owner_control_web 只读，/tmp/t66-116-report.md）：P1 0 项；P2-1 web.rs delete_instance 三次读（resolve_instance_id+instance_owner+get_instance）→ 单次 get_instance 分支；P2-2 get_instance 单行仍全量 list_instances → get_lark_profile；P2-3 mcp.rs register_handle 重连多读 identity → 传参；P2-4 lark_list_profiles_for_owner 双全表扫（低频）；P3 若干。T66-96 修复点无回归。→ 派 T66-119（owner_control_web，fix/t67-control-reads）。
+- 在途：T66-118（dev_3）、T66-119（owner_control_web）、T66-117（owner_dev_5 只读 app-server 审计）。owner_dev_2 空闲（T66-113 未完成？——T66-113 在途，owner_dev_2 fix/t67-electron-lifecycle @ cf892dd027 刚开工）。
+- 交付状态：运行仍是 Capsule 60；Capsule 64 已 select（revision 550291，@ 8796379a67）。等 T66-113/118/119/117 完成后合并、main CI 绿、触发 Capsule 65、重启并验收。
