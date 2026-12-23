@@ -97,17 +97,29 @@ internal fun connectedBackTarget(page: CompanionPage): CompanionPage? {
     return if (page == CompanionPage.Conversation) CompanionPage.Threads else null
 }
 
+/**
+ * Whether the connection state should keep showing the workspace.
+ *
+ * `Reconnecting` is a transient state where the ViewModel is retrying in the
+ * background; tearing the workspace down for it loses the page and selection.
+ * Only terminal states fall back to the connection screen.
+ */
+internal fun keepsWorkspace(connection: ConnectionState): Boolean {
+    return connection is ConnectionState.Connected ||
+        connection is ConnectionState.Reconnecting
+}
+
 @Composable
 fun CompanionApp(viewModel: CompanionViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var connectedPage by remember { mutableStateOf(CompanionPage.Threads) }
     val currentPage = resolveConnectedPage(connectedPage, state.selectedThreadId)
     LaunchedEffect(state.connection) {
-        if (state.connection !is ConnectionState.Connected) {
+        if (!keepsWorkspace(state.connection)) {
             connectedPage = CompanionPage.Threads
         }
     }
-    BackHandler(enabled = state.connection is ConnectionState.Connected && connectedBackTarget(currentPage) != null) {
+    BackHandler(enabled = keepsWorkspace(state.connection) && connectedBackTarget(currentPage) != null) {
         connectedBackTarget(currentPage)?.let { connectedPage = it }
     }
     Surface(
@@ -120,7 +132,7 @@ fun CompanionApp(viewModel: CompanionViewModel = viewModel()) {
                 .background(MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            if (state.connection !is ConnectionState.Connected) {
+            if (!keepsWorkspace(state.connection)) {
                 ConnectionScreen(
                     state = state,
                     modifier = Modifier.fillMaxSize(),
@@ -362,6 +374,7 @@ private fun WorkspaceScreen(
     var cwd by remember { mutableStateOf("") }
     val selectedTitle = state.selectedThread?.summary?.title
         ?: state.threads.firstOrNull { it.id == state.selectedThreadId }?.title
+    val reconnecting = state.connection as? ConnectionState.Reconnecting
     Column(modifier = modifier.fillMaxSize()) {
         AppChrome(
             title = if (page == CompanionPage.Conversation) selectedTitle ?: "Conversation" else "Morpheus",
@@ -375,6 +388,20 @@ private fun WorkspaceScreen(
             onRefresh = if (page == CompanionPage.Threads) onRefresh else null,
             onDisconnect = if (page == CompanionPage.Threads) onDisconnect else null,
         )
+        reconnecting?.let { connection ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.tertiaryContainer)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ConnectionStatusLine(
+                    "Reconnecting to ${connection.endpoint} (attempt ${connection.attempt})",
+                    MaterialTheme.colorScheme.tertiary,
+                )
+            }
+        }
         state.error?.let {
             Text(
                 text = it,
@@ -686,16 +713,6 @@ private fun ConversationRow(
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
 ) {
-    val toolPresentation = item.toolPresentation
-    if (toolPresentation != null) {
-        ToolConversationRow(
-            item = item,
-            presentation = toolPresentation,
-            expanded = expanded,
-            onToggleExpanded = onToggleExpanded,
-        )
-        return
-    }
     val isUser = item.type == "userMessage"
     Row(
         Modifier.fillMaxWidth(),
@@ -773,72 +790,6 @@ internal fun messageBodyPreview(text: String): MessageBodyPreview {
 
 internal fun visibleMessageBodyText(text: String, expanded: Boolean): String {
     return if (expanded) text else messageBodyPreview(text).text
-}
-
-@Composable
-private fun ToolConversationRow(
-    item: ConversationItem,
-    presentation: ToolPresentation,
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Start,
-    ) {
-        Surface(
-            tonalElevation = 1.dp,
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth(0.96f),
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.clickable(onClick = onToggleExpanded),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            item.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        SelectableTextBlock(
-                            text = presentation.summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = if (expanded) Int.MAX_VALUE else 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    presentation.status?.let { status ->
-                        StatusPill(status)
-                    }
-                    TextButton(onClick = onToggleExpanded) {
-                        Text(if (expanded) "Hide" else "Details")
-                    }
-                }
-                if (expanded) {
-                    Spacer(Modifier.height(10.dp))
-                    DetailBlock(
-                        "Details",
-                        presentation.details,
-                        truncated = presentation.detailsIsTruncated,
-                    )
-                    if (presentation.outputLabel != null) {
-                        Spacer(Modifier.height(10.dp))
-                        DetailBlock(
-                            presentation.outputLabel,
-                            if (presentation.outputIsEmpty) "No output" else presentation.output.orEmpty(),
-                            monospace = true,
-                            truncated = presentation.outputIsTruncated,
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

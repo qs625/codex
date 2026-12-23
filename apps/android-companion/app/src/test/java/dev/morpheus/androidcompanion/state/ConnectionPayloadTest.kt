@@ -43,6 +43,26 @@ class ConnectionPayloadTest {
     }
 
     @Test
+    fun uriQueryDecodingKeepsPlusLiteralAndDecodesPercentEscapes() {
+        assertEquals("a+b", decodeQueryComponent("a+b"))
+        assertEquals("a+b", decodeQueryComponent("a%2Bb"))
+        assertEquals("a b", decodeQueryComponent("a%20b"))
+        assertEquals("100%", decodeQueryComponent("100%"))
+        assertEquals("ws://host:8910", decodeQueryComponent("ws%3A%2F%2Fhost%3A8910"))
+    }
+
+    @Test
+    fun uriPayloadPreservesPlusInToken() {
+        val payload = (
+            parseConnectionPayload(
+                "morpheus://connect?endpoint=ws%3A%2F%2Fhost%3A8910&token=a+b%2Bc",
+            ) as ConnectionPayloadParseResult.Success
+            ).payload
+        assertEquals("ws://host:8910", payload.endpoint)
+        assertEquals("a+b+c", payload.token)
+    }
+
+    @Test
     fun trimsEmptyTokensFromJsonPayload() {
         val result = parseConnectionPayload(
             """{"type":"morpheus.androidConnection","version":1,"endpoint":"ws://host:8910","token":"   "}""",

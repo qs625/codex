@@ -1,5 +1,6 @@
 package dev.morpheus.androidcompanion.ui
 
+import dev.morpheus.androidcompanion.state.ConnectionState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,15 @@ class MessageBodyPreviewTest {
     fun connectedBackOnlyConsumesConversationDetail() {
         assertEquals(CompanionPage.Threads, connectedBackTarget(CompanionPage.Conversation))
         assertEquals(null, connectedBackTarget(CompanionPage.Threads))
+    }
+
+    @Test
+    fun reconnectingKeepsWorkspaceWhileTerminalStatesReturnToConnection() {
+        assertTrue(keepsWorkspace(ConnectionState.Connected("ws://host:8910")))
+        assertTrue(keepsWorkspace(ConnectionState.Reconnecting("ws://host:8910", attempt = 2)))
+        assertEquals(false, keepsWorkspace(ConnectionState.Disconnected))
+        assertEquals(false, keepsWorkspace(ConnectionState.Connecting))
+        assertEquals(false, keepsWorkspace(ConnectionState.Failed("boom")))
     }
 
     @Test

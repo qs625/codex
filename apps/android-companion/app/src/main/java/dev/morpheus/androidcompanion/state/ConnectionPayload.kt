@@ -1,8 +1,6 @@
 package dev.morpheus.androidcompanion.state
 
 import java.net.URI
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -167,6 +165,36 @@ private fun parseQueryParams(query: String): Map<String, String> {
     }.toMap()
 }
 
+/**
+ * RFC 3986 percent-decoding for URI query values.
+ *
+ * Unlike `URLDecoder.decode` (which implements
+ * `application/x-www-form-urlencoded`), a literal `+` is kept as `+`; only
+ * `%XX` escapes are decoded. A bare `%` or a malformed escape is preserved
+ * verbatim rather than throwing.
+ */
+internal fun decodeQueryComponent(value: String): String {
+    if ('%' !in value) return value
+    val bytes = java.io.ByteArrayOutputStream(value.length)
+    var index = 0
+    while (index < value.length) {
+        val char = value[index]
+        if (char == '%' && index + 2 < value.length) {
+            val high = Character.digit(value[index + 1], 16)
+            val low = Character.digit(value[index + 2], 16)
+            if (high >= 0 && low >= 0) {
+                bytes.write((high shl 4) or low)
+                index += 3
+                continue
+            }
+        }
+        val encoded = char.toString().toByteArray(Charsets.UTF_8)
+        bytes.write(encoded, 0, encoded.size)
+        index += 1
+    }
+    return String(bytes.toByteArray(), Charsets.UTF_8)
+}
+
 private fun decode(value: String): String {
-    return URLDecoder.decode(value, StandardCharsets.UTF_8.name())
+    return decodeQueryComponent(value)
 }
