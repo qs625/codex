@@ -642,7 +642,8 @@ test("actual normal-quit rejection after fatal latch cannot reopen restoration o
   const end = source.indexOf("\nfunction browserPanelForEvent", start);
   vm.runInContext(source.slice(start, end), context);
   app.emit("before-quit", { preventDefault() {} });
-  await Promise.resolve();
+  // The helper/proxy stops are awaited before the app-server stop is reached.
+  for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve));
   const attempt = context.directChildrenStop;
   assert(attempt);
   context.fatalPayloadExitRequested = true;
