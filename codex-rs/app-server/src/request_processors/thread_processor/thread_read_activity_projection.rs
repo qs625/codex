@@ -6426,7 +6426,7 @@ mod turns_projection_cost_tests {
             match parsed.item {
                 RolloutItem::SessionMeta(meta) => {
                     if real_thread_id.is_none() {
-                        real_thread_id = ThreadId::from_string(&meta.meta.id.to_string()).ok();
+                        real_thread_id = Some(meta.meta.id);
                     }
                     items.push(RolloutItem::SessionMeta(meta));
                 }
@@ -6543,7 +6543,7 @@ mod turns_projection_cost_tests {
                 if let RolloutItem::SessionMeta(meta) = &parsed.item
                     && real_thread_id.is_none()
                 {
-                    real_thread_id = ThreadId::from_string(&meta.meta.id.to_string()).ok();
+                    real_thread_id = Some(meta.meta.id);
                 }
                 items.push(parsed.item);
             }

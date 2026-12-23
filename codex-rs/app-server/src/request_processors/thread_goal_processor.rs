@@ -162,10 +162,8 @@ impl ThreadGoalRequestProcessor {
         if let Some(objective) = objective {
             validate_thread_goal_objective(objective).map_err(invalid_request)?;
         }
-        if objective.is_some() || params.token_budget.is_some() {
-            validate_thread_goal_budget(params.token_budget.flatten())
-                .map_err(|err| invalid_request(err.to_string()))?;
-        }
+        validate_thread_goal_budget(params.token_budget.flatten())
+            .map_err(|err| invalid_request(err.to_string()))?;
 
         if is_live
             && let Err(err) = self

@@ -831,31 +831,14 @@ impl ThreadRequestProcessor {
                         "ephemeral threads do not support includeTurns".to_string(),
                     ));
                 }
-                let runtime_view = match self
+                let (thread, effective_init_context) = self
                     .project_runtime_thread_for_read(
                         thread_id,
                         live_snapshot,
                         /*include_turns*/ true,
                         timings,
                     )
-                    .await
-                {
-                    Ok(view) => view,
-                    Err(ThreadReadViewError::InvalidRequest(message))
-                        if Self::is_include_turns_unavailable_before_first_user_message(
-                            &message,
-                        ) =>
-                    {
-                        None
-                    }
-                    Err(err) => return Err(err),
-                };
-                let (thread, effective_init_context) = runtime_view.unwrap_or_else(|| {
-                    (
-                        build_thread_from_live_snapshot(thread_id, live_snapshot),
-                        None,
-                    )
-                });
+                    .await?;
                 ThreadReadView {
                     thread,
                     persisted_items: None,
@@ -874,15 +857,9 @@ impl ThreadRequestProcessor {
                 )));
             }
         } else if let Some(live_snapshot) = live_snapshot.as_ref() {
-            let runtime_view = self
+            let (thread, effective_init_context) = self
                 .project_runtime_thread_for_read(thread_id, live_snapshot, include_turns, timings)
                 .await?;
-            let (thread, effective_init_context) = runtime_view.unwrap_or_else(|| {
-                (
-                    build_thread_from_live_snapshot(thread_id, live_snapshot),
-                    None,
-                )
-            });
             ThreadReadView {
                 thread,
                 persisted_items: None,
@@ -1031,10 +1008,6 @@ impl ThreadRequestProcessor {
             runtime_status,
             has_live_in_progress_turn,
         )
-    }
-
-    fn is_include_turns_unavailable_before_first_user_message(message: &str) -> bool {
-        message.contains("includeTurns is unavailable before first user message")
     }
 
     pub(super) async fn active_in_progress_turn_snapshot(
@@ -1204,7 +1177,7 @@ impl ThreadRequestProcessor {
         live_snapshot: &thread_service_api::LiveThreadSnapshot,
         include_turns: bool,
         timings: &mut ThreadReadTimings,
-    ) -> Result<Option<(Thread, Option<EffectiveInitContext>)>, ThreadReadViewError> {
+    ) -> Result<(Thread, Option<EffectiveInitContext>), ThreadReadViewError> {
         let display_snapshot_started = timings.trace_enabled.then(std::time::Instant::now);
         let mut display_snapshot = self
             .live_thread_history
@@ -1296,7 +1269,7 @@ impl ThreadRequestProcessor {
             &mut thread,
         )
         .await;
-        Ok(Some((thread, effective_init_context)))
+        Ok((thread, effective_init_context))
     }
 
     async fn reconcile_persisted_lifecycle_status(
