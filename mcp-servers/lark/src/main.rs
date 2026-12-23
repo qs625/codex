@@ -111,7 +111,7 @@ where
         }
     }
     match env {
-        Ok(value) if !value.trim().is_empty() => value,
+        Some(value) if !value.trim().is_empty() => value,
         _ => DEFAULT_LISTEN.to_string(),
     }
 }

@@ -16,7 +16,7 @@ fn temp_home(label: &str) -> std::path::PathBuf {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(Duration::as_nanos)
+            .map(|elapsed| elapsed.as_nanos())
             .unwrap_or_default()
     ));
     std::fs::create_dir_all(&dir).expect("create temp home");
