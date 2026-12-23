@@ -1,6 +1,7 @@
 #![feature(rustc_private)]
 
 mod comment_parser;
+mod workspace_crates;
 
 extern crate rustc_ast;
 extern crate rustc_errors;
@@ -30,6 +31,7 @@ use rustc_span::Span;
 
 use crate::comment_parser::parse_argument_comment;
 use crate::comment_parser::parse_argument_comment_prefix;
+use crate::workspace_crates::is_workspace_crate_name;
 
 dylint_linting::dylint_library!();
 
@@ -250,14 +252,6 @@ fn is_meaningful_parameter_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('_')
 }
 
-fn is_workspace_crate_name(name: &str) -> bool {
-    name.starts_with("codex_")
-        || matches!(
-            name,
-            "app_test_support" | "core_test_support" | "mcp_test_support"
-        )
-}
-
 #[test]
 fn ui() {
     dylint_testing::ui_test(env!("CARGO_PKG_NAME"), "ui");
@@ -265,9 +259,13 @@ fn ui() {
 
 #[test]
 fn workspace_crate_filter_accepts_first_party_names_only() {
-    assert!(is_workspace_crate_name("codex_core"));
-    assert!(is_workspace_crate_name("codex_tui"));
+    // Crate names in `codex-rs` no longer carry a `codex_` prefix; the filter
+    // has to recognise the current first-party names.
+    assert!(is_workspace_crate_name("app_server"));
+    assert!(is_workspace_crate_name("state"));
+    assert!(is_workspace_crate_name("thread_service"));
     assert!(is_workspace_crate_name("core_test_support"));
     assert!(!is_workspace_crate_name("std"));
     assert!(!is_workspace_crate_name("tokio"));
+    assert!(!is_workspace_crate_name("serde"));
 }
