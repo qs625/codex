@@ -26,7 +26,7 @@ impl StateRuntime {
             return Ok(());
         }
 
-        let mut tx = self.logs_pool.begin().await?;
+        let mut tx = begin_deferred(&self.logs_pool).await?;
         let mut builder = QueryBuilder::<Sqlite>::new(
             "INSERT INTO logs (ts, ts_nanos, level, target, feedback_log_body, thread_id, process_uuid, module_path, file, line, estimated_bytes) ",
         );
@@ -330,7 +330,7 @@ WHERE id IN (
         &self,
         cutoff_ts: i64,
     ) -> anyhow::Result<()> {
-        let mut tx = self.logs_pool.begin().await?;
+        let mut tx = begin_deferred(&self.logs_pool).await?;
         reclaim_dead_threadless_process_partitions(&mut tx, cutoff_ts).await?;
         tx.commit().await?;
         Ok(())

@@ -27,7 +27,7 @@ impl StateRuntime {
         if thread_ids.is_empty() {
             anyhow::bail!("agent deletion subtree must not be empty");
         }
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut transaction = begin_immediate(&self.pool).await?;
         let mut existing_states = Vec::new();
         for thread_id in thread_ids {
             if let Some(state) = sqlx::query_scalar::<_, String>(
@@ -88,7 +88,7 @@ impl StateRuntime {
         {
             return Ok(AgentDeletionAdmission::Conflict);
         }
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut transaction = begin_immediate(&self.pool).await?;
         for thread_id in expanded_thread_ids {
             let existing_state = sqlx::query_scalar::<_, String>(
                 "SELECT state FROM agent_deletion_states WHERE thread_id = ?",
@@ -136,7 +136,7 @@ impl StateRuntime {
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>();
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = begin_deferred(&self.pool).await?;
         let updated_at_ms = Utc::now().timestamp_millis();
         for chunk in thread_ids.chunks(AGENT_DELETION_STATES_UPSERT_CHUNK_SIZE) {
             let mut builder = QueryBuilder::<Sqlite>::new(
@@ -166,7 +166,7 @@ ON CONFLICT(thread_id) DO UPDATE SET
         &self,
         thread_ids: &[ThreadId],
     ) -> anyhow::Result<()> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = begin_deferred(&self.pool).await?;
         for thread_id in thread_ids {
             sqlx::query("DELETE FROM agent_deletion_states WHERE thread_id = ?")
                 .bind(thread_id.to_string())
