@@ -81,4 +81,14 @@ test("isSameOrDescendantDirectory keeps watches scoped to the root", () => {
     isSameOrDescendantDirectory(root, path.resolve("workspace-sibling")),
     false,
   );
+  // A child whose name merely starts with `..` is still inside the root.
+  assert.equal(
+    isSameOrDescendantDirectory(root, path.join(root, "..cache", "x")),
+    true,
+  );
+  assert.equal(isSameOrDescendantDirectory(root, path.dirname(root)), false);
+  assert.equal(
+    isSameOrDescendantDirectory(root, path.resolve("../outside")),
+    false,
+  );
 });

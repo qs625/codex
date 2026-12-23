@@ -185,6 +185,7 @@ const {
 } = require("./localFileFallback.cjs");
 const {
   buildPdfPreview,
+  createPdfPreviewTargetRegistry,
   FILE_PREVIEW_PROTOCOL,
 } = require("./localFilePreview.cjs");
 const {
@@ -824,7 +825,7 @@ let projectTaskStore = null;
 // Lazily opened client-owned schedule store (its own SQLite file under
 // userData; never app-server state). Schedules persist across App restarts.
 let scheduleStore = null;
-const localFilePreviewTargetsByToken = new Map();
+const localFilePreviewTargetsByToken = createPdfPreviewTargetRegistry();
 const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({
   protocolName: FILE_PREVIEW_PROTOCOL,
 });

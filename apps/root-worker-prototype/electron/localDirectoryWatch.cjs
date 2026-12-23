@@ -51,7 +51,9 @@ function createBackendDirectoryWatchManager({ request }) {
         return inFlight;
       }
       const serverWatchId = serverWatchIdFor(watchId, resolved);
-      const registration = (async () => {
+      let settled = false;
+      let registration;
+      registration = (async () => {
         try {
           // A registration that straddles a reconnect would land on the old
           // connection, so retry on the new one instead of caching a stale id.
@@ -95,10 +97,19 @@ function createBackendDirectoryWatchManager({ request }) {
             return;
           }
         } finally {
-          pending.delete(resolved);
+          settled = true;
+          // Only clear our own entry: `close()` clears the map and a later
+          // `addDirectory` for the same path may have installed a new one.
+          if (registration && pending.get(resolved) === registration) {
+            pending.delete(resolved);
+          }
         }
       })();
-      pending.set(resolved, registration);
+      // If the body settled synchronously (e.g. a synchronous request throw),
+      // do not leave an already-resolved promise in the map.
+      if (!settled) {
+        pending.set(resolved, registration);
+      }
       return registration;
     }
 

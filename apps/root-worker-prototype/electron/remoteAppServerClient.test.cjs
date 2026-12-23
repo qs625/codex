@@ -276,3 +276,35 @@ test("remote client surfaces JSON-RPC errors with the same shape as the local cl
     return true;
   });
 });
+
+test("remote client rejects ready once and closes the socket on initialize timeout", async (t) => {
+  const fake = startFakeWebSocketServer({
+    onConnection(connection) {
+      connection.onMessage((message) => {
+        // Never answer `initialize`, so the client times out.
+        if (message.method === "initialize") {
+          return;
+        }
+        if (typeof message.method === "string" && message.id !== undefined) {
+          connection.sendJson({ id: message.id, result: {} });
+        }
+      });
+    },
+  });
+  const port = await fake.listen();
+  t.after(() => fake.close());
+  const client = new RemoteAppServerClient({
+    threadId: "cloud-6",
+    wsUrl: `ws://127.0.0.1:${port}`,
+    authToken: "ticket",
+    autoStart: false,
+    initializeTimeoutMs: 40,
+  });
+  await client.start();
+  await assert.rejects(client.ready(), (error) => {
+    assert.equal(error.connectionCode, "initialize_timeout");
+    return true;
+  });
+  assert.equal(client.initialized, false);
+  await waitFor(() => !client.status.connected);
+});

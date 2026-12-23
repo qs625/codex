@@ -230,16 +230,21 @@ class RemoteAppServerClient extends EventEmitter {
   }
 
   async initialize() {
+    const initialSocket = this.socket;
     const timer = setTimeout(() => {
+      // An old timer from a previous connection must not touch the current
+      // ready promise, and a late timer after success must be a no-op.
+      const socket = this.socket;
+      if (!socket || socket !== initialSocket || this.initialized) {
+        return;
+      }
       const error = typedConnectionError(
         "initialize_timeout",
         "Timed out waiting for the remote app-server initialize response",
       );
-      this.readyReject(error);
-      const socket = this.socket;
-      if (socket) {
-        this.failConnection(socket, error, { closeSocket: true });
-      }
+      // `failConnection` rejects the ready promise once; do not reject it a
+      // second time here.
+      this.failConnection(socket, error, { closeSocket: true });
     }, this.initializeTimeoutMs);
     timer.unref?.();
     try {
@@ -256,7 +261,12 @@ class RemoteAppServerClient extends EventEmitter {
       this.emit("status", { ...this.status, initializeResult });
     } catch (error) {
       clearTimeout(timer);
-      this.readyReject(error instanceof Error ? error : new Error(String(error)));
+      // When the connection already failed, `failConnection` rejected the
+      // ready promise with the typed error; only reject here when the socket
+      // is still alive (e.g. a write failure or a JSON-RPC error response).
+      if (this.socket === initialSocket || this.stopping) {
+        this.readyReject(error instanceof Error ? error : new Error(String(error)));
+      }
     }
   }
 

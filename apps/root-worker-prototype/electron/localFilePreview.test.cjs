@@ -6,6 +6,7 @@ const path = require("node:path");
 const {
   buildPdfPreview,
   createPdfPreviewUrl,
+  createPdfPreviewTargetRegistry,
   pdfMimeForExtension,
 } = require("./localFilePreview.cjs");
 
@@ -33,6 +34,19 @@ test("buildPdfPreview returns bounded metadata and a preview protocol URL", () =
       url: "morpheus-file-preview://pdf/token-1/spec%20v1.PDF",
     },
   );
+});
+
+test("pdf preview token registry bounds entries with LRU eviction", () => {
+  const registry = createPdfPreviewTargetRegistry({ maxEntries: 2 });
+  registry.set("a", { path: "/a.pdf", mimeType: "application/pdf" });
+  registry.set("b", { path: "/b.pdf", mimeType: "application/pdf" });
+  // Touch `a` so `b` becomes the least recently used entry.
+  assert.equal(registry.get("a").path, "/a.pdf");
+  registry.set("c", { path: "/c.pdf", mimeType: "application/pdf" });
+  assert.equal(registry.size, 2);
+  assert.ok(registry.get("a"));
+  assert.equal(registry.get("b"), null);
+  assert.ok(registry.get("c"));
 });
 
 test("HTML read targets use host-issued opaque local document handles", () => {
