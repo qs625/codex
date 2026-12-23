@@ -316,6 +316,17 @@ namespace CodexInstaller
             out int lpBytesReturned,
             IntPtr lpOverlapped);
 
+        [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", SetLastError = true)]
+        private static extern bool DeviceIoControlOutput(
+            SafeFileHandle hDevice,
+            uint dwIoControlCode,
+            IntPtr lpInBuffer,
+            int nInBufferSize,
+            byte[] lpOutBuffer,
+            int nOutBufferSize,
+            out int lpBytesReturned,
+            IntPtr lpOverlapped);
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool RemoveDirectoryW(string lpPathName);
 
@@ -383,10 +394,10 @@ namespace CodexInstaller
 
                 byte[] reparseBuffer = new byte[MaximumReparseDataBufferSize];
                 int bytesReturned;
-                if (!DeviceIoControl(
+                if (!DeviceIoControlOutput(
                     handle,
                     FSCTL_GET_REPARSE_POINT,
-                    null,
+                    IntPtr.Zero,
                     0,
                     reparseBuffer,
                     reparseBuffer.Length,
@@ -402,6 +413,9 @@ namespace CodexInstaller
                     return null;
                 }
 
+                // REPARSE_DATA_BUFFER header is 8 bytes; MountPointReparseBuffer
+                // then stores SubstituteNameOffset/Length (8/10) and
+                // PrintNameOffset/Length (12/14), relative to PathBuffer (16).
                 string target = ReadReparseString(reparseBuffer, bytesReturned, 8, 10);
                 if (string.IsNullOrEmpty(target))
                 {
@@ -438,8 +452,13 @@ namespace CodexInstaller
 
         private static string ReadReparseString(byte[] buffer, int bufferLength, int offsetField, int lengthField)
         {
+            if (bufferLength > buffer.Length)
+            {
+                bufferLength = buffer.Length;
+            }
             int offset = ReadUInt16(buffer, offsetField);
             int length = ReadUInt16(buffer, lengthField);
+            length -= length % 2;
             int start = 16 + offset;
             if (length <= 0 || start < 16 || start + length > bufferLength)
             {
@@ -456,10 +475,10 @@ namespace CodexInstaller
 
         private static uint ReadUInt32(byte[] buffer, int offset)
         {
-            return (uint)(buffer[offset] |
-                (buffer[offset + 1] << 8) |
-                (buffer[offset + 2] << 16) |
-                (buffer[offset + 3] << 24));
+            return (uint)buffer[offset] |
+                ((uint)buffer[offset + 1] << 8) |
+                ((uint)buffer[offset + 2] << 16) |
+                ((uint)buffer[offset + 3] << 24);
         }
 
         private static void WriteUInt16(byte[] buffer, int offset, ushort value)
@@ -534,8 +553,16 @@ function Remove-JunctionOrDirectory {
         return
     }
 
-    if (-not (Test-Path -LiteralPath $Path)) {
+    try {
+        $attributes = [System.IO.File]::GetAttributes($Path)
+    } catch {
         return
+    }
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+        # An unknown reparse point (or one whose target could not be read)
+        # must never be removed recursively, because that can delete through
+        # it into the target directory.
+        throw "Refusing to remove non-junction reparse point at $Path."
     }
 
     Remove-Item -LiteralPath $Path -Recurse -Force
