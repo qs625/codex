@@ -197,7 +197,6 @@ function InspectorValueSection({
   title: string;
   value: unknown;
 }) {
-  const { t } = useI18n("inspect");
   const formatted = formatInspectorValue(value);
   const isEmptyObject =
     value != null &&
@@ -383,7 +382,6 @@ function BoundedValue({
   text: string;
   javascript?: boolean;
 }) {
-  const { t } = useI18n("inspect");
   const [fullOpen, setFullOpen] = useState(false);
   const display = useMemo(() => boundedInspectorText(text), [text]);
   const tokens = useMemo(() => javascript && !display.truncated ? inspectorJavaScriptTokens(display.preview) : null, [javascript, display.preview, display.truncated]);

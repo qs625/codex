@@ -12,14 +12,6 @@ export function inspectorCode(item: InspectableToolItem, parameters: unknown) {
   return typeof code === "string" ? code : null;
 }
 
-export function inspectorInputMayBeBounded(parameters: unknown) {
-  const value = objectOrNull(parameters);
-  // These producer fallbacks carry no completeness marker. Length cannot prove it.
-  return !!value && (
-    typeof value.unparsed === "string" || typeof value.input === "string"
-  );
-}
-
 export function inspectorCapturedPatch(item: InspectableToolItem, parameters: unknown) {
   if (item.type !== "builtinToolCall" || !["apply_patch", "functions.apply_patch"].includes(item.tool)) return null;
   const input = objectOrNull(parameters)?.input;
