@@ -226,6 +226,7 @@ declare global {
           | { type: "chatgptDeviceCode" },
       ) => Promise<unknown>;
       cancelAccountLogin: (payload: { loginId: string }) => Promise<unknown>;
+      logoutAccount: () => Promise<unknown>;
       listThreadProviders: (cwd?: string) => Promise<{
         data: Array<{
           id: string;

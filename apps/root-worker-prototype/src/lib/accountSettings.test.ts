@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   pendingLoginFromResponse,
   resolveOpenAiAuthState,
+  resolveOpenAiProviderAuthState,
 } from "./accountSettings";
 
 test("resolveOpenAiAuthState maps unauthenticated required account", () => {
@@ -28,7 +29,10 @@ test("resolveOpenAiAuthState maps authenticated api key and chatgpt accounts", (
 
   assert.equal(apiKey.status, "authenticated");
   assert.equal(apiKey.label, "API key connected");
+  assert.equal(apiKey.accountKind, "apiKey");
   assert.equal(chatgpt.status, "authenticated");
+  assert.equal(chatgpt.label, "Signed in");
+  assert.equal(chatgpt.accountKind, "chatgpt");
   assert.match(chatgpt.detail, /user@example.com/);
 });
 
@@ -85,6 +89,46 @@ test("resolveOpenAiAuthState keeps notRequired when no OpenAI account is needed,
   });
 
   assert.equal(state.status, "notRequired");
+});
+
+test("resolveOpenAiProviderAuthState shows a clear signed-out state in the OpenAI provider panel", () => {
+  const notRequired = resolveOpenAiProviderAuthState({
+    account: null,
+    requiresOpenaiAuth: false,
+  });
+  const required = resolveOpenAiProviderAuthState({
+    account: null,
+    requiresOpenaiAuth: true,
+  });
+
+  assert.equal(notRequired.status, "required");
+  assert.equal(notRequired.label, "Not signed in");
+  assert.equal(notRequired.accountKind, null);
+  assert.equal(required.status, "required");
+  assert.equal(required.label, "Not signed in");
+  assert.match(required.detail, /ChatGPT account or an OpenAI API key/);
+});
+
+test("resolveOpenAiProviderAuthState keeps expired and authenticated states unchanged", () => {
+  const expired = resolveOpenAiProviderAuthState({
+    account: { type: "chatgpt", email: "user@example.com", planType: "pro" },
+    requiresOpenaiAuth: true,
+    authFailure: { reason: "expired", message: "expired" },
+  });
+  const chatgpt = resolveOpenAiProviderAuthState({
+    account: { type: "chatgpt", email: "user@example.com", planType: "pro" },
+    requiresOpenaiAuth: true,
+  });
+  const apiKey = resolveOpenAiProviderAuthState({
+    account: { type: "apiKey" },
+    requiresOpenaiAuth: true,
+  });
+
+  assert.equal(expired.status, "expired");
+  assert.equal(expired.label, "Sign-in expired");
+  assert.equal(chatgpt.status, "authenticated");
+  assert.equal(chatgpt.accountKind, "chatgpt");
+  assert.equal(apiKey.accountKind, "apiKey");
 });
 
 test("resolveOpenAiAuthState maps provider states that do not require OpenAI", () => {

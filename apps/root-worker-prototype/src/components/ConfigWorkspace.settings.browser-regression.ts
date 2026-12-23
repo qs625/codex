@@ -152,9 +152,9 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByRole("button", { name: "Toggle login delay", exact: true }).click();
     await page.getByRole("button", { name: "Device code", exact: true }).click();
     await page.getByRole("button", { name: "Account updated", exact: true }).click();
-    assert.equal(await page.getByRole("button", { name: "ChatGPT", exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).isDisabled(), true);
     assert.equal(await page.getByRole("button", { name: "Device code", exact: true }).isDisabled(), true);
-    await page.getByRole("button", { name: "ChatGPT", exact: true }).evaluate((node) => (node as HTMLButtonElement).click());
+    await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).evaluate((node) => (node as HTMLButtonElement).click());
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     assert.equal(JSON.parse(await page.locator("output").innerText()).loginStarts, 1);
     await page.getByRole("button", { name: "Complete login start", exact: true }).click();
@@ -170,5 +170,26 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByRole("button", { name: "Toggle account read failure", exact: true }).click();
     await page.getByRole("button", { name: "Retry account read", exact: true }).click();
     await page.getByText(/FIXTURE-CODE/).waitFor({ state: "detached" });
+    await page.getByText("Signed in", { exact: true }).waitFor();
+    // The account is now signed in via ChatGPT; switching accounts signs out
+    // and immediately starts a fresh ChatGPT browser login. Turn early
+    // completion off so the pending browser-signin state is observable.
+    await page.getByRole("button", { name: "Toggle early completion", exact: true }).click();
+    await page.getByRole("button", { name: "Switch account", exact: true }).click();
+    await page.getByText("Complete the browser sign-in window.", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Complete current login", exact: true }).click();
+    await page.getByText("Signed in", { exact: true }).waitFor();
+    // A failed logout leaves the account signed in and surfaces an error.
+    await page.getByRole("button", { name: "Toggle logout failure", exact: true }).click();
+    await page.getByRole("button", { name: "Switch account", exact: true }).click();
+    await page.getByText("Could not switch accounts. Try again.", { exact: true }).waitFor();
+    await page.getByText("Signed in", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.getByText("Could not sign out. Try again.", { exact: true }).waitFor();
+    await page.getByText("Signed in", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Toggle logout failure", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.getByText("Not signed in", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).waitFor();
   } finally { await browser?.close(); await server.close(); }
 });

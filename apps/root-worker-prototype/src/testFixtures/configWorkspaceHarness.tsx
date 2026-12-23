@@ -48,6 +48,7 @@ let settingsReads = 0;
 let runApplies = 0;
 let accountConnected = false;
 let accountType = "apiKey";
+let logoutFails = false;
 let cancelFails = false;
 let loginNumber = 0;
 let completeDuringStart = false;
@@ -55,6 +56,7 @@ let accountReadFails = false;
 let deferLogin = false;
 let finishLogin: (() => void) | null = null;
 let loginStarts = 0;
+let logoutStarts = 0;
 const notifications = new Set<(payload: unknown) => void>();
 const runModel = { id: "raw-model", model: "raw-model", displayName: "Raw Model", modelProvider: "custom",
   description: "raw model description", supportedReasoningEfforts: [{ reasoningEffort: "low", description: "raw effort" }, { reasoningEffort: "high", description: "raw effort high" }],
@@ -191,6 +193,14 @@ window.codexDesktop = {
       : { type: "chatgpt", loginId, authUrl: "https://example.test/login" };
   },
   cancelAccountLogin: async () => { if (cancelFails) throw Error("RAW_SECRET_URL"); return { status: "canceled" }; },
+  logoutAccount: async () => {
+    logoutStarts++;
+    if (logoutFails) throw Error("RAW_LOGOUT_SECRET");
+    accountConnected = false;
+    accountType = "apiKey";
+    for (const callback of notifications) callback({ type: "notification", notification: { method: "account/updated" } });
+    return {};
+  },
   openLink: async () => {},
   getAndroidConnectionInfo: async () => ({ enabled: false, reason: "raw listener unavailable" }),
   readWorkspaceConfig: async (request: ConfigWorkspaceReadParams) => {
@@ -276,6 +286,7 @@ function Harness() {
       <button onClick={() => setPaneWidth(410)}>Pane 410</button>
       <button onClick={() => setPaneWidth(undefined)}>Pane full</button>
       <button onClick={() => { cancelFails = !cancelFails; }}>Toggle cancel failure</button>
+      <button onClick={() => { logoutFails = !logoutFails; }}>Toggle logout failure</button>
       <button onClick={() => {
         for (const callback of notifications) callback({ type: "notification", notification: {
           method: "account/login/completed", params: { loginId: "old-login", success: true },
@@ -292,7 +303,7 @@ function Harness() {
       <button onClick={() => setOpened(JSON.stringify({ writes: directKeyFixture ? writes.map(write => ({
         ...write, providers: write.providers.map(provider => ({ ...provider, patch: provider.patch
           ? Object.fromEntries(Object.entries(provider.patch).map(([key, value]) => [key, key === "apiKey" && value !== null ? "[redacted]" : value])) : undefined })),
-      })) : writes, reads, settingsReads, runApplies, loginStarts }))}>Inspect calls</button>
+      })) : writes, reads, settingsReads, runApplies, loginStarts, logoutStarts }))}>Inspect calls</button>
       {directKeyFixture && <button onClick={() => setOpened(JSON.stringify({
         configured: Boolean(fixtureKey), keySets, keyClears, legacyKeySource,
       }))}>Inspect key facts</button>}

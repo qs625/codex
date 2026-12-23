@@ -1961,6 +1961,10 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
 [
   ["codex:startAccountLogin", "account/login/start", (payload) => payload],
   ["codex:cancelAccountLogin", "account/login/cancel", (payload) => payload],
+  // `account/logout` takes `Option<()>` params; sending `{}` fails serde
+  // (`expected unit`), so omit `params` entirely (JSON.stringify drops
+  // undefined), matching the protocol's documented request shape.
+  ["codex:logoutAccount", "account/logout", () => undefined],
   [
     "codex:listThreadProviders",
     "threadProvider/list",
