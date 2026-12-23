@@ -355,25 +355,18 @@ pub async fn custom_mcp_tool_approval_mode(
     server: &str,
     tool_name: &str,
 ) -> AppToolApproval {
-    let user_configured_mode = config
-        .config_layer_stack
-        .effective_config()
-        .as_table()
-        .and_then(|table| table.get("mcp_servers"))
-        .cloned()
-        .and_then(|value| HashMap::<String, McpServerConfig>::deserialize(value).ok())
-        .and_then(|servers| {
-            let server_config = servers.get(server)?;
-            Some(
-                server_config
-                    .tools
-                    .get(tool_name)
-                    .and_then(|tool| tool.approval_mode)
-                    .or(server_config.default_tools_approval_mode)
-                    .unwrap_or_default(),
-            )
-        });
-    user_configured_mode.unwrap_or_default()
+    config
+        .mcp_servers
+        .get()
+        .get(server)
+        .and_then(|server_config| {
+            server_config
+                .tools
+                .get(tool_name)
+                .and_then(|tool| tool.approval_mode)
+                .or(server_config.default_tools_approval_mode)
+        })
+        .unwrap_or_default()
 }
 
 pub fn build_mcp_tool_call_request_meta(

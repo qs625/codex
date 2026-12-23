@@ -2015,10 +2015,12 @@ impl Session {
             let previous_permission_profile = state.session_configuration.permission_profile();
             let previous_cwd = state.session_configuration.cwd.clone();
             next_configuration.provider = resume_config.model_provider.clone();
-            let model = resume_config.model.clone().unwrap_or_default();
+            // `with_updates` treats `None` as "keep the current value". A
+            // resume without a configured model must not overwrite the
+            // collaboration mode's model with an empty string.
             next_configuration.collaboration_mode =
                 next_configuration.collaboration_mode.with_updates(
-                    Some(model),
+                    resume_config.model.clone(),
                     Some(resume_config.model_reasoning_effort.clone()),
                     None,
                 );

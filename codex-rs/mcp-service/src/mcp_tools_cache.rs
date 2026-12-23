@@ -106,14 +106,15 @@ fn memo_lookup(
     modified: Option<SystemTime>,
 ) -> Option<Arc<Vec<ToolInfo>>> {
     let mut guard = CACHE_MEMO.lock().ok()?;
-    let entry = guard.get(path)?;
+    // Take the entry in one lookup: a matching entry is reinserted below to
+    // refresh recency, and a stale one is dropped without a second hash.
+    let entry = guard.remove(path)?;
     if entry.len == len && entry.modified == modified {
+        let tools = Arc::clone(&entry.tools);
         // Refresh recency so the working set survives capacity eviction.
-        let entry = guard.remove(path)?;
         guard.insert(path.to_path_buf(), entry);
-        guard.get(path).map(|entry| Arc::clone(&entry.tools))
+        Some(tools)
     } else {
-        guard.remove(path);
         None
     }
 }

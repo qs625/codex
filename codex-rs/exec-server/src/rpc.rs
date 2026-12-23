@@ -468,16 +468,16 @@ fn decode_params<P>(params: Option<Value>) -> Result<P, serde_json::Error>
 where
     P: DeserializeOwned,
 {
+    // Some clients send `params: {}` where the protocol expects `null`. Detect
+    // that cheaply and retry only in the failure path, so a successful decode
+    // never clones a potentially large payload (e.g. `fs/writeFile`'s base64
+    // data) just to be able to retry.
+    let empty_object = matches!(&params, Some(Value::Object(map)) if map.is_empty());
     let params = params.unwrap_or(Value::Null);
-    match serde_json::from_value(params.clone()) {
-        Ok(params) => Ok(params),
-        Err(err) => {
-            if matches!(params, Value::Object(ref map) if map.is_empty()) {
-                serde_json::from_value(Value::Null).map_err(|_| err)
-            } else {
-                Err(err)
-            }
-        }
+    match serde_json::from_value(params) {
+        Ok(decoded) => Ok(decoded),
+        Err(err) if empty_object => serde_json::from_value(Value::Null).map_err(|_| err),
+        Err(err) => Err(err),
     }
 }
 
@@ -539,6 +539,7 @@ mod tests {
     use tokio::time::timeout;
 
     use super::RpcClient;
+    use super::decode_params;
     use crate::connection::JsonRpcConnection;
 
     async fn read_jsonrpc_line<R>(lines: &mut tokio::io::Lines<BufReader<R>>) -> JSONRPCMessage
@@ -641,5 +642,45 @@ mod tests {
         if let Err(err) = server.await {
             panic!("server task failed: {err}");
         }
+    }
+
+    #[derive(Debug, serde::Deserialize, PartialEq, Eq)]
+    struct EmptyParams;
+
+    #[derive(Debug, serde::Deserialize, PartialEq, Eq)]
+    struct RequiredParams {
+        value: u64,
+    }
+
+    #[test]
+    fn decode_params_accepts_empty_object_for_unit_structs() {
+        assert_eq!(
+            decode_params::<EmptyParams>(Some(serde_json::json!({})))
+                .expect("empty object decodes as unit params"),
+            EmptyParams
+        );
+        assert_eq!(
+            decode_params::<EmptyParams>(None).expect("missing params decodes as unit params"),
+            EmptyParams
+        );
+    }
+
+    #[test]
+    fn decode_params_keeps_the_original_error_for_empty_object_with_required_fields() {
+        let err = decode_params::<RequiredParams>(Some(serde_json::json!({})))
+            .expect_err("required field is missing");
+        assert!(
+            err.to_string().contains("missing field `value`"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn decode_params_decodes_non_empty_payloads_once() {
+        let params = serde_json::json!({ "value": 42 });
+        assert_eq!(
+            decode_params::<RequiredParams>(Some(params)).expect("payload decodes"),
+            RequiredParams { value: 42 }
+        );
     }
 }
