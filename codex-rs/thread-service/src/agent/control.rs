@@ -18,23 +18,14 @@ use agent_runtime::SpawnAgentOptions;
 #[cfg(test)]
 use agent_runtime::SpawnReservation;
 #[cfg(test)]
-use agent_runtime::ThreadLifecycleInputs;
-#[cfg(test)]
 use agent_runtime::ThreadSpawnPlanInput;
-use agent_runtime::agent_status_from_event;
-use agent_runtime::is_final;
-#[cfg(test)]
-use agent_runtime::normalized_thread_lifecycle_from_inputs;
 #[cfg(test)]
 use agent_runtime::prepare_thread_spawn_plan;
 use agent_runtime::should_ignore_descendant_shutdown_error;
 #[cfg(test)]
 use agent_runtime::should_release_agent_after_thread_request_error;
-use agent_runtime::AgentThreadActivityInputs;
-use agent_runtime::agent_thread_is_active_from_inputs;
 #[cfg(test)]
 use agent_runtime::thread_spawn_descendants;
-use futures::StreamExt;
 use protocol::SessionId;
 use protocol::ThreadId;
 use protocol::error::ProtocolErr;
@@ -54,8 +45,6 @@ use protocol::protocol::SessionSource;
 #[cfg(test)]
 use protocol::protocol::SubAgentSource;
 #[cfg(test)]
-use protocol::protocol::ThreadLifecycleStatus;
-#[cfg(test)]
 use protocol::protocol::ThreadSource;
 use state_api::AgentDeletionAdmission;
 use state_api::AgentDeletionState;
@@ -65,7 +54,6 @@ use std::sync::Arc;
 use std::sync::Weak;
 use thread_service_api::AgentSubtreeDeleteOutcome;
 use thread_service_api::AgentSubtreeDeleteResult;
-use thread_service_api::LiveThreadActivitySource;
 #[cfg(test)]
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadStateRuntimeSource;
@@ -81,40 +69,6 @@ use tracing::warn;
 /// Archiving a child is dominated by a single rollout file move, so a small
 /// degree of parallelism hides per-file latency without turning a large
 /// subtree deletion into an unbounded burst of concurrent filesystem work.
-
-/// Bounded fan-out for resolving the open children of a thread when probing
-/// whether any direct child is still active.
-///
-/// Each child probe reads that child's lifecycle, which for a finished child
-/// means SQLite metadata plus a rollout tail scan. Resolving them one at a
-/// time makes a 53-child spawn tree take ~0.9s on the `thread/read` first
-/// paint. Four matches the archive fan-out above and keeps the burst bounded;
-/// the probe also stops at the first active child, so a running child often
-/// ends the work early.
-const CHILD_STATUS_PROBE_CONCURRENCY: usize = 4;
-
-/// Resolve `items` through `probe` at most `concurrency` at a time and stop at
-/// the first `true`, returning whether any probe was active.
-///
-/// Equivalent to `items.iter().any(|item| probe(item).await)` for a serial
-/// caller: the result is the disjunction of every probe's answer, and a `true`
-/// still short-circuits. Bounding the fan-out keeps a large spawn tree from
-/// launching unbounded concurrent rollout reads.
-async fn any_probe_active_bounded<T, F, Fut>(items: Vec<T>, concurrency: usize, probe: F) -> bool
-where
-    F: Fn(T) -> Fut,
-    Fut: std::future::Future<Output = bool>,
-{
-    let mut probes = futures::stream::iter(items)
-        .map(probe)
-        .buffer_unordered(concurrency.max(1));
-    while let Some(active) = probes.next().await {
-        if active {
-            return true;
-        }
-    }
-    false
-}
 
 /// Control-plane handle for multi-agent operations.
 /// `AgentControl` is held by each session (via `SessionServices`). It provides capability to
@@ -920,114 +874,6 @@ impl AgentControl {
             .unwrap_or(AgentStatus::NotFound)
     }
 
-    /// Returns whether `agent_id` is active according to the same runtime facts
-    /// used by thread status: current turn, active event subscriptions, or
-    /// non-final lifecycle status.
-    pub(crate) async fn agent_thread_is_active(&self, agent_id: ThreadId) -> bool {
-        // "Is this child active?" is answered by live facts: a running/pending
-        // live agent status, an active turn, or an active event subscription.
-        // A live-loaded child therefore never needs its persisted status (the
-        // old code skipped it too). A cold child only needs persisted resolution
-        // in one narrow case: when it still holds an active event subscription,
-        // because a *final* persisted status short-circuits ahead of the
-        // subscription check (see normalized_thread_lifecycle_from_inputs). In
-        // every other cold case the persisted status is final/interrupted/None
-        // and cannot make the child active, so reading the rollout tail there is
-        // pure waste. That was the hot path: a spawn tree with dozens of cold
-        // children paid a rollout scan per child on each probe.
-        let Ok(state) = self.upgrade() else {
-            return agent_thread_is_active_from_inputs(AgentThreadActivityInputs::default());
-        };
-        let snapshot = state.live_thread_activity_snapshot(agent_id).await;
-        // Reproduce the old ordering exactly for the one case where persisted
-        // status changes the answer: cold child + active event subscription.
-        if snapshot.status.is_none()
-            && snapshot.active_event_subscription_count > 0
-            && self
-                .persisted_final_agent_status(agent_id)
-                .await
-                .as_ref()
-                .is_some_and(is_final)
-        {
-            return false;
-        }
-        agent_thread_is_active_from_inputs(AgentThreadActivityInputs {
-            manager_available: true,
-            active_event_subscription_count: snapshot.active_event_subscription_count,
-            thread_found: snapshot.status.is_some(),
-            has_active_turn: snapshot.has_active_turn,
-            status: snapshot.status,
-        })
-    }
-
-    pub(crate) async fn direct_agent_children_are_active(&self, agent_id: ThreadId) -> bool {
-        // The child-status probe is the expensive part of the post-turn state
-        // check: it resolves each open child's lifecycle, which reads that
-        // child's rollout. Measure only this segment, under the
-        // performance-timings gate so a normal install never reads the
-        // clock here. This covers this function alone (open-child enumeration
-        // + per-child lifecycle), not the other phases of
-        // `view_lifecycle_overlay`.
-        let started =
-            model_service::performance_timings_enabled().then(std::time::Instant::now);
-        let Ok(children) = Box::pin(self.open_thread_spawn_children(agent_id)).await else {
-            Self::emit_child_status_probe(agent_id, started, "open_children_error", 0, false);
-            return false;
-        };
-        let child_count = children.len();
-        // Resolve child lifecycles at a fixed, small concurrency instead of one
-        // at a time: each probe may touch SQLite metadata and a child rollout,
-        // so a spawn tree with dozens of children serializes that IO. The
-        // question is only "is any child active", so the first active child
-        // ends the probe; the remaining children never need to be resolved.
-        let any_active = any_probe_active_bounded(
-            children,
-            CHILD_STATUS_PROBE_CONCURRENCY,
-            |(thread_id, _)| self.agent_thread_is_active(thread_id),
-        )
-        .await;
-        Self::emit_child_status_probe(agent_id, started, "enumerated", child_count, any_active);
-        any_active
-    }
-
-    fn emit_child_status_probe(
-        agent_id: ThreadId,
-        started: Option<std::time::Instant>,
-        // Which exit produced this sample. The two early exits do not enumerate
-        // open children, so `child_count` is 0 there by construction, not a
-        // claim that the thread has no children.
-        branch: &'static str,
-        child_count: usize,
-        any_active: bool,
-    ) {
-        let Some(started) = started else {
-            return;
-        };
-        // `open_children_error` is a real failure; the other branches are the
-        // diagnostic success paths and are logged at INFO.
-        macro_rules! emit_child_status_probe {
-            ($level:expr) => {
-                tracing::event!(
-                    target: "app_server.performance",
-                    parent: None,
-                    $level,
-                    event = "child_status_probe",
-                    thread_id = %agent_id,
-                    branch,
-                    child_count,
-                    any_active,
-                    probe_ms = started.elapsed().as_secs_f64() * 1000.0,
-                    "child status probe timing"
-                );
-            };
-        }
-        if branch == "open_children_error" {
-            emit_child_status_probe!(tracing::Level::WARN);
-        } else {
-            emit_child_status_probe!(tracing::Level::INFO);
-        }
-    }
-
     pub(crate) fn register_root_scope_agent_metadata(
         &self,
         agent_metadata: AgentMetadata,
@@ -1064,14 +910,6 @@ impl AgentControl {
         }
     }
 
-    pub(crate) async fn list_agent_subtree_thread_ids(
-        &self,
-        agent_id: ThreadId,
-    ) -> ProtocolResult<Vec<ThreadId>> {
-        // Thread hierarchy is client-owned; the server has no spawn subtree.
-        Ok(vec![agent_id])
-    }
-
     #[cfg(test)]
     /// Subscribe to status updates for `agent_id`, yielding the latest value and changes.
     pub(crate) async fn subscribe_status(
@@ -1081,79 +919,6 @@ impl AgentControl {
         let state = self.upgrade()?;
         ThreadLifecycleRuntime::subscribe_live_thread_status(state.as_ref(), agent_id).await
     }
-    #[cfg(test)]
-    pub(crate) async fn normalized_thread_lifecycle(
-        &self,
-        thread_id: ThreadId,
-    ) -> ThreadLifecycleStatus {
-        let Ok(state) = self.upgrade() else {
-            return normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs::default());
-        };
-        let snapshot = state.live_thread_activity_snapshot(thread_id).await;
-        let persisted_final_agent_status = if snapshot.status.is_some() {
-            state.read_for_known_live_lifecycle(thread_id).await;
-            None
-        } else {
-            self.persisted_final_agent_status(thread_id).await
-        };
-        normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
-            manager_available: true,
-            active_event_subscription_count: snapshot.active_event_subscription_count,
-            thread_found: snapshot.status.is_some(),
-            has_active_turn: snapshot.has_active_turn,
-            live_agent_status: snapshot.status,
-            persisted_final_agent_status,
-        })
-    }
-
-    async fn persisted_final_agent_status(&self, thread_id: ThreadId) -> Option<AgentStatus> {
-        let state = self.upgrade().ok()?;
-        // Resolve the rollout path from one SQLite metadata read (cheap).
-        let rollout_path = state.thread_rollout_path(thread_id).await;
-        // Read the last status event with a backward tail scan. This never
-        // materializes the full rollout and never re-scans the session
-        // directory, so a finished child whose rollout is hundreds of
-        // megabytes costs a few blocks, not a full read.
-        let latest_status = match rollout_path {
-            Some(path) => {
-                let status = state
-                    .read_last_agent_status_item(thread_id, path.clone())
-                    .await
-                    .and_then(|item| match item {
-                        protocol::protocol::RolloutItem::EventMsg(event) => {
-                            agent_status_from_event(&event)
-                        }
-                        _ => None,
-                    });
-                // The tail scan trusts the SQLite-resolved path. SQLite metadata
-                // can outlive or mispoint at a rollout (a compaction write defect
-                // can leave a foreign `session_meta.id` in the head), and the
-                // full-read path rejected such rollouts via
-                // `load_verified_sqlite_history`. Keep that protection here: only
-                // accept the status when the rollout head belongs to this thread.
-                // A missing or unreadable head is treated as untrusted too, so it
-                // falls through to the full read below, which re-verifies
-                // ownership. `read_session_meta_line` reads just the head, so it
-                // is far cheaper than the tail scan it guards.
-                match status {
-                    Some(status) => match rollout::read_session_meta_line(&path).await {
-                        Ok(meta_line) if meta_line.meta.id == thread_id => Some(status),
-                        Ok(_) | Err(_) => None,
-                    },
-                    None => None,
-                }
-            }
-            None => None,
-        };
-        latest_status
-            .clone()
-            .filter(is_final)
-            .or_else(|| {
-                matches!(latest_status, Some(AgentStatus::Interrupted))
-                    .then_some(AgentStatus::Interrupted)
-            })
-    }
-
     #[cfg(test)]
     fn prepare_thread_spawn(
         &self,
@@ -1200,13 +965,6 @@ impl AgentControl {
         None
     }
 
-    async fn open_thread_spawn_children(
-        &self,
-        _parent_thread_id: ThreadId,
-    ) -> ProtocolResult<Vec<(ThreadId, AgentMetadata)>> {
-        // Thread hierarchy is client-owned; the server keeps no spawn-edge tree.
-        Ok(Vec::new())
-    }
     #[cfg(test)]
     async fn live_thread_spawn_children(
         &self,

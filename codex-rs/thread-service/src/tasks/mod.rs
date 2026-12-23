@@ -129,7 +129,7 @@ enum FinishedTurnAction {
     Noop,
     StartPendingWork,
     StartLeftoverPendingInput,
-    ContinueGoalOrNotifyParent,
+    ContinueGoal,
 }
 
 #[cfg(test)]
@@ -1298,7 +1298,7 @@ impl Session {
                     } else if restart_for_leftover_pending_input {
                         FinishedTurnAction::StartLeftoverPendingInput
                     } else {
-                        FinishedTurnAction::ContinueGoalOrNotifyParent
+                        FinishedTurnAction::ContinueGoal
                     }
                 }
                 None => FinishedTurnAction::Noop,
@@ -1315,7 +1315,7 @@ impl Session {
                         FollowUpTurnStart::LeftoverPendingInput,
                     );
                 }
-                FinishedTurnAction::ContinueGoalOrNotifyParent => {
+                FinishedTurnAction::ContinueGoal => {
                     #[cfg(test)]
                     if let Some(hook) = turn_context
                         .extension_data
@@ -1337,7 +1337,6 @@ impl Session {
                     {
                         warn!("failed to continue active goal while idle: {err}");
                     }
-                    Box::pin(self.maybe_notify_parent_of_final_status(turn_context.as_ref())).await;
                 }
             }
         })

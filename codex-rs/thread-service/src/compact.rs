@@ -673,8 +673,8 @@ async fn run_compact_task_inner_impl(
         }
         .into(),
     ];
-    post_compact_history.extend(initial_context_items.clone());
-    post_compact_history.extend(retained_suffix.clone());
+    post_compact_history.extend(initial_context_items);
+    post_compact_history.extend(retained_suffix);
     reconcile_model_context_quarantines(history_items, &mut post_compact_history);
     let post_compact_response_items = persisted_post_compact_response_items(&post_compact_history);
     let compacted_item = persisted_compacted_item(
