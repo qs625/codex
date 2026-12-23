@@ -332,7 +332,7 @@ jobs:
           # `--test all` builds the complete integration suite (and the
           # app-server bin needed by its subprocess tests), while the trailing
           # filter executes only the account:: subset.
-          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && cargo test -p app-server --test all --offline -- account::
+          - 'cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && cargo test -p app-server --test all --offline -- account::'
       - name: Login integration tests
         commands:
           # `login` has the same aggregate tests/all target as app-server.
