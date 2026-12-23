@@ -356,6 +356,7 @@ const computerUseHttpProxy = computerUseHttpSupervisor
     })
   : null;
 let directChildrenStop = null;
+let appServerResumeInFlight = null;
 function stopRootWorkerDirectChildren(reason) {
   freezeBrowserNavigationForQuit();
   // Fatal, quit and update exits share the current attempt. A failed normal
@@ -367,16 +368,6 @@ function stopRootWorkerDirectChildren(reason) {
   return directChildrenStop;
 }
 async function stopRootWorkerDirectChildrenOnce(reason) {
-  const appServerStop = appServerClient.status.connected
-    ? await appServerClient.stop(reason)
-    : { ok: true };
-  if (appServerStop?.ok === false) {
-    const error = new Error(
-      appServerStop.reason ?? "app-server direct child exit could not be proven",
-    );
-    error.code = "app-server-exit-unproven";
-    throw error;
-  }
   // Close the proxy listener first: once it is gone no late MCP request can
   // re-start the helper between the two stops.
   await computerUseHttpProxy?.stop();
@@ -389,6 +380,19 @@ async function stopRootWorkerDirectChildrenOnce(reason) {
         "Computer Use helper direct child exit could not be proven",
     );
     error.code = "computer-use-helper-exit-unproven";
+    throw error;
+  }
+  // Stop the app-server only after the helper is proven stopped. A helper
+  // shutdown failure then leaves the app-server connected instead of leaving
+  // the app running without a backend.
+  const appServerStop = appServerClient.status.connected
+    ? await appServerClient.stop(reason)
+    : { ok: true };
+  if (appServerStop?.ok === false) {
+    const error = new Error(
+      appServerStop.reason ?? "app-server direct child exit could not be proven",
+    );
+    error.code = "app-server-exit-unproven";
     throw error;
   }
   // Remote app-server sockets are not child processes; close them before the
@@ -645,10 +649,28 @@ const browserMcpAdapter = {
   // Capsule. No local build or candidate selection.
   gracefulShutdownAppServer: async (reason) => {
     runtimeRestartInFlight = true;
-    return appServerClient.gracefulShutdown(reason ?? "Runtime restart");
+    try {
+      const result = await appServerClient.gracefulShutdown(
+        reason ?? "Runtime restart",
+      );
+      if (result?.ok === false) runtimeRestartInFlight = false;
+      return result;
+    } catch (error) {
+      runtimeRestartInFlight = false;
+      throw error;
+    }
   },
-  appExit: (code) =>
-    exitPayloadAfterOwnedChildrenStopped(code, "Runtime restart"),
+  appExit: async (code) => {
+    try {
+      return await exitPayloadAfterOwnedChildrenStopped(code, "Runtime restart");
+    } catch (error) {
+      // A blocked exit leaves the app running: restore normal operation and
+      // do not suppress app-server supervision forever.
+      runtimeRestartInFlight = false;
+      resumeBrowserNavigationAfterQuitFailure();
+      throw error;
+    }
+  },
 };
 const browserMcpTools = createBrowserMcpTools(browserMcpAdapter);
 const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
@@ -1246,16 +1268,67 @@ function resumeBrowserNavigationAfterQuitFailure() {
   // A failed quit may already have closed the Computer Use proxy listener.
   // The app-server keeps the endpoint it was spawned with, so reopen it on the
   // same port/token; the helper itself stays lazy and starts on demand.
-  if (computerUseHttpProxy?.start) {
-    void computerUseHttpProxy.start().catch((error) => {
-      console.error(
-        "[prototype] Computer Use proxy resume failed",
-        errorMessage(error),
-      );
-    });
-  }
+  const proxyResume = computerUseHttpProxy?.start
+    ? computerUseHttpProxy.start().catch((error) => {
+        console.error(
+          "[prototype] Computer Use proxy resume failed",
+          errorMessage(error),
+        );
+        return null;
+      })
+    : Promise.resolve(null);
   computerUseQuitReady = false;
   quittingAfterAppServerStop = false;
+  // A blocked runtime restart (or a quit that failed after the app-server was
+  // already stopped) leaves the app running without a backend. Bring the
+  // owned app-server back instead of stranding the UI.
+  if (appServerClient.status?.connected === false && !appServerResumeInFlight) {
+    appServerResumeInFlight = (async () => {
+      try {
+        // The MCP and Computer Use listeners may have been stopped by the
+        // failed exit; start() is idempotent while still listening and
+        // re-allocates a port if closed. The restarted app-server must get
+        // the current URLs.
+        const browserMcpResume = browserMcpServer.start().catch((error) => {
+          console.error(
+            "[prototype] Browser MCP resume after blocked exit failed",
+            errorMessage(error),
+          );
+          return null;
+        });
+        const [browserMcpUrl, computerUseEndpoint] = await Promise.all([
+          browserMcpResume,
+          proxyResume,
+        ]);
+        Object.assign(appServerClient.privateEnvironment, {
+          ...(browserMcpUrl ? { MORPHEUS_BROWSER_MCP_URL: browserMcpUrl } : {}),
+          ...(computerUseEndpoint?.url
+            ? {
+                MORPHEUS_COMPUTER_USE_HTTP_URL: computerUseEndpoint.url,
+                MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN: computerUseEndpoint.token,
+              }
+            : {}),
+        });
+        const result = await appServerClient.restart(
+          "blocked exit cancelled after app-server stop",
+        );
+        if (result?.ok === false) {
+          console.error(
+            "[prototype] app-server resume after blocked exit failed",
+            JSON.stringify({ reason: result.reason ?? null }),
+          );
+        }
+      } catch (error) {
+        console.error(
+          "[prototype] app-server resume after blocked exit failed",
+          errorMessage(error),
+        );
+      }
+    })().finally(() => {
+      appServerResumeInFlight = null;
+    });
+    void appServerResumeInFlight;
+  }
   browserNavigationPersistence.resumeAfterQuitFailure(
     new Set([...windows].filter(window => !window.isDestroyed())),
   );
@@ -3008,8 +3081,9 @@ app.on("before-quit", (event) => {
   if (computerUseQuitInFlight) {
     return;
   }
-  appServerSupervisor.dispose();
-  bootstrapRuntimeRecovery?.dispose?.();
+  // An application quit supersedes a runtime restart that never got to exit;
+  // the quit path owns shutdown and supervision from here.
+  runtimeRestartInFlight = false;
   freezeBrowserNavigationForQuit();
   quittingAfterAppServerStop = true;
   computerUseQuitInFlight = Promise.resolve()
@@ -3028,6 +3102,14 @@ app.on("before-quit", (event) => {
     .finally(() => {
       computerUseQuitInFlight = null;
     });
+});
+
+// Dispose supervision only once Electron actually commits to quitting. A
+// beforeunload cancellation or a failed child cleanup leaves the app running,
+// so both supervisor and restart recovery must remain usable for a retry.
+app.on("will-quit", () => {
+  appServerSupervisor.dispose();
+  bootstrapRuntimeRecovery?.dispose?.();
 });
 
 function browserPanelForEvent(event) {

@@ -20,15 +20,17 @@ function mainContext(values) {
   const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   const context = vm.createContext({ console, AbortController, URL, path, pathToFileURL, nodeFs: fs, fatalPayloadExitRequested: false,
     computerUseQuitReady: false, quittingAfterAppServerStop: false, directChildrenStop: null,
+    appServerResumeInFlight: null, runtimeRestartInFlight: false,
     remoteThreadRegistry: { closeAll() {} }, computerUseHttpProxy: null,
+    appServerClient: { status: { connected: true }, privateEnvironment: {}, restart: async () => ({ ok: true }) },
     // The quit path closes the task and schedule stores; the sandbox must
     // provide stubs so `projectTaskStore?.close()` / `scheduleStore?.close()`
     // resolve instead of throwing a ReferenceError.
     projectTaskStore: { close() {} },
     scheduleStore: { close() {} },
-    // before-quit disposes the supervisor before child cleanup.
+    // will-quit disposes the supervisor only after child cleanup succeeds.
     appServerSupervisor: { dispose() {} },
-    // before-quit also stops restart-recovery scheduling; null is the
+    // will-quit also stops restart-recovery scheduling; null is the
     // never-started coordinator.
     autoResumeCoordinator: null,
     // validateBrowserRestoreThread records listed thread identities via this
@@ -340,6 +342,57 @@ test("actual main failed-quit resume marks only pending restore and leaves settl
   assert.match(pending.state.error, /^restore_cancelled:/);
 });
 
+test("actual main failed-quit resume restarts an app-server already stopped by the blocked quit", async () => {
+  let restarts = 0, releaseRestart, proxyStarts = 0;
+  const context = mainContext({
+    windows: new Set(), browserPanelsByWindowId: new Map(),
+    browserNavigationPersistence: { freezeForQuit() {}, resumeAfterQuitFailure() {} },
+    computerUseHttpProxy: { start: async () => { proxyStarts++; return { url: "http://127.0.0.1:4444/mcp", token: "t" }; } },
+    appServerClient: {
+      status: { connected: false },
+      privateEnvironment: {},
+      restart(reason) {
+        restarts++;
+        return new Promise((resolve) => { releaseRestart = () => resolve({ ok: true, reason }); });
+      },
+    },
+    browserMcpServer: { start: async () => "http://127.0.0.1:5555/mcp" },
+  });
+  context.resumeBrowserNavigationAfterQuitFailure();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(restarts, 1);
+  assert.equal(context.appServerClient.privateEnvironment.MORPHEUS_BROWSER_MCP_URL, "http://127.0.0.1:5555/mcp");
+  assert.equal(proxyStarts, 1);
+  assert.equal(context.appServerClient.privateEnvironment.MORPHEUS_COMPUTER_USE_HTTP_URL, "http://127.0.0.1:4444/mcp");
+  releaseRestart();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  // A duplicate failed-quit notification while the restart is still in
+  // flight must not race a second restart.
+  context.appServerClient.status.connected = false;
+  let releaseSecond;
+  context.appServerClient.restart = (reason) => { restarts++; return new Promise((resolve) => { releaseSecond = () => resolve({ ok: true, reason }); }); };
+  context.resumeBrowserNavigationAfterQuitFailure();
+  await new Promise((resolve) => setImmediate(resolve));
+  context.resumeBrowserNavigationAfterQuitFailure();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(restarts, 2);
+  releaseSecond();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  // A still-connected app-server (helper failed before the app-server stop)
+  // must not be restarted.
+  context.appServerClient.status.connected = true;
+  context.resumeBrowserNavigationAfterQuitFailure();
+  assert.equal(restarts, 2);
+
+  // Fatal exits never reopen the app-server.
+  context.appServerClient.status.connected = false;
+  context.fatalPayloadExitRequested = true;
+  context.resumeBrowserNavigationAfterQuitFailure();
+  assert.equal(restarts, 2);
+});
+
 test("actual beforeunload cancellation resets existing normal quit readiness but never resumes fatal work", () => {
   let resumed = 0;
   const context = mainContext({ computerUseQuitReady: true });
@@ -359,10 +412,12 @@ test("actual normal quit keeps exit zero after child cleanup, cancellation and r
     const app = new EventEmitter();
     app.isPackaged = mode !== "development";
     let stops = 0, helperStops = 0, closes = 0;
+    const supervisorDisposals = [];
     let failStop = mode === "stop-failure", cancelClose = mode === "cancel";
     const exits = [];
     const context = mainContext({
       app, bootstrapRuntimeRecovery: null,
+      appServerSupervisor: { dispose() { supervisorDisposals.push(stops); } },
       windows: new Set(), browserPanelsByWindowId: new Map(),
       browserNavigationPersistence: { freezeForQuit() {}, resumeAfterQuitFailure() {} },
       appServerClient: { status: { connected: true }, stop: async () => {
@@ -407,8 +462,13 @@ test("actual normal quit keeps exit zero after child cleanup, cancellation and r
       assert.equal(stops, 2);
     }
     assert.deepEqual(exits, [0]);
-    assert.equal(helperStops, mode === "cancel" ? 2 : 1);
+    // Cancelled and app-server-stop-failed quits retry the idempotent helper
+    // stop before the second app-server stop attempt.
+    assert.equal(helperStops, mode === "cancel" || mode === "stop-failure" ? 2 : 1);
     assert.equal(closes, mode === "cancel" ? 2 : 1);
+    // Disposal happens only once Electron commits to quitting, never on a
+    // cancelled or failed quit that leaves the app running.
+    assert.deepEqual(supervisorDisposals, [stops]);
   }
 });
 
@@ -466,7 +526,7 @@ test("merged main coalesces real child stops, rearms normal recovery, and preser
   const { once } = require("node:events");
   const { createAppRelaunchAdapter } = require("./appLifecycle.cjs");
   const children = [];
-  let current, stops = 0, helperFails = true, frozen = false;
+  let current, stops = 0, helperFails = true, frozen = false, helperStopCalls = 0;
   t.after(async () => {
     for (const child of children) {
       // These interval-only children never spawn descendants. Once reaped,
@@ -515,7 +575,7 @@ test("merged main coalesces real child stops, rearms normal recovery, and preser
         return { ok: true };
       },
     },
-    computerUseHttpSupervisor: { stop: async () => ({ stopped: !helperFails }) },
+    computerUseHttpSupervisor: { stop: async () => { helperStopCalls++; return { stopped: !helperFails }; } },
     computerUseHttpProxy: { stop: async () => ({ stopped: true }) },
     browserMcpServer: { stop: async () => {} },
   });
@@ -526,6 +586,9 @@ test("merged main coalesces real child stops, rearms normal recovery, and preser
   context.resumeBrowserNavigationAfterQuitFailure();
   assert.equal(frozen, false);
   assert.equal(context.directChildrenStop, null);
+  // A helper shutdown failure must leave the app-server connected for retry.
+  assert.equal(stops, 0);
+  assert.equal(helperStopCalls, 1);
   helperFails = false;
   await newChild();
   const relaunch = createAppRelaunchAdapter({
@@ -542,14 +605,18 @@ test("merged main coalesces real child stops, rearms normal recovery, and preser
   assert.equal(finalStop, context.stopRootWorkerDirectChildren("concurrent later quit"));
   await finalStop;
   assert.notEqual(third.signalCode, null);
-  assert.equal(stops, 3);
+  // First helper failure (0 app-server stops) + relaunch cleanup (1) + final
+  // cleanup (1): the app-server is only stopped once the helper is proven
+  // stopped, and a later cleanup reuses the coalesced successful attempt.
+  assert.equal(stops, 2);
+  assert.equal(helperStopCalls, 3);
   context.fatalPayloadExitRequested = true;
   context.quittingAfterAppServerStop = true;
   context.resumeBrowserNavigationAfterQuitFailure();
   assert.equal(frozen, true);
   assert.equal(context.directChildrenStop, finalStop);
   assert.equal(context.stopRootWorkerDirectChildren("fatal duplicate"), finalStop);
-  assert.equal(stops, 3);
+  assert.equal(stops, 2);
 });
 
 test("actual normal-quit rejection after fatal latch cannot reopen restoration or clear the stop attempt", async () => {

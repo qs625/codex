@@ -134,8 +134,48 @@ test("real main shutdown seam coalesces concurrent attempts and retries a failed
   assert.equal(normal, fatal); assert.equal(attempts, 2);
   release(); await fatal;
   await context.stopRootWorkerDirectChildren("already stopped update exit");
-  assert.equal(attempts, 2); assert.equal(helperStops, 2); assert.equal(browserStops, 1);
+  // The helper is proven stopped before the app-server is stopped; a failed
+  // app-server stop is retried, which runs the idempotent proxy/helper stops
+  // again before the second app-server attempt.
+  assert.equal(attempts, 2); assert.equal(helperStops, 4); assert.equal(browserStops, 1);
   assert.equal(freezes, 4);
+});
+
+test("real main runtime-restart seam clears its supervision suppression after a failed shutdown or blocked exit", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("  gracefulShutdownAppServer: async (reason) => {");
+  const end = source.indexOf("\n};", start);
+  assert(start >= 0 && end > start);
+  let shutdownImpl = async () => ({ ok: true });
+  let exitImpl = async () => { throw new Error("exit blocked"); };
+  const context = vm.createContext({
+    runtimeRestartInFlight: false,
+    appServerClient: { gracefulShutdown: (...args) => shutdownImpl(...args) },
+    exitPayloadAfterOwnedChildrenStopped: (...args) => exitImpl(...args),
+    resumeBrowserNavigationAfterQuitFailure() {},
+  });
+  vm.runInContext(`const runtimeRestartAdapter = ({${source.slice(start, end)}});`, context);
+  const adapter = vm.runInContext("runtimeRestartAdapter", context);
+
+  // Unacknowledged shutdown: the app keeps running, so supervision must not
+  // stay suppressed forever.
+  shutdownImpl = async () => ({ ok: false, reason: "unacknowledged" });
+  assert.deepEqual(await adapter.gracefulShutdownAppServer("x"), { ok: false, reason: "unacknowledged" });
+  assert.equal(context.runtimeRestartInFlight, false);
+
+  // Thrown shutdown (for example the 30s timeout) also releases suppression.
+  shutdownImpl = async () => { throw new Error("timeout"); };
+  await assert.rejects(adapter.gracefulShutdownAppServer("x"), /timeout/);
+  assert.equal(context.runtimeRestartInFlight, false);
+
+  // Successful shutdown keeps suppression latched until the process exits.
+  shutdownImpl = async () => ({ ok: true });
+  assert.deepEqual(await adapter.gracefulShutdownAppServer("x"), { ok: true });
+  assert.equal(context.runtimeRestartInFlight, true);
+
+  // If exit is blocked (helper stop failed) the app stays up; clear the latch.
+  await assert.rejects(adapter.appExit(1), /exit blocked/);
+  assert.equal(context.runtimeRestartInFlight, false);
 });
 
 test("real main IPC admission stops at fatal latch without changing normal requests", () => {
