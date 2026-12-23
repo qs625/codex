@@ -9,6 +9,7 @@ import { CopyIcon, RefreshIcon } from "./icons";
 import {
   pendingLoginFromResponse,
   resolveOpenAiAuthState,
+  resolveOpenAiProviderAuthState,
   type PendingOpenAiLogin,
 } from "../lib/accountSettings";
 import {
@@ -136,7 +137,7 @@ export function SettingsPanel({
     [fields, presentation],
   );
   const openAiAuthState = useMemo(
-    () => resolveOpenAiAuthState(accountResponse),
+    () => resolveOpenAiProviderAuthState(accountResponse),
     [accountResponse, locale],
   );
 
@@ -465,6 +466,44 @@ export function SettingsPanel({
     }
   }
 
+  async function signOut() {
+    if (authMutation.current || pendingLoginRef.current) return;
+    beginAuthMutation();
+    try {
+      await window.codexDesktop.logoutAccount();
+      completedLogin.current = null;
+      pendingLoginRef.current = null;
+      setPendingLogin(null);
+      setAuthError(null);
+      await loadAccount();
+    } catch {
+      setAuthError(() => () => configT("signOutFailed"));
+    } finally {
+      finishAuthMutation();
+    }
+  }
+
+  async function switchAccount() {
+    if (authMutation.current || pendingLoginRef.current) return;
+    beginAuthMutation();
+    try {
+      await window.codexDesktop.logoutAccount();
+    } catch {
+      finishAuthMutation();
+      setAuthError(() => () => configT("switchAccountFailed"));
+      return;
+    }
+
+    // The old credential is gone; refresh the account view and go straight into
+    // a fresh ChatGPT browser sign-in so switching is a single user action.
+    completedLogin.current = null;
+    pendingLoginRef.current = null;
+    setPendingLogin(null);
+    await loadAccount();
+    finishAuthMutation();
+    await startManagedLogin({ type: "chatgpt" });
+  }
+
   if (embeddedSection !== undefined) {
     if (!embeddedTarget || embeddedSection === null) return null;
     return createPortal(<div className="config-connections">
@@ -477,7 +516,10 @@ export function SettingsPanel({
           authError={displayText(authError)} authState={openAiAuthState}
           onApiKeyChange={setApiKeyDraft} onCancelLogin={() => void cancelLogin()}
           onStartApiKeyLogin={() => void startApiKeyLogin()} onStartChatgptLogin={() => void startChatgptLogin()}
-          onStartDeviceLogin={() => void startDeviceLogin()} pendingLogin={pendingLogin} />
+          onStartDeviceLogin={() => void startDeviceLogin()}
+          onSignOut={() => void signOut()} onSwitchAccount={() => void switchAccount()}
+          onRetryAccount={() => void loadAccount()}
+          pendingLogin={pendingLogin} />
         {notice && <p role="status">{notice()}</p>}
       </>}
       {embeddedSection === "application" && <>
@@ -562,9 +604,12 @@ export function SettingsPanel({
                   apiKeyDraft={apiKeyDraft}
                   onApiKeyChange={setApiKeyDraft}
                   onCancelLogin={() => void cancelLogin()}
+                  onRetryAccount={() => void loadAccount()}
                   onStartApiKeyLogin={() => void startApiKeyLogin()}
                   onStartChatgptLogin={() => void startChatgptLogin()}
                   onStartDeviceLogin={() => void startDeviceLogin()}
+                  onSignOut={() => void signOut()}
+                  onSwitchAccount={() => void switchAccount()}
                   pendingLogin={pendingLogin}
                 />
               </div>
@@ -861,9 +906,12 @@ function OpenAiProviderCard({
   authState,
   onApiKeyChange,
   onCancelLogin,
+  onRetryAccount,
+  onSignOut,
   onStartApiKeyLogin,
   onStartChatgptLogin,
   onStartDeviceLogin,
+  onSwitchAccount,
   pendingLogin,
 }: {
   accountStatus: AccountPanelStatus;
@@ -872,9 +920,12 @@ function OpenAiProviderCard({
   authState: ReturnType<typeof resolveOpenAiAuthState>;
   onApiKeyChange: (value: string) => void;
   onCancelLogin: () => void;
+  onRetryAccount?: () => void;
+  onSignOut: () => void;
   onStartApiKeyLogin: () => void;
   onStartChatgptLogin: () => void;
   onStartDeviceLogin: () => void;
+  onSwitchAccount: () => void;
   pendingLogin: PendingOpenAiLogin | null;
 }) {
   return (
@@ -892,9 +943,12 @@ function OpenAiProviderCard({
         authState={authState}
         onApiKeyChange={onApiKeyChange}
         onCancelLogin={onCancelLogin}
+        onRetryAccount={onRetryAccount}
+        onSignOut={onSignOut}
         onStartApiKeyLogin={onStartApiKeyLogin}
         onStartChatgptLogin={onStartChatgptLogin}
         onStartDeviceLogin={onStartDeviceLogin}
+        onSwitchAccount={onSwitchAccount}
         pendingLogin={pendingLogin}
       />
     </section>
@@ -1049,9 +1103,12 @@ function OpenAiAuthControls({
   authState,
   onApiKeyChange,
   onCancelLogin,
+  onRetryAccount,
+  onSignOut,
   onStartApiKeyLogin,
   onStartChatgptLogin,
   onStartDeviceLogin,
+  onSwitchAccount,
   pendingLogin,
 }: {
   accountStatus: AccountPanelStatus;
@@ -1060,21 +1117,59 @@ function OpenAiAuthControls({
   authState: ReturnType<typeof resolveOpenAiAuthState>;
   onApiKeyChange: (value: string) => void;
   onCancelLogin: () => void;
+  onRetryAccount?: () => void;
+  onSignOut: () => void;
   onStartApiKeyLogin: () => void;
   onStartChatgptLogin: () => void;
   onStartDeviceLogin: () => void;
+  onSwitchAccount: () => void;
   pendingLogin: PendingOpenAiLogin | null;
 }) {
   const isBusy = accountStatus === "saving";
+  const isAuthenticated = authState.status === "authenticated";
+  const isChecking = accountStatus === "loading";
+  const unknownAfterFailure =
+    !isChecking && authState.status === "unknown" && Boolean(authError);
+  const showLoginMethods =
+    !isAuthenticated &&
+    !pendingLogin &&
+    !unknownAfterFailure;
+  const statusLabel = isChecking
+    ? configT("checkingSignInStatus")
+    : unknownAfterFailure
+      ? configT("accountStatusUnavailable")
+      : authState.label;
+  const statusDetail = isChecking
+    ? ""
+    : unknownAfterFailure
+      ? ""
+      : authState.detail;
 
   return (
     <div className="settings-auth-panel">
-      {!pendingLogin && <div className={`settings-auth-status ${authState.status}`}>
-        <span>{authState.label}</span>
-        <small>{accountStatus === "loading" ? configT("checking") : authState.detail}</small>
-      </div>}
+      {!pendingLogin && (
+        <div
+          className={`settings-auth-status ${authState.status}`}
+          data-account-kind={authState.accountKind ?? undefined}
+        >
+          <span>{statusLabel}</span>
+          {statusDetail ? <small>{statusDetail}</small> : null}
+        </div>
+      )}
 
       {authError ? <div className="settings-auth-error">{authError}</div> : null}
+
+      {unknownAfterFailure && !pendingLogin && onRetryAccount ? (
+        <div className="settings-auth-actions">
+          <button
+            type="button"
+            onClick={onRetryAccount}
+            disabled={isBusy}
+          >
+            {configT("retryAccountStatus")}
+          </button>
+        </div>
+      ) : null}
 
       {pendingLogin ? (
         <div className="settings-auth-pending">
@@ -1093,28 +1188,77 @@ function OpenAiAuthControls({
         </div>
       ) : null}
 
-      {authState.status !== "authenticated" && !pendingLogin ? (
+      {isAuthenticated && !pendingLogin ? (
         <div className="settings-auth-actions">
-          <button type="button" onClick={onStartChatgptLogin} disabled={isBusy || Boolean(pendingLogin)}>
-            ChatGPT
+          {authState.accountKind === "chatgpt" ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={onSwitchAccount}
+              disabled={isBusy}
+            >
+              {configT("switchAccount")}
+            </button>
+          ) : null}
+          <button type="button" onClick={onSignOut} disabled={isBusy}>
+            {configT("signOut")}
           </button>
-          <button type="button" onClick={onStartDeviceLogin} disabled={isBusy || Boolean(pendingLogin)}>
-            {configT("deviceCode")}</button>
         </div>
       ) : null}
 
-      {authState.status !== "authenticated" && !pendingLogin ? (
-        <div className="settings-api-key-row">
-          <input
-            value={apiKeyDraft}
-            onChange={(event) => onApiKeyChange(event.target.value)}
-            placeholder={configT("openaiApiKey")}
-            aria-label={configT("openaiApiKey")}
-            type="password"
-            disabled={isBusy || Boolean(pendingLogin)}
-          />
-          <button type="button" onClick={onStartApiKeyLogin} disabled={isBusy || Boolean(pendingLogin)}>
-            {configT("connect")}</button>
+      {showLoginMethods ? (
+        <div
+          className="settings-auth-methods"
+          role="group"
+          aria-label={configT("signInMethods")}
+        >
+          <span className="settings-auth-methods-title">
+            {configT("signInMethods")}
+          </span>
+          <div className="settings-auth-method">
+            <span className="settings-auth-method-title">
+              {configT("chatgptAccount")}
+            </span>
+            <div className="settings-auth-actions">
+              <button
+                type="button"
+                className="primary"
+                onClick={onStartChatgptLogin}
+                disabled={isBusy}
+              >
+                {configT("signInWithChatgpt")}
+              </button>
+              <button
+                type="button"
+                onClick={onStartDeviceLogin}
+                disabled={isBusy}
+              >
+                {configT("deviceCode")}
+              </button>
+            </div>
+          </div>
+          <div className="settings-auth-method">
+            <span className="settings-auth-method-title">
+              {configT("apiKeyMethod")}
+            </span>
+            <div className="settings-api-key-row">
+              <input
+                value={apiKeyDraft}
+                onChange={(event) => onApiKeyChange(event.target.value)}
+                placeholder={configT("openaiApiKey")}
+                aria-label={configT("openaiApiKey")}
+                type="password"
+                disabled={isBusy}
+              />
+              <button
+                type="button"
+                onClick={onStartApiKeyLogin}
+                disabled={isBusy}
+              >
+                {configT("connect")}
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

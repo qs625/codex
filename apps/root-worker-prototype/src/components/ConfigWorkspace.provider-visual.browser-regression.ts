@@ -66,13 +66,23 @@ test("Provider visual evidence binds actual section, selection and viewport to e
     await page.getByRole("button", { name: "Discard changes", exact: true }).click();
     await page.locator('[data-provider-id="openai"] > button').click();
     await page.getByLabel("OpenAI API key", { exact: true }).waitFor();
+    await page.getByText("Not signed in", { exact: true }).waitFor();
     await capture(page, "openai-ready");
-    await page.getByRole("button", { name: "ChatGPT", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).click();
     await page.getByText("Complete the browser sign-in window.", { exact: true }).waitFor();
     await capture(page, "openai-pending");
     await fixtureAction(page, "Complete current login");
-    await page.getByText("ChatGPT connected", { exact: true }).waitFor();
+    await page.getByText("Signed in", { exact: true }).waitFor();
     await capture(page, "openai-success");
+    await page.getByRole("button", { name: "Switch account", exact: true }).click();
+    await page.getByText("Complete the browser sign-in window.", { exact: true }).waitFor();
+    await capture(page, "openai-switch-pending");
+    await fixtureAction(page, "Complete current login");
+    await page.getByText("Signed in", { exact: true }).waitFor();
+    await capture(page, "openai-switched");
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.getByText("Not signed in", { exact: true }).waitFor();
+    await capture(page, "openai-signed-out");
     for (const width of [923, 410, 390]) {
       await page.setViewportSize({ width, height: 993 });
       await page.goto(`${url}&pane=${width}`);

@@ -2443,6 +2443,15 @@ body.macos-window-chrome
   color: #92400e;
 }
 
+.settings-auth-status.expired {
+  border-color: rgba(180, 35, 24, 0.24);
+  background: rgba(254, 242, 242, 0.6);
+}
+
+.settings-auth-status.expired span {
+  color: #b42318;
+}
+
 .settings-auth-error {
   overflow: hidden;
   padding: 7px 9px;
@@ -2459,10 +2468,36 @@ body.macos-window-chrome
   gap: 7px;
 }
 
-.settings-auth-actions button:first-child {
+.settings-auth-actions button.primary {
   border-color: rgba(2, 132, 199, 0.4);
   background: #0284c7;
   color: #ffffff;
+}
+
+.settings-auth-methods {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-auth-methods-title {
+  color: #78716c;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.settings-auth-method {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.settings-auth-method-title {
+  color: #57534e;
+  font-size: 10px;
+  font-weight: 650;
 }
 
 .settings-api-key-row {

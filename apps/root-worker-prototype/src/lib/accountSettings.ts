@@ -3,6 +3,8 @@ import type { Account, GetAccountResponse, LoginAccountResponse } from "../types
 
 type OpenAiAuthState = {
   status: "authenticated" | "expired" | "required" | "notRequired" | "unknown";
+  /** Which OpenAI credential is active, when the account is authenticated. */
+  accountKind: "chatgpt" | "apiKey" | null;
   label: string;
   detail: string;
 };
@@ -21,6 +23,7 @@ export function resolveOpenAiAuthState(
   if (!accountResponse) {
     return {
       status: "unknown",
+      accountKind: null,
       label: configT("unknown"),
       detail: configT("accountStatusHasNotLoaded"),
     };
@@ -34,6 +37,7 @@ export function resolveOpenAiAuthState(
   if (!accountResponse.requiresOpenaiAuth && !account) {
     return {
       status: "notRequired",
+      accountKind: null,
       label: configT("notRequired"),
       detail: configT("currentProviderCanRunWithoutOpenaiCredentials"),
     };
@@ -49,6 +53,7 @@ export function resolveOpenAiAuthState(
     const message = authFailure.message.trim();
     return {
       status: "expired",
+      accountKind: null,
       label: configT("signInExpired"),
       detail: message.length > 0 ? message : configT("signInAgain"),
     };
@@ -57,6 +62,7 @@ export function resolveOpenAiAuthState(
   if (account?.type === "apiKey" || account?.type === "chatgpt") {
     return {
       status: "authenticated",
+      accountKind: account.type,
       label: accountLabel(account),
       detail: accountDetail(account),
     };
@@ -65,6 +71,7 @@ export function resolveOpenAiAuthState(
   if (accountResponse.requiresOpenaiAuth) {
     return {
       status: "required",
+      accountKind: null,
       label: configT("authenticationRequired"),
       detail: account
         ? configT("currentAccountIsNotAnOpenaiCredential")
@@ -74,8 +81,34 @@ export function resolveOpenAiAuthState(
 
   return {
     status: "notRequired",
+    accountKind: null,
     label: configT("notRequired"),
     detail: configT("currentProviderCanRunWithoutOpenaiCredentials"),
+  };
+}
+
+/**
+ * OpenAI provider detail panel view of the auth state.
+ *
+ * The shared resolver intentionally keeps `notRequired` for callers whose
+ * provider does not need OpenAI credentials, and `required` reads as
+ * "Authentication required". In the built-in OpenAI provider card both read as
+ * ambiguous, so map them to an explicit signed-out state. Every other status
+ * passes through unchanged (including `expired`, which must keep precedence
+ * over the signed-out wording).
+ */
+export function resolveOpenAiProviderAuthState(
+  accountResponse: GetAccountResponse | null,
+): OpenAiAuthState {
+  const state = resolveOpenAiAuthState(accountResponse);
+  if (state.status !== "notRequired" && state.status !== "required") {
+    return state;
+  }
+  return {
+    status: "required",
+    accountKind: null,
+    label: configT("notSignedIn"),
+    detail: configT("signInWithChatgptOrApiKey"),
   };
 }
 
@@ -105,7 +138,7 @@ function accountLabel(account: Account) {
     case "apiKey":
       return configT("apiKeyConnected2");
     case "chatgpt":
-      return configT("chatgptConnected");
+      return configT("signedIn");
     default:
       return configT("connected");
   }

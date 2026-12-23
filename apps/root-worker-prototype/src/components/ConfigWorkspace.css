@@ -129,10 +129,20 @@
 .config-provider-models-more { margin: 6px 0 0; }
 .config-provider-models-more > summary { cursor: pointer; font-size: 12px; color: #155eef; padding: 4px 0; }
 
-.config-provider-auth .settings-auth-status, .config-provider-auth .settings-auth-pending { padding: 0; border: 0; border-radius: 0; background: transparent; }
+/* Keep the sign-in status visually distinct inside the embedded provider
+   detail: the status block keeps its tinted background/border so "signed in"
+   (green) vs "not signed in" (amber) vs "expired" (red) reads at a glance. */
+.config-provider-auth .settings-auth-status, .config-provider-auth .settings-auth-pending { padding: 8px 10px; border: 1px solid rgba(16, 24, 40, 0.08); border-radius: 7px; background: rgba(16, 24, 40, 0.03); }
 .config-provider-auth .settings-auth-status span, .config-provider-auth .settings-auth-status small,
-.config-provider-auth .settings-auth-pending strong, .config-provider-auth .settings-auth-pending span { color: inherit; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.config-provider-auth .settings-auth-pending strong, .config-provider-auth .settings-auth-pending span { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 .config-provider-auth .settings-auth-status small { color: #666; }
+.config-provider-auth .settings-auth-status.authenticated { border-color: rgba(4, 120, 87, 0.22); background: rgba(4, 120, 87, 0.08); }
+.config-provider-auth .settings-auth-status.authenticated span { color: #047857; }
+.config-provider-auth .settings-auth-status.required { border-color: rgba(217, 119, 6, 0.24); background: rgba(254, 243, 199, 0.4); }
+.config-provider-auth .settings-auth-status.required span { color: #92400e; }
+.config-provider-auth .settings-auth-status.expired { border-color: rgba(180, 35, 24, 0.24); background: rgba(254, 242, 242, 0.6); }
+.config-provider-auth .settings-auth-status.expired span { color: #b42318; }
+.config-provider-auth .settings-auth-pending { border-color: rgba(2, 132, 199, 0.18); background: rgba(2, 132, 199, 0.08); }
 .config-provider-auth .settings-auth-panel { margin-bottom: 16px; }
 .config-provider-auth .config-section-heading h3 { margin: 0; }
 .config-provider-select { display: none; }
