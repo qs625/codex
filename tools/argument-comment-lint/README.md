@@ -20,6 +20,11 @@ It provides two lints:
 String and char literals are exempt because they are often already
 self-descriptive at the callsite.
 
+Both lints only inspect call sites whose callee resolves to a crate in the
+`codex-rs` workspace (derived from `codex-rs/Cargo.toml`, so renamed crates are
+picked up automatically). Calls into third-party crates such as `std` or
+`tokio` are skipped.
+
 ## Behavior
 
 Given:
@@ -85,7 +90,7 @@ rustup toolchain install nightly-2025-09-18 \
 
 The checked-in DotSlash file lives at `tools/argument-comment-lint/argument-comment-lint`.
 `run-prebuilt-linter.py` resolves that file via `dotslash` and is the path used by
-targeted package runs such as `just argument-comment-lint -p codex-core`.
+targeted package runs such as `just argument-comment-lint -p app-server`.
 Repo-wide runs use the source-build path in `run.py` (it spawns `cargo dylint`
 once per crate); `run-prebuilt-linter.py` remains the package-scoped escape
 hatch backed by the DotSlash artifact.
@@ -121,15 +126,15 @@ required for the current Windows Dylint driver path.
 If you are changing the lint crate itself, use the source-build wrapper:
 
 ```bash
-./tools/argument-comment-lint/run.py -p codex-core
+./tools/argument-comment-lint/run.py -p app-server
 ```
 
 Run the lint against `codex-rs` from the repo root:
 
 ```bash
 just argument-comment-lint
-./tools/argument-comment-lint/run-prebuilt-linter.py -p codex-core
-just argument-comment-lint -p codex-core
+./tools/argument-comment-lint/run-prebuilt-linter.py -p app-server
+just argument-comment-lint -p app-server
 ```
 
 If no package selection is provided, `just argument-comment-lint` runs the
@@ -141,7 +146,7 @@ Repo runs also promote `argument_comment_mismatch` and
 `uncommented_anonymous_literal_argument` to errors by default:
 
 ```bash
-./tools/argument-comment-lint/run-prebuilt-linter.py -p codex-core
+./tools/argument-comment-lint/run-prebuilt-linter.py -p app-server
 ```
 
 The wrapper does that by setting `DYLINT_RUSTFLAGS`, and it leaves an explicit
@@ -153,11 +158,11 @@ hoc run:
 ```bash
 DYLINT_RUSTFLAGS="-A argument-comment-mismatch -A uncommented-anonymous-literal-argument" \
 CARGO_INCREMENTAL=1 \
-  ./tools/argument-comment-lint/run.py -p codex-core
+  ./tools/argument-comment-lint/run.py -p app-server
 ```
 
 To override an explicitly narrow target selection, or to be explicit in scripts:
 
 ```bash
-./tools/argument-comment-lint/run-prebuilt-linter.py -p codex-core -- --all-targets
+./tools/argument-comment-lint/run-prebuilt-linter.py -p app-server -- --all-targets
 ```
