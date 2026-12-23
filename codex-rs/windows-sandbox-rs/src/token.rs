@@ -397,17 +397,6 @@ pub unsafe fn create_workspace_write_token_with_caps_and_user_from(
     create_token_with_caps_from(base_token, psid_capabilities, &[psid_user])
 }
 
-/// Create a restricted token that includes all provided capability SIDs.
-///
-/// # Safety
-/// Caller must close the returned token handle; base_token must be a valid primary token.
-pub unsafe fn create_readonly_token_with_caps_from(
-    base_token: HANDLE,
-    psid_capabilities: &[*mut c_void],
-) -> Result<HANDLE> {
-    create_token_with_caps_from(base_token, psid_capabilities, &[])
-}
-
 /// Create a restricted token that includes all provided capability SIDs plus the token user SID.
 ///
 /// This is intended for the elevated sandbox backend, where the token user is the dedicated

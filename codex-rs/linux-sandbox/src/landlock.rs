@@ -13,7 +13,6 @@ use protocol::models::PermissionProfile;
 use protocol::protocol::NetworkSandboxPolicy;
 
 use landlock::ABI;
-#[allow(unused_imports)]
 use landlock::Access;
 use landlock::AccessFs;
 use landlock::CompatLevel;
@@ -132,8 +131,8 @@ fn set_no_new_privs() -> Result<()> {
 /// # Errors
 /// Returns [`ProtocolErr::Sandbox`] variants when the ruleset fails to apply.
 ///
-/// Note: this is currently unused because filesystem sandboxing is performed
-/// via bubblewrap. It is kept for reference and potential fallback use.
+/// Note: this legacy path is only used when `--use-legacy-landlock` is
+/// enabled; the default Linux filesystem sandboxing path uses bubblewrap.
 fn install_filesystem_landlock_rules_on_current_thread(
     writable_roots: Vec<AbsolutePathBuf>,
 ) -> Result<()> {

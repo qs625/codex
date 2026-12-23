@@ -6,6 +6,7 @@ pub mod policy_transforms;
 #[cfg(target_os = "macos")]
 pub mod seatbelt;
 mod windows_sandbox;
+#[cfg(any(test, feature = "test-support"))]
 mod windows_sandbox_read_grants;
 
 #[cfg(target_os = "linux")]
@@ -35,7 +36,6 @@ pub use windows_sandbox::run_legacy_setup_preflight;
 pub use windows_sandbox::run_setup_refresh_with_extra_read_roots;
 pub use windows_sandbox::run_windows_sandbox_setup;
 pub use windows_sandbox::sandbox_setup_is_complete;
-pub use windows_sandbox_read_grants::grant_read_root_non_elevated;
 
 #[cfg(not(target_os = "linux"))]
 pub fn system_bwrap_warning(
