@@ -34,7 +34,15 @@ the login Keychain — see the install-time note).
 ### Listen address
 
 Precedence: `--listen <addr>` / `--listen=<addr>` → `LARK_MCP_LISTEN` →
-`127.0.0.1:8790`. Bind to loopback only; never `0.0.0.0`.
+`127.0.0.1:8790`. The HTTP service has no authentication, so it refuses to
+start on a non-loopback address (`0.0.0.0`, `::`, LAN IPs) and accepts only
+loopback IPs or hostnames that resolve exclusively to loopback.
+
+### Shutdown
+
+`SIGTERM` / `SIGINT` (and Ctrl-C on non-Unix) cancel the HTTP server, close
+active MCP sessions, and then run `AppCreator::shutdown()`, which kills any
+in-flight `config init` process group before exiting.
 
 ## State directory
 

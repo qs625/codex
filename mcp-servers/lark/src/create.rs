@@ -241,6 +241,20 @@ impl AppCreator {
             self.discard_pending(&old).await;
         }
 
+        // Any early return after the claim must release the slot, or every
+        // later `start` call is stuck on `Busy` for the process lifetime.
+        let result = self.start_after_claim(thread_id, now).await;
+        if result.is_err() {
+            self.release_claim(thread_id).await;
+        }
+        result
+    }
+
+    async fn start_after_claim(
+        self: &Arc<Self>,
+        thread_id: &str,
+        now: i64,
+    ) -> Result<StartOutcome> {
         // A pending row that survived a restart: resume if still live.
         if let Some(pending) = self.store.get_pending(thread_id).await?
             && pending.mode == PendingMode::Create
@@ -275,22 +289,13 @@ impl AppCreator {
         }
 
         let generation = self.bump_generation();
-        let spawned = self.spawn_child(thread_id, now, generation).await;
-        let (run, pending) = match spawned {
-            Ok(pair) => pair,
-            Err(err) => {
-                self.release_claim(thread_id).await;
-                return Err(err);
-            }
-        };
+        let (run, pending) = self.spawn_child(thread_id, now, generation).await?;
         if self.shutting_down.load(std::sync::atomic::Ordering::SeqCst) {
             kill_group_if_alive(run.pgid).await;
-            self.release_claim(thread_id).await;
             anyhow::bail!("lark MCP is shutting down");
         }
         if let Err(err) = self.store.upsert_pending(&pending).await {
             kill_group_if_alive(run.pgid).await;
-            self.release_claim(thread_id).await;
             return Err(err);
         }
 
@@ -617,6 +622,11 @@ impl AppCreator {
         }
     }
 
+    #[cfg(test)]
+    async fn slot_is_idle(&self) -> bool {
+        matches!(&*self.slot.lock().await, Slot::Idle)
+    }
+
     /// Drop and kill the in-memory child group for `thread_id`, if it is ours.
     async fn reap(&self, thread_id: &str) {
         let pgid = {
@@ -816,6 +826,30 @@ mod tests {
             Some("cli_new")
         );
         assert_eq!(find_profile_in_list(&value, "missing"), None);
+    }
+
+    #[tokio::test]
+    async fn start_releases_the_spawning_slot_when_the_store_read_fails() {
+        let store = Arc::new(Store::open_in_memory().await.unwrap());
+        let creator = Arc::new(AppCreator::new(Arc::clone(&store), &std::env::temp_dir()));
+        // Closing the pool makes the first DB read inside `start` fail after the
+        // slot was claimed as Spawning.
+        store.close().await;
+
+        let err = creator
+            .start("thread-a")
+            .await
+            .expect_err("closed store must fail start");
+        assert!(!err.to_string().is_empty());
+        assert!(
+            creator.slot_is_idle().await,
+            "a failed start must release the Spawning claim"
+        );
+
+        // The next caller is not stuck on Busy from the leaked claim.
+        let next = creator.start("thread-b").await;
+        assert!(next.is_err(), "the store is still closed");
+        assert!(creator.slot_is_idle().await);
     }
 
     #[test]
