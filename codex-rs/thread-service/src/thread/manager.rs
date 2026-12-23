@@ -835,20 +835,6 @@ impl ThreadService {
         Arc::clone(&self.state.active_event_subscriptions)
     }
 
-    #[cfg(test)]
-    pub async fn maybe_notify_parent_of_final_status(&self, thread_id: ThreadId) {
-        let Ok(thread) = self.state.get_thread(thread_id).await else {
-            return;
-        };
-        Box::pin(
-            thread
-                .codex
-                .session
-                .maybe_notify_parent_of_final_status_for_current_source(),
-        )
-        .await;
-    }
-
     pub fn auth_runtime(&self) -> SharedAuthRuntime {
         self.state.auth_runtime.clone()
     }
@@ -1146,17 +1132,6 @@ impl ThreadService {
                 err => thread_store_metadata_update_error(thread_id, err),
             })?;
         Ok(update)
-    }
-
-    /// List `thread_id` plus all known descendants in its spawn subtree.
-    #[cfg(test)]
-    pub async fn list_agent_subtree_thread_ids(
-        &self,
-        thread_id: ThreadId,
-    ) -> ProtocolResult<Vec<ThreadId>> {
-        self.agent_control()
-            .list_agent_subtree_thread_ids(thread_id)
-            .await
     }
 
     pub async fn start_thread(&self, config: Config) -> ProtocolResult<NewThread> {
@@ -1986,22 +1961,6 @@ impl ThreadServiceState {
         }
     }
 
-    /// List `thread_id` plus all known descendants in its spawn subtree.
-    pub(crate) async fn list_agent_subtree_thread_ids(
-        &self,
-        thread_id: ThreadId,
-    ) -> ProtocolResult<Vec<ThreadId>> {
-        // Thread hierarchy is client-owned; the server no longer maintains a
-        // spawn-edge subtree. Deletion/archival targets exactly this thread.
-        self.get_thread(thread_id).await?;
-        Ok(vec![thread_id])
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) {
-        self.thread_store.read_for_known_live_lifecycle(thread_id).await;
-    }
-
     pub(crate) async fn read_stored_thread(
         &self,
         params: ReadThreadParams,
@@ -2024,76 +1983,6 @@ impl ThreadServiceState {
                 }
                 err => ProtocolErr::Fatal(format!("failed to read stored thread {thread_id}: {err}")),
             })
-    }
-
-    /// Resolve the rollout path for a thread from the cheapest source available.
-    ///
-    /// This runs once per turn end inside the child-status probe, so the fast
-    /// path reads only the SQLite metadata row. Falls back to the full read when
-    /// the metadata row is missing, belongs to another thread, or cannot be
-    /// projected (for example an unknown `thread_source` string).
-    pub(crate) async fn thread_rollout_path(
-        &self,
-        thread_id: ThreadId,
-    ) -> Option<std::path::PathBuf> {
-        if let Some(state_db) = self.state_db.as_ref()
-            && let Ok(Some(metadata)) = state_db.get_thread(thread_id).await
-            && metadata.id == thread_id
-        {
-            return Some(metadata.rollout_path);
-        }
-        let stored_thread = self
-            .thread_store
-            .read_thread(ReadThreadParams {
-                thread_id,
-                include_archived: true,
-                include_history: false,
-            })
-            .await
-            .ok()?;
-        stored_thread.rollout_path
-    }
-
-    /// Reads only the last status-bearing rollout event at a known path,
-    /// without materializing full history or scanning the session directory.
-    ///
-    /// Stores that cannot scan a rollout (for example the in-memory store) fall
-    /// back to a full history read so the returned status is identical to the
-    /// previous full-history path.
-    pub(crate) async fn read_last_agent_status_item(
-        &self,
-        thread_id: ThreadId,
-        path: std::path::PathBuf,
-    ) -> Option<protocol::protocol::RolloutItem> {
-        match self
-            .thread_store
-            .read_last_agent_status_item_at_path(path)
-            .await
-        {
-            Ok(item) => item,
-            // Unsupported stores cannot scan; a failed scan usually means the
-            // stored path is stale or moved. Both fall back to the full read,
-            // which re-resolves the rollout location and so can still recover a
-            // terminal status the tail scan could not reach.
-            Err(_) => {
-                let stored_thread = self
-                    .thread_store
-                    .read_thread(ReadThreadParams {
-                        thread_id,
-                        include_archived: true,
-                        include_history: true,
-                    })
-                    .await
-                    .ok()?;
-                stored_thread.history.and_then(|history| {
-                    history
-                        .items
-                        .into_iter()
-                        .filter(rollout::is_agent_status_item)
-                        .next_back()
-                })
-            }
-        }
     }
 
     /// Send an operation to a thread by ID.
@@ -2527,9 +2416,7 @@ impl ThreadServiceState {
         laps.mark_live();
         let environment_selections =
             resolve_environment_selections(self.environment_manager.as_ref(), &environments)?;
-        let parent_rollout_thread_trace = self
-            .parent_rollout_thread_trace_for_source(&session_source, &initial_history)
-            .await;
+        let parent_rollout_thread_trace = rollout_trace_api::ThreadTraceContext::disabled();
         laps.mark_env();
         let tracked_session_source = session_source.clone();
         let environment_manager: Arc<dyn ExecEnvironmentProvider> =
@@ -2664,17 +2551,6 @@ impl ThreadServiceState {
         let _ = self
             .thread_created_tx
             .send(ThreadCreatedEvent::Resumed(thread_id));
-    }
-
-    async fn parent_rollout_thread_trace_for_source(
-        &self,
-        session_source: &SessionSource,
-        initial_history: &InitialHistory,
-    ) -> rollout_trace_api::ThreadTraceContext {
-        // The server no longer carries the parent thread id (the client owns
-        // thread hierarchy), so a child cannot derive a parent rollout trace.
-        let _ = (session_source, initial_history);
-        rollout_trace_api::ThreadTraceContext::disabled()
     }
 }
 
@@ -3139,15 +3015,6 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
 }
 
 impl thread_service_api::LiveThreadFeedbackRuntime for ThreadServiceState {
-    fn list_agent_subtree_thread_ids<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadId>>> {
-        Box::pin(ThreadServiceState::list_agent_subtree_thread_ids(
-            self, thread_id,
-        ))
-    }
-
     fn live_thread_rollout_path<'a>(
         &'a self,
         thread_id: ThreadId,
@@ -3473,17 +3340,6 @@ delegate_thread_service_state_runtime! {
 }
 
 impl thread_service_api::LiveThreadFeedbackRuntime for ThreadService {
-    fn list_agent_subtree_thread_ids<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadId>>> {
-        Box::pin(async move {
-            self.agent_control()
-                .list_agent_subtree_thread_ids(thread_id)
-                .await
-        })
-    }
-
     fn live_thread_rollout_path<'a>(
         &'a self,
         thread_id: ThreadId,

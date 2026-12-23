@@ -2152,46 +2152,6 @@ impl Session {
         item
     }
 
-    /// Compatibility wrapper for the child-notification delivery point.
-    pub(crate) async fn maybe_notify_parent_of_final_status(&self, turn_context: &TurnContext) {
-        self.maybe_notify_parent_of_child_status_for_source(
-            turn_context.sub_id.as_str(),
-            &turn_context.session_source,
-        )
-        .await;
-    }
-
-    pub(crate) async fn maybe_notify_parent_of_final_status_for_current_source(&self) {
-        let session_source = {
-            let state = self.state.lock().await;
-            state.session_configuration.session_source.clone()
-        };
-        let sub_id = self.next_internal_sub_id();
-        self.maybe_notify_parent_of_child_status_for_source(&sub_id, &session_source)
-            .await;
-    }
-
-    async fn maybe_notify_parent_of_child_status_for_source(
-        &self,
-        _sub_id: &str,
-        session_source: &SessionSource,
-    ) {
-        // The server no longer carries the parent thread id in the session
-        // source; the client owns thread hierarchy and observes child
-        // completion through thread notifications. No parent notification is
-        // sent from the server.
-        let _ = session_source;
-    }
-
-    pub(crate) async fn has_active_direct_child(&self) -> bool {
-        Box::pin(
-            self.services
-                .agent_control
-                .direct_agent_children_are_active(self.conversation_id),
-        )
-        .await
-    }
-
     pub(crate) async fn has_wait_command(&self) -> bool {
         #[cfg(test)]
         if self

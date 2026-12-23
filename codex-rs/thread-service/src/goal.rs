@@ -1048,12 +1048,6 @@ impl Session {
     }
 
     async fn thread_idle_or_completion(&self) -> ThreadPostTurnState {
-        if Box::pin(self.has_active_direct_child()).await {
-            return select_thread_post_turn_state(ThreadPostTurnInputs {
-                has_active_direct_child: true,
-                ..ThreadPostTurnInputs::default()
-            });
-        }
         select_thread_post_turn_state(ThreadPostTurnInputs {
             has_wait_command: Box::pin(self.has_wait_command()).await,
             has_active_event_subscription: self.has_active_event_subscription(),

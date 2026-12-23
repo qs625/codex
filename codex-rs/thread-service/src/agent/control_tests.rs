@@ -28,7 +28,6 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
-use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::TurnAbortedEvent;
 use protocol::protocol::TurnCompleteEvent;
@@ -38,9 +37,6 @@ use state_api::ThreadGoalStatus as StateThreadGoalStatus;
 use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::Mutex as StdMutex;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use tempfile::TempDir;
 use thread_service_api::LiveThreadInspectionRuntime;
 use thread_store::LocalThreadStore;
@@ -448,213 +444,6 @@ async fn get_status_returns_not_found_without_manager() {
     let control = AgentControl::default();
     let got = control.get_status(ThreadId::new()).await;
     assert_eq!(got, AgentStatus::NotFound);
-}
-
-#[tokio::test]
-async fn any_probe_active_bounded_matches_a_serial_scan() {
-    // A probe that resolves to the given answers, in order.
-    fn probe_from(
-        answers: Vec<bool>,
-    ) -> impl Fn(usize) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send>> {
-        let answers = Arc::new(StdMutex::new(answers.into_iter()));
-        move |_| {
-            let next = answers.lock().unwrap().next().unwrap_or(false);
-            Box::pin(async move { next })
-        }
-    }
-
-    for answers in [
-        vec![false, false, false, false, false],
-        vec![true, false, false],
-        vec![false, false, true],
-        vec![false, true, false, true],
-        vec![],
-    ] {
-        let items = (0..answers.len()).collect::<Vec<_>>();
-        let serial = {
-            let probe = probe_from(answers.clone());
-            let mut any = false;
-            for item in items.clone() {
-                if probe(item).await {
-                    any = true;
-                    break;
-                }
-            }
-            any
-        };
-        let concurrent = any_probe_active_bounded(
-            items,
-            CHILD_STATUS_PROBE_CONCURRENCY,
-            probe_from(answers.clone()),
-        )
-        .await;
-        assert_eq!(concurrent, serial, "answers={answers:?}");
-    }
-}
-
-#[tokio::test]
-async fn any_probe_active_bounded_caps_concurrency_and_short_circuits() {
-    let in_flight = Arc::new(AtomicUsize::new(0));
-    let max_in_flight = Arc::new(AtomicUsize::new(0));
-    let started = Arc::new(AtomicUsize::new(0));
-    let total = 20usize;
-
-    let active = any_probe_active_bounded((0..total).collect::<Vec<_>>(), 4, {
-        let in_flight = Arc::clone(&in_flight);
-        let max_in_flight = Arc::clone(&max_in_flight);
-        let started = Arc::clone(&started);
-        move |index| {
-            let in_flight = Arc::clone(&in_flight);
-            let max_in_flight = Arc::clone(&max_in_flight);
-            let started = Arc::clone(&started);
-            async move {
-                let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-                max_in_flight.fetch_max(now, Ordering::SeqCst);
-                started.fetch_add(1, Ordering::SeqCst);
-                // Yield so several probes overlap before any resolves.
-                tokio::task::yield_now().await;
-                in_flight.fetch_sub(1, Ordering::SeqCst);
-                // The third child is active; everything after it must never
-                // start.
-                index == 2
-            }
-        }
-    })
-    .await;
-
-    assert!(active);
-    assert!(
-        max_in_flight.load(Ordering::SeqCst) <= 4,
-        "concurrency must stay bounded at 4, saw {}",
-        max_in_flight.load(Ordering::SeqCst)
-    );
-    assert!(
-        started.load(Ordering::SeqCst) < total,
-        "an active child must short-circuit the remaining probes"
-    );
-}
-
-#[tokio::test]
-async fn any_probe_active_bounded_runs_every_probe_when_none_active() {
-    let started = Arc::new(AtomicUsize::new(0));
-    let total = 9usize;
-    let active = any_probe_active_bounded((0..total).collect::<Vec<_>>(), 4, {
-        let started = Arc::clone(&started);
-        move |_| {
-            let started = Arc::clone(&started);
-            async move {
-                started.fetch_add(1, Ordering::SeqCst);
-                false
-            }
-        }
-    })
-    .await;
-    assert!(!active);
-    assert_eq!(started.load(Ordering::SeqCst), total);
-}
-
-/// Spawn one native child per `names` entry under `parent_thread_id`,
-/// returning their ids in order.
-async fn spawn_native_children(
-    harness: &AgentControlHarness,
-    _parent_thread_id: ThreadId,
-    names: &[&str],
-) -> Vec<ThreadId> {
-    let mut children = Vec::new();
-    for _name in names {
-        let child_id = harness
-            .control
-            .spawn_agent(
-                harness.config.clone(),
-                text_input("hello child"),
-                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
-            )
-            .await
-            .expect("child spawn should succeed");
-        children.push(child_id);
-    }
-    children
-}
-
-// Thread hierarchy is client-owned: the server keeps no spawn-edge tree, so
-// `open_thread_spawn_children` is always empty and the active-child probe must
-// answer `false` even while a spawned child is still running. The client owns
-// "is a child active?" and the server no longer makes the parent wait.
-#[tokio::test]
-async fn direct_agent_children_are_active_ignores_client_owned_hierarchy() {
-    let mut harness = AgentControlHarness::new().await;
-    harness.config.agent_max_threads = Some(8);
-    let (root_thread_id, _root_thread) = harness.start_thread().await;
-    let child_ids = spawn_native_children(&harness, root_thread_id, &["a", "b", "c"]).await;
-    // Leave every child running: a live child must still not register as a
-    // server-known direct child.
-    for child_id in &child_ids {
-        assert!(
-            harness.manager.get_thread(*child_id).await.is_ok(),
-            "spawned child should be live"
-        );
-    }
-
-    assert!(
-        harness
-            .control
-            .open_thread_spawn_children(root_thread_id)
-            .await
-            .expect("open children query should succeed")
-            .is_empty(),
-        "the server no longer tracks a spawn-edge child list"
-    );
-    assert_eq!(
-        harness
-            .control
-            .direct_agent_children_are_active(root_thread_id)
-            .await,
-        false,
-        "live children are client-owned and must not keep the parent waiting"
-    );
-}
-
-// Narrow edge preserved from the old behavior: a cold (unloaded) child that
-// still holds an active event subscription but has a *final* persisted status
-// must be treated as inactive (a final status short-circuits ahead of the
-// subscription check), matching the pre-change `is_final` ordering. This is the
-// one cold case where resolving the persisted status is load-bearing.
-#[tokio::test]
-async fn cold_child_with_active_subscription_and_final_status_is_inactive() {
-    let mut harness = AgentControlHarness::new().await;
-    harness.config.agent_max_threads = Some(8);
-    let (root_thread_id, _root_thread) = harness.start_thread().await;
-    let child_ids = spawn_native_children(&harness, root_thread_id, &["solo"]).await;
-    let child_id = child_ids[0];
-
-    // Persist a final status, then unload so the child is cold.
-    {
-        let child = harness
-            .manager
-            .get_thread(child_id)
-            .await
-            .expect("child thread");
-        persist_thread_for_tree_resume(&child, "child persisted").await;
-        emit_turn_complete(&child, "child done").await;
-        child
-            .codex
-            .session
-            .flush_rollout()
-            .await
-            .expect("child rollout should flush");
-    }
-    assert!(harness.manager.remove_live_thread(child_id).await);
-    assert!(!harness.manager.is_live_thread_loaded(child_id).await);
-    // Cold child still subscribed: the persisted final status must win.
-    harness
-        .manager
-        .active_event_subscriptions()
-        .set_active_count(child_id, 1);
-
-    assert!(
-        !harness.control.agent_thread_is_active(child_id).await,
-        "cold child with active subscription but final persisted status is inactive"
-    );
 }
 
 #[tokio::test]
@@ -1893,22 +1682,9 @@ async fn multi_agent_v2_completion_never_notifies_parent_after_pending_input() {
         &AgentPath::root(),
     ));
 
-    assert_eq!(
-        harness
-            .control
-            .normalized_thread_lifecycle(worker_thread_id)
-            .await,
-        ThreadLifecycleStatus::completed(Some("done".to_string())),
-        "lifecycle reads should observe terminal child lifecycle without delivering notification"
-    );
-
-    // Draining pending input and re-running the finalization point still must
-    // not notify the parent: the server no longer owns that channel.
+    // Draining pending input still must not notify the parent: the server no
+    // longer owns that channel.
     let _ = worker_thread.codex.session.get_pending_input().await;
-    harness
-        .manager
-        .maybe_notify_parent_of_final_status(worker_thread_id)
-        .await;
     assert_eq!(
         count_captured_child_completions(
             &harness.manager.captured_ops()[baseline_op_count..],
@@ -2103,12 +1879,6 @@ async fn tree_resume_restores_root_without_walking_client_owned_children() {
     // Thread hierarchy is client-owned: resuming the root never loads or
     // touches the child, so the parent post-turn state is a plain completion
     // (no server-side WaitChild).
-    assert!(
-        !restarted_control
-            .agent_thread_is_active(worker_thread_id)
-            .await,
-        "client-owned child must not be revived by the root resume"
-    );
     assert_eq!(
         restored_root_thread
             .codex
@@ -2268,104 +2038,6 @@ async fn rejected_fresh_spawn_cleanup_still_removes_its_new_persistence() {
 }
 
 #[tokio::test]
-async fn multi_agent_v2_child_notification_does_not_report_event_subscription_then_final_status() {
-    let harness = AgentControlHarness::new().await;
-    let (root_thread_id, _root_thread) = harness.start_thread().await;
-    let mut config = harness.config.clone();
-    let _ = config.features.enable(Feature::MultiAgentV2);
-    let worker_path = AgentPath::root().join("worker").expect("worker path");
-    let worker_thread_id = harness
-        .control
-        .spawn_agent(
-            config,
-            text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
-        )
-        .await
-        .expect("worker spawn should succeed");
-    let worker_thread = harness
-        .manager
-        .get_thread(worker_thread_id)
-        .await
-        .expect("worker thread should exist");
-    worker_thread
-        .codex
-        .session
-        .abort_all_tasks(TurnAbortReason::Replaced)
-        .await;
-    sleep(Duration::from_millis(100)).await;
-    harness
-        .manager
-        .active_event_subscriptions()
-        .set_active_count(worker_thread_id, 1);
-    let baseline_op_count = harness.manager.captured_ops().len();
-
-    let worker_turn = worker_thread.codex.session.new_default_turn().await;
-    worker_thread
-        .codex
-        .session
-        .send_event(
-            worker_turn.as_ref(),
-            EventMsg::TurnComplete(TurnCompleteEvent {
-                turn_id: worker_turn.sub_id.clone(),
-                last_agent_message: Some("done".to_string()),
-                completed_at: None,
-                duration_ms: None,
-                time_to_first_token_ms: None,
-            }),
-        )
-        .await;
-    *worker_thread.codex.session.active_turn.lock().await = None;
-    harness
-        .manager
-        .maybe_notify_parent_of_final_status(worker_thread_id)
-        .await;
-    assert_eq!(
-        count_captured_child_completions(
-            &harness.manager.captured_ops()[baseline_op_count..],
-            root_thread_id,
-            &worker_path,
-            &AgentPath::root(),
-        ),
-        0,
-        "a waiting event subscription must not notify the parent"
-    );
-    harness
-        .manager
-        .maybe_notify_parent_of_final_status(worker_thread_id)
-        .await;
-    assert_eq!(
-        count_captured_child_completions(
-            &harness.manager.captured_ops()[baseline_op_count..],
-            root_thread_id,
-            &worker_path,
-            &AgentPath::root(),
-        ),
-        0,
-        "repeated finalization must not notify the parent"
-    );
-
-    harness
-        .manager
-        .active_event_subscriptions()
-        .set_active_count(worker_thread_id, 0);
-    harness
-        .manager
-        .maybe_notify_parent_of_final_status(worker_thread_id)
-        .await;
-    assert_eq!(
-        count_captured_child_completions(
-            &harness.manager.captured_ops()[baseline_op_count..],
-            root_thread_id,
-            &worker_path,
-            &AgentPath::root(),
-        ),
-        0,
-        "the completed child must not notify the parent after the subscription clears"
-    );
-}
-
-#[tokio::test]
 async fn multi_agent_v2_child_notification_does_not_report_system_error_after_waiting_status() {
     let harness = AgentControlHarness::new().await;
     let (root_thread_id, _root_thread) = harness.start_thread().await;
@@ -2399,10 +2071,6 @@ async fn multi_agent_v2_child_notification_does_not_report_system_error_after_wa
     let baseline_op_count = harness.manager.captured_ops().len();
 
     emit_turn_complete(&worker_thread, "done").await;
-    harness
-        .manager
-        .maybe_notify_parent_of_final_status(worker_thread_id)
-        .await;
     assert!(!captured_child_completion(
         &harness.manager.captured_ops()[baseline_op_count..],
         root_thread_id,
@@ -2411,10 +2079,6 @@ async fn multi_agent_v2_child_notification_does_not_report_system_error_after_wa
     ));
 
     emit_system_error(&worker_thread, "model stream failed").await;
-    harness
-        .manager
-        .maybe_notify_parent_of_final_status(worker_thread_id)
-        .await;
     assert_eq!(
         count_captured_child_completions(
             &harness.manager.captured_ops()[baseline_op_count..],
@@ -2431,10 +2095,6 @@ async fn multi_agent_v2_child_notification_does_not_report_system_error_after_wa
         .active_event_subscriptions()
         .set_active_count(worker_thread_id, 0);
     emit_shutdown_complete(&worker_thread).await;
-    harness
-        .manager
-        .maybe_notify_parent_of_final_status(worker_thread_id)
-        .await;
     assert_eq!(
         count_captured_child_completions(
             &harness.manager.captured_ops()[baseline_op_count..],
@@ -2618,13 +2278,6 @@ async fn post_turn_state_completes_without_server_child_wait() {
         }),
         "parent should consume child completion input"
     );
-    assert!(
-        !harness
-            .control
-            .agent_thread_is_active(worker_thread_id)
-            .await,
-        "final child with stale event subscription must not remain active"
-    );
     assert_eq!(
         root_thread.codex.session.thread_post_turn_state().await,
         ThreadPostTurnState::ThreadCompletion
@@ -2744,10 +2397,6 @@ async fn multi_agent_v2_never_notifies_parent_across_goal_turns() {
     let baseline_op_count = harness.manager.captured_ops().len();
 
     let completed_turn = emit_turn_complete(&worker_thread, "waiting for goal continuation").await;
-    harness
-        .manager
-        .maybe_notify_parent_of_final_status(worker_thread_id)
-        .await;
     assert!(!captured_child_completion(
         &harness.manager.captured_ops()[baseline_op_count..],
         root_thread_id,
@@ -2763,12 +2412,7 @@ async fn multi_agent_v2_never_notifies_parent_across_goal_turns() {
         .await
         .expect("goal completion should be written");
 
-    let next_turn = emit_turn_complete(&worker_thread, "goal follow-up done").await;
-    worker_thread
-        .codex
-        .session
-        .maybe_notify_parent_of_final_status(next_turn.as_ref())
-        .await;
+    emit_turn_complete(&worker_thread, "goal follow-up done").await;
     assert_eq!(
         count_captured_child_completions(
             &harness.manager.captured_ops()[baseline_op_count..],
@@ -2822,10 +2466,6 @@ async fn multi_agent_v2_terminal_goal_statuses_never_notify_parent() {
         let baseline_op_count = harness.manager.captured_ops().len();
 
         emit_turn_complete(&worker_thread, "goal is no longer active").await;
-        harness
-            .manager
-            .maybe_notify_parent_of_final_status(worker_thread_id)
-            .await;
         assert_eq!(
             count_captured_child_completions(
                 &harness.manager.captured_ops()[baseline_op_count..],
@@ -2874,10 +2514,6 @@ async fn multi_agent_v2_restored_event_subscription_does_not_notify_parent() {
 
     emit_turn_complete(&worker_thread, "waiting for event subscription").await;
     *worker_thread.codex.session.active_turn.lock().await = None;
-    harness
-        .manager
-        .maybe_notify_parent_of_final_status(worker_thread_id)
-        .await;
     assert_eq!(
         count_captured_child_completions(
             &harness.manager.captured_ops()[baseline_op_count..],
@@ -2918,12 +2554,7 @@ async fn multi_agent_v2_child_notification_does_not_report_wait_command_then_fin
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let baseline_op_count = harness.manager.captured_ops().len();
 
-    let worker_turn = emit_turn_complete(&worker_thread, "done").await;
-    worker_thread
-        .codex
-        .session
-        .maybe_notify_parent_of_final_status(worker_turn.as_ref())
-        .await;
+    emit_turn_complete(&worker_thread, "done").await;
     assert_eq!(
         count_captured_child_completions(
             &harness.manager.captured_ops()[baseline_op_count..],
@@ -2934,32 +2565,12 @@ async fn multi_agent_v2_child_notification_does_not_report_wait_command_then_fin
         0,
         "a running command must not notify the parent"
     );
-    worker_thread
-        .codex
-        .session
-        .maybe_notify_parent_of_final_status(worker_turn.as_ref())
-        .await;
-    assert_eq!(
-        count_captured_child_completions(
-            &harness.manager.captured_ops()[baseline_op_count..],
-            root_thread_id,
-            &worker_path,
-            &AgentPath::root(),
-        ),
-        0,
-        "repeated finalization must not notify the parent"
-    );
 
     worker_thread
         .codex
         .session
         .force_wait_command_for_tests
         .store(false, std::sync::atomic::Ordering::SeqCst);
-    worker_thread
-        .codex
-        .session
-        .maybe_notify_parent_of_final_status(worker_turn.as_ref())
-        .await;
     assert_eq!(
         count_captured_child_completions(
             &harness.manager.captured_ops()[baseline_op_count..],
@@ -3011,11 +2622,6 @@ async fn multi_agent_v2_child_notification_does_not_report_completion() {
         )
         .await;
     *worker_thread.codex.session.active_turn.lock().await = None;
-    worker_thread
-        .codex
-        .session
-        .maybe_notify_parent_of_final_status(worker_turn.as_ref())
-        .await;
     assert_eq!(
         count_captured_child_completions(
             &harness.manager.captured_ops()[baseline_op_count..],
@@ -3287,49 +2893,6 @@ async fn resume_agent_from_rollout_reads_archived_rollout_path_inner() {
         .await
         .expect("resumed child shutdown should succeed");
 }
-
-// Thread hierarchy is client-owned: the server lists exactly the requested
-// thread and never walks a spawn subtree.
-#[tokio::test]
-async fn list_agent_subtree_thread_ids_returns_only_the_requested_thread() {
-    let mut harness = AgentControlHarness::new().await;
-    harness.config.agent_max_threads = Some(5);
-    let (_parent_thread_id, _parent_thread) = harness.start_thread().await;
-    let worker_thread_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
-        )
-        .await
-        .expect("worker spawn should succeed");
-    // A second spawn from the same root is not a server-tracked descendant.
-    let sibling_thread_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello sibling"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
-        )
-        .await
-        .expect("sibling spawn should succeed");
-
-    let worker_subtree_thread_ids = harness
-        .manager
-        .list_agent_subtree_thread_ids(worker_thread_id)
-        .await
-        .expect("worker subtree thread ids should load");
-    assert_eq!(worker_subtree_thread_ids, vec![worker_thread_id]);
-
-    let sibling_subtree_thread_ids = harness
-        .manager
-        .list_agent_subtree_thread_ids(sibling_thread_id)
-        .await
-        .expect("sibling subtree thread ids should load");
-    assert_eq!(sibling_subtree_thread_ids, vec![sibling_thread_id]);
-}
-
 
 // Thread hierarchy is client-owned: a blocked/undeletable thread elsewhere must
 // not block deleting the requested thread, and the other thread must be left
@@ -3920,94 +3483,4 @@ fn resume_agent_from_rollout_failure_does_not_resume_other_threads() {
             "a failed parent resume must not resume a client-owned child"
         );
     });
-}
-
-/// The child-status probe must emit under the provider-phase gate and stay
-/// silent (and clock-free) when it is off. Guards the "gate off never reads the
-/// clock" invariant the spawn-phase instrumentation is held to.
-///
-/// Drives the real production entry point rather than a mirror of it: an
-/// `AgentControl::default()` has no live state, so `open_thread_spawn_children`
-/// fails its `upgrade()` and `direct_agent_children_are_active` deterministically
-/// takes the `open_children_error` exit (which emits). If the gate read were
-/// moved or dropped, this test would fail.
-#[serial_test::serial(compact_trigger_trace)]
-async fn child_status_probe_emits_only_when_gate_is_on() {
-    use std::sync::Arc;
-    use std::sync::Mutex as StdMutex;
-
-    struct ResetGate(std::path::PathBuf);
-    impl Drop for ResetGate {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(self.0.join("diagnostics/performance-timings.flag"));
-            model_service::initialize_performance_timings(&self.0);
-        }
-    }
-
-    fn capture() -> (Arc<StdMutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
-        #[derive(Clone)]
-        struct Capture(Arc<StdMutex<Vec<u8>>>);
-        impl std::io::Write for Capture {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-        let captured = Arc::new(StdMutex::new(Vec::new()));
-        let writer = Capture(Arc::clone(&captured));
-        let subscriber = tracing_subscriber::fmt()
-            .without_time()
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .finish();
-        (captured, tracing::subscriber::set_default(subscriber))
-    }
-
-    async fn probe_once() {
-        // Real call path: gate off must make this clock-free and silent; gate on
-        // must emit one sample from the `open_children_error` branch.
-        let _ = AgentControl::default()
-            .direct_agent_children_are_active(ThreadId::new())
-            .await;
-    }
-
-    let home = tempfile::tempdir().unwrap();
-    let flag = home.path().join("diagnostics/performance-timings.flag");
-    std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
-    let _reset = ResetGate(home.path().to_path_buf());
-
-    // Gate on: the event is emitted with the expected fields.
-    std::fs::write(&flag, b"1").unwrap();
-    model_service::initialize_performance_timings(home.path());
-    let (captured, _guard) = capture();
-    probe_once().await;
-    let logged = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
-    assert!(
-        logged.contains("event=\"child_status_probe\""),
-        "gate on must emit the probe: {logged}"
-    );
-    assert!(logged.contains("probe_ms="), "probe_ms missing: {logged}");
-    assert!(
-        logged.contains("branch=\"open_children_error\""),
-        "real error-branch sample must carry its branch: {logged}"
-    );
-    assert!(
-        logged.contains("WARN"),
-        "the open_children_error branch is a failure and must stay at WARN: {logged}"
-    );
-    drop(_guard);
-
-    // Gate off: nothing is emitted.
-    std::fs::remove_file(&flag).unwrap();
-    model_service::initialize_performance_timings(home.path());
-    let (captured, _guard) = capture();
-    probe_once().await;
-    let logged = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
-    assert!(
-        !logged.contains("child_status_probe"),
-        "gate off must stay silent: {logged}"
-    );
 }

@@ -554,14 +554,8 @@ pub trait LiveThreadInspectionRuntime: Send + Sync {
 /// Feedback collection surface for live thread metadata without exposing handles.
 ///
 /// Implementations own any provider-specific lookup required to gather copied
-/// thread ids and rollout paths used by feedback uploads.
+/// rollout paths used by feedback uploads.
 pub trait LiveThreadFeedbackRuntime: Send + Sync {
-    /// List `thread_id` plus all known live/persisted descendants in its agent subtree.
-    fn list_agent_subtree_thread_ids<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadId>>>;
-
     /// Return the rollout path currently owned by a loaded live thread.
     ///
     /// This does not consult cold storage. Callers own any persisted fallback
