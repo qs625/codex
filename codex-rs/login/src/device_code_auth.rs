@@ -174,6 +174,14 @@ pub async fn complete_device_code_login(
     opts: ServerOptions,
     device_code: DeviceCode,
 ) -> std::io::Result<()> {
+    complete_device_code_login_with_gate(opts, device_code, /*gate*/ None).await
+}
+
+pub async fn complete_device_code_login_with_gate(
+    opts: ServerOptions,
+    device_code: DeviceCode,
+    gate: Option<std::sync::Arc<crate::server::LoginPersistGate>>,
+) -> std::io::Result<()> {
     let client = build_reqwest_client_with_custom_ca(reqwest::Client::builder())?;
     let base_url = opts.issuer.trim_end_matches('/');
     let api_base_url = format!("{base_url}/api/accounts");
@@ -210,13 +218,14 @@ pub async fn complete_device_code_login(
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, message));
     }
 
-    crate::server::persist_tokens_async(
+    crate::server::persist_tokens_guarded(
         &opts.codex_home,
         /*api_key*/ None,
         tokens.id_token,
         tokens.access_token,
         tokens.refresh_token,
         opts.cli_auth_credentials_store_mode,
+        gate,
     )
     .await
 }

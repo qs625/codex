@@ -21,6 +21,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::LazyLock;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
@@ -136,8 +138,89 @@ impl ShutdownHandle {
     }
 }
 
+/// Coordinates credential persistence for a single login attempt with the
+/// account owner's logout/cancel transitions.
+///
+/// The owner holds the same lock around logout/cancel and around the
+/// post-login reload/notification sequence, so a superseded attempt can neither
+/// write credentials after logout nor publish a success state.
+#[derive(Clone, Debug)]
+pub struct LoginPersistGate {
+    lock: Arc<tokio::sync::Mutex<()>>,
+    active: Arc<AtomicBool>,
+    write_started: Arc<AtomicBool>,
+    completed: Arc<AtomicBool>,
+}
+
+impl LoginPersistGate {
+    pub fn new(lock: Arc<tokio::sync::Mutex<()>>) -> Self {
+        Self {
+            lock,
+            active: Arc::new(AtomicBool::new(true)),
+            write_started: Arc::new(AtomicBool::new(false)),
+            completed: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Marks the attempt as superseded so it can no longer persist credentials.
+    pub fn invalidate(&self) {
+        self.active.store(false, Ordering::SeqCst);
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active.load(Ordering::SeqCst)
+    }
+
+    /// Whether this attempt already started writing credentials to the auth
+    /// store. The write runs on a blocking worker that is not cancelled when the
+    /// awaiting future is dropped, so cleanup keys off this flag rather than on
+    /// write completion.
+    pub fn write_started(&self) -> bool {
+        self.write_started.load(Ordering::SeqCst)
+    }
+
+    fn mark_write_started(&self) {
+        self.write_started.store(true, Ordering::SeqCst);
+    }
+
+    /// Marks the attempt as having published its success state. A completed
+    /// attempt's credentials belong to the user and must not be treated as
+    /// leftovers of a cancelled login.
+    pub fn mark_completed(&self) {
+        self.completed.store(true, Ordering::SeqCst);
+        self.active.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether this attempt persisted credentials but never completed, so the
+    /// account owner must remove them when superseding it.
+    pub fn cleanup_needed(&self) -> bool {
+        self.write_started() && !self.completed.load(Ordering::SeqCst)
+    }
+
+    async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lock.lock().await
+    }
+}
+
 /// Starts a local callback server and returns the browser auth URL.
 pub fn run_login_server(opts: ServerOptions) -> io::Result<LoginServer> {
+    run_login_server_inner(opts, /*persist_gate*/ None)
+}
+
+/// Starts a local callback server whose credential persistence is gated by
+/// `gate`, so a logout/cancel that supersedes the attempt prevents it from
+/// writing credentials.
+pub fn run_login_server_with_gate(
+    opts: ServerOptions,
+    gate: Arc<LoginPersistGate>,
+) -> io::Result<LoginServer> {
+    run_login_server_inner(opts, Some(gate))
+}
+
+fn run_login_server_inner(
+    opts: ServerOptions,
+    persist_gate: Option<Arc<LoginPersistGate>>,
+) -> io::Result<LoginServer> {
     let pkce = generate_pkce();
     let state = opts.force_state.clone().unwrap_or_else(generate_state);
 
@@ -189,6 +272,7 @@ pub fn run_login_server(opts: ServerOptions) -> io::Result<LoginServer> {
     let server_handle = {
         let shutdown_notify = shutdown_notify.clone();
         let server = server;
+        let persist_gate = persist_gate.clone();
         tokio::spawn(async move {
             let result = loop {
                 tokio::select! {
@@ -202,7 +286,16 @@ pub fn run_login_server(opts: ServerOptions) -> io::Result<LoginServer> {
 
                         let url_raw = req.url().to_string();
                         let response =
-                            process_request(&url_raw, &opts, &redirect_uri, &pkce, actual_port, &state).await;
+                            process_request(
+                                &url_raw,
+                                &opts,
+                                &redirect_uri,
+                                &pkce,
+                                actual_port,
+                                &state,
+                                persist_gate.clone(),
+                            )
+                            .await;
 
                         let exit_result = match response {
                             HandledRequest::Response(response) => {
@@ -267,6 +360,7 @@ async fn process_request(
     pkce: &PkceCodes,
     actual_port: u16,
     state: &str,
+    persist_gate: Option<Arc<LoginPersistGate>>,
 ) -> HandledRequest {
     let parsed_url = match url::Url::parse(&format!("http://localhost{url_raw}")) {
         Ok(u) => u,
@@ -351,21 +445,38 @@ async fn process_request(
                             /*error_description*/ None,
                         );
                     }
+                    if persist_gate.as_ref().is_some_and(|gate| !gate.is_active()) {
+                        return login_error_response(
+                            "Sign-in was cancelled.",
+                            io::ErrorKind::Interrupted,
+                            Some("login_cancelled"),
+                            /*error_description*/ None,
+                        );
+                    }
                     // Obtain API key via token-exchange and persist
                     let api_key = obtain_api_key(&opts.issuer, &opts.client_id, &tokens.id_token)
                         .await
                         .ok();
-                    if let Err(err) = persist_tokens_async(
+                    if let Err(err) = persist_tokens_guarded(
                         &opts.codex_home,
                         api_key.clone(),
                         tokens.id_token.clone(),
                         tokens.access_token.clone(),
                         tokens.refresh_token.clone(),
                         opts.cli_auth_credentials_store_mode,
+                        persist_gate,
                     )
                     .await
                     {
                         eprintln!("Persist error: {err}");
+                        if err.kind() == io::ErrorKind::Interrupted {
+                            return login_error_response(
+                                "Sign-in was cancelled.",
+                                io::ErrorKind::Interrupted,
+                                Some("login_cancelled"),
+                                /*error_description*/ None,
+                            );
+                        }
                         return login_error_response(
                             "Sign-in completed but credentials could not be saved locally.",
                             io::ErrorKind::Other,
@@ -836,6 +947,57 @@ pub(crate) async fn persist_tokens_async(
     }
 
     Ok(())
+}
+
+/// Persists exchanged credentials only while `gate` still marks the attempt as
+/// active. The write runs in its own task that keeps the gate lock until it
+/// finishes, so a concurrent logout/cancel cannot interleave with the write and
+/// dropping the awaiting future (for example when a device-code login is
+/// cancelled mid-persist) cannot release the lock while the write is still in
+/// flight.
+pub(crate) async fn persist_tokens_guarded(
+    codex_home: &Path,
+    api_key: Option<String>,
+    id_token: String,
+    access_token: String,
+    refresh_token: String,
+    auth_credentials_store_mode: AuthCredentialsStoreMode,
+    gate: Option<Arc<LoginPersistGate>>,
+) -> io::Result<()> {
+    let Some(gate) = gate else {
+        return persist_tokens_async(
+            codex_home,
+            api_key,
+            id_token,
+            access_token,
+            refresh_token,
+            auth_credentials_store_mode,
+        )
+        .await;
+    };
+    let codex_home = codex_home.to_path_buf();
+    let handle = tokio::spawn(async move {
+        let _guard = gate.lock().await;
+        if !gate.is_active() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "login attempt was superseded",
+            ));
+        }
+        gate.mark_write_started();
+        persist_tokens_async(
+            &codex_home,
+            api_key,
+            id_token,
+            access_token,
+            refresh_token,
+            auth_credentials_store_mode,
+        )
+        .await
+    });
+    handle
+        .await
+        .map_err(|err| io::Error::other(format!("persist task failed: {err}")))?
 }
 
 fn compose_success_url(

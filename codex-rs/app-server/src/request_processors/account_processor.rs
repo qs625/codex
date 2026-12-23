@@ -16,10 +16,12 @@ enum ActiveLogin {
     Browser {
         shutdown_handle: ShutdownHandle,
         login_id: Uuid,
+        gate: Arc<LoginPersistGate>,
     },
     DeviceCode {
         cancel: CancellationToken,
         login_id: Uuid,
+        gate: Arc<LoginPersistGate>,
     },
 }
 
@@ -29,6 +31,12 @@ impl ActiveLogin {
             ActiveLogin::Browser { login_id, .. } | ActiveLogin::DeviceCode { login_id, .. } => {
                 *login_id
             }
+        }
+    }
+
+    fn gate(&self) -> &Arc<LoginPersistGate> {
+        match self {
+            ActiveLogin::Browser { gate, .. } | ActiveLogin::DeviceCode { gate, .. } => gate,
         }
     }
 
@@ -79,6 +87,10 @@ struct AccountRateLimitSnapshots {
 
 impl Drop for ActiveLogin {
     fn drop(&mut self) {
+        // Any transition that drops the active login (cancel, logout, or being
+        // replaced by a newer attempt) supersedes this attempt's credential
+        // persistence and post-login notification.
+        self.gate().invalidate();
         self.cancel();
     }
 }
@@ -91,6 +103,10 @@ pub(crate) struct AccountRequestProcessor {
     config: Arc<Config>,
     config_manager: ConfigManager,
     active_login: Arc<Mutex<Option<ActiveLogin>>>,
+    /// Serializes credential persistence, reload, and account notifications
+    /// against logout/cancel so a superseded login can never re-activate
+    /// credentials after logout.
+    login_persist_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl AccountRequestProcessor {
@@ -108,6 +124,7 @@ impl AccountRequestProcessor {
             config,
             config_manager,
             active_login: Arc::new(Mutex::new(None)),
+            login_persist_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -162,10 +179,34 @@ impl AccountRequestProcessor {
     }
 
     pub(crate) async fn cancel_active_login(&self) {
-        let mut guard = self.active_login.lock().await;
-        if let Some(active_login) = guard.take() {
-            drop(active_login);
+        let _persist_guard = self.login_persist_lock.lock().await;
+        self.take_active_login_locked().await;
+    }
+
+    /// Takes the current active login while the persist lock is held, marking
+    /// it superseded. If that attempt already wrote credentials, they are
+    /// removed so a cancelled/logged-out login cannot leave the account
+    /// signed in.
+    async fn take_active_login_locked(&self) -> Option<ActiveLogin> {
+        let active_login = { self.active_login.lock().await.take() };
+        if let Some(active_login) = active_login.as_ref() {
+            active_login.gate().invalidate();
+            if active_login.gate().cleanup_needed()
+                && let Err(err) = self.cleanup_superseded_credentials().await
+            {
+                warn!("failed to remove credentials from superseded login: {err}");
+            }
         }
+        active_login
+    }
+
+    /// Removes credentials written by a login attempt that was superseded
+    /// before it could publish its success state. The store is reloaded first
+    /// so revocation targets the superseded tokens rather than the previously
+    /// cached ones.
+    async fn cleanup_superseded_credentials(&self) -> std::io::Result<bool> {
+        self.auth_manager.reload().await;
+        self.auth_manager.logout_with_revoke().await
     }
 
     pub(crate) fn clear_external_auth(&self) {
@@ -333,19 +374,27 @@ impl AccountRequestProcessor {
         codex_streamlined_login: bool,
     ) -> Result<LoginAccountResponse, JSONRPCErrorError> {
         let opts = self.login_chatgpt_common(codex_streamlined_login).await?;
-        let server = run_login_server(opts)
-            .map_err(|err| internal_error(format!("failed to start login server: {err}")))?;
         let login_id = Uuid::new_v4();
-        let shutdown_handle = server.cancel_handle();
-
-        // Replace active login if present.
-        {
+        let gate = Arc::new(LoginPersistGate::new(Arc::clone(&self.login_persist_lock)));
+        let gate_for_task = Arc::clone(&gate);
+        let (server, shutdown_handle, auth_url) = {
+            let _persist_guard = self.login_persist_lock.lock().await;
+            let server = run_login_server_with_gate(opts, Arc::clone(&gate))
+                .map_err(|err| internal_error(format!("failed to start login server: {err}")))?;
+            let shutdown_handle = server.cancel_handle();
+            let auth_url = server.auth_url.clone();
+            // Replace active login if present. Serialize with credential
+            // persistence and notification so a superseded attempt cannot
+            // write credentials or publish success.
+            let _ = self.take_active_login_locked().await;
             let mut guard = self.active_login.lock().await;
             *guard = Some(ActiveLogin::Browser {
                 shutdown_handle: shutdown_handle.clone(),
                 login_id,
+                gate,
             });
-        }
+            (server, shutdown_handle, auth_url)
+        };
 
         let outgoing_clone = self.outgoing.clone();
         let config_manager = self.config_manager.clone();
@@ -353,7 +402,7 @@ impl AccountRequestProcessor {
         let auth_manager = Arc::clone(&self.auth_manager);
         let chatgpt_base_url = self.config.chatgpt_base_url.clone();
         let active_login = self.active_login.clone();
-        let auth_url = server.auth_url.clone();
+        let login_persist_lock = Arc::clone(&self.login_persist_lock);
         tokio::spawn(async move {
             let (success, error_msg) = match tokio::time::timeout(
                 LOGIN_CHATGPT_TIMEOUT,
@@ -378,10 +427,13 @@ impl AccountRequestProcessor {
                 login_id,
                 success,
                 error_msg,
+                &gate_for_task,
+                &login_persist_lock,
             )
             .await;
 
             // Clear the active login if it matches this attempt. It may have been replaced or cancelled.
+            let _persist_guard = login_persist_lock.lock().await;
             let mut guard = active_login.lock().await;
             if guard.as_ref().map(ActiveLogin::login_id) == Some(login_id) {
                 *guard = None;
@@ -410,12 +462,17 @@ impl AccountRequestProcessor {
             .map_err(Self::login_chatgpt_device_code_start_error)?;
         let login_id = Uuid::new_v4();
         let cancel = CancellationToken::new();
+        let gate = Arc::new(LoginPersistGate::new(Arc::clone(&self.login_persist_lock)));
+        let gate_for_task = Arc::clone(&gate);
 
         {
+            let _persist_guard = self.login_persist_lock.lock().await;
+            let _ = self.take_active_login_locked().await;
             let mut guard = self.active_login.lock().await;
             *guard = Some(ActiveLogin::DeviceCode {
                 cancel: cancel.clone(),
                 login_id,
+                gate: Arc::clone(&gate),
             });
         }
 
@@ -428,12 +485,13 @@ impl AccountRequestProcessor {
         let auth_manager = Arc::clone(&self.auth_manager);
         let chatgpt_base_url = self.config.chatgpt_base_url.clone();
         let active_login = self.active_login.clone();
+        let login_persist_lock = Arc::clone(&self.login_persist_lock);
         tokio::spawn(async move {
             let (success, error_msg) = tokio::select! {
                 _ = cancel.cancelled() => {
                     (false, Some("Login was not completed".to_string()))
                 }
-                r = complete_device_code_login(opts, device_code) => {
+                r = complete_device_code_login_with_gate(opts, device_code, Some(gate_for_task.clone())) => {
                     match r {
                         Ok(()) => (true, None),
                         Err(err) => (false, Some(err.to_string())),
@@ -450,9 +508,12 @@ impl AccountRequestProcessor {
                 login_id,
                 success,
                 error_msg,
+                &gate_for_task,
+                &login_persist_lock,
             )
             .await;
 
+            let _persist_guard = login_persist_lock.lock().await;
             let mut guard = active_login.lock().await;
             if guard.as_ref().map(ActiveLogin::login_id) == Some(login_id) {
                 *guard = None;
@@ -470,9 +531,11 @@ impl AccountRequestProcessor {
         &self,
         login_id: Uuid,
     ) -> std::result::Result<(), CancelLoginError> {
-        let mut guard = self.active_login.lock().await;
+        let _persist_guard = self.login_persist_lock.lock().await;
+        let guard = self.active_login.lock().await;
         if guard.as_ref().map(ActiveLogin::login_id) == Some(login_id) {
-            *guard = None;
+            drop(guard);
+            self.take_active_login_locked().await;
             Ok(())
         } else {
             Err(CancelLoginError::NotFound)
@@ -597,17 +660,33 @@ impl AccountRequestProcessor {
         login_id: Uuid,
         success: bool,
         error_msg: Option<String>,
+        gate: &LoginPersistGate,
+        login_persist_lock: &Arc<tokio::sync::Mutex<()>>,
     ) {
-        let payload_v2 = AccountLoginCompletedNotification {
-            login_id: Some(login_id.to_string()),
-            success,
-            error: error_msg,
-        };
-        outgoing
-            .send_server_notification(ServerNotification::AccountLoginCompleted(payload_v2))
-            .await;
+        // Serialize with logout/cancel and credential persistence: a superseded
+        // attempt must neither reload stale credentials nor publish success.
+        let _persist_guard = login_persist_lock.lock().await;
+        // Re-check under the lock: a logout/cancel that ran after this attempt
+        // finished persisting may have already been applied, in which case we
+        // must not reload or announce success.
+        if !gate.is_active() {
+            // Keep the existing cancellation semantics: the client still gets a
+            // failed completion for its login id, but no success/account update.
+            let payload_v2 = AccountLoginCompletedNotification {
+                login_id: Some(login_id.to_string()),
+                success: false,
+                error: Some(error_msg.unwrap_or_else(|| "Login was not completed".to_string())),
+            };
+            outgoing
+                .send_server_notification(ServerNotification::AccountLoginCompleted(payload_v2))
+                .await;
+            return;
+        }
 
         if success {
+            // Reload and refresh config/MCP *before* announcing completion so a
+            // client that reads the account on `account/login/completed`
+            // observes the new credentials.
             auth_manager.reload().await;
             config_manager
                 .replace_cloud_requirements_loader(auth_manager.clone(), chatgpt_base_url);
@@ -624,6 +703,31 @@ impl AccountRequestProcessor {
             )
             .await;
 
+            // Re-check after the awaits: a logout/cancel may have superseded
+            // this attempt while we were reloading.
+            if !gate.is_active() {
+                let payload_v2 = AccountLoginCompletedNotification {
+                    login_id: Some(login_id.to_string()),
+                    success: false,
+                    error: Some(error_msg.unwrap_or_else(|| "Login was not completed".to_string())),
+                };
+                outgoing
+                    .send_server_notification(ServerNotification::AccountLoginCompleted(payload_v2))
+                    .await;
+                return;
+            }
+        }
+
+        let payload_v2 = AccountLoginCompletedNotification {
+            login_id: Some(login_id.to_string()),
+            success,
+            error: error_msg,
+        };
+        outgoing
+            .send_server_notification(ServerNotification::AccountLoginCompleted(payload_v2))
+            .await;
+
+        if success {
             let auth = auth_manager.auth_cached();
             let payload_v2 = AccountUpdatedNotification {
                 auth_mode: auth.as_ref().map(AuthMethod::api_auth_mode),
@@ -632,12 +736,16 @@ impl AccountRequestProcessor {
             outgoing
                 .send_server_notification(ServerNotification::AccountUpdated(payload_v2))
                 .await;
+            gate.mark_completed();
         }
     }
 
     async fn logout_common(&self) -> std::result::Result<Option<AuthMode>, JSONRPCErrorError> {
-        // Cancel any active login attempt.
-        self.cancel_active_login().await;
+        // Serialize with credential persistence and login completion: cancel
+        // any active login and clear credentials while no attempt can write or
+        // publish a success state in between.
+        let _persist_guard = self.login_persist_lock.lock().await;
+        self.take_active_login_locked().await;
 
         match self.auth_manager.logout_with_revoke().await {
             Ok(_) => {}

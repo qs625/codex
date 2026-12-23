@@ -186,6 +186,55 @@ async fn mock_device_code_oauth_token(server: &MockServer, id_token: &str) {
         .await;
 }
 
+async fn mock_oauth_token_with_delay(server: &MockServer, id_token: &str, delay: Duration) {
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({
+                    "id_token": id_token,
+                    "access_token": "access-token-123",
+                    "refresh_token": "refresh-token-123",
+                }))
+                .set_delay(delay),
+        )
+        .mount(server)
+        .await;
+}
+
+/// Waits until the mock server has received at least one request for `path`.
+async fn wait_for_mock_request(server: &MockServer, path: &str) {
+    for _ in 0..400 {
+        if let Some(requests) = server.received_requests().await
+            && requests.iter().any(|request| request.url.path() == path)
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("timed out waiting for mock request to {path}");
+}
+
+fn callback_url_from_auth_url(auth_url: &str, code: &str) -> Result<String> {
+    let auth_url = Url::parse(auth_url)?;
+    let mut redirect_uri = None;
+    let mut state = None;
+    for (key, value) in auth_url.query_pairs() {
+        match key.as_ref() {
+            "redirect_uri" => redirect_uri = Some(value.into_owned()),
+            "state" => state = Some(value.into_owned()),
+            _ => {}
+        }
+    }
+    let redirect_uri = redirect_uri.ok_or_else(|| anyhow::anyhow!("missing redirect_uri"))?;
+    let state = state.ok_or_else(|| anyhow::anyhow!("missing state"))?;
+    // The login callback server binds 127.0.0.1; avoid localhost dual-stack resolution.
+    Ok(format!(
+        "{}?code={code}&state={state}",
+        redirect_uri.replace("://localhost:", "://127.0.0.1:")
+    ))
+}
+
 #[tokio::test]
 async fn logout_account_removes_auth_and_notifies() -> Result<()> {
     let codex_home = TempDir::new()?;
@@ -1148,6 +1197,28 @@ async fn login_account_chatgpt_device_code_succeeds_and_notifies() -> Result<()>
     assert_eq!(payload.success, true);
     assert_eq!(payload.error, None);
 
+    // The account must already be readable as soon as `account/login/completed`
+    // arrives: reload happens before the completion notification.
+    let read_id = mcp
+        .send_get_account_request(GetAccountParams {
+            refresh_token: false,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let account: GetAccountResponse = to_response(read_resp)?;
+    assert_eq!(
+        account.account,
+        Some(Account::Chatgpt {
+            email: "device@example.com".to_string(),
+            plan_type: AccountPlanType::Pro,
+        }),
+        "account/read right after account/login/completed must observe the new login"
+    );
+
     let note = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("account/updated"),
@@ -1387,6 +1458,325 @@ async fn login_account_chatgpt_start_can_be_cancelled() -> Result<()> {
     assert!(
         maybe_updated.is_err(),
         "account/updated should not be emitted when login is cancelled"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+// Serialize tests that launch the login server since it binds to a fixed port.
+#[serial(login_port)]
+async fn logout_during_browser_login_discards_superseded_credentials() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let mock_server = MockServer::start().await;
+    create_config_toml(
+        codex_home.path(),
+        CreateConfigTomlParams {
+            requires_openai_auth: Some(true),
+            base_url: Some(format!("{}/v1", mock_server.uri())),
+            ..Default::default()
+        },
+    )?;
+    write_models_cache(codex_home.path())?;
+
+    let id_token = encode_id_token(
+        &ChatGptIdTokenClaims::new()
+            .email("browser@example.com")
+            .plan_type("pro")
+            .chatgpt_account_id(WORKSPACE_ID_ALLOWED),
+    )?;
+    mock_oauth_token_with_delay(&mock_server, &id_token, Duration::from_millis(1500)).await;
+
+    let issuer = mock_server.uri();
+    let mut mcp = McpProcess::new_with_env(
+        codex_home.path(),
+        &[
+            ("OPENAI_API_KEY", None),
+            (LOGIN_ISSUER_ENV_VAR, Some(issuer.as_str())),
+        ],
+    )
+    .await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let request_id = mcp.send_login_account_chatgpt_request().await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let login: LoginAccountResponse = to_response(resp)?;
+    let LoginAccountResponse::Chatgpt { login_id, auth_url } = login else {
+        bail!("unexpected login response: {login:?}");
+    };
+
+    // Simulate the browser hitting the local callback while the token exchange
+    // is still in flight.
+    let callback_url = callback_url_from_auth_url(&auth_url, "browser-code")?;
+    let callback = tokio::spawn(async move {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        let _ = client.get(&callback_url).send().await?;
+        Ok::<(), anyhow::Error>(())
+    });
+    wait_for_mock_request(&mock_server, "/oauth/token").await;
+
+    // Logout while the old login's token exchange is in flight.
+    let logout_id = mcp.send_logout_account_request().await?;
+    let logout_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(logout_id)),
+    )
+    .await??;
+    let _ok: LogoutAccountResponse = to_response(logout_resp)?;
+    let note = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("account/updated"),
+    )
+    .await??;
+    let parsed: ServerNotification = note.try_into()?;
+    let ServerNotification::AccountUpdated(payload) = parsed else {
+        bail!("unexpected notification: {parsed:?}");
+    };
+    assert_eq!(payload.auth_mode, None);
+
+    callback.await??;
+
+    // The superseded login must report failure and must not write credentials.
+    let note = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("account/login/completed"),
+    )
+    .await??;
+    let parsed: ServerNotification = note.try_into()?;
+    let ServerNotification::AccountLoginCompleted(payload) = parsed else {
+        bail!("unexpected notification: {parsed:?}");
+    };
+    assert_eq!(payload.login_id, Some(login_id));
+    assert_eq!(payload.success, false);
+
+    let maybe_updated = timeout(
+        Duration::from_millis(500),
+        mcp.read_stream_until_notification_message("account/updated"),
+    )
+    .await;
+    assert!(
+        maybe_updated.is_err(),
+        "account/updated should not be emitted for a superseded login"
+    );
+
+    let read_id = mcp
+        .send_get_account_request(GetAccountParams {
+            refresh_token: false,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let account: GetAccountResponse = to_response(read_resp)?;
+    assert_eq!(
+        account.account, None,
+        "superseded login must not re-activate credentials after logout"
+    );
+    assert!(
+        !codex_home.path().join("auth.json").exists(),
+        "superseded login must not write auth.json after logout"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[serial(login_port)]
+async fn cancel_during_browser_login_discards_superseded_credentials() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let mock_server = MockServer::start().await;
+    create_config_toml(
+        codex_home.path(),
+        CreateConfigTomlParams {
+            requires_openai_auth: Some(true),
+            base_url: Some(format!("{}/v1", mock_server.uri())),
+            ..Default::default()
+        },
+    )?;
+    write_models_cache(codex_home.path())?;
+
+    let id_token = encode_id_token(
+        &ChatGptIdTokenClaims::new()
+            .email("cancelled@example.com")
+            .plan_type("pro")
+            .chatgpt_account_id(WORKSPACE_ID_ALLOWED),
+    )?;
+    mock_oauth_token_with_delay(&mock_server, &id_token, Duration::from_millis(1500)).await;
+
+    let issuer = mock_server.uri();
+    let mut mcp = McpProcess::new_with_env(
+        codex_home.path(),
+        &[
+            ("OPENAI_API_KEY", None),
+            (LOGIN_ISSUER_ENV_VAR, Some(issuer.as_str())),
+        ],
+    )
+    .await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let request_id = mcp.send_login_account_chatgpt_request().await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let login: LoginAccountResponse = to_response(resp)?;
+    let LoginAccountResponse::Chatgpt { login_id, auth_url } = login else {
+        bail!("unexpected login response: {login:?}");
+    };
+
+    let callback_url = callback_url_from_auth_url(&auth_url, "cancelled-code")?;
+    let callback = tokio::spawn(async move {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        let _ = client.get(&callback_url).send().await?;
+        Ok::<(), anyhow::Error>(())
+    });
+    wait_for_mock_request(&mock_server, "/oauth/token").await;
+
+    let cancel_id = mcp
+        .send_cancel_login_account_request(CancelLoginAccountParams {
+            login_id: login_id.clone(),
+        })
+        .await?;
+    let cancel_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(cancel_id)),
+    )
+    .await??;
+    let cancel: CancelLoginAccountResponse = to_response(cancel_resp)?;
+    assert_eq!(cancel.status, CancelLoginAccountStatus::Canceled);
+
+    let note = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("account/login/completed"),
+    )
+    .await??;
+    let parsed: ServerNotification = note.try_into()?;
+    let ServerNotification::AccountLoginCompleted(payload) = parsed else {
+        bail!("unexpected notification: {parsed:?}");
+    };
+    assert_eq!(payload.login_id, Some(login_id));
+    assert_eq!(payload.success, false);
+
+    callback.await??;
+    assert!(
+        !codex_home.path().join("auth.json").exists(),
+        "cancelled login must not write auth.json"
+    );
+
+    let read_id = mcp
+        .send_get_account_request(GetAccountParams {
+            refresh_token: false,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let account: GetAccountResponse = to_response(read_resp)?;
+    assert_eq!(account.account, None);
+    Ok(())
+}
+
+#[tokio::test]
+#[serial(login_port)]
+async fn logout_during_device_code_login_discards_superseded_credentials() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let mock_server = MockServer::start().await;
+    create_config_toml(
+        codex_home.path(),
+        CreateConfigTomlParams {
+            requires_openai_auth: Some(true),
+            base_url: Some(format!("{}/v1", mock_server.uri())),
+            ..Default::default()
+        },
+    )?;
+    write_models_cache(codex_home.path())?;
+
+    mock_device_code_usercode(&mock_server, /*interval_seconds*/ 0).await;
+    mock_device_code_token_success(&mock_server).await;
+    let id_token = encode_id_token(
+        &ChatGptIdTokenClaims::new()
+            .email("device-race@example.com")
+            .plan_type("pro")
+            .chatgpt_account_id(WORKSPACE_ID_DEVICE),
+    )?;
+    mock_oauth_token_with_delay(&mock_server, &id_token, Duration::from_millis(1500)).await;
+
+    let issuer = mock_server.uri();
+    let mut mcp = McpProcess::new_with_env(
+        codex_home.path(),
+        &[
+            ("OPENAI_API_KEY", None),
+            (LOGIN_ISSUER_ENV_VAR, Some(issuer.as_str())),
+        ],
+    )
+    .await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let request_id = mcp.send_login_account_chatgpt_device_code_request().await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let login: LoginAccountResponse = to_response(resp)?;
+    let LoginAccountResponse::ChatgptDeviceCode { login_id, .. } = login else {
+        bail!("unexpected login response: {login:?}");
+    };
+
+    wait_for_mock_request(&mock_server, "/oauth/token").await;
+
+    let logout_id = mcp.send_logout_account_request().await?;
+    let logout_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(logout_id)),
+    )
+    .await??;
+    let _ok: LogoutAccountResponse = to_response(logout_resp)?;
+
+    let note = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("account/login/completed"),
+    )
+    .await??;
+    let parsed: ServerNotification = note.try_into()?;
+    let ServerNotification::AccountLoginCompleted(payload) = parsed else {
+        bail!("unexpected notification: {parsed:?}");
+    };
+    assert_eq!(payload.login_id, Some(login_id));
+    assert_eq!(payload.success, false);
+
+    // Give the in-flight token exchange time to finish before checking state.
+    tokio::time::sleep(Duration::from_millis(1800)).await;
+
+    let read_id = mcp
+        .send_get_account_request(GetAccountParams {
+            refresh_token: false,
+        })
+        .await?;
+    let read_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let account: GetAccountResponse = to_response(read_resp)?;
+    assert_eq!(
+        account.account, None,
+        "superseded device code login must not re-activate credentials after logout"
+    );
+    assert!(
+        !codex_home.path().join("auth.json").exists(),
+        "superseded device code login must not write auth.json after logout"
     );
     Ok(())
 }
