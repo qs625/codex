@@ -131,6 +131,15 @@ pub(crate) fn track_review_analytics(
         .track_guardian_review(tracking, result, completed_at_ms);
 }
 
+/// `now_unix_timestamp_ms()` returns `i64` while analytics records milliseconds
+/// as `u64`. A negative value is only reachable from a pre-epoch clock, so
+/// saturating at 0 preserves epoch-millisecond semantics instead of silently
+/// defaulting the timestamp on the impossible overflow path.
+#[cfg(test)]
+fn analytics_completed_at_ms(completed_at_ms: i64) -> u64 {
+    u64::try_from(completed_at_ms).unwrap_or(0)
+}
+
 #[cfg(test)]
 pub(crate) async fn record_review_non_rejection(session: &Arc<Session>, turn_id: &str) {
     session
@@ -221,7 +230,9 @@ async fn run_guardian_review(
         guardian_reviewed_action(&request),
         GUARDIAN_REVIEW_TIMEOUT.as_millis() as u64,
     );
-    let started_at_ms = review_tracking.started_at_ms.try_into().unwrap_or_default();
+    // Epoch milliseconds: `i64` overflow is only reachable ~292 million years
+    // from now, so saturate at `i64::MAX` instead of silently falling back to 0.
+    let started_at_ms = i64::try_from(review_tracking.started_at_ms).unwrap_or(i64::MAX);
     session
         .send_event(
             turn.as_ref(),
@@ -255,7 +266,7 @@ async fn run_guardian_review(
                 failure_reason: Some(GuardianReviewFailureReason::Cancelled),
                 ..GuardianReviewAnalyticsResult::without_session()
             },
-            completed_at_ms.try_into().unwrap_or_default(),
+            analytics_completed_at_ms(completed_at_ms),
         );
         session
             .send_event(
@@ -315,7 +326,7 @@ async fn run_guardian_review(
                     outcome: Some(assessment.outcome),
                     ..analytics_result
                 },
-                completed_at_ms.try_into().unwrap_or_default(),
+                analytics_completed_at_ms(completed_at_ms),
             );
             let count_denial_for_circuit_breaker =
                 matches!(assessment.outcome, GuardianAssessmentOutcome::Deny);
@@ -335,7 +346,7 @@ async fn run_guardian_review(
                         failure_reason: Some(error.failure_reason()),
                         ..analytics_result
                     },
-                    completed_at_ms.try_into().unwrap_or_default(),
+                    analytics_completed_at_ms(completed_at_ms),
                 );
                 session
                     .send_event(
@@ -376,7 +387,7 @@ async fn run_guardian_review(
                         failure_reason: Some(error.failure_reason()),
                         ..analytics_result
                     },
-                    completed_at_ms.try_into().unwrap_or_default(),
+                    analytics_completed_at_ms(completed_at_ms),
                 );
                 session
                     .send_event(
@@ -412,7 +423,7 @@ async fn run_guardian_review(
                         failure_reason: Some(error.failure_reason()),
                         ..analytics_result
                     },
-                    completed_at_ms.try_into().unwrap_or_default(),
+                    analytics_completed_at_ms(completed_at_ms),
                 );
                 (
                     GuardianAssessment {
