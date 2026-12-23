@@ -477,7 +477,7 @@ pub(crate) fn thread_store_resume_read_error(err: ThreadStoreError) -> JSONRPCEr
         ThreadStoreError::ThreadNotFound { thread_id } => {
             invalid_request(format!("no rollout found for thread id {thread_id}"))
         }
-        err => internal_error(format!("failed to read thread: {err}")),
+        err => internal_error(thread_read_error(err)),
     }
 }
 

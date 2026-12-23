@@ -60,19 +60,17 @@ impl ThreadRequestProcessor {
                 AgentDeleteOutcome::AlreadyDeleted
             }
         };
-        let deleted_thread_ids: Vec<String> = result
-            .thread_ids
-            .into_iter()
-            .map(|thread_id| thread_id.to_string())
-            .collect();
-        for deleted_thread_id in &deleted_thread_ids {
-            if let Ok(thread_id) = ThreadId::from_string(deleted_thread_id) {
-                self.finalize_thread_teardown(thread_id).await;
-            }
+        let deleted_thread_ids = result.thread_ids.clone();
+        for thread_id in deleted_thread_ids {
+            self.finalize_thread_teardown(thread_id).await;
         }
         Ok(AgentDeleteResponse {
             outcome,
-            deleted_thread_ids,
+            deleted_thread_ids: result
+                .thread_ids
+                .into_iter()
+                .map(|thread_id| thread_id.to_string())
+                .collect(),
         })
     }
 
@@ -84,15 +82,13 @@ impl ThreadRequestProcessor {
         let total_started = trace_enabled.then(std::time::Instant::now);
         let thread_id = parse_thread_id(&params.thread_id)?;
 
-        let subtree_started = trace_enabled.then(std::time::Instant::now);
-        // Thread hierarchy is client-owned; the server archives exactly this
-        // thread and never cascades into a server-side spawn subtree.
-        let subtree_list = subtree_started.map(|started| started.elapsed());
         // Serialize teardown of this thread against any concurrent establish of
         // a child thread.
         let _thread_lifecycle_guards = self.thread_lifecycle_locks.acquire(thread_id).await;
 
-        let mut archive_thread_ids = Vec::new();
+        // Thread hierarchy is client-owned; the server archives exactly this
+        // thread and never cascades into a server-side spawn subtree.
+        let mut archive_thread_id: Option<ThreadId> = None;
         let parent_read_started = trace_enabled.then(std::time::Instant::now);
         match self
             .thread_store
@@ -118,7 +114,7 @@ impl ThreadRequestProcessor {
                             }
                         }
                     }
-                    archive_thread_ids.push(thread_id);
+                    archive_thread_id = Some(thread_id);
                 }
             }
             Err(err) if Self::is_missing_rollout_for_thread(&err, thread_id) => {
@@ -129,7 +125,7 @@ impl ThreadRequestProcessor {
         let parent_read = parent_read_started.map(|started| started.elapsed());
 
         let mut archived_thread_ids = Vec::new();
-        let Some(parent_thread_id) = archive_thread_ids.first().copied() else {
+        let Some(parent_thread_id) = archive_thread_id else {
             return Ok((ThreadArchiveResponse {}, Vec::new()));
         };
 
@@ -160,14 +156,10 @@ impl ThreadRequestProcessor {
                 event = "thread_archive_response_phases",
                 rpc_method = "thread/archive",
                 %thread_id,
-                descendants = 0,
                 total_ms = ms(Some(total)),
-                subtree_list_ms = ms(subtree_list),
                 parent_read_ms = ms(parent_read),
-                descendant_reads_ms = ms(None),
                 prepare_thread_for_archive_ms = ms(prepare_phase),
                 archive_thread_store_ms = ms(archive_phase),
-                descendants_archive_ms = ms(None),
                 "thread archive response phase timing"
             );
         }

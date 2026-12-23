@@ -888,11 +888,11 @@ impl ThreadRequestProcessor {
             origin_url,
         }) = git_info
         else {
-            return Err(invalid_request("gitInfo must include at least one field"));
+            return Err(git_info_required_error());
         };
 
         if sha.is_none() && branch.is_none() && origin_url.is_none() {
-            return Err(invalid_request("gitInfo must include at least one field"));
+            return Err(git_info_empty_error());
         }
 
         let git_sha = Self::normalize_thread_metadata_git_field(sha, "gitInfo.sha")?;
@@ -969,16 +969,14 @@ impl ThreadRequestProcessor {
     ) -> Result<(ThreadUnarchiveResponse, ThreadUnarchivedNotification), JSONRPCErrorError> {
         let thread_id = parse_thread_id(&params.thread_id)?;
         let _thread_lifecycle_guard = self.acquire_thread_lifecycle_lock(thread_id).await;
-        let (response, thread_id) = self.thread_unarchive_response(params).await?;
+        let (response, thread_id) = self.thread_unarchive_response(thread_id).await?;
         Ok((response, ThreadUnarchivedNotification { thread_id }))
     }
 
     pub(super) async fn thread_unarchive_response(
         &self,
-        params: ThreadUnarchiveParams,
+        thread_id: ThreadId,
     ) -> Result<(ThreadUnarchiveResponse, String), JSONRPCErrorError> {
-        let thread_id = parse_thread_id(&params.thread_id)?;
-
         let fallback_provider = self.config.model_provider_id.clone();
         let stored_thread = self
             .thread_store
@@ -1000,14 +998,6 @@ impl ThreadRequestProcessor {
         self.attach_thread_name(thread_id, &mut thread).await;
         let thread_id = thread.id.clone();
         Ok((ThreadUnarchiveResponse { thread }, thread_id))
-    }
-
-    pub(super) async fn thread_rollback_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadRollbackParams,
-    ) -> Result<(), JSONRPCErrorError> {
-        self.thread_rollback_start(request_id, params).await
     }
 
     pub(super) async fn thread_rollback_start(

@@ -37,34 +37,6 @@ fn restart_history_for_refresh(
     history.map(|history| super::listing::runtime_restart_history(&history.items))
 }
 
-/// Whether a cold `thread/read` should project the restart history from its
-/// resume parse.
-///
-/// Only a read that returns turns consumes the projection; a metadata-only read
-/// discards it, so deriving it there would be pure cost. The cold-read call
-/// site must derive through this helper rather than inlining `true`: the unit
-/// test pins this helper's semantics, and it is the single place that encodes
-/// the "only for include_turns" rule.
-fn derive_restart_history_for_read(include_turns: bool) -> bool {
-    include_turns
-}
-
-/// Pick the thread id whose lifecycle lock a `thread/resume` must hold.
-///
-/// The lock key must be the thread the request actually establishes live state
-/// for. In path mode that is the *resolved stored thread id*, which can differ
-/// from the request id (path overrides the id); the caller passes it as
-/// `resolved_stored_id`. Everywhere else the request id is the real id. Using
-/// the request id in path mode would leave the real thread unprotected and
-/// shrink the former global permit's scope, so path mode must win here even when
-/// the request id parses to a valid but different thread.
-fn resolve_resume_lifecycle_thread_id(
-    resolved_stored_id: Option<protocol::ThreadId>,
-    request_thread_id: Option<protocol::ThreadId>,
-) -> Option<protocol::ThreadId> {
-    resolved_stored_id.or(request_thread_id)
-}
-
 #[cfg(test)]
 #[test]
 fn restart_history_is_derived_only_when_requested() {
@@ -93,44 +65,6 @@ fn restart_history_is_derived_only_when_requested() {
     assert_eq!(derived.len(), 1);
     // No history at all (nothing parsed) yields None regardless of the flag.
     assert_eq!(restart_history_for_refresh(None, true), None);
-}
-
-#[cfg(test)]
-#[test]
-fn restart_history_is_not_derived_for_a_metadata_only_read() {
-    // The cold-read wiring passes `derive_restart_history_for_read(include_turns)`
-    // here; pin that a metadata-only read derives nothing.
-    assert!(!derive_restart_history_for_read(false));
-    assert!(derive_restart_history_for_read(true));
-}
-
-#[cfg(test)]
-#[test]
-fn resume_lifecycle_lock_prefers_resolved_path_thread_over_request_id() {
-    let resolved = protocol::ThreadId::new();
-    let request = protocol::ThreadId::new();
-    assert_ne!(resolved, request);
-
-    // Path mode: the resolved stored thread id wins even though the request id
-    // is itself a valid, different id. This is the regression guard for the
-    // path-mode lock-key bug (locking the request id left the real thread
-    // unprotected).
-    assert_eq!(
-        resolve_resume_lifecycle_thread_id(Some(resolved), Some(request)),
-        Some(resolved),
-    );
-
-    // Non-path resume: no resolved id, so the request id is the lock key.
-    assert_eq!(
-        resolve_resume_lifecycle_thread_id(None, Some(request)),
-        Some(request),
-    );
-
-    // Unparseable request id with no resolved thread: nothing to lock by.
-    assert_eq!(
-        resolve_resume_lifecycle_thread_id(None, None),
-        None,
-    );
 }
 
 async fn consume_bounded_unordered<I, F, Fut, T, H>(
@@ -338,9 +272,7 @@ impl ThreadRequestProcessor {
             }
         }
         if sandbox.is_some() && permissions.is_some() {
-            return Err(invalid_request(
-                "`permissions` cannot be combined with `sandbox`",
-            ));
+            return Err(permissions_sandbox_conflict_error());
         }
         if persist_extended_history {
             self.send_persist_extended_history_deprecation_notice(request_id.connection_id)
@@ -446,7 +378,7 @@ impl ThreadRequestProcessor {
             self.outgoing
                 .send_error(
                     request_id,
-                    invalid_request("`permissions` cannot be combined with `sandbox`"),
+                    permissions_sandbox_conflict_error(),
                 )
                 .await;
             return Ok(());
@@ -485,10 +417,13 @@ impl ThreadRequestProcessor {
         } else {
             None
         };
-        let resolved_thread_id = resolve_resume_lifecycle_thread_id(
-            path_probe_source.as_ref().map(|stored| stored.thread_id),
-            request_thread_id,
-        );
+        // Path mode locks the *resolved stored thread id* (path overrides the
+        // request id); elsewhere the request id is the real id. Locking the
+        // request id in path mode would leave the real thread unprotected.
+        let resolved_thread_id = path_probe_source
+            .as_ref()
+            .map(|stored| stored.thread_id)
+            .or(request_thread_id);
 
         // Hold the per-thread lifecycle lock for this thread only (keyed on the
         // resolved thread id), so resuming one thread no longer blocks
@@ -1143,8 +1078,8 @@ impl ThreadRequestProcessor {
                     thread_service::StartupPrewarmPolicy::Defer,
                     // Only an include_turns read consumes the restart history;
                     // a metadata-only read discards it, so don't project it.
-                    /*derive_restart_history*/
-                    derive_restart_history_for_read(include_turns),
+                    /*derive_restart_history: only an include_turns read consumes it*/
+                    include_turns,
                     /*live_no_rollout*/ live_before_present,
                 )
                 .await?
@@ -1343,7 +1278,7 @@ impl ThreadRequestProcessor {
             }
         }
         if stored_thread.archived_at.is_some() {
-            return Err(invalid_request(format!("thread {thread_id} is archived")));
+            return Err(thread_archived_error(thread_id));
         }
         let history_run_config = stored_thread
             .history
@@ -1376,9 +1311,10 @@ impl ThreadRequestProcessor {
             persisted_metadata.as_ref(),
             stored_thread.cwd.as_path(),
         )?;
-        let history = stored_thread.history.take().ok_or_else(|| {
-            internal_error(format!("thread {thread_id} did not include persisted history"))
-        })?;
+        let history = stored_thread
+            .history
+            .take()
+            .ok_or_else(|| thread_missing_history_error(thread_id))?;
         // Resolve the lifecycle-relevant subscription snapshot from the history we
         // just loaded, before it is moved into the resumed session. Otherwise the
         // lifecycle check below rescans the whole rollout for the same facts.
@@ -1440,11 +1376,7 @@ impl ThreadRequestProcessor {
                     Err(ProtocolErr::ThreadNotFound(_)) => {
                         return Ok(NativeResumeOutcome::Declined);
                     }
-                    Err(err) => {
-                        return Err(internal_error(format!(
-                            "failed to read live config for thread {thread_id}: {err}"
-                        )));
-                    }
+                    Err(err) => return Err(live_config_read_error(thread_id, err)),
                 };
                 merge_persisted_resume_metadata_from_live_config(
                     &mut request_overrides,
@@ -1494,7 +1426,7 @@ impl ThreadRequestProcessor {
             .map(|_| std::time::Instant::now());
         let live_snapshot = if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
             Some(self.live_thread_inspection.live_thread_config_refresh_snapshot(thread_id)
-                .await.map_err(|err| internal_error(format!("failed to read live config for thread {thread_id}: {err}")))?)
+                .await.map_err(|err| live_config_read_error(thread_id, err))?)
         } else {
             None
         };
@@ -1870,11 +1802,7 @@ impl ThreadRequestProcessor {
             .history
             .take()
             .map(|history| history.items)
-            .ok_or_else(|| {
-                internal_error(format!(
-                    "thread {thread_id} did not include persisted history"
-                ))
-            })?;
+            .ok_or_else(|| thread_missing_history_error(thread_id))?;
         Ok(InitialHistory::Resumed(ResumedHistory {
             conversation_id: thread_id,
             history,
@@ -2068,9 +1996,7 @@ impl ThreadRequestProcessor {
         } = params;
         let include_turns = !exclude_turns;
         if sandbox.is_some() && permissions.is_some() {
-            return Err(invalid_request(
-                "`permissions` cannot be combined with `sandbox`",
-            ));
+            return Err(permissions_sandbox_conflict_error());
         }
         if persist_extended_history {
             self.send_persist_extended_history_deprecation_notice(request_id.connection_id)
@@ -2093,11 +2019,7 @@ impl ThreadRequestProcessor {
             .history
             .as_ref()
             .map(|history| history.items.clone())
-            .ok_or_else(|| {
-                internal_error(format!(
-                    "thread {source_thread_id} did not include persisted history"
-                ))
-            })?;
+            .ok_or_else(|| thread_missing_history_error(source_thread_id))?;
         let history_cwd = Some(source_thread.cwd.clone());
 
         // Persist Windows sandbox mode.

@@ -8,7 +8,7 @@ use config_toml::config_toml::ConfigToml;
 use utils_absolute_path::AbsolutePathBuf;
 use config_service::{CompactPromptSource, ConfigLayerEntry, ConfigLayerStackOrdering};
 use crate::config_manager_service::config_layer_path;
-use protocol::ThreadId;
+use crate::request_processors::request_errors::parse_thread_id;
 use thread_service::config::Config;
 
 const FORM_FIELDS: &[&str] = &[
@@ -45,7 +45,7 @@ pub(super) async fn thread_context(
         filesystem: None,
         unavailable_reason: Some("Thread configuration filesystem could not be verified.".into()),
     };
-    let thread_id = ThreadId::from_string(&id).map_err(|_| invalid_request("Invalid thread ID."))?;
+    let thread_id = parse_thread_id(&id)?;
     let Ok(thread) = runtime.get_thread(thread_id).await else {
         // Do not guess an unloaded/legacy thread's filesystem from the local
         // app-server cwd or from its most recent command.

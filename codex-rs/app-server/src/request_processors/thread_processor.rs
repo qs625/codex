@@ -1996,7 +1996,7 @@ impl ThreadRequestProcessor {
         request_id: &ConnectionRequestId,
         params: ThreadRollbackParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_rollback_inner(request_id, params)
+        self.thread_rollback_start(request_id, params)
             .await
             .map(|()| None)
     }
@@ -2046,8 +2046,8 @@ impl ThreadRequestProcessor {
         info_budget: &crate::message_processor::ThreadReadInfoBudget,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let started = std::time::Instant::now();
-        let thread_id = protocol::ThreadId::from_string(&params.thread_id)
-            .ok().map(|id| id.to_string());
+        let parsed_thread_id = parse_thread_id(&params.thread_id);
+        let thread_id = parsed_thread_id.as_ref().ok().map(|id| id.to_string());
         let include_turns = params.include_turns;
         let mut phases = ThreadReadTimings {
             // The only gate check for this request: every full-resume bucket
@@ -2055,7 +2055,9 @@ impl ThreadRequestProcessor {
             trace_enabled: model_service::performance_timings_enabled(),
             ..ThreadReadTimings::default()
         };
-        let result = self.thread_read_response_inner(params, connection_id, &mut phases).await;
+        let result = self
+            .thread_read_response_inner(params, parsed_thread_id, connection_id, &mut phases)
+            .await;
         phases.assert_auto_resume_decomposition();
         phases.assert_projection_decomposition();
         phases.assert_spawn_thread_decomposition();
