@@ -17,6 +17,9 @@ use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadMemoryMode;
 use rollout::RolloutConfig;
 use rollout::ThreadItem;
+use rollout::find_archived_thread_path_by_id_str;
+use rollout::find_thread_path_by_id_str;
+use rollout::resolve_current_segment_path;
 use rollout_api::ARCHIVED_SESSIONS_SUBDIR;
 use state::ThreadMetadata;
 
@@ -85,6 +88,96 @@ pub(super) fn rollout_path_is_archived(codex_home: &Path, path: &Path) -> bool {
         || path
             .components()
             .any(|component| component.as_os_str() == OsStr::new(ARCHIVED_SESSIONS_SUBDIR))
+}
+
+/// A rollout path found through the metadata index or the filesystem fallback.
+pub(super) struct ResolvedRolloutPath {
+    pub(super) path: PathBuf,
+    pub(super) archived: bool,
+}
+
+/// Locate a thread's rollout without consulting a live recorder.
+///
+/// `skip_active_search` lets callers that already know the live path is gone
+/// avoid a guaranteed-miss scan of the active sessions tree while still
+/// checking the archived collection.
+pub(super) async fn find_rollout_path_for_thread(
+    store: &LocalThreadStore,
+    thread_id: ThreadId,
+    include_archived: bool,
+    skip_active_search: bool,
+) -> ThreadStoreResult<Option<ResolvedRolloutPath>> {
+    let state_db_ctx = store.state_db().await;
+    if !skip_active_search {
+        let active_path = find_thread_path_by_id_str(
+            store.config.codex_home.as_path(),
+            &thread_id.to_string(),
+            state_db_ctx.as_deref(),
+        )
+        .await
+        .map_err(|err| ThreadStoreError::InvalidRequest {
+            message: format!("failed to locate thread id {thread_id}: {err}"),
+        })?;
+        if let Some(path) = active_path {
+            let path = resolve_current_segment_path(path.as_path())
+                .await
+                .unwrap_or(path);
+            return Ok(Some(ResolvedRolloutPath {
+                path,
+                archived: false,
+            }));
+        }
+    }
+
+    if include_archived {
+        let archived_path = find_archived_thread_path_by_id_str(
+            store.config.codex_home.as_path(),
+            &thread_id.to_string(),
+            state_db_ctx.as_deref(),
+        )
+        .await
+        .map_err(|err| ThreadStoreError::InvalidRequest {
+            message: format!("failed to locate archived thread id {thread_id}: {err}"),
+        })?;
+        return Ok(match archived_path {
+            Some(path) => {
+                let path = resolve_current_segment_path(path.as_path())
+                    .await
+                    .unwrap_or(path);
+                Some(ResolvedRolloutPath {
+                    path,
+                    archived: true,
+                })
+            }
+            None => None,
+        });
+    }
+
+    Ok(None)
+}
+
+pub(super) fn thread_metadata_read_error(
+    thread_id: ThreadId,
+    err: impl std::fmt::Display,
+) -> ThreadStoreError {
+    ThreadStoreError::Internal {
+        message: format!("failed to read thread metadata for {thread_id}: {err}"),
+    }
+}
+
+pub(super) fn thread_metadata_update_error(
+    thread_id: ThreadId,
+    err: impl std::fmt::Display,
+) -> ThreadStoreError {
+    ThreadStoreError::Internal {
+        message: format!("failed to update thread metadata for {thread_id}: {err}"),
+    }
+}
+
+pub(super) fn thread_not_found_error(thread_id: ThreadId) -> ThreadStoreError {
+    ThreadStoreError::InvalidRequest {
+        message: format!("thread not found: {thread_id}"),
+    }
 }
 
 pub(super) fn matching_rollout_file_name(
@@ -383,9 +476,27 @@ fn thread_id_from_rollout_name(name: &str) -> Option<ThreadId> {
 mod tests {
     use super::is_safe_segment_file_name;
     use super::matching_rollout_file_name;
+    use super::rollout_path_is_archived;
     use protocol::ThreadId;
     use std::path::Path;
     use uuid::Uuid;
+
+    #[test]
+    fn rollout_path_is_archived_accepts_archived_segment_anywhere() {
+        let home = Path::new("/tmp/codex-home");
+        assert!(rollout_path_is_archived(
+            home,
+            &home.join("archived_sessions/rollout-a.jsonl")
+        ));
+        assert!(rollout_path_is_archived(
+            home,
+            &Path::new("/external/archived_sessions/rollout-a.jsonl")
+        ));
+        assert!(!rollout_path_is_archived(
+            home,
+            &home.join("sessions/rollout-a.jsonl")
+        ));
+    }
 
     #[test]
     fn matching_rollout_file_name_accepts_role_and_path_suffix() {

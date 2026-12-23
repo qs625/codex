@@ -382,7 +382,6 @@ fn update_has_metadata_facts(update: &ThreadMetadataPatch) -> bool {
         || update.agent_role_description.is_some()
         || update.agent_role_instructions.is_some()
         || update.applied_base_instructions.is_some()
-        || update.agent_path.is_some()
         || update.cwd.is_some()
         || update.cli_version.is_some()
         || update.approval_mode.is_some()

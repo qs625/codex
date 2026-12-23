@@ -8,16 +8,17 @@ use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadMemoryMode;
 use rollout::append_rollout_item_to_path;
-use rollout::find_archived_thread_path_by_id_str;
-use rollout::find_thread_path_by_id_str;
 use rollout::read_session_meta_line;
-use rollout::resolve_current_segment_path;
-use rollout_api::ARCHIVED_SESSIONS_SUBDIR;
 use state::ThreadMetadataBuilder;
 use utils_absolute_path::normalize_for_path_comparison_or_original;
 
 use super::LocalThreadStore;
+use super::helpers::find_rollout_path_for_thread;
 use super::helpers::git_info_from_parts;
+use super::helpers::rollout_path_is_archived;
+use super::helpers::thread_metadata_read_error;
+use super::helpers::thread_metadata_update_error;
+use super::helpers::thread_not_found_error;
 use super::live_writer;
 use crate::GitInfoPatch;
 use crate::ReadThreadParams;
@@ -29,11 +30,6 @@ use crate::ThreadTitleUpdate;
 use crate::ThreadTitleUpdateOutcome;
 use crate::UpdateThreadMetadataParams;
 use crate::local::read_thread;
-
-struct ResolvedRolloutPath {
-    path: PathBuf,
-    archived: bool,
-}
 
 pub(super) async fn update_thread_metadata(
     store: &LocalThreadStore,
@@ -66,7 +62,7 @@ pub(super) async fn update_thread_metadata(
     }
 
     if live_writer::rollout_path(store, thread_id).await.is_ok() {
-        live_writer::persist_thread(store, thread_id).await?;
+        live_writer::persist_thread_recorder(store, thread_id).await?;
     }
     let resolved_rollout_path =
         resolve_rollout_path(store, thread_id, params.include_archived).await?;
@@ -256,14 +252,14 @@ async fn write_metadata_update(
     let explicit_or_live_rollout_path = patch.rollout_path.clone().or(live_rollout_path);
     let mut rollout_path_archived = explicit_or_live_rollout_path
         .as_deref()
-        .is_some_and(|path| rollout_path_is_archived(store, path));
+        .is_some_and(|path| {
+            rollout_path_is_archived(store.config.codex_home.as_path(), path)
+        });
     let fallback_rollout_path = if explicit_or_live_rollout_path.is_none()
         && state_db
             .get_thread(thread_id)
             .await
-            .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to read thread metadata for {thread_id}: {err}"),
-            })?
+            .map_err(|err| thread_metadata_read_error(thread_id, err))?
             .is_none()
     {
         let resolved = resolve_rollout_path(store, thread_id, include_archived).await?;
@@ -428,9 +424,7 @@ async fn write_metadata_update(
             }),
         )
         .await
-        .map_err(|err| ThreadStoreError::Internal {
-            message: format!("failed to update thread metadata for {thread_id}: {err}"),
-        })?;
+        .map_err(|err| thread_metadata_update_error(thread_id, err))?;
     if let Some(memory_mode) = memory_mode {
         state_db
             .set_thread_memory_mode(thread_id, memory_mode_as_str(memory_mode))
@@ -470,9 +464,7 @@ pub(super) async fn set_thread_title_if_absent(
         && state_db
             .get_thread(thread_id)
             .await
-            .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to read thread metadata for {thread_id}: {err}"),
-            })?
+            .map_err(|err| thread_metadata_read_error(thread_id, err))?
             .is_none()
     {
         rollout::state_db::reconcile_rollout(
@@ -559,7 +551,6 @@ fn has_observed_metadata_facts(patch: &ThreadMetadataPatch) -> bool {
         || patch.agent_role.is_some()
         || patch.agent_role_description.is_some()
         || patch.agent_role_instructions.is_some()
-        || patch.agent_path.is_some()
         || patch.cwd.is_some()
         || patch.cli_version.is_some()
         || patch.approval_mode.is_some()
@@ -828,61 +819,19 @@ async fn resolve_rollout_path(
     store: &LocalThreadStore,
     thread_id: ThreadId,
     include_archived: bool,
-) -> ThreadStoreResult<ResolvedRolloutPath> {
+) -> ThreadStoreResult<super::helpers::ResolvedRolloutPath> {
     if let Ok(path) = live_writer::rollout_path(store, thread_id).await {
-        let archived = rollout_path_is_archived(store, path.as_path());
-        return Ok(ResolvedRolloutPath { path, archived });
+        let archived = rollout_path_is_archived(store.config.codex_home.as_path(), path.as_path());
+        return Ok(super::helpers::ResolvedRolloutPath { path, archived });
     }
-
-    let state_db_ctx = store.state_db().await;
-    let active_path = find_thread_path_by_id_str(
-        store.config.codex_home.as_path(),
-        &thread_id.to_string(),
-        state_db_ctx.as_deref(),
+    find_rollout_path_for_thread(
+        store,
+        thread_id,
+        include_archived,
+        /*skip_active_search*/ false,
     )
-    .await
-    .map_err(|err| ThreadStoreError::InvalidRequest {
-        message: format!("failed to locate thread id {thread_id}: {err}"),
-    })?;
-    if let Some(path) = active_path {
-        let path = resolve_current_segment_path(path.as_path())
-            .await
-            .unwrap_or(path);
-        return Ok(ResolvedRolloutPath {
-            path,
-            archived: false,
-        });
-    }
-    if !include_archived {
-        return Err(ThreadStoreError::InvalidRequest {
-            message: format!("thread not found: {thread_id}"),
-        });
-    }
-    let archived_path = find_archived_thread_path_by_id_str(
-        store.config.codex_home.as_path(),
-        &thread_id.to_string(),
-        state_db_ctx.as_deref(),
-    )
-    .await
-    .map_err(|err| ThreadStoreError::InvalidRequest {
-        message: format!("failed to locate archived thread id {thread_id}: {err}"),
-    })?;
-    let Some(path) = archived_path else {
-        return Err(ThreadStoreError::InvalidRequest {
-            message: format!("thread not found: {thread_id}"),
-        });
-    };
-    let path = resolve_current_segment_path(path.as_path())
-        .await
-        .unwrap_or(path);
-    Ok(ResolvedRolloutPath {
-        path,
-        archived: true,
-    })
-}
-
-fn rollout_path_is_archived(store: &LocalThreadStore, path: &Path) -> bool {
-    path.starts_with(store.config.codex_home.join(ARCHIVED_SESSIONS_SUBDIR))
+    .await?
+    .ok_or_else(|| thread_not_found_error(thread_id))
 }
 
 #[cfg(test)]
@@ -982,6 +931,25 @@ mod tests {
             persist_derived_metadata(&store, params).await.unwrap();
             assert_eq!(store.metadata_projection_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
         }
+    }
+
+    #[test]
+    fn agent_path_is_not_an_observed_metadata_fact() {
+        let memory_mode_patch = ThreadMetadataPatch {
+            memory_mode: Some(ThreadMemoryMode::Disabled),
+            agent_path: Some(Some("/self".to_string())),
+            ..Default::default()
+        };
+        assert!(!has_observed_metadata_facts(&memory_mode_patch));
+        assert!(needs_rollout_compatibility_update(&memory_mode_patch));
+
+        let observed_patch = ThreadMetadataPatch {
+            memory_mode: Some(ThreadMemoryMode::Disabled),
+            model: Some("gpt-5".to_string()),
+            ..Default::default()
+        };
+        assert!(has_observed_metadata_facts(&observed_patch));
+        assert!(!needs_rollout_compatibility_update(&observed_patch));
     }
 
     #[tokio::test]
