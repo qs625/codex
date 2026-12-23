@@ -671,14 +671,14 @@ async fn external_chatgpt_refresh_policy_errors_are_permanent() {
     assert_external_chatgpt_refresh_is_permanent(
         ExternalAuthTokens::access_token_only("missing-metadata"),
         /*forced_workspace_ids*/ None,
-        "external auth refresh did not return ChatGPT metadata",
+        REFRESH_TOKEN_UNKNOWN_MESSAGE,
     )
     .await;
 
     assert_external_chatgpt_refresh_is_permanent(
         ExternalAuthTokens::chatgpt("not-a-jwt", WORKSPACE_ID_ALLOWED, Some("team".to_string())),
         /*forced_workspace_ids*/ None,
-        "invalid ID token format",
+        REFRESH_TOKEN_UNKNOWN_MESSAGE,
     )
     .await;
 
@@ -695,9 +695,49 @@ async fn external_chatgpt_refresh_policy_errors_are_permanent() {
             Some("team".to_string()),
         ),
         Some(vec![WORKSPACE_ID_ALLOWED.to_string()]),
-        "external auth refresh returned workspace",
+        REFRESH_TOKEN_UNKNOWN_MESSAGE,
     )
     .await;
+}
+
+#[tokio::test]
+async fn external_chatgpt_refresh_error_uses_fixed_message_without_leaking_details() {
+    let codex_home = tempdir().unwrap();
+    let initial_token = fake_jwt_for_auth_file_params(&AuthFileParams {
+        openai_api_key: None,
+        chatgpt_plan_type: Some("team".to_string()),
+        chatgpt_account_id: Some(WORKSPACE_ID_ALLOWED.to_string()),
+    })
+    .expect("initial token should be valid");
+    login_with_chatgpt_auth_tokens(
+        codex_home.path(),
+        &initial_token,
+        WORKSPACE_ID_ALLOWED,
+        Some("team"),
+    )
+    .expect("initial external auth should be stored");
+    let manager = AuthManager::shared(
+        codex_home.path().to_path_buf(),
+        /*enable_codex_api_key_env*/ false,
+        AuthCredentialsStoreMode::File,
+        /*chatgpt_base_url*/ None,
+    )
+    .await;
+    manager.set_external_auth(Arc::new(FailingExternalChatgptRefresh {
+        message: "access_token=super-secret".to_string(),
+    }));
+
+    let error = manager
+        .unauthorized_recovery()
+        .next()
+        .await
+        .expect_err("external refresh error should fail recovery");
+    let RefreshTokenError::Permanent(error) = error else {
+        panic!("expected permanent external auth error, got {error:?}");
+    };
+    assert_eq!(error.reason, RefreshTokenFailedReason::Other);
+    assert_eq!(error.to_string(), REFRESH_TOKEN_UNKNOWN_MESSAGE);
+    assert!(!error.to_string().contains("super-secret"));
 }
 
 #[tokio::test]
@@ -755,14 +795,29 @@ async fn assert_external_chatgpt_refresh_is_permanent(
         panic!("expected permanent external auth policy error, got {error:?}");
     };
     assert_eq!(error.reason, RefreshTokenFailedReason::Other);
-    assert!(
-        error.to_string().contains(expected_message),
-        "expected error to contain {expected_message:?}, got {error}"
-    );
+    assert_eq!(error.to_string(), expected_message);
 }
 
 struct FixedExternalChatgptRefresh {
     refreshed: ExternalAuthTokens,
+}
+
+struct FailingExternalChatgptRefresh {
+    message: String,
+}
+
+#[async_trait]
+impl ExternalAuth for FailingExternalChatgptRefresh {
+    fn auth_mode(&self) -> AuthMode {
+        AuthMode::ChatgptAuthTokens
+    }
+
+    async fn refresh(
+        &self,
+        _context: ExternalAuthRefreshContext,
+    ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
+        Err(ExternalAuthRefreshError::permanent(self.message.clone()))
+    }
 }
 
 #[async_trait]

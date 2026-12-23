@@ -176,6 +176,42 @@ async fn auth_manager_logout_with_revoke_uses_cached_auth() -> Result<()> {
     Ok(())
 }
 
+#[serial_test::serial(logout_revoke)]
+#[tokio::test]
+async fn logout_with_revoke_reloads_cache_when_local_delete_fails() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let api_key_auth = AuthDotJson {
+        auth_mode: Some(AuthMode::ApiKey),
+        openai_api_key: Some("sk-test-key".to_string()),
+        tokens: None,
+        last_refresh: None,
+        agent_identity: None,
+    };
+    save_auth(codex_home.path(), &api_key_auth, AuthCredentialsStoreMode::File)?;
+    let manager = AuthManager::new(
+        codex_home.path().to_path_buf(),
+        /*enable_codex_api_key_env*/ false,
+        AuthCredentialsStoreMode::File,
+        /*chatgpt_base_url*/ None,
+    )
+    .await;
+    let auth_file = codex_home.path().join("auth.json");
+    assert!(manager.auth_cached().is_some());
+    // Replacing auth.json with a directory makes `remove_file` fail even when
+    // tests run as root, and makes the subsequent reload observe no auth.
+    std::fs::remove_file(&auth_file)?;
+    std::fs::create_dir(&auth_file)?;
+    let result = manager.logout_with_revoke().await;
+
+    assert!(result.is_err(), "logout should report the local delete failure");
+    assert!(auth_file.is_dir(), "auth.json path should remain when deletion fails");
+    assert!(
+        manager.auth_cached().is_none(),
+        "cache must be reloaded from storage even when deletion fails"
+    );
+    Ok(())
+}
+
 fn chatgpt_auth() -> AuthDotJson {
     chatgpt_auth_with_refresh_token(REFRESH_TOKEN)
 }

@@ -30,6 +30,7 @@ use app_test_support::write_models_cache;
 use chrono::Duration as ChronoDuration;
 use chrono::Utc;
 use auth_types::AuthMode;
+use login::REVOKE_TOKEN_URL_OVERRIDE_ENV_VAR;
 use login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 use login::login_with_api_key;
 use config_service::types::AuthCredentialsStoreMode;
@@ -290,6 +291,52 @@ async fn logout_account_removes_auth_and_notifies() -> Result<()> {
     .await??;
     let account: GetAccountResponse = to_response(get_resp)?;
     assert_eq!(account.account, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn logout_account_reports_local_delete_failure_and_publishes_reloaded_state() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), CreateConfigTomlParams::default())?;
+    login_with_api_key(
+        codex_home.path(),
+        "sk-test-key",
+        AuthCredentialsStoreMode::File,
+    )?;
+
+    let mut mcp = McpProcess::new_with_env(codex_home.path(), &[("OPENAI_API_KEY", None)]).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    // Replace auth.json with a directory so the child process cannot delete it
+    // even when the test runs as root; reload then observes no readable auth.
+    let auth_file = codex_home.path().join("auth.json");
+    std::fs::remove_file(&auth_file)?;
+    std::fs::create_dir(&auth_file)?;
+    let id = mcp.send_logout_account_request().await?;
+    let err: JSONRPCError = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(id)),
+    )
+    .await??;
+    assert!(
+        err.error.message.contains("logout failed"),
+        "unexpected logout error: {err:?}"
+    );
+
+    let note = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("account/updated"),
+    )
+    .await??;
+    let parsed: ServerNotification = note.try_into()?;
+    let ServerNotification::AccountUpdated(payload) = parsed else {
+        bail!("unexpected notification: {parsed:?}");
+    };
+    assert_eq!(
+        payload.auth_mode, None,
+        "account/updated must reflect the cache reloaded after the failed delete"
+    );
+    assert!(auth_file.is_dir());
     Ok(())
 }
 
@@ -841,7 +888,7 @@ async fn external_auth_refresh_mismatched_workspace_fails_turn() -> Result<()> {
     assert!(
         error
             .message
-            .contains("external auth refresh returned workspace"),
+            .contains("Your access token could not be refreshed"),
         "unexpected turn error: {:?}",
         error.message
     );
@@ -1851,6 +1898,78 @@ async fn set_auth_token_cancels_active_chatgpt_login() -> Result<()> {
 }
 
 #[tokio::test]
+#[serial(login_port)]
+async fn rejected_auth_token_workspace_keeps_active_login() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    create_config_toml(
+        codex_home.path(),
+        CreateConfigTomlParams {
+            forced_workspace_id: Some(WORKSPACE_ID_ALLOWED.to_string()),
+            ..Default::default()
+        },
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let request_id = mcp.send_login_account_chatgpt_request().await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let login: LoginAccountResponse = to_response(resp)?;
+    let LoginAccountResponse::Chatgpt { login_id, .. } = login else {
+        bail!("unexpected login response: {login:?}");
+    };
+
+    let set_id = mcp
+        .send_chatgpt_auth_tokens_login_request(
+            encode_id_token(
+                &ChatGptIdTokenClaims::new()
+                    .email("embedded@example.com")
+                    .plan_type("pro")
+                    .chatgpt_account_id(WORKSPACE_ID_DISALLOWED),
+            )?,
+            WORKSPACE_ID_DISALLOWED.to_string(),
+            Some("pro".to_string()),
+        )
+        .await?;
+    let set_err: JSONRPCError = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(set_id)),
+    )
+    .await??;
+    assert!(
+        set_err.error.message.contains("External auth must use"),
+        "unexpected error: {set_err:?}"
+    );
+
+    let cancel_id = mcp
+        .send_cancel_login_account_request(CancelLoginAccountParams {
+            login_id: login_id.clone(),
+        })
+        .await?;
+    let cancel_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(cancel_id)),
+    )
+    .await??;
+    let cancel: CancelLoginAccountResponse = to_response(cancel_resp)?;
+    assert_eq!(
+        cancel.status,
+        CancelLoginAccountStatus::Canceled,
+        "workspace validation must not cancel an active login"
+    );
+    let _completed = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("account/login/completed"),
+    )
+    .await??;
+    Ok(())
+}
+
+#[tokio::test]
 // Serialize tests that launch the login server since it binds to a fixed port.
 #[serial(login_port)]
 async fn login_account_chatgpt_includes_forced_workspace_query_param() -> Result<()> {
@@ -2310,5 +2429,80 @@ async fn get_account_with_chatgpt_missing_plan_claim_returns_unknown() -> Result
         auth_failure: None,
     };
     assert_eq!(received, expected);
+    Ok(())
+}
+
+#[tokio::test]
+async fn get_account_with_chatgpt_missing_email_degrades_and_can_logout() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    create_config_toml(
+        codex_home.path(),
+        CreateConfigTomlParams {
+            requires_openai_auth: Some(true),
+            ..Default::default()
+        },
+    )?;
+    write_chatgpt_auth(
+        codex_home.path(),
+        ChatGptAuthFixture::new("access-chatgpt").plan_type("pro"),
+        AuthCredentialsStoreMode::File,
+    )?;
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/revoke"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let revoke_url = format!("{}/oauth/revoke", server.uri());
+    let mut mcp = McpProcess::new_with_env(
+        codex_home.path(),
+        &[
+            ("OPENAI_API_KEY", None),
+            (
+                REVOKE_TOKEN_URL_OVERRIDE_ENV_VAR,
+                Some(revoke_url.as_str()),
+            ),
+        ],
+    )
+    .await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let request_id = mcp
+        .send_get_account_request(GetAccountParams {
+            refresh_token: false,
+        })
+        .await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let received: GetAccountResponse = to_response(resp)?;
+    assert_eq!(received.account, None);
+    assert!(received.requires_openai_auth);
+    assert!(received.auth_failure.is_none());
+
+    let logout_id = mcp.send_logout_account_request().await?;
+    let logout_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(logout_id)),
+    )
+    .await??;
+    let _ok: LogoutAccountResponse = to_response(logout_resp)?;
+    let note = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("account/updated"),
+    )
+    .await??;
+    let parsed: ServerNotification = note.try_into()?;
+    let ServerNotification::AccountUpdated(payload) = parsed else {
+        bail!("unexpected notification: {parsed:?}");
+    };
+    assert!(payload.auth_mode.is_none());
+    assert!(
+        !codex_home.path().join("auth.json").exists(),
+        "logout should still remove credentials when account details are missing"
+    );
     Ok(())
 }

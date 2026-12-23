@@ -38,6 +38,7 @@ pub use auth::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 #[cfg(any(test, feature = "test-support"))]
 pub use auth::REVOKE_TOKEN_URL_OVERRIDE_ENV_VAR;
 pub use auth::RefreshTokenError;
+pub use auth::REFRESH_TOKEN_UNKNOWN_MESSAGE;
 pub use auth::UnauthorizedRecovery;
 pub use auth::default_client;
 pub use auth::enforce_login_restrictions;

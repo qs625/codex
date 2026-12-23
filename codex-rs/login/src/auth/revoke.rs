@@ -16,7 +16,6 @@ use super::manager::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 use super::manager::REVOKE_TOKEN_URL;
 use super::manager::REVOKE_TOKEN_URL_OVERRIDE_ENV_VAR;
 use super::storage::AuthDotJson;
-use super::util::try_parse_error_message;
 use crate::default_client::create_client;
 use crate::token_data::TokenData;
 
@@ -137,13 +136,11 @@ async fn revoke_oauth_token(
         return Ok(());
     }
 
-    let body = response.text().await.unwrap_or_default();
-    let message = try_parse_error_message(&body);
+    let _ = response.text().await;
     Err(std::io::Error::other(format!(
-        "failed to revoke {}: {}: {}",
+        "failed to revoke {}: {}",
         kind.as_str(),
-        status,
-        message
+        status
     )))
 }
 
