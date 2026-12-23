@@ -19,7 +19,9 @@ fn temp_home(label: &str) -> std::path::PathBuf {
             .map(|elapsed| elapsed.as_nanos())
             .unwrap_or_default()
     ));
-    std::fs::create_dir_all(&dir).expect("create temp home");
+    if let Err(err) = std::fs::create_dir_all(&dir) {
+        panic!("create temp home {}: {err}", dir.display());
+    }
     dir
 }
 
