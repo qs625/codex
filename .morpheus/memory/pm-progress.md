@@ -1914,3 +1914,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-114（owner_dev_4，013aef5292 + 4362defd5b，29 文件 +294/-2152）：删 src/lib/runtimeRestartProgress.ts/clientLifecycleStatus.ts 与 RightPanel RuntimeRestartProgressCard + i18n/样式 + types/electron.d.ts 的 relaunch/lifecycle/runtimeSupervision；新建 appServerRecovery.ts 仅 isAppServerRecovering；删 runtimeLauncherFacts（每次 status 广播同步 spawnSync）；runtimeLauncher.cjs 删 selectCandidate/activeSourceGeneration 等死导出；main.cjs reject helper 去重、compactThread 走 threadTransport.request、hasLiveWindow 统一、typeof 守卫清理。分支 CI 1277101700354 succeeded 267s（首次 1277101698818 测试 fixture 错已修）→ merge --no-ff main bc56d71de5 push → main CI 1277106771202 触发（02:26:35）。
 - 在途：T66-113（owner_dev_2，fix/t67-electron-lifecycle，electron 生命周期 P1 修复）。main CI 1277115249154（T66-111）running 251s。
 - Capsule 64 已 select（revision 550291，@ 8796379a67）不含 T66-107/111/114。等 T66-113 合并后触发 Capsule 65 并重启交付。
+
+## 2026-12-24 02:30–02:40 T66-115 合并（CI 新增 state/rollout lib 测试 job，5 job）
+- T66-115（owner_dev_3，778f56cedf，仅 ci.yaml +78）：新增 job state-rollout-tests（name State and rollout lib tests，timeout 90，target cache rust-target-state-tests-，restore state-tests-main-/app-tests-main-/ts-main-/main-）：cargo fetch 重试 20 次 && RUST_MIN_STACK=16777216 cargo test -p state --lib --offline && cargo test -p rollout --lib --offline。分支 CI 1277131891202 succeeded 408s（新 job succeeded，79s）→ merge --no-ff main c5542a8016 push → main CI 1277150476546 触发（02:35:53）。
+- main CI 1277106771202（@ bc56d71de5，T66-114）succeeded 371s。
+- T66-113（owner_dev_2，fix/t67-electron-lifecycle @ cf892dd027）刚开工（之前只读代码），方案已确认：P1-1 gracefulShutdownAppServer 失败复位、P1-2 before-quit dispose 后移、P2-5 appServerClient child error、P2-6 stopRootWorkerDirectChildrenOnce 顺序调整。
+- 当前在途：T66-113（dev_2）。dev_3/4/5 空闲。Capsule 64 已 select（revision 550291，@ 8796379a67）不含 T66-107/111/114/115。等 T66-113 合并后触发 Capsule 65 并重启交付。
