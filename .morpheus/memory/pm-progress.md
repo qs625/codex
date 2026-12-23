@@ -1842,3 +1842,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-102（owner_dev_3，refactor/t67-client-cleanups）：P1-2/P1-3/P1-4/P2-4。
 - 派 T66-103（owner_dev_4，fix/t67-login-lifetime）：P2-3 登录订阅生命周期（SettingsPanel 在 account tab 保持挂载或订阅上提），避开 T66-101 的 SettingsPanel 行以减少冲突。
 - 当前 3 槽满：T66-101（dev_2）、T66-102（dev_3）、T66-103（dev_4）；owner_dev_5、owner_control_web、ui_design 空闲。T66-100 done。
+
+## 2026-12-23 21:35–22:05 T66-101/102 合并；T66-103 rebase 重跑；Capsule 61 开始 Build
+- T66-102（owner_dev_3，35aeb00529，6 文件 +3/-24，refactor/t67-client-cleanups）CI 1277008760322 succeeded 444s → merge --no-ff main c9bbac9265 push。
+- T66-101（owner_dev_2，a138d9ed1b，5 文件 +105/-7，fix/t67-forced-login-real）CI 1277095931650 succeeded 671s：SettingsPanel embedded provider 模式单独 readConfig + resolveForcedLoginMethod；handleLoginCompleted 用 authActionErrorText + loadAccount；测试行为断言。→ merge --no-ff main f8cd5f7a18 push → main CI 1277078562050 succeeded 425s（4 job 绿）；main CI 1277079025922 succeeded 447s。
+- T66-103（owner_dev_4）首版 48fe32dd3f CI 1277068415746 succeeded，但合并 main 时与 T66-101 冲突 → owner rebase 得 d9f5cdfda6（含 T66-101 改动 + sectionVisible 语义），分支 CI 1277046350338 failed（Thread service lib tests：agent::control::tests::resume_agent_from_rollout_* 2 用例 sqlite "database is locked"，明显 flaky 并发）→ 重跑 CI 1277046373378（22:01 触发）。
+- Capsule 61（run 1276909218562 @ c7e9050908）：20:34 触发，~21:51 才真正 running（macOS runner 排队），21:57 Build Runtime Capsule，22:02 仍 running 279s。
