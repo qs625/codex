@@ -42,14 +42,14 @@ test("runtime launcher status reports unsupported when no launcher path is confi
 
 test("runtime launcher path prefers explicit launcher env vars", () => {
   assert.equal(
-    resolveRuntimeLauncherPath({ RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/CapsuleLauncher" }),
+    resolveRuntimeLauncherPath({ env: { RUNTIME_CAPSULE_LAUNCHER_PATH: "/tmp/CapsuleLauncher" } }),
     "/tmp/CapsuleLauncher",
   );
   assert.equal(
-    resolveRuntimeLauncherPath({ MORPHEUS_LAUNCHER_PATH: "/tmp/MorpheusLauncher" }),
+    resolveRuntimeLauncherPath({ env: { MORPHEUS_LAUNCHER_PATH: "/tmp/MorpheusLauncher" } }),
     "/tmp/MorpheusLauncher",
   );
-  assert.equal(resolveRuntimeLauncherPath({}), null);
+  assert.equal(resolveRuntimeLauncherPath({ env: {} }), null);
 });
 
 test("runtime launcher state root prefers configured homes over MORPHEUS_HOME", () => {
