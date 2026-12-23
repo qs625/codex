@@ -1931,3 +1931,8 @@ Earlier records are archived verbatim and do not override the active queue:
 ## 2026-12-24 02:55–03:05 T66-113 合并（electron 生命周期 P1 修复）
 - T66-113（owner_dev_2，992de3621f + 5c1f0b6e8f，6 文件 +311/-36，fix/t67-electron-lifecycle @ c5542a8016）：gracefulShutdownAppServer 失败/抛错复位 runtimeRestartInFlight；appExit 失败复位并 resumeBrowserNavigationAfterQuitFailure；stopRootWorkerDirectChildrenOnce 顺序改 proxy→helper→appServer→remote→browserMcp（helper 失败 app-server 仍 connected）；resumeBrowserNavigationAfterQuitFailure 在 app-server 断开时重启 browserMcp/proxy 并 appServerClient.restart；before-quit 不再 dispose supervisor/recovery（改 will-quit dispose）；appServerClient.start 增加 child error 监听（spawn 失败转 typed exit）。测试更新 browserPanelPersistence/appServerClient/mainEntryGuard/package-mac-app。分支 CI 1277072491778 succeeded 385s → merge --no-ff main 28a814b8a3 push → main CI 1277151770370 触发（03:01:31）。
 - 在途：T66-118（dev_3 修 begin_with transaction depth）、T66-119（owner_control_web 控制面读优化）、T66-117（dev_5 只读 app-server 审计）。
+
+## 2026-12-24 03:05–03:10 T66-119 合并控制面（main 73e12a49d4）；main CI 1277088033026 触发
+- T66-119（owner_control_web，8f76494，3 文件 +205/-131）：web.rs get_instance 用 owned_instance + store.get_lark_profile 单条 profile 读；delete_instance 单次 get_instance 后按 owner 分支；mcp.rs register_handle 加 identity 参数去掉两次 store 读；删仅测试用 backfill_job_queue（测试改 backfill_queue）、instance_owner、resolve_instance_id；tests/web_console.rs +106。分支 CI 1277107113986 succeeded 156s → merge --no-ff origin/main 73e12a49d4 push → main CI 1277088033026 触发（03:07:30）。
+- 控制面待发布：SCM online build → TCE upgrade（上次 1.0.0.108，本次应为 1.0.0.109）。
+- 在途：T66-118（owner_dev_3 修 begin_with transaction depth）、T66-117（owner_dev_5 只读 app-server 审计）。main CI 1277151770370（@ 28a814b8a3 T66-113）running 300s。
