@@ -318,7 +318,10 @@ class InterAgentStore {
     }
     const trimmed = target.trim();
     const record = trimmed.startsWith("/") ? this.getByPath(trimmed) : this.getByThreadId(trimmed);
-    return record && record.closedAt == null ? record : null;
+    // A reserved row has `thread_id = ''` until spawn_agent finishes
+    // `thread/start`; it is not addressable yet (and must never be sent a
+    // request with an empty thread id).
+    return record && record.closedAt == null && record.threadId !== "" ? record : null;
   }
 
   list({ pathPrefix = null } = {}) {

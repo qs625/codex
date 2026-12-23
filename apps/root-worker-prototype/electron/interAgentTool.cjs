@@ -246,6 +246,11 @@ function uniqueNickname(base, taken) {
 
 /// Lifecycle status in the tool's output shape (protocol `AgentStatus`).
 function toolLifecycleStatus(thread) {
+  // A thread that no longer exists (or a reserved row without one yet) cannot
+  // be running; report shutdown instead of falling through to "running".
+  if (!thread) {
+    return "shutdown";
+  }
   const status = thread?.lifecycleStatus ?? thread?.status;
   const type = typeof status === "string" ? status : status?.type;
   if (type === "active" || type === "initializing") {
@@ -546,7 +551,16 @@ function resolveCallerTarget(args, deps, toolName) {
       error: errorResult("invalid_arguments", `${toolName} requires a target.`),
     };
   }
-  const record = store.resolveTarget(target);
+  // Thread ids win; an absolute path is used as-is; a bare name such as
+  // `task_3` resolves relative to the caller's own path, matching
+  // `list_agents`'s path_prefix handling.
+  let record = store.resolveTarget(target);
+  if (!record && !target.startsWith("/")) {
+    const resolvedPath = resolvePrefix(target, deps.callerAgentPath);
+    if (resolvedPath) {
+      record = store.resolveTarget(resolvedPath);
+    }
+  }
   if (!record || !isInCallerTree(record, deps.callerAgentPath)) {
     return {
       error: errorResult("target_not_found", `No agent matches target ${target}.`),

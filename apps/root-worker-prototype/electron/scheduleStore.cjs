@@ -96,8 +96,15 @@ class ScheduleStore {
     }
     const nowMs = this.now();
     let nextFireAtMs;
+    let nextFireAt;
+    let specJson;
     try {
       nextFireAtMs = compiled.nextFireAt(nowMs);
+      // Validate/serialize everything before INSERT: a schedule that cannot be
+      // rendered back to the model must never land in the DB and poison
+      // `schedule_list` for the whole thread.
+      nextFireAt = new Date(nextFireAtMs).toISOString();
+      specJson = JSON.stringify(spec);
     } catch (error) {
       return storeError("invalid_schedule", error.message);
     }
@@ -114,7 +121,7 @@ class ScheduleStore {
         subscriptionId,
         threadId,
         compiled.kind,
-        JSON.stringify(spec),
+        specJson,
         label,
         message,
         compiled.oneShot ? 1 : 0,
@@ -126,7 +133,7 @@ class ScheduleStore {
       ok: true,
       schedule: {
         subscription_id: subscriptionId,
-        next_fire_at: new Date(nextFireAtMs).toISOString(),
+        next_fire_at: nextFireAt,
         schedule_summary: compiled.summary,
       },
     };
@@ -148,7 +155,8 @@ class ScheduleStore {
          ORDER BY next_fire_at_ms ASC, created_at_ms ASC`,
       )
       .all(threadId)
-      .map(rowToEntry);
+      .map(rowToEntry)
+      .filter(Boolean);
   }
 
   /** Remove every schedule owned by a thread (archive/delete). */
@@ -179,7 +187,8 @@ class ScheduleStore {
         "SELECT * FROM schedules WHERE next_fire_at_ms <= ? ORDER BY next_fire_at_ms ASC",
       )
       .all(nowMs)
-      .map(rowToEntry);
+      .map(rowToEntry)
+      .filter(Boolean);
     const fired = [];
     for (const entry of due) {
       fired.push(entry.subscription_id);
@@ -237,7 +246,8 @@ class ScheduleStore {
         "SELECT * FROM schedules WHERE thread_id = ? AND pending_delivery = 1 ORDER BY next_fire_at_ms ASC",
       )
       .all(threadId)
-      .map(rowToEntry);
+      .map(rowToEntry)
+      .filter(Boolean);
     const delivered = [];
     for (const entry of pending) {
       if (this.deliver(entry)) {
@@ -272,7 +282,8 @@ class ScheduleStore {
         "SELECT * FROM schedules WHERE next_fire_at_ms <= ? ORDER BY next_fire_at_ms ASC",
       )
       .all(nowMs)
-      .map(rowToEntry);
+      .map(rowToEntry)
+      .filter(Boolean);
     const firedNow = [];
     for (const entry of stale) {
       if (entry.one_shot) {
@@ -326,15 +337,33 @@ class ScheduleStore {
 }
 
 function rowToEntry(row) {
+  let spec;
+  try {
+    spec = JSON.parse(row.spec_json);
+  } catch (error) {
+    // A single corrupt row must not block every other schedule in the same
+    // batch (tick/recoverOnStartup/flushPending/listForThread).
+    console.warn(
+      `[schedule] skipping schedule ${row.subscription_id} with invalid spec_json: ${error?.message ?? error}`,
+    );
+    return null;
+  }
+  const nextFireAtMs = Number(row.next_fire_at_ms);
+  if (!Number.isFinite(nextFireAtMs) || Math.abs(nextFireAtMs) > 8_640_000_000_000_000) {
+    console.warn(
+      `[schedule] skipping schedule ${row.subscription_id} with invalid next_fire_at_ms: ${row.next_fire_at_ms}`,
+    );
+    return null;
+  }
   return {
     subscription_id: String(row.subscription_id),
     thread_id: String(row.thread_id),
     kind: String(row.kind),
-    spec: JSON.parse(row.spec_json),
+    spec,
     label: row.label ?? null,
     message: row.message ?? null,
     one_shot: Number(row.one_shot) === 1,
-    next_fire_at_ms: Number(row.next_fire_at_ms),
+    next_fire_at_ms: nextFireAtMs,
     summary: String(row.summary),
     pending_delivery: Number(row.pending_delivery) === 1,
     created_at_ms: Number(row.created_at_ms),

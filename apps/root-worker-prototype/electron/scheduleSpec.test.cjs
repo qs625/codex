@@ -38,6 +38,49 @@ test("every_interval rejects non-positive interval", () => {
   );
 });
 
+test("every_interval rejects intervals that overflow the Date range", () => {
+  assert.throws(
+    () => compileSchedule({ kind: "every_interval", interval_ms: 9e15 }, 1_000),
+    /interval_ms is too large/,
+  );
+  assert.throws(
+    () =>
+      compileSchedule(
+        { kind: "every_interval", interval_ms: 5_000 },
+        8_640_000_000_000_000,
+      ),
+    /interval_ms is too large/,
+  );
+});
+
+test("once_after rejects delays that push the fire time past the Date range", () => {
+  assert.throws(
+    () =>
+      compileSchedule(
+        { kind: "once_after", delay_ms: 8_640_000_000_000_000 },
+        1_700_000_000_000,
+      ),
+    /delay_ms is too large/,
+  );
+  assert.throws(
+    () =>
+      compileSchedule(
+        { kind: "once_after", delay_ms: 1_000 },
+        8_640_000_000_000_000,
+      ),
+    /delay_ms is too large/,
+  );
+});
+
+test("once_after accepts a delay that stays inside the Date range", () => {
+  const compiled = compileSchedule(
+    { kind: "once_after", delay_ms: 60_000 },
+    1_700_000_000_000,
+  );
+  assert.equal(compiled.nextFireAt(), 1_700_000_060_000);
+  assert.match(compiled.summary, /^once at 2023-11-1/);
+});
+
 test("every_week_at rejects an empty weekday list", () => {
   assert.throws(
     () =>
