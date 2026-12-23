@@ -154,10 +154,7 @@ test("mac capsule-only package stages a complete Capsule under launcher incoming
     );
     assert.equal(
       fs.readFileSync(path.join(result.incomingRoot, "capsule.json"), "utf8"),
-      fs.readFileSync(
-        path.join(result.plan.seedStagingDir, "capsule.json"),
-        "utf8",
-      ),
+      `${JSON.stringify(result.manifest, null, 2)}\n`,
     );
     assert.equal(
       fs
@@ -176,7 +173,7 @@ test("mac capsule-only package stages a complete Capsule under launcher incoming
     assert.equal(fs.existsSync(result.plan.appBundlePath), false);
     assert.equal(fs.existsSync(result.plan.payloadStagingDir), false);
     assert.equal(fs.existsSync(result.plan.resourceStagingDir), false);
-    assert.equal(fs.existsSync(result.plan.seedStagingDir), true);
+    assert.equal(fs.existsSync(result.plan.seedStagingDir), false);
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }

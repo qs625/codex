@@ -31,6 +31,29 @@ iptables -t mangle -F
 iptables -t mangle -X
 ipset destroy allowed-domains 2>/dev/null || true
 
+# The allowlist below only resolves IPv4 (A) records, so IPv6 must not provide
+# a bypass around the IPv4 OUTPUT policy. Disable IPv6 when the kernel allows
+# it, and fall back to dropping all IPv6 traffic when sysctl is read-only or
+# unavailable. Both steps are best-effort: some containers lack IPv6 support
+# entirely, in which case there is nothing to block.
+sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1 || true
+sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
+if command -v ip6tables >/dev/null 2>&1; then
+    ip6tables -F || true
+    ip6tables -X || true
+    ip6tables -t nat -F 2>/dev/null || true
+    ip6tables -t nat -X 2>/dev/null || true
+    ip6tables -t mangle -F 2>/dev/null || true
+    ip6tables -t mangle -X 2>/dev/null || true
+    ip6tables -A INPUT -i lo -j ACCEPT || true
+    ip6tables -A OUTPUT -o lo -j ACCEPT || true
+    ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT || true
+    ip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT || true
+    ip6tables -P INPUT DROP || true
+    ip6tables -P FORWARD DROP || true
+    ip6tables -P OUTPUT DROP || true
+fi
+
 # First allow DNS and localhost before any restrictions
 # Allow outbound DNS
 iptables -A OUTPUT -p udp --dport 53 -j ACCEPT
@@ -41,7 +64,7 @@ iptables -A INPUT -i lo -j ACCEPT
 iptables -A OUTPUT -o lo -j ACCEPT
 
 # Create ipset with CIDR support
-ipset create allowed-domains hash:net
+ipset create allowed-domains hash:net -exist
 
 # Resolve and add other allowed domains
 for domain in "${ALLOWED_DOMAINS[@]}"; do
@@ -58,7 +81,7 @@ for domain in "${ALLOWED_DOMAINS[@]}"; do
             exit 1
         fi
         echo "Adding $ip for $domain"
-        ipset add allowed-domains "$ip"
+        ipset add allowed-domains "$ip" -exist
     done < <(echo "$ips")
 done
 
@@ -112,4 +135,12 @@ if ! curl --connect-timeout 5 https://api.openai.com >/dev/null 2>&1; then
     exit 1
 else
     echo "Firewall verification passed - able to reach https://api.openai.com as expected"
+fi
+
+# IPv6 must not provide a way around the IPv4 allowlist.
+if curl -6 --connect-timeout 5 https://example.com >/dev/null 2>&1; then
+    echo "ERROR: Firewall verification failed - was able to reach https://example.com over IPv6"
+    exit 1
+else
+    echo "Firewall verification passed - unable to reach https://example.com over IPv6 as expected"
 fi

@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -180,8 +181,13 @@ child.on("error", (err) => {
 // gracefully. In the handler we temporarily disable the default behavior of
 // exiting immediately; once the child has been signaled we simply wait for
 // its exit event which will in turn terminate the parent (see below).
+let childExited = false;
+
 const forwardSignal = (signal) => {
-  if (child.killed) {
+  // `child.killed` only means a kill signal was already sent, not that the
+  // child actually exited; track the exit event explicitly so late signals do
+  // not try to signal an already-reaped pid.
+  if (childExited) {
     return;
   }
   try {
@@ -202,6 +208,7 @@ const forwardSignal = (signal) => {
 // describing how the child exited: either via exit code or due to a signal.
 const childResult = await new Promise((resolve) => {
   child.on("exit", (code, signal) => {
+    childExited = true;
     if (signal) {
       resolve({ type: "signal", signal });
     } else {
@@ -211,9 +218,16 @@ const childResult = await new Promise((resolve) => {
 });
 
 if (childResult.type === "signal") {
-  // Re-emit the same signal so that the parent terminates with the expected
-  // semantics (this also sets the correct exit code of 128 + n).
-  process.kill(process.pid, childResult.signal);
+  // Mirror the child's termination with the conventional 128 + n exit code.
+  // Re-sending the signal to ourselves does not work here: this process has a
+  // listener for it (registered above), so Node would invoke that listener and
+  // keep running instead of terminating. Exit explicitly instead, which also
+  // gives Windows a deterministic code where signals are not fully supported.
+  const signalNumber = os.constants.signals[childResult.signal];
+  if (typeof signalNumber === "number") {
+    process.exit(128 + signalNumber);
+  }
+  process.exit(1);
 } else {
   process.exit(childResult.exitCode);
 }

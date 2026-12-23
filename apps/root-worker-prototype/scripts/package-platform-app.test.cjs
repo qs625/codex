@@ -63,6 +63,14 @@ test("platform packager args include runtime resources without source snapshot",
   assert.ok(
     args.includes("--extra-resource=dist-package-resources/default-config"),
   );
+  for (const generated of [
+    "dist-app",
+    "dist-package-resources",
+    "dist-capsule-payload",
+    "dist-seed-capsule",
+  ]) {
+    assert.ok(args.includes(`--ignore=^/${generated}($|/)`));
+  }
   assert.equal(
     args.some((arg) => arg === "--extra-resource=dist-package-resources/source"),
     false,

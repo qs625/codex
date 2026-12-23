@@ -25,8 +25,17 @@ fi
 
 WORK_DIR=$(realpath "$WORK_DIR")
 
-# Generate a unique container name based on the normalized work directory
-CONTAINER_NAME="codex_$(echo "$WORK_DIR" | sed 's/\//_/g' | sed 's/[^a-zA-Z0-9_-]//g')"
+# Generate a unique container name based on the normalized work directory.
+# Truncate the sanitized path and append a short hash so long paths stay within
+# Docker's 63-character hostname limit and distinct paths cannot collide after
+# sanitization.
+_work_dir_sanitized=$(printf '%s' "$WORK_DIR" | sed 's#/#_#g' | sed 's/[^a-zA-Z0-9_-]/_/g')
+if command -v sha256sum >/dev/null 2>&1; then
+  _work_dir_hash=$(printf '%s' "$WORK_DIR" | sha256sum | cut -d' ' -f1 | cut -c1-12)
+else
+  _work_dir_hash=$(printf '%s' "$WORK_DIR" | shasum -a 256 | cut -d' ' -f1 | cut -c1-12)
+fi
+CONTAINER_NAME="codex_${_work_dir_sanitized:0:48}_${_work_dir_hash}"
 
 # Define cleanup to remove the container on script exit, ensuring no leftover containers
 cleanup() {
@@ -92,4 +101,6 @@ quoted_args=""
 for arg in "$@"; do
   quoted_args+=" $(printf '%q' "$arg")"
 done
-docker exec -it "$CONTAINER_NAME" bash -c "cd \"/app$WORK_DIR\" && codex --sandbox workspace-write --ask-for-approval on-request ${quoted_args}"
+# Pass the work directory via --workdir so paths containing quotes/spaces do
+# not have to survive a nested shell command string.
+docker exec -it --workdir "/app$WORK_DIR" "$CONTAINER_NAME" bash -c "codex --sandbox workspace-write --ask-for-approval on-request ${quoted_args}"

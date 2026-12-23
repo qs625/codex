@@ -50,7 +50,6 @@ function packageMacCapsule({
   const normalizedActivationId = normalizeActivationId(
     activationId ?? env.MORPHEUS_RUNTIME_CAPSULE_ACTIVATION_ID,
   );
-  let keepSeedStaging = false;
   try {
     const { manifest, sourceCommit } = packageRuntimeCapsule(plan, { electronZipDir });
     const resolvedActivationId =
@@ -93,15 +92,15 @@ function packageMacCapsule({
       sourceCommit,
       stateRoot,
     };
-    keepSeedStaging = true;
     printCapsuleResult(result);
     return { ...result, manifest, plan };
   } finally {
     fsOps.rmSync(plan.payloadStagingDir, { force: true, recursive: true });
     fsOps.rmSync(plan.resourceStagingDir, { force: true, recursive: true });
-    if (!keepSeedStaging) {
-      fsOps.rmSync(plan.seedStagingDir, { force: true, recursive: true });
-    }
+    // The seed staging directory has already been copied and verified under
+    // incomingRoot; keeping it would retain a full copy of the Runtime app on
+    // every capsule build.
+    fsOps.rmSync(plan.seedStagingDir, { force: true, recursive: true });
   }
 }
 
