@@ -227,6 +227,6 @@ test("wide parameters retain complete redacted data while display is bounded", (
   const fullText = JSON.stringify(redactedArray, null, 2);
   const display = boundedInspectorText(fullText, 200, 20);
   assert.equal(display.truncated, true);
-  assert.equal(display.visibleLines, 20);
+  assert.equal(display.preview.split("\n").length, 20);
   assert.match(fullText, /19999/);
 });

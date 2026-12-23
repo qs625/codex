@@ -254,8 +254,6 @@ export function boundedInspectorText(
   return {
     preview,
     truncated: preview.length < text.length,
-    visibleLines: visible.length,
-    totalLines: lines.length,
   };
 }
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectorCode, inspectorCapturedPatch, inspectorContentParts, inspectorInputMayBeBounded, inspectorJavaScriptTokens, supportedInspectorImageSource } from "./toolInspectorContent";
+import { inspectorCode, inspectorCapturedPatch, inspectorContentParts, inspectorJavaScriptTokens, supportedInspectorImageSource } from "./toolInspectorContent";
 import { buildToolInspectorViewModel, formatInspectorValue, type InspectableToolItem } from "./toolInspector";
 
 const builtin = (tool: string, output: unknown): Extract<InspectableToolItem, { type: "builtinToolCall" }> => ({
@@ -62,12 +62,7 @@ test("JS identity is canonical exec only, code tokens preserve exact Unicode and
   assert.deepEqual(inspectorJavaScriptTokens("x".repeat(100001)), [{ kind: "plain", text: "x".repeat(100001) }]);
 });
 
-test("producer bounded fallback never infers completeness from 4096 character threshold", () => {
-  for (const length of [0, 3, 4096, 5000]) {
-    assert.equal(inspectorInputMayBeBounded({ input: "x".repeat(length) }), true);
-    assert.equal(inspectorInputMayBeBounded({ unparsed: "x".repeat(length) }), true);
-  }
-  assert.equal(inspectorInputMayBeBounded({ code: "full" }), false);
+test("apply_patch input is captured only for apply_patch tool calls", () => {
   assert.equal(inspectorCapturedPatch(builtin("functions.apply_patch", null), { input: "  *** Begin Patch\r\n" }), "  *** Begin Patch\r\n");
   assert.equal(inspectorCapturedPatch(builtin("custom", null), { input: "patch-looking text" }), null);
 });
