@@ -1,6 +1,6 @@
 import { configT } from "../i18n/catalogs/config";
 import { useI18n } from "../i18n/react";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { ApplicationSettings } from "./ApplicationSettings";
@@ -18,41 +18,16 @@ import {
   buildAndroidConnectionPayload,
   validateAndroidConnectionEndpoint,
 } from "../lib/androidConnectionPayload";
-import {
-  buildConfigSaveParams,
-  buildGlobalSettingsSections,
-  buildSettingsConfigState,
-  createProviderRegistryEntry,
-  getUnsetDraftValue,
-  isModelOptionsDirty,
-  isProviderRegistryDirty,
-  isSettingsDirty,
-  resetModelOptionDrafts,
-  resetFieldDrafts,
-  resetProviderRegistryDrafts,
-  resolveForcedLoginMethod,
-  updateFieldDraft,
-  validateSettingsDrafts,
-  type ConfigInventoryRow,
-  type ConfigFieldState,
-  type ModelOptionEntry,
-  type ProviderRegistryEntry,
-  type ResourceOverviewSection,
-  type ResourceOverviewRow,
-  type SettingsConfigState,
-  type SettingsFieldSection,
-} from "../lib/configSettings";
+import { resolveForcedLoginMethod } from "../lib/configSettings";
 import { toErrorMessage } from "../lib/shared";
 import type {
   AccountLoginCompletedNotification,
   ConfigReadResponse,
-  ConfigWriteResponse,
   ForcedLoginMethod,
   GetAccountResponse,
   LoginAccountResponse,
 } from "../types";
 
-type SettingsPanelStatus = "loading" | "ready" | "saving";
 type AccountPanelStatus = "loading" | "ready" | "saving";
 type DisplayText = string | (() => string);
 const displayText = (value: DisplayText | null) => typeof value === "function" ? value() : value;
@@ -67,34 +42,15 @@ type AndroidConnectionDraft = {
 };
 
 export function SettingsPanel({
-  onClose,
   workspacePath,
-  accountOnly = false,
   embeddedSection,
   embeddedTarget,
 }: {
-  onClose: () => void;
   workspacePath: string;
-  accountOnly?: boolean;
   embeddedSection?: "provider" | "application" | null;
   embeddedTarget?: HTMLElement | null;
 }) {
   const { locale } = useI18n("config");
-  const presentationSource = useRef<ConfigReadResponse | null>(null);
-  const [status, setStatus] = useState<SettingsPanelStatus>("loading");
-  const [fields, setFields] = useState<ConfigFieldState[]>([]);
-  const [providerRegistry, setProviderRegistry] = useState<
-    ProviderRegistryEntry[]
-  >([]);
-  const [modelOptions, setModelOptions] = useState<ModelOptionEntry[]>([]);
-  const [configInventory, setConfigInventory] = useState<ConfigInventoryRow[]>(
-    [],
-  );
-  const [resourceOverview, setResourceOverview] = useState<
-    ResourceOverviewSection[]
-  >([]);
-  const [userConfigPath, setUserConfigPath] = useState<string | null>(null);
-  const [userVersion, setUserVersion] = useState<string | null>(null);
   const [forcedLoginMethod, setForcedLoginMethod] =
     useState<ForcedLoginMethod | null>(null);
   const [accountResponse, setAccountResponse] =
@@ -113,7 +69,6 @@ export function SettingsPanel({
   const accountReadSequence = useRef(0);
   const authMutation = useRef(false);
   const [authMutationBusy, setAuthMutationBusy] = useState(false);
-  const [error, setError] = useState<DisplayText | null>(null);
   const [notice, setNotice] = useState<(() => string) | null>(null);
   const [androidDraft, setAndroidDraft] = useState<AndroidConnectionDraft>({
     endpoint: "",
@@ -123,58 +78,11 @@ export function SettingsPanel({
   });
   const [androidConnectionInfo, setAndroidConnectionInfo] =
     useState<AndroidConnectionInfo | null>(null);
-  const dirty = useMemo(
-    () =>
-      isSettingsDirty(fields) ||
-      isProviderRegistryDirty(providerRegistry) ||
-      isModelOptionsDirty(modelOptions),
-    [fields, providerRegistry, modelOptions],
-  );
-  const unsetValue = getUnsetDraftValue();
-  const presentation = useMemo(() => presentationSource.current ? buildSettingsConfigState(presentationSource.current) : null, [fields, locale]);
-  const globalSections = useMemo(
-    () => {
-      const localized = presentation?.fields ?? [];
-      return buildGlobalSettingsSections(fields.map((field) => {
-        const next = localized.find((item) => item.keyPath === field.keyPath);
-        return next ? { ...field, label: next.label, placeholder: next.placeholder, unsetLabel: next.unsetLabel, options: next.options, originLabel: next.originLabel } : field;
-      }));
-    },
-    [fields, presentation],
-  );
   const openAiAuthState = useMemo(
     () => resolveOpenAiProviderAuthState(accountResponse),
     [accountResponse, locale],
   );
 
-  function applyConfigState(
-    state: SettingsConfigState,
-    fallback: {
-      userConfigPath?: string | null;
-      userVersion?: string | null;
-    } = {},
-  ) {
-    setFields(state.fields);
-    setProviderRegistry(state.providerRegistry);
-    setModelOptions(state.modelOptions);
-    setConfigInventory(state.configInventory);
-    setResourceOverview(state.resourceOverview);
-    setUserConfigPath(state.userConfigPath ?? fallback.userConfigPath ?? null);
-    setUserVersion(state.userVersion ?? fallback.userVersion ?? null);
-    setForcedLoginMethod(state.forcedLoginMethod);
-  }
-
-  useEffect(() => {
-    if (embeddedSection !== undefined) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, embeddedSection]);
   useEffect(() => {
     if (embeddedSection !== undefined && embeddedSection !== "provider") setApiKeyDraft("");
   }, [embeddedSection]);
@@ -204,45 +112,10 @@ export function SettingsPanel({
         handleLoginCompleted(params as AccountLoginCompletedNotification);
       }
     });
-  }, [pendingLogin?.loginId]);
+  }, []);
 
   useEffect(() => {
-    if (accountOnly) {
-      setStatus("ready");
-      return;
-    }
-    let cancelled = false;
-    async function loadConfig() {
-      setStatus("loading");
-      setError(null);
-      setNotice(null);
-      try {
-        const response = (await window.codexDesktop.readConfig({
-          includeLayers: true,
-          cwd: workspacePath || null,
-        })) as ConfigReadResponse;
-        if (cancelled) {
-          return;
-        }
-        presentationSource.current = response;
-        applyConfigState(buildSettingsConfigState(response));
-        setStatus("ready");
-      } catch (loadError) {
-        if (cancelled) {
-          return;
-        }
-        setError(toErrorMessage(loadError));
-        setStatus("ready");
-      }
-    }
-    void loadConfig();
-    return () => {
-      cancelled = true;
-    };
-  }, [workspacePath, accountOnly]);
-
-  useEffect(() => {
-    if (accountOnly || embeddedSection !== "provider") return;
+    if (embeddedSection !== "provider") return;
     let cancelled = false;
     setForcedLoginMethod(null);
     async function loadForcedLoginMethod() {
@@ -263,7 +136,7 @@ export function SettingsPanel({
     return () => {
       cancelled = true;
     };
-  }, [accountOnly, embeddedSection, workspacePath]);
+  }, [embeddedSection, workspacePath]);
 
   useEffect(() => {
     if (!sectionVisible) return;
@@ -293,7 +166,7 @@ export function SettingsPanel({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [sectionVisible]);
 
   function applyAndroidConnectionInfo(response: AndroidConnectionInfo) {
     setAndroidConnectionInfo(response);
@@ -325,68 +198,6 @@ export function SettingsPanel({
     } finally {
       if (sequence === accountReadSequence.current) setAccountStatus("ready");
     }
-  }
-
-  async function saveSettings() {
-    const validationErrors = validateSettingsDrafts(providerRegistry, modelOptions);
-    if (validationErrors.length > 0) {
-      setError(() => () => validationErrors[0] ?? configT("settingsContainInvalidValues"));
-      return;
-    }
-    const params = buildConfigSaveParams(
-      fields,
-      userVersion,
-      providerRegistry,
-      modelOptions,
-    );
-    if (!params) {
-      setNotice(() => () => configT("noChangesToSave"));
-      return;
-    }
-    setStatus("saving");
-    setError(null);
-    setNotice(null);
-    try {
-      const response = (await window.codexDesktop.batchWriteConfig(
-        params,
-      )) as ConfigWriteResponse;
-      const nextRead = (await window.codexDesktop.readConfig({
-        includeLayers: true,
-        cwd: workspacePath || null,
-      })) as ConfigReadResponse;
-      presentationSource.current = nextRead;
-      applyConfigState(buildSettingsConfigState(nextRead), {
-        userConfigPath: response.filePath,
-        userVersion: response.version,
-      });
-      setNotice(() => () => buildSaveNotice(response.status, Boolean(params.reloadUserConfig)));
-    } catch (saveError) {
-      setError(toErrorMessage(saveError));
-    } finally {
-      setStatus("ready");
-    }
-  }
-
-  function updateDraft(keyPath: string, value: string) {
-    setFields((current) => updateFieldDraft(current, keyPath, value));
-    setNotice(null);
-  }
-
-  function updateProviderEntry(
-    id: string,
-    patch: Partial<ProviderRegistryEntry>,
-  ) {
-    setProviderRegistry((current) =>
-      current.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
-    );
-    setNotice(null);
-  }
-
-  function updateModelOption(id: string, patch: Partial<ModelOptionEntry>) {
-    setModelOptions((current) =>
-      current.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
-    );
-    setNotice(null);
   }
 
   function handleLoginCompleted(notification: AccountLoginCompletedNotification) {
@@ -555,232 +366,33 @@ export function SettingsPanel({
     await startManagedLogin({ type: "chatgpt" });
   }
 
-  if (embeddedSection !== undefined) {
-    if (!embeddedTarget || embeddedSection === null) return null;
-    return createPortal(<div className="config-connections">
-      {embeddedSection === "provider" && <>
-        <div className="config-section-heading"><h3 id="config-openai-auth" tabIndex={-1}>{configT("providerAccount")}</h3>
-          <button type="button" className="config-open-file" title={configT("retryAccountRead")} aria-label={configT("retryAccountRead")}
-            disabled={authMutationBusy || accountStatus !== "ready"} onClick={() => void loadAccount()}><RefreshIcon /></button>
-        </div>
-        <OpenAiAuthControls accountStatus={authMutationBusy ? "saving" : accountStatus} apiKeyDraft={apiKeyDraft}
-          authError={displayText(authError)} authState={openAiAuthState}
-          onApiKeyChange={setApiKeyDraft} onCancelLogin={() => void cancelLogin()}
-          onStartApiKeyLogin={() => void startApiKeyLogin()} onStartChatgptLogin={() => void startChatgptLogin()}
-          onStartDeviceLogin={() => void startDeviceLogin()}
-          onSignOut={() => void signOut()} onSwitchAccount={() => void switchAccount()}
-          onRetryAccount={() => void loadAccount()}
-          forcedLoginMethod={forcedLoginMethod}
-          pendingLogin={pendingLogin} />
-        {notice && <p role="status">{notice()}</p>}
-      </>}
-      {embeddedSection === "application" && <>
-        <ApplicationSettings />
-        <AndroidConnectionSection connectionInfo={androidConnectionInfo} endpoint={androidDraft.endpoint} token={androidDraft.token}
-          onEndpointChange={(endpoint) => setAndroidDraft((draft) => ({ ...draft, endpoint }))}
-          onTokenChange={(token) => setAndroidDraft((draft) => ({ ...draft, token }))} />
-      </>}
-    </div>, embeddedTarget);
+  if (!embeddedTarget || embeddedSection === null || embeddedSection === undefined) {
+    return null;
   }
-  const panel = (
-    <div
-      className="settings-layer"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <section
-        className="settings-panel"
-        aria-label={configT("settings")}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <header className="settings-header">
-          <div className="settings-title-block">
-            <h2>{accountOnly ? configT("accountConnections") : configT("settings")}</h2>
-            {!accountOnly && <span title={userConfigPath ?? undefined}>
-              {userConfigPath ?? configT("userConfigtoml")}
-            </span>}
-          </div>
-          <button type="button" className="settings-close" onClick={onClose}>
-            {configT("close")}</button>
-        </header>
-
-        <div className="settings-body">
-          <nav className="settings-nav" aria-label={configT("settingsSections")}>
-            <a href="#settings-android-companion">{configT("androidCompanion")}</a>
-            <a href="#settings-providers">{configT("providers")}</a>
-            {!accountOnly && <><a href="#settings-models">{configT("models")}</a>
-            <a href="#settings-editable">{configT("editableConfig")}</a>
-            <a href="#settings-all-config">{configT("allConfig")}</a>
-            <a href="#settings-resources">{configT("resources")}</a></>}
-          </nav>
-
-          <div className="settings-content">
-            {status === "loading" ? (
-              <div className="settings-state">{configT("loadingConfig")}</div>
-            ) : null}
-
-            {error ? (
-              <div className="settings-error" role="alert">
-                <span>{displayText(error)}</span>
-                <button type="button" onClick={() => setError(null)}>
-                  {configT("dismiss")}</button>
-              </div>
-            ) : null}
-
-            {notice ? <div className="settings-notice">{notice()}</div> : null}
-
-            <AndroidConnectionSection
-              connectionInfo={androidConnectionInfo}
-              endpoint={androidDraft.endpoint}
-              onEndpointChange={(value) =>
-                setAndroidDraft((current) => ({ ...current, endpoint: value }))
-              }
-              onTokenChange={(value) =>
-                setAndroidDraft((current) => ({ ...current, token: value }))
-              }
-              token={androidDraft.token}
-            />
-
-            <div className="settings-section" id="settings-providers">
-              <div className="settings-section-heading">
-                <h3>{configT("providers")}</h3>
-              </div>
-              <div className="settings-provider-list">
-                <OpenAiProviderCard
-                  accountStatus={authMutationBusy ? "saving" : accountStatus}
-                  authError={displayText(authError)}
-                  authState={openAiAuthState}
-                  apiKeyDraft={apiKeyDraft}
-                  onApiKeyChange={setApiKeyDraft}
-                  onCancelLogin={() => void cancelLogin()}
-                  onRetryAccount={() => void loadAccount()}
-                  onStartApiKeyLogin={() => void startApiKeyLogin()}
-                  onStartChatgptLogin={() => void startChatgptLogin()}
-                  onStartDeviceLogin={() => void startDeviceLogin()}
-                  onSignOut={() => void signOut()}
-                  onSwitchAccount={() => void switchAccount()}
-                  forcedLoginMethod={forcedLoginMethod}
-                  pendingLogin={pendingLogin}
-                />
-              </div>
-            </div>
-
-            {!accountOnly && <><div className="settings-section" id="settings-models">
-              <div className="settings-section-heading settings-section-heading-row">
-                <h3>{configT("configuredModels")}</h3>
-              </div>
-              <div className="settings-provider-list">
-                {modelOptions.filter((entry) => !entry.isDeleted).length ===
-                0 ? (
-                  <div className="settings-state compact">
-                    {configT("noConfiguredModelCatalogEntries")}</div>
-                ) : null}
-                {modelOptions
-                  .filter((entry) => !entry.isDeleted)
-                  .map((entry) => (
-                    <ModelOptionCard
-                      entry={entry}
-                      key={entry.id}
-                      onChange={updateModelOption}
-                    />
-                  ))}
-              </div>
-            </div>
-
-            <div className="settings-section">
-              <div className="settings-section-heading settings-section-heading-row">
-                <h3>{configT("customProviders")}</h3>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setProviderRegistry((current) => [
-                      ...current,
-                      createProviderRegistryEntry(current),
-                    ])
-                  }
-                >
-                  {configT("addProvider2")}</button>
-              </div>
-              <div className="settings-provider-list">
-                {providerRegistry.filter((entry) => !entry.isDeleted).length ===
-                0 ? (
-                  <div className="settings-state compact">
-                    {configT("noCustomProviderRegistryEntries")}</div>
-                ) : null}
-                {providerRegistry
-                  .filter((entry) => !entry.isDeleted)
-                  .map((entry) => (
-                    <ProviderRegistryCard
-                      entry={{ ...entry, readonlyReason: presentation?.providerRegistry.find((item) => item.id === entry.id)?.readonlyReason ?? entry.readonlyReason }}
-                      key={entry.id}
-                      onChange={updateProviderEntry}
-                    />
-                  ))}
-              </div>
-            </div>
-
-            <div className="settings-section" id="settings-editable">
-              <div className="settings-section-heading">
-                <h3>{configT("editableConfig")}</h3>
-              </div>
-              {globalSections.length > 0 ? (
-                globalSections.map((section) => (
-                  <SettingsSectionFields
-                    key={section.id}
-                    onChange={updateDraft}
-                    section={section}
-                    unsetValue={unsetValue}
-                  />
-                ))
-              ) : status !== "loading" ? (
-                <div className="settings-state">
-                  {configT("noEditableConfigValuesFound")}</div>
-              ) : null}
-            </div>
-
-            <ReadonlyConfigSection rows={presentation?.configInventory ?? configInventory} />
-            <ResourceOverview sections={presentation?.resourceOverview ?? resourceOverview} /></>}
-          </div>
-        </div>
-
-        {!accountOnly && <footer className="settings-actions">
-          <div className="settings-status">
-            {dirty ? configT("unsavedChanges") : configT("upToDate")}
-          </div>
-          <div className="settings-action-buttons">
-            <button
-              type="button"
-              onClick={() => {
-                setFields((current) => resetFieldDrafts(current));
-                setProviderRegistry((current) =>
-                  resetProviderRegistryDrafts(current),
-                );
-                setModelOptions((current) =>
-                  resetModelOptionDrafts(current),
-                );
-                setNotice(null);
-              }}
-              disabled={!dirty || status === "saving"}
-            >
-              {configT("revert")}</button>
-            <button
-              type="button"
-              className="primary"
-              onClick={() => void saveSettings()}
-              disabled={!dirty || status === "saving"}
-            >
-              {status === "saving" ? configT("saving2") : configT("save")}
-            </button>
-          </div>
-        </footer>}
-      </section>
-    </div>
-  );
-
-  return createPortal(panel, document.body);
+  return createPortal(<div className="config-connections">
+    {embeddedSection === "provider" && <>
+      <div className="config-section-heading"><h3 id="config-openai-auth" tabIndex={-1}>{configT("providerAccount")}</h3>
+        <button type="button" className="config-open-file" title={configT("retryAccountRead")} aria-label={configT("retryAccountRead")}
+          disabled={authMutationBusy || accountStatus !== "ready"} onClick={() => void loadAccount()}><RefreshIcon /></button>
+      </div>
+      <OpenAiAuthControls accountStatus={authMutationBusy ? "saving" : accountStatus} apiKeyDraft={apiKeyDraft}
+        authError={displayText(authError)} authState={openAiAuthState}
+        onApiKeyChange={setApiKeyDraft} onCancelLogin={() => void cancelLogin()}
+        onStartApiKeyLogin={() => void startApiKeyLogin()} onStartChatgptLogin={() => void startChatgptLogin()}
+        onStartDeviceLogin={() => void startDeviceLogin()}
+        onSignOut={() => void signOut()} onSwitchAccount={() => void switchAccount()}
+        onRetryAccount={() => void loadAccount()}
+        forcedLoginMethod={forcedLoginMethod}
+        pendingLogin={pendingLogin} />
+      {notice && <p role="status">{notice()}</p>}
+    </>}
+    {embeddedSection === "application" && <>
+      <ApplicationSettings />
+      <AndroidConnectionSection connectionInfo={androidConnectionInfo} endpoint={androidDraft.endpoint} token={androidDraft.token}
+        onEndpointChange={(endpoint) => setAndroidDraft((draft) => ({ ...draft, endpoint }))}
+        onTokenChange={(token) => setAndroidDraft((draft) => ({ ...draft, token }))} />
+    </>}
+  </div>, embeddedTarget);
 }
 
 export function applyAndroidConnectionInfoDraft(
@@ -943,164 +555,6 @@ export function AndroidConnectionSection({
   );
 }
 
-function buildSaveNotice(status: ConfigWriteResponse["status"], reloaded: boolean) {
-  const reloadNotice = reloaded
-    ? configT("runtimerefreshableSettingsWereReloaded")
-    : configT("modelDefaultsProviderAndCatalogChangesApplyToNewThreadsOrExplicitRunConfigUpdates");
-  return status === "okOverridden"
-    ? configT("savedSettingsOverridden", { notice: reloadNotice })
-    : configT("savedSettings", { notice: reloadNotice });
-}
-
-function OpenAiProviderCard({
-  accountStatus,
-  apiKeyDraft,
-  authError,
-  authState,
-  forcedLoginMethod,
-  onApiKeyChange,
-  onCancelLogin,
-  onRetryAccount,
-  onSignOut,
-  onStartApiKeyLogin,
-  onStartChatgptLogin,
-  onStartDeviceLogin,
-  onSwitchAccount,
-  pendingLogin,
-}: {
-  accountStatus: AccountPanelStatus;
-  apiKeyDraft: string;
-  authError: string | null;
-  authState: ReturnType<typeof resolveOpenAiAuthState>;
-  forcedLoginMethod: ForcedLoginMethod | null;
-  onApiKeyChange: (value: string) => void;
-  onCancelLogin: () => void;
-  onRetryAccount?: () => void;
-  onSignOut: () => void;
-  onStartApiKeyLogin: () => void;
-  onStartChatgptLogin: () => void;
-  onStartDeviceLogin: () => void;
-  onSwitchAccount: () => void;
-  pendingLogin: PendingOpenAiLogin | null;
-}) {
-  return (
-    <section className="settings-provider-card">
-      <header className="settings-provider-header">
-        <div className="settings-provider-title">
-          <strong>OpenAI</strong>
-        </div>
-      </header>
-
-      <OpenAiAuthControls
-        accountStatus={accountStatus}
-        apiKeyDraft={apiKeyDraft}
-        authError={authError}
-        authState={authState}
-        forcedLoginMethod={forcedLoginMethod}
-        onApiKeyChange={onApiKeyChange}
-        onCancelLogin={onCancelLogin}
-        onRetryAccount={onRetryAccount}
-        onSignOut={onSignOut}
-        onStartApiKeyLogin={onStartApiKeyLogin}
-        onStartChatgptLogin={onStartChatgptLogin}
-        onStartDeviceLogin={onStartDeviceLogin}
-        onSwitchAccount={onSwitchAccount}
-        pendingLogin={pendingLogin}
-      />
-    </section>
-  );
-}
-
-function ModelOptionCard({
-  entry,
-  onChange,
-}: {
-  entry: ModelOptionEntry;
-  onChange: (id: string, patch: Partial<ModelOptionEntry>) => void;
-}) {
-  return (
-    <section className="settings-provider-card">
-      <header className="settings-provider-header">
-        <div className="settings-provider-title">
-          <strong>{entry.model || configT("newConfiguredModel")}</strong>
-          {entry.provider && <span>{entry.provider}</span>}
-        </div>
-        <button
-          type="button"
-          onClick={() => onChange(entry.id, { isDeleted: true })}
-        >
-          {configT("remove")}</button>
-      </header>
-      <div className="settings-form-grid">
-        <TextInput label={configT("modelId")} value={entry.model} onChange={(model) => onChange(entry.id, { model })} />
-        <TextInput label={configT("providerId2")} value={entry.provider} onChange={(provider) => onChange(entry.id, { provider })} />
-        <TextInput label={configT("baseUrl")} value={entry.baseUrl} onChange={(baseUrl) => onChange(entry.id, { baseUrl })} />
-        <SelectInput
-          label={configT("wireApi")}
-          value={entry.wireApi}
-          options={[
-            ["azure_chat_completions", configT("azureChatCompletions")],
-            ["responses", configT("responses")],
-            ["chat_completions", configT("chatCompletions")],
-          ]}
-          onChange={(wireApi) => onChange(entry.id, { wireApi })}
-        />
-        <TextInput label={configT("akQueryParam")} value={entry.ak} onChange={(ak) => onChange(entry.id, { ak })} />
-        <TextInput label={configT("envKey")} value={entry.envKey} onChange={(envKey) => onChange(entry.id, { envKey })} />
-        <TextInput label={configT("contextWindow")} value={entry.contextWindow} inputMode="numeric" onChange={(contextWindow) => onChange(entry.id, { contextWindow })} />
-        <TextInput label={configT("maxTokens")} value={entry.maxTokens} inputMode="numeric" onChange={(maxTokens) => onChange(entry.id, { maxTokens })} />
-      </div>
-    </section>
-  );
-}
-
-function ProviderRegistryCard({
-  entry,
-  onChange,
-}: {
-  entry: ProviderRegistryEntry;
-  onChange: (id: string, patch: Partial<ProviderRegistryEntry>) => void;
-}) {
-  return (
-    <section className={`settings-provider-card ${entry.isReadonly ? "readonly" : ""}`}>
-      <header className="settings-provider-header">
-        <div className="settings-provider-title">
-          <strong>{entry.draftId || configT("newProvider2")}</strong>
-          {entry.readonlyReason && <span>{entry.readonlyReason}</span>}
-        </div>
-        <button
-          type="button"
-          disabled={entry.isReadonly}
-          onClick={() => onChange(entry.id, { isDeleted: true })}
-        >
-          {configT("remove")}</button>
-      </header>
-      {entry.isReadonly ? (
-        <div className="settings-readonly-value">
-          {JSON.stringify(entry.raw)}
-        </div>
-      ) : (
-        <div className="settings-form-grid">
-          <TextInput label={configT("providerId2")} value={entry.draftId} onChange={(draftId) => onChange(entry.id, { draftId })} />
-          <TextInput label={configT("name")} value={entry.name} onChange={(name) => onChange(entry.id, { name })} />
-          <TextInput label={configT("baseUrl")} value={entry.baseUrl} onChange={(baseUrl) => onChange(entry.id, { baseUrl })} />
-          <SelectInput
-            label={configT("wireApi")}
-            value={entry.wireApi}
-            options={[
-              ["responses", configT("responses")],
-              ["azure_chat_completions", configT("azureChatCompletions")],
-              ["chat_completions", configT("chatCompletions")],
-            ]}
-            onChange={(wireApi) => onChange(entry.id, { wireApi })}
-          />
-          <TextInput label={configT("envKey")} value={entry.envKey} onChange={(envKey) => onChange(entry.id, { envKey })} />
-        </div>
-      )}
-    </section>
-  );
-}
-
 function TextInput({
   inputMode,
   label,
@@ -1123,31 +577,6 @@ function TextInput({
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
-    </label>
-  );
-}
-
-function SelectInput({
-  label,
-  onChange,
-  options,
-  value,
-}: {
-  label: string;
-  onChange: (value: string) => void;
-  options: Array<[string, string]>;
-  value: string;
-}) {
-  return (
-    <label className="settings-inline-field">
-      <span>{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map(([optionValue, optionLabel]) => (
-          <option key={optionValue} value={optionValue}>
-            {optionLabel}
-          </option>
-        ))}
-      </select>
     </label>
   );
 }
@@ -1322,183 +751,4 @@ export function OpenAiAuthControls({
       ) : null}
     </div>
   );
-}
-
-function ReadonlyConfigSection({ rows }: { rows: ConfigInventoryRow[] }) {
-  return (
-    <div className="settings-section" id="settings-all-config">
-      <div className="settings-section-heading">
-        <h3>{configT("allConfig")}</h3>
-      </div>
-      {rows.length === 0 ? (
-        <div className="settings-state compact">{configT("noEffectiveConfigValues")}</div>
-      ) : (
-        <div className="settings-inventory-list">
-          {rows.map((row) => (
-            <ReadonlyConfigRow key={row.keyPath} row={row} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ReadonlyConfigRow({ row }: { row: ConfigInventoryRow }) {
-  return (
-    <div className="settings-inventory-row">
-      <div className="settings-inventory-key">
-        <span>{row.keyPath}</span>
-        <small>
-          {row.valueType} · {row.originLabel}
-        </small>
-      </div>
-      <div className="settings-inventory-value">
-        <span title={row.summary}>{row.summary}</span>
-        {row.detail ? <pre>{row.detail}</pre> : null}
-      </div>
-    </div>
-  );
-}
-
-function ResourceOverview({
-  sections,
-}: {
-  sections: ResourceOverviewSection[];
-}) {
-  return (
-    <div className="settings-section" id="settings-resources">
-      <div className="settings-section-heading">
-        <h3>{configT("resources")}</h3>
-      </div>
-      <div className="settings-resource-sections">
-        {sections.map((section) => (
-          <section className="settings-resource-section" key={section.id}>
-            <h4>{section.title}</h4>
-            <div className="settings-resource-list">
-              {section.rows.map((row, index) => (
-                <ResourceOverviewRowView
-                  key={`${row.sourceLabel}:${row.keyPath || index}`}
-                  row={row}
-                />
-              ))}
-            </div>
-          </section>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function ResourceOverviewRowView({ row }: { row: ResourceOverviewRow }) {
-  return (
-    <div className={`settings-resource-row ${row.isEmpty ? "empty" : ""}`}>
-      <div className="settings-resource-meta">
-        <span>{row.label}</span>
-        <small>
-          {row.sourceLabel}
-          {row.keyPath ? ` · ${row.keyPath}` : ""}
-        </small>
-      </div>
-      <div className="settings-resource-value">
-        <span title={row.summary}>{row.summary}</span>
-        {row.detail ? <pre>{row.detail}</pre> : null}
-      </div>
-    </div>
-  );
-}
-
-function SettingsSectionFields({
-  onChange,
-  section,
-  unsetValue,
-}: {
-  onChange: (keyPath: string, value: string) => void;
-  section: SettingsFieldSection;
-  unsetValue: string;
-}) {
-  return (
-    <div className="settings-section">
-      <div className="settings-section-heading">
-        <h3>{section.title}</h3>
-      </div>
-      <div className="settings-field-list">
-        {section.fields.map((field) => (
-          <SettingsField
-            field={field}
-            key={field.keyPath}
-            onChange={onChange}
-            unsetValue={unsetValue}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function SettingsField({
-  field,
-  onChange,
-  unsetValue,
-}: {
-  field: ConfigFieldState;
-  onChange: (keyPath: string, value: string) => void;
-  unsetValue: string;
-}) {
-  const changed = field.draftValue !== field.effectiveValue;
-  const effectiveLabel = formatDraftValue(field, field.effectiveValue, unsetValue);
-
-  return (
-    <label className={`settings-field ${changed ? "dirty" : ""}`}>
-      <div className="settings-field-meta">
-        <span>{field.label}</span>
-        <small>
-          {field.keyPath} · {field.originLabel}
-        </small>
-      </div>
-      <div className="settings-control">
-        {field.isUnsupported ? (
-          <div className="settings-readonly-value">
-            {field.unsupportedValue ?? configT("unsupportedValue")}
-          </div>
-        ) : field.kind === "select" ? (
-          <select
-            value={field.draftValue}
-            onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-              onChange(field.keyPath, event.target.value)
-            }
-          >
-            <option value={unsetValue}>{field.unsetLabel ?? configT("unset")}</option>
-            {field.options?.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            value={field.draftValue === unsetValue ? "" : field.draftValue}
-            onChange={(event: ChangeEvent<HTMLInputElement>) =>
-              onChange(
-                field.keyPath,
-                event.target.value.trim() ? event.target.value : unsetValue,
-              )
-            }
-            placeholder={field.placeholder}
-          />
-        )}
-        <small title={effectiveLabel}>{configT("effective")}{effectiveLabel}</small>
-      </div>
-    </label>
-  );
-}
-
-function formatDraftValue(
-  field: ConfigFieldState,
-  value: string,
-  unsetValue: string,
-) {
-  if (value === unsetValue) {
-    return field.unsetLabel ?? configT("unset");
-  }
-  return field.options?.find((option) => option.value === value)?.label ?? value;
 }

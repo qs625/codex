@@ -59,7 +59,7 @@ const invokeChannels = {
     "codex:",
     `
       showSystemNotification bootstrap setUiLocale
-      readConfig batchWriteConfig readWorkspaceConfig readWorkspaceResource writeWorkspaceConfig readAccount
+      readConfig readWorkspaceConfig readWorkspaceResource writeWorkspaceConfig readAccount
       getAndroidConnectionInfo:androidConnectionInfo startAccountLogin
       cancelAccountLogin logoutAccount listThreadProviders selectProjectDirectory selectLocalFile
       listSkills createThread getSelfProject startSelfCommand

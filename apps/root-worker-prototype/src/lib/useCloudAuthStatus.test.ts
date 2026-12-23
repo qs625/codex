@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 
 import {
   broadcastCloudAuthChanged,
-  setCloudAuthStatusForTests,
-  subscribeCloudAuthStatusForTests,
+  setCloudAuthStatus,
+  subscribeCloudAuthStatus,
 } from "./useCloudAuthStatus";
 
 function installFakeWindow(
@@ -55,9 +55,9 @@ async function flushPromises() {
 
 test("broadcastCloudAuthChanged refreshes once when listeners are present", async () => {
   const fake = installFakeWindow();
-  setCloudAuthStatusForTests({ state: "loading", username: null });
-  const unsubscribeFirst = subscribeCloudAuthStatusForTests(() => {});
-  const unsubscribeSecond = subscribeCloudAuthStatusForTests(() => {});
+  setCloudAuthStatus({ state: "loading", username: null });
+  const unsubscribeFirst = subscribeCloudAuthStatus(() => {});
+  const unsubscribeSecond = subscribeCloudAuthStatus(() => {});
   try {
     await flushPromises();
     fake.statusCalls.length = 0;
@@ -75,13 +75,13 @@ test("broadcastCloudAuthChanged refreshes once when listeners are present", asyn
 
 test("only the first subscriber triggers a refresh", async () => {
   const fake = installFakeWindow();
-  setCloudAuthStatusForTests({ state: "loading", username: null });
-  const unsubscribeFirst = subscribeCloudAuthStatusForTests(() => {});
+  setCloudAuthStatus({ state: "loading", username: null });
+  const unsubscribeFirst = subscribeCloudAuthStatus(() => {});
   try {
     await flushPromises();
     assert.deepEqual(fake.statusCalls, ["cloudStatus"]);
 
-    const unsubscribeSecond = subscribeCloudAuthStatusForTests(() => {});
+    const unsubscribeSecond = subscribeCloudAuthStatus(() => {});
     await flushPromises();
     assert.deepEqual(fake.statusCalls, ["cloudStatus"]);
     unsubscribeSecond();
@@ -102,16 +102,16 @@ test("a stale cloudStatus refresh cannot overwrite a direct auth status update",
     resolveStatus = resolve;
   });
   const fake = installFakeWindow(() => pendingStatus);
-  setCloudAuthStatusForTests({ state: "loading", username: null });
+  setCloudAuthStatus({ state: "loading", username: null });
   let notifications = 0;
-  const unsubscribe = subscribeCloudAuthStatusForTests(() => {
+  const unsubscribe = subscribeCloudAuthStatus(() => {
     notifications += 1;
   });
   try {
     await flushPromises();
     assert.deepEqual(fake.statusCalls, ["cloudStatus"]);
 
-    setCloudAuthStatusForTests({ state: "loggedIn", username: "alice" });
+    setCloudAuthStatus({ state: "loggedIn", username: "alice" });
     assert.equal(notifications, 1);
     notifications = 0;
 
@@ -126,15 +126,15 @@ test("a stale cloudStatus refresh cannot overwrite a direct auth status update",
 });
 
 test("setCloudAuthStatus deduplicates identical updates", () => {
-  setCloudAuthStatusForTests({ state: "loggedOut", username: null });
+  setCloudAuthStatus({ state: "loggedOut", username: null });
   let notifications = 0;
-  const unsubscribe = subscribeCloudAuthStatusForTests(() => {
+  const unsubscribe = subscribeCloudAuthStatus(() => {
     notifications += 1;
   });
   try {
-    setCloudAuthStatusForTests({ state: "loggedIn", username: "alice" });
+    setCloudAuthStatus({ state: "loggedIn", username: "alice" });
     assert.equal(notifications, 1);
-    setCloudAuthStatusForTests({ state: "loggedIn", username: "alice" });
+    setCloudAuthStatus({ state: "loggedIn", username: "alice" });
     assert.equal(notifications, 1);
   } finally {
     unsubscribe();

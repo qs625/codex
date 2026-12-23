@@ -249,7 +249,7 @@ test("Main scopes Runtime-fatal exits to the main renderer recovery path", () =>
   );
 });
 
-test("packaged preload keeps batch config write and omits removed IPC bridges", async () => {
+test("packaged preload reads config and omits removed IPC bridges", async () => {
   const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
   const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
   const invocations = [];
@@ -275,24 +275,17 @@ test("packaged preload keeps batch config write and omits removed IPC bridges", 
     },
   });
 
-  const payload = {
-    edits: [
-      {
-        keyPath: "desktop.theme",
-        value: "dark",
-        mergeStrategy: "upsert",
-      },
-    ],
-  };
   assert.equal(exposedApi.writeConfigValue, undefined);
   assert.equal(exposedApi.reattachTerminalTabs, undefined);
-  await exposedApi.batchWriteConfig(payload);
+  assert.equal(exposedApi.batchWriteConfig, undefined);
+  await exposedApi.readConfig({ includeLayers: true, cwd: "/work" });
 
   assert.deepEqual(invocations, [
-    { channel: "codex:batchWriteConfig", args: [payload] },
+    { channel: "codex:readConfig", args: [{ includeLayers: true, cwd: "/work" }] },
   ]);
   assert.doesNotMatch(mainSource, /["']codex:writeConfigValue["']/);
   assert.doesNotMatch(mainSource, /["']codex:terminal:reattach["']/);
+  assert.doesNotMatch(mainSource, /["']codex:batchWriteConfig["']/);
 });
 
 

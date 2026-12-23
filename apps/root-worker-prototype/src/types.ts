@@ -1339,19 +1339,6 @@ export type ConfigReadResponse = {
   layers: ConfigLayer[] | null;
 };
 
-export type ConfigEdit = {
-  keyPath: string;
-  value: JsonConfigValue;
-  mergeStrategy: "replace" | "upsert";
-};
-
-export type ConfigBatchWriteParams = {
-  edits: ConfigEdit[];
-  filePath?: string | null;
-  expectedVersion?: string | null;
-  reloadUserConfig?: boolean;
-};
-
 export type ConfigWriteResponse = {
   status: "ok" | "okOverridden";
   version: string;

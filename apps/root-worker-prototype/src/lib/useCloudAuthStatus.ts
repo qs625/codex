@@ -62,7 +62,7 @@ export function broadcastCloudAuthChanged() {
   window.dispatchEvent(new Event(CLOUD_STATUS_CHANGED_EVENT));
 }
 
-function subscribe(listener: () => void) {
+export function subscribeCloudAuthStatus(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
     void refreshCloudAuthStatus();
@@ -99,7 +99,7 @@ function onCloudStatusChanged() {
 
 export function useCloudAuthStatus(): CloudAuthStatus {
   return useSyncExternalStore(
-    subscribe,
+    subscribeCloudAuthStatus,
     () => snapshot,
     () => snapshot,
   );
@@ -111,8 +111,3 @@ export function setCloudAuthStatus(next: CloudAuthStatus) {
   requestSequence += 1;
   publish(next);
 }
-
-/// Test-only alias so unit tests can drive the shared snapshot without an
-/// Electron bridge.
-export const setCloudAuthStatusForTests = setCloudAuthStatus;
-export const subscribeCloudAuthStatusForTests = subscribe;
