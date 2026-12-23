@@ -5,7 +5,8 @@
 // module for typed facts, and every failure is a typed result, never a thrown
 // error, so the UI can show "capability not available yet" instead of inventing
 // data. The session cookie is sent only as a request header and never appears
-// in typed errors or logs.
+// in typed errors or logs. The production control service is the default when
+// neither the environment nor `cloud-control.json` configures another URL.
 
 const { trimmed, typedError } = require("./textNormalize.cjs");
 const { DEFAULT_TIMEOUT_MS, requestControlJson } = require("./cloudControlHttp.cjs");
@@ -18,6 +19,9 @@ const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 // GET /api/instances/{id} until the row leaves pending.
 const DEFAULT_MCP_PATH = "/mcp";
 const CONTROL_CONFIG_FILE = "cloud-control.json";
+/// Production control service used when neither the environment nor
+/// `$MORPHEUS_HOME/cloud-control.json` supplies a URL.
+const DEFAULT_CONTROL_URL = "https://sia-workflow.byted.org/morpheus";
 
 function readSecret(env, name) {
   const fileVar = `${name}_FILE`;
@@ -108,10 +112,12 @@ function readConfigFile(configPath) {
 }
 
 /// Resolves the control endpoint from the environment first, then
-/// `$MORPHEUS_HOME/cloud-control.json`. Missing configuration is reported, not
-/// guessed: there is no hard-coded production URL. The console `/api` routes
-/// authenticate with the session cookie, so an API key is optional here; it is
-/// only kept when present for older `/mcp` configurations.
+/// `$MORPHEUS_HOME/cloud-control.json`, then the built-in production default.
+/// An explicitly configured URL always wins; an unreadable or malformed config
+/// file is still reported as `invalid_config` instead of being hidden by the
+/// default. The console `/api` routes authenticate with the session cookie, so
+/// an API key is optional here; it is only kept when present for older `/mcp`
+/// configurations.
 function resolveControlConfig(env = process.env) {
   const envUrl = controlMcpUrl(env.MORPHEUS_CONTROL_URL);
   const envApiKey = readSecret(env, "MORPHEUS_CONTROL_API_KEY");
@@ -137,20 +143,8 @@ function resolveControlConfig(env = process.env) {
     }
   }
 
-  const missing = [];
   if (!url) {
-    missing.push("MORPHEUS_CONTROL_URL");
-  }
-  if (missing.length > 0) {
-    return {
-      ok: false,
-      code: "not_configured",
-      missing,
-      message: configPath
-        ? `control service is not configured (checked env and ${configPath})`
-        : "control service is not configured",
-      ...(configPath ? { path: configPath } : {}),
-    };
+    url = controlMcpUrl(DEFAULT_CONTROL_URL);
   }
   return { ok: true, url, ...(apiKey ? { apiKey } : {}) };
 }
@@ -381,6 +375,7 @@ function createCloudAgentApi(options = {}) {
 }
 
 module.exports = {
+  DEFAULT_CONTROL_URL,
   createCloudAgentApi,
   resolveControlConfig,
 };

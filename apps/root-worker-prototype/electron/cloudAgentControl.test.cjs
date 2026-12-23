@@ -5,6 +5,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
+  DEFAULT_CONTROL_URL,
   createCloudAgentApi,
   resolveControlConfig,
 } = require("./cloudAgentControl.cjs");
@@ -42,13 +43,25 @@ function recordingFetch(responses) {
   return { requests, fetchImpl };
 }
 
-test("missing configuration is typed, never guessed", () => {
+test("missing configuration falls back to the default production control URL", () => {
   const home = tempHome();
   const config = resolveControlConfig({ MORPHEUS_HOME: home });
-  assert.equal(config.ok, false);
-  assert.equal(config.code, "not_configured");
-  assert.deepEqual(config.missing, ["MORPHEUS_CONTROL_URL"]);
-  assert.match(config.message, /cloud-control\.json/);
+  assert.equal(config.ok, true);
+  assert.equal(config.url, `${DEFAULT_CONTROL_URL}/mcp`);
+  assert.equal(config.url, "https://sia-workflow.byted.org/morpheus/mcp");
+  assert.equal("apiKey" in config, false);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("an environment URL wins without a config file or apiKey", () => {
+  const home = tempHome();
+  const config = resolveControlConfig({
+    MORPHEUS_HOME: home,
+    MORPHEUS_CONTROL_URL: "http://env-only:10078",
+  });
+  assert.equal(config.ok, true);
+  assert.equal(config.url, "http://env-only:10078/mcp");
+  assert.equal("apiKey" in config, false);
   fs.rmSync(home, { recursive: true, force: true });
 });
 
@@ -305,13 +318,16 @@ test("listBuiltinModels passes typed control-service failures through", async ()
   assert.equal(unauthorized.ok, false);
   assert.equal(unauthorized.code, "login_required");
 
-  const notConfigured = await createCloudAgentApi({
-    env: { MORPHEUS_HOME: tempHome() },
+  const home = tempHome();
+  fs.writeFileSync(path.join(home, "cloud-control.json"), "{ invalid json");
+  const invalid = await createCloudAgentApi({
+    env: { MORPHEUS_HOME: home },
     getSession: () => "session-cookie",
     fetchImpl: async () => jsonResponse({}),
   }).listBuiltinModels();
-  assert.equal(notConfigured.ok, false);
-  assert.equal(notConfigured.code, "not_configured");
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.code, "invalid_config");
+  fs.rmSync(home, { recursive: true, force: true });
 });
 
 test("spawnInstance returns a partial success when the web bind stage fails", async () => {
@@ -769,10 +785,10 @@ test("a config file added after startup is picked up by spawn and uses the defau
     getSession: () => "session-cookie",
     fetchImpl,
   });
-  // Before the file exists the API is a typed failure, not a crash.
+  // Before the file exists, requests use the default production control URL.
   const before = await api.listInstances();
-  assert.equal(before.ok, false);
-  assert.equal(before.code, "not_configured");
+  assert.equal(before.ok, true);
+  assert.equal(requests[0].url, "https://sia-workflow.byted.org/morpheus/api/instances");
 
   fs.writeFileSync(
     path.join(home, "cloud-control.json"),
@@ -796,7 +812,7 @@ test("a config file added after startup is picked up by spawn and uses the defau
 
   assert.equal(spawned.ok, true);
   assert.equal(spawned.structured.threadId, "thread-late");
-  assert.equal(requests[0].url, "http://[::1]:10078/api/instances");
+  assert.equal(requests[1].url, "http://[::1]:10078/api/instances");
   assert.equal(delays.includes(180_000), false, `spawn must not arm 180s: ${delays}`);
   assert.ok(delays.includes(20_000), `expected default 20s timeout, saw ${delays}`);
   fs.rmSync(home, { recursive: true, force: true });
