@@ -29,27 +29,6 @@ use super::output::CommandOutputRuntime;
 
 const EARLY_EXIT_GRACE_PERIOD: Duration = Duration::from_millis(150);
 
-pub trait SpawnLifecycle: std::fmt::Debug + Send + Sync {
-    /// Returns file descriptors that must stay open across the child `exec()`.
-    ///
-    /// The returned descriptors must already be valid in the parent process and
-    /// stay valid until `after_spawn()` runs, which is the first point where
-    /// the parent may release its copies.
-    fn inherited_fds(&self) -> Vec<i32> {
-        Vec::new()
-    }
-
-    fn after_spawn(&mut self) {}
-}
-
-pub type SpawnLifecycleHandle = Box<dyn SpawnLifecycle>;
-
-#[derive(Debug, Default)]
-/// Spawn lifecycle that performs no extra setup around process launch.
-pub struct NoopSpawnLifecycle;
-
-impl SpawnLifecycle for NoopSpawnLifecycle {}
-
 /// Transport-specific process handle used by unified exec.
 enum ProcessHandle {
     Local(Box<ExecCommandSession>),
@@ -66,7 +45,6 @@ pub struct UnifiedExecProcess {
     terminal_size: Mutex<Option<TerminalSize>>,
     output_task: Option<JoinHandle<()>>,
     sandbox_type: SandboxType,
-    _spawn_lifecycle: Option<SpawnLifecycleHandle>,
 }
 
 impl std::fmt::Debug for UnifiedExecProcess {
@@ -83,7 +61,6 @@ impl UnifiedExecProcess {
     fn new(
         process_handle: ProcessHandle,
         sandbox_type: SandboxType,
-        spawn_lifecycle: Option<SpawnLifecycleHandle>,
         terminal_size: Option<TerminalSize>,
     ) -> Self {
         let output_runtime = CommandOutputRuntime::new();
@@ -97,7 +74,6 @@ impl UnifiedExecProcess {
             terminal_size: Mutex::new(terminal_size),
             output_task: None,
             sandbox_type,
-            _spawn_lifecycle: spawn_lifecycle,
         }
     }
 
@@ -282,7 +258,6 @@ impl UnifiedExecProcess {
     pub async fn from_spawned(
         spawned: SpawnedPty,
         sandbox_type: SandboxType,
-        spawn_lifecycle: SpawnLifecycleHandle,
         terminal_size: Option<TerminalSize>,
     ) -> Result<Self, UnifiedExecError> {
         let SpawnedPty {
@@ -296,7 +271,6 @@ impl UnifiedExecProcess {
         let mut managed = Self::new(
             ProcessHandle::Local(Box::new(process_handle)),
             sandbox_type,
-            Some(spawn_lifecycle),
             terminal_size,
         );
         managed.output_task = Some(tokio::spawn(
@@ -348,7 +322,6 @@ impl UnifiedExecProcess {
         let mut managed = Self::new(
             process_handle,
             sandbox_type,
-            /*spawn_lifecycle*/ None,
             /*terminal_size*/ None,
         );
         let output_runtime = managed.output_runtime.clone();

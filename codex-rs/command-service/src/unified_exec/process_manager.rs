@@ -35,7 +35,6 @@ use crate::unified_exec::HeadTailBuffer;
 use crate::unified_exec::MAX_UNIFIED_EXEC_PROCESSES;
 use crate::unified_exec::ProcessEntry;
 use crate::unified_exec::ProcessStore;
-use crate::unified_exec::SpawnLifecycleHandle;
 use crate::unified_exec::UnifiedExecContext;
 use crate::unified_exec::UnifiedExecError;
 use crate::unified_exec::UnifiedExecManagerHandle;
@@ -578,7 +577,6 @@ async fn spawn_unified_exec_process(
             &exec_request,
             Some(exec_server_env_config),
             request.tty,
-            Box::new(crate::unified_exec::NoopSpawnLifecycle),
             request.environment.as_ref(),
         )
         .await
@@ -1416,11 +1414,8 @@ impl UnifiedExecProcessManager {
         request: &ExecRequest,
         exec_server_env_config: Option<&ExecServerEnvConfig>,
         tty: bool,
-        mut spawn_lifecycle: SpawnLifecycleHandle,
         environment: &dyn exec_server_api::ExecEnvironment,
     ) -> Result<UnifiedExecProcess, UnifiedExecError> {
-        let inherited_fds = spawn_lifecycle.inherited_fds();
-
         #[cfg(target_os = "windows")]
         if request.sandbox == sandboxing_api::SandboxType::WindowsRestrictedToken {
             let sandbox_policy = request.compatibility_sandbox_policy();
@@ -1496,22 +1491,14 @@ impl UnifiedExecProcessManager {
                     .await
                 }
             };
-            spawn_lifecycle.after_spawn();
             return UnifiedExecProcess::from_spawned(
                 spawned.map_err(|err| UnifiedExecError::create_process(err.to_string()))?,
                 request.sandbox,
-                spawn_lifecycle,
                 tty.then(|| pty_spawn_terminal_size(request.terminal_size)),
             )
             .await;
         }
         if environment.is_remote() {
-            if !inherited_fds.is_empty() {
-                return Err(UnifiedExecError::create_process(
-                    "remote exec-server does not support inherited file descriptors".to_string(),
-                ));
-            }
-
             let started = environment
                 .get_exec_backend()
                 .start(exec_server_params_for_request(
@@ -1522,7 +1509,6 @@ impl UnifiedExecProcessManager {
                 ))
                 .await
                 .map_err(|err| UnifiedExecError::create_process(err.to_string()))?;
-            spawn_lifecycle.after_spawn();
             return UnifiedExecProcess::from_exec_server_started(started, request.sandbox).await;
         }
 
@@ -1532,34 +1518,30 @@ impl UnifiedExecProcessManager {
             .ok_or(UnifiedExecError::MissingCommandLine)?;
         let spawn_result = if tty {
             let terminal_size = pty_spawn_terminal_size(request.terminal_size);
-            utils_pty::pty::spawn_process_with_inherited_fds(
+            utils_pty::pty::spawn_process(
                 program,
                 args,
                 request.cwd.as_path(),
                 &request.env,
                 &request.arg0,
                 terminal_size,
-                &inherited_fds,
             )
             .await
         } else {
-            utils_pty::pipe::spawn_process_no_stdin_with_inherited_fds(
+            utils_pty::pipe::spawn_process_no_stdin(
                 program,
                 args,
                 request.cwd.as_path(),
                 &request.env,
                 &request.arg0,
-                &inherited_fds,
             )
             .await
         };
         let spawned =
             spawn_result.map_err(|err| UnifiedExecError::create_process(err.to_string()))?;
-        spawn_lifecycle.after_spawn();
         UnifiedExecProcess::from_spawned(
             spawned,
             request.sandbox,
-            spawn_lifecycle,
             tty.then(|| pty_spawn_terminal_size(request.terminal_size)),
         )
         .await
