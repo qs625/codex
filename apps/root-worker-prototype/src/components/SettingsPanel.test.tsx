@@ -55,7 +55,7 @@ test("config load and save share one settings state applier", () => {
   assert.doesNotMatch(saveSource, /setUserConfigPath|setUserVersion/);
   assert.equal(
     source.match(/forcedLoginMethod=\{forcedLoginMethod\}/g)?.length,
-    2,
+    3,
   );
 });
 
