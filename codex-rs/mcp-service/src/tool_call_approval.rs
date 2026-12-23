@@ -357,6 +357,7 @@ pub async fn custom_mcp_tool_approval_mode(
 ) -> AppToolApproval {
     config
         .mcp_servers
+        .get()
         .get(server)
         .and_then(|server_config| {
             server_config
