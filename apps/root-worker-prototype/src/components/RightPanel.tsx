@@ -69,7 +69,6 @@ import {
   type WorkspaceOpenableRightPanelObject,
   type WorkspaceObjectDragPayload,
 } from "../lib/workspaceObjectDrag";
-import { runtimeRestartPresentation, type RuntimeRestartProgress } from "../lib/runtimeRestartProgress";
 import type { TerminalCommandFocusRequest } from "../lib/terminalCommandFocus";
 import {
   resolveThreadAnalysisCommandFocus,
@@ -215,7 +214,6 @@ export function RightPanel({
   onCancelGoal,
   onPauseGoal,
   onResumeGoal,
-  runtimeRestartProgress = null,
   fileTreeEntriesByPath,
   fileTreeErrorsByPath,
   fileTreeLoadingPath,
@@ -292,7 +290,6 @@ export function RightPanel({
   onCancelGoal: () => void;
   onPauseGoal: () => void;
   onResumeGoal: () => void;
-  runtimeRestartProgress?: RuntimeRestartProgress | null;
   fileTreeEntriesByPath: Record<string, FileTreeEntry[]>;
   fileTreeErrorsByPath: Record<string, string>;
   fileTreeLoadingPath: string | null;
@@ -493,7 +490,6 @@ export function RightPanel({
                 onCancelGoal={onCancelGoal}
                 onPauseGoal={onPauseGoal}
                 onResumeGoal={onResumeGoal}
-                runtimeRestartProgress={runtimeRestartProgress}
                 projectTaskCwd={threadProjectTaskCwd}
                 onSendProjectTaskMessage={onSendProjectTaskMessage}
               />
@@ -688,7 +684,6 @@ function ThreadAnalysisPanel({
   onCancelGoal,
   onPauseGoal,
   onResumeGoal,
-  runtimeRestartProgress,
   projectTaskCwd,
   onSendProjectTaskMessage,
 }: {
@@ -700,7 +695,6 @@ function ThreadAnalysisPanel({
   onCancelGoal: () => void;
   onPauseGoal: () => void;
   onResumeGoal: () => void;
-  runtimeRestartProgress: RuntimeRestartProgress | null;
   projectTaskCwd: string | null;
   onSendProjectTaskMessage?: (text: string) => Promise<void>;
 }) {
@@ -733,8 +727,6 @@ function ThreadAnalysisPanel({
       </header>
 
       <div className="skills-scroll">
-        <RuntimeRestartProgressCard progress={runtimeRestartProgress} />
-
         <GoalDetailPanel
           goal={goal}
           action={goalAction}
@@ -1891,82 +1883,6 @@ function assertNever(value: never): never {
   throw new Error(
     `Unhandled structured context variant: ${JSON.stringify(value)}`,
   );
-}
-
-function RuntimeRestartProgressCard({
-  progress,
-}: {
-  progress: RuntimeRestartProgress | null;
-}) {
-  const t = workspaceText();
-  if (!progress) {
-    return null;
-  }
-  const presentation = runtimeRestartPresentation(progress);
-  const meta = [
-    progress.requestId ? [t("request"), progress.requestId] : null,
-    progress.releaseId ? [t("release"), progress.releaseId] : null,
-    progress.activationId ? [t("activation"), progress.activationId] : null,
-    progress.generationId ? [t("generation"), progress.generationId] : null,
-    progress.supervisionKind === "degraded"
-      ? [t("observedProcesses"), String(progress.observedProcessCount ?? 0)]
-      : null,
-    progress.supervisionKind === "degraded"
-      ? [t("warnings"), String(progress.warningCount ?? 0)]
-      : null,
-    progress.supervisionKind === "direct_payload_observed_exited"
-      ? [t("directExited"), t("yes")]
-      : null,
-    progress.supervisionKind === "legacy_takeover_complete"
-      ? [t("observedExited"), String(progress.observedIdentityCount ?? 0)]
-      : null,
-  ].filter((item): item is [string, string] => Boolean(item));
-
-  return (
-    <section
-      className={`context-section-card runtime-restart-card ${progress.status}`}
-    >
-      <div className="context-section-header">
-        <div>
-          <span className="context-section-eyebrow">{t("runtimeRestart")}</span>
-          <strong>{presentation.stageLabel}</strong>
-        </div>
-        <span className={`runtime-restart-pill ${progress.status}`}>
-          {formatRuntimeRestartStatus(progress.status)}
-        </span>
-      </div>
-      <p className="runtime-restart-message">{presentation.message}</p>
-      {progress.reason &&
-      (progress.status === "failed" ||
-        progress.status === "degraded") ? (
-        <p className="runtime-restart-reason">{progress.reason}</p>
-      ) : null}
-      {meta.length > 0 ? (
-        <dl className="runtime-restart-meta">
-          {meta.map(([label, value], index) => (
-            <div key={index}>
-              <dt>{label}</dt>
-              <dd title={value}>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-    </section>
-  );
-}
-
-function formatRuntimeRestartStatus(status: RuntimeRestartProgress["status"]) {
-  const t = workspaceText();
-  switch (status) {
-    case "active":
-      return t("running");
-    case "completed":
-      return t("completed");
-    case "degraded":
-      return t("degraded");
-    case "failed":
-      return t("failed");
-  }
 }
 
 function MonitorRowContent({ monitor }: { monitor: MonitorSummary }) {

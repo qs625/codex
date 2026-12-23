@@ -20,6 +20,7 @@ function mainContext(values) {
   const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   const context = vm.createContext({ console, AbortController, URL, path, pathToFileURL, nodeFs: fs, fatalPayloadExitRequested: false,
     computerUseQuitReady: false, quittingAfterAppServerStop: false, directChildrenStop: null,
+    remoteThreadRegistry: { closeAll() {} }, computerUseHttpProxy: null,
     // The quit path closes the task and schedule stores; the sandbox must
     // provide stubs so `projectTaskStore?.close()` / `scheduleStore?.close()`
     // resolve instead of throwing a ReferenceError.

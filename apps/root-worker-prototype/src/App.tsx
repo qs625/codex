@@ -120,7 +120,6 @@ import {
 } from "./lib/contextInspector";
 import { filterConversationCellsForDisplay } from "./lib/conversationPresentation";
 import { foldConversationActivity } from "./lib/conversationActivityFold";
-import { clientLifecycleFailureReason } from "./lib/clientLifecycleStatus";
 import {
   isConversationNearBottom,
   shouldTrackConversationScroll,
@@ -163,11 +162,7 @@ import {
   writeWorkspaceObjectDragData,
   type WorkspaceObjectDragPayload,
 } from "./lib/workspaceObjectDrag";
-import {
-  isAppServerRecovering,
-  runtimeRestartProgressFromStatus,
-  type RuntimeRestartProgress,
-} from "./lib/runtimeRestartProgress";
+import { isAppServerRecovering } from "./lib/appServerRecovery";
 import { runtimeText } from "./i18n/catalogs/runtime";
 import {
   applyRunConfigSelectionToThread,
@@ -921,8 +916,6 @@ function App() {
   ] = useState<{ tabId: string; token: number } | null>(null);
   const workspaceTabsRef = useRef<WorkspaceObjectTab[]>([]);
   const storedWorkspaceTabOrderRef = useRef(readStoredWorkspaceTabOrder());
-  const [runtimeRestartProgress, setRuntimeRestartProgress] =
-    useState<RuntimeRestartProgress | null>(null);
   const [isAppServerRestarting, setIsAppServerRestarting] = useState(false);
   const [authFailure, setAuthFailure] = useState<AuthFailure | null>(null);
   const authFailureRef = useRef<AuthFailure | null>(null);
@@ -3644,14 +3637,7 @@ function App() {
   function handleStreamEvent(payload: NotificationEnvelope) {
     try {
       if (payload.type === "status" && payload.status) {
-        setRuntimeRestartProgress((current) =>
-          runtimeRestartProgressFromStatus(payload.status, current),
-        );
         setIsAppServerRestarting(isAppServerRecovering(payload.status));
-        const lifecycleFailure = clientLifecycleFailureReason(payload.status);
-        if (lifecycleFailure) {
-          setError(payload.status.lifecycle?.reason?.trim() ? lifecycleFailure : { messageKey: "runtimeFailed" });
-        }
         if (!payload.status.connected) {
           outputSummary?.invalidate();
           clearAllThreadUnsubscribeTimers();
@@ -6103,7 +6089,6 @@ function App() {
             onCancelGoal={() => void clearCurrentThreadGoal()}
             onPauseGoal={pauseCurrentThreadGoal}
             onResumeGoal={resumeCurrentThreadGoal}
-            runtimeRestartProgress={runtimeRestartProgress}
             thread={selectedThread}
             modelContextWindowOverride={selectedModelContextWindow}
             todoItems={todoItems}

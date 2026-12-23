@@ -18,7 +18,6 @@ import type {
   ThreadLifecycleStatus,
 } from "../types";
 import { CHAT_COMPAT_CWD_BASENAME } from "../lib/chatCompat";
-import type { RuntimeRestartProgress } from "../lib/runtimeRestartProgress";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
 import type { BrowserPanelTabState } from "./BrowserPanel";
 import {
@@ -1159,7 +1158,6 @@ function renderRightPanel(
     preview?: FilePreview | null;
     previewError?: string | null;
     previewLoading?: boolean;
-    runtimeRestartProgress?: RuntimeRestartProgress | null;
     todoItems?: React.ComponentProps<typeof RightPanel>["todoItems"];
     workspaceTabsEnabled?: boolean;
     contextInspectorItem?: React.ComponentProps<
@@ -1219,7 +1217,6 @@ function renderRightPanel(
       onCancelGoal={() => {}}
       onPauseGoal={() => {}}
       onResumeGoal={() => {}}
-      runtimeRestartProgress={options?.runtimeRestartProgress ?? null}
       goal={null}
       goalAction={null}
       goalActionError={null}
@@ -1369,23 +1366,6 @@ function previewOpenInBrowserVisible(
     previewLoading: false,
     ...options,
   });
-}
-
-function makeRuntimeRestartProgress(
-  overrides: Partial<RuntimeRestartProgress> = {},
-): RuntimeRestartProgress {
-  return {
-    status: "active",
-    requestId: "restart-1",
-    stage: "shuttingDownAppServer",
-    stageLabel: "Stopping app-server",
-    message: "Stopping the current app-server before switching capsules.",
-    reason: null,
-    activationId: "activation-1",
-    releaseId: "release-1",
-    updatedAtMs: 123,
-    ...overrides,
-  };
 }
 
 function makeGitCommit(
@@ -4590,90 +4570,6 @@ test("renders flat agenda occurrences with full accessible dates and original ru
   assert.doesNotMatch(markup, /schedule-agenda-date|Today|Tomorrow/);
   assert.match(markup, /standup ping/);
   assert.match(markup, /Every 6 hours/);
-});
-
-test("renders runtime restart progress in thread analysis", () => {
-  const markup = renderRightPanel(makeThread([]), "skills", {
-    runtimeRestartProgress: makeRuntimeRestartProgress(),
-  });
-
-  assert.match(markup, /Runtime Restart/);
-  assert.match(markup, /Stopping app-server/);
-  assert.match(markup, /Running/);
-  assert.match(markup, /restart-1/);
-  assert.match(markup, /release-1/);
-  assert.match(markup, /activation-1/);
-  assert.doesNotMatch(markup, /Proof/);
-  assert.doesNotMatch(markup, /Source generation/);
-});
-
-test("hides runtime restart progress while idle and surfaces failures", () => {
-  const idleMarkup = renderRightPanel(makeThread([]));
-  assert.doesNotMatch(idleMarkup, /Runtime Restart/);
-
-  const failedMarkup = renderRightPanel(makeThread([]), "skills", {
-    runtimeRestartProgress: makeRuntimeRestartProgress({
-      status: "failed",
-      requestId: "restart-failed",
-      stage: "failed",
-      stageLabel: "Failed",
-      message: "Build failed",
-      reason: "Build failed",
-      activationId: null,
-      releaseId: null,
-    }),
-  });
-
-  assert.match(failedMarkup, /Runtime Restart/);
-  assert.match(failedMarkup, /Failed/);
-  assert.match(failedMarkup, /restart-failed/);
-  assert.match(failedMarkup, /Build failed/);
-});
-
-test("renders durable non-gating Runtime supervision evidence", () => {
-  const degradedMarkup = renderRightPanel(makeThread([]), "skills", {
-    runtimeRestartProgress: makeRuntimeRestartProgress({
-      status: "degraded",
-      stage: "supervisionDegraded",
-      stageLabel: "Supervision degraded",
-      message: "Availability continued with cleanup warnings.",
-      reason: "direct payload exit could not be confirmed",
-      activationId: null,
-      releaseId: "release-old",
-      supervisionKind: "degraded",
-      generationId: "launch-old",
-      observedProcessCount: 2,
-      warningCount: 1,
-    }),
-  });
-
-  assert.match(degradedMarkup, /Supervision degraded/);
-  assert.match(degradedMarkup, /Available with warnings/);
-  assert.match(degradedMarkup, /direct payload exit could not be confirmed/);
-  assert.match(degradedMarkup, /launch-old/);
-  assert.match(degradedMarkup, /Observed processes/);
-  assert.match(degradedMarkup, /Warnings/);
-  assert.match(degradedMarkup, />2</);
-  assert.match(degradedMarkup, />1</);
-
-  const exitedMarkup = renderRightPanel(makeThread([]), "skills", {
-    runtimeRestartProgress: makeRuntimeRestartProgress({
-      status: "completed",
-      stage: "directPayloadObservedExited",
-      stageLabel: "Direct Runtime payload exited",
-      message: "The exact direct Runtime payload identity was observed exited.",
-      activationId: null,
-      releaseId: "release-old",
-      supervisionKind: "direct_payload_observed_exited",
-      generationId: "launch-old",
-      observedIdentityCount: 1,
-    }),
-  });
-
-  assert.match(exitedMarkup, /Direct Runtime payload exited/);
-  assert.match(exitedMarkup, /exact direct Runtime payload identity/);
-  assert.match(exitedMarkup, /Direct payload exited/);
-  assert.doesNotMatch(exitedMarkup, /Observed processes/);
 });
 
 test("renders schedule agenda with an overall disclosure header", () => {

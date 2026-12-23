@@ -808,31 +808,16 @@ declare global {
             pid?: number | null;
             reason?: string;
             mobileConnection?: AndroidConnectionInfo;
-            lifecycle?: {
-              type: "rendererReload";
-              phase:
-                | "received"
-                | "executing"
-                | "shuttingDownAppServer"
-                | "exiting"
-                | "reloading"
-                | "reloaded"
-                | "fullRelaunchFallback"
-                | "completed"
-                | "failed";
-              requestId?: string;
-              activationId?: string | null;
-              releaseId?: string | null;
+            restarting?: boolean;
+            recovered?: boolean;
+            lastExit?: {
+              code?: number | null;
+              signal?: string | null;
+              pid?: number | null;
+              at?: number;
+              expected?: boolean;
               reason?: string | null;
-            };
-            relaunch?: {
-              ok: boolean;
-              relaunching: boolean;
-              alreadyRequested?: boolean;
-              busy?: boolean;
-              conflict?: boolean;
-              reason?: string | null;
-            };
+            } | null;
           };
         }) => void,
       ) => () => void;
