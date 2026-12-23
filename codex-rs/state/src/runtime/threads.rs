@@ -4,6 +4,7 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadSkill;
 use protocol::subscriptions::PersistedSubscription;
+use sqlx::Executor;
 use state_api::AgentDeletionAdmission;
 use state_api::AgentDeletionState;
 #[cfg(any(test, feature = "test-support"))]
@@ -22,15 +23,61 @@ const THREAD_SKILLS_INSERT_CHUNK_SIZE: usize = 100;
 #[path = "threads_agent_deletion.rs"]
 mod threads_agent_deletion;
 
+async fn get_thread_with_executor<'e, E>(
+    executor: E,
+    id: ThreadId,
+) -> anyhow::Result<Option<crate::ThreadMetadata>>
+where
+    E: Executor<'e, Database = Sqlite>,
+{
+    let mut builder = QueryBuilder::<Sqlite>::new("");
+    push_thread_select_columns(&mut builder);
+    builder.push(" FROM threads WHERE threads.id = ");
+    builder.push_bind(id.to_string());
+    let row = builder.build().fetch_optional(executor).await?;
+    row.map(|row| ThreadRow::try_from_row(&row).and_then(ThreadMetadata::try_from))
+        .transpose()
+}
+
 impl StateRuntime {
     pub async fn get_thread(&self, id: ThreadId) -> anyhow::Result<Option<crate::ThreadMetadata>> {
-        let mut builder = QueryBuilder::<Sqlite>::new("");
-        push_thread_select_columns(&mut builder);
-        builder.push(" FROM threads WHERE threads.id = ");
-        builder.push_bind(id.to_string());
-        let row = builder.build().fetch_optional(self.pool.as_ref()).await?;
-        row.map(|row| ThreadRow::try_from_row(&row).and_then(ThreadMetadata::try_from))
-            .transpose()
+        get_thread_with_executor(self.pool.as_ref(), id).await
+    }
+
+    pub async fn update_thread_rollout_path(
+        &self,
+        thread_id: ThreadId,
+        rollout_path: &Path,
+    ) -> anyhow::Result<()> {
+        sqlx::query(
+            r#"
+UPDATE threads
+SET rollout_path = ?
+WHERE id = ? AND rollout_path != ?
+            "#,
+        )
+        .bind(rollout_path.display().to_string())
+        .bind(thread_id.to_string())
+        .bind(rollout_path.display().to_string())
+        .execute(self.pool.as_ref())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn update_thread_metadata_atomic<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<
+            dyn FnOnce(Option<crate::ThreadMetadata>) -> crate::ThreadMetadata + Send + 'a,
+        >,
+    ) -> anyhow::Result<()> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let existing = get_thread_with_executor(&mut *transaction, thread_id).await?;
+        let metadata = update(existing);
+        self.upsert_thread_with_executor(&mut *transaction, &metadata, None)
+            .await?;
+        transaction.commit().await?;
+        Ok(())
     }
 
     pub async fn get_thread_memory_mode(&self, id: ThreadId) -> anyhow::Result<Option<String>> {
@@ -555,6 +602,19 @@ WHERE id = ?
         metadata: &crate::ThreadMetadata,
         creation_memory_mode: Option<&str>,
     ) -> anyhow::Result<()> {
+        self.upsert_thread_with_executor(self.pool.as_ref(), metadata, creation_memory_mode)
+            .await
+    }
+
+    async fn upsert_thread_with_executor<'e, E>(
+        &self,
+        executor: E,
+        metadata: &crate::ThreadMetadata,
+        creation_memory_mode: Option<&str>,
+    ) -> anyhow::Result<()>
+    where
+        E: Executor<'e, Database = Sqlite>,
+    {
         let updated_at = self.allocate_thread_updated_at(metadata.updated_at)?;
         let preview = metadata_preview(metadata);
         // Backfill/reconcile callers merge existing git info before upserting, but that
@@ -694,7 +754,7 @@ ON CONFLICT(id) DO UPDATE SET
             metadata.thread_status.as_ref(),
         )?)
         .bind(thread_title_is_initialized(metadata))
-        .execute(self.pool.as_ref())
+        .execute(executor)
         .await?;
         Ok(())
     }

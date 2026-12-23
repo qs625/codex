@@ -152,29 +152,12 @@ async fn sync_materialized_rollout_path(
     let Some(state_db) = store.state_db().await else {
         return Ok(());
     };
-    let result: ThreadStoreResult<()> = async {
-        let Some(mut metadata) =
-            state_db
-                .get_thread(thread_id)
-                .await
-                .map_err(|err| ThreadStoreError::Internal {
-                    message: format!("failed to read thread metadata for {thread_id}: {err}"),
-                })?
-        else {
-            return Ok(());
-        };
-        if metadata.rollout_path != rollout_path {
-            metadata.rollout_path = rollout_path;
-            state_db
-                .upsert_thread(&metadata)
-                .await
-                .map_err(|err| ThreadStoreError::Internal {
-                    message: format!("failed to update thread metadata for {thread_id}: {err}"),
-                })?;
-        }
-        Ok(())
-    }
-    .await;
+    let result = state_db
+        .update_thread_rollout_path(thread_id, rollout_path.as_path())
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to update thread metadata for {thread_id}: {err}"),
+        });
     if let Err(err) = result {
         warn!("failed to sync materialized rollout path for thread {thread_id}: {err}");
     }

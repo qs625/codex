@@ -242,8 +242,9 @@ async fn apply_metadata_update(
     .await
 }
 
-// The same handle selected before the write is used for every operation. Success
-// means all awaits completed, not a cross-operation transaction or fsync guarantee.
+// The same handle selected before the write is used for every operation. The
+// metadata read-modify-write is one IMMEDIATE transaction so concurrent writers
+// cannot interleave a stale snapshot; follow-up rows keep their own statements.
 async fn write_metadata_update(
     store: &LocalThreadStore,
     state_db: &rollout::StateDbHandle,
@@ -252,162 +253,185 @@ async fn write_metadata_update(
     include_archived: bool,
     live_rollout_path: Option<PathBuf>,
 ) -> ThreadStoreResult<()> {
-    let mut rollout_path = patch.rollout_path.clone().or(live_rollout_path);
-    let mut rollout_path_archived = rollout_path
+    let explicit_or_live_rollout_path = patch.rollout_path.clone().or(live_rollout_path);
+    let mut rollout_path_archived = explicit_or_live_rollout_path
         .as_deref()
         .is_some_and(|path| rollout_path_is_archived(store, path));
-    let existing =
-        state_db
+    let fallback_rollout_path = if explicit_or_live_rollout_path.is_none()
+        && state_db
             .get_thread(thread_id)
             .await
             .map_err(|err| ThreadStoreError::Internal {
                 message: format!("failed to read thread metadata for {thread_id}: {err}"),
-            })?;
-    if existing.is_none() && rollout_path.is_none() {
+            })?
+            .is_none()
+    {
         let resolved = resolve_rollout_path(store, thread_id, include_archived).await?;
         rollout_path_archived = resolved.archived;
-        rollout_path = Some(resolved.path);
-    }
-    let mut metadata = existing.clone().unwrap_or_else(|| {
-        let created_at = patch
-            .created_at
-            .or(patch.updated_at)
-            .unwrap_or_else(Utc::now);
-        let mut builder = ThreadMetadataBuilder::new(
-            thread_id,
-            rollout_path.clone().unwrap_or_default(),
-            created_at,
-            patch.source.clone().unwrap_or(SessionSource::Unknown),
-        );
-        builder.model_provider = patch.model_provider.clone();
-        builder.thread_source = patch.thread_source.flatten();
-        builder.agent_nickname = patch.agent_nickname.clone().flatten();
-        builder.agent_role = patch.agent_role.clone().flatten();
-        builder.agent_role_description = patch.agent_role_description.clone().flatten();
-        builder.agent_role_instructions = patch.agent_role_instructions.clone().flatten();
-        builder.applied_base_instructions = patch.applied_base_instructions.clone().flatten();
-        builder.cwd = patch
-            .cwd
-            .clone()
-            .map(normalize_for_path_comparison_or_original)
-            .unwrap_or_default();
-        builder.cli_version = patch.cli_version.clone();
-        let mut metadata = builder.build(store.config.default_model_provider_id.as_str());
-        if rollout_path_archived {
-            metadata.archived_at = Some(metadata.updated_at);
-        }
-        metadata
-    });
-    if let Some(rollout_path) = rollout_path {
-        metadata.rollout_path = rollout_path;
-    }
-    if let Some(preview) = patch.preview {
-        metadata.preview = Some(preview);
-    }
-    if let Some(name) = patch.name {
-        metadata.title = name.unwrap_or_default();
-    }
-    // A run config normally derives the model columns, and then wins over any
-    // explicit model fields in the same patch. In column-only mode the run
-    // config touches just its own column, so explicit model fields still apply.
-    // `model_columns_authoritative` additionally lets that mode clear
-    // `reasoning_effort`, which a plain `None` cannot express.
-    let derive_model_columns_from_run_config =
-        patch.run_config.is_some() && patch.run_config_patch_mode.is_derive_model_columns();
-    let run_config_present = patch.run_config.is_some();
-    if let Some(run_config) = patch.run_config {
-        if derive_model_columns_from_run_config {
-            metadata.model_provider = run_config.model_provider.clone();
-            metadata.model = Some(run_config.model.clone());
-            metadata.reasoning_effort = run_config.reasoning_effort.clone();
-        }
-        metadata.run_config = Some(run_config);
-    }
-    if !derive_model_columns_from_run_config {
-        if let Some(model_provider) = patch.model_provider {
-            metadata.model_provider = model_provider;
-        }
-        if let Some(model) = patch.model {
-            metadata.model = Some(model);
-        }
-        if patch.model_columns_authoritative && run_config_present {
-            metadata.reasoning_effort = patch.reasoning_effort;
-        } else if let Some(reasoning_effort) = patch.reasoning_effort {
-            metadata.reasoning_effort = Some(reasoning_effort);
-        }
-    }
-    if let Some(created_at) = patch.created_at {
-        metadata.created_at = created_at;
-    }
-    if let Some(updated_at) = patch.updated_at {
-        metadata.updated_at = updated_at;
-    }
-    if let Some(source) = patch.source {
-        metadata.source = enum_to_string(&source);
-    }
-    if let Some(thread_source) = patch.thread_source {
-        metadata.thread_source = thread_source;
-    }
-    if let Some(root_thread_mode) = patch.root_thread_mode {
-        metadata.root_thread_mode = Some(root_thread_mode);
-    }
-    if let Some(system_thread) = patch.system_thread {
-        metadata.system_thread = Some(system_thread);
-    }
-    if let Some(agent_nickname) = patch.agent_nickname {
-        metadata.agent_nickname = agent_nickname;
-    }
-    if let Some(agent_role) = patch.agent_role {
-        metadata.agent_role = agent_role;
-    }
-    if let Some(agent_role_description) = patch.agent_role_description {
-        metadata.agent_role_description = agent_role_description;
-    }
-    if let Some(agent_role_instructions) = patch.agent_role_instructions {
-        metadata.agent_role_instructions = agent_role_instructions;
-    }
-    if let Some(applied_base_instructions) = patch.applied_base_instructions {
-        metadata.applied_base_instructions = applied_base_instructions;
-    }
-    if let Some(cwd) = patch.cwd {
-        metadata.cwd = normalize_for_path_comparison_or_original(cwd);
-    }
-    if let Some(cli_version) = patch.cli_version {
-        metadata.cli_version = cli_version;
-    }
-    if let Some(approval_mode) = patch.approval_mode {
-        metadata.approval_mode = enum_to_string(&approval_mode);
-    }
-    if let Some(sandbox_policy) = patch.sandbox_policy {
-        metadata.sandbox_policy = enum_to_string(&sandbox_policy);
-    }
-    if let Some(token_usage) = patch.token_usage {
-        metadata.tokens_used = token_usage.total_tokens.max(0);
-    }
-    if let Some(first_user_message) = patch.first_user_message {
-        metadata.first_user_message = Some(first_user_message);
-    }
-    if let Some(subscriptions) = patch.subscriptions {
-        metadata.subscriptions = Some(subscriptions);
-    }
-    if let Some(git_info) = patch.git_info {
-        let existing_git_info = git_info_from_parts(
-            metadata.git_sha.clone(),
-            metadata.git_branch.clone(),
-            metadata.git_origin_url.clone(),
-        );
-        let (sha, branch, origin_url) = resolve_git_info_patch(existing_git_info, git_info);
-        metadata.git_sha = sha;
-        metadata.git_branch = branch;
-        metadata.git_origin_url = origin_url;
-    }
+        Some(resolved.path)
+    } else {
+        None
+    };
+    let default_model_provider_id = store.config.default_model_provider_id.clone();
+    let memory_mode = patch.memory_mode.clone();
+    let dynamic_tools = patch.dynamic_tools.clone();
+    let skills = patch.skills.clone();
     state_db
-        .upsert_thread(&metadata)
+        .update_thread_metadata_atomic(
+            thread_id,
+            Box::new(move |existing| {
+                let mut metadata = existing.unwrap_or_else(|| {
+                    let created_at = patch
+                        .created_at
+                        .or(patch.updated_at)
+                        .unwrap_or_else(Utc::now);
+                    let mut builder = ThreadMetadataBuilder::new(
+                        thread_id,
+                        explicit_or_live_rollout_path
+                            .clone()
+                            .or_else(|| fallback_rollout_path.clone())
+                            .unwrap_or_default(),
+                        created_at,
+                        patch.source.clone().unwrap_or(SessionSource::Unknown),
+                    );
+                    builder.model_provider = patch.model_provider.clone();
+                    builder.thread_source = patch.thread_source.flatten();
+                    builder.agent_nickname = patch.agent_nickname.clone().flatten();
+                    builder.agent_role = patch.agent_role.clone().flatten();
+                    builder.agent_role_description =
+                        patch.agent_role_description.clone().flatten();
+                    builder.agent_role_instructions =
+                        patch.agent_role_instructions.clone().flatten();
+                    builder.applied_base_instructions =
+                        patch.applied_base_instructions.clone().flatten();
+                    builder.cwd = patch
+                        .cwd
+                        .clone()
+                        .map(normalize_for_path_comparison_or_original)
+                        .unwrap_or_default();
+                    builder.cli_version = patch.cli_version.clone();
+                    let mut metadata =
+                        builder.build(default_model_provider_id.as_str());
+                    if rollout_path_archived {
+                        metadata.archived_at = Some(metadata.updated_at);
+                    }
+                    metadata
+                });
+                if let Some(rollout_path) =
+                    explicit_or_live_rollout_path.or(fallback_rollout_path)
+                {
+                    metadata.rollout_path = rollout_path;
+                }
+                if let Some(preview) = patch.preview {
+                    metadata.preview = Some(preview);
+                }
+                if let Some(name) = patch.name {
+                    metadata.title = name.unwrap_or_default();
+                }
+                // A run config normally derives the model columns, and then wins over any
+                // explicit model fields in the same patch. In column-only mode the run
+                // config touches just its own column, so explicit model fields still apply.
+                // `model_columns_authoritative` additionally lets that mode clear
+                // `reasoning_effort`, which a plain `None` cannot express.
+                let derive_model_columns_from_run_config =
+                    patch.run_config.is_some()
+                        && patch.run_config_patch_mode.is_derive_model_columns();
+                let run_config_present = patch.run_config.is_some();
+                if let Some(run_config) = patch.run_config {
+                    if derive_model_columns_from_run_config {
+                        metadata.model_provider = run_config.model_provider.clone();
+                        metadata.model = Some(run_config.model.clone());
+                        metadata.reasoning_effort = run_config.reasoning_effort.clone();
+                    }
+                    metadata.run_config = Some(run_config);
+                }
+                if !derive_model_columns_from_run_config {
+                    if let Some(model_provider) = patch.model_provider {
+                        metadata.model_provider = model_provider;
+                    }
+                    if let Some(model) = patch.model {
+                        metadata.model = Some(model);
+                    }
+                    if patch.model_columns_authoritative && run_config_present {
+                        metadata.reasoning_effort = patch.reasoning_effort;
+                    } else if let Some(reasoning_effort) = patch.reasoning_effort {
+                        metadata.reasoning_effort = Some(reasoning_effort);
+                    }
+                }
+                if let Some(created_at) = patch.created_at {
+                    metadata.created_at = created_at;
+                }
+                if let Some(updated_at) = patch.updated_at {
+                    metadata.updated_at = updated_at;
+                }
+                if let Some(source) = patch.source {
+                    metadata.source = enum_to_string(&source);
+                }
+                if let Some(thread_source) = patch.thread_source {
+                    metadata.thread_source = thread_source;
+                }
+                if let Some(root_thread_mode) = patch.root_thread_mode {
+                    metadata.root_thread_mode = Some(root_thread_mode);
+                }
+                if let Some(system_thread) = patch.system_thread {
+                    metadata.system_thread = Some(system_thread);
+                }
+                if let Some(agent_nickname) = patch.agent_nickname {
+                    metadata.agent_nickname = agent_nickname;
+                }
+                if let Some(agent_role) = patch.agent_role {
+                    metadata.agent_role = agent_role;
+                }
+                if let Some(agent_role_description) = patch.agent_role_description {
+                    metadata.agent_role_description = agent_role_description;
+                }
+                if let Some(agent_role_instructions) = patch.agent_role_instructions {
+                    metadata.agent_role_instructions = agent_role_instructions;
+                }
+                if let Some(applied_base_instructions) = patch.applied_base_instructions {
+                    metadata.applied_base_instructions = applied_base_instructions;
+                }
+                if let Some(cwd) = patch.cwd {
+                    metadata.cwd = normalize_for_path_comparison_or_original(cwd);
+                }
+                if let Some(cli_version) = patch.cli_version {
+                    metadata.cli_version = cli_version;
+                }
+                if let Some(approval_mode) = patch.approval_mode {
+                    metadata.approval_mode = enum_to_string(&approval_mode);
+                }
+                if let Some(sandbox_policy) = patch.sandbox_policy {
+                    metadata.sandbox_policy = enum_to_string(&sandbox_policy);
+                }
+                if let Some(token_usage) = patch.token_usage {
+                    metadata.tokens_used = token_usage.total_tokens.max(0);
+                }
+                if let Some(first_user_message) = patch.first_user_message {
+                    metadata.first_user_message = Some(first_user_message);
+                }
+                if let Some(subscriptions) = patch.subscriptions {
+                    metadata.subscriptions = Some(subscriptions);
+                }
+                if let Some(git_info) = patch.git_info {
+                    let existing_git_info = git_info_from_parts(
+                        metadata.git_sha.clone(),
+                        metadata.git_branch.clone(),
+                        metadata.git_origin_url.clone(),
+                    );
+                    let (sha, branch, origin_url) =
+                        resolve_git_info_patch(existing_git_info, git_info);
+                    metadata.git_sha = sha;
+                    metadata.git_branch = branch;
+                    metadata.git_origin_url = origin_url;
+                }
+                metadata
+            }),
+        )
         .await
         .map_err(|err| ThreadStoreError::Internal {
             message: format!("failed to update thread metadata for {thread_id}: {err}"),
         })?;
-    if let Some(memory_mode) = patch.memory_mode {
+    if let Some(memory_mode) = memory_mode {
         state_db
             .set_thread_memory_mode(thread_id, memory_mode_as_str(memory_mode))
             .await
@@ -415,7 +439,7 @@ async fn write_metadata_update(
                 message: format!("failed to update memory mode for {thread_id}: {err}"),
             })?;
     }
-    if let Some(dynamic_tools) = patch.dynamic_tools {
+    if let Some(dynamic_tools) = dynamic_tools {
         state_db
             .persist_dynamic_tools(thread_id, Some(dynamic_tools.as_slice()))
             .await
@@ -423,7 +447,7 @@ async fn write_metadata_update(
                 message: format!("failed to update dynamic tools for {thread_id}: {err}"),
             })?;
     }
-    if let Some(skills) = patch.skills {
+    if let Some(skills) = skills {
         state_db
             .persist_thread_skills(thread_id, Some(skills.as_slice()))
             .await
