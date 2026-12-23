@@ -1,3 +1,4 @@
+use crate::config::NetworkMode;
 use crate::network_policy::NetworkDecisionSource;
 use crate::network_policy::NetworkPolicyDecision;
 use crate::network_policy::NetworkProtocol;
@@ -7,6 +8,9 @@ use crate::reasons::REASON_MITM_REQUIRED;
 use crate::reasons::REASON_NOT_ALLOWED;
 use crate::reasons::REASON_NOT_ALLOWED_LOCAL;
 use crate::reasons::REASON_PROXY_DISABLED;
+use crate::state::BlockedRequest;
+use crate::state::BlockedRequestArgs;
+use crate::state::NetworkProxyState;
 use rama_http::Body;
 use rama_http::Response;
 use rama_http::StatusCode;
@@ -20,6 +24,47 @@ pub struct PolicyDecisionDetails<'a> {
     pub protocol: NetworkProtocol,
     pub host: &'a str,
     pub port: u16,
+}
+
+pub(crate) fn policy_decision_details<'a>(
+    decision: NetworkPolicyDecision,
+    reason: &'a str,
+    source: NetworkDecisionSource,
+    protocol: NetworkProtocol,
+    host: &'a str,
+    port: u16,
+) -> PolicyDecisionDetails<'a> {
+    PolicyDecisionDetails {
+        decision,
+        reason,
+        source,
+        protocol,
+        host,
+        port,
+    }
+}
+
+pub(crate) async fn record_blocked_request(
+    state: &NetworkProxyState,
+    details: &PolicyDecisionDetails<'_>,
+    client: Option<String>,
+    method: Option<String>,
+    mode: Option<NetworkMode>,
+    protocol: &str,
+) {
+    let _ = state
+        .record_blocked(BlockedRequest::new(BlockedRequestArgs {
+            host: details.host.to_string(),
+            reason: details.reason.to_string(),
+            client,
+            method,
+            mode,
+            protocol: protocol.to_string(),
+            decision: Some(details.decision.as_str().to_string()),
+            source: Some(details.source.as_str().to_string()),
+            port: Some(details.port),
+        }))
+        .await;
 }
 
 pub fn text_response(status: StatusCode, body: &str) -> Response {
