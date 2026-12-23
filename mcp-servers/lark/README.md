@@ -58,7 +58,8 @@ Resolution precedence: `LARK_MCP_HOME` → `XDG_STATE_HOME/lark-mcp` →
 `~/.lark-mcp`. The directory and DB are created on first start with 0700/0600.
 
 SQLite runs in WAL mode with a 5s busy timeout so concurrent sessions can read
-and write safely. Deleting `state.db` returns every thread to `lark_not_bound`.
+and write safely. The DB file and its `-wal`/`-shm` sidecars are all tightened
+to 0600. Deleting `state.db` returns every thread to `lark_not_bound`.
 
 ## Per-thread bot binding
 
@@ -86,7 +87,9 @@ session churn never loses inbound messages. Exactly one consumer per
 `(app_id, profile_name)` is kept (lark-cli splits events across concurrent
 consumers). Ordering is guaranteed within the buffered backlog; a live message
 arriving during a flush may interleave with older buffered ones. Delivery is
-at-least-once (a failed delivered-mark retries the row).
+at-least-once (a failed delivered-mark retries the row). Delivered rows and
+undelivered rows older than 30 days are swept on startup, so archived/deleted
+threads do not leave rows behind forever.
 
 ## Tools
 
@@ -134,13 +137,16 @@ regular file under the current directory or the system temp dir:
 - `kind: "audio"` -> Opus voice `file_...`.
 - `kind: "video"` -> MP4 `file_...`.
 
-Argument validation failures are returned as typed tool errors
+Argument validation failures for IM tools are returned as typed tool errors
 (`lark_invalid_argument`, `lark_upload_invalid_path`) with a `message` that
-explains the fix.
+explains the fix. (`lark_auth_login` rejects unknown arguments as a JSON-RPC
+`invalid_params` error.)
 
 Auth tools (per thread):
 
-- `lark_auth_status` — bound app + `lark-cli auth status` summary.
+- `lark_auth_status` — bound app + `lark-cli auth status` summary. If the
+  `lark-cli` call fails, `auth` is `null` and the payload carries an
+  `auth_error` string instead of silently looking unauthorized.
 - `lark_auth_login` — **takes no arguments**. The server checks the thread's
   binding: already bound → `status=already_bound` and creates nothing; unbound →
   creates a brand-new bot by running `lark-cli config init --new` against the real
