@@ -15,6 +15,7 @@ use crate::ThreadGoalAccountingOutcome;
 use crate::ThreadGoalStatus;
 use crate::ThreadGoalUpdate;
 use crate::ThreadMetadata;
+use crate::ThreadMetadataAtomicWrite;
 use crate::ThreadMetadataBuilder;
 use crate::ThreadsPage;
 use chrono::DateTime;
@@ -122,6 +123,15 @@ pub trait ThreadStateRuntime: Send + Sync {
         thread_id: ThreadId,
         update: Box<dyn FnOnce(Option<ThreadMetadata>) -> ThreadMetadata + Send + 'a>,
     ) -> StateApiFuture<'a, ()>;
+
+    /// Atomically read the current metadata and apply `update` in a single
+    /// IMMEDIATE transaction. `update` receives the current row (if any) and
+    /// returns `Some(metadata)` to upsert or `None` to skip the write.
+    fn update_thread_metadata_atomic_if<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<dyn FnOnce(Option<ThreadMetadata>) -> Option<ThreadMetadata> + Send + 'a>,
+    ) -> StateApiFuture<'a, ThreadMetadataAtomicWrite>;
 
     fn mark_archived<'a>(
         &'a self,

@@ -145,3 +145,257 @@ async fn try_init_settles_archived_active_thread_without_rollout() -> anyhow::Re
 
     Ok(())
 }
+
+fn write_reconcile_rollout(
+    codex_home: &Path,
+    uuid: uuid::Uuid,
+    git: Option<protocol::protocol::GitInfo>,
+    memory_mode: Option<&str>,
+    dynamic_tools: Option<Vec<DynamicToolSpec>>,
+) -> PathBuf {
+    let sessions = codex_home.join("sessions");
+    std::fs::create_dir_all(sessions.as_path()).expect("create sessions dir");
+    let path = sessions.join(format!("rollout-2026-01-27T12-34-56-{uuid}.jsonl"));
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+    let meta = protocol::protocol::SessionMeta {
+        id: thread_id,
+        forked_from_id: None,
+        timestamp: "2026-01-27T12:34:56Z".to_string(),
+        cwd: codex_home.to_path_buf(),
+        originator: "cli".to_string(),
+        cli_version: "0.0.0".to_string(),
+        source: protocol::protocol::SessionSource::Cli,
+        thread_source: None,
+        root_thread_mode: None,
+        agent_nickname: None,
+        agent_role: None,
+        model_provider: Some("test-provider".to_string()),
+        base_instructions: None,
+        dynamic_tools,
+        memory_mode: memory_mode.map(str::to_string),
+        subscriptions: None,
+    };
+    let line = protocol::protocol::RolloutLine {
+        timestamp: "2026-01-27T12:34:56Z".to_string(),
+        item: RolloutItem::SessionMeta(protocol::protocol::SessionMetaLine { meta, git }),
+    };
+    let mut contents = serde_json::to_string(&line).expect("serialize session meta");
+    contents.push('\n');
+    std::fs::write(path.as_path(), contents).expect("write rollout");
+    path
+}
+
+#[tokio::test]
+async fn reconcile_rollout_preserves_existing_identity_and_restores_followups() {
+    let home = TempDir::new().expect("temp dir");
+    let codex_home = home.path().to_path_buf();
+    let uuid = uuid::Uuid::new_v4();
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+    let rollout_path = write_reconcile_rollout(
+        codex_home.as_path(),
+        uuid,
+        Some(protocol::protocol::GitInfo {
+            commit_hash: Some(git_info::GitSha::new("rollout-sha")),
+            branch: Some("rollout-branch".to_string()),
+            repository_url: Some("git@example.com:openai/codex.git".to_string()),
+        }),
+        Some("polluted"),
+        Some(vec![DynamicToolSpec {
+            namespace: None,
+            name: "tool-0".to_string(),
+            description: "description-0".to_string(),
+            input_schema: serde_json::json!({"type": "object"}),
+            defer_loading: false,
+        }]),
+    );
+    let runtime = state::StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+    let mut existing = state::ThreadMetadataBuilder::new(
+        thread_id,
+        rollout_path.clone(),
+        Utc::now(),
+        protocol::protocol::SessionSource::Cli,
+    )
+    .build("test-provider");
+    existing.git_branch = Some("sqlite-branch".to_string());
+    runtime
+        .upsert_thread(&existing)
+        .await
+        .expect("existing metadata upsert");
+
+    reconcile_rollout(
+        Some(runtime.as_ref()),
+        rollout_path.as_path(),
+        "test-provider",
+        /*builder*/ None,
+        &[],
+        /*archived_only*/ None,
+        /*new_thread_memory_mode*/ None,
+    )
+    .await;
+
+    let stored = runtime
+        .get_thread(thread_id)
+        .await
+        .expect("get thread")
+        .expect("thread should exist");
+    assert_eq!(stored.git_branch.as_deref(), Some("sqlite-branch"));
+    assert_eq!(stored.git_sha.as_deref(), Some("rollout-sha"));
+    assert_eq!(
+        runtime
+            .get_thread_memory_mode(thread_id)
+            .await
+            .expect("memory mode should load"),
+        Some("polluted".to_string())
+    );
+    assert_eq!(
+        runtime
+            .get_dynamic_tools(thread_id)
+            .await
+            .expect("dynamic tools should load")
+            .map(|tools| tools.len()),
+        Some(1)
+    );
+}
+
+#[tokio::test]
+async fn reconcile_rollout_applies_archived_only() {
+    let home = TempDir::new().expect("temp dir");
+    let codex_home = home.path().to_path_buf();
+    let uuid = uuid::Uuid::new_v4();
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+    let rollout_path = write_reconcile_rollout(codex_home.as_path(), uuid, None, None, None);
+    let runtime = state::StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+
+    reconcile_rollout(
+        Some(runtime.as_ref()),
+        rollout_path.as_path(),
+        "test-provider",
+        /*builder*/ None,
+        &[],
+        Some(true),
+        /*new_thread_memory_mode*/ None,
+    )
+    .await;
+
+    let stored = runtime
+        .get_thread(thread_id)
+        .await
+        .expect("get thread")
+        .expect("thread should exist");
+    assert!(stored.archived_at.is_some());
+}
+
+#[tokio::test]
+async fn read_repair_fast_path_updates_rollout_path_and_cwd() {
+    let home = TempDir::new().expect("temp dir");
+    let codex_home = home.path().to_path_buf();
+    let uuid = uuid::Uuid::new_v4();
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+    let rollout_path = write_reconcile_rollout(codex_home.as_path(), uuid, None, None, None);
+    let runtime = state::StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+    let mut existing = state::ThreadMetadataBuilder::new(
+        thread_id,
+        codex_home.join("stale-rollout.jsonl"),
+        Utc::now(),
+        protocol::protocol::SessionSource::Cli,
+    )
+    .build("test-provider");
+    existing.cwd = codex_home.join(".");
+    runtime
+        .upsert_thread(&existing)
+        .await
+        .expect("existing metadata upsert");
+
+    read_repair_rollout_path(
+        Some(runtime.as_ref()),
+        Some(thread_id),
+        /*archived_only*/ None,
+        rollout_path.as_path(),
+    )
+    .await;
+
+    let stored = runtime
+        .get_thread(thread_id)
+        .await
+        .expect("get thread")
+        .expect("thread should exist");
+    assert_eq!(stored.rollout_path, rollout_path);
+    assert_eq!(stored.cwd, normalize_cwd_for_state_db(&codex_home.join(".")));
+    assert_eq!(stored.title, existing.title);
+}
+
+#[tokio::test]
+async fn read_repair_slow_path_rebuilds_missing_row_from_rollout() {
+    let home = TempDir::new().expect("temp dir");
+    let codex_home = home.path().to_path_buf();
+    let uuid = uuid::Uuid::new_v4();
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+    let rollout_path = write_reconcile_rollout(codex_home.as_path(), uuid, None, None, None);
+    let runtime = state::StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+
+    read_repair_rollout_path(
+        Some(runtime.as_ref()),
+        Some(thread_id),
+        /*archived_only*/ None,
+        rollout_path.as_path(),
+    )
+    .await;
+
+    let stored = runtime
+        .get_thread(thread_id)
+        .await
+        .expect("get thread")
+        .expect("thread should be rebuilt");
+    assert_eq!(stored.rollout_path, rollout_path);
+}
+
+#[tokio::test]
+async fn read_repair_is_a_noop_when_row_already_matches() {
+    let home = TempDir::new().expect("temp dir");
+    let codex_home = home.path().to_path_buf();
+    let uuid = uuid::Uuid::new_v4();
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+    let rollout_path = write_reconcile_rollout(codex_home.as_path(), uuid, None, None, None);
+    let runtime = state::StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+        .await
+        .expect("initialize runtime");
+    reconcile_rollout(
+        Some(runtime.as_ref()),
+        rollout_path.as_path(),
+        "test-provider",
+        /*builder*/ None,
+        &[],
+        /*archived_only*/ None,
+        /*new_thread_memory_mode*/ None,
+    )
+    .await;
+    let before = runtime
+        .get_thread(thread_id)
+        .await
+        .expect("get thread")
+        .expect("thread should exist");
+
+    read_repair_rollout_path(
+        Some(runtime.as_ref()),
+        Some(thread_id),
+        /*archived_only*/ None,
+        rollout_path.as_path(),
+    )
+    .await;
+
+    let after = runtime
+        .get_thread(thread_id)
+        .await
+        .expect("get thread")
+        .expect("thread should exist");
+    assert_eq!(before, after);
+}
+

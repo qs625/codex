@@ -337,23 +337,35 @@ pub(crate) async fn backfill_sessions_with_lease(
                     let mut metadata = outcome.metadata;
                     metadata.cwd = normalize_cwd_for_state_db(&metadata.cwd);
                     let memory_mode = outcome.memory_mode.unwrap_or_else(|| "enabled".to_string());
-                    if let Ok(Some(existing_metadata)) = runtime.get_thread(metadata.id).await {
-                        metadata.prefer_existing_identity(&existing_metadata);
-                        metadata.prefer_existing_git_info(&existing_metadata);
-                        metadata.prefer_existing_reconciled_run_config(&existing_metadata);
-                    }
                     if rollout.archived && metadata.archived_at.is_none() {
                         let fallback_archived_at = metadata.updated_at;
                         metadata.archived_at = file_modified_time_utc(&rollout.path)
                             .await
                             .or(Some(fallback_archived_at));
                     }
-                    if let Err(err) = runtime.upsert_thread(&metadata).await {
+                    let thread_id = metadata.id;
+                    // Merge the stored row and upsert in one IMMEDIATE transaction so a
+                    // concurrent live writer cannot interleave a stale snapshot.
+                    let upsert_result = runtime
+                        .update_thread_metadata_atomic_if(
+                            thread_id,
+                            Box::new(move |existing| {
+                                if let Some(existing_metadata) = existing.as_ref() {
+                                    metadata.prefer_existing_identity(existing_metadata);
+                                    metadata.prefer_existing_git_info(existing_metadata);
+                                    metadata
+                                        .prefer_existing_reconciled_run_config(existing_metadata);
+                                }
+                                Some(metadata)
+                            }),
+                        )
+                        .await;
+                    if let Err(err) = upsert_result {
                         stats.failed = stats.failed.saturating_add(1);
                         warn!("failed to upsert rollout {}: {err}", rollout.path.display());
                     } else {
                         if let Err(err) = runtime
-                            .set_thread_memory_mode(metadata.id, memory_mode.as_str())
+                            .set_thread_memory_mode(thread_id, memory_mode.as_str())
                             .await
                         {
                             stats.failed = stats.failed.saturating_add(1);
