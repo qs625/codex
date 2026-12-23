@@ -227,5 +227,20 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByRole("tab", { name: "Config", exact: true }).click();
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.getByLabel("OpenAI API key", { exact: true }).waitFor();
+
+    // SettingsPanel must stay mounted while Account is open so an in-flight
+    // ChatGPT login and its completion listener survive the tab switch.
+    await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).click();
+    await page.getByText("Complete the browser sign-in window.", { exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Account", exact: true }).click();
+    await page.getByRole("heading", { name: "Cloud account", exact: true }).waitFor();
+    assert.equal(await page.locator(".config-connections").count(), 0);
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.getByText("Complete the browser sign-in window.", { exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Account", exact: true }).click();
+    await page.getByRole("button", { name: "Complete current login", exact: true }).click();
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.getByText("Signed in", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Complete the browser sign-in window.", { exact: true }).count(), 0);
   } finally { await browser?.close(); await server.close(); }
 });

@@ -179,6 +179,11 @@ export function SettingsPanel({
     if (embeddedSection !== undefined && embeddedSection !== "provider") setApiKeyDraft("");
   }, [embeddedSection]);
 
+  // Keep the subscription and in-flight login state alive while the user is on
+  // another Config workspace section (Account in particular). Visibility is
+  // separate from mount lifetime.
+  const sectionVisible = embeddedSection !== undefined && embeddedSection !== null;
+
   useEffect(() => {
     return window.codexDesktop.subscribe((payload) => {
       if (payload.type === "status" && payload.status?.mobileConnection) {
@@ -261,10 +266,12 @@ export function SettingsPanel({
   }, [accountOnly, embeddedSection, workspacePath]);
 
   useEffect(() => {
+    if (!sectionVisible) return;
     void loadAccount();
-  }, []);
+  }, [sectionVisible]);
 
   useEffect(() => {
+    if (!sectionVisible) return;
     let cancelled = false;
     async function loadAndroidConnectionInfo() {
       try {

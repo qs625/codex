@@ -911,9 +911,9 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           </details>}
         </>}
         <div ref={setApplicationTarget} hidden={section !== "application"} />
-        {section !== "account" && <SettingsPanel accountOnly embeddedSection={!props.isActive ? null : section === "providers" && editorOriginal?.id === "openai" && !editorOriginal.origin ? "provider" : section === "application" ? "application" : null}
-          embeddedTarget={section === "providers" ? providerTarget : applicationTarget}
-          workspacePath={snapshot?.context.cwd ?? ""} onClose={() => {}} />}
+        <SettingsPanel accountOnly embeddedSection={!props.isActive ? null : section === "providers" && editorOriginal?.id === "openai" && !editorOriginal.origin ? "provider" : section === "application" ? "application" : null}
+          embeddedTarget={section === "providers" ? providerTarget : section === "application" ? applicationTarget : null}
+          workspacePath={snapshot?.context.cwd ?? ""} onClose={() => {}} />
         {section === "compact" && <div className="config-workspace-resource">
           <div className="config-compact-heading">
             <h3>Compact</h3>
