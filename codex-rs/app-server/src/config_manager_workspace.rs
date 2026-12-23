@@ -145,7 +145,14 @@ wire_api = "responses"
         removal.providers.push(ConfigWorkspaceProviderEdit { original_id: Some("advanced".into()), value: None, patch: None });
         manager.workspace_write(removal, runtime(no_thread(), None)).await.unwrap();
         let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(saved["model_providers"].get("advanced").is_none());
+        // Removing the last provider drops the whole (now empty) table from the
+        // file, so index the registry only when it is still present.
+        assert!(
+            saved
+                .get("model_providers")
+                .and_then(|providers| providers.get("advanced"))
+                .is_none()
+        );
 
         // In-place edits of an advanced provider still require the source file.
         std::fs::write(&path, "[model_providers.advanced]\nname='Advanced'\nexperimental_bearer_token='private'\n").unwrap();

@@ -92,6 +92,11 @@ model_provider = "traex"
 model_options = [
   { model = "remote-gone", provider = "traex" },
 ]
+
+[model_providers.traex]
+name = "TRAEX"
+base_url = "https://traex.example/v1"
+wire_api = "responses"
 "#,
     )?;
     let service = unmanaged_service(&tmp);
