@@ -2290,3 +2290,8 @@ Earlier records are archived verbatim and do not override the active queue:
 ## 2026-12-25 02:20 Capsule 85 已安装生效（T68-4/5，main 50183a7942）
 - Capsule 85（1277749225218 @50183a7942，含 T68-4/5）succeeded 1213s → 下载/解包/select-candidate：releaseId sha256:fcb9c4c87a21908be…，rev 550327→550329，directChild pid 77099，externalPrevious f35fd889（Capsule 84）。app-server 二进制验收含 codex/originalMeta。
 - 在途：T68-6（owner_dev，fix/t68-p3-cleanup，进行中）、T68-7（owner_control_web，fix/t68-control-idle-p2，进行中）。
+
+## 2026-12-25 02:40 T68-7 合并控制面 main 1b3b5d5 + 提 RDS 工单 0011/0012；控制面 main CI 69
+- T68-7（owner_control_web，67e56a35db，9 文件 +330/-40，fix/t68-control-idle-p2，控制面 CI 1277705432066 succeeded）：connect_ticket/read_thread touch_instance_active；ReconcileOutcome::Unreachable(Duration) + idle 窗口内续期失败 min(remaining, interval).max(1s)；fail_stale_pending_items 解析失败 warn+continue；/mcp body 4MiB 上限（413 payload_too_large）；migrations/0012 普通 KEY（home_key/spawn_id/app_id/profile_name）；ttl.rs 失败 next_sleep=ttl_remaining.min(interval).min(remaining).max(1s)；record_instance_warning warn。→ merge morpheus-control main 1b3b5d5 push → main CI 69 触发（running）。
+- RDS 工单（region tjdt，dbname sia_cp，alter，no-auto-execute）：122605156 = 0011 last_active_at 加列；122605166 = 0012 四个索引（instances home_key/spawn_id + lark_profiles app_id/profile_name）。均 start 待审批。
+- 待办：控制面 RDS 0011/0012 审批通过后执行 → SCM sia/cp/morpheus_control_svc online build（main 1b3b5d5）→ TCE upgrade → 线上验证。
