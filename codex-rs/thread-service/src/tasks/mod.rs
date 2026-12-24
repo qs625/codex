@@ -180,6 +180,7 @@ impl FinishedTurnPreparation {
                         }
                         item => item,
                     };
+                    let inspected_item = pending_input_item.clone();
                     match inspect_pending_input(sess, turn_context, pending_input_item).await {
                         PendingInputHookDisposition::Accepted(pending_input) => {
                             restart_for_leftover_pending_input = true;
@@ -188,6 +189,10 @@ impl FinishedTurnPreparation {
                         PendingInputHookDisposition::Blocked {
                             additional_contexts,
                         } => {
+                            sess.discard_observed_display_events_for_pending_input(
+                                std::slice::from_ref(&inspected_item),
+                            )
+                            .await;
                             record_additional_contexts(sess, turn_context, additional_contexts)
                                 .await;
                         }
@@ -934,7 +939,11 @@ impl Session {
         if let Some(active_turn) = active_turn_to_clear {
             // Let interrupted tasks observe cancellation before dropping pending approvals, or an
             // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
-            let _ = active_turn.clear_pending().await;
+            let discarded = active_turn.clear_pending().await;
+            // Pending input dropped by the abort will never be recorded, so its
+            // deferred display events must not linger in the session map.
+            self.discard_observed_display_events_for_pending_input(&discarded)
+                .await;
         }
         // A user Stop may wake queued work; a shutdown (Interrupted) tears the
         // session down and must leave pending work queued.
@@ -987,7 +996,9 @@ impl Session {
         }
         // Let interrupted tasks observe cancellation before dropping pending approvals, or an
         // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
-        let _ = active_turn.clear_pending().await;
+        let discarded = active_turn.clear_pending().await;
+        self.discard_observed_display_events_for_pending_input(&discarded)
+            .await;
 
         if reason == TurnAbortReason::Cancelled {
             self.maybe_start_turn_for_pending_work().await;

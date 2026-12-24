@@ -196,6 +196,23 @@ impl ThreadStateRuntime for StateRuntime {
         })
     }
 
+    fn update_thread_metadata_atomic_if_with_memory_mode<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<dyn FnOnce(Option<ThreadMetadata>) -> Option<ThreadMetadata> + Send + 'a>,
+        memory_mode: &'a str,
+    ) -> StateApiFuture<'a, state_api::ThreadMetadataAtomicWrite> {
+        Box::pin(async move {
+            StateRuntime::update_thread_metadata_atomic_if_with_memory_mode(
+                self,
+                thread_id,
+                update,
+                memory_mode,
+            )
+            .await
+        })
+    }
+
     fn mark_archived<'a>(
         &'a self,
         thread_id: ThreadId,
