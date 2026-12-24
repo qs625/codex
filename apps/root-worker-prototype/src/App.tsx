@@ -596,7 +596,6 @@ function App() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>(() =>
     isWebRuntime() ? "cloud" : "local",
   );
-  const [webLoginPrompted, setWebLoginPrompted] = useState(false);
   // The list is also re-read periodically while the cloud sidebar is open (or
   // the window is focused) so instances created elsewhere (e.g. a Lark
   // message) show up without remounting the shell.
@@ -671,12 +670,6 @@ function App() {
     });
   }, [cloudAgentSnapshot.rows]);
   const cloudAuth = useCloudAuthStatus();
-  useEffect(() => {
-    if (!webRuntime || webLoginPrompted) return;
-    if (cloudAuth.state !== "loggedOut") return;
-    setWebLoginPrompted(true);
-    void requestCloudLogin();
-  }, [webRuntime, webLoginPrompted, cloudAuth.state]);
   const cloudThreadConnections = useCloudThreadConnections();
   const cloudThreadConnectionsRef = useRef(cloudThreadConnections);
   cloudThreadConnectionsRef.current = cloudThreadConnections;
