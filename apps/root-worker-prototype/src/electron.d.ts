@@ -100,9 +100,10 @@ type TerminalPanelState = {
 };
 
 type TerminalPanelEvent =
-  | { type: "snapshot"; state: TerminalPanelState }
+  | { type: "snapshot"; threadId?: string | null; state: TerminalPanelState }
   | {
       type: "delta";
+      threadId?: string | null;
       tabId: string;
       deltaBase64: string;
       tab: Omit<TerminalPanelTabState, "replayBase64">;
@@ -689,8 +690,12 @@ declare global {
       createTerminal: (payload: {
         cwd?: string | null;
         size?: { rows: number; cols: number };
+        threadId?: string | null;
       }) => Promise<TerminalPanelState>;
-      selectTerminalTab: (tabId: string) => Promise<TerminalPanelState>;
+      selectTerminalTab: (
+        tabId: string,
+        threadId?: string | null,
+      ) => Promise<TerminalPanelState>;
       focusTerminalCommand: (command: {
         threadId: string;
         commandItemId: string;
@@ -699,14 +704,19 @@ declare global {
         cwd?: string | null;
         status?: string | null;
       }) => Promise<{ state: TerminalPanelState; tabId: string }>;
-      closeTerminalTab: (tabId: string) => Promise<TerminalPanelState>;
+      closeTerminalTab: (
+        tabId: string,
+        threadId?: string | null,
+      ) => Promise<TerminalPanelState>;
       writeTerminal: (payload: {
         tabId: string;
         deltaBase64: string;
+        threadId?: string | null;
       }) => Promise<{ ok: true }>;
       resizeTerminal: (payload: {
         tabId: string;
         size: { rows: number; cols: number };
+        threadId?: string | null;
       }) => Promise<{ ok: true }>;
       updateTerminalPreferredSize: (payload: {
         threadId: string;

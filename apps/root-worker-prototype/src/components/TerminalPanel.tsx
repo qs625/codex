@@ -42,6 +42,7 @@ import {
   terminalUserTabIndexes,
 } from "../lib/terminalTabLabel";
 import { toErrorMessage } from "../lib/shared";
+import { terminalEventMatchesThread } from "../lib/terminalPanelThreadBinding";
 import type { Thread } from "../types";
 
 type TerminalPanelState = Awaited<
@@ -152,6 +153,7 @@ export function TerminalPanel({
     createTerminalStateRequestSequencer(),
   );
   const { t } = useI18n("terminal");
+  const currentThreadId = thread?.id ?? null;
   const [state, setState] = useState<TerminalPanelState>(EMPTY_STATE);
   const [localError, setLocalError] = useState<string | null>(null);
   const [terminalStateLoaded, setTerminalStateLoaded] = useState(false);
@@ -262,8 +264,17 @@ export function TerminalPanel({
   useEffect(() => {
     let disposed = false;
     setTerminalStateLoaded(false);
+    // Switching threads must never show the previous thread's tabs or accept
+    // its terminal events while the new bucket's snapshot is loading.
+    setState(EMPTY_STATE);
+    setLocalError(null);
+    clearPendingTerminalReplay(pendingReplayRef.current);
+    renderedReplayRef.current = null;
     const unsubscribe = window.codexDesktop.subscribeTerminalState((event) => {
       if (disposed) {
+        return;
+      }
+      if (!terminalEventMatchesThread(event, currentThreadId)) {
         return;
       }
       if (event.type === "snapshot") {
@@ -303,7 +314,7 @@ export function TerminalPanel({
     });
     const requestSeq = terminalStateRequestSeqRef.current.begin();
     void window.codexDesktop
-      .getTerminalState(thread?.id ?? null)
+      .getTerminalState(currentThreadId)
       .then((nextState) => {
         if (
           !disposed &&
@@ -326,7 +337,7 @@ export function TerminalPanel({
       disposed = true;
       unsubscribe();
     };
-  }, [thread?.id]);
+  }, [currentThreadId]);
 
   useEffect(() => {
     if (
@@ -386,7 +397,7 @@ export function TerminalPanel({
       return;
     }
     void window.codexDesktop
-      .selectTerminalTab(activeTerminalTabId)
+      .selectTerminalTab(activeTerminalTabId, currentThreadId)
       .then((nextState) => {
         setState(nextState);
         requestTerminalViewportFocus(activeTerminalTabId);
@@ -420,7 +431,7 @@ export function TerminalPanel({
     }
     lastTerminalTabFocusRequestTokenRef.current = focusTerminalTabRequest.token;
     void window.codexDesktop
-      .selectTerminalTab(focusTerminalTabRequest.tabId)
+      .selectTerminalTab(focusTerminalTabRequest.tabId, currentThreadId)
       .then((nextState) => {
         setState(nextState);
         requestTerminalViewportFocus(focusTerminalTabRequest.tabId);
@@ -521,7 +532,11 @@ export function TerminalPanel({
             (previous?.rows !== next.rows || previous.cols !== next.cols)
           ) {
             void window.codexDesktop
-              .resizeTerminal({ tabId: mountedTabId, size: next })
+              .resizeTerminal({
+                tabId: mountedTabId,
+                size: next,
+                threadId: currentThreadId,
+              })
               .catch((error) => setLocalError(toErrorMessage(error)));
           }
         };
@@ -545,6 +560,7 @@ export function TerminalPanel({
             .writeTerminal({
               tabId: mountedTabId,
               deltaBase64: encodeUtf8(data),
+              threadId: currentThreadId,
             })
             .catch((error) => setLocalError(toErrorMessage(error)));
         });
@@ -564,6 +580,7 @@ export function TerminalPanel({
             .writeTerminal({
               tabId: mountedTabId,
               deltaBase64: encodeBinary(data),
+              threadId: currentThreadId,
             })
             .catch((error) => setLocalError(toErrorMessage(error)));
         });
@@ -790,6 +807,7 @@ export function TerminalPanel({
       .createTerminal({
         cwd: thread?.cwd ?? null,
         size: lastSizeRef.current ?? { rows: 24, cols: 80 },
+        threadId: currentThreadId,
       })
       .then((nextState) => {
         setState(nextState);
@@ -897,7 +915,7 @@ export function TerminalPanel({
                       title={tabTitle(tab)}
                       onClick={() => {
                         void window.codexDesktop
-                          .selectTerminalTab(tab.id)
+                          .selectTerminalTab(tab.id, currentThreadId)
                           .then((nextState) => {
                             setState(nextState);
                             requestTerminalViewportFocus(tab.id);
@@ -932,7 +950,10 @@ export function TerminalPanel({
                       onClick={(event) => {
                         event.stopPropagation();
                         applyState(
-                          window.codexDesktop.closeTerminalTab(tab.id),
+                          window.codexDesktop.closeTerminalTab(
+                            tab.id,
+                            currentThreadId,
+                          ),
                         );
                       }}
                     >

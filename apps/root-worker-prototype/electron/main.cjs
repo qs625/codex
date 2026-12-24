@@ -308,6 +308,7 @@ const {
   terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
 } = require("./terminalPanel.cjs");
+const { createTerminalPanelBuckets } = require("./terminalPanelBuckets.cjs");
 const { createPayloadLaunchGuard } = require("./payloadLaunch.cjs");
 
 const rendererMode = process.env.ROOT_WORKER_RENDERER_MODE ?? "built";
@@ -1034,8 +1035,7 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
     browserNavigationPersistence.closed(window);
     rendererRecovery.dispose();
     destroyBrowserPanel(window);
-    const terminalPanel = terminalPanelsByWindowId.get(window.id);
-    terminalPanel?.fallbackRefreshScheduler?.dispose();
+    disposeWindowTerminalPanels(terminalPanelsByWindowId.get(window.id));
     terminalPanelsByWindowId.delete(window.id);
     rendererRecoveryByWindowId.delete(window.id);
     rendererThreadContextByWindowId.delete(window.id);
@@ -1753,7 +1753,13 @@ let appServerWasConnected = false;
 appServerClient.on("status", (status) => {
   if (!status.connected) {
     appServerWasConnected = false;
-    for (const panel of terminalPanelsByWindowId.values()) {
+    for (const panel of terminalPanels()) {
+      // Cloud thread buckets follow their own remote connection (see
+      // handleRemoteTerminalConnectionChange); the local app-server owns the
+      // rest, including local threads and the no-thread bucket.
+      if (terminalTransport.isRemoteThread(panel.threadId)) {
+        continue;
+      }
       markRunningTerminalsLost(panel.state);
       sendTerminalPanelState(panel);
     }
@@ -1762,7 +1768,10 @@ appServerClient.on("status", (status) => {
       void backendDirectoryWatchManager.reconnect();
     }
     appServerWasConnected = nextDirectoryWatchConnectedState(status);
-    for (const panel of terminalPanelsByWindowId.values()) {
+    for (const panel of terminalPanels()) {
+      if (terminalTransport.isRemoteThread(panel.threadId)) {
+        continue;
+      }
       void refreshTerminalPanelSessions(panel);
     }
   }
@@ -2618,8 +2627,10 @@ ipcMain.on(REVIEW_IMAGE_GUEST_EVENT_CHANNEL, (event, payload) => {
 });
 
 ipcMain.handle("codex:terminal:getState", async (event, threadId) => {
-  const panel = terminalPanelForEvent(event);
-  panel.threadId = threadId || null;
+  const panel = terminalPanelForThread(
+    terminalPanelForEvent(event),
+    threadId ?? null,
+  );
   if (panel.threadId) {
     rememberTerminalPanelThread(panel.threadId);
   }
@@ -2628,7 +2639,10 @@ ipcMain.handle("codex:terminal:getState", async (event, threadId) => {
 });
 
 ipcMain.handle("codex:terminal:create", async (event, payload = {}) => {
-  const panel = terminalPanelForEvent(event);
+  const panel = terminalPanelForThread(
+    terminalPanelForEvent(event),
+    payload.threadId ?? null,
+  );
   const processId = randomUUID();
   const command = [resolveInteractiveShell()];
   const descriptor = {
@@ -2671,8 +2685,12 @@ ipcMain.handle("codex:terminal:create", async (event, payload = {}) => {
   return terminalPanelState(panel);
 });
 
-ipcMain.handle("codex:terminal:select", async (event, tabId) => {
-  const panel = terminalPanelForEvent(event);
+ipcMain.handle("codex:terminal:select", async (event, tabId, threadId) => {
+  const panel = terminalPanelForTab(
+    terminalPanelForEvent(event),
+    threadId,
+    tabId,
+  );
   if (!selectTerminalTab(panel.state, tabId)) {
     throw new Error("Terminal tab not found");
   }
@@ -2681,7 +2699,6 @@ ipcMain.handle("codex:terminal:select", async (event, tabId) => {
 });
 
 ipcMain.handle("codex:terminal:focusCommand", async (event, command) => {
-  const panel = terminalPanelForEvent(event);
   if (
     !command ||
     typeof command.threadId !== "string" ||
@@ -2692,7 +2709,10 @@ ipcMain.handle("codex:terminal:focusCommand", async (event, command) => {
   ) {
     throw new Error("Live command is no longer available");
   }
-  panel.threadId = command.threadId;
+  const panel = terminalPanelForThread(
+    terminalPanelForEvent(event),
+    command.threadId,
+  );
   rememberTerminalPanelThread(command.threadId);
   const refreshed = await refreshTerminalPanelSessions(panel, command.threadId);
   const liveSession = refreshed
@@ -2715,8 +2735,12 @@ ipcMain.handle("codex:terminal:focusCommand", async (event, command) => {
   return { state: terminalPanelState(panel), tabId: tab.id };
 });
 
-ipcMain.handle("codex:terminal:close", async (event, tabId) => {
-  const panel = terminalPanelForEvent(event);
+ipcMain.handle("codex:terminal:close", async (event, tabId, threadId) => {
+  const panel = terminalPanelForTab(
+    terminalPanelForEvent(event),
+    threadId,
+    tabId,
+  );
   if (!closeTerminalTab(panel.state, tabId)) {
     throw new Error("Terminal tab not found");
   }
@@ -2725,7 +2749,11 @@ ipcMain.handle("codex:terminal:close", async (event, tabId) => {
 });
 
 ipcMain.handle("codex:terminal:write", async (event, payload) => {
-  const panel = terminalPanelForEvent(event);
+  const panel = terminalPanelForTab(
+    terminalPanelForEvent(event),
+    payload.threadId,
+    payload.tabId,
+  );
   const tab = requireTerminalTab(panel, payload.tabId);
   if (!terminalTabSupports(tab, "write")) {
     throw new Error(
@@ -2744,7 +2772,11 @@ ipcMain.handle("codex:terminal:write", async (event, payload) => {
 });
 
 ipcMain.handle("codex:terminal:resize", async (event, payload) => {
-  const panel = terminalPanelForEvent(event);
+  const panel = terminalPanelForTab(
+    terminalPanelForEvent(event),
+    payload.threadId,
+    payload.tabId,
+  );
   const tab = requireTerminalTab(panel, payload.tabId);
   if (!terminalTabSupports(tab, "resize")) {
     throw new Error(
@@ -3150,31 +3182,84 @@ function requireAttachedBrowserTab(panel, options) {
   return findBrowserPanelTab(panel, tabId);
 }
 
+function disposeWindowTerminalPanels(entry) {
+  if (!entry) {
+    return;
+  }
+  if (typeof entry.dispose === "function") {
+    entry.dispose();
+    return;
+  }
+  const panels = entry instanceof Map ? [...entry.values()] : [entry];
+  for (const panel of panels) {
+    panel?.fallbackRefreshScheduler?.dispose?.();
+  }
+}
+
+/// Every terminal panel is scoped to one thread: a window owns a bucket map
+/// keyed by thread id ("none" for no thread selected), so tabs created on one
+/// thread can never leak into another thread's panel.
+function terminalPanels() {
+  const panels = [];
+  for (const entry of terminalPanelsByWindowId.values()) {
+    if (entry instanceof Map) {
+      panels.push(...entry.values());
+    } else if (typeof entry?.values === "function") {
+      panels.push(...entry.values());
+    } else if (entry?.buckets instanceof Map) {
+      panels.push(...entry.buckets.values());
+    } else if (entry) {
+      panels.push(entry);
+    }
+  }
+  return panels;
+}
+
 function terminalPanelForEvent(event) {
   const window = applicationWindowForEvent(windows, event);
   if (!window) {
     throw new Error("Terminal panel requires an active application window");
   }
+  return { window, buckets: terminalPanelBucketsForWindow(window) };
+}
+
+function terminalPanelBucketsForWindow(window) {
   const existing = terminalPanelsByWindowId.get(window.id);
-  if (existing) {
-    return existing;
+  if (existing?.buckets instanceof Map) {
+    return existing.buckets;
   }
-  const panel = {
-    window,
-    state: createTerminalPanelState(commandOutputCache),
-    error: null,
-    threadId: null,
-    refreshPromise: null,
-    refreshThreadId: null,
-    refreshToken: null,
-    pendingNotifications: [],
-    userTerminalResumeTokens: new Map(),
-  };
-  panel.fallbackRefreshScheduler = createTerminalRefreshScheduler({
-    refresh: (threadId) => refreshTerminalPanelSessions(panel, threadId),
+  const buckets = createTerminalPanelBuckets({
+    sessionKey: terminalSessionKey,
+    createPanel: (threadId) => {
+      const panel = {
+        window,
+        buckets,
+        state: createTerminalPanelState(commandOutputCache),
+        error: null,
+        threadId,
+        refreshPromise: null,
+        refreshThreadId: null,
+        refreshToken: null,
+        pendingNotifications: [],
+        userTerminalResumeTokens: new Map(),
+      };
+      panel.fallbackRefreshScheduler = createTerminalRefreshScheduler({
+        refresh: (targetThreadId) =>
+          refreshTerminalPanelSessions(panel, targetThreadId),
+      });
+      return panel;
+    },
   });
-  terminalPanelsByWindowId.set(window.id, panel);
-  return panel;
+  terminalPanelsByWindowId.set(window.id, buckets);
+  return buckets;
+}
+
+function terminalPanelForThread(holder, threadId) {
+  return holder.buckets.get(threadId ?? null);
+}
+
+function terminalPanelForTab(holder, threadId, tabId) {
+  return holder.buckets.forTab(threadId ?? null, tabId);
 }
 
 function terminalPanelState(panel) {
@@ -3188,6 +3273,7 @@ function sendTerminalPanelState(panel, event = { type: "snapshot" }) {
   if (!panel.window.isDestroyed()) {
     rootContentsForWindow(panel.window).send("codex:terminal:state", {
       ...event,
+      threadId: panel.threadId ?? null,
       state: terminalPanelState(panel),
     });
   }
@@ -3198,7 +3284,7 @@ function routeTerminalNotification(notification) {
   if (!isTerminalRelevantNotification(notification)) {
     return;
   }
-  for (const panel of terminalPanelsByWindowId.values()) {
+  for (const panel of terminalPanels()) {
     // A remote notification is attributed to the thread whose connection sent
     // it; only the panel showing that thread may apply it. Local notifications
     // keep their existing all-panel delivery.
@@ -3422,7 +3508,10 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
 
 function sendTerminalPanelDelta(panel, event) {
   if (!panel.window.isDestroyed()) {
-    rootContentsForWindow(panel.window).send("codex:terminal:state", event);
+    rootContentsForWindow(panel.window).send("codex:terminal:state", {
+      ...event,
+      threadId: panel.threadId ?? null,
+    });
   }
 }
 
@@ -3442,7 +3531,10 @@ async function refreshTerminalPanelSessions(panel, threadId = panel.threadId) {
       if (panel.threadId !== threadId) {
         return;
       }
-      mergeTerminalSessions(panel.state, response.data ?? [], threadId);
+      const sessions = panel.buckets?.sessionsFor
+        ? panel.buckets.sessionsFor(panel, response.data ?? [])
+        : (response.data ?? []);
+      mergeTerminalSessions(panel.state, sessions, threadId);
       const pendingNotifications = panel.pendingNotifications.splice(0);
       for (const notification of pendingNotifications) {
         applyTerminalNotification(panel, notification, false);
@@ -3537,7 +3629,7 @@ function handleRemoteTerminalConnectionChange(threadId, connected) {
   if (typeof threadId !== "string" || !threadId) {
     return;
   }
-  for (const panel of terminalPanelsByWindowId.values()) {
+  for (const panel of terminalPanels()) {
     if (panel.threadId !== threadId) {
       continue;
     }
