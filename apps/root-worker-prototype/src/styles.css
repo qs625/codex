@@ -1271,6 +1271,45 @@ body.macos-window-chrome
   white-space: nowrap;
 }
 
+.chat-config-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  margin-right: 2px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #a8a29e;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.chat-config-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.chat-list-row-shell:hover .chat-config-button,
+.chat-list-row-shell:focus-within .chat-config-button {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chat-config-button:hover,
+.chat-config-button:focus-visible {
+  background: rgba(28, 25, 23, 0.08);
+  color: #18181b;
+  outline: none;
+}
+
 .chat-delete-button {
   display: inline-flex;
   align-items: center;
@@ -1342,6 +1381,48 @@ body.macos-window-chrome
 .tree-delete-button svg {
   width: 14px;
   height: 14px;
+}
+
+.tree-config-button {
+  position: absolute;
+  top: 7px;
+  right: 31px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #a8a29e;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.tree-config-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tree-config-button:hover,
+.tree-config-button:focus-visible {
+  background: rgba(28, 25, 23, 0.08);
+  color: #18181b;
+  outline: none;
+}
+
+.tree-node > .tree-node-button:hover + .tree-config-button,
+.tree-node > .tree-node-button:focus-visible + .tree-config-button,
+.tree-config-button:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .tree-node > .tree-node-button:hover + .tree-delete-button,
@@ -7897,35 +7978,6 @@ button.input-fact-content {
   }
 }
 
-.tree-context-menu {
-  position: fixed;
-  z-index: 50;
-  min-width: 160px;
-  padding: 6px;
-  border: 1px solid rgba(16, 24, 40, 0.12);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.12);
-}
-
-.tree-context-menu-item {
-  width: 100%;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-
-.tree-context-menu-item:hover {
-  background: #f5f5f4;
-}
-
-.tree-context-menu-item.danger {
-  color: #b42318;
-}
-
 .app-error-boundary {
   display: grid;
   min-height: 100vh;
@@ -10009,7 +10061,7 @@ button.input-fact-content {
   width: calc(100% - var(--tree-guide-x) - 1px);
   min-height: 32px;
   margin-left: calc(var(--tree-guide-x) + 1px);
-  padding: 4px 30px 4px 7px;
+  padding: 4px 56px 4px 7px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -10140,9 +10192,17 @@ button.input-fact-content {
    keyboard focus; the name column reserves the right gutter so it never covers
    the label. */
 .sidebar .tree-node > .tree-node-row:hover > .tree-delete-button,
-.sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-delete-button,
-.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-delete-button,
+.sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-config-button + .tree-delete-button,
+.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-config-button + .tree-delete-button,
 .sidebar .tree-node > .tree-node-row > .tree-delete-button:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sidebar .tree-node > .tree-node-row:hover > .tree-config-button,
+.sidebar .tree-node > .tree-node-row > .tree-node-button:hover + .tree-config-button,
+.sidebar .tree-node > .tree-node-row > .tree-node-button:focus-visible + .tree-config-button,
+.sidebar .tree-node > .tree-node-row > .tree-config-button:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
@@ -10150,6 +10210,11 @@ button.input-fact-content {
 .sidebar .tree-node > .tree-node-row > .tree-delete-button {
   top: 4px;
   right: 6px;
+}
+
+.sidebar .tree-node > .tree-node-row > .tree-config-button {
+  top: 4px;
+  right: 32px;
 }
 
 .chat-section {

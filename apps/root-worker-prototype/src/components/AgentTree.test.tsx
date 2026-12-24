@@ -99,6 +99,7 @@ function renderNode(
     deleting?: string[];
     depth?: number;
     selectedThreadId?: string | null;
+    onOpenConfig?: (threadId: string) => void;
   },
 ) {
   return renderToStaticMarkup(
@@ -111,7 +112,7 @@ function renderNode(
       onArchiveThread={() => {}}
       onSelect={() => {}}
       onToggle={() => {}}
-      onOpenMenu={() => {}}
+      onOpenConfig={options?.onOpenConfig}
       selectedThreadId={options?.selectedThreadId ?? null}
     />,
   );
@@ -476,7 +477,6 @@ test("local subagent rows expose the agent delete button routed to onArchiveThre
       onArchiveThread: (threadId) => archivedAgents.push(threadId),
       onSelect: () => {},
       onToggle: () => {},
-      onOpenMenu: () => {},
       selectedThreadId: null,
     });
     return rendered.element;
@@ -513,7 +513,6 @@ test("local root rows route the delete button to onArchiveRootThread", () => {
       onArchiveThread: (threadId) => archivedAgents.push(threadId),
       onSelect: () => {},
       onToggle: () => {},
-      onOpenMenu: () => {},
       selectedThreadId: null,
     });
     return rendered.element;
@@ -571,10 +570,10 @@ test("thread tree depth, VS Code guide geometry, and single-line truncation use 
     /\.sidebar \.tree-node-identity strong \{[\s\S]*flex: 0 1 auto;[\s\S]*min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap;/,
   );
   assert.doesNotMatch(css, /\.tree-node-role \{/);
-  // Every tree row reserves the right gutter for the hover delete button.
+  // Every tree row reserves the right gutter for the hover config + delete buttons.
   assert.match(
     css,
-    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*padding: 4px 30px 4px 7px;/,
+    /\.sidebar \.tree-node > \.tree-node-row > \.tree-node-button \{[\s\S]*padding: 4px 56px 4px 7px;/,
   );
   assert.match(
     css,
@@ -602,4 +601,35 @@ test("tree inline status CSS restores per-status colors while legacy dead CSS st
   assert.match(css, /\.sidebar \.tree-inline-status\.waiting-subscription \{[\s\S]*background: #0891b2;/);
   assert.match(css, /\.sidebar \.tree-inline-status\.blocked \{[\s\S]*background: #d97706;/);
   assert.match(css, /\.workspace-tab-dot\.waiting-approval \{[\s\S]*background: #ca8a04;/);
+});
+
+test("thread rows expose a config button routed to onOpenConfig and no context menu", () => {
+  const node = makeNode("root-alpha", { type: "final", result: { type: "completed" } }, [], { label: "Alpha project" });
+  const opened: string[] = [];
+  const markup = renderNode(node, { onOpenConfig: (threadId) => opened.push(threadId) });
+  assert.match(markup, /class="tree-config-button"/);
+  assert.match(markup, /aria-label="Configure thread Alpha project"/);
+  assert.match(markup, /class="tree-delete-button"/);
+  assert.doesNotMatch(markup, /oncontextmenu/i);
+  const rendered: { element: React.ReactNode } = { element: null };
+  function Harness() {
+    rendered.element = AgentTreeNode({
+      collapsedSet: new Set(),
+      deletingThreadIds: new Set(),
+      node,
+      depth: 1,
+      onArchiveRootThread: () => {},
+      onArchiveThread: () => {},
+      onSelect: () => {},
+      onToggle: () => {},
+      onOpenConfig: (threadId) => opened.push(threadId),
+      selectedThreadId: null,
+    });
+    return rendered.element;
+  }
+  renderToStaticMarkup(<Harness />);
+  const configButton = findElementByClassName(rendered.element, "tree-config-button");
+  assert.ok(configButton);
+  (configButton.props.onClick as (event: { stopPropagation: () => void }) => void)({ stopPropagation: () => {} });
+  assert.deepEqual(opened, ["root-alpha"]);
 });

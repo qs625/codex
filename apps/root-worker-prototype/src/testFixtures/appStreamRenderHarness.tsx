@@ -117,7 +117,6 @@ const STABLE_SIDEBAR_HANDLERS = {
   onArchiveThread: noop,
   onArchiveChatThread: noop,
   onCreateChatThread: noop,
-  onOpenMenu: noop,
   onSelectSidebarTab: noop,
   onSelectThread: noop,
   onOpenSettings: noop,

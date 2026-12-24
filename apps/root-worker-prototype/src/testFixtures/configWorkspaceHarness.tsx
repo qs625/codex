@@ -299,6 +299,9 @@ function Harness() {
       <button onClick={() => setThread(null)}>Select none</button>
       <button onClick={() => ref.current?.requestClose()}>Close Config</button>
       <button onClick={() => ref.current?.requestSection("application")}>Open Application settings</button>
+      <button onClick={() => ref.current?.requestThreadConfig(thread ?? "A")}>Open thread config</button>
+      <button onClick={() => ref.current?.requestThreadConfig("A")}>Open thread A config</button>
+      <button onClick={() => ref.current?.requestUserConfig()}>Open local config</button>
       <button onClick={() => { completeDuringStart = !completeDuringStart; }}>Toggle early completion</button>
       <button onClick={() => { accountReadFails = !accountReadFails; }}>Toggle account read failure</button>
       <button onClick={() => { deferLogin = !deferLogin; }}>Toggle login delay</button>

@@ -74,9 +74,7 @@ import {
   TrashIcon,
 } from "./icons";
 import {
-  getThreadSubtreeIds,
   getThreadPath,
-  isRootThread,
   isThreadThinking,
   getInterruptibleTurn,
   trimPath,
@@ -116,7 +114,6 @@ import type {
   ThreadGoal,
   ThreadPendingInput,
   ThreadSkill,
-  TreeMenuState,
   TreeNode,
 } from "../types";
 
@@ -156,7 +153,7 @@ function SidebarPanelImpl({
   onArchiveThread,
   onArchiveChatThread,
   onCreateChatThread,
-  onOpenMenu,
+  onOpenThreadConfig,
   onSelectSidebarTab,
   onSelectThread,
   onOpenSettings,
@@ -182,7 +179,7 @@ function SidebarPanelImpl({
   onArchiveThread: (threadId: string) => void;
   onArchiveChatThread: (threadId: string) => void;
   onCreateChatThread: () => void;
-  onOpenMenu: (menu: TreeMenuState | null) => void;
+  onOpenThreadConfig?: (threadId: string) => void;
   onSelectSidebarTab: (tab: SidebarTab) => void;
   onSelectThread: (threadId: string) => void;
   onOpenSettings: () => void;
@@ -332,7 +329,7 @@ function SidebarPanelImpl({
             onArchiveThread={onArchiveThread}
             onArchiveChatThread={onArchiveChatThread}
             onCreateChatThread={onCreateChatThread}
-            onOpenMenu={onOpenMenu}
+            onOpenThreadConfig={onOpenThreadConfig}
             onSelectThread={onSelectThread}
             onToggleTreeNode={onToggleTreeNode}
             selectedThreadId={selectedThreadId}
@@ -534,7 +531,7 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   onArchiveThread,
   onArchiveChatThread,
   onCreateChatThread,
-  onOpenMenu,
+  onOpenThreadConfig,
   onSelectThread,
   onToggleTreeNode,
   selectedThreadId,
@@ -551,7 +548,7 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
   onArchiveThread: (threadId: string) => void;
   onArchiveChatThread: (threadId: string) => void;
   onCreateChatThread: () => void;
-  onOpenMenu: (menu: TreeMenuState | null) => void;
+  onOpenThreadConfig?: (threadId: string) => void;
   onSelectThread: (threadId: string) => void;
   onToggleTreeNode: (threadId: string) => void;
   selectedThreadId: string | null;
@@ -651,7 +648,7 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
                   onArchiveThread={onArchiveThread}
                   onSelect={onSelectThread}
                   onToggle={onToggleTreeNode}
-                  onOpenMenu={onOpenMenu}
+                  onOpenConfig={onOpenThreadConfig}
                   selectedThreadId={selectedThreadId}
                   focusableThreadId={focusableThreadId}
                 />
@@ -669,7 +666,7 @@ const SidebarTreeContent = memo(function SidebarTreeContent({
         isCreatingChatThread={isCreatingChatThread}
         onArchiveChatThread={onArchiveChatThread}
         onCreateChatThread={onCreateChatThread}
-        onOpenMenu={onOpenMenu}
+        onOpenThreadConfig={onOpenThreadConfig}
         onSelectThread={onSelectThread}
         selectedThreadId={selectedThreadId}
       />
@@ -684,7 +681,7 @@ function ChatSection({
   isCreatingChatThread = false,
   onArchiveChatThread,
   onCreateChatThread,
-  onOpenMenu,
+  onOpenThreadConfig,
   onSelectThread,
   selectedThreadId,
 }: {
@@ -692,7 +689,7 @@ function ChatSection({
   isCreatingChatThread?: boolean;
   onArchiveChatThread: (threadId: string) => void;
   onCreateChatThread: () => void;
-  onOpenMenu: (menu: TreeMenuState | null) => void;
+  onOpenThreadConfig?: (threadId: string) => void;
   onSelectThread: (threadId: string) => void;
   selectedThreadId: string | null;
 }) {
@@ -720,14 +717,6 @@ function ChatSection({
               <div
                 key={node.key}
                 className={`chat-list-row-shell${node.threadId === selectedThreadId ? " selected" : ""}`}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  onOpenMenu({
-                    threadId: node.threadId,
-                    x: event.clientX,
-                    y: event.clientY,
-                  });
-                }}
               >
                 <button
                   type="button"
@@ -738,6 +727,20 @@ function ChatSection({
                 >
                   <span className="chat-row-label">{node.label}</span>
                 </button>
+                {onOpenThreadConfig ? (
+                  <button
+                    type="button"
+                    className="chat-config-button"
+                    aria-label={tComposer("threadConfigNamed", { name: node.label })}
+                    title={tComposer("threadConfigNamed", { name: node.label })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onOpenThreadConfig(node.threadId);
+                    }}
+                  >
+                    <GearIcon />
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="chat-delete-button"
@@ -2813,61 +2816,3 @@ function formatSkillKindLabel(kind: ThreadSkill["kind"]) {
   }
 }
 
-export function TreeContextMenu({
-  deletingThreadIds,
-  threads,
-  treeMenu,
-  onArchiveRootThread,
-  onArchiveThread,
-}: {
-  deletingThreadIds: Set<string>;
-  threads: Thread[];
-  treeMenu: TreeMenuState | null;
-  onArchiveRootThread: (threadId: string) => void;
-  onArchiveThread: (threadId: string) => void;
-}) {
-  const { t: tComposer } = useI18n("composer");
-  if (!treeMenu) {
-    return null;
-  }
-
-  const thread = threads.find(
-    (candidate) => candidate.id === treeMenu.threadId,
-  );
-  if (!thread) {
-    return null;
-  }
-
-  const isRootMenu = isRootThread(thread);
-  const descendantCount = getThreadSubtreeIds(threads, thread.id).size - 1;
-  const isDeleting = deletingThreadIds.has(thread.id);
-
-  return (
-    <div
-      className="tree-context-menu"
-      style={{ left: treeMenu.x, top: treeMenu.y }}
-      onClick={(event) => event.stopPropagation()}
-    >
-      <button
-        type="button"
-        className="tree-context-menu-item danger"
-        disabled={isDeleting}
-        onClick={() =>
-          isRootMenu
-            ? onArchiveRootThread(treeMenu.threadId)
-            : onArchiveThread(treeMenu.threadId)
-        }
-      >
-        {isDeleting
-          ? tComposer("deleting")
-          : isRootMenu
-            ? descendantCount > 0
-              ? tComposer("deleteThreadTree")
-              : tComposer("deleteThread")
-            : descendantCount > 0
-              ? tComposer("deleteAgentTree")
-              : tComposer("deleteAgent")}
-      </button>
-    </div>
-  );
-}

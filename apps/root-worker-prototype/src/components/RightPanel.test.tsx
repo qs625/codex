@@ -5930,7 +5930,7 @@ test("HTML Web action uses only the backend-issued local document handle", () =>
   const openPreviewSource = sourceSlice(
     appSource,
     "function openPreviewInBrowser()",
-    "function dismissTreeMenu(",
+    "function selectWorkspaceTab(",
   );
 
   assert.match(

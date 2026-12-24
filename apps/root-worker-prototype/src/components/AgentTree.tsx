@@ -1,15 +1,15 @@
 import "../i18n/catalogs/conversation";
 import "../i18n/catalogs/composer";
 import { useI18n } from "../i18n/react";
-import type { CSSProperties, MouseEvent } from "react";
+import type { CSSProperties } from "react";
 
 import {
   isRootThread,
   treeThreadLifecycleStatusClass,
   treeThreadLifecycleStatusLabelForNode,
 } from "../lib/thread";
-import type { TreeMenuState, TreeNode } from "../types";
-import { ChevronDownIcon, TrashIcon } from "./icons";
+import type { TreeNode } from "../types";
+import { ChevronDownIcon, GearIcon, TrashIcon } from "./icons";
 
 export function formatAgentTreeDisplayLabel(label: string) {
   if (!label.startsWith("/")) {
@@ -28,7 +28,7 @@ export function AgentTreeNode({
   onArchiveThread,
   onSelect,
   onToggle,
-  onOpenMenu,
+  onOpenConfig,
   selectedThreadId,
   focusableThreadId,
 }: {
@@ -40,7 +40,7 @@ export function AgentTreeNode({
   onArchiveThread: (threadId: string) => void;
   onSelect: (threadId: string) => void;
   onToggle: (threadId: string) => void;
-  onOpenMenu: (menu: TreeMenuState | null) => void;
+  onOpenConfig?: (threadId: string) => void;
   selectedThreadId: string | null;
   focusableThreadId?: string | null;
 }) {
@@ -76,25 +76,12 @@ export function AgentTreeNode({
       ? tComposer("deleteAgentTree")
       : tComposer("deleteAgent");
   const archiveNode = isRootRow ? onArchiveRootThread : onArchiveThread;
-  const openContextMenu = (event: MouseEvent<HTMLElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (node.isPlaceholder || !node.thread) {
-      onOpenMenu(null);
-      return;
-    }
-    onOpenMenu({
-      threadId: node.threadId,
-      x: event.clientX,
-      y: event.clientY,
-    });
-  };
+  const configLabel = tComposer("threadConfigNamed", { name: node.label });
 
   return (
     <div
       className="tree-node"
       style={{ "--depth": depth } as CSSProperties}
-      onContextMenu={openContextMenu}
       role="none"
     >
       <div className="tree-node-row">
@@ -110,7 +97,6 @@ export function AgentTreeNode({
           aria-label={accessibleLabel}
           title={node.label}
           disabled={isDeleting}
-          onContextMenu={openContextMenu}
           onClick={() => {
             if (!node.isPlaceholder) {
               onSelect(node.threadId);
@@ -144,19 +130,36 @@ export function AgentTreeNode({
           </span>
         </button>
         {node.thread && !node.isPlaceholder ? (
-          <button
-            type="button"
-            className="tree-delete-button"
-            aria-label={deleteLabel}
-            title={deleteLabel}
-            disabled={isDeleting}
-            onClick={(event) => {
-              event.stopPropagation();
-              archiveNode(node.threadId);
-            }}
-          >
-            <TrashIcon />
-          </button>
+          <>
+            {onOpenConfig ? (
+              <button
+                type="button"
+                className="tree-config-button"
+                aria-label={configLabel}
+                title={configLabel}
+                disabled={isDeleting}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpenConfig(node.threadId);
+                }}
+              >
+                <GearIcon />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="tree-delete-button"
+              aria-label={deleteLabel}
+              title={deleteLabel}
+              disabled={isDeleting}
+              onClick={(event) => {
+                event.stopPropagation();
+                archiveNode(node.threadId);
+              }}
+            >
+              <TrashIcon />
+            </button>
+          </>
         ) : null}
       </div>
       {hasChildren && !isCollapsed ? (
@@ -172,7 +175,7 @@ export function AgentTreeNode({
               onArchiveThread={onArchiveThread}
               onSelect={onSelect}
               onToggle={onToggle}
-              onOpenMenu={onOpenMenu}
+              onOpenConfig={onOpenConfig}
               selectedThreadId={selectedThreadId}
               focusableThreadId={focusableThreadId}
             />

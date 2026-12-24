@@ -20,7 +20,6 @@ test("successful provider model saves refresh an already open project popup with
     page.on("pageerror", error => console.error("fixture pageerror:", error.message));
     await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/configWorkspaceHarness.html?catalogRefresh=1`);
     await page.getByRole("button", { name: "Language English", exact: true }).click();
-    await page.getByRole("tab", { name: "User defaults", exact: true }).click();
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
     await page.getByRole("button", { name: "Open project creation", exact: true }).click();
