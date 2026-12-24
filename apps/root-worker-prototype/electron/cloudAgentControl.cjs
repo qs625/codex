@@ -127,13 +127,21 @@ function resolveControlConfig(env = process.env) {
 
   // Only touch the file when the environment does not fully configure us, so
   // an env override (CI/dev) is never affected by a stale file.
+  // The console `/api` routes authenticate with the session cookie, so an env
+  // URL alone is a complete configuration: a broken/stale config file must
+  // not turn it into `invalid_config`. We still read a valid file to fill in
+  // an optional apiKey.
   if (!url || !apiKey) {
     configPath = controlConfigPath(env);
     const file = readConfigFile(configPath);
     if (file.error) {
-      return file.error;
-    }
-    if (file.found) {
+      if (!url) {
+        return file.error;
+      }
+      console.warn(
+        `[cloud] ignoring control service config at ${configPath}: ${file.error.code}`,
+      );
+    } else if (file.found) {
       if (!url) {
         url = controlMcpUrl(file.url);
       }

@@ -65,51 +65,77 @@ async function requestControlJson(pathname, options = {}) {
     return base;
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response;
+  // The timeout covers the whole exchange, not just the response headers: a
+  // proxy can deliver 200 headers and then stall the body forever. The same
+  // deadline races both fetch() and response.json(), and the AbortController
+  // stays armed until the body has been read.
+  let timedOut = false;
+  let rejectDeadline;
+  const deadline = new Promise((_resolve, reject) => {
+    rejectDeadline = reject;
+  });
+  // Prevent an unhandled rejection when the request finishes before the timer.
+  deadline.catch(() => {});
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+    const error = new Error("control service did not respond in time");
+    error.name = "AbortError";
+    rejectDeadline(error);
+  }, timeoutMs);
+  const timeoutFailure = () =>
+    typedError("timeout", "control service did not respond in time");
   try {
-    response = await fetchImpl(`${base}${pathname}`, {
-      method: options.method ?? "GET",
-      headers: {
-        Accept: "application/json",
-        ...(options.body !== undefined
-          ? { "Content-Type": "application/json" }
-          : {}),
-        Cookie: `${SESSION_COOKIE_NAME}=${session}`,
-      },
-      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-      signal: controller.signal,
-    });
-  } catch (error) {
-    return typedError(
-      error?.name === "AbortError" ? "timeout" : "unreachable",
-      error?.name === "AbortError"
-        ? "control service did not respond in time"
-        : "Could not reach the control service",
-    );
+    let response;
+    try {
+      response = await Promise.race([
+        fetchImpl(`${base}${pathname}`, {
+          method: options.method ?? "GET",
+          headers: {
+            Accept: "application/json",
+            ...(options.body !== undefined
+              ? { "Content-Type": "application/json" }
+              : {}),
+            Cookie: `${SESSION_COOKIE_NAME}=${session}`,
+          },
+          ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+          signal: controller.signal,
+        }),
+        deadline,
+      ]);
+    } catch (error) {
+      if (timedOut || error?.name === "AbortError") {
+        return timeoutFailure();
+      }
+      return typedError("unreachable", "Could not reach the control service");
+    }
+    let body = null;
+    try {
+      body = await Promise.race([response.json(), deadline]);
+    } catch (error) {
+      if (timedOut || error?.name === "AbortError") {
+        return timeoutFailure();
+      }
+      // A malformed body is not fatal: status handling still runs below.
+      body = null;
+    }
+    if (response.status === 401) {
+      return typedError("login_required", "Cloud sign-in is required or has expired. Sign in again.");
+    }
+    if (!response.ok) {
+      return typedError(
+        (body && typeof body.code === "string" && body.code) || options.defaultErrorCode || "http_error",
+        redactUrls(
+          (body && typeof body.message === "string" && body.message) ||
+            `control service returned HTTP ${response.status}`,
+        ),
+        { status: response.status },
+      );
+    }
+    return { ok: true, body };
   } finally {
     clearTimeout(timer);
   }
-  let body = null;
-  try {
-    body = await response.json();
-  } catch {
-    body = null;
-  }
-  if (response.status === 401) {
-    return typedError("login_required", "Cloud sign-in is required or has expired. Sign in again.");
-  }
-  if (!response.ok) {
-    return typedError(
-      (body && typeof body.code === "string" && body.code) || options.defaultErrorCode || "http_error",
-      redactUrls(
-        (body && typeof body.message === "string" && body.message) ||
-          `control service returned HTTP ${response.status}`,
-      ),
-      { status: response.status },
-    );
-  }
-  return { ok: true, body };
 }
 
 module.exports = {
