@@ -2136,3 +2136,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户 14:10 反馈（DOM annotation on Provider 编辑区）：①「把删除 button 放在选中的 item ui 里面啊」——选中态高亮（浅蓝底 + 左侧蓝条）只加在 button.config-provider-option 上，删除按钮在行容器内、位于高亮块外侧；②「这个清楚 api key 就用一个 button 不行吗」——清除已保存的 API key 现在是 config-link 文字链接。→ 派 T66-169（owner_dev_4，fix/t67-provider-delete-selected-button @ 762c8b2b24）：选中行整行高亮（含删除按钮）且删除按钮常显，非选中行保持 hover；clear key 改正式按钮样式。已 reply 用户。
 - 运行 Capsule 75（sha256:0787439c…，pid 87408，revision 550311）；main CI 270 succeeded 459s。
 - T66-166（owner_dev_2）、T66-167（owner_dev）、T66-168（owner_dev_3）、T66-169（owner_dev_4）在途；3 槽满（owner_dev/2/3；owner_dev_4 为 UI 反馈插队）。
+
+## 2026-12-24 14:20–14:35 用户连续反馈（Provider 编辑区）：派 T66-170（模型 context 展示 + 去只读说明）、T66-171（配置自动保存、去未保存状态，待 T66-170 后派）
+- 用户 14:20 反馈：① 模型行不要 Override badge；② 配置就是配置、不要用 500K 覆盖默认（~/.morpheus/config.toml 的 model_options 里 catalog 模型都写了 context_window=500000，实为 catalog 默认值）；③ 默认大小填进输入框（placeholder），max 放到上方；④ 14:22 追加：「Advanced or sensitive fields; edit the source file.」说明文字去掉 → 派 T66-170（owner_dev_4，fix/t67-model-context-display，待 T66-169 合并后开工，同 checkout 串行）。
+- 用户 14:25 追加：「配置编辑不要保存逻辑了，也不要未保存状态」「更改了就直接保存」→ 建 T66-171（owner_dev_5，feat/t67-config-autosave，todo，等 T66-170 合并后派）：移除 footer 保存/放弃按钮、未保存提示、切换确认框；debounce 自动写 + 校验不过不写；删除 provider/模型/清 key 立即写；冲突仍走冲突横幅 + 重新加载。
+- T66-169（owner_dev_4）已提交 5b8fe97f01（4 文件 +59/-9，选中行 .config-provider-selected 整行高亮 + 删除按钮常显，clear-key 去 config-link 加 padding），分支 CI 1277337053442 running（Rust check / App-server lib / Frontend 已绿）。
+- T66-166/167 审计报告仍未出现；T66-168（owner_dev_3）在途。运行 Capsule 75（sha256:0787439c…，pid 87408）。
