@@ -265,6 +265,7 @@ export function resolveBrowserPanelTabSelection({
   managerSelectedBrowserTabId = null,
   isManagerVariant,
   detachedBrowserTabIds = [],
+  threadId,
 }: {
   tabs: BrowserPanelTabState[];
   activeTabId: string | null;
@@ -272,6 +273,9 @@ export function resolveBrowserPanelTabSelection({
   managerSelectedBrowserTabId?: string | null;
   isManagerVariant: boolean;
   detachedBrowserTabIds?: string[];
+  // The thread whose tabs the manager panel shows. Omitted keeps every tab
+  // (the workspace variant and legacy callers).
+  threadId?: string | null;
 }) {
   const {
     renderedTabs,
@@ -285,6 +289,7 @@ export function resolveBrowserPanelTabSelection({
     managerSelectedBrowserTabId,
     isManagerVariant,
     detachedBrowserTabIds,
+    threadId,
   });
   return {
     renderedTabs,
@@ -301,6 +306,7 @@ function selectBrowserPanelTabs({
   managerSelectedBrowserTabId,
   isManagerVariant,
   detachedBrowserTabIds,
+  threadId,
 }: {
   tabs: BrowserPanelTabState[];
   activeTabId: string | null;
@@ -308,13 +314,19 @@ function selectBrowserPanelTabs({
   managerSelectedBrowserTabId: string | null;
   isManagerVariant: boolean;
   detachedBrowserTabIds: string[];
+  threadId?: string | null;
 }) {
   const detachedBrowserTabIdSet = new Set(detachedBrowserTabIds);
-  const managerHasDetachedTabs =
-    isManagerVariant && detachedBrowserTabIdSet.size > 0;
-  const renderedTabs: BrowserPanelTabState[] = managerHasDetachedTabs
-    ? []
-    : tabs;
+  // Manager tabs belong to the selected thread: tabs opened by other threads
+  // (or with no thread) are never rendered in this thread's panel.
+  const threadFilterActive = isManagerVariant && threadId !== undefined;
+  const belongsToThread = (tab: BrowserPanelTabState) =>
+    !threadFilterActive || (tab.threadId ?? null) === (threadId ?? null);
+  // Only detached tabs that belong to this thread's panel block its native
+  // view; another thread's workspace-owned tab is irrelevant here. Computed
+  // inside the single tab pass so indexed tab reads stay bounded.
+  let managerHasDetachedTabs = false;
+  const renderedTabs: BrowserPanelTabState[] = [];
   const selectedBrowserTabId = isManagerVariant
     ? (managerSelectedBrowserTabId ?? activeTabId)
     : activeBrowserTabId;
@@ -322,11 +334,16 @@ function selectBrowserPanelTabs({
   let surfaceActiveTab: BrowserPanelTabState | null = null;
   let firstRenderedTab: BrowserPanelTabState | null = null;
   for (const tab of tabs) {
-    if (tab.id === activeTabId) {
+    const belongs = belongsToThread(tab);
+    const detached = isManagerVariant && detachedBrowserTabIdSet.has(tab.id);
+    if (belongs && detached) {
+      managerHasDetachedTabs = true;
+    }
+    const visible = belongs && !detached;
+    if (tab.id === activeTabId && (!threadFilterActive || visible)) {
       normalizedActiveTab = tab;
     }
-    const visible = !isManagerVariant || !detachedBrowserTabIdSet.has(tab.id);
-    if (visible && managerHasDetachedTabs) {
+    if (visible) {
       renderedTabs.push(tab);
     }
     if (visible && firstRenderedTab === null) {
@@ -336,7 +353,9 @@ function selectBrowserPanelTabs({
       surfaceActiveTab = tab;
     }
   }
-  normalizedActiveTab ??= tabs[0] ?? null;
+  normalizedActiveTab ??= threadFilterActive
+    ? (renderedTabs[0] ?? null)
+    : (tabs[0] ?? null);
   if (isManagerVariant && surfaceActiveTab === null) {
     surfaceActiveTab = firstRenderedTab;
   }
@@ -360,6 +379,7 @@ function projectBrowserPanelStateForSurface(
     detachedBrowserTabIds: string[];
     isManagerVariant: boolean;
     managerSelectedBrowserTabId: string | null;
+    threadId?: string | null;
   },
 ) {
   const candidateState = state as Partial<BrowserPanelState> &
@@ -473,6 +493,7 @@ export function BrowserPanel({
     detachedBrowserTabIds,
     isManagerVariant: variant === "manager",
     managerSelectedBrowserTabId: null as string | null,
+    threadId: relatedThreadId as string | null,
   });
   const browserSurfaceIdRef = useRef(nextBrowserPanelSurfaceId());
   const lastBrowserTabFocusRequestTokenRef = useRef(0);
@@ -510,6 +531,7 @@ export function BrowserPanel({
     detachedBrowserTabIds,
     isManagerVariant,
     managerSelectedBrowserTabId,
+    threadId: relatedThreadId,
   };
   const tabs = useMemo(
     () =>
@@ -541,12 +563,14 @@ export function BrowserPanel({
         managerSelectedBrowserTabId,
         isManagerVariant,
         detachedBrowserTabIds,
+        ...(isManagerVariant ? { threadId: relatedThreadId } : {}),
       }),
     [
       activeBrowserTabId,
       detachedBrowserTabIds,
       isManagerVariant,
       managerSelectedBrowserTabId,
+      relatedThreadId,
       state.activeTabId,
       tabs,
     ],
@@ -1057,7 +1081,10 @@ export function BrowserPanel({
       nativeOverlayActive ||
       reviewImagePreview !== null ||
       resizing ||
-      managerNativeViewBlocked;
+      managerNativeViewBlocked ||
+      // This thread has no tab of its own: never fall back to another
+      // thread's native view.
+      (isManagerVariant && activeTab == null);
     const hideBrowserViewIfOwned = () => {
       const commandRevision = lastAppliedBrowserStateRevisionRef.current;
       void browserApi

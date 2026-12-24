@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  readStoredRightPanelThreadStates,
   readStoredRightPanelView,
+  rightPanelThreadStorageKey,
   resolveRightPanelCollapsed,
   resolveRightPanelTabClick,
+  storeRightPanelThreadStates,
   storeRightPanelView,
 } from "./rightPanelView";
 
@@ -128,4 +131,44 @@ test("resolveRightPanelCollapsed folds the panel while no thread is selected", (
 test("resolveRightPanelCollapsed keeps the user's state for a selected thread", () => {
   assert.equal(resolveRightPanelCollapsed(false, true), false);
   assert.equal(resolveRightPanelCollapsed(true, true), true);
+});
+
+test("per-thread right panel state keeps each thread's own view and collapse", () => {
+  const storage = makeStorage();
+  storeRightPanelThreadStates(
+    {
+      "thread-a": { view: "browser", collapsed: false },
+      "thread-b": { view: "terminal", collapsed: true },
+    },
+    storage,
+  );
+  assert.deepEqual(readStoredRightPanelThreadStates(storage), {
+    "thread-a": { view: "browser", collapsed: false },
+    "thread-b": { view: "terminal", collapsed: true },
+  });
+  assert.equal(rightPanelThreadStorageKey("thread-a"), "thread-a");
+  assert.equal(rightPanelThreadStorageKey(null), "none");
+  assert.equal(rightPanelThreadStorageKey(""), "none");
+});
+
+test("per-thread right panel state drops malformed entries and tolerates missing storage", () => {
+  assert.deepEqual(readStoredRightPanelThreadStates(makeStorage("not json")), {});
+  assert.deepEqual(readStoredRightPanelThreadStates(makeStorage("[]")), {});
+  assert.deepEqual(
+    readStoredRightPanelThreadStates(
+      makeStorage(
+        JSON.stringify({
+          "thread-a": { view: "browser", collapsed: true },
+          "thread-b": { view: "workflow", collapsed: false },
+          "thread-c": "bad",
+          "thread-d": { view: "git" },
+        }),
+      ),
+    ),
+    {
+      "thread-a": { view: "browser", collapsed: true },
+      "thread-d": { view: "git", collapsed: false },
+    },
+  );
+  assert.deepEqual(readStoredRightPanelThreadStates(), {});
 });
