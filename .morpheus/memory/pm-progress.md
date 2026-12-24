@@ -2338,3 +2338,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-11（owner_dev_3 只读审计 mcp，/tmp/t68-11-report.md，P1=0 P2=3 P3=13）：P2-1 elicitation.rs make_sender tx_event.send 失败仍 rx.await 且不清理 requests map（无 shutdown 清理）；P2-2 rmcp-client http_client_adapter collect_body 无上限；P2-3 mcp-server outgoing_message send_request 无超时 + send 失败不 remove callback。
 - 派 T68-13（owner_dev_3，ec2d9bda…，fix/t68-mcp-p2）：修 T68-11 三个 P2。T68-11 done。
 - 在途：T68-13、T68-12（owner_dev_4 exec 审计）、T68-10（owner_dev_5 前端审计，1h+ 未见报告）。
+
+## 2026-12-25 03:35 派发 T68-14/15/16 只读审计（thread-service 未覆盖段 / model-service 系 / 小 crate）
+- T68-14（owner_dev，9874993c…，audit/t68-thread-svc）：thread-service events_history/turn/display_history/tasks/agent control 等未覆盖段，报告 /tmp/t68-14-report.md。
+- T68-15（owner_dev_2，a305824a…，audit/t68-model）：model-service/model-service-api/model-input/context-usage/context-manager，报告 /tmp/t68-15-report.md。
+- T68-16（owner_control_web，5f301d6c…，audit/t68-small-crates，checkout source_workspace-dev-4）：skill-service/skills/hooks/memories/memory-service/file-search/git-info/file-watcher 等小 crate，报告 /tmp/t68-16-report.md。
+- 在途：T68-13（owner_dev_3，mcp P2 修复）、T68-12（owner_dev_4，exec 审计）、T68-10（owner_dev_5，前端审计，仍未见报告）。
