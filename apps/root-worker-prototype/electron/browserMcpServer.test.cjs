@@ -491,7 +491,7 @@ test("the browser operation timeout does not cut off inter-agent tools", async (
     archiveAgentThread: async () => {},
   });
   // timeoutMs is far shorter than the spawn_agent side effect it must not cut off.
-  const server = createBrowserMcpServer({ tools, timeoutMs: 50 });
+  const server = createBrowserMcpServer({ ...tools, timeoutMs: 50 });
   const endpoint = await server.start();
   try {
     const reply = await (await fetch(endpoint, {
