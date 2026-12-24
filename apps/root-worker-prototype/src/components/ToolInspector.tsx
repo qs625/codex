@@ -37,6 +37,12 @@ export function ToolInspectorPanel({
   const code = inspectorCode(item, model.parameters);
   const patch = inspectorCapturedPatch(item, model.parameters);
   const commandParameters = model.command ? model.parameters as { command: string; cwd: string | null } : null;
+  const resultCopy = inspectorResultCopy(item, model);
+  const resultCopyLabel = model.command
+    ? t("copyOutput")
+    : model.result.kind === "error"
+      ? t("copyError")
+      : t("copyFull");
   useEffect(() => {
     setFullNameOpen(false);
     const title = titleRef.current;
@@ -170,6 +176,7 @@ export function ToolInspectorPanel({
         <section className="tool-inspector-section" aria-labelledby="tool-result-title">
           <div className="tool-inspector-section-header">
             <h3 id="tool-result-title">{t("result")}</h3>
+            {resultCopy ? <CopyButton value={resultCopy} label={resultCopyLabel} /> : null}
           </div>
           {model.command ? (
             <CommandResult
@@ -260,7 +267,6 @@ function OrdinaryResult({ item, result, recordedResult }: {
             <BoundedValue text={details} fullLabel={t("fullError")} />
           </details>
         ) : null}
-        <CopyButton value={details || result.message} label={t("copyError")} />
       </div>
     );
   }
@@ -283,16 +289,39 @@ function ProjectedResult({ item, value, unknown = false }: {
       {parts?.length === 0 ? <p className="tool-inspector-empty-hint">{t("emptyCapturedArray")}</p> : null}
       {parts !== null ? parts.map((part, index) => part.type === "image"
         ? <InspectorImage key={`${index}:${part.src}`} part={part} />
-        : <div key={index}>{part.text === "" ? <p className="tool-inspector-empty-hint">{t("emptyCapturedText")}</p> : null}<CopyButton value={part.text} label={t("copyText")} /><BoundedValue text={part.text} fullLabel={t("fullText")} /></div>)
+        : <div key={index}>{part.text === "" ? <p className="tool-inspector-empty-hint">{t("emptyCapturedText")}</p> : null}<BoundedValue text={part.text} fullLabel={t("fullText")} /></div>)
       : <>
       {item.type === "builtinToolCall" && /(?:^|\.)view_image$/.test(item.tool) ? <p className="tool-inspector-empty-hint">{t("noSupportedImage")}</p> : null}
-      <div className="tool-inspector-section-actions">
-        <CopyButton value={formatted} label={t("copyFull")} />
-      </div>
       <BoundedValue text={formatted} fullLabel={t("fullResult")} />
       </>}
     </>
   );
+}
+
+/** The single copyable text for a result: the same text the Result section shows. */
+function inspectorResultCopy(
+  item: InspectableToolItem,
+  model: ReturnType<typeof buildToolInspectorViewModel>,
+): string | null {
+  if (model.command) {
+    return model.command.output || null;
+  }
+  const { result } = model;
+  if (result.kind === "empty") return null;
+  if (result.kind === "error") {
+    return formatInspectorValue(result.details) || result.message;
+  }
+  const value = result.value;
+  if (value === undefined) return null;
+  const parts = inspectorContentParts(item, value);
+  if (parts !== null) {
+    const text = parts
+      .filter((part): part is Extract<InspectorPart, { type: "text" }> => part.type === "text")
+      .map((part) => part.text)
+      .join("\n");
+    return text === "" ? null : text;
+  }
+  return formatInspectorValue(value);
 }
 
 function InspectorImage({ part }: { part: Extract<InspectorPart, { type: "image" }> }) {
@@ -336,9 +365,6 @@ function CommandResult({
   const { t } = useI18n("inspect");
   return (
     <div className="tool-command-result">
-      <div className="tool-inspector-section-actions">
-        <CopyButton value={command.output} label={t("copyOutput")} />
-      </div>
       {command.output ? (
         <TerminalOutputView
           ariaLabel={t("commandOutput")}
@@ -387,13 +413,13 @@ function BoundedValue({
   const tokens = useMemo(() => javascript && !display.truncated ? inspectorJavaScriptTokens(display.preview) : null, [javascript, display.preview, display.truncated]);
   return (
     <>
-      <pre className="tool-inspector-value" tabIndex={0}>
-        {tokens ? tokens.map((token, index) => <span key={index} className={`tool-js-${token.kind}`}>{token.text}</span>) : display.preview}
-      </pre>
-      <div className="tool-inspector-value-footer">
+      <div className="tool-inspector-value-wrap">
+        <pre className="tool-inspector-value" tabIndex={0}>
+          {tokens ? tokens.map((token, index) => <span key={index} className={`tool-js-${token.kind}`}>{token.text}</span>) : display.preview}
+        </pre>
         <button
           type="button"
-          className="tool-inspector-icon-button"
+          className="tool-inspector-icon-button tool-inspector-value-expand"
           aria-label={fullLabel}
           title={fullLabel}
           onClick={() => setFullOpen(true)}

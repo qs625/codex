@@ -4790,8 +4790,6 @@ button.input-fact-content {
 
 .tool-inspector-duration,
 .tool-inspector-section-header,
-.tool-inspector-section-actions,
-.tool-inspector-value-footer,
 .tool-command-footer {
   display: flex;
   align-items: center;
@@ -4912,10 +4910,19 @@ button.input-fact-content {
 }
 
 .tool-inspector-section-header {
-  justify-content: space-between;
-  min-height: 38px;
+  justify-content: flex-start;
+  min-height: 32px;
   padding: 0 11px;
   border-bottom: 1px solid rgba(120, 113, 108, 0.12);
+}
+
+.tool-inspector-section-header h3 {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tool-inspector-section-header .tool-inspector-copy-control {
+  margin-left: auto;
 }
 
 .tool-inspector-section-header h3 {
@@ -4926,7 +4933,6 @@ button.input-fact-content {
 }
 
 .tool-inspector-copy,
-.tool-inspector-value-footer button,
 .tool-inspector-full-view button {
   border: 0;
   background: transparent;
@@ -4935,7 +4941,6 @@ button.input-fact-content {
   cursor: pointer;
 }
 
-.tool-inspector-value-footer button.tool-inspector-icon-button,
 .tool-inspector-copy.tool-inspector-icon-button {
   border-radius: 7px;
   background: transparent;
@@ -4978,13 +4983,15 @@ button.input-fact-content {
   white-space: pre;
 }
 
-.tool-inspector-value-footer {
-  justify-content: flex-end;
-  min-height: 32px;
-  padding: 0 11px;
-  border-top: 1px solid rgba(120, 113, 108, 0.1);
-  color: #a8a29e;
-  font-size: 10px;
+.tool-inspector-value-wrap {
+  position: relative;
+}
+
+.tool-inspector-value-expand {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(251, 250, 248, 0.86);
 }
 
 .tool-inspector-empty-hint {
@@ -5049,12 +5056,6 @@ button.input-fact-content {
 
 .tool-inspector-error details {
   width: 100%;
-}
-
-.tool-inspector-section-actions {
-  justify-content: flex-end;
-  min-height: 30px;
-  padding: 0 10px;
 }
 
 .terminal-output-inspector {

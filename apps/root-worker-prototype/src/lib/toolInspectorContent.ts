@@ -27,6 +27,27 @@ export function supportedInspectorImageSource(value: unknown): string | null {
   return match && match[1].length % 4 === 0 ? value : null;
 }
 
+/**
+ * A single tool result often arrives as several adjacent text parts (for
+ * example exec/exec_command returning a "Script completed" header and the
+ * body as two input_text blocks). Joining them with a newline keeps the
+ * recorded bytes and renders one continuous text block instead of splitting
+ * one result into several.
+ */
+export function mergeInspectorTextParts(parts: InspectorPart[]): InspectorPart[] {
+  const merged: InspectorPart[] = [];
+  for (const part of parts) {
+    const previous = merged.at(-1);
+    if (part.type === "text" && previous?.type === "text") {
+      merged[merged.length - 1] = { type: "text", text: `${previous.text}
+${part.text}` };
+    } else {
+      merged.push(part);
+    }
+  }
+  return merged;
+}
+
 export function inspectorContentParts(
   item: InspectableToolItem,
   redactedResult: unknown,
@@ -71,7 +92,7 @@ export function inspectorContentParts(
       });
     } else return null; // Unknown siblings retain the entire generic audit, not a filtered success.
   }
-  return projected;
+  return mergeInspectorTextParts(projected);
 }
 
 type CodeToken = { kind: "plain" | "comment" | "string" | "keyword" | "number"; text: string };

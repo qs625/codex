@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectorCode, inspectorCapturedPatch, inspectorContentParts, inspectorJavaScriptTokens, supportedInspectorImageSource } from "./toolInspectorContent";
+import { inspectorCode, inspectorCapturedPatch, inspectorContentParts, inspectorJavaScriptTokens, mergeInspectorTextParts, supportedInspectorImageSource } from "./toolInspectorContent";
 import { buildToolInspectorViewModel, formatInspectorValue, type InspectableToolItem } from "./toolInspector";
 
 const builtin = (tool: string, output: unknown): Extract<InspectableToolItem, { type: "builtinToolCall" }> => ({
@@ -91,4 +91,48 @@ test("unserializable audit values remain readable and new audit projections pres
     assert.equal(JSON.stringify(model).includes("[REDACTED]"), true);
     assert.equal(model.source.type, item.type);
   }
+});
+
+
+test("adjacent text parts merge into one continuous block, images stay separate and ordered", () => {
+  const exec = builtin("exec", { content: [
+    { type: "input_text", text: "Script completed\nWall time 0.1 seconds\nOutput:" },
+    { type: "input_text", text: "hello\nworld" },
+    { type: "input_image", image_url: "https://example.test/shot.png" },
+    { type: "input_text", text: "tail-a" },
+    { type: "input_text", text: "tail-b" },
+  ] });
+  assert.deepEqual(inspectorContentParts(exec, exec.output), [
+    { type: "text", text: "Script completed\nWall time 0.1 seconds\nOutput:\nhello\nworld" },
+    { type: "image", src: "https://example.test/shot.png" },
+    { type: "text", text: "tail-a\ntail-b" },
+  ]);
+});
+
+test("exec, native, dynamic and mcp shapes all merge adjacent text parts", () => {
+  const text = (value: string) => ({ type: "input_text", text: value });
+  const exec = builtin("exec", { content: [text("a"), text("b")] });
+  assert.deepEqual(inspectorContentParts(exec, exec.output), [{ type: "text", text: "a\nb" }]);
+  const native = builtin("functions.view_image", {
+    type: "function_call_output", call_id: "call1", output: [text("a"), text("b")],
+  });
+  assert.deepEqual(inspectorContentParts(native, native.output), [{ type: "text", text: "a\nb" }]);
+  const dynamic: InspectableToolItem = { type: "dynamicToolCall", id: "d", namespace: null, tool: "x", arguments: {}, status: "completed", success: true, durationMs: 0, contentItems: [] };
+  assert.deepEqual(inspectorContentParts(dynamic, [{ type: "inputText", text: "a" }, { type: "inputText", text: "b" }]), [{ type: "text", text: "a\nb" }]);
+  const mcp: InspectableToolItem = { type: "mcpToolCall", id: "m", server: "s", tool: "x", status: "completed", arguments: {}, result: null, error: null, durationMs: null };
+  assert.deepEqual(inspectorContentParts(mcp, { content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] }), [{ type: "text", text: "a\nb" }]);
+});
+
+test("mergeInspectorTextParts keeps empty text parts and image order intact", () => {
+  assert.deepEqual(mergeInspectorTextParts([
+    { type: "text", text: "a" },
+    { type: "text", text: "" },
+    { type: "image", src: "https://example.test/a.png" },
+    { type: "text", text: "b" },
+  ]), [
+    { type: "text", text: "a\n" },
+    { type: "image", src: "https://example.test/a.png" },
+    { type: "text", text: "b" },
+  ]);
+  assert.deepEqual(mergeInspectorTextParts([]), []);
 });

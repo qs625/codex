@@ -318,3 +318,70 @@ test("the tool inspector stays off the first-paint bundle", () => {
   assert.match(overlay, /<Suspense\b[\s\S]*?tool-inspector-loading[\s\S]*?<ToolInspectorPanel\b/);
   assert.match(overlay, /role="status"/);
 });
+
+
+test("one result renders one continuous text block with one copy button and no footer row", () => {
+  const markup = renderToStaticMarkup(
+    <ToolInspectorPanel
+      item={{
+        type: "builtinToolCall",
+        id: "exec-multi",
+        tool: "exec",
+        arguments: { code: "console.log(1)" },
+        status: "completed",
+        output: {
+          content: [
+            { type: "input_text", text: "Script completed\nWall time 0.1 seconds\nOutput:" },
+            { type: "input_text", text: "hello\nworld" },
+          ],
+        },
+      }}
+      onClose={() => {}}
+    />,
+  );
+  assert.equal([...markup.matchAll(/class="tool-inspector-value"/g)].length, 2);
+  assert.equal([...markup.matchAll(/tool-inspector-value-expand/g)].length, 2);
+  assert.match(markup, /Script completed\nWall time 0.1 seconds\nOutput:\nhello\nworld/);
+  assert.doesNotMatch(markup, /tool-inspector-value-footer/);
+  assert.doesNotMatch(markup, /tool-inspector-section-actions/);
+  const resultSection = markup.slice(markup.indexOf('aria-labelledby="tool-result-title"'));
+  assert.equal([...resultSection.matchAll(/class="tool-inspector-copy /g)].length, 1);
+  assert.match(resultSection, /aria-label="Copy full"/);
+});
+
+test("result section header carries the single copy button for command output", () => {
+  const markup = renderToStaticMarkup(
+    <ToolInspectorPanel
+      item={{
+        type: "commandExecution",
+        id: "cmd-copy",
+        command: "echo hi",
+        cwd: "/work",
+        status: "completed",
+        aggregatedOutput: "hi\n",
+        exitCode: 0,
+        durationMs: 5,
+      }}
+      onClose={() => {}}
+    />,
+  );
+  const resultHeader = markup.slice(
+    markup.indexOf('aria-labelledby="tool-result-title"'),
+    markup.indexOf("tool-command-result"),
+  );
+  assert.match(resultHeader, /<h3 id="tool-result-title">Result<\/h3>/);
+  assert.match(resultHeader, /aria-label="Copy output"/);
+  assert.doesNotMatch(markup, /tool-inspector-section-actions/);
+});
+
+test("result copy button copies the merged result text once", () => {
+  const source = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
+  assert.match(source, /const resultCopy = inspectorResultCopy\(item, model\)/);
+  assert.match(source, /\{resultCopy \? <CopyButton value=\{resultCopy\} label=\{resultCopyLabel\} \/> : null\}/);
+  assert.match(source, /const resultCopyLabel = model\.command[\s\S]*t\("copyOutput"\)[\s\S]*t\("copyError"\)[\s\S]*t\("copyFull"\)/);
+  assert.match(source, /function inspectorResultCopy\(/);
+  assert.match(source, /const text = parts[\s\S]*\.join\("\\n"\)/);
+  assert.doesNotMatch(source, /tool-inspector-value-footer/);
+  assert.doesNotMatch(source, /tool-inspector-section-actions/);
+  assert.doesNotMatch(source, /<CopyButton value=\{part\.text\} label=\{t\("copyText"\)\} \/>/);
+});
