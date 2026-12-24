@@ -2354,3 +2354,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-10（owner_dev_5 只读审计，/tmp/t68-10-report.md）：P2-1 isLegacyOrphanCommandOutputPlaceholder 两份漂移（conversationToolPresentation 窄版 vs thread.ts 严格版）；P2-2 isStoppingTurn 全局单值跨线程卡死 Stop；P2-3 cloudThreadConnectionController.connect 无 generation 校验登出后复活；P2-4 request_user_input 不参与 idle 回收（10min 后卡片丢失）；P2-5 useFilePreviewController LSP 每秒 setInterval 永不停。
 - 派 T68-18（owner_dev_5，6cd67561…，fix/t68-frontend-p2）：修以上 5 个 P2。T68-10 done。
 - 在途：T68-13（owner_dev_3，fix/t68-mcp-p2 @11a5d0c825 CI run2 running）、T68-17（owner_control_web）、T68-12（owner_dev_4 exec 审计）、T68-14（owner_dev）、T68-15（owner_dev_2）、T68-18。
+
+## 2026-12-25 04:25 T68-13 合并 main 9fd2b2d867（main CI 310）；T68-12 exec/sandbox 审计完成（P1×1 P2×11 P3×16）并派 T68-19（owner_dev_4）
+- T68-13（owner_dev_3，11a5d0c825，10 文件 +529/-36，fix/t68-mcp-p2，分支 CI 1277759295490 succeeded 800s 6/6）：elicitation requests 改 std Mutex + send 失败 remove + cancel_all（begin_shutdown/Drop）；rmcp-client MAX_RESPONSE_BODY_BYTES=16MiB + read_body_preview 错误分支；mcp-server CLIENT_REQUEST_TIMEOUT=30min + send 失败移除 callback + await_client_response（超时/关闭→Denied）+ process_error 取消 pending。merge main 9fd2b2d867，main CI 310 触发。
+- T68-12（owner_dev_4 只读审计，/tmp/t68-12-report.md）：P1-1 shell-utils sed 白名单第 4 参数任意（GNU sed --expression 写文件/执行命令被判安全）；P2-1 rm 危险判定只认 -f/-rf；P2-2/3 powershell 安全判定 spawn 命令自带路径 + 全局 Mutex 无超时 read_line；P2-4/5 exec-server 串行请求 + exec_write 满通道挂死；P2-6 长轮询丢唤醒；P2-7 断连残留 ProcessEntry::Starting；P2-8 remote 注册失败退出重连；P2-9 read_file TOCTOU/FIFO；P2-10 IPv6 [::1] 环回代理不识别；P2-11 relay 虚拟流表无上限。
+- 派 T68-19（owner_dev_4，7a276b39…，fix/t68-exec-p1-p2）：修 P1-1 + 全部 11 个 P2（按优先级）。T68-12 done。
+- 在途：T68-17（owner_control_web，dd42564402 run1 Rust check 失败待修）、T68-18（owner_dev_5）、T68-19、T68-14（owner_dev）、T68-15（owner_dev_2）、main CI 310。
