@@ -2174,3 +2174,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-176（owner_dev_2，fix/t67-config-runtime-p2，doing）：P2-1、P2-2、P3-1/3/5/6/9。建 T66-177（todo）：P2-3 死配置面 deprecated 注释 + startup warning。
 - T66-170 已合并 main fe5fe353bc；main CI 273（1277364488962）running；旧 271/272 已 cancel。
 - 在途：T66-167（owner_dev，已催）、T66-171（owner_dev_4）、T66-172（owner_dev_5）、T66-173（owner_dev_3）、T66-176（owner_dev_2）。todo：T66-174、T66-175、T66-177。
+
+## 2026-12-24 15:45–16:10 main CI 273（@fe5fe353bc，T66-170）succeeded 772s；触发 Capsule 76（1277410081794）；回答用户云端沙箱回收 TTL
+- main CI 273 1277364488962 succeeded 772s（6/6）。已触发 Capsule 76 run 1277410081794（runSeq 76）running。
+- 用户问「云端 agent 停止后多久回收沙箱」：morpheus-control ttl.rs — 每 TTL_RENEW_SECS（生产 1800s=30min）探测 thread/status，非 inProgress 立即 release；兜底 TTL 生产 14400s=4h（MORPHEUS_SANDBOX_TTL_SECS，默认 3600）；显式 stop/delete 立即 release；探测连续失败 3 次停止续期让 session 自然过期。已 reply。
+- T66-167 审计报告仍未出现（owner_dev 已催）。
