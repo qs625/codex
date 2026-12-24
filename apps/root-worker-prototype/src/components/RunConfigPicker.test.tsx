@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import {
   isRunConfigApplyEnabled,
+  nextRunConfigStepAfterReasoning,
+  previousRunConfigStep,
   RunConfigPicker,
   RunConfigPopoverContent,
 } from "./RunConfigPicker";
@@ -67,7 +69,6 @@ function renderPopover(
       draftModelProvider={null}
       draftReasoningEffort="medium"
       draftServiceTier={null}
-      fallbackMessage={null}
       hasChanged
       isLoading={false}
       loadError={null}
@@ -84,49 +85,120 @@ function renderPopover(
   );
 }
 
-test("run config popover renders model and reasoning radio groups", () => {
-  const markup = renderPopover();
+test("run config popover starts on the provider step with no explanatory copy", () => {
+  const markup = renderPopover({
+    models: [
+      makeModel({ modelProvider: "openai", model: "gpt-5", id: "openai:gpt-5" }),
+      makeModel({ modelProvider: "corp", model: "corp-model", id: "corp-model" }),
+    ],
+  });
 
-  assert.match(markup, /Run configuration/);
-  assert.match(markup, /Changes apply to subsequent messages in the current Thread/);
-  assert.match(markup, /role="radiogroup"/);
-  assert.match(markup, /GPT-5/);
-  assert.match(markup, /Balanced model/);
-  assert.match(markup, /aria-checked="true"[^>]*>medium/);
+  assert.match(markup, /<span>Provider<\/span>/);
+  assert.match(markup, /role="radiogroup" aria-label="Provider"/);
+  assert.match(markup, /aria-label="openai"/);
+  assert.match(markup, /aria-label="corp"/);
+  assert.doesNotMatch(markup, /Changes apply to subsequent messages/);
+  assert.doesNotMatch(markup, /From model\/list/);
+  assert.doesNotMatch(markup, /Supported by the selected model/);
+  assert.doesNotMatch(markup, /Use Provider default speed/);
+  assert.doesNotMatch(markup, /run-config-model-description/);
+  assert.doesNotMatch(markup, /run-config-model-effort/);
+  assert.doesNotMatch(markup, /Balanced model/);
 });
 
-test("run config popover renders authoritative service tier names and descriptions", () => {
+test("provider step groups models under one provider radio group", () => {
+  const markup = renderPopover({
+    models: [
+      makeModel({ modelProvider: "provider-a", model: "same", id: "a" }),
+      makeModel({ modelProvider: "provider-b", model: "same", id: "b" }),
+    ],
+  });
+
+  assert.equal((markup.match(/role="radiogroup"/g) ?? []).length, 1);
+  assert.match(markup, /aria-label="provider-a"/);
+  assert.match(markup, /aria-label="provider-b"/);
+  assert.equal((markup.match(/aria-checked="true"/g) ?? []).length, 0);
+});
+
+test("run config popover renders a model radio group with no explanatory copy", () => {
+  const markup = renderPopover({
+    draftModelProvider: null,
+    initialStep: "model",
+    models: [
+      makeModel({ modelProvider: null }),
+      makeModel({ model: "gpt-6", id: "gpt-6", displayName: "GPT-6", description: "Cheap model" }),
+    ],
+  });
+
+  assert.match(markup, /<span>Model<\/span>/);
+  assert.match(markup, /role="radiogroup" aria-label="Model"/);
+  assert.match(markup, /GPT-5/);
+  assert.match(markup, /GPT-6/);
+  assert.doesNotMatch(markup, /Cheap model/);
+  assert.doesNotMatch(markup, /Balanced model/);
+  assert.doesNotMatch(markup, /run-config-model-effort/);
+  assert.match(markup, /aria-checked="true"[^>]*>[\s\S]*GPT-5/);
+});
+
+test("run config popover renders reasoning radio group without the supported-by hint", () => {
+  const markup = renderPopover({ initialStep: "reasoning" });
+
+  assert.match(markup, /<span>Reasoning<\/span>/);
+  assert.match(markup, /role="radiogroup" aria-label="Reasoning"/);
+  assert.match(markup, /aria-checked="true"[^>]*>medium/);
+  assert.doesNotMatch(markup, /Supported by the selected model/);
+});
+
+test("run config popover renders authoritative service tier names without descriptions", () => {
   const serviceTiers = [
-    {
-      id: "fast",
-      name: "快速",
-      description: "优先生成输出",
-    },
-    {
-      id: "burst",
-      name: "极速",
-      description: "最快可用输出",
-    },
+    { id: "fast", name: "快速", description: "优先生成输出" },
+    { id: "burst", name: "极速", description: "最快可用输出" },
   ];
   const markup = renderPopover({
     draftServiceTier: "fast",
+    initialStep: "speed",
     models: [makeModel({ serviceTiers })],
     serviceTiers,
   });
 
-  assert.match(markup, /Output speed/);
+  assert.match(markup, /<span>Output speed<\/span>/);
   assert.match(markup, /Standard/);
   assert.match(markup, /快速/);
-  assert.match(markup, /优先生成输出/);
   assert.match(markup, /极速/);
-  assert.match(markup, /最快可用输出/);
-  assert.match(markup, /aria-label="快速：优先生成输出"/);
+  assert.doesNotMatch(markup, /优先生成输出/);
+  assert.doesNotMatch(markup, /最快可用输出/);
+  assert.doesNotMatch(markup, /Use Provider default speed/);
+  assert.match(markup, /aria-checked="true"[^>]*>[\s\S]*快速/);
 });
 
 test("run config popover hides output speed when the model has no service tiers", () => {
-  const markup = renderPopover({ serviceTiers: [] });
+  const markup = renderPopover({ initialStep: "reasoning", serviceTiers: [] });
 
-  assert.doesNotMatch(markup, /Output speed/);
+  assert.doesNotMatch(markup, /aria-label="Output speed"/);
+  assert.equal(
+    nextRunConfigStepAfterReasoning([]),
+    "reasoning",
+  );
+});
+
+test("run config step order moves provider to model to reasoning to speed and back", () => {
+  assert.equal(nextRunConfigStepAfterReasoning([]), "reasoning");
+  assert.equal(
+    nextRunConfigStepAfterReasoning([{ id: "priority", name: "快速", description: "" }]),
+    "speed",
+  );
+  assert.equal(previousRunConfigStep("model"), "provider");
+  assert.equal(previousRunConfigStep("reasoning"), "model");
+  assert.equal(previousRunConfigStep("speed"), "reasoning");
+});
+
+test("run config popover renders a back button outside the provider step", () => {
+  const providerStep = renderPopover();
+  const modelStep = renderPopover({ initialStep: "model" });
+
+  assert.doesNotMatch(providerStep, /run-config-back/);
+  assert.match(modelStep, /class="run-config-back"/);
+  assert.match(modelStep, /aria-label="Back"/);
 });
 
 test("run config trigger resolves inherited provider default with catalog", () => {
@@ -184,11 +256,7 @@ test("run config trigger appends the active server speed label", () => {
         makeModel({
           modelProvider: "openai",
           serviceTiers: [
-            {
-              id: "priority",
-              name: "快速",
-              description: "更快返回输出",
-            },
+            { id: "priority", name: "快速", description: "更快返回输出" },
           ],
         }),
       ]}
@@ -224,24 +292,15 @@ test("run config trigger is disabled and reports progress while applying", () =>
   assert.match(markup, /disabled=""/);
 });
 
-test("run config renders provider headings inside one continuous model candidate group", () => {
-  const markup = renderPopover({ models: [
-    makeModel({ modelProvider: "provider-a", model: "same", id: "a" }),
-    makeModel({ modelProvider: "provider-b", model: "same", id: "b" }),
-  ] });
-  assert.match(markup, /<h4>provider-a<\/h4>/);
-  assert.match(markup, /<h4>provider-b<\/h4>/);
-  assert.equal((markup.match(/aria-label="Model"/g) ?? []).length, 1);
-  assert.equal((markup.match(/class="run-config-provider-group"/g) ?? []).length, 2);
-});
-
-test("run config popover marks configured provider models", () => {
+test("run config popover marks configured provider models without their description", () => {
   const markup = renderPopover({
+    initialStep: "model",
     models: [
       makeModel({
         id: "configured:corp:corp-model",
         model: "corp-model",
         displayName: "corp-model",
+        modelProvider: null,
         description: "当前配置中的模型 · Corp Gateway",
         configured: true,
       }),
@@ -251,16 +310,18 @@ test("run config popover marks configured provider models", () => {
 
   assert.match(markup, /corp-model/);
   assert.match(markup, /Configured/);
-  assert.match(markup, /当前配置中的模型 · Corp Gateway/);
+  assert.doesNotMatch(markup, /当前配置中的模型 · Corp Gateway/);
 });
 
 test("run config popover marks current models missing from model list", () => {
   const markup = renderPopover({
+    initialStep: "model",
     models: [
       makeModel({
         id: "current:thread-model",
         model: "thread-model",
         displayName: "thread-model",
+        modelProvider: null,
         description: "当前 thread 的模型，未出现在 model/list",
         current: true,
         isDefault: false,
@@ -271,18 +332,20 @@ test("run config popover marks current models missing from model list", () => {
 
   assert.match(markup, /thread-model/);
   assert.match(markup, /Current/);
-  assert.match(markup, /当前 thread 的模型，未出现在 model\/list/);
+  assert.doesNotMatch(markup, /当前 thread 的模型，未出现在 model\/list/);
 });
 
 test("run config popover keeps current-only models from being applied", () => {
   const markup = renderPopover({
     canApply: false,
     hasChanged: false,
+    initialStep: "model",
     models: [
       makeModel({
         id: "current:thread-model",
         model: "thread-model",
         displayName: "thread-model",
+        modelProvider: null,
         description: "当前 thread 的模型，未出现在 model/list",
         current: true,
         supportedReasoningEfforts: [],
@@ -327,17 +390,12 @@ test("run config popover allows applying while a turn is running", () => {
   const activeThread = makeThread({
     lifecycleStatus: { type: "active", activeFlags: ["running"] },
   });
-  const markup = renderPopover({
-    canApply: true,
-    disabled: false,
-    fallbackMessage: "已回退到该模型默认 reasoning",
-  });
+  const markup = renderPopover({ canApply: true, disabled: false });
   const panelsSource = readFileSync(
     new URL("./Panels.tsx", import.meta.url),
     "utf8",
   );
 
-  assert.match(markup, /已回退到该模型默认 reasoning/);
   assert.doesNotMatch(markup, /当前 turn 正在运行，结束后可应用切换/);
   assert.match(markup, /<button type="button" class="primary">Apply<\/button>/);
   assert.equal(
@@ -361,10 +419,7 @@ test("run config popover allows applying while a turn is running", () => {
 });
 
 test("run config popover still disables apply while sending a message", () => {
-  const markup = renderPopover({
-    canApply: false,
-    disabled: true,
-  });
+  const markup = renderPopover({ canApply: false, disabled: true });
 
   assert.match(markup, /Sending a message\. Apply changes when it finishes\./);
   assert.match(markup, /disabled="">Apply/);
@@ -415,10 +470,7 @@ test("run config controller owns the only renderer model catalog request", () =>
 });
 
 test("run config popover reports an Apply already in progress", () => {
-  const markup = renderPopover({
-    canApply: false,
-    isApplying: true,
-  });
+  const markup = renderPopover({ canApply: false, isApplying: true });
 
   assert.match(markup, /Applying run configuration/);
   assert.doesNotMatch(markup, /Sending a message/);
@@ -427,13 +479,7 @@ test("run config popover reports an Apply already in progress", () => {
 
 test("run config apply rejects unsupported service tiers", () => {
   const model = makeModel({
-    serviceTiers: [
-      {
-        id: "priority",
-        name: "快速",
-        description: "更快返回输出",
-      },
-    ],
+    serviceTiers: [{ id: "priority", name: "快速", description: "更快返回输出" }],
   });
 
   assert.equal(
@@ -456,4 +502,12 @@ test("run config apply rejects unsupported service tiers", () => {
     }),
     true,
   );
+});
+
+test("run config picker styles keep the stepped list compact and drop description styles", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.run-config-back\s*\{/);
+  assert.doesNotMatch(css, /\.run-config-model-description/);
+  assert.doesNotMatch(css, /\.run-config-model-effort/);
+  assert.doesNotMatch(css, /\.run-config-provider-group/);
 });
