@@ -2306,3 +2306,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - SCM sia/cp/morpheus_control_svc 1.0.0.115（1b3b5d5）build_ok → TCE 工单 440657590（default 221149752）finished 2026-12-24T17:46:44Z（tce_auto 自动确认 step 1359570892）；cluster repo_info 1.0.0.115；2 pod Running：dp-a39ecf76ae-77fd5c95fc-tb22l / -fg7ft。线上 /morpheus/ 302、/api/env 401、/api/instances/x/thread 401（session 路由存在）。
 - RDS：0011 工单 122605156 执行报 Error 1060 Duplicate column name 'last_active_at'（该列已存在，即 0011 之前已生效/已加）；0012 工单 122605166 执行成功，DESC 确认 home_key/spawn_id/app_id/profile_name 索引 MUL。
 - 在途：T68-6（owner_dev，fix/t68-p3-cleanup，工作区 18 文件改动进行中）。
+
+## 2026-12-25 01:55 重打 DMG（含 quarantine 修复 + T67），复制到 Desktop；T68-8 派发
+- canonical source_workspace main 72dd85514e 跑 `pnpm --dir apps/root-worker-prototype package:mac`（cargo release ~6min + electron-packager + dmg）EXIT=0；dist-app/Root Worker Prototype-arm64.dmg 219MB；hdiutil verify VALID；codesign --verify --deep --strict 通过；seed capsule releaseId sha256:769456e7…，sourceCommit 72dd85514e；sha256 ed95f55f2f469db541221858f68d160eec2d65ce90fcb1986772a59fd733d4fe；已复制 ~/Desktop/Root Worker Prototype-arm64.dmg。
+- 派 T68-8（owner_control_web，a50f8f54…，fix/t68-control-p3-docs，基线 1b3b5d5）：README idle/迁移清单 0010-0012 对齐、oauth_callback 日志清洗、无队列模式 worker reconcile_once、username_from_token/connect_ticket wsUrl 注释说明。
+- 在途：T68-6（owner_dev）、T68-8（owner_control_web）。
