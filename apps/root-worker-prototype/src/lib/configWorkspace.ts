@@ -418,12 +418,15 @@ export function validateWorkspaceDraft(
           if (!original?.editableFields?.includes(key as ConfigWorkspaceProviderPatchField)) errors.push(configT("readonly"));
           continue;
         }
-        if (change.value || !["name", "baseUrl"].includes(key) || !original?.editableFields?.includes(key as "name" | "baseUrl")) errors.push(configT("readonly"));
+        if (change.value || !["name", "baseUrl", "wireApi"].includes(key) || !original?.editableFields?.includes(key as "name" | "baseUrl" | "wireApi")) errors.push(configT("readonly"));
         if (value === null) continue;
         if (typeof value !== "string") { errors.push(configT("readonly")); continue; }
         if (key === "name" && !value.trim()) errors.push(configT("providerDisplayNameIsRequired"));
         if (key === "baseUrl" && !isValidProviderBaseUrl(value)) {
           errors.push(configT("providerBaseUrlMustBeHttpsWithoutCredentialsOrQueryParameters"));
+        }
+        if (key === "wireApi" && !["responses", "chat_completions", "azure_chat_completions"].includes(value)) {
+          errors.push(configT("providerWireApiInvalid"));
         }
       }
       if (!change.value) continue;

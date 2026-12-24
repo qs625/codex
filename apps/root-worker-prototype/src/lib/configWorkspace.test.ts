@@ -81,6 +81,14 @@ test("advanced provider patches preserve references, distinguish clear from unto
   assert.ok(validateWorkspaceDraft(original, draft).length > 0);
   draft.providers["provider:one"]!.patch = { envKey: "SECRET_KEY" };
   assert.ok(validateWorkspaceDraft(original, draft).length > 0);
+  // `wireApi` is a protocol selector: patchable only when the row exposes it,
+  // and only with a protocol the runtime understands.
+  draft.providers["provider:one"]!.patch = { wireApi: "responses" };
+  assert.ok(validateWorkspaceDraft(original, draft).length > 0);
+  original.providers[0]!.editableFields = ["name", "baseUrl", "wireApi"];
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  draft.providers["provider:one"]!.patch = { wireApi: "chat" };
+  assert.ok(validateWorkspaceDraft(original, draft).length > 0);
   draft.providers["provider:one"]!.patch = {};
   assert.equal(buildWorkspaceWrite("user", original, draft), null);
 });

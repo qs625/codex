@@ -1206,6 +1206,31 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
     }
 
     #[tokio::test]
+    async fn workspace_advanced_provider_exposes_wire_api_but_not_secret_editors() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceProviderPatchField, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
+        let temp = tempfile::tempdir()?;
+        std::fs::write(temp.path().join("config.toml"), r#"
+[model_providers.deepseek]
+name = "DeepSeek"
+base_url = "https://api.deepseek.test/v1"
+wire_api = "chat_completions"
+experimental_bearer_token = "r332-write-only-fixture-token"
+"#)?;
+        let (processor, _) = test_processor(&temp)?;
+        let response = processor.workspace_read(ConfigWorkspaceReadParams {
+            thread_id: None, scope: ConfigWorkspaceScope::User,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+        let row = response.providers.iter().find(|provider| provider.id == "deepseek").unwrap();
+        // The protocol selector is a non-secret field: it stays visible and
+        // editable even though the provider is "advanced" (inline token).
+        assert_eq!(row.wire_api.as_deref(), Some("chat_completions"));
+        assert!(row.editable_fields.contains(&ConfigWorkspaceProviderPatchField::WireApi));
+        assert!(row.editable_fields.contains(&ConfigWorkspaceProviderPatchField::Name));
+        assert!(row.editable_fields.contains(&ConfigWorkspaceProviderPatchField::BaseUrl));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn workspace_user_target_remains_base_with_profile_or_explicit_override() -> anyhow::Result<()> {
         use app_server_protocol::{ConfigWorkspaceReadParams, ConfigWorkspaceScope, ConfigWorkspaceWriteParams};
         for profile in [None, Some("work")] {

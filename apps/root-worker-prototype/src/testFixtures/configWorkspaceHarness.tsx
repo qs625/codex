@@ -129,7 +129,8 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
         { id: "traex", name: "Traex", baseUrl: "https://traex.test/v1", wireApi: "responses", envKey: null, origin, readonlyReason: null,
           editableFields: ["id", "name", "baseUrl", "wireApi", "envKey"] as ConfigWorkspaceProviderPatchField[] },
       ] : []),
-      { id: "advanced", name: "Advanced", baseUrl: "https://advanced.test/v1", wireApi: null, envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file.", editableFields: ["name", "baseUrl"] },
+      { id: "advanced", name: "Advanced", baseUrl: "https://advanced.test/v1", wireApi: "chat_completions", envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file.", editableFields: ["name", "baseUrl", "wireApi"] },
+      { id: "locked", name: "Locked", baseUrl: "https://locked.test/v1", wireApi: "azure_chat_completions", envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file.", editableFields: ["name", "baseUrl"] },
     ],
     compactPreview: compactSource === "error" ? null : {
       source: compactSource === "file" ? "userFile" : "builtIn",
