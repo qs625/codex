@@ -9007,6 +9007,33 @@ fn hook_input_text_strips_only_the_client_envelope() {
 }
 
 #[tokio::test]
+async fn queue_model_observed_display_event_caps_one_item_history() {
+    let (sess, _tc, _rx) = make_session_and_context_with_rx().await;
+    for index in 0..80 {
+        sess.queue_model_observed_display_event(
+            "cmd-1".to_string(),
+            EventMsg::Warning(WarningEvent {
+                message: format!("notification {index}"),
+            }),
+        )
+        .await;
+    }
+    let pending = sess.model_observed_display_events.lock().await;
+    let events = pending.get("cmd-1").expect("deferred events kept");
+    assert_eq!(events.len(), 64, "one item's deferred events stay bounded");
+    let first = match &events[0] {
+        EventMsg::Warning(warning) => warning.message.as_str(),
+        other => panic!("unexpected event: {other:?}"),
+    };
+    let last = match &events[63] {
+        EventMsg::Warning(warning) => warning.message.as_str(),
+        other => panic!("unexpected event: {other:?}"),
+    };
+    assert_eq!(first, "notification 16", "oldest events are dropped first");
+    assert_eq!(last, "notification 79", "the newest event survives");
+}
+
+#[tokio::test]
 async fn aborting_turn_discards_deferred_model_observed_display_events() {
     let (sess, tc, _rx) = make_session_and_context_with_rx().await;
     sess.spawn_task(

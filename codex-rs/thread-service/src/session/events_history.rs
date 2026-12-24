@@ -14,6 +14,10 @@ use protocol::protocol::InjectedContextEnvelope;
 const MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
 /// Upper bound on deferred model-observed display events kept per session.
 const MAX_MODEL_OBSERVED_DISPLAY_EVENTS: usize = 256;
+/// Upper bound on deferred display events kept for one item id. A single
+/// item normally has a handful of notifications; a stuck producer must not
+/// grow one entry's Vec without bound.
+const MAX_MODEL_OBSERVED_DISPLAY_EVENTS_PER_ITEM: usize = 64;
 
 enum DisplayRolloutAppend<'a> {
     Borrowed(&'a [RolloutItem]),
@@ -3376,7 +3380,14 @@ impl Session {
                 pending.remove(&evicted);
             }
         }
-        pending.entry(item_id).or_default().push(event);
+        let events = pending.entry(item_id).or_default();
+        if events.len() >= MAX_MODEL_OBSERVED_DISPLAY_EVENTS_PER_ITEM {
+            // Keep the most recent notifications; the item's terminal event
+            // arrives last and must survive.
+            let excess = events.len() + 1 - MAX_MODEL_OBSERVED_DISPLAY_EVENTS_PER_ITEM;
+            events.drain(..excess);
+        }
+        events.push(event);
     }
 
     /// Drop deferred display events whose pending input was discarded (turn
