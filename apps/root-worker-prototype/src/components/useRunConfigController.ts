@@ -101,14 +101,14 @@ export function createRunConfigController({
 /// `model/list` that arrives while the instance is still resuming can observe
 /// that fallback. Re-list a few times instead of leaving the picker stuck on
 /// one model.
-export const DEGRADED_CATALOG_RETRY_DELAYS_MS: readonly number[] = [
+const DEGRADED_CATALOG_RETRY_DELAYS_MS: readonly number[] = [
   800, 1600, 3200, 6400,
 ];
 
 /// True when the response carries no real catalog entry: only configured
 /// fallback models (or nothing at all). Such a list is the app-server's
 /// degraded state, not the provider catalog.
-export function isDegradedModelCatalog(models: RunModel[]) {
+function isDegradedModelCatalog(models: RunModel[]) {
   return models.every((model) => model.configured || model.current);
 }
 

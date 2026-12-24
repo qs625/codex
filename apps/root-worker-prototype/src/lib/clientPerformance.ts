@@ -143,6 +143,9 @@ export function createOutputSummary(now = () => performance.now(), emit: (value:
 export const outputSummary = captureSummary ? createOutputSummary() : null;
 let remainingOutputRecords = 256;
 const outputItems = CLIENT_OUTPUT_TRACE_ENABLED ? new Set<string>() : null;
+// Bounded so an opt-in trace of a very long session cannot grow forever: once
+// the record budget is spent (or the set hits the cap) tracking resets.
+const MAX_TRACKED_OUTPUT_ITEMS = 512;
 
 export function traceClientOutput(
   boundary: "delta_ingress" | "completion_ingress" | "visible_layout_commit",
@@ -150,9 +153,14 @@ export function traceClientOutput(
   textLength: number,
 ): void {
   if (!CLIENT_OUTPUT_TRACE_ENABLED || remainingOutputRecords === 0) return;
-  if (boundary === "delta_ingress") outputItems?.add(itemId);
-  else if (!outputItems?.has(itemId)) return;
+  if (boundary === "delta_ingress") {
+    if (outputItems && outputItems.size >= MAX_TRACKED_OUTPUT_ITEMS) {
+      outputItems.clear();
+    }
+    outputItems?.add(itemId);
+  } else if (!outputItems?.has(itemId)) return;
   remainingOutputRecords--;
+  if (remainingOutputRecords === 0) outputItems?.clear();
   try {
     const record = {
       operation: "stream_output",

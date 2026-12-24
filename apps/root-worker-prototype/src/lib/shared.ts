@@ -18,6 +18,13 @@ export function displayUiError(error: unknown) {
   return error instanceof UiError ? error.displayMessage() : toErrorMessage(error);
 }
 
+/// Exhaustiveness guard for discriminated unions: reaching it means a new
+/// variant was added without handling it. `label` keeps the diagnostic
+/// specific to the caller (e.g. "structured context variant").
+export function assertNever(value: never, label = "value"): never {
+  throw new Error(`Unhandled ${label}: ${JSON.stringify(value)}`);
+}
+
 export function isThreadNotFoundError(message: string) {
   return /thread\s+[0-9a-f-]+\s+not found/i.test(message);
 }

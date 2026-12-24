@@ -57,8 +57,14 @@ export function createThreadGoalController({
         return;
       }
       updateGoal(threadId, response.goal);
-    } catch {
-      updateGoal(threadId, null);
+    } catch (error) {
+      // A failed read is not evidence that the goal is gone: keep whatever the
+      // thread already showed (a transient IPC failure used to blank the goal
+      // strip). The authoritative "no goal" case is a successful `null`.
+      if (getSelectedThreadId() !== threadId) {
+        return;
+      }
+      setActionError(threadId, formatError(error));
     }
   };
 

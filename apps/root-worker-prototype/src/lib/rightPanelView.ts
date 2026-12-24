@@ -100,6 +100,8 @@ export function readStoredRightPanelView(
   }
 }
 
+// Test seam: the App persists the per-thread view state instead, so this
+// legacy single-view writer is only exercised by rightPanelView.test.ts.
 export function storeRightPanelView(
   view: RightPanelView,
   storage: PanelViewStorage | null | undefined = readBrowserLocalStorage(),

@@ -1051,11 +1051,10 @@ test("right panel caches only time-independent prop projections", () => {
 
   assertMatches(viewModelSource, [
     /const todoStats = useMemo\(\(\) => buildTodoStats\(todoItems\), \[todoItems\]\);/,
-    /const threadAnalysis = buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*\);/,
+    /const threadAnalysis = useMemo\([\s\S]*buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*\)/,
   ]);
   // Workflows are retired: the panel no longer builds a workflow view model.
   assert.doesNotMatch(viewModelSource, /buildWorkflowPanelViewModel/);
-  assert.doesNotMatch(viewModelSource, /const threadAnalysis = useMemo/);
   assert.equal(todoBuilderSource.match(/for \(/g)?.length, 1);
   assertDoesNotMatchAny(todoBuilderSource, [
     /\.filter\(/,
@@ -3893,7 +3892,7 @@ test("thread analysis live commands tick a clock while a young command is runnin
   assert.match(source, /hasYoungRunningCommandExecution\(thread, Date\.now\(\)\)/);
   assert.match(
     source,
-    /const threadAnalysis = buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*liveCommandClockEnabled \? \{ now: liveCommandNowMs \} : undefined,[\s\S]*\);/,
+    /const threadAnalysis = useMemo\([\s\S]*buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*liveCommandClockEnabled \? \{ now: liveCommandNowMs \} : undefined,[\s\S]*\)/,
   );
   const hookSource = readFileSync(
     new URL("./useLiveCommandNowMs.ts", import.meta.url),

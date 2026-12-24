@@ -209,6 +209,14 @@ export function createThreadSubscriptionCoordinator(
       gate.releaseAll();
     },
     forget(threadId) {
+      // The removed marker only has to survive until a thread with that id is
+      // gone for good; cap the set so a long session cannot grow it without
+      // bound. Evict the oldest marker (Set keeps insertion order), never the
+      // whole set, so a fresh removal is always honored.
+      if (!removed.has(threadId) && removed.size >= 512) {
+        const oldest = removed.values().next().value;
+        if (oldest !== undefined) removed.delete(oldest);
+      }
       removed.add(threadId);
       gate.cancel(threadId);
       inFlight.delete(threadId);

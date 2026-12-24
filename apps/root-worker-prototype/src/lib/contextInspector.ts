@@ -4,7 +4,7 @@ import type {
   ThreadItem,
 } from "../types";
 import { initText } from "../i18n/catalogs/initContext";
-import { isRecord, readBrowserLocalStorage } from "./shared";
+import { assertNever, isRecord, readBrowserLocalStorage } from "./shared";
 
 type ContextSectionPresentation = {
   kind: InitContextStructured["type"] | "exact";
@@ -354,7 +354,7 @@ export function reduceContextInspectorUiState(
       };
     }
     default:
-      return assertNever(action);
+      return assertNever(action, "context inspector action");
   }
 }
 
@@ -540,8 +540,4 @@ function presentationCopy(
 
 function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
-}
-
-function assertNever(value: never): never {
-  throw new Error(`Unhandled context inspector value: ${String(value)}`);
 }

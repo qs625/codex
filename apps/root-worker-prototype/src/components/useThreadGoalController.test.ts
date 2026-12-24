@@ -163,7 +163,7 @@ test("pending goal set and clear consume only their captured draft, preserving l
   }
 });
 
-test("refresh applies only selected successes but preserves unfenced failure cleanup", async () => {
+test("refresh applies only selected successes and keeps the goal on a failed read", async () => {
   const first = deferred<{ goal: ThreadGoal | null }>();
   const second = deferred<{ goal: ThreadGoal | null }>();
   const requests = [first, second];
@@ -177,12 +177,16 @@ test("refresh applies only selected successes but preserves unfenced failure cle
   await staleSuccess;
   assert.equal(harness.goals.has("thread-a"), false);
 
+  // Seed a goal, then let a refresh fail: a transient read error must not
+  // blank the goal strip (only a successful `null` means "no goal").
+  harness.select("thread-a");
+  harness.goals.set("thread-a", goal("thread-a"));
   const staleFailure = harness.controller.refresh("thread-a");
   second.reject(new Error("offline"));
   await staleFailure;
-  assert.equal(harness.goals.get("thread-a"), null);
-  assert.equal(harness.actions.get("thread-a"), null);
-  assert.equal(harness.errors.get("thread-a"), null);
+  assert.equal(harness.goals.get("thread-a")?.objective, "Goal for thread-a");
+  assert.equal(harness.actions.get("thread-a"), undefined);
+  assert.equal(harness.errors.get("thread-a"), "offline");
 });
 
 test("set command preserves pending, update, draft, and final cleanup ordering", async () => {

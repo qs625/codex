@@ -11,6 +11,8 @@ export function terminalEventMatchesThread(
   return (event.threadId ?? null) === (threadId ?? null);
 }
 
+// Test seam: production code derives the terminal bucket inline; kept exported
+// for terminalPanelThreadBinding.test.ts.
 export function terminalBucketKey(threadId: string | null | undefined): string {
   return typeof threadId === "string" && threadId.length > 0
     ? threadId
