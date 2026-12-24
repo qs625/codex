@@ -52,6 +52,13 @@ test("Provider details list every provider's live catalog and fold configured en
     assert.equal(await firstRow.getAttribute("data-provider"), "traex");
     assert.match(await firstRow.innerText(), /DeepSeek-V4\.1-Flash-1214/);
     assert.match(await firstRow.innerText(), /Catalog/);
+    // Catalog rows surface the backend's context window facts instead of only
+    // an empty "Default" placeholder input.
+    assert.match(await firstRow.innerText(), /Default 500K/);
+    assert.equal(
+      await firstRow.locator(".config-provider-model-hint").innerText(),
+      "Default 500K",
+    );
     // Switching provider shows that provider's catalog rows too, and a
     // configured entry for the same (provider, model) stays one Override row.
     await page.locator('[data-provider-id="second"] > button').click();
@@ -62,6 +69,16 @@ test("Provider details list every provider's live catalog and fold configured en
     assert.equal(await override.count(), 1);
     assert.match(await override.innerText(), /Override/);
     assert.equal(await override.locator('input[type="number"]').inputValue(), "64000");
+    assert.equal(
+      await override.locator(".config-provider-model-hint").innerText(),
+      "Override 64K",
+    );
+    // A catalog row whose default and max differ shows both values.
+    const liveRow = secondRows.filter({ hasText: "ep-live-model" });
+    assert.equal(
+      await liveRow.locator(".config-provider-model-hint").innerText(),
+      "Default 128K · max 1M",
+    );
     // The custom provider's configured-only row is still listed.
     await page.locator('[data-provider-id="custom"] > button').click();
     const customRows = page.locator(".config-provider-models .config-provider-model-row");

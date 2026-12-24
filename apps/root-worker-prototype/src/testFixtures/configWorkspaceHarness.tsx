@@ -105,7 +105,7 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
         { index: null, model: "DeepSeek-V4.1-Flash-1214", provider: "traex", source: "catalog" as const,
           catalogContextWindow: 500_000, catalogMaxContextWindow: 500_000, contextWindow: null, readonlyReason: null },
         { index: null, model: "ep-live-model", provider: "second", source: "catalog" as const,
-          catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000, contextWindow: null, readonlyReason: null },
+          catalogContextWindow: 128_000, catalogMaxContextWindow: 1_000_000, contextWindow: null, readonlyReason: null },
         { index: 1, model: "configured-override", provider: "second", source: "override" as const,
           catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000, contextWindow: 64_000, readonlyReason: null },
       ] : []),

@@ -94,6 +94,9 @@
 .config-provider-source .config-open-file { width: 24px; height: 24px; border: 0; background: transparent; }
 .config-provider-detail .config-workspace-field { grid-template-columns: 120px minmax(0, 1fr); gap: 12px; margin-bottom: 9px; }
 .config-provider-detail .config-workspace-field input, .config-provider-detail .config-workspace-field select { min-height: 30px; }
+.config-provider-key-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.config-provider-key-control input { flex: 1 1 auto; min-width: 0; }
+.config-provider-key-clear { flex: 0 0 auto; white-space: nowrap; font-size: 12px; }
 .config-provider-facts { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; margin: 0 0 20px; }
 .config-provider-facts dd { margin: 0; }
 .config-provider-facts dt, .config-provider-facts dd { padding: 8px 0; border-bottom: 1px solid #edf0f3; }
@@ -125,6 +128,7 @@
 .config-provider-badge-catalog { color: #667085; }
 .config-provider-badge-override { color: #155eef; }
 .config-provider-model-actions { display: flex; justify-content: flex-end; align-items: center; padding-top: 22px; }
+.config-provider-model-hint { display: block; color: #666; font-size: 11px; line-height: 1.5; padding-top: 3px; }
 .config-provider-model-row-removed { opacity: .6; }
 .config-provider-models-more { margin: 6px 0 0; }
 .config-provider-models-more > summary { cursor: pointer; font-size: 12px; color: #155eef; padding: 4px 0; }

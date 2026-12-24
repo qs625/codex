@@ -14,6 +14,7 @@ import type {
   RunModel,
 } from "../types";
 import { getRunModelLabel } from "./runConfig";
+import { formatTokenCount } from "./shared";
 
 /// Draft for one `model_options` row (existing or new manual entry).
 ///
@@ -248,6 +249,28 @@ export function parseContextInput(raw: string): number | null | "invalid" {
 export function contextLimitError(effectiveMax: number | null | undefined, value: number): string | null {
   if (effectiveMax != null && value > effectiveMax) return configT("contextWindowMustBeAtMost", { value: effectiveMax });
   return null;
+}
+
+/// Read-only hint shown under a catalog model's context-window input: the
+/// catalog default (or the current override) plus the effective max when the
+/// two differ. `overrideInput` is the raw draft string; `null` means no
+/// override. Manual rows have no catalog facts and return `null`.
+export function modelContextHint(
+  row: Pick<ConfigWorkspaceModelOption, "source" | "catalogContextWindow" | "catalogMaxContextWindow"> | null | undefined,
+  overrideInput: string | null | undefined,
+): string | null {
+  if (!row || !isCatalogRow(row)) return null;
+  const max = row.catalogMaxContextWindow ?? null;
+  const maxSuffix = max != null && max !== row.catalogContextWindow
+    ? ` · ${configT("modelContextLimit", { value: formatTokenCount(max) })}`
+    : "";
+  const raw = (overrideInput ?? "").trim();
+  if (raw) {
+    const parsed = parseContextInput(raw);
+    const shown = typeof parsed === "number" ? formatTokenCount(parsed) : raw;
+    return `${configT("modelContextOverride", { value: shown })}${maxSuffix}`;
+  }
+  return `${configT("modelContextDefault", { value: formatTokenCount(row.catalogContextWindow) })}${maxSuffix}`;
 }
 
 /// Normalize a provider field value to its wire form. Integer retry fields keep
