@@ -6425,7 +6425,6 @@ dependencies = [
  "openai-files-api",
  "pretty_assertions",
  "protocol",
- "regex-lite",
  "rmcp",
  "rmcp-client",
  "serde",

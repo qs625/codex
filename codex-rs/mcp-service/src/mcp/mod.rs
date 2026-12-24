@@ -64,7 +64,7 @@ pub async fn read_mcp_resource(
     .await;
     let (tx_event, rx_event) = unbounded();
     drop(rx_event);
-    let (manager, cancel_token) = McpConnectionManager::new(
+    let (mut manager, _cancel_token) = McpConnectionManager::new(
         &mcp_servers,
         /*thread_id*/ None,
         config.mcp_oauth_credentials_store_mode,
@@ -89,7 +89,9 @@ pub async fn read_mcp_resource(
             },
         )
         .await;
-    cancel_token.cancel();
+    manager
+        .shutdown(mcp_service_api::McpChildShutdownReason::ConnectorProbe)
+        .await;
     result
 }
 
@@ -127,7 +129,7 @@ pub async fn collect_mcp_server_status_snapshot_with_detail(
     let (tx_event, rx_event) = unbounded();
     drop(rx_event);
 
-    let (mcp_connection_manager, cancel_token) = McpConnectionManager::new(
+    let (mut mcp_connection_manager, _cancel_token) = McpConnectionManager::new(
         &mcp_servers,
         /*thread_id*/ None,
         config.mcp_oauth_credentials_store_mode,
@@ -151,7 +153,9 @@ pub async fn collect_mcp_server_status_snapshot_with_detail(
     )
     .await;
 
-    cancel_token.cancel();
+    mcp_connection_manager
+        .shutdown(mcp_service_api::McpChildShutdownReason::ConnectorProbe)
+        .await;
 
     snapshot
 }

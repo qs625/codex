@@ -290,9 +290,9 @@ impl MessageProcessor {
         let name = client_info.name;
         let version = client_info.version;
         let user_agent_suffix = format!("{name}; {version}");
-        if let Ok(mut suffix) = USER_AGENT_SUFFIX.lock() {
-            *suffix = Some(user_agent_suffix);
-        }
+        *USER_AGENT_SUFFIX
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(user_agent_suffix);
 
         let server_info = Implementation {
             name: "morpheus-mcp-server".to_string(),

@@ -92,9 +92,8 @@ struct ServiceMcpSkillDependencyHost<'a> {
 impl McpSkillDependencyHost for ServiceMcpSkillDependencyHost<'_> {
     fn configured_servers<'a>(
         &'a self,
-        config: &'a config_service::Config,
+        _config: &'a config_service::Config,
     ) -> McpRuntimeFuture<'a, HashMap<String, config_types::McpServerConfig>> {
-        let _ = config;
         self.session.configured_mcp_servers()
     }
 

@@ -3406,3 +3406,28 @@ async fn ready_server_instructions_skips_still_initializing_servers() {
         vec![("ready".to_string(), "r".to_string())]
     );
 }
+
+#[test]
+fn paginated_next_cursor_rejects_duplicate_and_over_limit() {
+    assert_eq!(
+        paginated_next_cursor("resources/list", 1, None, None).unwrap(),
+        None::<String>
+    );
+    assert_eq!(
+        paginated_next_cursor("resources/list", 1, None, Some("next".to_string())).unwrap(),
+        Some("next".to_string())
+    );
+    let duplicate =
+        paginated_next_cursor("resources/list", 2, Some("same"), Some("same".to_string()))
+            .expect_err("duplicate cursor must be rejected");
+    assert!(duplicate.to_string().contains("duplicate cursor"));
+
+    let over_limit = paginated_next_cursor(
+        "resources/templates/list",
+        MAX_RESOURCE_LIST_PAGES,
+        Some("previous"),
+        Some("fresh".to_string()),
+    )
+    .expect_err("listing past the page cap must be rejected");
+    assert!(over_limit.to_string().contains("exceeded"));
+}

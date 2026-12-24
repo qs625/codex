@@ -581,11 +581,13 @@ fn resolve_bearer_token(
 }
 
 fn validate_mcp_server_name(server_name: &str) -> Result<()> {
-    let re = regex_lite::Regex::new(r"^[a-zA-Z0-9_-]+$")?;
-    if !re.is_match(server_name) {
+    let valid = !server_name.is_empty()
+        && server_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !valid {
         return Err(anyhow!(
-            "Invalid MCP server name '{server_name}': must match pattern {pattern}",
-            pattern = re.as_str()
+            "Invalid MCP server name '{server_name}': must match pattern ^[a-zA-Z0-9_-]+$"
         ));
     }
     Ok(())
@@ -600,10 +602,9 @@ fn mcp_input_extensions(has_input_sink: bool) -> Option<rmcp::model::ExtensionCa
     }
     let mut extensions = rmcp::model::ExtensionCapabilities::new();
     let capabilities = protocol::mcp_input::McpInputCapabilities::default();
-    let value = serde_json::to_value(&capabilities)
-        .expect("MCP input capabilities must serialize to a JSON object");
+    let value = serde_json::to_value(&capabilities).ok()?;
     let serde_json::Value::Object(map) = value else {
-        panic!("MCP input capabilities must serialize to a JSON object");
+        return None;
     };
     extensions.insert(protocol::mcp_input::MCP_INPUT_EXTENSION.to_string(), map);
     Some(extensions)
@@ -615,8 +616,7 @@ fn mcp_input_extensions(has_input_sink: bool) -> Option<rmcp::model::ExtensionCa
 /// receive pushes), unlike a tool-call connection which advertises it only when
 /// it has an input sink.
 pub(crate) fn push_channel_client_capabilities() -> rmcp::model::ExtensionCapabilities {
-    mcp_input_extensions(/*has_input_sink*/ true)
-        .expect("push channel always declares the mcp-input extension")
+    mcp_input_extensions(/*has_input_sink*/ true).unwrap_or_default()
 }
 
 /// Derive the structured provenance `source` for a server-pushed input from the
@@ -938,6 +938,25 @@ mod tests {
             .unwrap()
             .clone()
         );
+    }
+
+    #[test]
+    fn validate_mcp_server_name_accepts_ascii_alnum_underscore_and_dash() {
+        for valid in ["a", "docs", "my-server_2", "ABC_123-xyz"] {
+            assert!(
+                validate_mcp_server_name(valid).is_ok(),
+                "{valid} must be a valid MCP server name"
+            );
+        }
+        for invalid in ["", "has space", "dot.name", "slash/name", "emoji-😀", "中文"] {
+            let error = validate_mcp_server_name(invalid)
+                .expect_err("invalid name must be rejected")
+                .to_string();
+            assert!(
+                error.contains("Invalid MCP server name"),
+                "unexpected error for {invalid:?}: {error}"
+            );
+        }
     }
 
     struct LocalServer {

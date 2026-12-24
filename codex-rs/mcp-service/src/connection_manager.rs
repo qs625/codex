@@ -31,6 +31,12 @@ use anyhow::Result;
 /// The budget is refilled only by an explicit re-auth signal, never by
 /// `catalog()` cadence.
 const AUTH_RECOVERY_RELAUNCH_BUDGET: u32 = 1;
+/// Hard cap on paginated `resources/list` / `resources/templates/list` rounds.
+///
+/// A misbehaving server that keeps returning a fresh cursor would otherwise
+/// loop forever and grow the collected list without bound. Hitting the cap is
+/// reported as an error for that server rather than silently truncating.
+const MAX_RESOURCE_LIST_PAGES: usize = 1000;
 use anyhow::anyhow;
 use async_channel::Sender;
 use config_types::Constrained;
@@ -588,7 +594,7 @@ impl ServerEntry {
     /// Returns `true` when a live child was released.
     #[expect(
         clippy::await_holding_invalid_type,
-        reason = "restart guard must serialize release against concurrent startup, so it is held across the state lock"
+        reason = "restart guard must serialize taking the client against concurrent startup, so it is held across the state lock (but not across catalog refresh or shutdown)"
     )]
     async fn release_if_idle(&self, idle: Duration, threshold: Duration) -> bool {
         // A just-restarted child cannot have been idle longer than it has
@@ -608,8 +614,11 @@ impl ServerEntry {
         if self.in_flight.load(std::sync::atomic::Ordering::Acquire) > 0 {
             return false;
         }
-        let _restart = self.restart.lock().await;
+        // Hold the restart guard only long enough to take the client out of
+        // state, so a concurrent `ensure_client` cannot observe the old child
+        // and also cannot be blocked behind a slow catalog refresh or shutdown.
         let client = {
+            let _restart = self.restart.lock().await;
             let mut state = self.state.lock().await;
             // Re-check under the lock: a call may have started between the
             // first check and acquiring these locks.
@@ -621,11 +630,11 @@ impl ServerEntry {
             };
             client
         };
-        // Capture the catalog after dropping the lock so a slow listing cannot
-        // block a concurrent `ensure_client` for this server. Only do it for a
-        // child that already finished startup: otherwise `listed_tools` would
-        // wait on `initialize` for up to the startup timeout while holding the
-        // restart lock. A server idle past the threshold is essentially always
+        // Capture the catalog after releasing the restart lock so a slow
+        // listing cannot block a concurrent `ensure_client` for this server.
+        // Only do it for a child that already finished startup: otherwise
+        // `listed_tools` would wait on `initialize` for up to the startup
+        // timeout. A server idle past the threshold is essentially always
         // ready, so skipping the refresh just keeps the previous catalog.
         let catalog = if client.startup_completed() {
             client.listed_tools_shared().await
@@ -1597,6 +1606,7 @@ impl McpConnectionManager {
                 let _guard = guard;
                 let mut collected: Vec<Resource> = Vec::new();
                 let mut cursor: Option<String> = None;
+                let mut pages = 0usize;
 
                 loop {
                     let params = cursor.as_ref().map(|next| RmcpPaginatedRequestParams {
@@ -1613,18 +1623,16 @@ impl McpConnectionManager {
                         Err(err) => return (server_name, Err(err)),
                     };
                     collected.extend(resources);
-
-                    match response.next_cursor {
-                        Some(next) => {
-                            if cursor.as_ref() == Some(&next) {
-                                return (
-                                    server_name,
-                                    Err(anyhow!("resources/list returned duplicate cursor")),
-                                );
-                            }
-                            cursor = Some(next);
-                        }
-                        None => return (server_name, Ok(collected)),
+                    pages += 1;
+                    match paginated_next_cursor(
+                        "resources/list",
+                        pages,
+                        cursor.as_deref(),
+                        response.next_cursor,
+                    ) {
+                        Ok(Some(next)) => cursor = Some(next),
+                        Ok(None) => return (server_name, Ok(collected)),
+                        Err(err) => return (server_name, Err(err)),
                     }
                 }
             });
@@ -1670,6 +1678,7 @@ impl McpConnectionManager {
                 let _guard = guard;
                 let mut collected: Vec<ResourceTemplate> = Vec::new();
                 let mut cursor: Option<String> = None;
+                let mut pages = 0usize;
 
                 loop {
                     let params = cursor.as_ref().map(|next| RmcpPaginatedRequestParams {
@@ -1687,20 +1696,16 @@ impl McpConnectionManager {
                         Err(err) => return (server_name_cloned, Err(err)),
                     };
                     collected.extend(templates);
-
-                    match response.next_cursor {
-                        Some(next) => {
-                            if cursor.as_ref() == Some(&next) {
-                                return (
-                                    server_name_cloned,
-                                    Err(anyhow!(
-                                        "resources/templates/list returned duplicate cursor"
-                                    )),
-                                );
-                            }
-                            cursor = Some(next);
-                        }
-                        None => return (server_name_cloned, Ok(collected)),
+                    pages += 1;
+                    match paginated_next_cursor(
+                        "resources/templates/list",
+                        pages,
+                        cursor.as_deref(),
+                        response.next_cursor,
+                    ) {
+                        Ok(Some(next)) => cursor = Some(next),
+                        Ok(None) => return (server_name_cloned, Ok(collected)),
+                        Err(err) => return (server_name_cloned, Err(err)),
                     }
                 }
             });
@@ -2205,6 +2210,30 @@ fn resources_from_rmcp(resources: Vec<RmcpResource>) -> Result<Vec<Resource>> {
         .into_iter()
         .map(resource_from_rmcp)
         .collect::<Result<Vec<_>>>()
+}
+
+/// Advance a paginated listing by one page.
+///
+/// Returns `Ok(None)` when the server reported no further pages, `Ok(Some)`
+/// with the next cursor otherwise. A repeated cursor or a listing that runs
+/// past `MAX_RESOURCE_LIST_PAGES` pages is an error so a misbehaving server
+/// cannot spin the loop forever.
+fn paginated_next_cursor(
+    method: &str,
+    pages: usize,
+    previous_cursor: Option<&str>,
+    next_cursor: Option<String>,
+) -> Result<Option<String>> {
+    let Some(next) = next_cursor else {
+        return Ok(None);
+    };
+    if previous_cursor == Some(next.as_str()) {
+        return Err(anyhow!("{method} returned duplicate cursor"));
+    }
+    if pages >= MAX_RESOURCE_LIST_PAGES {
+        return Err(anyhow!("{method} exceeded {MAX_RESOURCE_LIST_PAGES} pages"));
+    }
+    Ok(Some(next))
 }
 
 fn resource_templates_from_rmcp(

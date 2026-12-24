@@ -247,9 +247,8 @@ pub async fn maybe_install_mcp_dependencies(
 
 fn should_install_mcp_dependencies(
     turn_context: &McpSkillDependencyTurnContext,
-    missing: &HashMap<String, McpServerConfig>,
+    _missing: &HashMap<String, McpServerConfig>,
 ) -> bool {
-    let _ = missing;
     mcp_permission_prompt_is_auto_approved(
         turn_context.approval_policy,
         &turn_context.permission_profile,

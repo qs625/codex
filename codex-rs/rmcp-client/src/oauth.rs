@@ -230,6 +230,7 @@ fn delete_oauth_tokens_from_keyring_and_file<K: KeyringStore>(
 ) -> Result<bool> {
     let key = compute_store_key(server_name, url)?;
     let keyring_result = keyring_store.delete(KEYRING_SERVICE, &key);
+    let mut keyring_error = None;
     let keyring_removed = match keyring_result {
         Ok(removed) => removed,
         Err(error) => {
@@ -237,15 +238,22 @@ fn delete_oauth_tokens_from_keyring_and_file<K: KeyringStore>(
             warn!("failed to delete OAuth tokens from keyring: {message}");
             match store_mode {
                 OAuthCredentialsStoreMode::Auto | OAuthCredentialsStoreMode::Keyring => {
-                    return Err(error.into_error())
-                        .context("failed to delete OAuth tokens from keyring");
+                    keyring_error = Some(error);
+                    false
                 }
                 OAuthCredentialsStoreMode::File => false,
             }
         }
     };
 
-    let file_removed = delete_oauth_tokens_from_file(&key)?;
+    // Even when the keyring delete fails (Auto/Keyring), still drop any
+    // fallback file so a stale token cannot survive and be read back later.
+    // The keyring error is still propagated after the cleanup attempt.
+    let file_result = delete_oauth_tokens_from_file(&key);
+    if let Some(error) = keyring_error {
+        return Err(error.into_error()).context("failed to delete OAuth tokens from keyring");
+    }
+    let file_removed = file_result?;
     Ok(keyring_removed || file_removed)
 }
 
@@ -568,16 +576,78 @@ fn write_fallback_file(store: &FallbackFile) -> Result<()> {
     }
 
     let serialized = serde_json::to_string(store)?;
-    fs::write(&path, serialized)?;
+    // Write atomically (temp file + rename) so a concurrent reader or a crash
+    // mid-write never observes a truncated credentials file.
+    write_credentials_file_atomically(&path, &serialized)
+}
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = fs::Permissions::from_mode(0o600);
-        fs::set_permissions(&path, perms)?;
+fn write_credentials_file_atomically(path: &std::path::Path, contents: &str) -> Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("credentials path {} has no parent", path.display()))?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("credentials.json");
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let temp_path = parent.join(format!(".{file_name}.{}.{nonce}.tmp", std::process::id()));
+
+    let write_result = write_temp_and_replace(&temp_path, path, contents);
+    if write_result.is_err() {
+        let _ = fs::remove_file(&temp_path);
     }
+    write_result.context("failed to write OAuth credentials file")
+}
 
-    Ok(())
+fn write_temp_and_replace(
+    temp_path: &std::path::Path,
+    path: &std::path::Path,
+    contents: &str,
+) -> std::io::Result<()> {
+    use std::io::Write as _;
+
+    let mut file = open_private_temp_file(temp_path)?;
+    file.write_all(contents.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    replace_file(temp_path, path)
+}
+
+#[cfg(unix)]
+fn open_private_temp_file(path: &std::path::Path) -> std::io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_private_temp_file(path: &std::path::Path) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(path)
+}
+
+fn replace_file(temp_path: &std::path::Path, path: &std::path::Path) -> std::io::Result<()> {
+    match fs::rename(temp_path, path) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            #[cfg(windows)]
+            {
+                if path.exists() {
+                    fs::remove_file(path)?;
+                    return fs::rename(temp_path, path);
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 fn sha_256_prefix(value: &Value) -> Result<String> {
@@ -805,7 +875,9 @@ mod tests {
             &tokens.url,
         );
         assert!(result.is_err());
-        assert!(super::fallback_file_path().unwrap().exists());
+        // The keyring error is still reported, but the fallback file must be
+        // cleaned up so a stale token cannot be read back later.
+        assert!(!super::fallback_file_path().unwrap().exists());
         Ok(())
     }
 

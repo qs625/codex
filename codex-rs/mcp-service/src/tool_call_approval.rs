@@ -574,7 +574,7 @@ fn custom_mcp_tool_approval_config_builder(
         )));
     }
 
-    Ok(user_mcp_server_is_configured(config, server)?
+    Ok(user_mcp_server_is_configured(config, server)
         .then(|| ConfigEditsBuilder::for_config(config)))
 }
 
@@ -598,18 +598,18 @@ async fn persist_custom_mcp_tool_approval_with(
         .await
 }
 
-fn user_mcp_server_is_configured(config: &Config, server: &str) -> anyhow::Result<bool> {
-    let Some(mcp_servers_toml) = config
+fn user_mcp_server_is_configured(config: &Config, server: &str) -> bool {
+    let Some(servers) = config
         .config_layer_stack
         .effective_user_config()
         .as_ref()
         .and_then(|user_config| user_config.get("mcp_servers"))
         .cloned()
+        .and_then(|value| HashMap::<String, McpServerConfig>::deserialize(value).ok())
     else {
-        return Ok(false);
+        return false;
     };
-    let servers = HashMap::<String, McpServerConfig>::deserialize(mcp_servers_toml)?;
-    Ok(servers.contains_key(server))
+    servers.contains_key(server)
 }
 
 fn project_mcp_tool_approval_config_folder(
