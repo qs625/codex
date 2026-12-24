@@ -8,6 +8,7 @@ mod supported {
     use serde::Serialize;
     use serde_json::json;
     use std::io::IsTerminal;
+    use std::io::Write;
     use std::path::PathBuf;
 
     #[derive(Debug, Parser)]
@@ -78,16 +79,16 @@ mod supported {
         gui_launch: bool,
     ) {
         let message = error.to_string();
-        println!(
-            "{}",
-            serde_json::to_string(&json!({
-                "ok": false,
-                "error": {"message": message}
-            }))
-            .unwrap_or_else(|_| {
-                "{\"ok\":false,\"error\":{\"message\":\"launcher error\"}}".to_string()
-            })
-        );
+        let line = serde_json::to_string(&json!({
+            "ok": false,
+            "error": {"message": message}
+        }))
+        .unwrap_or_else(|_| {
+            "{\"ok\":false,\"error\":{\"message\":\"launcher error\"}}".to_string()
+        });
+        // A closed or unattached stdout must never skip the failure record or
+        // the dialog: write the CLI line best-effort.
+        let _ = writeln!(std::io::stdout(), "{line}");
         if !default_launch {
             return;
         }
