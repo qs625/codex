@@ -460,13 +460,24 @@ export function createWebCloudThreadClient(
     return entryFor(threadId);
   }
 
+  /// Returns the live connection for a thread, connecting only when there is
+  /// none. When the connection is already initialized the entry is returned
+  /// synchronously (no await), so callers can send in the same tick.
+  function readyEntry(threadId: string): ConnectionEntry | Promise<ConnectionEntry> {
+    const existing = entries.get(threadId);
+    if (existing && existing.initialized) return existing;
+    return ensureEntry(threadId);
+  }
+
   async function request<T>(threadId: string, method: string, params?: unknown): Promise<T> {
-    const entry = await ensureEntry(threadId);
+    const ready = readyEntry(threadId);
+    const entry = ready instanceof Promise ? await ready : ready;
     return (await sendRequest(entry, method, params)) as T;
   }
 
   async function notify(threadId: string, method: string, params?: unknown) {
-    const entry = await ensureEntry(threadId);
+    const ready = readyEntry(threadId);
+    const entry = ready instanceof Promise ? await ready : ready;
     sendNotify(entry, method, params);
   }
 
