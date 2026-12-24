@@ -1068,6 +1068,7 @@ mod tests {
                 callback,
                 thread_id: Some(thread_id),
                 request,
+                target_connection_ids: None,
             },
             receiver,
         )
