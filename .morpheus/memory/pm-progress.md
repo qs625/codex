@@ -2274,3 +2274,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 84（1277650778114 @1e4beb2948）succeeded 1284s → 下载/解包/select-candidate：releaseId sha256:f35fd889a8a92b8b…，rev 550324→550326，directChild pid 58350，externalPrevious 958556db（Capsule 83）。asar 验收含 validateControlUrl/CONTROL_URL_ERROR_MESSAGE/normalizeBrowserBoundValue；app-server 二进制含 stale_db_path_dropped。
 - 重启后核对：control.json rev 550326，selected/directChild = f35fd889a8a92b8b2，pid 58350 运行中。
 - 在途：T68-4（owner_dev_3，e548fa7a06，fix/t68-state-p2，CI run 1277741354498 running）、T68-5（owner_dev_2，fix/t68-appserver-p2，进行中）、T68-3（owner_control_web，控制面只读审计，进行中）。
+
+## 2026-12-25 01:30 T68-4 / T68-5 已合并 main（f5b2755c5b → 50183a7942）；T68-6 派 owner_dev
+- T68-4（owner_dev_3，e548fa7a06，10 文件 +356/-33，fix/t68-state-p2，分支 CI 1277741354498 succeeded）：rollout/state_db.rs STALE_ROLLOUT_PATH_DELETE_AGE=60s（缺失 rollout 仅旧行删除，近期行只过滤+warn）；state-api/state 新增 update_thread_metadata_atomic_if_with_memory_mode（单 begin_immediate 事务 upsert+memory_mode），reconcile_rollout 与 backfill 改用；thread-service events_history 新增 discard_observed_display_events_for_pending_input + MAX_MODEL_OBSERVED_DISPLAY_EVENTS=256，abort/hook Blocked 清理。merge main f5b2755c5b，main CI 306 succeeded 476s。
+- T68-5（owner_dev_2，24a2feb6ae 含 58985ddaf5 等，17 文件 +765/-95，fix/t68-appserver-p2，分支 CI 1277653001986 succeeded）：thread_state try_reclaim_thread_entry + 读路径 existing_thread_state；fuzzy search session key 加 ConnectionId + connection_closed 清理；MCP _meta 非 object 包 {codex/originalMeta, threadId} 并删本地 helper；pending server request 随连接关闭取消（broadcast 不取消）。merge main 50183a7942，main CI 307 触发。
+- 派 T68-6（owner_dev，ef05b918…，fix/t68-p3-cleanup）：T68-1/T68-2 残留 P3 清理（config_manager poison 锁、terminal size helper、thread lock map、memory panic、吞错 warn、死 API/重复 helper 合并、log_db 吞错、metadata 静默降级）。
+- T68-3（owner_control_web 控制面只读审计）仍在进行，已 1h+，待回报。
