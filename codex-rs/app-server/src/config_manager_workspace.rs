@@ -511,6 +511,126 @@ wire_api = "responses"
         assert_eq!(error.write_error_code(), Some(ConfigWriteErrorCode::ConfigValidationError));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "model='original'\n");
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn thread_write_retries_past_transient_lock_holder_and_succeeds() {
+        let (_temp, manager, request) = thread_fixture(false);
+        let lock_path = request.target.path.with_extension("toml.lock");
+        let holder = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        holder.try_lock().unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(holder);
+        });
+
+        let runtime = runtime(request.context.clone(), None);
+        let path = request.target.path.clone();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            manager.workspace_write(request, runtime),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        release.join().unwrap();
+        assert!(std::fs::read_to_string(path).unwrap().contains("saved"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn thread_write_still_conflicts_when_lock_held_past_retry_budget() {
+        let (_temp, manager, request) = thread_fixture(false);
+        let lock_path = request.target.path.with_extension("toml.lock");
+        let holder = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        holder.try_lock().unwrap();
+
+        let runtime = runtime(request.context.clone(), None);
+        let error = manager.workspace_write(request, runtime).await.unwrap_err();
+        assert_eq!(
+            error.write_error_code(),
+            Some(ConfigWriteErrorCode::ConfigVersionConflict)
+        );
+        drop(holder);
+    }
+
+    #[tokio::test]
+    async fn user_write_retries_past_transient_lock_holder_and_succeeds() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("config.toml");
+        std::fs::write(&path, "model = 'original'\n").unwrap();
+        let manager = ConfigManager::without_managed_config_for_tests(home);
+        let mut request = params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        request.fields.insert("model".into(), serde_json::json!("after-retry"));
+
+        let lock_path = path.with_extension("toml.lock");
+        let holder = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        holder.try_lock().unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(holder);
+        });
+
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            manager.workspace_write(request, runtime(no_thread(), None)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        release.join().unwrap();
+        assert!(std::fs::read_to_string(path).unwrap().contains("after-retry"));
+    }
+
+    #[tokio::test]
+    async fn user_write_still_conflicts_when_lock_held_past_retry_budget() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("config.toml");
+        std::fs::write(&path, "model = 'original'\n").unwrap();
+        let manager = ConfigManager::without_managed_config_for_tests(home);
+        let mut request = params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        request.fields.insert("model".into(), serde_json::json!("blocked"));
+
+        let lock_path = path.with_extension("toml.lock");
+        let holder = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        holder.try_lock().unwrap();
+
+        let error = manager
+            .workspace_write(request, runtime(no_thread(), None))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.write_error_code(),
+            Some(ConfigWriteErrorCode::ConfigVersionConflict)
+        );
+        drop(holder);
+    }
 }
 fn invalid(message: impl Into<String>) -> ConfigManagerError {
     ConfigManagerError::write(ConfigWriteErrorCode::ConfigValidationError, message)
@@ -990,14 +1110,45 @@ impl ConfigManager {
         match params.scope {
             ConfigWorkspaceScope::Thread => {
                 let path = path.clone();
-                let target = task::spawn_blocking(move || {
-                    let mut target = RestrictedConfigTarget::open(path.as_path())?;
-                    target.try_lock()?;
-                    Ok::<_, std::io::Error>(target)
-                }).await.map_err(|error| ConfigManagerError::anyhow("protected target task failed", error.into()))?
-                    .map_err(|error| if error.kind() == std::io::ErrorKind::WouldBlock {
-                        conflict("Another configuration write is in progress.")
-                    } else { unavailable(format!("Protected configuration access unavailable: {error}")) })?;
+                // `RestrictedConfigTarget::try_lock` stays non-blocking (a
+                // competing capability must see an immediate WouldBlock). Retry
+                // here so a lock released by a concurrent child that inherited
+                // the flock fd until exec does not surface as a spurious
+                // conflict, matching `acquire_config_write_lock`.
+                let mut locked = None;
+                for attempt in 0..WRITE_LOCK_RETRY_ATTEMPTS {
+                    let attempt_path = path.clone();
+                    let result = task::spawn_blocking(move || {
+                        let mut target = RestrictedConfigTarget::open(attempt_path.as_path())?;
+                        target.try_lock()?;
+                        Ok::<_, std::io::Error>(target)
+                    })
+                    .await
+                    .map_err(|error| ConfigManagerError::anyhow("protected target task failed", error.into()))?;
+                    match result {
+                        Ok(target) => {
+                            locked = Some(target);
+                            break;
+                        }
+                        Err(error)
+                            if error.kind() == std::io::ErrorKind::WouldBlock
+                                && attempt + 1 < WRITE_LOCK_RETRY_ATTEMPTS =>
+                        {
+                            tokio::time::sleep(WRITE_LOCK_RETRY_DELAY).await;
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            return Err(conflict("Another configuration write is in progress."));
+                        }
+                        Err(error) => {
+                            return Err(unavailable(format!(
+                                "Protected configuration access unavailable: {error}"
+                            )));
+                        }
+                    }
+                }
+                let target = locked.ok_or_else(|| {
+                    conflict("Another configuration write is in progress.")
+                })?;
                 if Some(target.identity().map_err(|error| unavailable(error.to_string()))?) != params.target.identity
                     || target.exists() != params.target.exists
                 { return Err(conflict("Configuration target identity changed.")); }
@@ -1007,16 +1158,15 @@ impl ConfigManager {
                 let paths = resolve_symlink_write_paths(path.as_path())
                     .map_err(|error| ConfigManagerError::io("user target unavailable", error))?;
                 let write_path = paths.write_path;
-                let lock_path = write_path.with_extension("toml.lock");
-                let file = task::spawn_blocking(move || {
-                    if let Some(parent) = lock_path.parent() { std::fs::create_dir_all(parent)?; }
-                    let file = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(lock_path)?;
-                    file.try_lock().map_err(std::io::Error::from)?;
-                    Ok::<_, std::io::Error>(file)
-                }).await.map_err(|error| ConfigManagerError::anyhow("user config lock task failed", error.into()))?
-                    .map_err(|error| if error.kind() == std::io::ErrorKind::WouldBlock {
-                        conflict("Another configuration write is in progress.")
-                    } else { ConfigManagerError::io("user config lock failed", error) })?;
+                let file = acquire_config_write_lock(write_path.clone())
+                    .await
+                    .map_err(|error| match error {
+                        ConfigManagerError::Write { code, .. } => ConfigManagerError::write(
+                            code,
+                            "Another configuration write is in progress.",
+                        ),
+                        other => other,
+                    })?;
                 user_lock = Some(file);
                 user_write_path = Some(write_path);
             }
