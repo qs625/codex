@@ -168,7 +168,6 @@ pub enum TransportEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionOrigin {
     Stdio,
-    InProcess,
     WebSocket,
     RemoteControl,
 }
