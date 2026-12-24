@@ -1,6 +1,10 @@
 {
   "textFileMaxBytes": 1048576,
   "textBatchMaxBytes": 4194304,
+  "$comment": "Image attachments bypass the text limits, so bound them separately before any payload reaches IPC or thread/input as inline base64.",
+  "imageFileMaxBytes": 16777216,
+  "imageBatchMaxBytes": 33554432,
+  "maxImages": 16,
   "filenameMaxLength": 256,
   "headerBytes": 12,
   "imageSignatures": [

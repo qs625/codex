@@ -1,6 +1,9 @@
 const policy = require("../shared/composerFilePolicy.json");
 const { TextDecoder } = require("node:util");
 
+const IMAGE_FILE_LIMIT_MIB = policy.imageFileMaxBytes / 1048576;
+const IMAGE_BATCH_LIMIT_MIB = policy.imageBatchMaxBytes / 1048576;
+
 function imageMime(bytes) {
   return policy.imageSignatures.find((signature) =>
     signature.parts.every((part) =>
@@ -14,6 +17,8 @@ function composerFileInputs(files) {
   if (files === undefined) return [];
   if (!Array.isArray(files)) throw new TypeError("Attached files must be an array.");
   let totalTextBytes = 0;
+  let imageCount = 0;
+  let totalImageBytes = 0;
   const validated = files.map((file) => {
     if (
       !file || typeof file.name !== "string" || !file.name ||
@@ -26,6 +31,17 @@ function composerFileInputs(files) {
     const bytes = new Uint8Array(file.bytes);
     const mimeType = imageMime(bytes);
     if (mimeType) {
+      imageCount += 1;
+      if (imageCount > policy.maxImages) {
+        throw new Error("Too many images attached. Remove some images or send them in smaller batches.");
+      }
+      if (bytes.byteLength > policy.imageFileMaxBytes) {
+        throw new Error(`${name}: images must be ${IMAGE_FILE_LIMIT_MIB} MiB or smaller. Remove it or select a smaller image.`);
+      }
+      totalImageBytes += bytes.byteLength;
+      if (totalImageBytes > policy.imageBatchMaxBytes) {
+        throw new Error(`Attached images exceed ${IMAGE_BATCH_LIMIT_MIB} MiB in total. Remove images or select smaller images.`);
+      }
       return { name, bytes, mimeType };
     }
     if (bytes.byteLength > policy.textFileMaxBytes) {

@@ -98,3 +98,33 @@ test("real image signature, not declared MIME, chooses the existing image route"
   const fakeImage = attachment("x".repeat(policy.textFileMaxBytes + 1), "fake.png");
   await assert.rejects(readComposerFiles([fakeImage]), /1 MiB/);
 });
+
+function pngBytes(size: number) {
+  const bytes = new Uint8Array(size);
+  bytes.set(policy.imageSignatures[0].parts[0].bytes, 0);
+  return bytes;
+}
+
+test("image attachments enforce their own count and byte budgets before any payload is returned", async () => {
+  const png = pngBytes(policy.imageSignatures[0].parts[0].bytes.length);
+  assert.equal((await readComposerFiles([attachment(png, "ok.png")])).length, 1);
+  await assert.rejects(
+    readComposerFiles([attachment(pngBytes(policy.imageFileMaxBytes + 1), "huge.png")]),
+    /16 MiB/,
+  );
+  await assert.rejects(
+    readComposerFiles(Array.from({ length: policy.maxImages + 1 }, (_, i) =>
+      attachment(png, `${i}.png`))),
+    /Too many images/,
+  );
+  const half = policy.imageFileMaxBytes;
+  const batch = Array.from(
+    { length: Math.ceil(policy.imageBatchMaxBytes / half) },
+    (_, i) => attachment(pngBytes(half), `${i}.png`),
+  );
+  assert.equal((await readComposerFiles(batch)).length, batch.length);
+  await assert.rejects(
+    readComposerFiles([...batch, attachment(png, "one-more.png")]),
+    /32 MiB/,
+  );
+});

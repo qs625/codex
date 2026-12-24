@@ -67,6 +67,72 @@ test("File-selected image emits once and pasted image path stays unchanged", () 
   assert.equal(inputs[0].url, inputs[1].url);
 });
 
+function pngBytes(size) {
+  const bytes = new Uint8Array(size);
+  const signature = policy.imageSignatures[0].parts[0].bytes;
+  bytes.set(signature, 0);
+  return bytes.buffer;
+}
+
+test("IPC bounds image attachments instead of letting them bypass the text limits", () => {
+  const png = Uint8Array.from(policy.imageSignatures[0].parts[0].bytes).buffer;
+  assert.equal(composerFileInputs([{ name: "ok.png", bytes: png }]).length, 1);
+  assert.throws(
+    () => composerFileInputs([{ name: "huge.png", bytes: pngBytes(policy.imageFileMaxBytes + 1) }]),
+    /16 MiB/,
+  );
+  assert.throws(
+    () => composerFileInputs(Array.from({ length: policy.maxImages + 1 }, (_, i) => ({
+      name: `${i}.png`, bytes: png,
+    }))),
+    /Too many images/,
+  );
+  const half = pngBytes(policy.imageFileMaxBytes);
+  const batch = Array.from({ length: Math.ceil(policy.imageBatchMaxBytes / policy.imageFileMaxBytes) }, (_, i) => ({
+    name: `${i}.png`, bytes: half,
+  }));
+  assert.equal(composerFileInputs(batch).length, batch.length);
+  assert.throws(() => composerFileInputs([...batch, { name: "one-more.png", bytes: png }]), /32 MiB/);
+});
+
+test("turnInput bounds pasted images and rejects oversized ones before base64 encoding", () => {
+  const png = Uint8Array.from(policy.imageSignatures[0].parts[0].bytes).buffer;
+  assert.throws(
+    () => buildTurnInput({
+      text: "",
+      images: [{ name: "huge.png", mimeType: "image/png", bytes: pngBytes(policy.imageFileMaxBytes + 1) }],
+    }),
+    /16 MiB/,
+  );
+  assert.throws(
+    () => buildTurnInput({
+      text: "",
+      images: Array.from({ length: policy.maxImages + 1 }, (_, i) => ({
+        name: `${i}.png`, mimeType: "image/png", bytes: png,
+      })),
+    }),
+    /Too many images/,
+  );
+  let encoded = 0;
+  const originalFrom = Buffer.from;
+  Buffer.from = function (...args) {
+    encoded += 1;
+    return originalFrom.apply(this, args);
+  };
+  try {
+    assert.throws(
+      () => buildTurnInput({
+        text: "",
+        images: [{ name: "huge.png", mimeType: "image/png", bytes: pngBytes(policy.imageFileMaxBytes + 1) }],
+      }),
+      /16 MiB/,
+    );
+  } finally {
+    Buffer.from = originalFrom;
+  }
+  assert.equal(encoded, 0);
+});
+
 test("turn start input and steer input share actual file projection and whole-batch rejection", () => {
   const payload = { threadId: "a", expectedTurnId: "turn-1", text: "", files: [file("")] };
   assert.deepEqual(buildThreadInputRequest(payload).params.input, buildTurnInput(payload));

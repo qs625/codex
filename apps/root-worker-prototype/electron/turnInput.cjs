@@ -1,4 +1,8 @@
 const { composerFileInputs } = require("./composerFiles.cjs");
+const policy = require("../shared/composerFilePolicy.json");
+
+const IMAGE_FILE_LIMIT_MIB = policy.imageFileMaxBytes / 1048576;
+const IMAGE_BATCH_LIMIT_MIB = policy.imageBatchMaxBytes / 1048576;
 
 function buildTurnInput(payload) {
   const files = composerFileInputs(payload.files);
@@ -29,9 +33,41 @@ function buildTurnInput(payload) {
 
   input.push(...files);
 
-  for (const image of payload.images ?? []) {
+  const images = payload.images ?? [];
+  if (!Array.isArray(images)) {
+    throw new TypeError("Images must be an array.");
+  }
+  let imageCount = 0;
+  let totalImageBytes = 0;
+  for (const item of files) {
+    if (item.type !== "image") continue;
+    imageCount += 1;
+    totalImageBytes += dataUrlByteLength(item.url);
+  }
+  for (const image of images) {
     if (!image?.bytes || !image?.mimeType) {
       continue;
+    }
+    const byteLength = imageByteLength(image.bytes);
+    if (typeof image.mimeType !== "string" || image.mimeType.length > 100) {
+      throw new TypeError("An attached image has an invalid MIME type.");
+    }
+    imageCount += 1;
+    if (imageCount > policy.maxImages) {
+      throw new Error(
+        `Too many images attached. Remove some images or send them in smaller batches.`,
+      );
+    }
+    if (byteLength > policy.imageFileMaxBytes) {
+      throw new Error(
+        `${image.name || "image"}: images must be ${IMAGE_FILE_LIMIT_MIB} MiB or smaller. Remove it or select a smaller image.`,
+      );
+    }
+    totalImageBytes += byteLength;
+    if (totalImageBytes > policy.imageBatchMaxBytes) {
+      throw new Error(
+        `Attached images exceed ${IMAGE_BATCH_LIMIT_MIB} MiB in total. Remove images or select smaller images.`,
+      );
     }
     input.push({
       type: "image",
@@ -40,6 +76,21 @@ function buildTurnInput(payload) {
   }
 
   return input;
+}
+
+function imageByteLength(bytes) {
+  if (bytes instanceof ArrayBuffer) return bytes.byteLength;
+  if (ArrayBuffer.isView(bytes)) return bytes.byteLength;
+  throw new TypeError("An attached image has an invalid byte payload.");
+}
+
+function dataUrlByteLength(url) {
+  const marker = ";base64,";
+  const index = typeof url === "string" ? url.indexOf(marker) : -1;
+  if (index === -1) return 0;
+  const payload = url.slice(index + marker.length);
+  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((payload.length * 3) / 4) - padding);
 }
 
 function normalizeConversationAnnotation(annotation, threadId) {
