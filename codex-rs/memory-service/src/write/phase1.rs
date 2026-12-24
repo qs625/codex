@@ -360,15 +360,19 @@ mod job {
             reason: &str,
         ) {
             tracing::warn!("Phase 1 job failed for thread {thread_id}: {reason}");
-            if let Some(state_db) = context.state_db() {
-                let _ = state_db
+            if let Some(state_db) = context.state_db()
+                && let Err(err) = state_db
                     .mark_stage1_job_failed(
                         thread_id,
                         ownership_token,
                         reason,
                         crate::stage_one::JOB_RETRY_DELAY_SECONDS,
                     )
-                    .await;
+                    .await
+            {
+                tracing::warn!(
+                    "failed to record phase 1 job failure for thread {thread_id}: {err}"
+                );
             }
         }
 
@@ -381,14 +385,18 @@ mod job {
                 return JobOutcome::Failed;
             };
 
-            if state_db
+            match state_db
                 .mark_stage1_job_succeeded_no_output(thread_id, ownership_token)
                 .await
-                .unwrap_or(false)
             {
-                JobOutcome::SucceededNoOutput
-            } else {
-                JobOutcome::Failed
+                Ok(true) => JobOutcome::SucceededNoOutput,
+                Ok(false) => JobOutcome::Failed,
+                Err(err) => {
+                    tracing::warn!(
+                        "failed to mark phase 1 job succeeded without output for thread {thread_id}: {err}"
+                    );
+                    JobOutcome::Failed
+                }
             }
         }
 
@@ -405,7 +413,7 @@ mod job {
                 return JobOutcome::Failed;
             };
 
-            if state_db
+            match state_db
                 .mark_stage1_job_succeeded(
                     thread_id,
                     ownership_token,
@@ -415,11 +423,15 @@ mod job {
                     rollout_slug,
                 )
                 .await
-                .unwrap_or(false)
             {
-                JobOutcome::SucceededWithOutput
-            } else {
-                JobOutcome::Failed
+                Ok(true) => JobOutcome::SucceededWithOutput,
+                Ok(false) => JobOutcome::Failed,
+                Err(err) => {
+                    tracing::warn!(
+                        "failed to mark phase 1 job succeeded for thread {thread_id}: {err}"
+                    );
+                    JobOutcome::Failed
+                }
             }
         }
     }

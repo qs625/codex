@@ -921,3 +921,20 @@ fn detects_term_fallbacks() {
     );
     assert_eq!(terminal.user_agent_token(), "unknown", "unknown_user_agent");
 }
+
+#[cfg(unix)]
+#[test]
+fn probe_command_captures_output() {
+    let output = run_probe_command("sh", &["-c", "printf ok"]).expect("probe output");
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"ok");
+}
+
+#[cfg(unix)]
+#[test]
+fn probe_command_times_out_for_slow_child() {
+    let started = std::time::Instant::now();
+    let output = run_probe_command("sh", &["-c", "sleep 5"]);
+    assert!(output.is_none());
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+}

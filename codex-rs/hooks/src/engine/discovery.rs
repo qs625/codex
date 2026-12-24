@@ -43,7 +43,6 @@ struct HookHandlerSource<'a> {
     is_managed: bool,
     bypass_hook_trust: bool,
     hook_states: &'a HashMap<String, HookStateToml>,
-    env: HashMap<String, String>,
 }
 
 #[derive(Clone, Copy)]
@@ -94,7 +93,6 @@ pub(crate) fn discover_handlers(
                 is_managed,
                 bypass_hook_trust: false,
                 hook_states: &hook_states,
-                env: HashMap::new(),
             };
             if !policy.allows(&policy_source) {
                 continue;
@@ -127,7 +125,6 @@ pub(crate) fn discover_handlers(
                         is_managed,
                         bypass_hook_trust: policy.bypass_hook_trust,
                         hook_states: &hook_states,
-                        env: HashMap::new(),
                     },
                     hook_events,
                     policy,
@@ -169,7 +166,6 @@ fn append_managed_requirement_handlers(
             is_managed: true,
             bypass_hook_trust: false,
             hook_states,
-            env: HashMap::new(),
         },
         managed_hooks.value.hooks.clone(),
         policy,
@@ -431,9 +427,6 @@ fn append_matcher_groups(
                     };
                     let current_hash =
                         command_hook_hash(event_name, matcher, &group, normalized_handler);
-                    let command = source.env.iter().fold(command, |command, (key, value)| {
-                        command.replace(&format!("${{{key}}}"), value)
-                    });
                     // TODO(abhinav): replace this positional suffix with a durable hook id.
                     let key = hook_key(&source.key_source, event_name, group_index, handler_index);
                     let state = source.hook_states.get(&key);
@@ -473,7 +466,6 @@ fn append_matcher_groups(
                             source_path: source.path.clone(),
                             source: source.source,
                             display_order: *display_order,
-                            env: source.env.clone(),
                         });
                     }
                     *display_order += 1;
@@ -614,7 +606,6 @@ mod tests {
             is_managed: true,
             bypass_hook_trust: false,
             hook_states,
-            env: std::collections::HashMap::new(),
         }
     }
 
@@ -630,7 +621,6 @@ mod tests {
             is_managed: false,
             bypass_hook_trust,
             hook_states,
-            env: std::collections::HashMap::new(),
         }
     }
 
@@ -693,7 +683,6 @@ mod tests {
                 source_path: source_path.clone(),
                 source: hook_source(),
                 display_order: 0,
-                env: std::collections::HashMap::new(),
             }]
         );
     }
@@ -728,7 +717,6 @@ mod tests {
                 source_path: source_path.clone(),
                 source: hook_source(),
                 display_order: 0,
-                env: std::collections::HashMap::new(),
             }]
         );
     }

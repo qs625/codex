@@ -1,20 +1,16 @@
+#[cfg(test)]
 mod apply;
+#[cfg(test)]
 mod branch;
 mod errors;
 mod info;
 mod object_id;
+#[cfg(test)]
 mod operations;
 
 #[cfg(any(test, feature = "collect-counter"))]
 pub mod counter;
 
-pub use apply::ApplyGitRequest;
-pub use apply::ApplyGitResult;
-pub use apply::apply_git_patch;
-pub use apply::extract_paths_from_patch;
-pub use apply::parse_git_apply_output;
-pub use apply::stage_paths;
-pub use branch::merge_base_with_head;
 pub use errors::GitToolingError;
 pub use info::CommitLogEntry;
 pub use info::GitDiffToRemote;

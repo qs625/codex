@@ -452,11 +452,13 @@ fn tmux_client_info() -> TmuxClientInfo {
     TmuxClientInfo { termtype, termname }
 }
 
+/// Upper bound for the best-effort `tmux`/`zellij` probes. A wedged
+/// multiplexer server must not block terminal detection (and therefore
+/// User-Agent construction) on the calling thread.
+const MULTIPLEXER_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(200);
+
 fn tmux_display_message(format: &str) -> Option<String> {
-    let output = std::process::Command::new("tmux")
-        .args(["display-message", "-p", format])
-        .output()
-        .ok()?;
+    let output = run_probe_command("tmux", &["display-message", "-p", format])?;
 
     if !output.status.success() {
         return None;
@@ -469,16 +471,80 @@ fn tmux_display_message(format: &str) -> Option<String> {
 fn zellij_version_from_command() -> Option<String> {
     // Best-effort fallback: missing or broken zellij binaries should not affect
     // terminal detection.
-    let output = std::process::Command::new("zellij")
-        .arg("--version")
-        .output()
-        .ok()?;
+    let output = run_probe_command("zellij", &["--version"])?;
     if !output.status.success() {
         return None;
     }
 
     let stdout = String::from_utf8(output.stdout).ok()?;
     parse_zellij_version(stdout.trim())
+}
+
+/// Runs a short-lived probe command with a bounded wait, killing it when the
+/// deadline passes. Returns `None` on spawn failure, timeout, or non-zero
+/// spawn/wait errors.
+fn run_probe_command(program: &str, args: &[&str]) -> Option<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let read_pipe = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout_reader = read_pipe(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let stderr_reader = read_pipe(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let deadline = std::time::Instant::now() + MULTIPLEXER_PROBE_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    while !(stdout_reader.is_finished() && stderr_reader.is_finished()) {
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Some(std::process::Output {
+        status,
+        stdout: stdout_reader.join().unwrap_or_default(),
+        stderr: stderr_reader.join().unwrap_or_default(),
+    })
 }
 
 fn parse_zellij_version(value: &str) -> Option<String> {
