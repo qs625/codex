@@ -254,8 +254,23 @@ pub fn compute_release_id(manifest: &CapsuleManifest) -> Result<String> {
     Ok(format!("{RELEASE_ID_PREFIX}{:x}", Sha256::digest(preimage)))
 }
 
+// Chosen by the launcher, never by manifest, pathname or persisted control state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum XattrPolicy {
+    Strict,
+    BundledSeed,
+}
+
 pub fn load_and_verify_capsule(root: &Path, target: &CapsuleTarget) -> Result<CapsuleRecord> {
-    let root_directory = open_verified_directory(root, true)?;
+    load_and_verify_capsule_with_policy(root, target, XattrPolicy::Strict)
+}
+
+pub(crate) fn load_and_verify_capsule_with_policy(
+    root: &Path,
+    target: &CapsuleTarget,
+    policy: XattrPolicy,
+) -> Result<CapsuleRecord> {
+    let root_directory = open_verified_directory(root, policy)?;
     let root_metadata = root_directory
         .metadata()
         .map_err(|error| io_error(format!("inspect {}", root.display()), error))?;
@@ -265,6 +280,7 @@ pub fn load_and_verify_capsule(root: &Path, target: &CapsuleTarget) -> Result<Ca
         CAPSULE_MANIFEST,
         &manifest_path,
         false,
+        policy,
     )?;
     let manifest: CapsuleManifest = serde_json::from_slice(&manifest_bytes)
         .map_err(|error| json_error(format!("parse {}", manifest_path.display()), error))?;
@@ -278,7 +294,7 @@ pub fn load_and_verify_capsule(root: &Path, target: &CapsuleTarget) -> Result<Ca
         )));
     }
 
-    validate_filesystem_tree(root, &root_directory, &entries)?;
+    validate_filesystem_tree(root, &root_directory, &entries, policy)?;
     validate_symlink_graph(&entries)?;
     let root_after = stable_symlink_metadata(root)?;
     require_unchanged(root, &root_metadata, &root_after)?;
@@ -298,13 +314,14 @@ pub fn load_and_verify_capsule(root: &Path, target: &CapsuleTarget) -> Result<Ca
 /// filesystem tree. Used to reject a mismatched target before the incoming
 /// capsule is acquired (moved into the launcher's temp store).
 fn preflight_incoming_manifest(root: &Path) -> Result<CapsuleManifest> {
-    let root_directory = open_verified_directory(root, true)?;
+    let root_directory = open_verified_directory(root, XattrPolicy::Strict)?;
     let manifest_path = root.join(CAPSULE_MANIFEST);
     let manifest_bytes = read_stable_regular_file_in_directory(
         &root_directory,
         CAPSULE_MANIFEST,
         &manifest_path,
         false,
+        XattrPolicy::Strict,
     )?;
     let manifest: CapsuleManifest = serde_json::from_slice(&manifest_bytes)
         .map_err(|error| json_error(format!("parse {}", manifest_path.display()), error))?;
@@ -590,11 +607,12 @@ fn require_receipt_matches_record(
     )))
 }
 
-pub fn verify_record_for_spawn(
+pub(crate) fn verify_record_for_spawn(
     record: &CapsuleRecord,
     target: &CapsuleTarget,
+    policy: XattrPolicy,
 ) -> Result<CapsuleRecord> {
-    let verified = load_and_verify_capsule(&record.root, target)?;
+    let verified = load_and_verify_capsule_with_policy(&record.root, target, policy)?;
     if verified.release_id != record.release_id
         || verified.digest != record.digest
         || verified.manifest != record.manifest
@@ -949,10 +967,11 @@ fn validate_filesystem_tree(
     root: &Path,
     root_directory: &File,
     entries: &BTreeMap<String, &CapsuleEntry>,
+    policy: XattrPolicy,
 ) -> Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        validate_filesystem_tree_fd_bound(root, root_directory, entries)
+        validate_filesystem_tree_fd_bound(root, root_directory, entries, policy)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     fn visit(
@@ -1057,10 +1076,12 @@ fn validate_filesystem_tree_fd_bound(
     root: &Path,
     root_directory: &File,
     entries: &BTreeMap<String, &CapsuleEntry>,
+    policy: XattrPolicy,
 ) -> Result<()> {
     fn visit(
         root: &Path,
         directory: &File,
+        policy: XattrPolicy,
         relative_directory: &str,
         entries: &BTreeMap<String, &CapsuleEntry>,
         seen: &mut BTreeSet<String>,
@@ -1074,7 +1095,7 @@ fn validate_filesystem_tree_fd_bound(
             .metadata()
             .map_err(|error| io_error(format!("inspect {}", display_path.display()), error))?;
         require_directory(&display_path, &before, relative_directory.is_empty())?;
-        reject_file_xattrs(&display_path, directory)?;
+        reject_file_xattrs(&display_path, directory, policy)?;
 
         let children = read_directory_names(directory, &display_path)?;
         for child_name in children {
@@ -1099,9 +1120,10 @@ fn validate_filesystem_tree_fd_bound(
             let child_path = root.join(&relative);
             match declared {
                 CapsuleEntry::Directory { .. } => {
-                    let child = open_directory_at(directory, child_name.as_bytes(), &child_path)?;
+                    let child =
+                        open_directory_at(directory, child_name.as_bytes(), &child_path, policy)?;
                     seen.insert(relative.clone());
-                    visit(root, &child, &relative, entries, seen)?;
+                    visit(root, &child, policy, &relative, entries, seen)?;
                 }
                 CapsuleEntry::File {
                     sha256, executable, ..
@@ -1111,6 +1133,7 @@ fn validate_filesystem_tree_fd_bound(
                         child_text,
                         &child_path,
                         *executable,
+                        policy,
                     )?;
                     let actual = format!("{:x}", Sha256::digest(bytes));
                     if &actual != sha256 {
@@ -1126,6 +1149,7 @@ fn validate_filesystem_tree_fd_bound(
                         child_name.as_bytes(),
                         &child_path,
                         target.as_bytes(),
+                        policy,
                     )?;
                     seen.insert(relative);
                 }
@@ -1138,7 +1162,7 @@ fn validate_filesystem_tree_fd_bound(
     }
 
     let mut seen = BTreeSet::new();
-    visit(root, root_directory, "", entries, &mut seen)?;
+    visit(root, root_directory, policy, "", entries, &mut seen)?;
     require_all_declared_entries_seen(entries, &seen)
 }
 
@@ -1495,7 +1519,7 @@ fn read_stable_regular_file(path: &Path, executable: bool) -> Result<Vec<u8>> {
         .metadata()
         .map_err(|error| io_error(format!("inspect {}", path.display()), error))?;
     require_regular_file(path, &before, executable)?;
-    reject_file_xattrs(path, &file)?;
+    reject_file_xattrs(path, &file, XattrPolicy::Strict)?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)
         .map_err(|error| io_error(format!("read {}", path.display()), error))?;
@@ -1528,7 +1552,7 @@ fn read_stable_private_regular_file(path: &Path) -> Result<Vec<u8>> {
     }
     require_single_link(path, &before)?;
     require_mode(path, &before, 0o600)?;
-    reject_file_xattrs(path, &file)?;
+    reject_file_xattrs(path, &file, XattrPolicy::Strict)?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)
         .map_err(|error| io_error(format!("read {}", path.display()), error))?;
@@ -1539,7 +1563,7 @@ fn read_stable_private_regular_file(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn open_verified_directory(path: &Path, is_root: bool) -> Result<File> {
+fn open_verified_directory(path: &Path, policy: XattrPolicy) -> Result<File> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -1553,8 +1577,8 @@ fn open_verified_directory(path: &Path, is_root: bool) -> Result<File> {
     let metadata = directory
         .metadata()
         .map_err(|error| io_error(format!("inspect {}", path.display()), error))?;
-    require_directory(path, &metadata, is_root)?;
-    reject_file_xattrs(path, &directory)?;
+    require_directory(path, &metadata, true)?;
+    reject_file_xattrs(path, &directory, policy)?;
     Ok(directory)
 }
 
@@ -1564,6 +1588,7 @@ fn read_stable_regular_file_in_directory(
     name: &str,
     display_path: &Path,
     executable: bool,
+    policy: XattrPolicy,
 ) -> Result<Vec<u8>> {
     let name = CString::new(name.as_bytes()).map_err(|_| {
         LauncherError::InvalidArtifact(format!("path contains NUL: {}", display_path.display()))
@@ -1585,7 +1610,7 @@ fn read_stable_regular_file_in_directory(
     }
     // SAFETY: fd was returned uniquely by openat above.
     let mut file = unsafe { File::from_raw_fd(fd) };
-    read_stable_regular_file_from_open_file(&mut file, display_path, executable)
+    read_stable_regular_file_from_open_file(&mut file, display_path, executable, policy)
 }
 
 #[cfg(not(unix))]
@@ -1602,12 +1627,13 @@ fn read_stable_regular_file_from_open_file(
     file: &mut File,
     path: &Path,
     executable: bool,
+    policy: XattrPolicy,
 ) -> Result<Vec<u8>> {
     let before = file
         .metadata()
         .map_err(|error| io_error(format!("inspect {}", path.display()), error))?;
     require_regular_file(path, &before, executable)?;
-    reject_file_xattrs(path, file)?;
+    reject_file_xattrs(path, file, policy)?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)
         .map_err(|error| io_error(format!("read {}", path.display()), error))?;
@@ -1619,7 +1645,12 @@ fn read_stable_regular_file_from_open_file(
 }
 
 #[cfg(unix)]
-fn open_directory_at(directory: &File, name: &[u8], display_path: &Path) -> Result<File> {
+fn open_directory_at(
+    directory: &File,
+    name: &[u8],
+    display_path: &Path,
+    policy: XattrPolicy,
+) -> Result<File> {
     let name = CString::new(name).map_err(|_| {
         LauncherError::InvalidArtifact(format!("path contains NUL: {}", display_path.display()))
     })?;
@@ -1644,7 +1675,7 @@ fn open_directory_at(directory: &File, name: &[u8], display_path: &Path) -> Resu
         .metadata()
         .map_err(|error| io_error(format!("inspect {}", display_path.display()), error))?;
     require_directory(display_path, &metadata, false)?;
-    reject_file_xattrs(display_path, &child)?;
+    reject_file_xattrs(display_path, &child, policy)?;
     Ok(child)
 }
 
@@ -1706,6 +1737,7 @@ fn verify_symlink_at(
     name: &[u8],
     display_path: &Path,
     expected_target: &[u8],
+    policy: XattrPolicy,
 ) -> Result<()> {
     let name = CString::new(name).map_err(|_| {
         LauncherError::InvalidArtifact(format!("path contains NUL: {}", display_path.display()))
@@ -1723,7 +1755,7 @@ fn verify_symlink_at(
             display_path.display()
         )));
     }
-    reject_symlink_xattrs_at(directory, &name, display_path)?;
+    reject_symlink_xattrs_at(directory, &name, display_path, policy)?;
 
     let capacity = expected_target.len().checked_add(1).ok_or_else(|| {
         LauncherError::InvalidArtifact(format!(
@@ -1794,7 +1826,12 @@ fn symlink_stat_at(directory: &File, name: &CString, display_path: &Path) -> Res
 }
 
 #[cfg(target_os = "linux")]
-fn reject_symlink_xattrs_at(directory: &File, name: &CString, display_path: &Path) -> Result<()> {
+fn reject_symlink_xattrs_at(
+    directory: &File,
+    name: &CString,
+    display_path: &Path,
+    _policy: XattrPolicy,
+) -> Result<()> {
     let proc_path = CString::new(format!(
         "/proc/self/fd/{}/{}",
         directory.as_raw_fd(),
@@ -1809,7 +1846,12 @@ fn reject_symlink_xattrs_at(directory: &File, name: &CString, display_path: &Pat
 }
 
 #[cfg(target_os = "macos")]
-fn reject_symlink_xattrs_at(directory: &File, name: &CString, display_path: &Path) -> Result<()> {
+fn reject_symlink_xattrs_at(
+    directory: &File,
+    name: &CString,
+    display_path: &Path,
+    policy: XattrPolicy,
+) -> Result<()> {
     // SAFETY: directory and name are valid; the returned descriptor is transferred to File.
     let fd = unsafe {
         libc::openat(
@@ -1826,7 +1868,7 @@ fn reject_symlink_xattrs_at(directory: &File, name: &CString, display_path: &Pat
     }
     // SAFETY: fd was returned uniquely by openat above.
     let file = unsafe { File::from_raw_fd(fd) };
-    reject_file_xattrs(display_path, &file)
+    reject_file_xattrs(display_path, &file, policy)
 }
 
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
@@ -1834,6 +1876,7 @@ fn reject_symlink_xattrs_at(
     _directory: &File,
     _name: &CString,
     _display_path: &Path,
+    _policy: XattrPolicy,
 ) -> Result<()> {
     Ok(())
 }
@@ -2083,7 +2126,7 @@ fn reject_path_xattrs(_path: &Path) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn reject_file_xattrs(path: &Path, file: &File) -> Result<()> {
+fn reject_file_xattrs(path: &Path, file: &File, _policy: XattrPolicy) -> Result<()> {
     use std::os::fd::AsRawFd;
     // SAFETY: file owns a valid descriptor and both list pointer and length request an
     // attribute-size probe without writing memory.
@@ -2092,18 +2135,18 @@ fn reject_file_xattrs(path: &Path, file: &File) -> Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn reject_file_xattrs(path: &Path, file: &File) -> Result<()> {
+fn reject_file_xattrs(path: &Path, file: &File, policy: XattrPolicy) -> Result<()> {
     use std::os::fd::AsRawFd;
     // SAFETY: file owns a valid descriptor and the first call only probes the required size.
     let count = unsafe { libc::flistxattr(file.as_raw_fd(), std::ptr::null_mut(), 0, 0) };
-    read_and_reject_macos_xattrs(path, count, |names, size| unsafe {
+    read_and_reject_macos_xattrs(path, policy, count, |names, size| unsafe {
         // SAFETY: names points to size writable bytes and file owns a valid descriptor.
         libc::flistxattr(file.as_raw_fd(), names, size, 0)
     })
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn reject_file_xattrs(_path: &Path, _file: &File) -> Result<()> {
+fn reject_file_xattrs(_path: &Path, _file: &File, _policy: XattrPolicy) -> Result<()> {
     Ok(())
 }
 
@@ -2127,6 +2170,7 @@ fn reject_xattr_count(path: &Path, count: libc::ssize_t) -> Result<()> {
 #[cfg(target_os = "macos")]
 fn read_and_reject_macos_xattrs(
     path: &Path,
+    policy: XattrPolicy,
     count: libc::ssize_t,
     read: impl FnOnce(*mut libc::c_char, usize) -> libc::ssize_t,
 ) -> Result<()> {
@@ -2158,9 +2202,11 @@ fn read_and_reject_macos_xattrs(
         let name = &name[..name.len() - 1];
         // macOS 26 automatically attaches this system-managed attribute to newly created
         // filesystem objects and reports successful removal without making it disappear.
-        // It is not payload metadata, so ignore this exact name while rejecting every other
-        // extended attribute.
-        if name != b"com.apple.provenance" {
+        // Downloaded bundles may also carry quarantine on every entry, including symlinks.
+        // Leave it intact for macOS. Only the bundled seed may carry this exact attribute.
+        if name != b"com.apple.provenance"
+            && !(policy == XattrPolicy::BundledSeed && name == b"com.apple.quarantine")
+        {
             return Err(LauncherError::InvalidArtifact(format!(
                 "extended attributes are not allowed: {} ({})",
                 path.display(),
@@ -2496,6 +2542,73 @@ mod tests {
                 .release_id
         );
         assert!(!owned.exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_fixture_xattr(path: &Path, name: &str) {
+        // -s writes the link itself, not the destination of the framework alias.
+        let output = std::process::Command::new("/usr/bin/xattr")
+            .args(["-s", "-w", name, "0083;00000000;Fixture;"])
+            .arg(path)
+            .output()
+            .expect("write fixture attribute");
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bundled_seed_preserves_quarantine_on_links_files_and_directories() {
+        let temp = tempfile::tempdir().expect("capsule");
+        let root = temp.path();
+        let target = toy_manifest().target;
+        write_test_capsule(root, &target, b"runtime");
+        let expected = load_and_verify_capsule(root, &target).expect("initial capsule");
+        let link = root.join("current");
+        let attr = "com.apple.quarantine";
+        set_fixture_xattr(&link, attr);
+        let policy = XattrPolicy::BundledSeed;
+        let record = load_and_verify_capsule_with_policy(root, &target, policy)
+            .expect("quarantine on link itself");
+        assert_eq!(record, expected);
+        let err = load_and_verify_capsule(root, &target).expect_err("strict link check");
+        assert!(err.to_string().contains(attr));
+        assert!(err.to_string().contains("current"));
+
+        for entry in [CAPSULE_MANIFEST, "bin/runtime", "bin", ""] {
+            set_fixture_xattr(&root.join(entry), attr);
+        }
+        assert_eq!(
+            verify_record_for_spawn(&record, &target, policy).expect("verify before spawn"),
+            expected
+        );
+        let attr_read = std::process::Command::new("/usr/bin/xattr")
+            .args(["-s", "-p", attr])
+            .arg(&link)
+            .output()
+            .expect("read back quarantine");
+        assert!(attr_read.status.success());
+        assert!(verify_record_for_spawn(&record, &target, XattrPolicy::Strict).is_err());
+        assert!(preflight_incoming_manifest(root).is_err());
+        std::fs::write(root.join("bin/runtime"), b"modified").expect("edit test payload");
+        let error =
+            verify_record_for_spawn(&record, &target, policy).expect_err("tampered runtime");
+        assert!(error.to_string().contains("sha256 mismatch"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bundled_seed_rejects_unknown_metadata_even_alongside_quarantine() {
+        let temp = tempfile::tempdir().expect("capsule");
+        let target = toy_manifest().target;
+        write_test_capsule(temp.path(), &target, b"runtime");
+        let link = temp.path().join("current");
+        set_fixture_xattr(&link, "com.apple.quarantine");
+        let unknown = "com.apple.quarantine.unexpected";
+        set_fixture_xattr(&link, unknown);
+        let err =
+            load_and_verify_capsule_with_policy(temp.path(), &target, XattrPolicy::BundledSeed)
+                .expect_err("only the exact system attribute is accepted");
+        assert!(err.to_string().contains(unknown));
     }
 
     #[test]

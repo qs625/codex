@@ -3,9 +3,10 @@ use crate::Result;
 use crate::SelectCandidateRequest;
 use crate::capsule::CapsuleRecord;
 use crate::capsule::CapsuleTarget;
+use crate::capsule::XattrPolicy;
 use crate::capsule::gc_unreferenced_external_artifacts;
 use crate::capsule::import_incoming;
-use crate::capsule::load_and_verify_capsule;
+use crate::capsule::load_and_verify_capsule_with_policy;
 use crate::capsule::verify_record_for_spawn;
 use crate::control::CapsuleRef;
 use crate::control::ControlPaths;
@@ -194,10 +195,10 @@ pub fn run(
             }
         }
     }
-    best_effort_rebind_seed(paths, seed);
+    best_effort_rebind_seed(paths, seed.clone());
     retry_delay = RETRY_INITIAL_DELAY;
     loop {
-        match supervise_cycle(paths, &target, launcher_path) {
+        match supervise_cycle(paths, &target, launcher_path, &seed.capsule) {
             Ok(SuperviseCycleOutcome::Continue) => retry_delay = RETRY_INITIAL_DELAY,
             Ok(SuperviseCycleOutcome::Stopped) => return Ok(RunOutcome::Exited(0)),
             Err(error) => {
@@ -213,6 +214,7 @@ fn supervise_cycle(
     paths: &LauncherPaths,
     target: &CapsuleTarget,
     launcher_path: &Path,
+    verified_seed: &CapsuleRef,
 ) -> Result<SuperviseCycleOutcome> {
     stop_persisted_direct_child(paths)?;
     let state = ControlState::load(&paths.control)?
@@ -222,7 +224,20 @@ fn supervise_cycle(
     let mut last_error = None;
 
     for candidate in candidates {
-        let outcome = launch_and_wait(paths, &origin_release_id, &candidate, target, launcher_path);
+        // Match the seed verified by discover_seed, not a path or a label from control.json.
+        let policy = if &candidate == verified_seed {
+            XattrPolicy::BundledSeed
+        } else {
+            XattrPolicy::Strict
+        };
+        let outcome = launch_and_wait(
+            paths,
+            &origin_release_id,
+            &candidate,
+            target,
+            launcher_path,
+            policy,
+        );
         if outcome.allows_candidate_fallback() {
             if let LaunchAttemptOutcome::FailedBeforeRunning(error) = outcome {
                 best_effort_diagnostic(
@@ -312,8 +327,9 @@ fn launch_and_wait(
     capsule: &CapsuleRef,
     target: &CapsuleTarget,
     launcher_path: &Path,
+    policy: XattrPolicy,
 ) -> LaunchAttemptOutcome {
-    let record = match load_and_verify_capsule(&capsule.root, target) {
+    let record = match load_and_verify_capsule_with_policy(&capsule.root, target, policy) {
         Ok(record) => record,
         Err(error) => return LaunchAttemptOutcome::FailedBeforeRunning(error),
     };
@@ -323,7 +339,7 @@ fn launch_and_wait(
             record.release_id, capsule.release_id
         )));
     }
-    let verified = match verify_record_for_spawn(&record, target) {
+    let verified = match verify_record_for_spawn(&record, target, policy) {
         Ok(verified) => verified,
         Err(error) => return LaunchAttemptOutcome::FailedBeforeRunning(error),
     };
@@ -710,6 +726,7 @@ fn rfc3339_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::capsule::load_and_verify_capsule;
     use std::os::unix::fs::PermissionsExt;
     use sha2::{Digest, Sha256};
 
@@ -763,6 +780,33 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_the_discovered_seed_gets_download_metadata_compatibility() {
+        let temp = tempfile::tempdir().expect("isolated state");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        let script = "#!/bin/sh\nexit 0\n";
+        let (seed, target) = isolated_capsule(&temp.path().join("seed"), script);
+        let (other, _) = isolated_capsule(&temp.path().join("other"), script);
+        assert_eq!(seed.release_id, other.release_id);
+        initialize_isolated(&paths, &seed);
+        let output = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.quarantine", "0083;00000000;Fixture;"])
+            .arg(seed.root.join("capsule.json"))
+            .output()
+            .expect("tag manifest");
+        assert!(output.status.success(), "{output:?}");
+
+        // The persisted seed label and a matching release ID alone are insufficient.
+        let launcher = Path::new("/isolated/test-launcher");
+        let err = supervise_cycle(&paths, &target, launcher, &other).expect_err("different root");
+        assert!(err.to_string().contains("com.apple.quarantine"));
+        assert_eq!(
+            supervise_cycle(&paths, &target, launcher, &seed).expect("verified seed"),
+            SuperviseCycleOutcome::Stopped
+        );
+    }
+
     #[test]
     fn production_cycle_cleans_descendants_before_retry_and_selected_replacement() {
         // This invokes real manifest verification, spawn, wait and control state.
@@ -798,7 +842,7 @@ mod tests {
                 }
                 pid
             });
-            let result = supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher"));
+            let result = supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher"), &candidate);
             let pid = observer.join().expect("observer");
             assert!(group_is_gone(pid).expect("old group gone before cycle returns"));
             assert_eq!(unsafe { libc::kill(libc::getpid(), 0) }, 0, "runner survived");
@@ -806,7 +850,7 @@ mod tests {
                 assert_eq!(result.expect("selection change"), SuperviseCycleOutcome::Continue);
                 assert_eq!(ControlState::load(&paths.control).expect("state").expect("control").selected.capsule(), &replacement);
                 assert_eq!(
-                    supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect("replacement clean exit"),
+                    supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher"), &candidate).expect("replacement clean exit"),
                     SuperviseCycleOutcome::Stopped
                 );
             } else if ending == "exit 0" {
@@ -818,14 +862,14 @@ mod tests {
                 // A later manual invocation starts normally: there is no sticky quit state.
                 std::fs::remove_file(&grandchild).expect("reset readiness for manual launch");
                 assert_eq!(
-                    supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect("manual launch"),
+                    supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher"), &candidate).expect("manual launch"),
                     SuperviseCycleOutcome::Stopped
                 );
                 assert_eq!(std::fs::read_to_string(&marker).expect("manual start").lines().count(), 2);
             } else {
                 result.expect_err("nonzero and signal exits retain retry policy");
                 std::fs::remove_file(&grandchild).expect("reset readiness for second cycle");
-                supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect_err("retry runs after old cleanup");
+                supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher"), &candidate).expect_err("retry runs after old cleanup");
                 assert_eq!(std::fs::read_to_string(&marker).expect("two starts").lines().count(), 2);
             }
             preserve_test_evidence(
@@ -894,6 +938,7 @@ mod tests {
                     &candidate,
                     &target,
                     Path::new("/isolated/test-launcher"),
+                    XattrPolicy::Strict,
                 );
                 let pid = observer.join().expect("registration observer");
                 assert!(group_is_gone(pid).expect("cleanup completes before outcome"));
@@ -934,7 +979,7 @@ mod tests {
         let paths = LauncherPaths::new(temp.path().join("state"));
         initialize_isolated(&paths, &candidate);
         for count in 1..=2 {
-            supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect_err("fatal requires retry");
+            supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher"), &candidate).expect_err("fatal requires retry");
             let starts = std::fs::read_to_string(out.join("starts")).expect("starts");
             assert_eq!(starts.lines().count(), count);
             for pid in starts.lines().map(|line| line.parse().expect("pid")) {
@@ -992,7 +1037,7 @@ mod tests {
             state.direct_child = Some(DirectChild { release_id: candidate.release_id.clone(), identity }); Ok(())
         }).expect("live prior child");
         assert!(stop_persisted_direct_child(&paths).is_err());
-        supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect_err("unproven prior cleanup blocks viable candidate");
+        supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher"), &candidate).expect_err("unproven prior cleanup blocks viable candidate");
         assert!(!marker.exists(), "no replacement spawned while cleanup unproven");
         assert_eq!(ProcessIdentity::observe(identity.pid).expect("self not signalled"), Some(identity));
         update_locked(&paths.control, |state| {
@@ -1011,7 +1056,7 @@ mod tests {
         let (candidate, target) = isolated_capsule(&temp.path().join("candidate"), "#!/bin/sh\n/bin/sleep 30 & wait\n");
         initialize_isolated(&paths, &candidate);
         std::fs::write(&paths.control.control, b"{}").expect("inject invalid persistence");
-        let outcome = launch_and_wait(&paths, &candidate.release_id, &candidate, &target, Path::new("/isolated/test-launcher"));
+        let outcome = launch_and_wait(&paths, &candidate.release_id, &candidate, &target, Path::new("/isolated/test-launcher"), XattrPolicy::Strict);
         assert!(matches!(outcome, LaunchAttemptOutcome::FailedBeforeRunning(_)));
         // launch_and_wait cannot return this outcome until the owned group
         // has passed the same no-live/reap/ESRCH gate as registered payloads.
