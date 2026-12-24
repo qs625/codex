@@ -2332,3 +2332,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-10（owner_dev_5，前端只读审计）进行中（已 1h+，无报告）。
 - 派 T68-11（owner_dev_3，eab7ed03…，audit/t68-mcp）：只读审计 mcp-service/mcp-server/rmcp-client/mcp-service-api/mcp-types，报告 /tmp/t68-11-report.md。
 - 派 T68-12（owner_dev_4，67305447…，audit/t68-exec）：只读审计 exec-server/exec/runtime-launcher/shell-utils/sandboxing/linux-sandbox，报告 /tmp/t68-12-report.md。
+
+## 2026-12-25 03:30 main CI 309 绿（623b4843d2，T68-9）；Capsule 87 已安装生效；T68-11 审计完成并派 T68-13
+- main CI 309（623b4843d2）succeeded 551s。Capsule 87（1277654363138 @45d2cd2bef，含 T68-9）succeeded 526s → 解包/select-candidate/restart：releaseId sha256:443a30d49903cc55…，rev 550335，directChild pid 9466，externalPrevious 6b06fcad（Capsule 86）。
+- T68-11（owner_dev_3 只读审计 mcp，/tmp/t68-11-report.md，P1=0 P2=3 P3=13）：P2-1 elicitation.rs make_sender tx_event.send 失败仍 rx.await 且不清理 requests map（无 shutdown 清理）；P2-2 rmcp-client http_client_adapter collect_body 无上限；P2-3 mcp-server outgoing_message send_request 无超时 + send 失败不 remove callback。
+- 派 T68-13（owner_dev_3，ec2d9bda…，fix/t68-mcp-p2）：修 T68-11 三个 P2。T68-11 done。
+- 在途：T68-13、T68-12（owner_dev_4 exec 审计）、T68-10（owner_dev_5 前端审计，1h+ 未见报告）。
