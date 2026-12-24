@@ -2150,3 +2150,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户 14:45：飞书消息新建云端 agent 实例，客户端点击没自动连上 → PM 核实 control 正常（GET /api/instances 返回 sia_morpheus_cp stopped、qs_bot running；POST /api/instances/<id>/connect 200 有 wsUrl+ticket；客户端点 qs_bot 能连上看到历史）。定位：useCloudAgentSnapshot 仅 mount 时 listInstances 一次（无轮询/无 focus 刷新）；App.tsx openCloudThread 对 isPendingCloudRow(threadId) 直接 return（点击静默无反应）。建 T66-173（todo，owner_dev_2 审计结束后派）：列表定时+聚焦刷新；pending 行可点击显示创建中，提升 running 后自动 connect。
 - 用户 14:25：配置编辑去掉保存流程和未保存状态、改动直接保存 → T66-171（todo，owner_dev_5 在 T66-172 后派；等 T66-170 合并）。
 - 3 槽满（owner_dev/2/3 审计与 T66-168）+ owner_dev_4(T66-170) + owner_dev_5(T66-172)。T66-166/167 报告仍未出现。运行 Capsule 75（sha256:0787439c…，pid 87408）。
+
+## 2026-12-24 14:55–15:05 T66-168 合并 main 96ccaa7d53；派 T66-173 给 owner_dev_3；建 T66-174（auth_refresh flake）
+- T66-168（owner_dev_3，5298db07c5，2 文件 +79/-4，fix/t67-login-e2e-port-flake）：bind_server 去掉 cancel_attempted 一次性标志，每次 AddrInUse 重试都重发 send_cancel_request（fallback 阶段不重发）；新增 resends_cancel_request_when_previous_server_misses_the_first_one e2e。分支 CI 1277313346562 succeeded 6/6 → merge main 96ccaa7d53 → main CI 1277295377922（runSeq 272）running。
+- 派 T66-173（owner_dev_3，fix/t67-cloud-thread-autoconnect，doing）：云端列表定时+聚焦刷新；pending 行可点击并显示创建中，提升 running 后自动 connect。
+- 建 T66-174（todo）：auth_refresh.rs:593 refresh_token_treats_bad_request_invalid_grant_as_permanent flake（OAuth 响应偶发 Other 而非 Expired）。
+- 在途：T66-166/167（审计）、T66-170（owner_dev_4）、T66-172（owner_dev_5）、T66-173（owner_dev_3）；todo T66-171（待 T66-170 合并后派）、T66-174。main CI 271（@7757c0723f，T66-169）App-server lib 仍在跑。
