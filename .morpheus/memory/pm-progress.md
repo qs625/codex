@@ -2112,3 +2112,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-163（owner_dev_2，17a278a4b9 含 660eba8ccc，10 文件 +189/-19，fix/t67-provider-wire-api-readonly）：advanced provider 的 wire_api 在 safe_base_url 且值合法时可 patch（safe_provider_patch_fields + provider_patch_edit），ApiKey 保持可编辑；前端 wireApi 不再用 secretsHidden 占位、disabled 显示当前值，secretsHidden 仅作 apiKey placeholder；configWorkspace.ts patch 校验加 wireApi。分支 CI 1277280685058 succeeded 1666s（App-server lib 789 passed）→ merge main 577277d252（ConfigWorkspace.tsx apiKey 行与 T66-164 冲突，PM 手工合并保留 config-provider-key-control 布局 + placeholder）→ main CI 1277301662466（runSeq 269）首次 app-server `contended_writes_finish_with_one_blocking_worker` 10s 超时（788 passed/1 failed），已 bits pipeline-run retry，run 中。
 - Capsule 74（run 1277221845762 @ 777954f730，含 T66-160/161/162/164）succeeded 2522s → 解包 capsule-1798089928674-c3f3554ec5e313ab（releaseId sha256:4b4850aa…）→ incoming → select-candidate revision 550306 → request_runtime_restart → 运行 = 4b4850aa…，pid 74106，control.json revision 550308；app-ui tab 指向新 capsule。
 - 所有 owner 任务完成（T66-160/161/162/163/164 done）；owner_dev_4 显示 running 但无 doing 任务。剩余 todo：T66-138 决策、T66-67 决策；goal 保持 doing。
+
+## 2026-12-24 13:35–13:50 main CI 269 重试后 succeeded；派 T66-165（contended_writes flake）、T66-166（config runtime 只读审计）、T66-167（electron 剩余只读审计）
+- main CI 1277301662466（runSeq 269，@ 577277d252，含 T66-163）首次 app-server `contended_writes_finish_with_one_blocking_worker` 10s deadline，retry 后 succeeded 1201s。
+- 派 T66-165（owner_dev_3，fix/t67-contended-writes-flake @ 20356bb34b）：修该测试间歇 10s 超时（分析 20×10ms 重试 + max_blocking_threads(1) 竞争，最小改动保语义）。
+- 派 T66-166（owner_dev_2，audit/t67-config-runtime @ 20356bb34b）：只读审计 config/src/runtime 未覆盖部分 + config-types 剩余 + app-server-protocol 抽查，报告 /tmp/t66-166-report.md。
+- 派 T66-167（owner_dev，audit/t67-electron-rest @ 20356bb34b）：只读审计 electron 剩余未审非测试 .cjs（差集），报告 /tmp/t66-167-report.md。
+- 3 槽满（owner_dev/2/3）。owner_dev_4 显示 running 无任务；owner_dev_5/owner_control_web/ui_design 空闲。Capsule 74 运行中（sha256:4b4850aa…，pid 74106）。
