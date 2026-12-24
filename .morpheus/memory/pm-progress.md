@@ -2168,3 +2168,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-171（owner_dev_4，feat/t67-config-autosave，doing）：配置编辑去保存流程与未保存状态、debounce 自动写、冲突仍走横幅。
 - main CI 271（@7757c0723f）App-server lib Cache rust target 卡 2358s、272（@96ccaa7d53）Frontend Unit tests 卡 1840s → 被 273 取代，已 bits pipeline-run cancel 释放 runner。
 - 在途：T66-166/167 审计（已催 owner_dev_2 / owner_dev 尽快出报告）、T66-171（owner_dev_4）、T66-172（owner_dev_5）、T66-173（owner_dev_3）。todo：T66-174、T66-175。
+
+## 2026-12-24 15:35–15:45 T66-166 审计完成（P1=0/P2=3/P3=12）；派 T66-176（owner_dev_2）、建 T66-177；T66-170 合并 fe5fe353bc
+- T66-166（owner_dev_2，/tmp/t66-166-report.md）：P2-1 load_config.rs:364-366 std::fs::create_dir_all(codex_home/memories) 绕过 ExecutorFileSystem、只读 HOME 下 Config::load 失败；P2-2 load_config.rs:1257 show_raw_agent_reasoning cfg.or(override) 反向；P2-3 死配置面 memories.compact_replacement_*、history、[tui]+file_opener 无消费者。P3：web_search_mode_explicitly_configured 恒假、load_catalog_json 走 std::fs、hooks SEEN 无上限、SkillConfig.enabled 必填、startup_timeout_sec/ms 静默胜出、config lock replay 丢 CLI -c、协议 ConfigRequirements 缺 exec_policy/filesystem/mcp_servers/apps、两零调用 pub 入口、HooksFileLenient::from_value 非对象返空、ApprovalsReviewer 出站 legacy guardian_subagent、resolve_permission_config_syntax .ok() 吞错。任务 done。
+- 派 T66-176（owner_dev_2，fix/t67-config-runtime-p2，doing）：P2-1、P2-2、P3-1/3/5/6/9。建 T66-177（todo）：P2-3 死配置面 deprecated 注释 + startup warning。
+- T66-170 已合并 main fe5fe353bc；main CI 273（1277364488962）running；旧 271/272 已 cancel。
+- 在途：T66-167（owner_dev，已催）、T66-171（owner_dev_4）、T66-172（owner_dev_5）、T66-173（owner_dev_3）、T66-176（owner_dev_2）。todo：T66-174、T66-175、T66-177。
