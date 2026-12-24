@@ -43,6 +43,19 @@ function startRemoteDebuggingProxy({
 }) {
   const sockets = new Set();
   let closePromise = null;
+  let listenError = null;
+  let readySettled = false;
+  let resolveReady;
+  const ready = new Promise((resolve) => {
+    resolveReady = resolve;
+  });
+  function settleReady(result) {
+    if (readySettled) {
+      return;
+    }
+    readySettled = true;
+    resolveReady(result);
+  }
   const server = http.createServer((request, response) => {
     proxyHttpRequest({
       request,
@@ -75,6 +88,8 @@ function startRemoteDebuggingProxy({
   });
 
   server.on("error", (error) => {
+    listenError = error;
+    settleReady({ ok: false, error: errorMessage(error) });
     logger.error(
       "[prototype] remote debugging proxy failed",
       JSON.stringify({
@@ -84,6 +99,11 @@ function startRemoteDebuggingProxy({
   });
 
   server.listen(Number(port), address, () => {
+    settleReady({
+      ok: true,
+      cdpUrl: `http://${address}:${port}`,
+      backendCdpUrl: `http://${address}:${backendPort}`,
+    });
     const logInfo =
       typeof logger.info === "function"
         ? logger.info.bind(logger)
@@ -116,6 +136,10 @@ function startRemoteDebuggingProxy({
       });
       return closePromise;
     },
+    get error() {
+      return listenError;
+    },
+    ready,
     server,
   };
 }
@@ -1085,9 +1109,9 @@ function rewriteDevToolsWebSocketUrls(value, { address, port, backendPort }) {
 
   const result = { ...value };
   if (typeof result.webSocketDebuggerUrl === "string") {
-    result.webSocketDebuggerUrl = result.webSocketDebuggerUrl.replace(
-      `ws://${address}:${backendPort}/`,
-      `ws://${address}:${port}/`,
+    result.webSocketDebuggerUrl = rewriteDevToolsWebSocketUrl(
+      result.webSocketDebuggerUrl,
+      { address, port, backendPort },
     );
   }
   for (const [key, nested] of Object.entries(result)) {
@@ -1100,6 +1124,34 @@ function rewriteDevToolsWebSocketUrls(value, { address, port, backendPort }) {
     }
   }
   return result;
+}
+
+function rewriteDevToolsWebSocketUrl(url, { address, port, backendPort }) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
+    return url;
+  }
+  const host = parsed.hostname.toLowerCase();
+  const backendHosts = new Set([
+    String(address).toLowerCase(),
+    "localhost",
+    "127.0.0.1",
+    "[::1]",
+  ]);
+  if (
+    !backendHosts.has(host) ||
+    parsed.port !== String(backendPort)
+  ) {
+    return url;
+  }
+  parsed.hostname = String(address);
+  parsed.port = String(port);
+  return parsed.toString();
 }
 
 function filterBrowserBackendMessage(payload) {
@@ -1366,6 +1418,18 @@ function targetUrlFromJsonNewRequest(path) {
   const rawTarget = path.slice(separator + 1);
   if (!rawTarget) {
     return "about:blank";
+  }
+  if (/^url=/.test(rawTarget)) {
+    let value;
+    try {
+      value = new URLSearchParams(rawTarget).get("url");
+    } catch {
+      value = rawTarget.slice(4);
+    }
+    if (!value) {
+      return "about:blank";
+    }
+    return value;
   }
   try {
     return decodeURIComponent(rawTarget);
