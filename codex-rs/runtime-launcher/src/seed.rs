@@ -2,7 +2,8 @@ use crate::LauncherError;
 use crate::Result;
 use crate::capsule::CapsuleRecord;
 use crate::capsule::CapsuleTarget;
-use crate::capsule::load_and_verify_capsule;
+use crate::capsule::XattrPolicy;
+use crate::capsule::load_and_verify_capsule_with_policy;
 use crate::control::CapsuleRef;
 use crate::control::TrustedSeed;
 use crate::io_error;
@@ -28,7 +29,11 @@ pub(crate) fn discover_seed_with_expected_release(
     expected_release: &str,
 ) -> Result<(TrustedSeed, CapsuleRecord)> {
     verify_outer_bundle(outer_bundle)?;
-    let record = load_and_verify_capsule(&outer_bundle.join(SEED_RELATIVE_PATH), target)?;
+    let record = load_and_verify_capsule_with_policy(
+        &outer_bundle.join(SEED_RELATIVE_PATH),
+        target,
+        XattrPolicy::BundledSeed,
+    )?;
     if record.release_id != expected_release {
         return Err(LauncherError::InvalidArtifact(format!(
             "Seed release {} does not match embedded release {}",
