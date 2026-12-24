@@ -410,3 +410,98 @@ async fn chat_response_stream_errors_on_truncated_finish_reason() {
     );
     assert!(stream.next().await.is_none());
 }
+
+#[test]
+fn function_call_output_content_items_keep_images_in_tool_message() {
+    use protocol::models::FunctionCallOutputContentItem;
+    use protocol::models::ImageDetail;
+    use protocol::models::ResponseItem;
+
+    // Mirrors `ViewImageOutput::to_response_item`: a text tag plus an image.
+    let item = ResponseItem::FunctionCallOutput {
+        call_id: "view-call".to_string(),
+        output: FunctionCallOutputPayload {
+            body: FunctionCallOutputBody::ContentItems(vec![
+                FunctionCallOutputContentItem::InputText {
+                    text: "<image attachment_id=img-1>".to_string(),
+                },
+                FunctionCallOutputContentItem::InputImage {
+                    image_url: "data:image/png;base64,AA==".to_string(),
+                    detail: Some(ImageDetail::High),
+                },
+            ]),
+            success: Some(true),
+        },
+    };
+
+    let message = serde_json::to_value(chat_message_from_response_item(item).unwrap()).unwrap();
+    assert_eq!(message["role"], "tool");
+    assert_eq!(message["tool_call_id"], "view-call");
+    assert_eq!(message["content"][0]["type"], "text");
+    assert_eq!(message["content"][0]["text"], "<image attachment_id=img-1>");
+    assert_eq!(message["content"][1]["type"], "image_url");
+    assert_eq!(
+        message["content"][1]["image_url"]["url"],
+        "data:image/png;base64,AA=="
+    );
+    assert_eq!(message["content"][1]["image_url"]["detail"], "high");
+}
+
+#[test]
+fn custom_tool_call_output_content_items_keep_images_in_tool_message() {
+    use protocol::models::FunctionCallOutputContentItem;
+    use protocol::models::ResponseItem;
+
+    let item = ResponseItem::CustomToolCallOutput {
+        call_id: "custom-call".to_string(),
+        name: Some("view_image".to_string()),
+        output: FunctionCallOutputPayload {
+            body: FunctionCallOutputBody::ContentItems(vec![
+                FunctionCallOutputContentItem::InputText {
+                    text: "label".to_string(),
+                },
+                FunctionCallOutputContentItem::InputImage {
+                    image_url: "data:image/jpeg;base64,BB==".to_string(),
+                    detail: None,
+                },
+            ]),
+            success: None,
+        },
+    };
+
+    let message = serde_json::to_value(chat_message_from_response_item(item).unwrap()).unwrap();
+    assert_eq!(message["role"], "tool");
+    assert_eq!(message["tool_call_id"], "custom-call");
+    assert_eq!(message["content"][1]["type"], "image_url");
+    assert_eq!(
+        message["content"][1]["image_url"]["url"],
+        "data:image/jpeg;base64,BB=="
+    );
+    assert!(message["content"][1]["image_url"].get("detail").is_none());
+}
+
+#[test]
+fn function_call_output_image_only_content_items_still_send_image() {
+    use protocol::models::FunctionCallOutputContentItem;
+    use protocol::models::ResponseItem;
+
+    let item = ResponseItem::FunctionCallOutput {
+        call_id: "image-only".to_string(),
+        output: FunctionCallOutputPayload {
+            body: FunctionCallOutputBody::ContentItems(vec![
+                FunctionCallOutputContentItem::InputImage {
+                    image_url: "data:image/png;base64,CC==".to_string(),
+                    detail: None,
+                },
+            ]),
+            success: Some(true),
+        },
+    };
+
+    let message = serde_json::to_value(chat_message_from_response_item(item).unwrap()).unwrap();
+    assert_eq!(message["content"][0]["type"], "image_url");
+    assert_eq!(
+        message["content"][0]["image_url"]["url"],
+        "data:image/png;base64,CC=="
+    );
+}

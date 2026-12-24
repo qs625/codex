@@ -277,9 +277,7 @@ fn chat_message_from_response_item(item: ResponseItem) -> Option<ChatMessage> {
         }),
         ResponseItem::FunctionCallOutput { call_id, output } => Some(ChatMessage {
             role: "tool".to_string(),
-            content: Some(ChatMessageContent::Text(
-                output.body.to_text().unwrap_or_default(),
-            )),
+            content: Some(chat_content_from_function_output_body(output.body)),
             tool_call_id: Some(call_id),
             tool_calls: Vec::new(),
         }),
@@ -305,9 +303,7 @@ fn chat_message_from_response_item(item: ResponseItem) -> Option<ChatMessage> {
             call_id, output, ..
         } => Some(ChatMessage {
             role: "tool".to_string(),
-            content: Some(ChatMessageContent::Text(
-                output.body.to_text().unwrap_or_default(),
-            )),
+            content: Some(chat_content_from_function_output_body(output.body)),
             tool_call_id: Some(call_id),
             tool_calls: Vec::new(),
         }),
@@ -340,22 +336,29 @@ fn chat_content_from_content_items(content: Vec<ContentItem>) -> Option<ChatMess
                 parts.push(ChatContentPart::Text { text });
             }
             ContentItem::InputImage { image_url, detail } => {
-                let detail = detail.map(|detail| {
-                    serde_json::to_value(detail)
-                        .ok()
-                        .and_then(|value| value.as_str().map(ToString::to_string))
-                        .unwrap_or_else(|| "auto".to_string())
-                });
                 parts.push(ChatContentPart::ImageUrl {
                     image_url: ChatImageUrl {
                         url: image_url,
-                        detail,
+                        detail: chat_image_detail(detail),
                     },
                 });
             }
         }
     }
 
+    collapse_chat_content_parts(parts)
+}
+
+fn chat_image_detail(detail: Option<protocol::models::ImageDetail>) -> Option<String> {
+    detail.map(|detail| {
+        serde_json::to_value(detail)
+            .ok()
+            .and_then(|value| value.as_str().map(ToString::to_string))
+            .unwrap_or_else(|| "auto".to_string())
+    })
+}
+
+fn collapse_chat_content_parts(mut parts: Vec<ChatContentPart>) -> Option<ChatMessageContent> {
     if parts.is_empty() {
         None
     } else if matches!(parts.as_slice(), [ChatContentPart::Text { .. }]) {
@@ -365,6 +368,40 @@ fn chat_content_from_content_items(content: Vec<ContentItem>) -> Option<ChatMess
         Some(ChatMessageContent::Text(text))
     } else {
         Some(ChatMessageContent::Parts(parts))
+    }
+}
+
+/// Tool outputs can carry multimodal content (e.g. `view_image` returns an
+/// image plus a label). Chat Completions accepts an array of content parts on
+/// `tool` messages, so keep images instead of flattening them to text (which
+/// silently dropped them).
+fn chat_content_from_function_output_body(
+    body: protocol::models::FunctionCallOutputBody,
+) -> ChatMessageContent {
+    match body {
+        protocol::models::FunctionCallOutputBody::Text(text) => ChatMessageContent::Text(text),
+        protocol::models::FunctionCallOutputBody::ContentItems(items) => {
+            let mut parts = Vec::new();
+            for item in items {
+                match item {
+                    protocol::models::FunctionCallOutputContentItem::InputText { text } => {
+                        parts.push(ChatContentPart::Text { text });
+                    }
+                    protocol::models::FunctionCallOutputContentItem::InputImage {
+                        image_url,
+                        detail,
+                    } => {
+                        parts.push(ChatContentPart::ImageUrl {
+                            image_url: ChatImageUrl {
+                                url: image_url,
+                                detail: chat_image_detail(detail),
+                            },
+                        });
+                    }
+                }
+            }
+            collapse_chat_content_parts(parts).unwrap_or(ChatMessageContent::Text(String::new()))
+        }
     }
 }
 

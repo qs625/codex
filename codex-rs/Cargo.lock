@@ -6686,6 +6686,7 @@ dependencies = [
  "regex-lite",
  "reqwest",
  "rollout-trace-api",
+ "secrets",
  "serde",
  "serde_json",
  "session-telemetry-api",
