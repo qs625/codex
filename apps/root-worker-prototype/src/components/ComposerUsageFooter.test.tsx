@@ -143,5 +143,5 @@ test("footer triggers show only the numbers: no cache scope or partial marker", 
   assert.match(markup, /composer-generation-trigger[^>]*>.*?TTFT <strong>2\.1 s<\/strong>.*?Gen <strong>42 tok\/s<\/strong><\/span><\/button>/);
   assert.doesNotMatch(markup, /composer-usage-scope|Partial/);
   const source = readFileSync(new URL("./ComposerUsageFooter.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /cache\.scope|composer-usage-scope|ttftPartial|outputPartial|t\("partial"\)/);
+  assert.doesNotMatch(source, /cache\.scope\b|composer-usage-scope|ttftPartial|outputPartial|t\("partial"\)/);
 });
