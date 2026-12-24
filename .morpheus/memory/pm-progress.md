@@ -2233,3 +2233,10 @@ Earlier records are archived verbatim and do not override the active queue:
 ## 2026-12-24 18:30 用户反馈：右侧 Init Context UI/UX 优化 → 建 T66-185（todo）；owner 全部在途
 - 用户 18:30：「右侧 init context 再优化下 ui ux 说明文字都去掉，然后切换不同部分的交互不好」→ 建 T66-185（todo）：RightPanel.tsx ContextInspectorPanel/ContextInspector/ContextInspectorOverview/ContextInspectorSection（:885-1300）+ i18n/catalogs/initContext.ts：去说明文字（injectionReason、capturedLabel、reading/noEffective/长句 unavailable、snapshot 提示、schema 说明等）；把 select + 分段 mode 切换改成 chips/tab 列表切换 + 紧凑 segmented Structured/Exact + 图标化复制/collapse；保留键盘可达、scrollMemory、focus。等 owner 空闲派发。
 - main CI 275/276/277 仍在 running（runner 慢）；在途 owner：dev_4 T66-171、dev_5 T66-182、dev_3 T66-181、dev_2 T66-176、dev T66-180、control_web T66-178。todo：T66-174、T66-177、T66-183、T66-184、T66-185。
+
+## 2026-12-24 18:35–18:55 T66-182 合并 main e969e3472e（main CI 278）；派 T66-185（owner_dev_5）；用户问 mac 未签名 app 命令与报错（xattr Operation not permitted → sudo/完全磁盘访问/隐私与安全性仍要打开）
+- 用户 18:35 问未签名 app 执行命令 → reply xattr -dr com.apple.quarantine；18:40 报错 Operation not permitted（截图）→ reply 解释 TCC 保护：sudo xattr、完全磁盘访问/App 管理授权、右键打开→仍要打开。
+- T66-182（owner_dev_5，e48bc47efb 含 edd3bf3a55，5 文件 +236/-216，fix/t67-composer-usage-hover）：三触发统一 hover 打开（60/160ms，去 click-pin）、popup 只留数值（generation 保留样本数）、去 header/close/h3/cacheStatus/coverage/updating/metadataUnavailable、footer 去「已报告请求」与「部分覆盖」小字。分支 CI 1277459139842 succeeded 669s → merge main e969e3472e → main CI 1277466475522（runSeq 278）running。任务 done。
+- 派 T66-185（owner_dev_5，feat/t67-init-context-ui，doing）：Init Context 去说明文字 + chips/tab 切换。
+- main CI 277（1277457526018 @73ee50d4ee）running；275/276 已 cancel。Capsule 76 解包在 incoming 未交付。
+- 在途：T66-171（owner_dev_4）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-180（owner_dev）、T66-181（owner_dev_3）、T66-185（owner_dev_5）。todo：T66-174、T66-177、T66-183、T66-184。
