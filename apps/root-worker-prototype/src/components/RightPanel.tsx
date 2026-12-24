@@ -1203,10 +1203,10 @@ function ContextInspectorSection({
 }) {
   const t = initText();
   const sectionRef = useRef<HTMLElement | null>(null);
-  const mode =
-    presentation.availability === "structured"
-      ? (uiState.modes[sectionKey] ?? "structured")
-      : "exact";
+  const hasStructured = presentation.availability === "structured";
+  const mode = hasStructured
+    ? (uiState.modes[sectionKey] ?? "structured")
+    : "exact";
   const expandedKeys = [...uiState.expandedKeys].filter((key) =>
     key.startsWith(`${sectionKey}:`),
   );
@@ -1225,45 +1225,37 @@ function ContextInspectorSection({
       <section ref={sectionRef} className="context-inspector-semantic">
         <div className="context-section-header">
           <h3 className="sr-only" tabIndex={-1}>{presentation.structured ? initContextSectionTypeLabel(presentation.structured.type) : label.trim() || t("section", { index: index + 1 })}</h3>
-          <div
-            className="context-inspector-mode-switch"
-            role="group"
-            aria-label={t("presentation")}
-          >
-            <button
-              type="button"
-              className={mode === "structured" ? "selected" : ""}
-              disabled={presentation.availability !== "structured"}
-              aria-pressed={mode === "structured"}
-              onClick={() => {
-                dispatchUi({ type: "setMode", sectionKey, mode: "structured" });
-                onUpdateMode?.(sectionKey, "structured");
-              }}
+          {hasStructured ? (
+            <div
+              className="context-inspector-mode-switch"
+              role="group"
+              aria-label={t("presentation")}
             >
-              {t("structured")}
-            </button>
-            <button
-              type="button"
-              className={mode === "exact" ? "selected" : ""}
-              aria-pressed={mode === "exact"}
-              onClick={() => {
-                dispatchUi({ type: "setMode", sectionKey, mode: "exact" });
-                onUpdateMode?.(sectionKey, "exact");
-              }}
-            >
-              {t("exact")}
-            </button>
-          </div>
+              <button
+                type="button"
+                className={mode === "structured" ? "selected" : ""}
+                aria-pressed={mode === "structured"}
+                onClick={() => {
+                  dispatchUi({ type: "setMode", sectionKey, mode: "structured" });
+                  onUpdateMode?.(sectionKey, "structured");
+                }}
+              >
+                {t("structured")}
+              </button>
+              <button
+                type="button"
+                className={mode === "exact" ? "selected" : ""}
+                aria-pressed={mode === "exact"}
+                onClick={() => {
+                  dispatchUi({ type: "setMode", sectionKey, mode: "exact" });
+                  onUpdateMode?.(sectionKey, "exact");
+                }}
+              >
+                {t("exact")}
+              </button>
+            </div>
+          ) : null}
           <div className="context-inspector-header-actions">
-            {mode === "structured" ? (
-              <ContextCopyButton label={t("copySection")} text={text} />
-            ) : null}
-            {mode === "structured" && presentation.structured ? (
-              <ContextCopyButton
-                label={t("copyStructured")}
-                text={JSON.stringify(presentation.structured, null, 2)}
-              />
-            ) : null}
             {mode === "structured" && collapseAll ? (
               <button
                 type="button"
@@ -1286,7 +1278,7 @@ function ContextInspectorSection({
               dispatchUi({ type: "toggleDisclosure", disclosureKey })
             }
           />
-        ) : presentation.availability !== "structured" ? (
+        ) : !hasStructured ? (
           <span className="context-inspector-tag" role="status">{t("exact")}</span>
         ) : null}
       </section>

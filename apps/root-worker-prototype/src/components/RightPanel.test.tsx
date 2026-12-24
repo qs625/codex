@@ -430,10 +430,10 @@ test("init context exposes stable copy labels and accessible copy status", async
   );
   const writes: string[] = [];
 
-  assert.match(markup, /aria-label="Copy section"/);
-  assert.match(markup, /aria-label="Copy structured values"/);
+  assert.doesNotMatch(markup, /aria-label="Copy section"/);
+  assert.doesNotMatch(markup, /aria-label="Copy structured values"/);
   assert.match(markup, /aria-label="Copy exact text"/);
-  assert.equal(markup.match(/aria-live="polite"/g)?.length, 3);
+  assert.equal(markup.match(/aria-live="polite"/g)?.length, 1);
   assert.equal(
     await copyContextText("exact skill text", async (value) => {
       writes.push(value);
@@ -755,6 +755,10 @@ test("context inspector falls back to byte-unchanged audit text without structur
 
   assert.doesNotMatch(markup, /Structured view unavailable|No typed representation was captured/);
   assert.match(markup, /context-inspector-tag/);
+  assert.equal((markup.match(/context-inspector-tag/g) ?? []).length, 1);
+  assert.match(markup, /<span class="context-inspector-tag" role="status">Exact<\/span>/);
+  assert.doesNotMatch(markup, /context-inspector-mode-switch/);
+  assert.doesNotMatch(markup, />Structured</);
   assert.doesNotMatch(markup, /Skill context UI summary/);
   assert.match(markup, /# Unknown\n  preserve spacing\n&lt;xml \/&gt;/);
 });
@@ -914,6 +918,10 @@ test("context inspector keeps large skill collections collapsed with accessible 
   assert.doesNotMatch(markup, /Expand all/);
   assert.match(markup, />Structured</);
   assert.match(markup, />Exact</);
+  // Structured views have no copy buttons; only the Exact text view keeps one.
+  assert.doesNotMatch(markup, /aria-label="Copy section"/);
+  assert.doesNotMatch(markup, /aria-label="Copy structured values"/);
+  assert.equal((markup.match(/aria-label="Copy exact text"/g) ?? []).length, 1);
 });
 
 test("context inspector distinguishes malformed structured data from typed empty", () => {
@@ -965,7 +973,9 @@ test("context inspector distinguishes malformed structured data from typed empty
   assert.doesNotMatch(malformed, /typed representation is malformed/i);
   assert.match(malformed, /context-inspector-tag/);
   assert.match(malformed, /exact malformed payload/);
-  assert.match(malformed, /disabled=""/);
+  assert.equal((malformed.match(/context-inspector-tag/g) ?? []).length, 1);
+  assert.doesNotMatch(malformed, /context-inspector-mode-switch/);
+  assert.doesNotMatch(malformed, /disabled=""/);
   assert.match(typedEmpty, /No workflows captured/);
   assert.doesNotMatch(typedEmpty, /Structured view unavailable/);
 });
