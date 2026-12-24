@@ -36,7 +36,6 @@ use std::io;
 use std::path::Component;
 use std::path::PathBuf;
 use std::sync::Arc;
-use toml::Value as TomlValue;
 use tracing::error;
 
 #[derive(Debug, Deserialize)]
@@ -548,44 +547,14 @@ async fn repo_skills_roots_for_dirname(
 
 fn project_root_markers_from_stack(config_layer_stack: &SkillConfigLayerStack) -> Vec<String> {
     let merged = config_layer_stack.effective_config_without_project_layers();
-    match project_root_markers_from_config(&merged) {
+    match config_service::project_root_markers_from_config(&merged) {
         Ok(Some(markers)) => markers,
-        Ok(None) => default_project_root_markers(),
+        Ok(None) => config_service::default_project_root_markers(),
         Err(err) => {
             tracing::warn!("invalid project_root_markers: {err}");
-            default_project_root_markers()
+            config_service::default_project_root_markers()
         }
     }
-}
-
-fn project_root_markers_from_config(config: &TomlValue) -> io::Result<Option<Vec<String>>> {
-    let Some(table) = config.as_table() else {
-        return Ok(None);
-    };
-    let Some(markers_value) = table.get("project_root_markers") else {
-        return Ok(None);
-    };
-    let TomlValue::Array(entries) = markers_value else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "project_root_markers must be an array of strings",
-        ));
-    };
-    let mut markers = Vec::new();
-    for entry in entries {
-        let Some(marker) = entry.as_str() else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "project_root_markers must be an array of strings",
-            ));
-        };
-        markers.push(marker.to_string());
-    }
-    Ok(Some(markers))
-}
-
-fn default_project_root_markers() -> Vec<String> {
-    vec![".git".to_string()]
 }
 
 async fn find_project_root(

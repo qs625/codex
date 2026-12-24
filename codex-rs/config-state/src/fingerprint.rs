@@ -4,10 +4,17 @@ use sha2::Sha256;
 use toml::Value as TomlValue;
 
 /// Computes a stable content fingerprint for a TOML config layer.
+///
+/// Converting a `toml::Value` to a `serde_json::Value` and serializing the
+/// canonical form cannot fail: TOML tables only have string keys, datetimes
+/// serialize to the documented private-tag object, and non-finite floats are
+/// represented as JSON null by `serde_json`. Failing loudly keeps a broken
+/// encoding from silently collapsing distinct values onto the same digest.
+#[expect(clippy::expect_used)]
 pub fn version_for_toml(value: &TomlValue) -> String {
-    let json = serde_json::to_value(value).unwrap_or(JsonValue::Null);
+    let json = serde_json::to_value(value).expect("toml value should convert to JSON");
     let canonical = canonical_json(&json);
-    let serialized = serde_json::to_vec(&canonical).unwrap_or_default();
+    let serialized = serde_json::to_vec(&canonical).expect("JSON value should serialize");
     let mut hasher = Sha256::new();
     hasher.update(serialized);
     let hash = hasher.finalize();
@@ -96,6 +103,17 @@ mod tests {
                 "sha256:598be29fb2c84a325193ff2be5396aac01856048a5baad36639df736713bce64"
             );
         }
+    }
+
+    #[test]
+    fn non_finite_floats_follow_serde_json_null_encoding() {
+        // `toml::Value::Float(NaN)` serializes through `serde_json::to_value`,
+        // which encodes non-finite floats as JSON null rather than failing.
+        assert_eq!(
+            version_for_toml(&TomlValue::Float(f64::NAN)),
+            // sha256 of the JSON text `null`.
+            "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+        );
     }
 
     #[test]

@@ -9949,6 +9949,7 @@ dependencies = [
 name = "skill-service-api"
 version = "0.0.0"
 dependencies = [
+ "config-state",
  "config-types",
  "connectors-api",
  "file-system",
