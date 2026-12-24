@@ -192,6 +192,15 @@ test("context inspector renders structured facts and exact model-visible text", 
   assert.match(overview, /Init Context/);
   assert.match(overview, /aria-label="Context section"/);
   assert.doesNotMatch(overview, /context UI summary/);
+  // The tab strip lists every section with its captured size and selects one.
+  assert.equal((overview.match(/role="tab"/g) ?? []).length, 2);
+  assert.equal((overview.match(/aria-selected="false"/g) ?? []).length, 2);
+  assert.match(overview, /class="context-inspector-tab-label">Skills<\/span>/);
+  assert.match(overview, /class="context-inspector-tab-label">Permissions<\/span>/);
+  // No explanatory copy: no preview paragraph, no captured-label line.
+  assert.doesNotMatch(overview, /Restored after compaction/);
+  assert.doesNotMatch(overview, /Captured label/);
+  assert.doesNotMatch(detail, /Captured label/);
   assert.match(detail, /imagegen/);
   assert.match(detail, /Create images/);
   assert.match(detail, /\/skills\/imagegen/);
@@ -350,7 +359,8 @@ test("init context is an always-enabled selected RightPanel rail view", () => {
   assert.match(markup, /aria-label="Init Context"/);
   assert.match(markup, /aria-label="Init Context"[^>]*aria-current="page"/);
   assert.match(markup, /id="context-inspector-panel"/);
-  assert.match(markup, /Captured after compaction/);
+  assert.match(markup, />Instructions</);
+  assert.doesNotMatch(markup, /Captured after compaction/);
   assert.doesNotMatch(markup, /<h2>Thread Analysis<\/h2>/);
 });
 
@@ -384,7 +394,7 @@ test("init context renders only the typed current identity", () => {
     />,
   );
 
-  assert.match(markup, /Latest snapshot/);
+  assert.doesNotMatch(markup, /Latest snapshot/);
   assert.match(markup, />Tools</);
   assert.doesNotMatch(markup, /New snapshot available|Snapshot|timeline/);
 });
@@ -420,9 +430,9 @@ test("init context exposes stable copy labels and accessible copy status", async
   );
   const writes: string[] = [];
 
-  assert.match(markup, />Copy section<\/button>/);
-  assert.match(markup, />Copy structured values<\/button>/);
-  assert.match(markup, />Copy exact text<\/button>/);
+  assert.match(markup, /aria-label="Copy section"/);
+  assert.match(markup, /aria-label="Copy structured values"/);
+  assert.match(markup, /aria-label="Copy exact text"/);
   assert.equal(markup.match(/aria-live="polite"/g)?.length, 3);
   assert.equal(
     await copyContextText("exact skill text", async (value) => {
@@ -573,7 +583,7 @@ test("init context drops legacy agents sections and renders durable agent role f
   // The legacy Agent types section is gone from the selector and the overview.
   assert.doesNotMatch(markup, /Agent types/);
   assert.doesNotMatch(markup, /legacy agents/);
-  assert.match(markup, /Agent Role/);
+  assert.match(markup, /Agent role/);
   assert.doesNotMatch(markup, /agents/);
 });
 
@@ -605,8 +615,8 @@ test("agentRole section shows only name and description, ignoring legacy source"
   assert.match(withSource, /<dt class="sr-only">Description<\/dt><dd>Reviews changes\.<\/dd>/);
   assert.doesNotMatch(withSource, /Source/);
   assert.doesNotMatch(withSource, /agents\/reviewer\.md/);
-  // The Exact hint stays.
-  assert.match(withSource, /The exact role document remains available in Exact\./);
+  // The explanatory hint is gone.
+  assert.doesNotMatch(withSource, /The exact role document remains available in Exact\./);
 
   const descriptionOnly = renderToStaticMarkup(
     <ContextInspector
@@ -628,7 +638,7 @@ test("agentRole section shows only name and description, ignoring legacy source"
   );
   assert.doesNotMatch(descriptionOnly, /<dt>Role<\/dt>/);
   assert.match(descriptionOnly, /<dt class="sr-only">Description<\/dt><dd>Only the description survived\.<\/dd>/);
-  assert.match(descriptionOnly, /The exact role document remains available in Exact\./);
+  assert.doesNotMatch(descriptionOnly, /The exact role document remains available in Exact\./);
 
   const emptyRole = renderToStaticMarkup(
     <ContextInspector
@@ -649,7 +659,7 @@ test("agentRole section shows only name and description, ignoring legacy source"
     />,
   );
   assert.match(emptyRole, /No description captured/);
-  assert.match(emptyRole, /The exact role document remains available in Exact\./);
+  assert.doesNotMatch(emptyRole, /The exact role document remains available in Exact\./);
 });
 
 test("context inspector reports complete, omitted, and unavailable tool schemas", () => {
@@ -743,8 +753,8 @@ test("context inspector falls back to byte-unchanged audit text without structur
     />,
   );
 
-  assert.match(markup, /Structured view unavailable/);
-  assert.match(markup, /No typed representation was captured/);
+  assert.doesNotMatch(markup, /Structured view unavailable|No typed representation was captured/);
+  assert.match(markup, /context-inspector-tag/);
   assert.doesNotMatch(markup, /Skill context UI summary/);
   assert.match(markup, /# Unknown\n  preserve spacing\n&lt;xml \/&gt;/);
 });
@@ -764,7 +774,7 @@ test("context inspector renders an explicit empty typed-item fallback", () => {
   );
 
   assert.match(markup, /No context sections captured/);
-  assert.match(markup, /typed item contains no section text/);
+  assert.doesNotMatch(markup, /typed item contains no section text/);
 });
 
 test("init context navigation preserves captured order and duplicate section kinds", () => {
@@ -777,16 +787,18 @@ test("init context navigation preserves captured order and duplicate section kin
   const item = { type: "injectedContext" as const, id: "dynamic", title: "Captured identity", preview: "Original preview", sections };
   const before = JSON.stringify(item);
   const markup = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={null} />);
-  assert.match(markup, /<option value="" selected="">Sections<\/option>/);
-  const overview = markup.slice(markup.indexOf("</select>"));
-  assert.ok(overview.indexOf("First custom instructions") < overview.indexOf("Second apps"));
-  assert.ok(overview.indexOf("Second apps") < overview.indexOf("Third apps"));
-  assert.ok(overview.indexOf("Third apps") < overview.indexOf("Future shape"));
+  const tabs = [...markup.matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)].map(match => match[1]);
+  assert.deepEqual(
+    tabs.map(tab => tab.replace(/<span class="context-inspector-tab-size">[^<]*<\/span>/, "").replace(/<[^>]+>/g, "")),
+    ["First custom instructions", "Second apps", "Third apps", "Future shape"],
+  );
+  const tabsMarkup = markup.slice(markup.indexOf('role="tablist"'));
+  assert.ok(tabsMarkup.indexOf("Second apps") < tabsMarkup.indexOf("Third apps"));
   assert.doesNotMatch(markup, /Current effective context|>Captured context<|context UI summary/);
   const exact = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={0} />);
   assert.match(exact, /aria-label="Exact model-visible text"/);
-  assert.doesNotMatch(exact, />Copy section</);
-  assert.match(exact, />Copy exact text</);
+  assert.doesNotMatch(exact, /aria-label="Copy section"/);
+  assert.match(exact, /aria-label="Copy exact text"/);
   assert.equal(JSON.stringify(item), before);
 });
 
@@ -804,19 +816,20 @@ test("context section labels agree between selector and overview after validatio
     ],
   };
   const before = JSON.stringify(item);
-  for (const [locale, fallback, apps, capturedLabel] of [
-    ["en", "Section 2", "Apps", "Captured label: Captured apps"],
-    ["zh-CN", "第 2 部分", "应用", "已捕获标签：Captured apps"],
+  for (const [locale, fallback, apps] of [
+    ["en", "Section 2", "Apps"],
+    ["zh-CN", "第 2 部分", "应用"],
   ] as const) {
     localeStore.setPreference(locale);
     const markup = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={null} />);
     const expected = ["Original", fallback, "Malformed", "Future", apps];
-    assert.deepEqual([...markup.matchAll(/<option value="\d+"[^>]*>(.*?)<\/option>/g)].map(match => match[1]), expected);
-    const overview = markup.slice(markup.indexOf("</select>"));
-    assert.deepEqual([...overview.matchAll(/<strong>(.*?)<\/strong>/g)].map(match => match[1]), expected);
-    assert.equal((overview.match(/context-section-kind exact/g) ?? []).length, 4);
-    assert.equal((overview.match(/context-section-kind apps/g) ?? []).length, 1);
-    assert.ok(overview.includes(capturedLabel));
+    assert.deepEqual(
+      [...markup.matchAll(/<span class="context-inspector-tab-label">(.*?)<\/span>/g)].map(match => match[1]),
+      expected,
+    );
+    assert.equal((markup.match(/context-section-kind exact/g) ?? []).length, 4);
+    assert.equal((markup.match(/context-section-kind apps/g) ?? []).length, 1);
+    assert.doesNotMatch(markup, /Captured label|已捕获标签/);
     assert.equal(JSON.stringify(item), before);
   }
 });
@@ -897,7 +910,7 @@ test("context inspector keeps large skill collections collapsed with accessible 
   assert.match(markup, /Current Context/);
   assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 63);
   assert.equal((markup.match(/aria-controls=/g) ?? []).length, 63);
-  assert.doesNotMatch(markup, /Collapse all/);
+  assert.doesNotMatch(markup, /aria-label="Collapse all"/);
   assert.doesNotMatch(markup, /Expand all/);
   assert.match(markup, />Structured</);
   assert.match(markup, />Exact</);
@@ -949,7 +962,8 @@ test("context inspector distinguishes malformed structured data from typed empty
     />,
   );
 
-  assert.match(malformed, /typed representation is malformed/i);
+  assert.doesNotMatch(malformed, /typed representation is malformed/i);
+  assert.match(malformed, /context-inspector-tag/);
   assert.match(malformed, /exact malformed payload/);
   assert.match(malformed, /disabled=""/);
   assert.match(typedEmpty, /No workflows captured/);
