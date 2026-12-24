@@ -46,7 +46,7 @@ test("Provider details list every provider's live catalog and fold configured en
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     // Active provider rows first: the non-builtin provider's real catalog model
     // is visible without editing the default `model` field.
-    await page.locator('[data-provider-id="traex"] > button').click();
+    await page.locator('[data-provider-id="traex"] > button.config-provider-option').click();
     const firstRow = page.locator(".config-provider-models .config-provider-model-row").first();
     await firstRow.waitFor();
     assert.equal(await firstRow.getAttribute("data-provider"), "traex");
@@ -54,7 +54,7 @@ test("Provider details list every provider's live catalog and fold configured en
     assert.match(await firstRow.innerText(), /Catalog/);
     // Switching provider shows that provider's catalog rows too, and a
     // configured entry for the same (provider, model) stays one Override row.
-    await page.locator('[data-provider-id="second"] > button').click();
+    await page.locator('[data-provider-id="second"] > button.config-provider-option').click();
     const secondRows = page.locator(".config-provider-models .config-provider-model-row");
     await secondRows.first().waitFor();
     assert.equal(await secondRows.filter({ hasText: "ep-live-model" }).count(), 1);
@@ -63,7 +63,7 @@ test("Provider details list every provider's live catalog and fold configured en
     assert.match(await override.innerText(), /Override/);
     assert.equal(await override.locator('input[type="number"]').inputValue(), "64000");
     // The custom provider's configured-only row is still listed.
-    await page.locator('[data-provider-id="custom"] > button').click();
+    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
     const customRows = page.locator(".config-provider-models .config-provider-model-row");
     await customRows.first().waitFor();
     assert.equal(await customRows.locator('input[aria-label="Model entry name"]').inputValue(), "custom-model");
@@ -75,7 +75,7 @@ test("A live catalog refresh re-reads quietly and keeps model drafts and existin
     await page.locator("#config-field-model").waitFor();
     await page.locator("#config-field-model").selectOption("draft-A");
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.locator('[data-provider-id="second"] > button').click();
+    await page.locator('[data-provider-id="second"] > button.config-provider-option').click();
     const rows = page.locator(".config-provider-models .config-provider-model-row");
     const liveRow = rows.filter({ hasText: "ep-live-model" });
     await liveRow.waitFor();
@@ -95,7 +95,7 @@ test("A live catalog refresh re-reads quietly and keeps model drafts and existin
     assert.equal(await page.locator("#config-field-model").inputValue(), "draft-A");
     // A failed/empty `model/list` keeps the existing catalog rows and draft.
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.locator('[data-provider-id="second"] > button').click();
+    await page.locator('[data-provider-id="second"] > button.config-provider-option').click();
     await page.getByRole("button", { name: "Model catalog error", exact: true }).click();
     await page.getByRole("button", { name: "Model catalog empty", exact: true }).click();
     assert.equal(await rows.filter({ hasText: "ep-live-model" }).count(), 1);
@@ -107,7 +107,7 @@ test("A live catalog refresh re-reads quietly and keeps model drafts and existin
 test("Provider catalogs over 20 rows fold into details, expand fully and keep a new draft row visible", { timeout: 60_000 }, async () => {
   await withPage("manyModels=1", async (page) => {
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.locator('[data-provider-id="second"] > button').click();
+    await page.locator('[data-provider-id="second"] > button.config-provider-option').click();
     const container = page.locator(".config-provider-models");
     await container.locator(".config-provider-model-row").first().waitFor();
     const details = container.locator("details.config-provider-models-more");

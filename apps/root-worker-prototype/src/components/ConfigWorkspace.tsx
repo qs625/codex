@@ -579,19 +579,9 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(sourceFile(editorOriginal?.origin)!)}><OpenIcon /></button>}
       </div>
       <div className="config-provider-detail-actions">
-        {editor.startsWith("new:") ? <button type="button" className="config-open-file" title={configT("discardNewProvider")} aria-label={configT("discardNewProvider")}
+        {editor.startsWith("new:") && <button type="button" className="config-open-file" title={configT("discardNewProvider")} aria-label={configT("discardNewProvider")}
           disabled={!editable}
-          onClick={() => discardNewProvider(editor)}><XIcon /></button>
-          : snapshot && editorOriginal && canRemoveProvider(snapshot, editorOriginal) && <button type="button" className="config-open-file"
-            disabled={!editable}
-            title={configT(editorChange && !editorChange.value && !editorChange.patch ? "undoRemoval" : "remove")}
-            aria-label={configT(editorChange && !editorChange.value && !editorChange.patch ? "undoRemoval" : "remove")}
-            onClick={() => {
-              const providers = { ...draft.providers };
-              if (editorChange && !editorChange.value && !editorChange.patch) delete providers[editor];
-              else providers[editor] = { originalId: editorOriginal.id, value: null };
-              setDraft({ ...draft, providers });
-            }}>{editorChange && !editorChange.value && !editorChange.patch ? <RefreshIcon /> : <TrashIcon />}</button>}
+          onClick={() => discardNewProvider(editor)}><XIcon /></button>}
         {editorChange?.value && editorChange.originalId && editorChange.value.id !== editorChange.originalId &&
           <button type="button" className="config-link" disabled={!editable} onClick={() => undoRename(editor)}>{configT("undoRename")}</button>}
       </div>
@@ -888,6 +878,14 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
                 <strong>{staged?.value?.name || row.name || row.id}</strong>
                 <small>{sourceLabel(row.origin)}{deleted && configT("removalPending")}{staged?.value && staged.value.id !== row.id && configT("unsavedRename")}</small>
               </button>
+              {canRemoveProvider(snapshot, row) && <button type="button" className="config-provider-delete-button" disabled={!editable}
+                title={configT(deleted ? "undoRemoval" : "remove")} aria-label={configT(deleted ? "undoRemoval" : "remove")}
+                onClick={() => {
+                  const providers = { ...draft.providers };
+                  if (deleted) delete providers[key];
+                  else providers[key] = { originalId: row.id, value: null };
+                  setDraft({ ...draft, providers });
+                }}>{deleted ? <RefreshIcon /> : <TrashIcon />}</button>}
             </div>;
           })}
           {Object.entries(draft.providers).filter(([, change]) => !change.originalId && change.value).map(([key, change]) =>
