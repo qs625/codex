@@ -53,8 +53,14 @@ test(
       await page.goto(
         `http://127.0.0.1:${address.port}/src/testFixtures/contextInspectorHarness.html`,
       );
-      const sectionSelect = page.getByRole("combobox", { name: "Context section" });
-      await sectionSelect.selectOption({ label: "Skills" });
+      const tabs = page.getByRole("tablist", { name: "Context section" });
+      const tab = (name: RegExp) => tabs.getByRole("tab", { name });
+      // The tab strip is the only section list and opens on the first section.
+      await tab(/^Permissions/).waitFor();
+      assert.equal(await tab(/^Permissions/).getAttribute("aria-selected"), "true");
+      assert.equal(await page.locator(".context-inspector-semantic").count(), 1);
+      assert.equal(await page.locator(".context-inspector-overview").count(), 0);
+      await tab(/^Skills/).click();
 
       const skill = page.getByRole("button", { name: /imagegen/ });
       assert.equal(await skill.getAttribute("aria-expanded"), "false");
@@ -64,9 +70,12 @@ test(
       const controlledId = await skill.getAttribute("aria-controls");
       assert.ok(controlledId);
       assert.equal(await page.locator(`#${controlledId}`).isVisible(), true);
+      assert.equal(await page.getByRole("button", { name: "Collapse all" }).count(), 1);
+      assert.equal(await tab(/^Skills/).getAttribute("aria-selected"), "true");
+      // Section content is focused after switching so keyboard users land in it.
       assert.equal(
-        await page.getByRole("button", { name: "Collapse all" }).count(),
-        1,
+        await page.evaluate(() => document.activeElement?.closest(".context-inspector-semantic") != null),
+        true,
       );
 
       await page.getByRole("button", { name: "Exact", exact: true }).click();
@@ -76,7 +85,12 @@ test(
           .getAttribute("aria-pressed"),
         "true",
       );
-      await sectionSelect.selectOption({ label: "Tools" });
+      // Arrow keys move between tabs without needing a pointer.
+      await tab(/^Skills/).focus();
+      await page.keyboard.press("ArrowRight");
+      await tab(/^Workflows/).waitFor();
+      assert.equal(await tab(/^Workflows/).getAttribute("aria-selected"), "true");
+      await tab(/^Tools/).click();
       const tool = page.getByRole("button", {
         name: /functions\.followup_task/,
       });
@@ -123,7 +137,7 @@ test(
         true,
         JSON.stringify(viewportFit),
       );
-      await sectionSelect.selectOption({ label: "Skills" });
+      await tab(/^Skills/).click();
       assert.equal(
         await page
           .getByRole("button", { name: "Exact", exact: true })
@@ -140,20 +154,37 @@ test(
       const exact = page.locator(".context-inspector-exact pre");
       const exactNode = await exact.elementHandle();
       const exactText = await exact.textContent();
-      const selectedIndex = await sectionSelect.inputValue();
+      const selectedTab = await page
+        .locator('.context-inspector-tab[aria-selected="true"]')
+        .getAttribute("title");
       await page.evaluate(() => window.contextInspectorHarness.setLocale("zh-CN"));
-      await page.getByRole("combobox", { name: "上下文部分" }).waitFor();
-      assert.equal(await page.locator("select").inputValue(), selectedIndex);
+      await page.getByRole("tablist", { name: "上下文部分" }).waitFor();
+      assert.equal(
+        await page.locator('.context-inspector-tab[aria-selected="true"]').getAttribute("title"),
+        selectedTab,
+      );
       assert.equal(await exactNode!.evaluate(node => node.isConnected), true);
       assert.equal(await exact.textContent(), exactText);
       assert.equal(await page.getByRole("button", { name: "Exact", exact: true }).getAttribute("aria-pressed"), "true");
-      assert.equal(await page.getByText("已捕获标签：Skills", { exact: true }).count(), 1);
+      assert.equal(await page.getByText(/已捕获标签|Captured label/).count(), 0);
       await page.getByRole("button", { name: "结构化", exact: true }).click();
       assert.equal(await skill.getAttribute("aria-expanded"), "true");
       assert.match(await page.locator(".context-inspector-panel").textContent() ?? "", /Create images/);
       await page.evaluate(() => window.contextInspectorHarness.setLocale("en"));
       await page.getByRole("button", { name: "Structured", exact: true }).waitFor();
       await page.getByRole("button", { name: "Exact", exact: true }).click();
+      // Escape leaves the detail view and returns focus to the selected tab.
+      await tab(/^Skills/).focus();
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator(".context-inspector-semantic").count(), 0);
+      assert.equal(await page.locator(".context-inspector-exact").count(), 0);
+      assert.equal(await tab(/^Skills/).getAttribute("aria-selected"), "false");
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.classList.contains("context-inspector-tab") ?? false),
+        true,
+      );
+      // Re-select the section for the reset check below.
+      await tab(/^Skills/).click();
 
       await page.evaluate(() =>
         window.contextInspectorHarness.setItemId("context-2"),
@@ -169,10 +200,7 @@ test(
         "true",
       );
       assert.equal(await skill.getAttribute("aria-expanded"), "false");
-      assert.equal(
-        await page.getByRole("button", { name: "Collapse all" }).count(),
-        0,
-      );
+      assert.equal(await page.getByRole("button", { name: "Collapse all" }).count(), 0);
     } finally {
       await browser?.close();
       await server?.close();

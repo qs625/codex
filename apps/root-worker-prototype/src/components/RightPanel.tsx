@@ -15,7 +15,10 @@ import { parseUnifiedPatch } from "../lib/unifiedPatch";
 import {
   BranchIcon,
   BrowserIcon,
+  CheckIcon,
   ChevronDownIcon,
+  CollapseIcon,
+  CopyIcon,
   DocumentIcon,
   InitContextIcon,
   GearIcon,
@@ -910,9 +913,10 @@ export function ContextInspector({
   onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
   const { t } = useI18n("initContext");
-  // Removed sections (legacy Agent types) never reach the selector or overview.
+  // Removed sections (legacy Agent types) never reach the tab strip or overview.
   item = withVisibleInitContextSections(item);
   const inspectorRef = useRef<HTMLDivElement | null>(null);
+  const tabListRef = useRef<HTMLDivElement | null>(null);
   const previousSectionIndex = useRef(selectedSectionIndex);
   const [uiState, dispatchUi] = useReducer(
     reduceContextInspectorUiState,
@@ -933,6 +937,16 @@ export function ContextInspector({
   const selectedPresentation = selectedSection
     ? buildContextSectionPresentation(selectedSection.structured)
     : null;
+  const dismissedSelection = useRef(false);
+  useEffect(() => {
+    if (selectedSectionIndex != null) {
+      dismissedSelection.current = false;
+      return;
+    }
+    if (dismissedSelection.current || item.sections.length === 0) return;
+    // Open on the first section so the panel never shows an empty body.
+    onSelectSection?.(0);
+  }, [item.id, item.sections.length, selectedSectionIndex]);
   useEffect(() => {
     const changed = previousSectionIndex.current !== selectedSectionIndex;
     previousSectionIndex.current = selectedSectionIndex;
@@ -946,8 +960,59 @@ export function ContextInspector({
     }
   }, [item.id, selectedSectionIndex]);
 
+  const presentations = item.sections.map((section) =>
+    buildContextSectionPresentation(section.structured),
+  );
+  const baseLabels = item.sections.map((section, index) =>
+    contextSectionLabel(section, index, presentations[index].structured),
+  );
+  const labelCounts = new Map<string, number>();
+  for (const label of baseLabels) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+  const tabs: ContextInspectorTab[] = item.sections.map((section, index) => ({
+    index,
+    // Repeated kinds stay distinguishable by their captured section label.
+    label: (labelCounts.get(baseLabels[index]) ?? 0) > 1 && section.label.trim()
+      ? section.label.trim()
+      : baseLabels[index],
+    size: formatByteSize(new TextEncoder().encode(section.text).byteLength),
+    kind: presentations[index].kind,
+  }));
+  const pendingTabFocus = useRef<number | null>(null);
+  function focusTab(index: number | null) {
+    if (index == null) return;
+    tabListRef.current
+      ?.querySelectorAll<HTMLButtonElement>(".context-inspector-tab")
+      ?.[index]?.focus({ preventScroll: true });
+  }
+  function moveTab(current: number, delta: number | "first" | "last") {
+    if (tabs.length === 0) return;
+    const next = delta === "first" ? 0
+      : delta === "last" ? tabs.length - 1
+        : Math.min(tabs.length - 1, Math.max(0, current + delta));
+    pendingTabFocus.current = next;
+    onSelectSection?.(next);
+  }
+  useEffect(() => {
+    if (pendingTabFocus.current == null) return;
+    const index = pendingTabFocus.current;
+    pendingTabFocus.current = null;
+    focusTab(Math.min(index, tabs.length - 1));
+  }, [selectedSectionIndex]);
+
   return (
-    <div ref={inspectorRef} className="skills-panel context-inspector-panel">
+    <div
+      ref={inspectorRef}
+      className="skills-panel context-inspector-panel"
+      onKeyDown={(event) => {
+        // Escape leaves the selected section and returns focus to its tab.
+        if (event.key !== "Escape" || selectedSectionIndex == null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        pendingTabFocus.current = selectedSectionIndex;
+        dismissedSelection.current = true;
+        onSelectSection?.(null);
+      }}
+    >
       {showHeader ? <ContextInspectorHeader title={t("title")} /> : null}
 
       <div
@@ -959,10 +1024,6 @@ export function ContextInspector({
       >
         <section className="context-inspector-identity">
           <strong>{contextInspectorTitle(item)}</strong>
-          {item.preview ? <p>{item.preview}</p> : null}
-          {item.injectionReason ? (
-            <p>{t("injectionReason", { reason: item.injectionReason })}</p>
-          ) : null}
           <div className="context-inspector-metrics">
             <span>
               {t("sectionCount", { count: item.sections.length })}
@@ -970,29 +1031,49 @@ export function ContextInspector({
             <span>{t("captured", { size: formatByteSize(contextCapturedBytes(item)) })}</span>
           </div>
         </section>
-        <label className="context-inspector-selector">
-          <span className="sr-only">{t("sectionSelector")}</span>
-          <select
-            aria-label={t("sectionSelector")}
-            value={selectedSection ? selectedSectionIndex! : ""}
-            onChange={(event) =>
-              onSelectSection?.(event.target.value === "" ? null : Number(event.target.value))
-            }
-          >
-            <option value="">{t("sections")}</option>
-            {item.sections.map((section, index) => (
-              <option key={`${section.id ?? section.label}:${index}`} value={index}>
-                {contextSectionLabel(
-                  section,
-                  index,
-                  buildContextSectionPresentation(section.structured).structured,
-                )}
-              </option>
-            ))}
-          </select>
-        </label>
 
-        {selectedSection && selectedPresentation ? (
+        <div
+          ref={tabListRef}
+          className="context-inspector-tabs"
+          role="tablist"
+          aria-label={t("sectionSelector")}
+        >
+          {tabs.map((tab) => {
+            const selected = selectedSectionIndex === tab.index;
+            return (
+              <button
+                key={`${tab.label}:${tab.index}`}
+                type="button"
+                role="tab"
+                className={`context-inspector-tab${selected ? " selected" : ""}`}
+                aria-selected={selected}
+                tabIndex={selected || (selectedSectionIndex == null && tab.index === 0) ? 0 : -1}
+                title={tab.label}
+                onClick={() => onSelectSection?.(tab.index)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowRight") { event.preventDefault(); moveTab(tab.index, 1); }
+                  else if (event.key === "ArrowLeft") { event.preventDefault(); moveTab(tab.index, -1); }
+                  else if (event.key === "Home") { event.preventDefault(); moveTab(tab.index, "first"); }
+                  else if (event.key === "End") { event.preventDefault(); moveTab(tab.index, "last"); }
+                  else if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelectSection?.(tab.index);
+                  }
+                }}
+              >
+                <span className={`context-section-kind ${tab.kind}`} />
+                <span className="context-inspector-tab-label">{tab.label}</span>
+                <span className="context-inspector-tab-size">{tab.size}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {tabs.length === 0 ? (
+          <section className="context-inspector-empty">
+            <strong>{t("noSections")}</strong>
+          </section>
+        ) : selectedSection && selectedPresentation ? (
           <ContextInspectorSection
             index={selectedSectionIndex ?? 0}
             label={selectedSection.label}
@@ -1007,12 +1088,7 @@ export function ContextInspector({
             dispatchUi={dispatchUi}
             onUpdateMode={onUpdateMode}
           />
-        ) : (
-          <ContextInspectorOverview
-            item={item}
-            onSelectSection={onSelectSection}
-          />
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -1048,7 +1124,6 @@ export function ContextInspectorPanel({
       scrollRef.current.scrollTop = scrollMemory?.get(threadId) ?? 0;
     }
   }, [scrollMemory, threadId]);
-
   return (
     <aside
       id="context-inspector-panel"
@@ -1070,19 +1145,14 @@ export function ContextInspectorPanel({
           {loading ? (
             <section className="context-inspector-empty" role="status">
               <strong>{t("loading")}</strong>
-              <span>{t("reading")}</span>
             </section>
           ) : requestedItemId === null ? (
             <section className="context-inspector-empty">
               <strong>{t("noCurrent")}</strong>
-              <span>{t("noEffective")}</span>
             </section>
           ) : !item ? (
             <section className="context-inspector-unavailable" role="alert">
               <strong>{t("unavailable")}</strong>
-              <span>
-                {t("identityMissing")}
-              </span>
               <button type="button" onClick={onRetry}>
                 {t("retryThread")}
               </button>
@@ -1103,55 +1173,12 @@ export function ContextInspectorPanel({
   );
 }
 
-function ContextInspectorOverview({
-  item,
-  onSelectSection,
-}: {
-  item: InjectedContextItem;
-  onSelectSection?: (sectionIndex: number) => void;
-}) {
-  const t = initText();
-  if (item.sections.length === 0) {
-    return (
-      <section className="context-inspector-empty">
-        <strong>{t("noSections")}</strong>
-        <span>{t("noSectionText")}</span>
-      </section>
-    );
-  }
-
-  return (
-    <section
-      className="context-inspector-section-list"
-      aria-label={t("capturedSections")}
-    >
-      {item.sections.map((section, index) => {
-        const presentation = buildContextSectionPresentation(
-          section.structured,
-        );
-        return (
-          <button
-            key={`${section.label}:${index}`}
-            type="button"
-            className="context-inspector-section-row"
-            onClick={() => onSelectSection?.(index)}
-          >
-            <span className={`context-section-kind ${presentation.kind}`} />
-            <span className="context-inspector-section-copy">
-              <strong>{contextSectionLabel(section, index, presentation.structured)}</strong>
-              {presentation.structured && section.label ? <small>{t("capturedLabel", { label: section.label })}</small> : null}
-            </span>
-            <span className="context-inspector-section-size">
-              {formatByteSize(
-                new TextEncoder().encode(section.text).byteLength,
-              )}
-            </span>
-          </button>
-        );
-      })}
-    </section>
-  );
-}
+type ContextInspectorTab = {
+  index: number;
+  label: string;
+  size: string;
+  kind: ReturnType<typeof buildContextSectionPresentation>["kind"];
+};
 
 function ContextInspectorSection({
   index,
@@ -1197,12 +1224,40 @@ function ContextInspectorSection({
     <>
       <section ref={sectionRef} className="context-inspector-semantic">
         <div className="context-section-header">
-          <div>
-            <h3 className="sr-only" tabIndex={-1}>{presentation.structured ? initContextSectionTypeLabel(presentation.structured.type) : label.trim() || t("section", { index: index + 1 })}</h3>
-            {presentation.structured && label ? <span className="context-inline-metric">{t("capturedLabel", { label })}</span> : null}
+          <h3 className="sr-only" tabIndex={-1}>{presentation.structured ? initContextSectionTypeLabel(presentation.structured.type) : label.trim() || t("section", { index: index + 1 })}</h3>
+          <div
+            className="context-inspector-mode-switch"
+            role="group"
+            aria-label={t("presentation")}
+          >
+            <button
+              type="button"
+              className={mode === "structured" ? "selected" : ""}
+              disabled={presentation.availability !== "structured"}
+              aria-pressed={mode === "structured"}
+              onClick={() => {
+                dispatchUi({ type: "setMode", sectionKey, mode: "structured" });
+                onUpdateMode?.(sectionKey, "structured");
+              }}
+            >
+              {t("structured")}
+            </button>
+            <button
+              type="button"
+              className={mode === "exact" ? "selected" : ""}
+              aria-pressed={mode === "exact"}
+              onClick={() => {
+                dispatchUi({ type: "setMode", sectionKey, mode: "exact" });
+                onUpdateMode?.(sectionKey, "exact");
+              }}
+            >
+              {t("exact")}
+            </button>
           </div>
           <div className="context-inspector-header-actions">
-            {mode === "structured" ? <ContextCopyButton label={t("copySection")} text={text} /> : null}
+            {mode === "structured" ? (
+              <ContextCopyButton label={t("copySection")} text={text} />
+            ) : null}
             {mode === "structured" && presentation.structured ? (
               <ContextCopyButton
                 label={t("copyStructured")}
@@ -1212,42 +1267,15 @@ function ContextInspectorSection({
             {mode === "structured" && collapseAll ? (
               <button
                 type="button"
-                className="context-inspector-collapse"
+                className="context-inspector-collapse context-inspector-icon-button"
+                aria-label={t("collapseAll")}
+                title={t("collapseAll")}
                 onClick={collapseAll}
               >
-                {t("collapseAll")}
+                <CollapseIcon />
               </button>
             ) : null}
           </div>
-        </div>
-        <div
-          className="context-inspector-mode-switch"
-          role="group"
-          aria-label={t("presentation")}
-        >
-          <button
-            type="button"
-            className={mode === "structured" ? "selected" : ""}
-            disabled={presentation.availability !== "structured"}
-            aria-pressed={mode === "structured"}
-            onClick={() => {
-              dispatchUi({ type: "setMode", sectionKey, mode: "structured" });
-              onUpdateMode?.(sectionKey, "structured");
-            }}
-          >
-            {t("structured")}
-          </button>
-          <button
-            type="button"
-            className={mode === "exact" ? "selected" : ""}
-            aria-pressed={mode === "exact"}
-            onClick={() => {
-              dispatchUi({ type: "setMode", sectionKey, mode: "exact" });
-              onUpdateMode?.(sectionKey, "exact");
-            }}
-          >
-            {t("exact")}
-          </button>
         </div>
         {mode === "structured" && presentation.structured ? (
           <StructuredContextFacts
@@ -1258,25 +1286,17 @@ function ContextInspectorSection({
               dispatchUi({ type: "toggleDisclosure", disclosureKey })
             }
           />
-        ) : mode === "exact" ? null : (
-          <p className="context-inspector-empty-copy">
-            {t("unavailableSentence")}
-          </p>
-        )}
-        {presentation.availability !== "structured" ? (
-          <div className="context-inspector-unavailable" role="status">
-            <strong>{t("unavailableTitle")}</strong>
-            <span>{structuredUnavailableCopy(presentation.availability)}</span>
-          </div>
+        ) : presentation.availability !== "structured" ? (
+          <span className="context-inspector-tag" role="status">{t("exact")}</span>
         ) : null}
       </section>
 
       <section className="context-inspector-exact" hidden={mode !== "exact"}>
         <div className="context-section-header">
+          <span className="context-inline-metric">
+            {formatByteSize(new TextEncoder().encode(text).byteLength)}
+          </span>
           <div className="context-inspector-header-actions">
-            <span className="context-inline-metric">
-              {formatByteSize(new TextEncoder().encode(text).byteLength)}
-            </span>
             <ContextCopyButton label={t("copyExact")} text={text} />
           </div>
         </div>
@@ -1293,13 +1313,16 @@ function ContextCopyButton({ label, text }: { label: string; text: string }) {
     <span className="context-inspector-copy-control">
       <button
         type="button"
+        className="context-inspector-icon-button"
+        aria-label={label}
+        title={label}
         onClick={() => {
           void copyContextText(text).then((copied) =>
             setStatus(copied ? "copied" : "failed"),
           );
         }}
       >
-        {label}
+        {status === "copied" ? <CheckIcon /> : <CopyIcon />}
       </button>
       <span className="context-inspector-copy-status" aria-live="polite">
         {status === "copied" ? t("copied", { label }) : status === "failed" ? t("copyFailed") : ""}
@@ -1374,14 +1397,9 @@ function StructuredContextFacts({
       );
     case "apps":
       return (
-        <>
-          <ContextFactList
-            facts={[[t("availability"), statusBadge(structured.available)]]}
-          />
-          <p className="context-inspector-note">
-            {t("noConnectors")}
-          </p>
-        </>
+        <ContextFactList
+          facts={[[t("availability"), statusBadge(structured.available)]]}
+        />
       );
     case "skills":
       return (
@@ -1466,9 +1484,6 @@ function StructuredContextFacts({
           ) : (
             <TypedEmpty copy={t("noDescription")} />
           )}
-          <p className="context-inspector-note">
-            {t("exactRole")}
-          </p>
         </>
       );
     }
@@ -1511,9 +1526,6 @@ function StructuredContextFacts({
     case "runtimeActivity":
       return (
         <div className="context-inspector-status-groups">
-          <p className="context-inspector-snapshot-note">
-            {t("snapshot")}
-          </p>
           <SemanticGroup
             title={t("commands")}
           >
@@ -1593,9 +1605,7 @@ function StructuredContextFacts({
       // The client no longer renders `multiAgentContext` (agent identity is
       // client-owned and shown in the tree). Any unhandled/removed variant is
       // treated like an unknown structured shape: fall back to exact text.
-      return (
-        <TypedEmpty copy={t("unrecognized")} />
-      );
+      return <TypedEmpty copy={t("exact")} />;
   }
 }
 
@@ -1824,26 +1834,6 @@ function contextSectionStateKey(
 
 function contextDisclosureId(key: string, index: number): string {
   return `context-disclosure-${key.replaceAll(/[^a-zA-Z0-9_-]/g, "-")}-${index}`;
-}
-
-function structuredUnavailableCopy(
-  availability: ReturnType<
-    typeof buildContextSectionPresentation
-  >["availability"],
-): string {
-  const t = initText();
-  switch (availability) {
-    case "missing":
-      return t("noTyped");
-    case "malformed":
-      return t("malformed");
-    case "unknown":
-      return t("unrecognized");
-    case "structured":
-      return "";
-    default:
-      return assertNever(availability);
-  }
 }
 
 function statusBadge(value: boolean): ReactNode {
