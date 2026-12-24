@@ -35,7 +35,7 @@ test("a promoted pending row switches to the real thread id and auto-connects", 
 test("the cloud snapshot hook polls with sidebar visibility and immediate focus refresh", () => {
   assert.match(
     appSource,
-    /useCloudAgentSnapshot\(cloudAgentApi, \{[\s\S]*?sidebarVisible: sidebarTab === "cloud"/,
+    /useCloudAgentSnapshot\(cloudAgentApi, \{[\s\S]*?sidebarVisible: effectiveSidebarTab === "cloud"/,
   );
   const hookSource = readSource(
     new URL("./lib/useCloudAgentSnapshot.ts", import.meta.url),

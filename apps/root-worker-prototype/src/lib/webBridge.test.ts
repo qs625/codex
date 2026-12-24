@@ -1,0 +1,199 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { createWebBridge } from "./webBridge";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+type Call = { url: string; init?: RequestInit };
+
+function setup(handler: (call: Call) => Promise<Response> | Response) {
+  const calls: Call[] = [];
+  const { bridge } = createWebBridge({
+    controlBase: "/morpheus/",
+    loginUrl: "/morpheus/login",
+    fetchImpl: async (url, init) => {
+      const call = { url, init };
+      calls.push(call);
+      return handler(call);
+    },
+    webSocketFactory: (() => {
+      throw new Error("not used");
+    }) as any,
+  });
+  return { bridge: bridge as any, calls };
+}
+
+test("listCloudAgentInstances calls the control-plane instances route with the same-origin cookie", async () => {
+  const { bridge, calls } = setup(() => jsonResponse({ ok: true, instances: [{ thread_id: "t1" }] }));
+  const result = await bridge.listCloudAgentInstances();
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/morpheus/api/instances");
+  assert.equal(calls[0].init?.credentials, "same-origin");
+  assert.equal(calls[0].init?.method, "GET");
+});
+
+test("a 401 maps to login_required instead of a generic failure", async () => {
+  const { bridge } = setup(() => jsonResponse({ ok: false, code: "unauthorized" }, 401));
+  const result = await bridge.listCloudAgentInstances();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "login_required");
+  assert.equal(result.status, 401);
+});
+
+test("spawnCloudAgentInstance posts the camelCase body and projects threadId/status", async () => {
+  const { bridge, calls } = setup(() => jsonResponse({ ok: true, threadId: "spawn-1", status: "pending" }, 202));
+  const result = await bridge.spawnCloudAgentInstance({
+    name: " agent ",
+    description: " desc ",
+    botSetupId: "bot-1",
+    builtinModel: "model-a",
+    reasoningEffort: "high",
+    contextWindow: 128000,
+  });
+  assert.deepEqual(result, { ok: true, structured: { threadId: "spawn-1", status: "pending" } });
+  assert.equal(calls[0].url, "/morpheus/api/instances");
+  assert.equal(calls[0].init?.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
+    name: "agent",
+    description: "desc",
+    botSetupId: "bot-1",
+    newBot: true,
+    builtinModel: "model-a",
+    reasoningEffort: "high",
+    contextWindow: 128000,
+  });
+});
+
+test("spawnCloudAgentInstance reports a missing threadId as invalid_response", async () => {
+  const { bridge } = setup(() => jsonResponse({ ok: true }));
+  const result = await bridge.spawnCloudAgentInstance({ name: "a", description: "" });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "invalid_response");
+});
+
+test("delete and resume encode the thread id and keep the control-plane status", async () => {
+  const { bridge, calls } = setup((call) => {
+    if (call.init?.method === "DELETE") return jsonResponse({ ok: true, threadId: "t/1" });
+    return jsonResponse({ ok: true, threadId: "t/1", status: "pending" });
+  });
+  const deleted = await bridge.deleteCloudAgentInstance("t/1");
+  assert.deepEqual(deleted, { ok: true, structured: { ok: true, threadId: "t/1" } });
+  assert.equal(calls[0].url, "/morpheus/api/instances/t%2F1");
+
+  const resumed = await bridge.resumeCloudAgentInstance("t/1");
+  assert.deepEqual(resumed, { ok: true, structured: { ok: true, threadId: "t/1", status: "pending" } });
+  assert.equal(calls[1].url, "/morpheus/api/instances/t%2F1/resume");
+  assert.equal(calls[1].init?.method, "POST");
+});
+
+test("bot setup start validates the returned setupId and url", async () => {
+  const { bridge, calls } = setup(() => jsonResponse({ ok: true, setupId: "s1", url: "https://open.feishu.cn/x" }));
+  const started = await bridge.startCloudAgentBotSetup("bot name");
+  assert.deepEqual(started, {
+    ok: true,
+    structured: { setupId: "s1", url: "https://open.feishu.cn/x" },
+  });
+  assert.equal(calls[0].url, "/morpheus/api/bots/new");
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { name: "bot name" });
+
+  const { bridge: badBridge } = setup(() => jsonResponse({ ok: true }));
+  const bad = await badBridge.startCloudAgentBotSetup("x");
+  assert.equal(bad.ok, false);
+  assert.equal(bad.code, "invalid_response");
+});
+
+test("cloudStatus derives login state from api/me and lists local WS connections", async () => {
+  const { bridge, calls } = setup(() => jsonResponse({ ok: true, username: "qushuo.625" }));
+  const status = await bridge.cloudStatus();
+  assert.deepEqual(status, {
+    loggedIn: true,
+    username: "qushuo.625",
+    threadIds: [],
+    connections: [],
+  });
+  assert.equal(calls[0].url, "/morpheus/api/me");
+
+  const { bridge: signedOut } = setup(() => jsonResponse({ ok: false }, 401));
+  const out = await signedOut.cloudStatus();
+  assert.equal(out.loggedIn, false);
+});
+
+test("local-only capabilities degrade to empty or typed-unavailable results", async () => {
+  const { bridge } = setup(() => jsonResponse({}));
+  assert.deepEqual(await bridge.bootstrap(), {
+    workspace: "",
+    threads: [],
+    materializedSelfThreadId: null,
+    selfProjectThreadId: null,
+    appServer: { connected: true, pid: null },
+  });
+  assert.deepEqual(await bridge.listThreadProviders(), { data: [] });
+  assert.deepEqual(await bridge.listSkills(), { skills: [], errors: [] });
+  assert.equal((await bridge.readLocalFile("/x")).code, "unavailable_in_web");
+  assert.equal((await bridge.readLocalImage("/x")).code, "unavailable_in_web");
+  assert.equal((await bridge.readMarkdownImage({ target: "/x", cwd: "/" })).ok, false);
+  assert.equal((await bridge.readWorkspaceConfig({})).code, "unavailable_in_web");
+  assert.equal((await bridge.writeWorkspaceConfig({})).ok, false);
+  assert.equal((await bridge.readGitSnapshot("/x")).available, false);
+  assert.equal((await bridge.lspStatus("/x")).enabled, false);
+  assert.deepEqual(await bridge.selectLocalFile(), { path: null });
+});
+
+test("readThread normalizes the cloud thread payload and sendMessage builds thread/input", async () => {
+  const sockets: any[] = [];
+  const sent: string[] = [];
+  const fakeSocket = {
+    readyState: 0,
+    send(data: string) {
+      sent.push(data);
+    },
+    close() {
+      this.readyState = 3;
+    },
+    addEventListener(type: string, listener: (event: any) => void) {
+      if (type === "open") this.onopen = listener;
+      if (type === "message") this.onmessage = listener;
+    },
+    onopen: undefined as undefined | ((event: any) => void),
+    onmessage: undefined as undefined | ((event: any) => void),
+  };
+  const { bridge } = createWebBridge({
+    controlBase: "/",
+    fetchImpl: async () => jsonResponse({ ok: true }),
+    webSocketFactory: ((url: string) => {
+      sockets.push(url);
+      return fakeSocket;
+    }) as any,
+  });
+
+  const connecting = (bridge as any).connectCloudThread("thread-1");
+  assert.equal(sockets[0], "/api/instances/thread-1/ws");
+  fakeSocket.readyState = 1;
+  fakeSocket.onopen?.({});
+  const initialize = JSON.parse(sent[0]);
+  fakeSocket.onmessage?.({ data: JSON.stringify({ id: initialize.id, result: {} }) });
+  await connecting;
+  assert.equal(JSON.parse(sent[1]).method, "initialized");
+
+  const readPromise = (bridge as any).readThread("thread-1", true);
+  const readSent = JSON.parse(sent[sent.length - 1]);
+  assert.equal(readSent.method, "thread/read");
+  fakeSocket.onmessage?.({ data: JSON.stringify({ id: readSent.id, result: { thread: { id: "thread-1", turns: [] } } }) });
+  const read = await readPromise;
+  assert.equal(read.thread.id, "thread-1");
+  assert.deepEqual(read.thread.turns, []);
+
+  const sendPromise = (bridge as any).sendMessage({ threadId: "thread-1", text: "hi" });
+  const sendSent = JSON.parse(sent[sent.length - 1]);
+  assert.equal(sendSent.method, "thread/input");
+  assert.deepEqual(sendSent.params.input, [{ type: "text", text: "hi", text_elements: [] }]);
+  fakeSocket.onmessage?.({ data: JSON.stringify({ id: sendSent.id, result: { turn: null } }) });
+  await sendPromise;
+});

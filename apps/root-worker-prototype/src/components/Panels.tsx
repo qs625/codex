@@ -143,6 +143,7 @@ export function restoreAnnotationEditButtonFocus(
 }
 
 function SidebarPanelImpl({
+  cloudOnly = false,
   globalAction,
   cloudAgentGroup,
   collapsedSet,
@@ -169,6 +170,8 @@ function SidebarPanelImpl({
   selectedThreadId,
   workspacePath,
 }: {
+  /// Web build: only the cloud tab exists; local tabs/entries are hidden.
+  cloudOnly?: boolean;
   globalAction?: ReactNode;
   cloudAgentGroup?: ReactNode;
   collapsedSet: Set<string>;
@@ -289,6 +292,7 @@ function SidebarPanelImpl({
         <div className="sidebar-global-actions">{globalAction}</div>
       </div>
       <div className="sidebar-section-header sidebar-tree-header">
+        {cloudOnly ? null : (
         <div
           className="sidebar-tab-list"
           role="tablist"
@@ -312,10 +316,11 @@ function SidebarPanelImpl({
             </button>
           ))}
         </div>
+        )}
       </div>
 
       <div className="tree-scroll" ref={treeScrollRef}>
-        {sidebarTab === "local" ? (
+        {sidebarTab === "local" && !cloudOnly ? (
           <SidebarTreeContent
             localSidebar={localSidebar}
             rootCollapsed={localRootCollapsed}
@@ -383,13 +388,15 @@ function SidebarPanelImpl({
             onClick={onOpenAccountSettings}
           >
             {cloudAuth.state === "loggedIn"
-              ? tCloudAgent("sidebarAccountSettings")
+              ? cloudOnly
+                ? tCloudAgent("sidebarSignOut")
+                : tCloudAgent("sidebarAccountSettings")
               : tCloudAgent("sidebarGoAccount")}
           </button>
         </div>
       ) : null}
 
-      {settingsAction ?? <button
+      {cloudOnly ? null : (settingsAction ?? <button
         type="button"
         className="sidebar-footer"
         onClick={onOpenSettings}
@@ -400,8 +407,8 @@ function SidebarPanelImpl({
           <span>{tComposer("settings")}</span>
         </div>
         <span className="sidebar-footer-shortcut">⌘,</span>
-      </button>}
-      {isCreateMenuOpen ? (
+      </button>)}
+      {isCreateMenuOpen && !cloudOnly ? (
         <MemoizedNewThreadDialog
           existingProjectPaths={existingPaths}
           onCancel={closeCreateMenu}
