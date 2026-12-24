@@ -31,6 +31,64 @@ export function selectRunningActiveCommandItems(
   );
 }
 
+/**
+ * `exec_command` keeps waiting for the command for this long before handing the
+ * caller a background session (matches `DEFAULT_EXEC_INITIAL_WAIT_MS` /
+ * `DEFAULT_EXEC_COMMAND_TIMEOUT_MS`). The Thread analysis panel only lists
+ * commands that are still running past this window: anything that finishes
+ * within it is not a live command the user needs to see.
+ */
+export const LIVE_RUNNING_COMMAND_MIN_AGE_MS = 10_000;
+
+export function commandExecutionStartedAtMs(
+  item: CommandExecutionItem,
+): number | null {
+  const startedAtMs = item.startedAtMs ?? item.createdAtMs;
+  return typeof startedAtMs === "number" && Number.isFinite(startedAtMs)
+    ? startedAtMs
+    : null;
+}
+
+/**
+ * Whether a running command is old enough to be listed as live. Commands
+ * without any recorded start time (legacy snapshots) stay visible instead of
+ * silently disappearing.
+ */
+export function isLongRunningCommandExecution(
+  item: CommandExecutionItem,
+  nowMs: number,
+  minAgeMs: number = LIVE_RUNNING_COMMAND_MIN_AGE_MS,
+): boolean {
+  const startedAtMs = commandExecutionStartedAtMs(item);
+  if (startedAtMs === null) {
+    return true;
+  }
+  const ageMs = nowMs - startedAtMs;
+  if (!Number.isFinite(ageMs)) {
+    return true;
+  }
+  return ageMs >= minAgeMs;
+}
+
+/**
+ * True while at least one running command is still inside the exec wait
+ * window, i.e. its visibility in the live command list can still flip without
+ * any thread event. The panel ticks its clock only while this holds.
+ */
+export function hasYoungRunningCommandExecution(
+  thread: Pick<Thread, "activeCommandItems"> | null | undefined,
+  nowMs: number,
+  minAgeMs: number = LIVE_RUNNING_COMMAND_MIN_AGE_MS,
+): boolean {
+  return selectRunningActiveCommandItems(thread).some((item) => {
+    const startedAtMs = commandExecutionStartedAtMs(item);
+    if (startedAtMs === null) {
+      return false;
+    }
+    return nowMs - startedAtMs < minAgeMs;
+  });
+}
+
 export function findActiveCommandItem(
   thread: Pick<Thread, "activeCommandItems"> | null | undefined,
   commandItemId: string,

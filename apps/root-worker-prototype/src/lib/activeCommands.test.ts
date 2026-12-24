@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 
 import type { Thread } from "../types";
 import {
+  LIVE_RUNNING_COMMAND_MIN_AGE_MS,
+  commandExecutionStartedAtMs,
   findActiveCommandItem,
+  hasYoungRunningCommandExecution,
+  isLongRunningCommandExecution,
   isRunningCommandExecutionStatus,
   selectActiveCommandItems,
   selectRunningActiveCommandItems,
@@ -73,4 +77,85 @@ test("running active command selector normalizes legacy status spellings", () =>
     selectRunningActiveCommandItems(thread).map((item) => item.id),
     ["running", "in-progress"],
   );
+});
+
+
+test("long-running command filter keeps only commands past the exec wait window", () => {
+  const nowMs = 100_000;
+  assert.equal(LIVE_RUNNING_COMMAND_MIN_AGE_MS, 10_000);
+  assert.equal(
+    isLongRunningCommandExecution(command("fresh", "running", "pid-1"), nowMs),
+    true,
+    "a command without a recorded start time stays visible",
+  );
+  assert.equal(
+    isLongRunningCommandExecution(
+      { ...command("young", "running", "pid-2"), startedAtMs: nowMs - 4_000 },
+      nowMs,
+    ),
+    false,
+  );
+  assert.equal(
+    isLongRunningCommandExecution(
+      { ...command("edge", "running", "pid-3"), startedAtMs: nowMs - 10_000 },
+      nowMs,
+    ),
+    true,
+  );
+  assert.equal(
+    isLongRunningCommandExecution(
+      { ...command("snapshot", "inProgress", "pid-4"), createdAtMs: nowMs - 15_000 },
+      nowMs,
+    ),
+    true,
+  );
+  assert.equal(
+    isLongRunningCommandExecution(
+      { ...command("young-snapshot", "inProgress", "pid-5"), createdAtMs: nowMs - 2_000 },
+      nowMs,
+    ),
+    false,
+  );
+  assert.equal(
+    isLongRunningCommandExecution(
+      { ...command("custom", "running", "pid-6"), startedAtMs: nowMs - 3_000 },
+      nowMs,
+      2_000,
+    ),
+    true,
+  );
+  assert.equal(
+    commandExecutionStartedAtMs({
+      ...command("prefer-started", "running", "pid-7"),
+      startedAtMs: 20,
+      createdAtMs: 10,
+    }),
+    20,
+  );
+});
+
+
+test("only a running command still inside the wait window keeps the panel clock ticking", () => {
+  const nowMs = 100_000;
+  const young = { ...command("young", "running", "pid-1"), startedAtMs: nowMs - 1_000 };
+  const old = { ...command("old", "running", "pid-2"), startedAtMs: nowMs - 60_000 };
+  const done = { ...command("done", "completed", "pid-3"), startedAtMs: nowMs - 1_000 };
+
+  assert.equal(
+    hasYoungRunningCommandExecution({ activeCommandItems: [young, old] }, nowMs),
+    true,
+  );
+  assert.equal(
+    hasYoungRunningCommandExecution({ activeCommandItems: [old] }, nowMs),
+    false,
+  );
+  assert.equal(
+    hasYoungRunningCommandExecution({ activeCommandItems: [done] }, nowMs),
+    false,
+  );
+  assert.equal(
+    hasYoungRunningCommandExecution({ activeCommandItems: [young] }, nowMs + 9_000),
+    false,
+  );
+  assert.equal(hasYoungRunningCommandExecution(null, nowMs), false);
 });

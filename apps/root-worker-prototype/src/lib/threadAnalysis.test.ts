@@ -304,6 +304,91 @@ test("builds command monitors from active command current state items", () => {
   );
 });
 
+test("lists only running commands that outlive the exec_command wait window", () => {
+  const nowMs = 100_000;
+  const thread = {
+    ...makeThread([], { type: "active", activeFlags: ["running"] }),
+    turns: [] as Thread["turns"],
+    activeCommandItems: [
+      {
+        type: "commandExecution",
+        id: "long-running",
+        command: "sleep 60",
+        cwd: "/repo",
+        status: "running",
+        aggregatedOutput: null,
+        exitCode: null,
+        durationMs: null,
+        startedAtMs: nowMs - 30_000,
+      },
+      {
+        type: "commandExecution",
+        id: "short-lived",
+        command: "echo hi",
+        cwd: "/repo",
+        status: "inProgress",
+        aggregatedOutput: null,
+        exitCode: null,
+        durationMs: null,
+        startedAtMs: nowMs - 3_000,
+      },
+    ],
+  } satisfies Thread;
+
+  const analysis = buildThreadAnalysis(thread, 0, null, { now: nowMs });
+  const commandSection = analysis.monitors.sections.find(
+    (section) => section.kind === "command",
+  );
+  assert.deepEqual(
+    commandSection?.monitors.map((monitor) => monitor.id),
+    ["long-running"],
+  );
+  assert.equal(analysis.monitors.totalCount, 1);
+
+  // Once the short-lived command also crosses the 10s threshold it shows up
+  // on the next tick, without any new thread event.
+  const later = buildThreadAnalysis(thread, 0, null, { now: nowMs + 8_000 });
+  assert.deepEqual(
+    later.monitors.sections
+      .find((section) => section.kind === "command")
+      ?.monitors.map((monitor) => monitor.id),
+    ["long-running", "short-lived"],
+  );
+});
+
+test("command monitor threshold is configurable and snapshot commands use createdAtMs", () => {
+  const nowMs = 50_000;
+  const thread = {
+    ...makeThread([], { type: "active", activeFlags: ["running"] }),
+    turns: [] as Thread["turns"],
+    activeCommandItems: [
+      {
+        type: "commandExecution",
+        id: "snapshot",
+        command: "sleep 60",
+        cwd: "/repo",
+        status: "inProgress",
+        aggregatedOutput: null,
+        exitCode: null,
+        durationMs: null,
+        createdAtMs: nowMs - 4_000,
+      },
+    ],
+  } satisfies Thread;
+
+  assert.equal(
+    buildThreadAnalysis(thread, 0, null, { now: nowMs }).monitors.totalCount,
+    0,
+  );
+  assert.equal(
+    buildThreadAnalysis(thread, 0, null, {
+      now: nowMs,
+      liveCommandMinAgeMs: 2_000,
+    }).monitors.totalCount,
+    1,
+  );
+});
+
 test("shows active command monitors when lifecycle status has not caught up", () => {
   const thread = {
     ...makeThread([], { type: "waiting", reason: "eventSubscription" }),
