@@ -2039,3 +2039,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-137：owner_dev_5 开工 75 分钟无 progress/commit（已停止，无线索修改）；线索：try_lock WouldBlock 在 assert_absent_target_matrix，怀疑 flock fd 被 fork 子进程继承（external_process_lock_rejects_write_without_waiting 并行）或 without_managed_config_for_tests 共享 temp 路径。改派 owner_dev_3（fix/t67-config-lock-flake-2 @ 9f7196a666）。
 - T66-143（owner_dev，f9b6f7d7c7，18 文件 +420/-17，fix/t67-electron-p3-2）：restore 缓存失败重置；sessionThreads TTL 1h + 上限 256；computerUseHttpSupervisor error 监听；agentIdentity 段长 64+hash；attachThread 事务化；projectTaskStore 三处 changes 检查；threadAutoResume skippedThreadIds 回填；once_at 严格 RFC3339；schedule_list 补 schedule_summary；reviewImagePreview 8 handle 上限评估保留。分支 CI 1277127024642 succeeded 423s（本地 electron tests 1055/1055）。merge 时 scheduleTool.cjs 冲突（T66-142 的 try/catch 容错 vs T66-143 的 schedule_summary），PM 手动合并保留两者 → main a65d2b4cf7 → main CI 1277109527298（runSeq 251）触发。
 - 在途：T66-137（owner_dev_3）。空闲：owner_dev_2/4/5、owner_dev、owner_control_web。T66-138 决策项待用户。
+
+## 2026-12-24 08:00–08:10 main CI 251（重试后 succeeded 700s）；T66-137 新证据；派 T66-144/145 审计
+- main CI 1277109527298（@ a65d2b4cf7）首次 App-server lib tests 失败（rejected_absent_config_write_does_not_create_config：invalid write 期望 ConfigValidationError 实得 ConfigVersionConflict → 第 1 次 write_value 后 lock 仍被占用，符合 flock fd 被并行测试 fork 子进程继承假说）； 后 succeeded 700s。
+- 已把新证据与修复方向（try_lock 短重试 / fcntl 记录锁 / 测试串行化）发给 owner_dev_3（T66-137）。
+- 派 T66-144（owner_dev_4，audit/t67-renderer-residual @ 8f45984854 之后）：只读审计 renderer 残余（SettingsPanel 收窄残留、App/components 死分支、lib/i18n 未用 key、过期测试断言），报告 /tmp/t66-144-report.md。
+- 派 T66-145（owner_control_web，audit/t67-control-residual @ origin/main 97c53f5）：只读审计 morpheus-control 残余（T66-119/123/126 后、deploy 脚本、console JS、worker/job_queue/lark_events、测试桩），报告 /tmp/t66-145-report.md。
+- 在途：T66-137（dev_3）、T66-144（dev_4）、T66-145（owner_control_web）。3 槽满。Capsule 70 已 select（revision 550301）未重启（等 owner 空闲）；运行仍是 Capsule 67（pid 37091）。
