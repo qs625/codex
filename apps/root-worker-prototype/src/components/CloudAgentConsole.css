@@ -173,7 +173,7 @@
   min-height: 32px;
   margin-left: calc(var(--cloud-guide-x) + 1px);
   box-sizing: border-box;
-  padding: 4px 30px 4px 7px;
+  padding: 4px 56px 4px 7px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -286,6 +286,52 @@
   white-space: nowrap;
 }
 
+/* Hover/focus-only config button, matching the local tree's .tree-config-button. */
+.cloud-agent-sidebar-config {
+  position: absolute;
+  top: 4px;
+  right: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #a8a29e;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.cloud-agent-sidebar-config svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cloud-agent-sidebar-row:hover + .cloud-agent-sidebar-config, .cloud-agent-sidebar-row:focus-visible + .cloud-agent-sidebar-config, .cloud-agent-sidebar-config:hover, .cloud-agent-sidebar-config:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cloud-agent-sidebar-config:hover, .cloud-agent-sidebar-config:focus-visible {
+  background: rgba(28, 25, 23, 0.08);
+  color: #18181b;
+  outline: none;
+}
+
+.cloud-agent-sidebar-config:disabled {
+  opacity: 0.5;
+  pointer-events: auto;
+  cursor: default;
+}
+
 /* Hover/focus-only delete button, matching the local tree's .tree-delete-button:
    hidden until the row is hovered or keyboard-focused, red on hover. */
 .cloud-agent-sidebar-delete {
@@ -316,7 +362,12 @@
   height: 14px;
 }
 
-.cloud-agent-sidebar-row:hover + .cloud-agent-sidebar-delete, .cloud-agent-sidebar-row:focus-visible + .cloud-agent-sidebar-delete, .cloud-agent-sidebar-delete:hover, .cloud-agent-sidebar-delete:focus-visible {
+.cloud-agent-sidebar-row:hover + .cloud-agent-sidebar-config + .cloud-agent-sidebar-delete, .cloud-agent-sidebar-row:focus-visible + .cloud-agent-sidebar-config + .cloud-agent-sidebar-delete, .cloud-agent-sidebar-delete:hover, .cloud-agent-sidebar-delete:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cloud-agent-sidebar-row:hover + .cloud-agent-sidebar-delete, .cloud-agent-sidebar-row:focus-visible + .cloud-agent-sidebar-delete {
   opacity: 1;
   pointer-events: auto;
 }

@@ -92,11 +92,27 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     assert.equal(await page.getByRole("tab", { name: "Current thread context", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Open thread config", exact: true }).click();
     await page.getByRole("button", { name: "Show thread", exact: true }).waitFor();
+    // A thread's own config only shows its project-layer tabs: Account,
+    // Application and Providers are User-layer sections.
+    assert.deepEqual(
+      await page.locator('[role="tablist"] [role="tab"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-section"))),
+      ["config", "instructions", "compact", "skills"],
+    );
+    assert.equal(await page.getByRole("tab", { name: "Account", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "Providers", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "Application", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
     await page.getByRole("button", { name: "查看 Thread", exact: true }).waitFor();
     assert.match(await page.locator(".config-workspace-header").innerText(), /\/work\/A/);
+    assert.equal(await page.getByRole("tab", { name: "账号", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "Provider", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "应用", exact: true }).count(), 0);
     await page.getByRole("button", { name: "返回本地配置", exact: true }).click();
     await page.locator(".config-workspace-header").waitFor({ state: "detached" });
+    // Back on the local config every User-layer tab is present again.
+    assert.equal(await page.getByRole("tab", { name: "账号", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("tab", { name: "Provider", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("tab", { name: "应用", exact: true }).count(), 1);
     await page.getByRole("tab", { name: "Provider", exact: true }).click();
     await page.getByRole("tab", { name: "Provider", exact: true }).click();
     await page.locator('[data-provider-id="openai"] > button.config-provider-option').click();

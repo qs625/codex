@@ -30,6 +30,7 @@ const {
   scheduleTriggerText,
 } = require("./scheduleSpec.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
+const { createWorkspaceConfigTransport } = require("./workspaceConfigTransport.cjs");
 const {
   app,
   BaseWindow,
@@ -1920,26 +1921,37 @@ ipcMain.handle("codex:listModels", async (_event, threadId) => {
   return appServerClient.request("model/list", { includeHidden: false });
 });
 
+// Configuration workspace RPCs follow the same per-thread routing as
+// `codex:listModels`: the User layer always lives on the local machine, while a
+// cloud thread's own project layer lives on its sandbox app-server.
+const workspaceConfigTransport = createWorkspaceConfigTransport({
+  localClient: appServerClient,
+  threadTransport,
+  readLocalFile: readLocalFileTarget,
+  previewResource: previewWorkspaceResource,
+});
 ipcMain.handle("codex:readWorkspaceConfig", (_event, payload) =>
-  appServerClient.request("config/workspace/read", payload),
+  workspaceConfigTransport.read(payload),
 );
 ipcMain.handle("codex:readWorkspaceResource", (_event, payload) =>
-  previewWorkspaceResource(payload, {
-    discover: (request) => appServerClient.request("config/workspace/read", request),
-    read: (target, limit) => readLocalFileTarget(target, { resourceTextLimit: limit }),
-  }),
+  workspaceConfigTransport.readResource(payload),
 );
 ipcMain.handle("codex:writeWorkspaceConfig", async (_event, payload) => {
   try {
-    return { ok: true, response: await appServerClient.request("config/workspace/write", payload) };
+    return { ok: true, response: await workspaceConfigTransport.write(payload) };
   } catch (error) {
+    // Only remote cloud-thread failures carry a message the user can act on;
+    // local app-server errors keep the generic copy as before.
+    const message = error?.configWriteErrorCode
+      ? error.rpcMessage
+      : error?.workspaceRemote
+        ? error.message
+        : "Configuration could not be saved. Check the connection and retry.";
     return {
       ok: false,
       error: {
         code: error?.configWriteErrorCode ?? null,
-        message: error?.configWriteErrorCode
-          ? error.rpcMessage
-          : "Configuration could not be saved. Check the connection and retry.",
+        message,
       },
     };
   }

@@ -7,23 +7,24 @@ import type {
   RunModel,
 } from "../types";
 import {
-  buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, fieldDraftValue, fieldFallbackValue,
+  buildWorkspaceWrite, canRemoveProvider, configWorkspaceSections, CONFIG_WORKSPACE_SECTIONS, draftProviderChoices, emptyConfigDraft, fieldDraftValue, fieldFallbackValue,
   isCatalogRow, isOwnedProvider, isValidProviderBaseUrl, mergeCatalogRefresh, modelCatalogSignature, modelRowDraft, newModelKey, providerFields, snapshotModelKey,
   pruneDraft, sourceFile, sourceLabel, validateWorkspaceDraft,
   workspaceReferenceErrors, type ConfigDraft,
   workspaceModelChoices,
   PROVIDER_RETRY_FIELDS, PROVIDER_RETRY_DEFAULTS, retryFieldErrors, retryInputValue,
   contextLimitError, normalizeProviderFieldValue, parseContextInput,
-  type ProviderRetryField,
+  type ProviderRetryField, type ConfigWorkspaceSection,
 } from "../lib/configWorkspace";
 import { formatTokenCount } from "../lib/shared";
 import { ConfigResources } from "./ConfigResources";
 import { ConfigAccount } from "./ConfigAccount";
 import { SettingsPanel } from "./SettingsPanel";
+import { ConfigWorkspaceSectionTabs } from "./ConfigWorkspaceSectionTabs";
 import { OpenIcon, PlusIcon, RefreshIcon, TrashIcon, XIcon } from "./icons";
 import "./ConfigWorkspace.css";
 
-type Section = "account" | "config" | "providers" | "instructions" | "compact" | "skills" | "application";
+type Section = ConfigWorkspaceSection;
 type Phase = "loading" | "ready" | "readError" | "savedNeedsRead";
 type Navigation =
   | { kind: "scope"; threadId: string | null }
@@ -66,12 +67,11 @@ function providerSelectionKey(snapshot: ConfigWorkspaceReadResponse, row: Config
 function message(error: unknown) {
   return error instanceof Error ? error.message : () => configT("configurationCouldNotBeReadRetryTheRead");
 }
-const sections: Section[] = ["account", "config", "providers", "instructions", "compact", "skills", "application"];
 const PROVIDER_MODEL_VISIBLE_ROWS = 20;
 const sectionLabels = () => ({ account: configT("account"), config: "Config", providers: configT("providers"), instructions: configT("instructions"), compact: "Compact", skills: configT("skills"), application: configT("application") });
 const initialSection = () => {
   const value = preference("section", "config");
-  return sections.includes(value as Section) ? value as Section : "config";
+  return CONFIG_WORKSPACE_SECTIONS.includes(value as Section) ? value as Section : "config";
 };
 const getFieldDefinitions = (): Array<{ key: string; label: string; options?: string[] }> => [
   { key: "model_provider", label: configT("defaultProvider") },
@@ -96,7 +96,15 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   // config is only shown after `requestThreadConfig(threadId)` pins it here.
   const [threadTarget, setThreadTarget] = useState<string | null>(() => props.pendingThreadConfig?.threadId ?? null);
   const scope: ConfigWorkspaceScope = threadTarget ? "thread" : "user";
-  const [section, setSection] = useState<Section>(initialSection);
+  // A thread's own config only shows its project-layer sections. When the panel
+  // opens directly on a pinned thread (pendingThreadConfig) while the stored
+  // preference points at a User-layer section, start on Config instead of
+  // landing on a hidden tab.
+  const [section, setSection] = useState<Section>(() => {
+    const initial = initialSection();
+    return props.pendingThreadConfig?.threadId && !configWorkspaceSections("thread").includes(initial)
+      ? "config" : initial;
+  });
   const sectionRef = useRef(section);
   sectionRef.current = section;
   const [editor, setEditor] = useState<string | null>(null);
@@ -274,16 +282,16 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     });
   }
   function navigate(nav: Navigation) {
-    if (nav.kind === "section" && nav.section === "account") {
-      finishNavigation(nav);
-      return;
-    }
     // Account, Application and the provider registry are User-layer concepts:
-    // picking one from a pinned thread config returns to the local config.
+    // requesting one while a thread config is pinned returns to the local config.
     if (nav.kind === "section" && threadTargetRef.current
       && ["account", "application", "providers"].includes(nav.section)) {
       finishNavigation({ kind: "scope", threadId: null });
       continueNavigation({ kind: "section", section: nav.section });
+      return;
+    }
+    if (nav.kind === "section" && nav.section === "account") {
+      finishNavigation(nav);
       return;
     }
     if (phaseRef.current === "savedNeedsRead") return;
@@ -317,7 +325,16 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       return;
     }
     if (nav.kind === "scope") {
-      if (conflictRef.current || nav.threadId === threadTargetRef.current) return;
+      if (conflictRef.current) return;
+      if (nav.threadId === threadTargetRef.current) {
+        // Re-requesting the pinned scope re-reads when the last attempt is still
+        // in flight or failed: a cloud thread's connection may have opened (or
+        // been reconnected) since that read, and a retry must not be a no-op.
+        if (phaseRef.current === "loading" || phaseRef.current === "readError") {
+          void load({ threadId: nav.threadId ?? selectedRef.current, scope: nav.threadId ? "thread" : "user" });
+        }
+        return;
+      }
       // Pin the requested scope immediately: a section click while the read is
       // still in flight must not fall back to the local config.
       threadTargetRef.current = nav.threadId;
@@ -421,7 +438,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     requestUserConfig: () => actions.current.navigate({ kind: "scope", threadId: null }),
   }));
   useEffect(() => {
-    if (initialSection() === "account") {
+    if (sectionRef.current === "account") {
       setPhase("ready");
       return () => { ++sequence.current; if (autosaveTimer.current != null) window.clearTimeout(autosaveTimer.current); };
     }
@@ -623,7 +640,9 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         const row = snapshot.providers[index]!;
         setEditor(providerSelectionKey(snapshot, row));
       }
-      setSection("providers"); persist("section", "providers");
+      // Providers are a User-layer section; a thread config keeps its own
+      // Config section (the reference stays listed there).
+      if (scopeRef.current !== "thread") { setSection("providers"); persist("section", "providers"); }
     }
     const mounted = document.getElementById(target);
     if (mounted) { mounted.focus(); referenceFocus.current = null; }
@@ -859,18 +878,16 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     </div>;
   }
 
+  // A thread's own config only exposes its project-layer sections (Config,
+  // Instructions, Compact, Skills); Account, Application and Providers are
+  // User-layer concepts. Keyboard roving tabindex and rendering both follow
+  // this list so hidden sections never become tabs.
+  const visibleSections = configWorkspaceSections(scope);
   return <section ref={root} className="config-workspace-shell" aria-label={configT("configurationWorkspace")}><div className="config-workspace">
     <aside className="config-workspace-nav">
-      <div role="tablist" aria-label={configT("configurationSections")} aria-orientation={narrow ? "horizontal" : "vertical"} onKeyDown={(event) => {
-        if (!(narrow ? ["ArrowLeft", "ArrowRight"] : ["ArrowDown", "ArrowUp"]).includes(event.key)) return;
-        event.preventDefault();
-        const direction = ["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : -1;
-        const next = sections[(sections.indexOf(section) + direction + sections.length) % sections.length]!;
-        (event.currentTarget.querySelector(`[data-section="${next}"]`) as HTMLButtonElement | null)?.focus();
-        navigate({ kind: "section", section: next });
-      }}>
-        {sections.map((item) => <button key={item} id={`config-section-${item}`} aria-controls="config-section-panel" data-section={item} type="button" role="tab" aria-selected={section === item} tabIndex={section === item ? 0 : -1} disabled={item !== "account" && (busy || conflict)} onClick={() => navigate({ kind: "section", section: item })}>{sectionLabel[item]}</button>)}
-      </div>
+      <ConfigWorkspaceSectionTabs sections={visibleSections} section={section} labels={sectionLabel}
+        ariaLabel={configT("configurationSections")} narrow={narrow} busy={busy} conflict={conflict}
+        onNavigate={(next) => navigate({ kind: "section", section: next })} />
     </aside>
     <div className="config-workspace-body">
       {scope === "thread" && section !== "application" && section !== "account" && <header className="config-workspace-header">

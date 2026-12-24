@@ -4328,9 +4328,22 @@ function App() {
   }
 
   function openThreadConfig(threadId: string) {
-    if (configWorkspaceRef.current) configWorkspaceRef.current.requestThreadConfig(threadId);
-    else setPendingThreadConfig({ threadId });
+    const cloud = cloudThreadIdsRef.current.has(threadId);
+    const requestConfig = () => {
+      if (configWorkspaceRef.current) configWorkspaceRef.current.requestThreadConfig(threadId);
+      else setPendingThreadConfig({ threadId });
+    };
+    requestConfig();
     upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
+    // A cloud thread's project layer lives on its sandbox app-server, so the
+    // remote connection has to be open for the read to reach it. The first read
+    // may race the socket opening; re-request once connected so the panel shows
+    // the sandbox config instead of the "connection is not open" error.
+    if (cloud) {
+      void connectCloudThreadForConversation(threadId).then(() => {
+        if (cloudThreadIdsRef.current.has(threadId)) requestConfig();
+      }).catch(() => {});
+    }
   }
 
   function openAccountSettings() {
@@ -5566,6 +5579,7 @@ function App() {
                 onSelect={(threadId) => openCloudThread(threadId)}
                 onRetry={cloudAgentSnapshot.reload}
                 onDelete={(threadId) => void deleteCloudThread(threadId)}
+                onOpenThreadConfig={sidebarOnOpenThreadConfig}
                 deletingThreadIds={cloudDeletingThreadIds}
                 deleteError={cloudDeleteError}
                 onDismissDeleteError={() => setCloudDeleteError(null)}
@@ -5819,7 +5833,10 @@ function App() {
                   isActive={activeWorkspaceTab?.kind === "config"}
                   onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
                   onOpenFile={(path) => void openFilePathInWorkspace(path)}
-                  onShowThread={selectThread}
+                  onShowThread={(threadId) => {
+                    if (cloudThreadIdsRef.current.has(threadId)) openCloudThread(threadId);
+                    else selectThread(threadId);
+                  }}
                 />
               </Suspense>
             </div>}
