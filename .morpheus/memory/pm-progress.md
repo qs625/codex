@@ -2076,3 +2076,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-151（owner_dev_4，a6d75e4b20，5 文件 +615/-19，fix/t67-remote-debug-proxy）：createFrameParser try/catch → close 1002/1009 + destroy，单帧 64MB 上限；encodeWebSocketFrame fin 参数；HTTP 转发 backendResponse error/aborted → 502/destroy、backendRequest timeout 15s、客户端断开传播；handshake 64KB 上限 + 5s 超时；/json/new 断开后不写响应；listen 日志改 info；main.cjs will-quit close handle；+5 测试文件。分支 CI 1277134119426 succeeded 438s → merge main fb029a21f2 → main CI 1277088886274（runSeq 258）触发。
 - 派 T66-154（owner_dev_2，audit/t67-config-crates @ b14884e085）：只读审计 codex-rs config 系列 crate（config/config-types/config-state/config-schema/config-toml/config-permissions/config-requirements）+ app-server-protocol 抽查。
 - 运行 Capsule 71（sha256:6de483f5…，pid 14242）。T66-138 决策待用户。
+
+## 2026-12-24 09:50–10:00 T66-154 审计完成；派 T66-155/156；Capsule 72 触发（@ 60dcb7962e）
+- main CI 1277088886274（@ fb029a21f2，runSeq 258）succeeded 316s。Capsule 72 run 1277223709442（runSeq 72，@ 60dcb7962e，含 T66-151/152/153）09:56:35 触发，running。运行仍是 Capsule 71（sha256:6de483f5…，pid 14242，revision 550304）；已 browser evaluate 验收并 reply 用户。
+- T66-154 审计（owner_dev_2 只读，/tmp/t66-154-report.md，P1=0/P2=3/P3=10）：P2-1 workspace_write/RestrictedConfigTarget 单次 try_lock；P2-2 ConfigEditsBuilder/apply_blocking 不加 config.toml.lock；P2-3 resolve_relative_paths_in_config_toml 反序列化失败静默返回原值（未派）。
+- 派 T66-155（owner_dev_3，fix/t67-config-write-lock-consistency @ 60dcb7962e）：User scope 复用 acquire_config_write_lock；Thread scope 外层 20×10ms 重试 try_lock；+4 测试。已提交 2303d7168f（1 文件 +164/-18），分支 CI 1277223828738 running。
+- 派 T66-156（owner_dev_2，fix/t67-config-edits-lock @ 60dcb7962e）：apply_blocking_to_resolved_file 加 flock + 短重试；ConfigEditsBuilder 加 apply_locked/apply_blocking_locked；config_manager_service.rs:568 等改调 locked 版本；补测试。尚无 commit。
+- 3 槽中 1 槽空闲（owner_dev、owner_dev_4、owner_dev_5、owner_control_web、ui_design）。T66-138 决策、T66-67（MORPHEUS_SCM_JWT）待用户。
