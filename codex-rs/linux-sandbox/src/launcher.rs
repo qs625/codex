@@ -6,6 +6,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::Duration;
+use std::time::Instant;
 
 use crate::bundled_bwrap;
 use crate::bundled_bwrap::BundledBwrapLauncher;
@@ -13,6 +15,8 @@ use crate::exec_util::argv_to_cstrings;
 use crate::exec_util::make_files_inheritable;
 use sandboxing::find_system_bwrap_in_path;
 use utils_absolute_path::AbsolutePathBuf;
+
+const SYSTEM_BWRAP_HELP_TIMEOUT: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum BubblewrapLauncher {
@@ -111,15 +115,89 @@ fn system_bwrap_capabilities(system_bwrap_path: &Path) -> Option<SystemBwrapCapa
     // Older distro packages (for example Ubuntu 20.04/22.04) ship builds that
     // reject `--argv0`, so use the system binary's no-argv0 compatibility path
     // in that case.
-    let output = match Command::new(system_bwrap_path).arg("--help").output() {
-        Ok(output) => output,
-        Err(_) => return None,
-    };
+    let output = probe_system_bwrap_help(system_bwrap_path, SYSTEM_BWRAP_HELP_TIMEOUT)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     Some(SystemBwrapCapabilities {
         supports_argv0: stdout.contains("--argv0") || stderr.contains("--argv0"),
         supports_perms: stdout.contains("--perms") || stderr.contains("--perms"),
+    })
+}
+
+/// Runs `bwrap --help` with a bounded wait so a wedged system binary cannot
+/// block sandbox startup. Returns `None` on spawn failure or timeout; callers
+/// then fall back to the bundled bubblewrap.
+fn probe_system_bwrap_help(
+    system_bwrap_path: &Path,
+    timeout: Duration,
+) -> Option<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let mut child = Command::new(system_bwrap_path)
+        .arg("--help")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+
+    let read_pipe = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout_reader = read_pipe(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let stderr_reader = read_pipe(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    // A descendant may still hold the pipes open after the direct child exits;
+    // wait for the readers only up to the original deadline instead of joining
+    // unconditionally.
+    while !(stdout_reader.is_finished() && stderr_reader.is_finished()) {
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    Some(std::process::Output {
+        status,
+        stdout,
+        stderr,
     })
 }
 
@@ -217,5 +295,20 @@ mod tests {
             system_bwrap_launcher_for_path(Path::new("/definitely/not/a/bwrap")),
             None
         );
+    }
+
+    #[test]
+    fn help_probe_times_out_when_system_bwrap_hangs() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let fake_bwrap = temp_dir.path().join("bwrap");
+        std::fs::write(&fake_bwrap, "#!/bin/sh\nsleep 5\n").expect("write fake bwrap");
+        std::fs::set_permissions(&fake_bwrap, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod fake bwrap");
+        let started = Instant::now();
+
+        assert!(probe_system_bwrap_help(&fake_bwrap, Duration::from_millis(50)).is_none());
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

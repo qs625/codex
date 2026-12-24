@@ -211,7 +211,12 @@ fn spawn_remove_http_body_stream(inner: Arc<Inner>, request_id: String) {
         handle.spawn(async move {
             inner.remove_http_body_stream(&request_id).await;
         });
+        return;
     }
+    // Dropping outside a Tokio runtime (for example from a plain thread or at
+    // process shutdown) must not leak the route: remove it synchronously when
+    // the write lock is immediately available.
+    inner.remove_http_body_stream_if_unlocked(&request_id);
 }
 
 pub(super) async fn send_body_delta(
@@ -333,6 +338,23 @@ impl Inner {
         request_id: &str,
     ) -> Option<mpsc::Sender<HttpRequestBodyDeltaNotification>> {
         let _streams_write_guard = self.http_body_streams_write_lock.lock().await;
+        self.remove_http_body_stream_locked(request_id)
+    }
+
+    /// Best-effort synchronous removal for drop paths that run without a Tokio
+    /// runtime. Returns `false` when the write lock is contended and the caller
+    /// has no runtime to retry on.
+    fn remove_http_body_stream_if_unlocked(&self, request_id: &str) -> bool {
+        let Ok(_streams_write_guard) = self.http_body_streams_write_lock.try_lock() else {
+            return false;
+        };
+        self.remove_http_body_stream_locked(request_id).is_some()
+    }
+
+    fn remove_http_body_stream_locked(
+        &self,
+        request_id: &str,
+    ) -> Option<mpsc::Sender<HttpRequestBodyDeltaNotification>> {
         let streams = self.http_body_streams.load();
         let stream = streams.get(request_id).cloned()?;
         let mut next_streams = streams.as_ref().clone();

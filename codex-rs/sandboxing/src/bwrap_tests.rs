@@ -150,6 +150,21 @@ fn skips_workspace_local_bwrap_in_joined_search_path() {
 }
 
 #[test]
+fn finds_bwrap_when_search_path_entry_contains_a_colon() {
+    let temp_dir = tempdir().expect("temp dir");
+    let cwd = temp_dir.path().join("cwd");
+    let colon_dir = temp_dir.path().join("with:colon");
+    std::fs::create_dir_all(&cwd).expect("create cwd");
+    std::fs::create_dir_all(&colon_dir).expect("create colon dir");
+    let expected_bwrap = write_named_fake_bwrap_in(&colon_dir);
+
+    assert_eq!(
+        find_system_bwrap_in_search_paths([colon_dir], &cwd),
+        Some(expected_bwrap)
+    );
+}
+
+#[test]
 fn root_cwd_does_not_hide_system_bwrap_candidates() {
     let temp_dir = tempdir().expect("temp dir");
     let bin_dir = temp_dir.path().join("bin");
