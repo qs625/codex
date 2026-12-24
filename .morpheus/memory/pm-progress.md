@@ -2424,3 +2424,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 319（26c3d61fc5）succeeded 321s。Capsule 92（run 92 @1e008a86ed）succeeded 603s → 解包/select-candidate/restart：releaseId sha256:48a40903019c62…，rev 550347，directChild pid 84696。
 - T68-15（owner_dev，/tmp/t68-15-report.md，P1=0 P2=3 P3=10）：P2-1 responses_websocket_client.rs 558/580-583/587 打印完整 ws url（含 ak query）+ 响应头表（含 set-cookie）进 stderr/log_db/feedback；P2-2 transport_state.rs auth_owners 只增不删（command-auth provider 每 turn 新建 AuthManager）；P2-3 chat_completions_client.rs 工具输出图片 to_text() 拍平丢弃。任务标 done；建 T68-24 派 owner_dev_4（fix/t68-model-p2 @1e008a86ed）。
 - 在途：T68-23（owner_dev_5，fix/t68-thread-svc-p3）、T68-24（owner_dev_4，fix/t68-model-p2）、TLB 工单 575462（pending review，待审核人）。
+
+## 2026-12-25 07:35 T68-23/T68-28 合并 main 02c5b896eb（CI 321）；Capsule 93 已安装生效（b7484665c0）；T68-25/26/27 派发
+- T68-23（owner_dev_5，fix/t68-thread-svc-p3 @cbf1e90af7，5 文件 +88/-4，分支 CI run 1 succeeded 535s）：T68-14 P3 清理（session_capability poison into_inner、handlers unreachable→Error、events_history 单 item 64 条上限、thread_rollback 持 scheduler 锁 + 2 单测）。合并 main b7484665c0 → main CI 320 succeeded 350s → Capsule 93 succeeded 525s → 安装生效：releaseId sha256:d62105033fab79…，rev 550350，directChild pid 2575。
+- T68-28（owner_dev_5，fix/t68-state-p3 @d98dee8bae，5 文件 +59/-7，分支 CI run 2 succeeded 527s）：state query_logs 无 limit 硬上限 10000、record_initial_history_timed flush 失败 warn、turn.rs prepend_pending_input 失败 warn、turn_state clear_early_approval_decisions + 单测。合并 main 02c5b896eb → main CI 321 触发。
+- 派发（全员并行）：T68-24（owner_dev_4，fix/t68-model-p2，T68-15 P2×3）、T68-25（owner_dev_3，fix/t68-frontend-p3，T68-10 P3×17）、T68-26（owner_dev_2，fix/t68-mcp-p3，T68-11 P3×13）、T68-27（owner_dev，fix/t68-model-p3，T68-15 P3×11）。
+- TLB 工单 575462 仍 pending review（reviewer egbert.liu；我已给用户飞书回复说明阻塞 + 工单号）。
