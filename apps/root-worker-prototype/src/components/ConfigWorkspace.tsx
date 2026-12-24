@@ -613,7 +613,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             disabled={!capability("apiKey")} value={typeof editorChange?.patch?.apiKey === "string" ? editorChange.patch.apiKey : ""}
             placeholder={!capability("apiKey") ? configT("secretsHidden") : undefined}
             onChange={event => updateProviderKey(event.target.value)} />
-          <button type="button" className="config-link config-provider-key-clear"
+          <button type="button" className="config-provider-key-clear"
             disabled={!capability("apiKey")} onClick={() => updateProviderKey(null)}>{configT("clearProviderKey")}</button>
         </div>
       </div>}
@@ -879,7 +879,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             const key = providerSelectionKey(snapshot, row);
             const staged = owned ? draft.providers[key] : undefined;
             const deleted = Boolean(staged && !staged.value && !staged.patch);
-            return <div className="config-workspace-provider" data-provider-key={key} data-provider-id={row.id} key={`${sourceFile(row.origin)}:${row.id}:${index}`}>
+            return <div className={`config-workspace-provider${editor === key ? " config-provider-selected" : ""}`} data-provider-key={key} data-provider-id={row.id} key={`${sourceFile(row.origin)}:${row.id}:${index}`}>
               <button type="button" className="config-provider-option" aria-pressed={editor === key} disabled={busy || Boolean(pending) || conflict} onClick={() => navigate({ kind: "provider", key })}>
                 <strong>{staged?.value?.name || row.name || row.id}</strong>
                 <small>{sourceLabel(row.origin)}{deleted && configT("removalPending")}{staged?.value && staged.value.id !== row.id && configT("unsavedRename")}</small>
@@ -895,7 +895,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             </div>;
           })}
           {Object.entries(draft.providers).filter(([, change]) => !change.originalId && change.value).map(([key, change]) =>
-            <div className="config-workspace-provider" data-provider-key={key} data-provider-id={change.value!.id} key={key}>
+            <div className={`config-workspace-provider${editor === key ? " config-provider-selected" : ""}`} data-provider-key={key} data-provider-id={change.value!.id} key={key}>
               <button type="button" className="config-provider-option" aria-pressed={editor === key} disabled={!editable}
                 onClick={() => navigate({ kind: "provider", key })}><strong>{change.value!.name || change.value!.id}</strong><small>{configT("unsavedChanges")}</small></button>
             </div>)}

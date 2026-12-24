@@ -77,12 +77,12 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     assert.equal(await page.locator("#provider-apiKey").getAttribute("placeholder"), "Secrets hidden");
     // A non-editable non-secret field still shows its current value while
     // disabled; only the write-only API key field uses "Secrets hidden".
-    await page.locator('[data-provider-id="locked"] > button').click();
+    await page.locator('[data-provider-id="locked"] > button.config-provider-option').click();
     assert.equal(await page.locator("#provider-wireApi").isDisabled(), true);
     assert.equal(await page.locator("#provider-wireApi").inputValue(), "azure_chat_completions");
     assert.equal(await page.locator("#provider-wireApi option").evaluateAll((nodes) => nodes.some((node) => node.textContent === "Secrets hidden")), false);
     assert.equal(await page.locator("#provider-name").inputValue(), "Locked");
-    await page.locator('[data-provider-id="advanced"] > button').click();
+    await page.locator('[data-provider-id="advanced"] > button.config-provider-option').click();
     // Advanced providers keep their fields read-only, but a user-layer entry
     // can still be removed because removal deletes the whole table entry.
     const advancedRow = page.locator('[data-provider-id="advanced"]');
@@ -92,7 +92,41 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     assert.equal(await page.locator('[data-provider-id="openai"] .config-provider-delete-button').count(), 0);
     assert.equal(await removeAdvanced.isDisabled(), false);
     await page.mouse.move(0, 0);
-    assert.equal(await removeAdvanced.evaluate((node) => getComputedStyle(node).pointerEvents), "none");
+    // The selected row owns the highlight (background + left border) and keeps
+    // its delete button visible inside that highlighted block.
+    const advancedRowStyle = await advancedRow.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { background: style.backgroundColor, borderLeft: style.borderLeftColor };
+    });
+    assert.notEqual(advancedRowStyle.background, "rgba(0, 0, 0, 0)");
+    assert.equal(advancedRowStyle.borderLeft, "rgb(21, 94, 239)");
+    const advancedOptionStyle = await advancedRow.locator("button.config-provider-option").evaluate((node) => getComputedStyle(node).backgroundColor);
+    assert.equal(advancedOptionStyle, "rgba(0, 0, 0, 0)");
+    await page.waitForFunction(() => {
+      const row = document.querySelector('[data-provider-id="advanced"]');
+      const button = row?.querySelector(".config-provider-delete-button");
+      return Boolean(button) && getComputedStyle(button!).opacity === "1";
+    });
+    assert.equal(await removeAdvanced.evaluate((node) => getComputedStyle(node).opacity), "1");
+    assert.equal(await removeAdvanced.evaluate((node) => getComputedStyle(node).pointerEvents), "auto");
+    const advancedOptionBox = await advancedRow.locator("button.config-provider-option").boundingBox();
+    const advancedDeleteBox = await removeAdvanced.boundingBox();
+    assert.ok(advancedOptionBox && advancedDeleteBox);
+    assert.ok(advancedDeleteBox.x >= advancedOptionBox.x + advancedOptionBox.width - 1);
+    // A non-selected row keeps its delete button hidden until hovered.
+    const otherRow = page.locator('[data-provider-id="second"]');
+    const otherDelete = otherRow.locator(".config-provider-delete-button");
+    await page.waitForTimeout(200);
+    assert.equal(await otherDelete.evaluate((node) => getComputedStyle(node).opacity), "0");
+    assert.equal(await otherDelete.evaluate((node) => getComputedStyle(node).pointerEvents), "none");
+    await otherRow.hover();
+    await page.waitForFunction(() => {
+      const row = document.querySelector('[data-provider-id="second"]');
+      const button = row?.querySelector(".config-provider-delete-button");
+      return Boolean(button) && getComputedStyle(button!).opacity === "1";
+    });
+    assert.equal(await otherDelete.evaluate((node) => getComputedStyle(node).opacity), "1");
+    assert.equal(await otherDelete.evaluate((node) => getComputedStyle(node).pointerEvents), "auto");
     await advancedRow.hover();
     assert.equal(await removeAdvanced.evaluate((node) => getComputedStyle(node).pointerEvents), "auto");
     await removeAdvanced.click();

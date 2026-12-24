@@ -38,6 +38,19 @@ test("Provider credentials are write-only direct keys with explicit clear and no
     assert.ok(inputBox && clearBox);
     assert.ok(Math.abs((inputBox.y + inputBox.height / 2) - (clearBox.y + clearBox.height / 2)) < 8);
     assert.ok(clearBox.x >= inputBox.x + inputBox.width - 1);
+    // The clear action is a regular button (border + background), not a
+    // borderless text link.
+    const clearStyle = await clearButton.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        borderWidth: style.borderTopWidth,
+        background: style.backgroundColor,
+        whiteSpace: style.whiteSpace,
+      };
+    });
+    assert.notEqual(clearStyle.borderWidth, "0px");
+    assert.notEqual(clearStyle.background, "rgba(0, 0, 0, 0)");
+    assert.equal(clearStyle.whiteSpace, "nowrap");
     const fake = "fixture-credential-without-a-required-prefix";
     await key.fill(fake);
     // Emptying an unsaved input means untouched, never an implicit clear.
