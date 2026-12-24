@@ -2360,3 +2360,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-12（owner_dev_4 只读审计，/tmp/t68-12-report.md）：P1-1 shell-utils sed 白名单第 4 参数任意（GNU sed --expression 写文件/执行命令被判安全）；P2-1 rm 危险判定只认 -f/-rf；P2-2/3 powershell 安全判定 spawn 命令自带路径 + 全局 Mutex 无超时 read_line；P2-4/5 exec-server 串行请求 + exec_write 满通道挂死；P2-6 长轮询丢唤醒；P2-7 断连残留 ProcessEntry::Starting；P2-8 remote 注册失败退出重连；P2-9 read_file TOCTOU/FIFO；P2-10 IPv6 [::1] 环回代理不识别；P2-11 relay 虚拟流表无上限。
 - 派 T68-19（owner_dev_4，7a276b39…，fix/t68-exec-p1-p2）：修 P1-1 + 全部 11 个 P2（按优先级）。T68-12 done。
 - 在途：T68-17（owner_control_web，dd42564402 run1 Rust check 失败待修）、T68-18（owner_dev_5）、T68-19、T68-14（owner_dev）、T68-15（owner_dev_2）、main CI 310。
+
+## 2026-12-25 04:40 T68-17 合并 main f3c467c079（main CI 311）；Capsule 88（T68-13）构建中
+- T68-17（owner_control_web，dd42564402 + ee9f22d1ff，7 文件 +556/-62，fix/t68-small-crates-p2，分支 CI 1277777588994 succeeded 6/6）：secrets 正则、feedback 代理脱敏、shell-escalation socket 上限/MSG_CTRUNC、hooks stdin 超时、file-subscription 进程清理。merge main f3c467c079，main CI 311 触发。
+- Capsule 88（1277714482178 @4ce39e997c，含 T68-13）running。
+- 在途：T68-18（owner_dev_5 前端 P2）、T68-19（owner_dev_4 exec/sandbox P1+P2）、T68-14（owner_dev thread-service 审计）、T68-15（owner_dev_2 model 审计）。
