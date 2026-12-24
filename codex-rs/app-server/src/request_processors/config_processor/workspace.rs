@@ -334,7 +334,10 @@ fn project_provider(
         id: id.into(),
         name: if editable_fields.contains(&Name) { value.get("name").and_then(toml::Value::as_str).map(str::to_owned) } else { text("name") },
         base_url: if editable_fields.contains(&BaseUrl) { value.get("base_url").and_then(toml::Value::as_str).map(str::to_owned) } else { text("base_url") },
-        wire_api: text("wire_api"), env_key: text("env_key"),
+        // `wire_api` is a protocol selector, not a secret, and stays editable
+        // on advanced providers through `safe_provider_patch_fields`.
+        wire_api: value.get("wire_api").and_then(toml::Value::as_str).map(str::to_owned),
+        env_key: text("env_key"),
         request_max_retries: integer("request_max_retries"),
         request_retry_base_delay_ms: integer("request_retry_base_delay_ms"),
         request_retry_max_delay_ms: integer("request_retry_max_delay_ms"),

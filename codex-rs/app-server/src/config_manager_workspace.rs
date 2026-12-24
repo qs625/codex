@@ -20,6 +20,13 @@ const PROVIDER_INTEGER_FIELDS: &[&str] = &[
     "stream_idle_timeout_ms",
 ];
 
+/// Wire protocols a provider may select. Mirrors `model_service_api::WireApi`.
+const PROVIDER_WIRE_API_VALUES: &[&str] = &[
+    "responses",
+    "chat_completions",
+    "azure_chat_completions",
+];
+
 fn conflict(message: &str) -> ConfigManagerError {
     ConfigManagerError::write(ConfigWriteErrorCode::ConfigVersionConflict, message)
 }
@@ -326,6 +333,43 @@ wire_api = "responses"
         assert_eq!(parsed["model_providers"]["custom.one"]["name"].as_str(), Some("After"));
     }
 
+    #[tokio::test]
+    async fn advanced_provider_wire_api_patch_persists_and_preserves_secret() {
+        use app_server_protocol::ConfigWorkspaceProviderPatchField::WireApi;
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("config.toml");
+        let secret = "experimental_bearer_token = 'private-value' # keep exact";
+        std::fs::write(&path, format!(
+            "[model_providers.deepseek]\nname = 'DeepSeek'\nbase_url = 'https://api.deepseek.test/v1'\nwire_api = 'chat_completions'\n{secret}\n"
+        )).unwrap();
+        let manager = ConfigManager::without_managed_config_for_tests(home);
+        let request = || params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        let mut change = request();
+        change.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: Some("deepseek".into()), value: None,
+            patch: Some(BTreeMap::from([(WireApi, Some(JsonValue::String("responses".into())))])),
+        });
+        manager.workspace_write(change, runtime(no_thread(), None)).await.unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains(secret), "secret bytes must be preserved: {saved}");
+        let parsed: TomlValue = toml::from_str(&saved).unwrap();
+        assert_eq!(parsed["model_providers"]["deepseek"]["wire_api"].as_str(), Some("responses"));
+        assert_eq!(parsed["model_providers"]["deepseek"]["name"].as_str(), Some("DeepSeek"));
+
+        // Invalid protocols are rejected before touching the file.
+        let mut bad = request();
+        bad.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: Some("deepseek".into()), value: None,
+            patch: Some(BTreeMap::from([(WireApi, Some(JsonValue::String("chat".into())))])),
+        });
+        let error = manager.workspace_write(bad, runtime(no_thread(), None)).await.unwrap_err();
+        assert_eq!(error.write_error_code(), Some(ConfigWriteErrorCode::ConfigValidationError));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+    }
+
     #[test]
     fn provider_patch_rejects_unknown_keys_and_mixed_whole_values() {
         assert!(serde_json::from_value::<ConfigWorkspaceProviderEdit>(serde_json::json!({
@@ -350,7 +394,7 @@ wire_api = "responses"
     fn workspace_provider_url_boundaries_preserve_projection_capabilities() {
         use app_server_protocol::ConfigWorkspaceProviderPatchField::{
             ApiKey, BaseUrl, Name, RequestMaxRetries, RequestRetryBaseDelayMs,
-            RequestRetryMaxDelayMs, StreamIdleTimeoutMs, StreamMaxRetries,
+            RequestRetryMaxDelayMs, StreamIdleTimeoutMs, StreamMaxRetries, WireApi,
         };
         for (source, safe) in [
             ("name='Custom'", true),
@@ -374,14 +418,59 @@ wire_api = "responses"
             ];
             assert_eq!(ConfigManager::workspace_provider_patch_fields(&value),
                 if safe {
-                    let mut fields = vec![Name, BaseUrl, ApiKey];
+                    let mut fields = vec![Name, BaseUrl, WireApi, ApiKey];
                     fields.extend(retry);
                     fields
-                } else { vec![Name] });
+                } else { vec![Name, WireApi] });
         }
         let non_provider = TomlValue::Integer(7);
         assert!(!ConfigManager::workspace_provider_is_basic(&non_provider));
         assert!(ConfigManager::workspace_provider_patch_fields(&non_provider).is_empty());
+    }
+
+    #[test]
+    fn advanced_provider_wire_api_stays_editable_without_exposing_secrets() {
+        use app_server_protocol::ConfigWorkspaceProviderPatchField::{
+            ApiKey, BaseUrl, Name, WireApi,
+        };
+        let value: TomlValue = toml::from_str(
+            "name='DeepSeek'\nbase_url='https://api.deepseek.test/v1'\nwire_api='chat_completions'\nexperimental_bearer_token='private'\n",
+        ).unwrap();
+        assert!(!ConfigManager::workspace_provider_is_basic(&value));
+        let fields = ConfigManager::workspace_provider_patch_fields(&value);
+        assert_eq!(fields, vec![Name, BaseUrl, WireApi]);
+        assert!(!fields.contains(&ApiKey));
+
+        // A malformed or non-string `wire_api` is not safe to patch in place.
+        for source in [
+            "name='DeepSeek'\nwire_api=7\n",
+            "name='DeepSeek'\nwire_api={ nested='opaque' }\n",
+            "name='DeepSeek'\nwire_api='chat'\n",
+        ] {
+            let value: TomlValue = toml::from_str(source).unwrap();
+            assert!(!ConfigManager::workspace_provider_patch_fields(&value).contains(&WireApi), "{source}");
+        }
+    }
+
+    #[test]
+    fn provider_patch_wire_api_accepts_known_protocols_and_rejects_others() {
+        use app_server_protocol::ConfigWorkspaceProviderPatchField::WireApi;
+        for wire in ["responses", "chat_completions", "azure_chat_completions"] {
+            let (key, value) = provider_patch_edit(WireApi, &Some(JsonValue::String(wire.into()))).unwrap();
+            assert_eq!(key, "wire_api");
+            assert_eq!(value, JsonValue::String(wire.into()));
+        }
+        for bad in [
+            Some(JsonValue::String("chat".into())),
+            Some(JsonValue::String("".into())),
+            Some(JsonValue::from(1)),
+        ] {
+            assert!(provider_patch_edit(WireApi, &bad).is_err(), "{bad:?}");
+        }
+        // A null patch clears the key, falling back to the default protocol.
+        let (key, value) = provider_patch_edit(WireApi, &None::<JsonValue>).unwrap();
+        assert_eq!(key, "wire_api");
+        assert!(value.is_null());
     }
 
     #[test]
@@ -706,13 +795,19 @@ fn safe_provider_url(base: &str) -> bool {
 fn safe_provider_patch_fields(value: &TomlValue) -> Vec<app_server_protocol::ConfigWorkspaceProviderPatchField> {
     use app_server_protocol::ConfigWorkspaceProviderPatchField::{
         ApiKey, BaseUrl, Name, RequestMaxRetries, RequestRetryBaseDelayMs,
-        RequestRetryMaxDelayMs, StreamIdleTimeoutMs, StreamMaxRetries,
+        RequestRetryMaxDelayMs, StreamIdleTimeoutMs, StreamMaxRetries, WireApi,
     };
     let Some(table) = value.as_table() else { return Vec::new(); };
     let safe_base_url = table.get("base_url").is_none_or(|value| value.as_str().is_some_and(safe_provider_url));
     let mut fields = Vec::new();
     if table.get("name").is_none_or(|value| value.as_str().is_some()) { fields.push(Name); }
     if safe_base_url { fields.push(BaseUrl); }
+    // `wire_api` only selects a protocol; it never carries credentials, so an
+    // advanced provider (for example one with an inline bearer token) can still
+    // switch it in place while auth/aws/headers stay source-file only.
+    if table.get("wire_api").is_none_or(|value| value.as_str().is_some_and(|wire| PROVIDER_WIRE_API_VALUES.contains(&wire))) {
+        fields.push(WireApi);
+    }
     if !table.contains_key("auth") && !table.contains_key("aws")
         && !table.get("requires_openai_auth").and_then(TomlValue::as_bool).unwrap_or(false)
         && !table.contains_key("http_headers") && !table.contains_key("env_http_headers")
@@ -968,13 +1063,14 @@ fn provider_patch_edit(
     let key = match field {
         Field::Name => "name",
         Field::BaseUrl => "base_url",
+        Field::WireApi => "wire_api",
         Field::RequestMaxRetries => "request_max_retries",
         Field::RequestRetryBaseDelayMs => "request_retry_base_delay_ms",
         Field::RequestRetryMaxDelayMs => "request_retry_max_delay_ms",
         Field::StreamMaxRetries => "stream_max_retries",
         Field::StreamIdleTimeoutMs => "stream_idle_timeout_ms",
-        Field::Id | Field::WireApi | Field::EnvKey | Field::ApiKey => {
-            return Err(invalid("Only name, base URL, and retry fields support field patches."));
+        Field::Id | Field::EnvKey | Field::ApiKey => {
+            return Err(invalid("Only name, base URL, wire API, and retry fields support field patches."));
         }
     };
     let Some(value) = value else {
@@ -990,6 +1086,13 @@ fn provider_patch_edit(
             let value = value.as_str().ok_or_else(|| invalid("Base URL must be a string."))?;
             if !safe_provider_url(value) {
                 return Err(invalid("Base URL must be HTTP(S) without credentials or query parameters."));
+            }
+            Ok((key, JsonValue::String(value.to_owned())))
+        }
+        "wire_api" => {
+            let value = value.as_str().ok_or_else(|| invalid("Wire API must be a string."))?;
+            if !PROVIDER_WIRE_API_VALUES.contains(&value) {
+                return Err(invalid("Wire API must be responses, chat_completions, or azure_chat_completions."));
             }
             Ok((key, JsonValue::String(value.to_owned())))
         }

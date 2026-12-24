@@ -605,9 +605,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             id: configT("providerFieldId"), name: configT("name"), baseUrl: configT("baseUrl"),
             wireApi: configT("wireApi"),
           })[key]}</label>
-          {key === "wireApi" ? <select id={`provider-${key}`} disabled={!capability(key)} value={editorOriginal && !capability(key) ? "" : editorValue[key]}
+          {key === "wireApi" ? <select id={`provider-${key}`} disabled={!capability(key)} value={editorValue[key]}
             onChange={(event) => updateProvider({ wireApi: event.target.value })}>
-            {!capability(key) && <option value="">{configT("secretsHidden")}</option>}
             {["responses", "chat_completions", "azure_chat_completions"].map((wire) => <option key={wire}>{wire}</option>)}
           </select> : <input id={`provider-${key}`} disabled={!capability(key)} value={editorValue[key] ?? ""}
             required={key === "id" || key === "name" || key === "baseUrl"}
@@ -621,6 +620,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         <label htmlFor="provider-apiKey">{configT("providerFieldApiKey")}</label>
         <input id="provider-apiKey" type="password" autoComplete="new-password"
           disabled={!capability("apiKey")} value={typeof editorChange?.patch?.apiKey === "string" ? editorChange.patch.apiKey : ""}
+          placeholder={!capability("apiKey") ? configT("secretsHidden") : undefined}
           onChange={event => updateProviderKey(event.target.value)} />
         <button type="button" disabled={!capability("apiKey")} onClick={() => updateProviderKey(null)}>{configT("clearProviderKey")}</button>
       </div>}
