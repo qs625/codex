@@ -2286,3 +2286,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-3（owner_control_web 只读审计控制面，/tmp/t68-3-report.md）：P1-1 桌面端直连 WS 不刷新 last_active_at（connect_ticket/read_thread 不 touch → 20min 后回合结算即被 idle reclaim）；P2-1 /mcp 无 body 上限（rmcp body.collect 不经 DefaultBodyLimit）；P2-2 home_key/spawn_id/app_id/profile_name 无索引；P2-3 TTL 续期失败重试间隔可超剩余 TTL/窗口；P3×11（无队列模式 worker::run 不启动、logout 不撤销 cookie、lark_bind_profile 无唯一约束、oauth 日志、README 过期等）。
 - 派 T68-7（owner_control_web，95b25e20…，fix/t68-control-idle-p2，基于 origin/main 22a4460）：修 P1-1、P2-1/2/3、P3-3、P3-6。T68-3 任务 done。
 - T68-6（owner_dev）进行中。Capsule 85（@50183a7942）已触发，含 T68-4/5。
+
+## 2026-12-25 02:20 Capsule 85 已安装生效（T68-4/5，main 50183a7942）
+- Capsule 85（1277749225218 @50183a7942，含 T68-4/5）succeeded 1213s → 下载/解包/select-candidate：releaseId sha256:fcb9c4c87a21908be…，rev 550327→550329，directChild pid 77099，externalPrevious f35fd889（Capsule 84）。app-server 二进制验收含 codex/originalMeta。
+- 在途：T68-6（owner_dev，fix/t68-p3-cleanup，进行中）、T68-7（owner_control_web，fix/t68-control-idle-p2，进行中）。
