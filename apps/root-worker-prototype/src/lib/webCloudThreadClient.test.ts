@@ -197,3 +197,12 @@ test("disconnect closes the socket and clears the registry", async () => {
   assert.equal(sockets[0].closed?.code, 1000);
   assert.deepEqual(client.status().threadIds, []);
 });
+
+test("a request on a connection that closes before send rejects instead of hanging", async () => {
+  const { client, sockets } = setup();
+  const connecting = client.connect("thread-7");
+  await handshake(sockets[0]);
+  await connecting;
+  sockets[0].readyState = 3;
+  await assert.rejects(client.request("thread-7", "thread/read", {}), /connection is closed/);
+});

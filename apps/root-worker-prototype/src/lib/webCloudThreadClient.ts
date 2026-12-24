@@ -256,6 +256,13 @@ export function createWebCloudThreadClient(
   }
 
   function sendRequest(entry: ConnectionEntry, method: string, params: unknown): Promise<unknown> {
+    // The connection may have closed between `readyEntry` and this call; never
+    // register a pending request that nothing can settle.
+    if (entries.get(entry.threadId) !== entry || entry.socket.readyState !== WS_OPEN) {
+      return Promise.reject(
+        typedError("not_connected", "the cloud thread connection is closed"),
+      );
+    }
     const id = entry.nextRequestId++;
     return new Promise((resolve, reject) => {
       entry.pending.set(id, { resolve, reject });
