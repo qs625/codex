@@ -12,6 +12,8 @@ const {
 const {
   controlWebBase,
   redactUrls,
+  resolveControlWebBase,
+  validateControlUrl,
   __test: { SESSION_COOKIE_NAME },
 } = require("./cloudControlHttp.cjs");
 
@@ -206,6 +208,66 @@ test("secrets in URL query strings are redacted from messages", () => {
     "connect wss://sandbox/?jwt_token=<redacted>&x=1 failed",
   );
   assert.equal(redactUrls("ticket=abc&session=def"), "ticket=<redacted>&session=<redacted>");
+});
+
+test("redactUrls strips URL userinfo, fragment secrets and token-ish query keys without touching plain text", () => {
+  assert.equal(
+    redactUrls("https://user:pass@control.example/morpheus"),
+    "https://<redacted>@control.example/morpheus",
+  );
+  assert.equal(
+    redactUrls("http://u:p@[::1]:10078/morpheus"),
+    "http://<redacted>@[::1]:10078/morpheus",
+  );
+  assert.equal(
+    redactUrls("connect wss://sandbox/#access_token=tok&x=1 failed"),
+    "connect wss://sandbox/#access_token=<redacted>&x=1 failed",
+  );
+  assert.equal(
+    redactUrls("see https://host/morpheus?api_key=k&token=t and done"),
+    "see https://host/morpheus?api_key=<redacted>&token=<redacted> and done",
+  );
+  // Ordinary text and unrelated query keys stay untouched.
+  assert.equal(redactUrls("plain text, no secrets here; path=foo&x=1"), "plain text, no secrets here; path=foo&x=1");
+  assert.equal(redactUrls(""), "");
+});
+
+test("control URLs reject credentials, query strings and fragments with a message that never echoes the URL", () => {
+  assert.equal(validateControlUrl("https://sia-workflow.byted.org/morpheus").ok, true);
+  assert.equal(validateControlUrl("http://env-only:10078").ok, true);
+  assert.equal(validateControlUrl("http://[::1]:10078").ok, true);
+  assert.equal(validateControlUrl("https://host/morpheus/mcp").ok, true);
+  for (const bad of [
+    "https://user:pass@host/morpheus",
+    "https://user@host/morpheus",
+    "https://host/morpheus?redirect=evil",
+    "https://host/morpheus#fragment",
+    "ftp://host/morpheus",
+    "not a url",
+  ]) {
+    const result = validateControlUrl(bad);
+    assert.equal(result.ok, false, `accepted ${bad}`);
+    assert.equal(result.code, "invalid_config");
+    assert.equal(result.message.includes("pass"), false);
+    assert.equal(result.message.includes(bad), false);
+  }
+  assert.equal(validateControlUrl("").code, "not_configured");
+
+  // The web base path and the shared resolver apply the same validation.
+  assert.equal(controlWebBase("https://user:pass@host/morpheus/mcp"), "");
+  assert.equal(controlWebBase("https://host/morpheus/mcp?x=1"), "");
+  for (const bad of [
+    "https://user:pass@host/morpheus",
+    "https://host/morpheus?x=1",
+    "https://host/morpheus#frag",
+  ]) {
+    const resolved = resolveControlWebBase({ ok: true, url: bad });
+    assert.equal(typeof resolved, "object");
+    assert.equal(resolved.ok, false);
+    assert.equal(resolved.code, "invalid_config");
+    assert.equal(resolved.message.includes(bad), false);
+  }
+  assert.equal(resolveControlWebBase({ ok: true, url: "https://host/morpheus/mcp" }), "https://host/morpheus");
 });
 
 test("connect ticket posts the session cookie and returns the connection facts", async () => {
