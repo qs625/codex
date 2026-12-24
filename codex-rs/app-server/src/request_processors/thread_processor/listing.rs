@@ -659,12 +659,26 @@ impl ThreadRequestProcessor {
                             .as_ref()
                             .unwrap_or(&ThreadLifecycleStatus::NotLoaded),
                     );
-                    if history.is_none()
-                        && let Ok(history_items) =
-                            read_thread_history_items(self.thread_store.as_ref(), thread_id).await
-                    {
-                        apply_thread_stats_from_rollout_items(&mut thread, &history_items);
-                        apply_thread_cache_usage_from_rollout_items(&mut thread, &history_items);
+                    if history.is_none() {
+                        match read_thread_history_items(self.thread_store.as_ref(), thread_id).await {
+                            Ok(history_items) => {
+                                apply_thread_stats_from_rollout_items(&mut thread, &history_items);
+                                apply_thread_cache_usage_from_rollout_items(
+                                    &mut thread,
+                                    &history_items,
+                                );
+                            }
+                            Err(
+                                ThreadStoreError::ThreadNotFound { .. }
+                                | ThreadStoreError::RolloutNotFound { .. },
+                            ) => {}
+                            Err(err) => {
+                                tracing::warn!(
+                                    thread_id = %thread_id,
+                                    "failed to read thread history for thread/list stats: {err}"
+                                );
+                            }
+                        }
                     }
                     (thread_id, thread, stored_lifecycle_status)
                 }
@@ -969,20 +983,22 @@ impl ThreadRequestProcessor {
             );
         }
         let agent_status_started = timings.trace_enabled.then(std::time::Instant::now);
-        let live_agent_status = self
-            .thread_lifecycle_runtime
-            .live_thread_agent_status(thread_id)
-            .await
-            .ok();
+        let live_agent_status = live_thread_agent_status_or_warn(
+            self.thread_lifecycle_runtime.as_ref(),
+            thread_id,
+            "thread/read lifecycle overlay",
+        )
+        .await;
         if let Some(started) = agent_status_started {
             timings.view_overlay_agent_status = Some(started.elapsed());
         }
         let runtime_status_started = timings.trace_enabled.then(std::time::Instant::now);
-        let runtime_status = self
-            .thread_lifecycle_runtime
-            .live_thread_runtime_status(thread_id)
-            .await
-            .ok();
+        let runtime_status = live_thread_runtime_status_or_warn(
+            self.thread_lifecycle_runtime.as_ref(),
+            thread_id,
+            "thread/read lifecycle overlay",
+        )
+        .await;
         if let Some(started) = runtime_status_started {
             timings.view_overlay_runtime_status = Some(started.elapsed());
         }
@@ -1350,11 +1366,12 @@ impl ThreadRequestProcessor {
             place_compaction_initialization_after_summary(&mut turns);
             turns
         } else {
-            let live_agent_status = self
-                .thread_lifecycle_runtime
-                .live_thread_agent_status(thread_uuid)
-                .await
-                .ok();
+            let live_agent_status = live_thread_agent_status_or_warn(
+                self.thread_lifecycle_runtime.as_ref(),
+                thread_uuid,
+                "thread/turns/list",
+            )
+            .await;
             let loaded_status = self
                 .thread_watch_manager
                 .loaded_status_for_thread(&thread_uuid.to_string())

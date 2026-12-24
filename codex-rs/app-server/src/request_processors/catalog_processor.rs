@@ -460,9 +460,16 @@ impl CatalogRequestProcessor {
             .prune_stale_model_options_from_remote_catalog(&config)
             .await;
         if pruned > 0 {
-            config = load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None)
-                .await
-                .unwrap_or(config);
+            match load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None).await
+            {
+                Ok(reloaded) => config = reloaded,
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err.message,
+                        "failed to reload config after pruning stale model options; serving the pre-prune config"
+                    );
+                }
+            }
             models = supported_models(self.thread_service.as_ref(), &config, include_hidden).await;
         }
         add_configured_model(&mut models, &config).map_err(invalid_params)?;

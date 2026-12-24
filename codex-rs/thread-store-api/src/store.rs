@@ -159,6 +159,10 @@ pub trait ThreadStore: Any + Send + Sync {
 
     /// Preserve read effects when lifecycle already has a live status.
     /// Only stores that can rule out repair and backend side effects may skip the read.
+    ///
+    /// Test-only hook: production lifecycle reads always go through
+    /// `read_thread`, so this stays behind `test-support`/`cfg(test)`.
+    #[cfg(any(test, feature = "test-support"))]
     fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) -> ThreadStoreFuture<'_, ()> {
         Box::pin(async move {
             let _ = self

@@ -968,6 +968,9 @@ impl RolloutRecorder {
         .await
     }
 
+    /// Test-only helper: the production status projection no longer reads the
+    /// rollout tail, so this stays gated to keep the dead API out of builds.
+    ///
     /// Return the last event that maps to an agent status (`None` if the
     /// rollout has none).
     ///
@@ -977,6 +980,7 @@ impl RolloutRecorder {
     /// carry a status are skipped by the cheap pre-filter. Semantics match a
     /// full scan: the returned item is the last status-bearing event in file
     /// order.
+    #[cfg(test)]
     pub async fn load_last_agent_status_event(path: &Path) -> std::io::Result<Option<RolloutItem>> {
         Self::load_last_item_from_tail(path, 0, false, &is_agent_status_item)
             .await
@@ -2050,6 +2054,10 @@ pub fn is_restart_history_item(item: &RolloutItem) -> bool {
 
 /// Whether `item` maps to an agent status. Kept exactly in sync with
 /// `agent_runtime::status::agent_status_from_event`.
+///
+/// Only the test-only `load_last_agent_status_event` helper consumes this, so
+/// it is gated to avoid shipping an unused public helper.
+#[cfg(test)]
 pub fn is_agent_status_item(item: &RolloutItem) -> bool {
     matches!(
         item,

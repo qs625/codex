@@ -24,6 +24,7 @@ pub use runtime::StateRuntime;
 ///
 /// Most consumers should prefer [`StateRuntime`].
 pub use extract::apply_rollout_item;
+pub use extract::enum_to_string;
 pub use extract::rollout_item_affects_thread_metadata;
 #[doc(hidden)]
 pub use extract::strip_user_message_prefix;

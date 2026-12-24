@@ -69,15 +69,30 @@ struct StageOneOutput {
 /// 2) build one stage-1 request context
 /// 3) run stage-1 extraction jobs in parallel
 /// 4) emit metrics and logs
-pub async fn run(context: Arc<MemoryStartupContext>, settings: Arc<MemoryStartupSettings>) {
-    let stage_one_context: StageOneRequestContext =
-        build_request_context(context.as_ref(), settings.as_ref()).await;
+/// Returns `false` only when memory startup must stop before phase 2 because
+/// the stage-one request context could not be built (for example the model
+/// info lookup failed). That case used to panic; it now disables memory
+/// startup for this turn. Every other path still continues to phase 2 exactly
+/// as before.
+pub async fn run(
+    context: Arc<MemoryStartupContext>,
+    settings: Arc<MemoryStartupSettings>,
+) -> bool {
+    let Some(stage_one_context) = build_request_context(context.as_ref(), settings.as_ref()).await
+    else {
+        context.counter(
+            MEMORY_PHASE_ONE_JOBS,
+            /*inc*/ 1,
+            &[("status", "skipped_context_unavailable")],
+        );
+        return false;
+    };
     let _phase_one_e2e_timer = context.start_timer(MEMORY_PHASE_ONE_E2E_MS);
 
     // 1. Claim startup job.
     let Some(claimed_candidates) = claim_startup_jobs(context.as_ref(), &settings.memories).await
     else {
-        return;
+        return true;
     };
     if claimed_candidates.is_empty() {
         context.counter(
@@ -85,7 +100,7 @@ pub async fn run(context: Arc<MemoryStartupContext>, settings: Arc<MemoryStartup
             /*inc*/ 1,
             &[("status", "skipped_no_candidates")],
         );
-        return;
+        return true;
     }
 
     // 3. Run the parallel sampling.
@@ -108,6 +123,7 @@ pub async fn run(context: Arc<MemoryStartupContext>, settings: Arc<MemoryStartup
         counts.succeeded_no_output,
         counts.failed
     );
+    true
 }
 
 /// Prune old un-used "dead" raw memories.
@@ -188,15 +204,22 @@ async fn claim_startup_jobs(
 async fn build_request_context(
     context: &MemoryStartupContext,
     settings: &MemoryStartupSettings,
-) -> StageOneRequestContext {
+) -> Option<StageOneRequestContext> {
     let model_name = settings
         .memories
         .extract_model
         .clone()
         .unwrap_or(crate::stage_one::MODEL.to_string());
-    context
+    match context
         .stage_one_request_context(&model_name, crate::stage_one::REASONING_EFFORT)
         .await
+    {
+        Ok(context) => Some(context),
+        Err(err) => {
+            warn!("failed to load model info for memory startup; skipping memory startup: {err}");
+            None
+        }
+    }
 }
 
 async fn run_jobs(

@@ -21,6 +21,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::Weak;
 use std::time::SystemTime;
 
 use app_server_protocol::RuntimeRestartHistoryEvent;
@@ -44,6 +45,9 @@ use protocol::ThreadId;
 /// overhead) is under ~18MB; at the observed mean of 3.4 events/thread it is
 /// 256 * 3.4 * ~500B ≈ 0.44MB.
 const RETAINED_THREADS: usize = 256;
+/// Per-thread restart-history locks are only rendezvous points, so the map
+/// holds `Weak` references and sweeps dead slots once it grows past this size.
+const RETAINED_THREAD_LOCKS: usize = 256;
 
 /// Identity of the durable content a read would observe.
 ///
@@ -72,7 +76,7 @@ pub(crate) struct RestartHistoryCache {
     entries: Mutex<HashMap<ThreadId, Entry>>,
     /// One lock per thread: concurrent reads of the same thread serialize (the
     /// later one hits the cache) while different threads never block each other.
-    thread_locks: Mutex<HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>>,
+    thread_locks: Mutex<HashMap<ThreadId, Weak<tokio::sync::Mutex<()>>>>,
     clock: Mutex<u64>,
     /// Test-only evidence that a read was actually served from the cache.
     #[cfg(test)]
@@ -136,11 +140,17 @@ impl RestartHistoryCache {
                 .thread_locks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            Arc::clone(
-                locks
-                    .entry(thread_id)
-                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
-            )
+            if locks.len() >= RETAINED_THREAD_LOCKS {
+                locks.retain(|_, lock| lock.strong_count() != 0);
+            }
+            match locks.get(&thread_id).and_then(Weak::upgrade) {
+                Some(lock) => lock,
+                None => {
+                    let lock = Arc::new(tokio::sync::Mutex::new(()));
+                    locks.insert(thread_id, Arc::downgrade(&lock));
+                    lock
+                }
+            }
         };
         let _guard = lock.lock().await;
         // Another reader may have published while we waited for the lock.
@@ -277,6 +287,45 @@ mod tests {
         assert_eq!(builds.load(Ordering::SeqCst), 1, "same key must hit");
         assert_eq!(first, second);
         assert_eq!(first[0].turn_id.as_deref(), Some("a"));
+    }
+
+    #[tokio::test]
+    async fn thread_lock_map_keeps_only_weak_references_and_sweeps_dead_slots() {
+        let cache = RestartHistoryCache::default();
+        let thread_id = ThreadId::new();
+        let _ = cache
+            .get_or_compute(thread_id, key(10), || async { Ok(vec![event("a")]) })
+            .await
+            .expect("build succeeds");
+        {
+            let locks = cache
+                .thread_locks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let entry = locks.get(&thread_id).expect("lock slot");
+            assert_eq!(
+                entry.strong_count(),
+                0,
+                "per-thread lock map must only hold Weak references"
+            );
+        }
+
+        for _ in 0..(RETAINED_THREAD_LOCKS + 8) {
+            let id = ThreadId::new();
+            let _ = cache
+                .get_or_compute(id, key(10), || async { Ok(vec![event("other")]) })
+                .await
+                .expect("build succeeds");
+        }
+        let locks = cache
+            .thread_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(
+            locks.len() < RETAINED_THREAD_LOCKS,
+            "dead lock slots must be swept: {} kept",
+            locks.len()
+        );
     }
 
     #[tokio::test]

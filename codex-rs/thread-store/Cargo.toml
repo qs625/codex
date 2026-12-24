@@ -13,7 +13,7 @@ doctest = false
 workspace = true
 
 [features]
-test-support = []
+test-support = ["thread-store-api/test-support"]
 
 [dependencies]
 utils-absolute-path = { workspace = true }
@@ -34,4 +34,5 @@ git-info = { workspace = true, features = ["collect-counter"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+thread-store-api = { workspace = true, features = ["test-support"] }
 uuid = { workspace = true }

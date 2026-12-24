@@ -44,7 +44,7 @@ impl MemoryStartupContext {
         &self,
         model_name: &str,
         reasoning_effort: ReasoningEffort,
-    ) -> StageOneRequestContext {
+    ) -> anyhow::Result<StageOneRequestContext> {
         self.runtime
             .stage_one_request_context(model_name, reasoning_effort)
             .await

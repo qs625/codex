@@ -361,7 +361,7 @@ async fn write_metadata_update(
                     metadata.updated_at = updated_at;
                 }
                 if let Some(source) = patch.source {
-                    metadata.source = enum_to_string(&source);
+                    metadata.source = state::enum_to_string(&source);
                 }
                 if let Some(thread_source) = patch.thread_source {
                     metadata.thread_source = thread_source;
@@ -394,10 +394,10 @@ async fn write_metadata_update(
                     metadata.cli_version = cli_version;
                 }
                 if let Some(approval_mode) = patch.approval_mode {
-                    metadata.approval_mode = enum_to_string(&approval_mode);
+                    metadata.approval_mode = state::enum_to_string(&approval_mode);
                 }
                 if let Some(sandbox_policy) = patch.sandbox_policy {
-                    metadata.sandbox_policy = enum_to_string(&sandbox_policy);
+                    metadata.sandbox_policy = state::enum_to_string(&sandbox_policy);
                 }
                 if let Some(token_usage) = patch.token_usage {
                     metadata.tokens_used = token_usage.total_tokens.max(0);
@@ -559,14 +559,6 @@ fn has_observed_metadata_facts(patch: &ThreadMetadataPatch) -> bool {
         || patch.first_user_message.is_some()
         || patch.dynamic_tools.is_some()
         || patch.skills.is_some()
-}
-
-fn enum_to_string<T: serde::Serialize>(value: &T) -> String {
-    match serde_json::to_value(value) {
-        Ok(serde_json::Value::String(value)) => value,
-        Ok(other) => other.to_string(),
-        Err(_) => String::new(),
-    }
 }
 
 async fn apply_thread_git_info(

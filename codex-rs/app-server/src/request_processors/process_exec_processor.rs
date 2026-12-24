@@ -694,15 +694,7 @@ fn collect_spawn_process_output(
 fn terminal_size_from_protocol(
     size: ProcessTerminalSize,
 ) -> Result<TerminalSize, JSONRPCErrorError> {
-    if size.rows == 0 || size.cols == 0 {
-        return Err(invalid_params(
-            "process size rows and cols must be greater than 0",
-        ));
-    }
-    Ok(TerminalSize {
-        rows: size.rows,
-        cols: size.cols,
-    })
+    crate::command_exec::validate_terminal_size(size.rows, size.cols, "process")
 }
 
 fn no_active_process_error(process_handle: &str) -> JSONRPCErrorError {
@@ -786,6 +778,23 @@ mod tests {
         };
 
         assert_eq!(err.message, "process/spawn size requires tty: true");
+    }
+
+    #[test]
+    fn process_terminal_size_validation_rejects_zero_rows_or_cols() {
+        let err = terminal_size_from_protocol(ProcessTerminalSize { rows: 0, cols: 80 })
+            .expect_err("zero rows must fail");
+        assert_eq!(err.code, crate::error_code::INVALID_PARAMS_ERROR_CODE);
+        assert_eq!(
+            err.message,
+            "process size rows and cols must be greater than 0"
+        );
+        let err = terminal_size_from_protocol(ProcessTerminalSize { rows: 24, cols: 0 })
+            .expect_err("zero cols must fail");
+        assert_eq!(
+            err.message,
+            "process size rows and cols must be greater than 0"
+        );
     }
 
     #[test]

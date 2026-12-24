@@ -20,6 +20,8 @@
 //! ```
 
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicI64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -46,6 +48,10 @@ use state_api::SharedStateDbRuntime;
 const LOG_QUEUE_CAPACITY: usize = 512;
 const LOG_BATCH_SIZE: usize = 128;
 const LOG_FLUSH_INTERVAL: Duration = Duration::from_secs(2);
+/// The failure warning itself is captured by the same log layer, so throttle it
+/// to avoid a fail → warn → fail loop flooding the log.
+const LOG_INSERT_WARN_INTERVAL_SECS: i64 = 60;
+static LAST_LOG_INSERT_WARN_EPOCH_SECS: AtomicI64 = AtomicI64::new(i64::MIN);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct LogSinkQueueConfig {
@@ -385,7 +391,32 @@ async fn flush(state_db: &dyn state_api::StateDbRuntime, buffer: &mut Vec<LogEnt
         return;
     }
     let entries = buffer.split_off(0);
-    let _ = state_db.insert_logs(entries.as_slice()).await;
+    if let Err(err) = state_db.insert_logs(entries.as_slice()).await {
+        // The log DB is best-effort: never fail the process over it, but keep
+        // the failure visible instead of dropping logs silently.
+        if log_insert_warn_due(current_epoch_secs()) {
+            tracing::warn!(
+                count = entries.len(),
+                "failed to persist log entries: {err}"
+            );
+        }
+    }
+}
+
+fn current_epoch_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+/// Rate-limit the insert failure warning: the warning itself is captured by
+/// this same layer, so an unthrottled warn would feed itself in a loop.
+fn log_insert_warn_due(now_secs: i64) -> bool {
+    let last = LAST_LOG_INSERT_WARN_EPOCH_SECS.load(Ordering::Relaxed);
+    now_secs.saturating_sub(last) >= LOG_INSERT_WARN_INTERVAL_SECS
+        && LAST_LOG_INSERT_WARN_EPOCH_SECS
+            .compare_exchange(last, now_secs, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
 }
 
 #[derive(Default)]
@@ -422,6 +453,15 @@ mod tests {
     use tracing_subscriber::util::SubscriberInitExt;
 
     use super::*;
+
+    #[test]
+    fn log_insert_failure_warning_is_throttled() {
+        LAST_LOG_INSERT_WARN_EPOCH_SECS.store(i64::MIN, Ordering::Relaxed);
+        assert!(log_insert_warn_due(1_000));
+        assert!(!log_insert_warn_due(1_001));
+        assert!(!log_insert_warn_due(1_059));
+        assert!(log_insert_warn_due(1_060));
+    }
 
     #[test]
     fn visitors_only_format_unrecorded_supported_fields() {

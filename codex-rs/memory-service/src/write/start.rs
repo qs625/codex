@@ -55,10 +55,12 @@ pub fn start_memories_startup_task(
             return;
         }
 
-        // Run phase 1.
-        phase1::run(Arc::clone(&context), Arc::clone(&settings)).await;
-        // Run phase 2.
-        phase2::run(context, settings).await;
+        // Run phase 1. When the stage-one model context is unavailable, memory
+        // startup is disabled for this turn instead of crashing the process.
+        if phase1::run(Arc::clone(&context), Arc::clone(&settings)).await {
+            // Run phase 2.
+            phase2::run(context, settings).await;
+        }
     });
 }
 

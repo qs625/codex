@@ -63,16 +63,18 @@ impl ThreadRequestProcessor {
                 .thread_watch_manager
                 .loaded_status_for_thread(&thread_id_string)
                 .await;
-            let live_agent_status = self
-                .thread_lifecycle_runtime
-                .live_thread_agent_status(thread_id)
-                .await
-                .ok();
-            let runtime_status = self
-                .thread_lifecycle_runtime
-                .live_thread_runtime_status(thread_id)
-                .await
-                .ok();
+            let live_agent_status = live_thread_agent_status_or_warn(
+                self.thread_lifecycle_runtime.as_ref(),
+                thread_id,
+                "runtime teardown status persist",
+            )
+            .await;
+            let runtime_status = live_thread_runtime_status_or_warn(
+                self.thread_lifecycle_runtime.as_ref(),
+                thread_id,
+                "runtime teardown status persist",
+            )
+            .await;
             let lifecycle_status = runtime_teardown_thread_lifecycle_status(
                 live_agent_status.as_ref(),
                 watch_status,
@@ -91,23 +93,32 @@ impl ThreadRequestProcessor {
         if connection_ids.is_empty() {
             return;
         }
-        let Ok(live_snapshot) = self
+        let live_snapshot = match self
             .live_thread_inspection
             .live_thread_snapshot(thread_id)
             .await
-        else {
-            return;
+        {
+            Ok(snapshot) => snapshot,
+            Err(ProtocolErr::ThreadNotFound(_)) => return,
+            Err(err) => {
+                tracing::warn!(
+                    thread_id = %thread_id,
+                    "live_thread_snapshot failed during thread/started notification: {err}"
+                );
+                return;
+            }
         };
         let mut loaded_thread = build_thread_from_live_snapshot(thread_id, &live_snapshot);
         let watch_status = self
             .thread_watch_manager
             .loaded_status_for_thread(&loaded_thread.id)
             .await;
-        let agent_status = self
-            .thread_lifecycle_runtime
-            .live_thread_agent_status(thread_id)
-            .await
-            .ok();
+        let agent_status = live_thread_agent_status_or_warn(
+            self.thread_lifecycle_runtime.as_ref(),
+            thread_id,
+            "thread/started notification",
+        )
+        .await;
         let has_in_progress_turn = matches!(agent_status, Some(AgentStatus::Running))
             || self
                 .active_in_progress_turn_snapshot(thread_id)
@@ -289,10 +300,12 @@ impl ThreadRequestProcessor {
         {
             None
         } else {
-            self.thread_lifecycle_runtime
-                .live_thread_agent_status(thread_id)
-                .await
-                .ok()
+            live_thread_agent_status_or_warn(
+                self.thread_lifecycle_runtime.as_ref(),
+                thread_id,
+                "thread/status/changed",
+            )
+            .await
         };
         let has_in_progress_turn = self
             .active_in_progress_turn_snapshot(thread_id)

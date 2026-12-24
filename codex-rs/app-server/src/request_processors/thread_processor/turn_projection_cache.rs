@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::Weak;
 
 use app_server_protocol::Thread;
 use protocol::ThreadId;
@@ -25,6 +26,9 @@ use super::populate_projected_display_turns_from_shared_rollout_items;
 /// stale entry can never be served; this bound only caps memory for threads
 /// that are no longer read.
 const RETAINED_THREADS: usize = 16;
+/// Per-thread projection locks are only rendezvous points, so the map holds
+/// `Weak` references and sweeps dead slots once it grows past this size.
+const RETAINED_THREAD_LOCKS: usize = 256;
 
 struct Entry {
     revision: u64,
@@ -45,7 +49,7 @@ pub(crate) struct TurnProjectionCache {
     /// One lock per thread: concurrent reads of the same thread serialize (the
     /// later one hits the cache) while different threads never block each
     /// other.
-    thread_locks: Mutex<HashMap<ThreadId, Arc<Mutex<()>>>>,
+    thread_locks: Mutex<HashMap<ThreadId, Weak<Mutex<()>>>>,
     clock: Mutex<u64>,
     /// Per-thread build/hit counts, so a test can prove the real `thread/read`
     /// path actually reaches this cache instead of only exercising the helper.
@@ -88,11 +92,17 @@ impl TurnProjectionCache {
                 .thread_locks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            Arc::clone(
-                locks
-                    .entry(thread_id)
-                    .or_insert_with(|| Arc::new(Mutex::new(()))),
-            )
+            if locks.len() >= RETAINED_THREAD_LOCKS {
+                locks.retain(|_, lock| lock.strong_count() != 0);
+            }
+            match locks.get(&thread_id).and_then(Weak::upgrade) {
+                Some(lock) => lock,
+                None => {
+                    let lock = Arc::new(Mutex::new(()));
+                    locks.insert(thread_id, Arc::downgrade(&lock));
+                    lock
+                }
+            }
         };
         let _guard = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // Another reader may have published while we waited for the lock.
@@ -511,6 +521,39 @@ mod tests {
             builds.load(Ordering::SeqCst),
             2,
             "a removed thread must rebuild even at the same revision"
+        );
+    }
+
+    #[test]
+    fn thread_lock_map_keeps_only_weak_references_and_sweeps_dead_slots() {
+        let cache = TurnProjectionCache::default();
+        let thread_id = ThreadId::new();
+        cache.get_or_compute(thread_id, 1, || vec![turn("one")]);
+        {
+            let locks = cache
+                .thread_locks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let entry = locks.get(&thread_id).expect("lock slot");
+            assert_eq!(
+                entry.strong_count(),
+                0,
+                "per-thread lock map must only hold Weak references"
+            );
+        }
+
+        for _ in 0..(RETAINED_THREAD_LOCKS + 8) {
+            let id = ThreadId::new();
+            cache.get_or_compute(id, 1, || vec![turn("other")]);
+        }
+        let locks = cache
+            .thread_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(
+            locks.len() < RETAINED_THREAD_LOCKS,
+            "dead lock slots must be swept: {} kept",
+            locks.len()
         );
     }
 

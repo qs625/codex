@@ -993,18 +993,30 @@ pub(crate) fn handle_process_resize(
         .map_err(|err| invalid_request(format!("failed to resize PTY: {err}")))
 }
 
+/// Validate a PTY size shared by `command/exec` and `process/*` requests.
+///
+/// `label` keeps each protocol's error message (`command/exec size ...`,
+/// `process size ...`) while the zero-dimension check stays in one place.
+pub(crate) fn validate_terminal_size(
+    rows: u16,
+    cols: u16,
+    label: &str,
+) -> Result<TerminalSize, JSONRPCErrorError> {
+    if rows == 0 || cols == 0 {
+        return Err(invalid_params(format!(
+            "{label} size rows and cols must be greater than 0"
+        )));
+    }
+    Ok(TerminalSize {
+        rows,
+        cols,
+    })
+}
+
 pub(crate) fn terminal_size_from_protocol(
     size: CommandExecTerminalSize,
 ) -> Result<TerminalSize, JSONRPCErrorError> {
-    if size.rows == 0 || size.cols == 0 {
-        return Err(invalid_params(
-            "command/exec size rows and cols must be greater than 0",
-        ));
-    }
-    Ok(TerminalSize {
-        rows: size.rows,
-        cols: size.cols,
-    })
+    validate_terminal_size(size.rows, size.cols, "command/exec")
 }
 
 pub(crate) fn decode_delta_base64(delta: Option<&str>) -> Result<Vec<u8>, JSONRPCErrorError> {
@@ -1106,6 +1118,28 @@ mod tests {
         let err = decode_delta_base64(Some("not base64!")).expect_err("invalid base64 must fail");
         assert_eq!(err.code, crate::error_code::INVALID_PARAMS_ERROR_CODE);
         assert!(err.message.starts_with("invalid deltaBase64: "));
+    }
+
+    #[test]
+    fn terminal_size_validation_keeps_each_protocols_error_message() {
+        let command_err = terminal_size_from_protocol(CommandExecTerminalSize {
+            rows: 0,
+            cols: 80,
+        })
+        .expect_err("zero rows must fail");
+        assert_eq!(command_err.code, crate::error_code::INVALID_PARAMS_ERROR_CODE);
+        assert_eq!(
+            command_err.message,
+            "command/exec size rows and cols must be greater than 0"
+        );
+
+        let resolved = validate_terminal_size(24, 80, "process").expect("valid size");
+        assert_eq!(resolved, TerminalSize { rows: 24, cols: 80 });
+        let shared_err = validate_terminal_size(24, 0, "process").expect_err("zero cols fails");
+        assert_eq!(
+            shared_err.message,
+            "process size rows and cols must be greater than 0"
+        );
     }
 
     #[tokio::test]

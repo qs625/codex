@@ -102,16 +102,18 @@ impl ThreadRequestProcessor {
             .thread_watch_manager
             .loaded_status_for_thread(&thread_id.to_string())
             .await;
-        let live_agent_status = self
-            .thread_lifecycle_runtime
-            .live_thread_agent_status(thread_id)
-            .await
-            .ok();
-        let runtime_status = self
-            .thread_lifecycle_runtime
-            .live_thread_runtime_status(thread_id)
-            .await
-            .ok();
+        let live_agent_status = live_thread_agent_status_or_warn(
+            self.thread_lifecycle_runtime.as_ref(),
+            thread_id,
+            "thread/status",
+        )
+        .await;
+        let runtime_status = live_thread_runtime_status_or_warn(
+            self.thread_lifecycle_runtime.as_ref(),
+            thread_id,
+            "thread/status",
+        )
+        .await;
         // Read app-server's own turn bookkeeping once, without creating a
         // state entry for a thread we only observe.
         let (has_active_turn, active_turn_id) =

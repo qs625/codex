@@ -49,16 +49,16 @@ impl MemoryStartupRuntime for Runtime {
         &'a self,
         model: &'a str,
         effort: ReasoningEffort,
-    ) -> MemoryRuntimeFuture<'a, StageOneRequestContext> {
+    ) -> MemoryRuntimeFuture<'a, Result<StageOneRequestContext>> {
         Box::pin(async move {
-            StageOneRequestContext {
+            Ok(StageOneRequestContext {
                 model_info: model_service::test_support::construct_model_info_offline_for_tests(
                     model,
                     &Default::default(),
                 ),
                 reasoning_effort: Some(effort),
                 service_tier: None,
-            }
+            })
         })
     }
 
@@ -324,6 +324,100 @@ async fn startup_prunes_old_extension_resources_without_stage1_input() -> Result
             .get_phase2_input_selection(1, 30)
             .await?
             .is_empty()
+    );
+    Ok(())
+}
+
+struct FailingContextRuntime {
+    db: SharedStateDbRuntime,
+    context_requested: Arc<Notify>,
+}
+
+impl MemoryStartupRuntime for FailingContextRuntime {
+    fn state_db(&self) -> Option<SharedStateDbRuntime> {
+        Some(self.db.clone())
+    }
+
+    fn counter(&self, _: &str, _: i64, _: &[(&str, &str)]) {}
+    fn histogram(&self, _: &str, _: i64, _: &[(&str, &str)]) {}
+    fn start_timer(&self, _: &str) -> Option<otel::Timer> {
+        None
+    }
+
+    fn stage_one_request_context<'a>(
+        &'a self,
+        _: &'a str,
+        _: ReasoningEffort,
+    ) -> MemoryRuntimeFuture<'a, Result<StageOneRequestContext>> {
+        Box::pin(async {
+            self.context_requested.notify_one();
+            Err(anyhow::anyhow!("model info unavailable"))
+        })
+    }
+
+    fn stream_stage_one_prompt<'a>(
+        &'a self,
+        _: StageOnePromptRequest,
+        _: &'a StageOneRequestContext,
+    ) -> MemoryRuntimeFuture<'a, Result<(String, Option<TokenUsage>)>> {
+        Box::pin(async { panic!("stage-one prompt must not run without a context") })
+    }
+
+    fn spawn_consolidation_agent<'a>(
+        &'a self,
+        _: Vec<UserInput>,
+        _: String,
+        _: ReasoningEffort,
+    ) -> MemoryRuntimeFuture<'a, Result<Box<dyn MemoryConsolidationAgent>>> {
+        Box::pin(async { panic!("consolidation must not start without a stage-one context") })
+    }
+}
+
+#[tokio::test]
+async fn model_info_failure_disables_memory_startup_without_panicking() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    fixture.seed(1, "input").await?;
+    let auth = Arc::new(
+        AuthManager::new(
+            fixture.home.path().to_path_buf(),
+            false,
+            AuthCredentialsStoreMode::File,
+            None,
+        )
+        .await,
+    );
+    let settings = MemoryStartupSettings {
+        codex_home: fixture.home.path().to_path_buf().try_into()?,
+        memories: Default::default(),
+        chatgpt_base_url: "http://127.0.0.1:1".into(),
+        ephemeral: false,
+        memory_tool_enabled: true,
+        session_source: SessionSource::Cli,
+    };
+    let context_requested = Arc::new(Notify::new());
+    let runtime: Arc<dyn MemoryStartupRuntime> = Arc::new(FailingContextRuntime {
+        db: fixture.db.clone(),
+        context_requested: Arc::clone(&context_requested),
+    });
+    start_memories_startup_task(
+        runtime,
+        auth,
+        ThreadId::new(),
+        Arc::new(settings),
+    );
+    tokio::time::timeout(Duration::from_secs(10), context_requested.notified())
+        .await
+        .expect("memory startup must attempt to build the stage-one context");
+    // Let phase 1 finish its early return, then verify phase 2 never claimed
+    // the global job.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let claimed = fixture
+        .db
+        .try_claim_global_phase2_job(ThreadId::new(), 3600)
+        .await?;
+    assert!(
+        matches!(claimed, state::Phase2JobClaimOutcome::Claimed { .. }),
+        "phase-2 must never start when stage-one context is unavailable: {claimed:?}"
     );
     Ok(())
 }

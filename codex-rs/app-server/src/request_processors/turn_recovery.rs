@@ -293,7 +293,14 @@ impl TurnRequestProcessor {
             return Err(thread_archived_error(thread_id));
         }
         let mut persisted_metadata = match self.state_db.as_ref() {
-            Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
+            Some(state_db) => {
+                crate::request_processors::thread_processor::state_db_get_thread_or_warn(
+                    state_db,
+                    thread_id,
+                    "turn recovery persisted metadata",
+                )
+                .await
+            }
             None => None,
         };
         mark(&mut phases.resume.lap, &mut phases.resume.state_db);
