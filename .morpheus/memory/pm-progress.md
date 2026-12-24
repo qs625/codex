@@ -2186,3 +2186,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-175（owner_dev_5，fix/t67-tool-inspector-compact，doing）：CopyButton/展开按钮紧凑小图标、去整宽 footer；相邻 text part 合并为一个文本块。
 - T66-173（owner_dev_3，655c129693）分支 CI 1277365312770 running（App-server account/lib 仍在跑）。Capsule 76（1277410081794）running。T66-167 报告仍未出现。
 - 在途：T66-167（owner_dev）、T66-171（owner_dev_4）、T66-173（owner_dev_3）、T66-175（owner_dev_5）、T66-176（owner_dev_2）、T66-178（owner_control_web）。todo：T66-174、T66-177。
+
+## 2026-12-24 16:35–16:55 T66-173 合并 main c47fca7767；main CI 274/275 在跑；Capsule 76 仍在跑（1426s）；owner_dev 审计 T66-167 再催
+- T66-173（owner_dev_3，655c129693，7 文件 +672/-63，fix/t67-cloud-thread-autoconnect）：分支 CI 1277365312770 succeeded 2160s → merge main c47fca7767 → main CI 1277412315906（runSeq 275）running。任务 done。
+- main CI 274（@3d57e424e2，T66-172）1277454489858 running：Rust/Thread/App-server account/lib/State 绿，Frontend actions/checkout 卡 786s。
+- Capsule 76（1277410081794 @ 621f9f62）running 1426s，无 job 信息（macOS runner 可能仍排队）。
+- T66-167 报告仍未出现，已第二次催 owner_dev 立即写当前报告并结束。
+- 在途：T66-167、T66-171（owner_dev_4）、T66-175（owner_dev_5）、T66-176（owner_dev_2）、T66-178（owner_control_web）。todo：T66-174、T66-177。
