@@ -2381,3 +2381,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T69-2（owner_dev_3，77f2529c…，feat/t69-web-client，基于 f3c467c079）：先出 /tmp/t69-2-plan.md 方案（window.codexDesktop 依赖盘点、browser bridge、WS 直连、web 构建输出 dist-web），再实现核心闭环（登录态/云 agent 列表/新建/会话/实时对话/发送停止/审批提问/断线过期）。
 - 派 T69-3（owner_control_web，d4b5751f…，feat/t69-web-client-serving，基于控制面 main 06bec9d）：盘点 CSP/WS 直连可行性（必要时 WS 代理）/静态资源嵌入方式，先回报方案再实现。
 - 在途：T68-18（owner_dev_5 run3）、T68-19（owner_dev_4）、T68-14（owner_dev）、T68-15（owner_dev_2）、T69-2、T69-3。
+
+## 2026-12-25 04:40 用户补充：「不要复制代码，通过构建系统直接构建出不同平台产物」→ 同步 T69-2/T69-3
+- 用户消息 om_x100b7dec624840a0b1b355b0945c251；已加 OnIt 并回复：同一份 apps/root-worker-prototype 源码，vite 增加 web 构建目标与桌面 Electron 并列，不复制组件、不在控制面仓库放前端源码；web 产物作为构建工件由控制面发布流程嵌入/托管。
+- 已 followup_task 通知 owner_dev_3（T69-2）与 owner_control_web（T69-3）：产物路径约定、构建命令、控制面消费方式（构建期注入优先，不提交生成前端代码）。
