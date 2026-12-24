@@ -93,6 +93,34 @@ function fakeSupervisor({ delayMs = 0 } = {}) {
   };
 }
 
+// A fake helper with a custom request handler, for failure-injection tests.
+async function startCustomHelper(handler) {
+  const helperToken = "h".repeat(32);
+  const server = http.createServer(handler);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  return {
+    helperToken,
+    url: `http://127.0.0.1:${port}/mcp`,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+function supervisorForHelper(helper) {
+  const state = { stops: 0 };
+  return {
+    state,
+    start: async () => ({
+      [COMPUTER_USE_HTTP_URL_ENV]: helper.url,
+      [COMPUTER_USE_HTTP_TOKEN_ENV]: helper.helperToken,
+    }),
+    stop: async () => {
+      state.stops += 1;
+      return { stopped: true, pid: 1 };
+    },
+  };
+}
+
 function postMcp(url, { token = PROXY_TOKEN, body = { jsonrpc: "2.0", id: 1 } } = {}) {
   return new Promise((resolve, reject) => {
     const payload = Buffer.from(JSON.stringify(body));
@@ -333,5 +361,134 @@ test("an upstream error answers 502 and still releases the idle clock", async ()
   assert.equal(response.status, 502);
   await wait(60);
   assert.equal(supervisor.state.stops, 1, "idle release still runs after a 502");
+  await proxy.stop();
+});
+
+test("an upstream response destroyed mid-body ends the client response", async () => {
+  const helper = await startCustomHelper((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.write('{"partial":');
+      setTimeout(() => response.destroy(), 30);
+    });
+  });
+  const supervisor = supervisorForHelper(helper);
+  const proxy = createComputerUseHttpProxy({
+    supervisor,
+    idleTimeoutMs: 60_000,
+    randomToken: () => PROXY_TOKEN,
+  });
+  const endpoint = await proxy.start();
+  const startedAt = Date.now();
+  const outcome = await new Promise((resolve) => {
+    const payload = Buffer.from("{}");
+    const request = http.request(
+      endpoint.url,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": String(payload.length),
+          Authorization: `Bearer ${PROXY_TOKEN}`,
+        },
+      },
+      (response) => {
+        response.resume();
+        response.on("end", () => resolve("end"));
+        response.on("aborted", () => resolve("aborted"));
+        response.on("error", () => resolve("error"));
+        response.on("close", () => resolve("close"));
+      },
+    );
+    request.on("error", () => resolve("request-error"));
+    request.end(payload);
+    setTimeout(() => resolve("timeout"), 1500).unref?.();
+  });
+  assert.notEqual(outcome, "timeout", "client response must not hang after helper dies");
+  assert.ok(Date.now() - startedAt < 1_000, `settled too late: ${outcome}`);
+  await proxy.stop();
+  await helper.close();
+});
+
+test("client disconnect destroys the upstream response and releases the idle clock", async () => {
+  let helperResponseClosed = false;
+  let helperResponse = null;
+  const helper = await startCustomHelper((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      helperResponse = response;
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.write('{"partial":');
+      response.on("close", () => {
+        helperResponseClosed = true;
+      });
+    });
+  });
+  const supervisor = supervisorForHelper(helper);
+  const proxy = createComputerUseHttpProxy({
+    supervisor,
+    idleTimeoutMs: 60,
+    randomToken: () => PROXY_TOKEN,
+  });
+  const endpoint = await proxy.start();
+  const payload = Buffer.from("{}");
+  const request = http.request(endpoint.url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Content-Length": String(payload.length),
+      Authorization: `Bearer ${PROXY_TOKEN}`,
+    },
+  });
+  request.on("error", () => {});
+  request.end(payload);
+  // Wait until the helper has started streaming its response.
+  const deadline = Date.now() + 1_000;
+  while (!helperResponse && Date.now() < deadline) {
+    await wait(5);
+  }
+  assert.ok(helperResponse, "helper did not start responding");
+  request.destroy();
+  await wait(300);
+  assert.equal(helperResponseClosed, true, "upstream response is destroyed on client disconnect");
+  assert.equal(supervisor.state.stops, 1, "idle clock is released after the client disconnects");
+  await proxy.stop();
+  if (helperResponse && !helperResponse.destroyed) helperResponse.destroy();
+  await helper.close();
+});
+
+test("a stalled request body times out and does not hold the idle clock", async () => {
+  const supervisor = fakeSupervisor();
+  const proxy = createComputerUseHttpProxy({
+    supervisor,
+    idleTimeoutMs: 30,
+    requestTimeoutMs: 80,
+    randomToken: () => PROXY_TOKEN,
+  });
+  const endpoint = await proxy.start();
+  const outcome = await new Promise((resolve) => {
+    const request = http.request(endpoint.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": "100",
+        Authorization: `Bearer ${PROXY_TOKEN}`,
+      },
+    });
+    request.on("error", (error) => resolve(`request-error:${error.code}`));
+    request.write("{");
+    request.on("response", (response) => {
+      response.resume();
+      resolve(`status:${response.statusCode}`);
+    });
+    setTimeout(() => resolve("timeout"), 1_000).unref?.();
+  });
+  assert.ok(
+    outcome === "timeout" ? false : outcome.startsWith("status:") || outcome.startsWith("request-error"),
+    `unexpected outcome: ${outcome}`,
+  );
+  assert.notEqual(outcome, "timeout", "the stalled body must not hang");
+  assert.equal(supervisor.state.starts, 0, "no helper is started for a timed-out body");
   await proxy.stop();
 });
