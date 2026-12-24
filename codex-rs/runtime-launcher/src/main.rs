@@ -7,6 +7,7 @@ mod supported {
     use runtime_launcher::RunOutcome;
     use serde::Serialize;
     use serde_json::json;
+    use std::io::IsTerminal;
     use std::path::PathBuf;
 
     #[derive(Debug, Parser)]
@@ -42,25 +43,89 @@ mod supported {
     }
 
     pub(super) fn main() {
-        let exit_code = match execute(Cli::parse()) {
+        let cli = Cli::parse();
+        let explicit_state_root = cli.state_root.clone();
+        let default_launch = cli.command.is_none();
+        let gui_launch = runtime_launcher::is_gui_launch(
+            default_launch,
+            std::io::stdin().is_terminal(),
+            std::io::stdout().is_terminal(),
+        );
+        let exit_code = match execute(cli) {
             Ok(Some(code)) => code,
             Ok(None) => 0,
             Err(error) => {
-                println!(
-                    "{}",
-                    serde_json::to_string(&json!({
-                        "ok": false,
-                        "error": {"message": error.to_string()}
-                    }))
-                    .unwrap_or_else(|_| {
-                        "{\"ok\":false,\"error\":{\"message\":\"launcher error\"}}".to_string()
-                    })
+                report_failure(
+                    &error,
+                    explicit_state_root.as_deref(),
+                    default_launch,
+                    gui_launch,
                 );
                 1
             }
         };
         std::process::exit(exit_code);
     }
+
+    /// The launcher is an LSUIElement bundle: a Finder/LaunchServices launch has
+    /// no terminal to read the JSON error line, so the failure must also be
+    /// persisted and surfaced in a system dialog. CLI subcommands keep their
+    /// existing stdout-only behavior.
+    fn report_failure(
+        error: &runtime_launcher::LauncherError,
+        explicit_state_root: Option<&std::path::Path>,
+        default_launch: bool,
+        gui_launch: bool,
+    ) {
+        let message = error.to_string();
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "ok": false,
+                "error": {"message": message}
+            }))
+            .unwrap_or_else(|_| {
+                "{\"ok\":false,\"error\":{\"message\":\"launcher error\"}}".to_string()
+            })
+        );
+        if !default_launch {
+            return;
+        }
+        let _ = persist_failure(&message, explicit_state_root);
+        if gui_launch {
+            show_failure_alert(&message);
+        }
+    }
+
+    fn persist_failure(
+        message: &str,
+        explicit_state_root: Option<&std::path::Path>,
+    ) -> Option<PathBuf> {
+        let record = runtime_launcher::LauncherFailureRecord::now(message);
+        let state_root = match explicit_state_root {
+            Some(root) => Some(root.to_path_buf()),
+            None => runtime_launcher::state_root(None).ok(),
+        };
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let temp = std::env::temp_dir();
+        let candidates = runtime_launcher::failure_record_candidates(
+            state_root.as_deref(),
+            home.as_deref(),
+            &temp,
+        );
+        runtime_launcher::write_launcher_failure(&candidates, &record)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn show_failure_alert(message: &str) {
+        let arguments = runtime_launcher::failure_alert_arguments(message);
+        let _ = std::process::Command::new("/usr/bin/osascript")
+            .args(&arguments)
+            .status();
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn show_failure_alert(_message: &str) {}
 
     fn execute(cli: Cli) -> runtime_launcher::Result<Option<i32>> {
         let root = runtime_launcher::state_root(cli.state_root)?;
@@ -175,6 +240,8 @@ mod supported {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use runtime_launcher::LAUNCHER_FAILURE_FILE;
+        use runtime_launcher::LauncherFailureRecord;
 
         #[test]
         fn macos_uses_manifest_darwin_vocabulary() {
@@ -199,6 +266,20 @@ mod supported {
                 ))
                 .is_err()
             );
+        }
+
+        #[test]
+        fn early_failure_is_persisted_under_the_explicit_state_root() {
+            let temp = tempfile::tempdir().expect("tempdir");
+            let state_root = temp.path().join("state");
+            let written = persist_failure("seed capsule rejected", Some(&state_root))
+                .expect("persisted failure");
+            assert_eq!(written, state_root.join(LAUNCHER_FAILURE_FILE));
+            let record: LauncherFailureRecord =
+                serde_json::from_slice(&std::fs::read(&written).expect("read failure record"))
+                    .expect("parse failure record");
+            assert_eq!(record.message, "seed capsule rejected");
+            assert!(!record.occurred_at.is_empty());
         }
     }
 }

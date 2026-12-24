@@ -2,6 +2,7 @@
 
 mod capsule;
 mod control;
+mod failure;
 mod migration;
 mod process;
 mod seed;
@@ -21,6 +22,12 @@ pub use control::CapsuleRef;
 pub use control::ControlState;
 pub use control::SelectedRuntime;
 pub use control::TrustedSeed;
+pub use failure::LAUNCHER_FAILURE_FILE;
+pub use failure::LauncherFailureRecord;
+pub use failure::failure_alert_arguments;
+pub use failure::failure_record_candidates;
+pub use failure::is_gui_launch;
+pub use failure::write_launcher_failure;
 pub use process::ProcessIdentity;
 pub use supervisor::LauncherPaths;
 pub use supervisor::RunOutcome;
