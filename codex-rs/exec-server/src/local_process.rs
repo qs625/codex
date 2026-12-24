@@ -50,6 +50,7 @@ use crate::rpc::invalid_request;
 
 const RETAINED_OUTPUT_BYTES_PER_PROCESS: usize = 1024 * 1024;
 const NOTIFICATION_CHANNEL_CAPACITY: usize = 256;
+const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const PROCESS_EVENT_CHANNEL_CAPACITY: usize = 256;
 #[cfg(test)]
 const EXITED_PROCESS_RETENTION: Duration = Duration::from_millis(25);
@@ -81,6 +82,49 @@ struct RunningProcess {
 enum ProcessEntry {
     Starting,
     Running(Box<RunningProcess>),
+}
+
+/// Cleans up the `ProcessEntry::Starting` placeholder if `start_process` is
+/// dropped before it transitions the entry to `Running`.
+struct StartingProcessGuard {
+    inner: Arc<Inner>,
+    process_id: ProcessId,
+    spawned: Option<utils_pty::SpawnedProcess>,
+    armed: bool,
+}
+
+impl StartingProcessGuard {
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for StartingProcessGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Some(spawned) = self.spawned.take() {
+            spawned.session.terminate();
+        }
+        let inner = Arc::clone(&self.inner);
+        let process_id = self.process_id.clone();
+        if let Ok(mut process_map) = inner.processes.try_lock() {
+            if matches!(process_map.get(&process_id), Some(ProcessEntry::Starting)) {
+                process_map.remove(&process_id);
+            }
+            return;
+        }
+        // The lock is held elsewhere; clean up asynchronously.
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                let mut process_map = inner.processes.lock().await;
+                if matches!(process_map.get(&process_id), Some(ProcessEntry::Starting)) {
+                    process_map.remove(&process_id);
+                }
+            });
+        }
+    }
 }
 
 struct Inner {
@@ -164,6 +208,17 @@ impl LocalProcess {
             process_map.insert(process_id.clone(), ProcessEntry::Starting);
         }
 
+        // If this future is cancelled between inserting `Starting` and
+        // registering the running process (for example when the connection is
+        // dropped while a request is in flight), remove the placeholder so the
+        // session can reuse the process id and terminate any spawned handle.
+        let mut start_guard = StartingProcessGuard {
+            inner: Arc::clone(&self.inner),
+            process_id: process_id.clone(),
+            spawned: None,
+            armed: true,
+        };
+
         let env = child_env(&params);
         let spawned_result = if params.tty {
             utils_pty::spawn_pty_process(
@@ -176,14 +231,8 @@ impl LocalProcess {
             )
             .await
         } else if params.pipe_stdin {
-            utils_pty::spawn_pipe_process(
-                program,
-                args,
-                params.cwd.as_path(),
-                &env,
-                &params.arg0,
-            )
-            .await
+            utils_pty::spawn_pipe_process(program, args, params.cwd.as_path(), &env, &params.arg0)
+                .await
         } else {
             utils_pty::spawn_pipe_process_no_stdin(
                 program,
@@ -197,13 +246,14 @@ impl LocalProcess {
         let spawned = match spawned_result {
             Ok(spawned) => spawned,
             Err(err) => {
-                let mut process_map = self.inner.processes.lock().await;
-                if matches!(process_map.get(&process_id), Some(ProcessEntry::Starting)) {
-                    process_map.remove(&process_id);
-                }
+                // Leave the guard armed so dropping it removes the `Starting`
+                // placeholder from the process map.
                 return Err(internal_error(err.to_string()));
             }
         };
+        // Keep the spawned handle in the guard so a cancelled start can still
+        // terminate the child process via the guard's Drop implementation.
+        start_guard.spawned = Some(spawned);
 
         let output_notify = Arc::new(Notify::new());
         let (wake_tx, _wake_rx) = watch::channel(0);
@@ -211,6 +261,10 @@ impl LocalProcess {
             PROCESS_EVENT_CHANNEL_CAPACITY,
             RETAINED_OUTPUT_BYTES_PER_PROCESS,
         );
+        let spawned = start_guard
+            .spawned
+            .take()
+            .expect("spawned process is stored in the start guard");
         {
             let mut process_map = self.inner.processes.lock().await;
             process_map.insert(
@@ -261,6 +315,7 @@ impl LocalProcess {
             output_notify,
         ));
 
+        start_guard.disarm();
         Ok((ExecResponse { process_id }, wake_tx, events))
     }
 
@@ -312,6 +367,10 @@ impl LocalProcess {
                     }
                 }
 
+                let mut notified = Box::pin(process.output_notify.clone().notified_owned());
+                // Register the waiter while the process map lock is still held,
+                // so a notification sent after this snapshot cannot be lost.
+                let _ = notified.as_mut().enable();
                 (
                     ReadResponse {
                         chunks,
@@ -321,7 +380,7 @@ impl LocalProcess {
                         closed: process.closed,
                         failure: None,
                     },
-                    Arc::clone(&process.output_notify),
+                    notified,
                 )
             };
 
@@ -339,7 +398,10 @@ impl LocalProcess {
             if remaining.is_zero() {
                 return Ok(response);
             }
-            let _ = tokio::time::timeout(remaining, output_notify.notified()).await;
+            // The `Notified` future was created while holding the process map
+            // lock, before the snapshot was released, so a notification sent
+            // after the snapshot cannot be lost between the check and await.
+            let _ = tokio::time::timeout(remaining, output_notify).await;
         }
     }
 
@@ -367,14 +429,32 @@ impl LocalProcess {
             process.session.writer_sender()
         };
 
-        writer_tx
-            .send(params.chunk.into_inner())
-            .await
-            .map_err(|_| internal_error("failed to write to process stdin".to_string()))?;
-
-        Ok(WriteResponse {
-            status: WriteStatus::Accepted,
-        })
+        let chunk = params.chunk.into_inner();
+        // Bound the wait: a process that is not draining stdin must not make
+        // writes hang forever (connection requests are also served concurrently).
+        // Prefer the non-blocking fast path so an uncontended write never even
+        // sets up a timer.
+        match writer_tx.try_send(chunk) {
+            Ok(()) => Ok(WriteResponse {
+                status: WriteStatus::Accepted,
+            }),
+            Err(mpsc::error::TrySendError::Closed(_)) => Err(internal_error(
+                "failed to write to process stdin".to_string(),
+            )),
+            Err(mpsc::error::TrySendError::Full(chunk)) => {
+                match tokio::time::timeout(WRITE_TIMEOUT, writer_tx.send(chunk)).await {
+                    Ok(Ok(())) => Ok(WriteResponse {
+                        status: WriteStatus::Accepted,
+                    }),
+                    Ok(Err(_)) => Err(internal_error(
+                        "failed to write to process stdin".to_string(),
+                    )),
+                    Err(_) => Err(internal_error(
+                        "process stdin is busy; write timed out".to_string(),
+                    )),
+                }
+            }
+        }
     }
 
     pub(crate) async fn terminate_process(

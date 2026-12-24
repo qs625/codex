@@ -93,7 +93,13 @@ fn parse_powershell_invocation(executable: &str, args: &[String]) -> Option<Vec<
 /// Tokenizes an inline PowerShell script and delegates to the command splitter.
 /// Examples of when this is called: pwsh.exe -Command '<script>' or pwsh.exe -Command:<script>
 fn parse_powershell_script(executable: &str, script: &str) -> Option<Vec<Vec<String>>> {
-    parse_powershell_script_into_plain_commands(executable, script)
+    // Never spawn the executable path that appeared in the command line: a
+    // caller-controlled path named `pwsh.exe`/`powershell.exe` must not run
+    // during safety classification. Resolve the trusted interpreter for this
+    // variant instead.
+    let trusted = crate::powershell::trusted_parser_executable(executable)?;
+    let trusted = trusted.to_str()?;
+    parse_powershell_script_into_plain_commands(trusted, script)
 }
 
 /// Returns true when the executable name is one of the supported PowerShell binaries.

@@ -1,3 +1,4 @@
+use sandboxing::is_loopback_host;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -223,20 +224,21 @@ fn parse_loopback_proxy_endpoint(proxy_url: &str) -> Option<SocketAddr> {
         return None;
     }
 
-    let ip = if host.eq_ignore_ascii_case("localhost") {
-        IpAddr::V4(Ipv4Addr::LOCALHOST)
-    } else {
-        host.parse::<IpAddr>().ok()?
+    // `host_str()` renders IPv6 literals with brackets ("[::1]"), so resolve
+    // the host through `Url::host()` to get a typed address.
+    let ip = match parsed.host()? {
+        url::Host::Ipv4(ip) => IpAddr::V4(ip),
+        url::Host::Ipv6(ip) => IpAddr::V6(ip),
+        url::Host::Domain(domain) if domain.eq_ignore_ascii_case("localhost") => {
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        }
+        url::Host::Domain(_) => return None,
     };
     if ip.is_loopback() {
         Some(SocketAddr::new(ip, port))
     } else {
         None
     }
-}
-
-fn is_loopback_host(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
 }
 
 fn default_proxy_port(scheme: &str) -> u16 {
@@ -684,6 +686,26 @@ mod tests {
                     .parse::<SocketAddr>()
                     .expect("valid socket")
             )
+        );
+    }
+
+    #[test]
+    fn parses_bracketed_ipv6_and_non_default_loopback_ipv4() {
+        assert_eq!(
+            parse_loopback_proxy_endpoint("http://[::1]:8080"),
+            Some("[::1]:8080".parse::<SocketAddr>().expect("valid socket"))
+        );
+        assert_eq!(
+            parse_loopback_proxy_endpoint("http://127.0.0.2:8080"),
+            Some(
+                "127.0.0.2:8080"
+                    .parse::<SocketAddr>()
+                    .expect("valid socket")
+            )
+        );
+        assert_eq!(
+            parse_loopback_proxy_endpoint("http://[2001:db8::1]:8080"),
+            None
         );
     }
 

@@ -136,7 +136,19 @@ pub async fn run_remote_executor(
     let mut backoff = Duration::from_secs(1);
 
     loop {
-        let response = client.register_executor(&config.executor_id).await?;
+        let response = match client.register_executor(&config.executor_id).await {
+            Ok(response) => response,
+            Err(err @ ExecServerError::ExecutorRegistryAuth(_)) => return Err(err),
+            Err(err) => {
+                // Registration failures (transient network errors, 5xx, 429) must
+                // not permanently take the executor offline: retry with backoff
+                // just like a failed rendezvous connection.
+                warn!("failed to register remote exec-server: {err}");
+                sleep(backoff).await;
+                backoff = (backoff * 2).min(Duration::from_secs(30));
+                continue;
+            }
+        };
         eprintln!(
             "codex exec-server remote executor registered with executor_id {}",
             response.executor_id
@@ -296,6 +308,48 @@ mod tests {
                 url: "wss://rendezvous.test/executor/exec-1?role=executor&sig=abc".to_string(),
             }
         );
+    }
+
+    #[tokio::test]
+    async fn remote_executor_retries_registration_after_transient_failure() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind rendezvous");
+        let rendezvous_url = format!("ws://{}", listener.local_addr().expect("addr"));
+        let registry = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/cloud/executor/exec-retry/register"))
+            .respond_with(ResponseTemplate::new(503).set_body_json(serde_json::json!({
+                "error": {"message": "registry unavailable"}
+            })))
+            .up_to_n_times(1)
+            .mount(&registry)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/cloud/executor/exec-retry/register"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "executor_id": "exec-retry",
+                "url": rendezvous_url,
+            })))
+            .mount(&registry)
+            .await;
+
+        let runtime_paths = crate::test_support::test_runtime_paths();
+        let config = RemoteExecutorConfig::with_bearer_token(
+            registry.uri(),
+            "exec-retry".to_string(),
+            "registry-token".to_string(),
+        )
+        .expect("config");
+        let executor = tokio::spawn(run_remote_executor(config, runtime_paths));
+
+        let accepted = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+            .await
+            .expect("executor should retry registration and connect")
+            .expect("accept rendezvous");
+        drop(accepted);
+        executor.abort();
+        let _ = executor.await;
     }
 
     #[test]

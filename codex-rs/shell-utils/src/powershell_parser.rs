@@ -15,23 +15,61 @@ use std::process::Stdio;
 use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::PoisonError;
+use std::time::Duration;
+use std::time::Instant;
 
 const POWERSHELL_PARSER_SCRIPT: &str = include_str!("powershell_parser.ps1");
+
+/// Maximum time a single PowerShell AST parse request may take before the
+/// cached parser process is considered wedged and replaced.
+const POWERSHELL_PARSER_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Cache one long-lived parser process per executable path so repeated safety checks reuse
 /// PowerShell startup work while still consulting the real parser every time.
 ///
-/// We keep the cache behind one mutex because each child process speaks a simple
-/// request/response protocol over a single stdin/stdout pair, so callers targeting the same
-/// executable must serialize access anyway.
+/// The cache mutex is only held to take a parser out of the map (or put it
+/// back); the blocking request/response IO runs outside the lock so one wedged
+/// child process cannot stall every safety check in the process.
 fn parse_with_powershell_ast(executable: &str, script: &str) -> PowershellParseOutcome {
     static PARSER_PROCESSES: LazyLock<Mutex<HashMap<String, PowershellParserProcess>>> =
         LazyLock::new(|| Mutex::new(HashMap::new()));
 
-    let mut parser_processes = PARSER_PROCESSES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    parse_with_cached_process(&mut parser_processes, executable, script)
+    let parser_key = executable.to_string();
+    for attempt in 0..=1 {
+        let mut parser_process = {
+            let mut parser_processes = PARSER_PROCESSES
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            match parser_processes.remove(&parser_key) {
+                Some(process) => process,
+                None => match PowershellParserProcess::spawn(executable) {
+                    Ok(process) => process,
+                    Err(_) => return PowershellParseOutcome::Failed,
+                },
+            }
+        };
+
+        let parse_result = parser_process.parse(script);
+        match parse_result {
+            Ok(outcome) => {
+                // Put the healthy process back so subsequent requests reuse it.
+                PARSER_PROCESSES
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(parser_key.clone(), parser_process);
+                return outcome;
+            }
+            Err(err) if attempt == 0 && err.kind() != ErrorKind::TimedOut => {
+                // Drop the desynchronized child and retry once with a fresh one.
+                // A timeout already killed the child; retrying would double the
+                // worst-case latency without new information.
+                kill_child(&mut parser_process.child);
+            }
+            Err(_) => return PowershellParseOutcome::Failed,
+        }
+    }
+
+    PowershellParseOutcome::Failed
 }
 
 pub(crate) fn try_parse_powershell_ast_commands(
@@ -49,43 +87,6 @@ enum PowershellParseOutcome {
     Commands(Vec<Vec<String>>),
     Unsupported,
     Failed,
-}
-
-fn parse_with_cached_process(
-    parser_processes: &mut HashMap<String, PowershellParserProcess>,
-    executable: &str,
-    script: &str,
-) -> PowershellParseOutcome {
-    // `powershell.exe` and `pwsh.exe` do not accept the same language surface, so each
-    // executable keeps its own parser process and request stream.
-    let parser_key = executable.to_string();
-    for attempt in 0..=1 {
-        if !parser_processes.contains_key(&parser_key) {
-            match PowershellParserProcess::spawn(executable) {
-                Ok(process) => {
-                    parser_processes.insert(parser_key.clone(), process);
-                }
-                Err(_) => return PowershellParseOutcome::Failed,
-            }
-        }
-
-        let Some(parser_process) = parser_processes.get_mut(&parser_key) else {
-            return PowershellParseOutcome::Failed;
-        };
-        let parse_result = parser_process.parse(script);
-        match parse_result {
-            Ok(outcome) => return outcome,
-            Err(_) if attempt == 0 => {
-                // The common failure mode here is that a previously cached child exited or its
-                // stdio stream became unusable between requests. Drop that process and retry once
-                // with a fresh child before giving up.
-                parser_processes.remove(&parser_key);
-            }
-            Err(_) => return PowershellParseOutcome::Failed,
-        }
-    }
-
-    PowershellParseOutcome::Failed
 }
 
 fn encode_powershell_base64(script: &str) -> String {
@@ -155,16 +156,46 @@ impl PowershellParserProcess {
         self.next_request_id = self.next_request_id.wrapping_add(1);
         let mut request_json = serialize_request(&request)?;
         request_json.push('\n');
-        self.stdin.write_all(request_json.as_bytes())?;
-        self.stdin.flush()?;
 
-        let mut response_line = String::new();
-        if self.stdout.read_line(&mut response_line)? == 0 {
-            return Err(std::io::Error::new(
-                ErrorKind::UnexpectedEof,
-                "PowerShell parser closed stdout",
-            ));
-        }
+        // Run the blocking write/read on a helper thread and bound it by a
+        // deadline, so a wedged child cannot block the caller forever.
+        let deadline = Instant::now() + POWERSHELL_PARSER_TIMEOUT;
+        let PowershellParserProcess {
+            child,
+            stdin,
+            stdout,
+            ..
+        } = self;
+        let response_line = std::thread::scope(|scope| {
+            let reader = scope.spawn(move || -> std::io::Result<String> {
+                stdin.write_all(request_json.as_bytes())?;
+                stdin.flush()?;
+                let mut response_line = String::new();
+                if stdout.read_line(&mut response_line)? == 0 {
+                    return Err(std::io::Error::new(
+                        ErrorKind::UnexpectedEof,
+                        "PowerShell parser closed stdout",
+                    ));
+                }
+                Ok(response_line)
+            });
+            loop {
+                if reader.is_finished() {
+                    return reader.join().unwrap_or_else(|_| {
+                        Err(std::io::Error::other("PowerShell parser reader panicked"))
+                    });
+                }
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(std::io::Error::new(
+                        ErrorKind::TimedOut,
+                        "PowerShell parser timed out",
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })?;
 
         let response = deserialize_response(&response_line)?;
         // Requests are serialized today; the id still catches protocol desyncs if stdout is

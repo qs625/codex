@@ -1,4 +1,7 @@
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
+use std::time::Duration;
 
 use futures::SinkExt;
 use futures::StreamExt;
@@ -26,6 +29,13 @@ use crate::relay_proto::relay_message_frame;
 use crate::server::ConnectionProcessor;
 
 const RELAY_MESSAGE_FRAME_VERSION: u32 = 1;
+/// Maximum number of concurrent virtual JSON-RPC streams multiplexed on one
+/// executor websocket. Extra stream ids are rejected instead of spawning
+/// unbounded tasks.
+const MAX_VIRTUAL_STREAMS: usize = 256;
+/// Virtual streams that receive no frames for this long are disconnected and
+/// removed so an idle harness cannot leak sessions indefinitely.
+const VIRTUAL_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 enum RelayFrameBodyKind {
@@ -311,7 +321,23 @@ pub(crate) async fn run_multiplexed_executor<S>(
 
     let mut streams: HashMap<String, VirtualStream> = HashMap::new();
     loop {
-        let frame = match websocket_reader.next().await {
+        disconnect_idle_virtual_streams(&mut streams).await;
+        let next_idle_deadline = streams
+            .values()
+            .map(|stream| stream.last_activity() + VIRTUAL_STREAM_IDLE_TIMEOUT)
+            .min();
+        let next_message = match next_idle_deadline {
+            Some(deadline) => {
+                tokio::select! {
+                    message = websocket_reader.next() => message,
+                    () = tokio::time::sleep_until(deadline) => {
+                        continue;
+                    }
+                }
+            }
+            None => websocket_reader.next().await,
+        };
+        let frame = match next_message {
             Some(Ok(Message::Binary(payload))) => {
                 match decode_relay_message_frame(payload.as_ref()) {
                     Ok(frame) => frame,
@@ -351,19 +377,35 @@ pub(crate) async fn run_multiplexed_executor<S>(
                         continue;
                     }
                 };
-                let stream = streams.entry(stream_id.clone()).or_insert_with(|| {
-                    spawn_virtual_stream(
+                if !streams.contains_key(&stream_id) {
+                    if streams.len() >= MAX_VIRTUAL_STREAMS {
+                        warn!(
+                            stream_id = %stream_id,
+                            max = MAX_VIRTUAL_STREAMS,
+                            "rejecting relay stream: too many concurrent virtual streams"
+                        );
+                        continue;
+                    }
+                    streams.insert(
                         stream_id.clone(),
-                        processor.clone(),
-                        physical_outgoing_tx.clone(),
-                    )
-                });
-                if stream
-                    .incoming_tx
-                    .send(JsonRpcConnectionEvent::Message(message))
-                    .await
-                    .is_err()
-                {
+                        spawn_virtual_stream(
+                            stream_id.clone(),
+                            processor.clone(),
+                            physical_outgoing_tx.clone(),
+                        ),
+                    );
+                }
+                let send_result = {
+                    let stream = streams
+                        .get_mut(&stream_id)
+                        .expect("virtual stream inserted");
+                    stream.touch();
+                    stream
+                        .incoming_tx
+                        .send(JsonRpcConnectionEvent::Message(message))
+                        .await
+                };
+                if send_result.is_err() {
                     streams.remove(&stream_id);
                 }
             }
@@ -388,15 +430,65 @@ pub(crate) async fn run_multiplexed_executor<S>(
 struct VirtualStream {
     incoming_tx: mpsc::Sender<JsonRpcConnectionEvent>,
     disconnected_tx: watch::Sender<bool>,
+    last_activity: Arc<StdMutex<tokio::time::Instant>>,
+}
+
+impl VirtualStream {
+    fn touch(&self) {
+        *self
+            .last_activity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = tokio::time::Instant::now();
+    }
+
+    fn last_activity(&self) -> tokio::time::Instant {
+        *self
+            .last_activity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+async fn disconnect_idle_virtual_streams(streams: &mut HashMap<String, VirtualStream>) {
+    let expired = expired_virtual_stream_ids(
+        streams,
+        tokio::time::Instant::now(),
+        VIRTUAL_STREAM_IDLE_TIMEOUT,
+    );
+    for stream_id in expired {
+        if let Some(stream) = streams.remove(&stream_id) {
+            debug!(stream_id = %stream_id, "disconnecting idle relay virtual stream");
+            stream
+                .disconnect(Some("relay virtual stream idle timeout".to_string()))
+                .await;
+        }
+    }
+}
+
+fn expired_virtual_stream_ids(
+    streams: &HashMap<String, VirtualStream>,
+    now: tokio::time::Instant,
+    ttl: Duration,
+) -> Vec<String> {
+    streams
+        .iter()
+        .filter(|(_, stream)| now.duration_since(stream.last_activity()) >= ttl)
+        .map(|(stream_id, _)| stream_id.clone())
+        .collect()
 }
 
 impl VirtualStream {
     async fn disconnect(self, reason: Option<String>) {
         let _ = self.disconnected_tx.send(true);
-        let _ = self
-            .incoming_tx
-            .send(JsonRpcConnectionEvent::Disconnected { reason })
-            .await;
+        let event = JsonRpcConnectionEvent::Disconnected { reason };
+        // Never let a full inbound queue block the multiplexed reader loop
+        // (idle reaping runs on that loop). The watch signal above already
+        // tells the connection to stop; the event is best effort.
+        if let Err(err) = self.incoming_tx.try_send(event) {
+            let event = err.into_inner();
+            let _ = tokio::time::timeout(Duration::from_millis(100), self.incoming_tx.send(event))
+                .await;
+        }
     }
 }
 
@@ -408,8 +500,10 @@ fn spawn_virtual_stream(
     let (json_outgoing_tx, mut json_outgoing_rx) = mpsc::channel(CHANNEL_CAPACITY);
     let (incoming_tx, incoming_rx) = mpsc::channel(CHANNEL_CAPACITY);
     let (disconnected_tx, disconnected_rx) = watch::channel(false);
+    let last_activity = Arc::new(StdMutex::new(tokio::time::Instant::now()));
 
     let writer_stream_id = stream_id;
+    let writer_last_activity = Arc::clone(&last_activity);
     let writer_task = tokio::spawn(async move {
         let mut next_seq = 0u32;
         while let Some(message) = json_outgoing_rx.recv().await {
@@ -429,6 +523,11 @@ fn spawn_virtual_stream(
             {
                 break;
             }
+            // Outgoing traffic also counts as activity: a long-running process
+            // that keeps streaming output must not be reaped as idle.
+            *writer_last_activity
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = tokio::time::Instant::now();
         }
     });
 
@@ -446,5 +545,46 @@ fn spawn_virtual_stream(
     VirtualStream {
         incoming_tx,
         disconnected_tx,
+        last_activity,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VIRTUAL_STREAM_IDLE_TIMEOUT;
+    use super::VirtualStream;
+    use super::expired_virtual_stream_ids;
+    use std::collections::HashMap;
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+    use tokio::sync::watch;
+
+    fn virtual_stream(last_activity: tokio::time::Instant) -> VirtualStream {
+        let (incoming_tx, _incoming_rx) = mpsc::channel(1);
+        let (disconnected_tx, _disconnected_rx) = watch::channel(false);
+        VirtualStream {
+            incoming_tx,
+            disconnected_tx,
+            last_activity: std::sync::Arc::new(std::sync::Mutex::new(last_activity)),
+        }
+    }
+
+    #[test]
+    fn expired_virtual_stream_ids_reports_only_idle_streams() {
+        let now = tokio::time::Instant::now();
+        let mut streams = HashMap::new();
+        streams.insert(
+            "idle".to_string(),
+            virtual_stream(now - VIRTUAL_STREAM_IDLE_TIMEOUT - Duration::from_secs(1)),
+        );
+        streams.insert("fresh".to_string(), virtual_stream(now));
+        streams.insert(
+            "almost".to_string(),
+            virtual_stream(now - VIRTUAL_STREAM_IDLE_TIMEOUT + Duration::from_secs(1)),
+        );
+
+        let mut expired = expired_virtual_stream_ids(&streams, now, VIRTUAL_STREAM_IDLE_TIMEOUT);
+        expired.sort();
+        assert_eq!(expired, vec!["idle".to_string()]);
     }
 }

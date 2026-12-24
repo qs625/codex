@@ -122,6 +122,17 @@ fn base_policy_allows_kmp_registration_shm_read_create_and_unlink() {
 }
 
 #[test]
+fn proxy_loopback_ports_accept_bracketed_ipv6_and_other_loopback_ipv4() {
+    let mut env = std::collections::HashMap::new();
+    env.insert("HTTP_PROXY".to_string(), "http://[::1]:8080".to_string());
+    env.insert(
+        "HTTPS_PROXY".to_string(),
+        "http://127.0.0.2:8443".to_string(),
+    );
+    assert_eq!(super::proxy_loopback_ports_from_env(&env), vec![8080, 8443]);
+}
+
+#[test]
 fn create_seatbelt_args_routes_network_through_proxy_ports() {
     let policy = dynamic_network_policy(
         &SandboxPolicy::new_read_only_policy(),
