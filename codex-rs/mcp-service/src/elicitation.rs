@@ -15,7 +15,6 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::anyhow;
 use async_channel::Sender;
-use rmcp_client::SendElicitation;
 use futures::future::FutureExt;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
@@ -30,12 +29,12 @@ use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
 use rmcp::model::CreateElicitationRequestParams;
 use rmcp::model::RequestId as RmcpRequestId;
-use tokio::sync::Mutex;
+use rmcp_client::SendElicitation;
 use tokio::sync::oneshot;
 
 #[derive(Clone)]
 pub(crate) struct ElicitationRequestManager {
-    requests: Arc<Mutex<ResponderMap>>,
+    requests: Arc<StdMutex<ResponderMap>>,
     pub(crate) approval_policy: Arc<StdMutex<AskForApproval>>,
     pub(crate) permission_profile: Arc<StdMutex<PermissionProfile>>,
     auto_deny: Arc<StdMutex<bool>>,
@@ -49,7 +48,7 @@ impl ElicitationRequestManager {
         reviewer: Option<ElicitationReviewerHandle>,
     ) -> Self {
         Self {
-            requests: Arc::new(Mutex::new(HashMap::new())),
+            requests: Arc::new(StdMutex::new(HashMap::new())),
             approval_policy: Arc::new(StdMutex::new(approval_policy)),
             permission_profile: Arc::new(StdMutex::new(permission_profile)),
             auto_deny: Arc::new(StdMutex::new(false)),
@@ -76,13 +75,51 @@ impl ElicitationRequestManager {
         id: ProtocolRequestId,
         response: ElicitationResponse,
     ) -> Result<()> {
-        self.requests
-            .lock()
-            .await
-            .remove(&(server_name, id))
+        let sender = {
+            let mut requests = match self.requests.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            requests.remove(&(server_name, id))
+        };
+        sender
             .ok_or_else(|| anyhow!("elicitation request not found"))?
             .send(response)
             .map_err(|e| anyhow!("failed to send elicitation response: {e:?}"))
+    }
+
+    /// Drop every pending elicitation and answer it with `Cancel`.
+    ///
+    /// Called on connection-manager shutdown so a server request whose event
+    /// was never answered (or whose consumer is gone) cannot keep an rmcp
+    /// request task alive after the manager is torn down. Returns the number
+    /// of pending requests cancelled.
+    pub(crate) fn cancel_all(&self) -> usize {
+        let pending: Vec<_> = {
+            let mut requests = match self.requests.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            requests.drain().collect()
+        };
+        let count = pending.len();
+        for (_, tx) in pending {
+            let _ = tx.send(ElicitationResponse {
+                action: ElicitationAction::Cancel,
+                content: None,
+                meta: None,
+            });
+        }
+        count
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_count(&self) -> usize {
+        let requests = match self.requests.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        requests.len()
     }
 
     pub(crate) fn make_sender(
@@ -161,20 +198,31 @@ impl ElicitationRequestManager {
                 let request = protocol_elicitation_request(&elicitation)?;
                 let (tx, rx) = oneshot::channel();
                 {
-                    let mut lock = elicitation_requests.lock().await;
+                    let mut lock = match elicitation_requests.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
                     lock.insert((server_name.clone(), protocol_id.clone()), tx);
                 }
-                let _ = tx_event
+                if let Err(err) = tx_event
                     .send(Event {
                         id: "mcp_elicitation_request".to_string(),
                         msg: EventMsg::ElicitationRequest(ElicitationRequestEvent {
                             turn_id: None,
-                            server_name,
-                            id: protocol_id,
+                            server_name: server_name.clone(),
+                            id: protocol_id.clone(),
                             request,
                         }),
                     })
-                    .await;
+                    .await
+                {
+                    let mut lock = match elicitation_requests.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    lock.remove(&(server_name, protocol_id));
+                    return Err(anyhow!("failed to send elicitation request event: {err:?}"));
+                }
                 rx.await
                     .context("elicitation request channel closed unexpectedly")
             }

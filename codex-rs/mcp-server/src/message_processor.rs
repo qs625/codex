@@ -259,8 +259,14 @@ impl MessageProcessor {
         }
     }
 
-    pub(crate) fn process_error(&mut self, err: JsonRpcError) {
+    pub(crate) async fn process_error(&mut self, err: JsonRpcError) {
         tracing::error!("<- error: {:?}", err);
+        // A JSON-RPC error response for a server-initiated request (for
+        // example an approval/elicitation the client rejected) must release
+        // its waiting callback; otherwise the approval task stays pending
+        // until the generic timeout. The id space is the server request id
+        // returned by `send_request`.
+        self.outgoing.cancel_pending_request(err.id).await;
     }
 
     async fn handle_initialize(

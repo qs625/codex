@@ -14,6 +14,8 @@ use serde_json::json;
 use tracing::error;
 
 use crate::codex_tool_runner::CodexToolSession;
+use crate::outgoing_message::CLIENT_REQUEST_TIMEOUT;
+use crate::outgoing_message::OutgoingMessageSender;
 
 /// Conforms to the MCP elicitation request params shape, so it can be used as
 /// the `params` field of an `elicitation/create` request.
@@ -95,26 +97,44 @@ pub(crate) async fn handle_exec_approval_request<T: CodexToolSession + 'static>(
         }
     };
 
-    let on_response = outgoing
+    let (pending_request_id, on_response) = outgoing
         .send_request("elicitation/create", Some(params_json))
         .await;
 
     // Listen for the response on a separate task so we don't block the main agent loop.
+    let outgoing_for_wait = Arc::clone(&outgoing);
     tokio::spawn(async move {
-        on_exec_approval_response(approval_id, event_id, on_response, codex).await;
+        on_exec_approval_response(
+            approval_id,
+            event_id,
+            pending_request_id,
+            on_response,
+            outgoing_for_wait,
+            codex,
+        )
+        .await;
     });
 }
 
 async fn on_exec_approval_response<T: CodexToolSession + 'static>(
     approval_id: String,
     event_id: String,
+    pending_request_id: RequestId,
     receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
+    outgoing: Arc<OutgoingMessageSender>,
     codex: Arc<T>,
 ) {
-    submit_exec_approval_response(approval_id, event_id, receiver, |op| {
-        let codex = Arc::clone(&codex);
-        async move { codex.submit(op).await }
-    })
+    submit_exec_approval_response(
+        approval_id,
+        event_id,
+        pending_request_id,
+        receiver,
+        outgoing,
+        |op| {
+            let codex = Arc::clone(&codex);
+            async move { codex.submit(op).await }
+        },
+    )
     .await;
 }
 
@@ -123,13 +143,40 @@ async fn on_exec_approval_response<T: CodexToolSession + 'static>(
 async fn submit_exec_approval_response<F, Fut>(
     approval_id: String,
     event_id: String,
+    pending_request_id: RequestId,
     receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
+    outgoing: Arc<OutgoingMessageSender>,
     submit: F,
 ) where
     F: FnOnce(Op) -> Fut,
     Fut: std::future::Future<Output = Result<String, protocol::error::ProtocolErr>>,
 {
-    let decision = resolve_exec_approval_decision(receiver).await;
+    submit_exec_approval_response_with_timeout(
+        approval_id,
+        event_id,
+        pending_request_id,
+        receiver,
+        outgoing,
+        CLIENT_REQUEST_TIMEOUT,
+        submit,
+    )
+    .await;
+}
+
+async fn submit_exec_approval_response_with_timeout<F, Fut>(
+    approval_id: String,
+    event_id: String,
+    pending_request_id: RequestId,
+    receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
+    outgoing: Arc<OutgoingMessageSender>,
+    timeout: std::time::Duration,
+    submit: F,
+) where
+    F: FnOnce(Op) -> Fut,
+    Fut: std::future::Future<Output = Result<String, protocol::error::ProtocolErr>>,
+{
+    let decision =
+        resolve_exec_approval_decision(pending_request_id, receiver, outgoing, timeout).await;
     if let Err(err) = submit(Op::ExecApproval {
         id: approval_id,
         turn_id: Some(event_id),
@@ -137,7 +184,7 @@ async fn submit_exec_approval_response<F, Fut>(
     })
     .await
     {
-    error!("failed to submit ExecApproval: {err}");
+        error!("failed to submit ExecApproval: {err}");
     }
 }
 
@@ -147,13 +194,18 @@ async fn submit_exec_approval_response<F, Fut>(
 /// the request to be conservative so the pending approval does not hang, which
 /// mirrors `patch_approval.rs`. An undeserializable payload is also denied.
 async fn resolve_exec_approval_decision(
+    pending_request_id: RequestId,
     receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
+    outgoing: Arc<OutgoingMessageSender>,
+    timeout: std::time::Duration,
 ) -> ReviewDecision {
-    let response = receiver.await;
+    let response = outgoing
+        .await_client_response(pending_request_id, receiver, timeout)
+        .await;
     let value = match response {
         Ok(value) => value,
         Err(err) => {
-            error!("request failed: {err:?}");
+            error!("request failed: {err}");
             return ReviewDecision::Denied;
         }
     };
@@ -169,13 +221,13 @@ async fn resolve_exec_approval_decision(
         })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use protocol::error::ProtocolResult;
     use pretty_assertions::assert_eq;
+    use protocol::error::ProtocolResult;
     use std::sync::Mutex as StdMutex;
+    use tokio::sync::mpsc;
 
     #[derive(Default)]
     struct RecordedOps {
@@ -195,16 +247,27 @@ mod tests {
         Ok("submission-id".to_string())
     }
 
+    fn outgoing_sender() -> (
+        Arc<OutgoingMessageSender>,
+        mpsc::UnboundedReceiver<crate::outgoing_message::OutgoingMessage>,
+    ) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Arc::new(OutgoingMessageSender::new(tx)), rx)
+    }
+
     #[tokio::test]
     async fn closed_exec_approval_response_channel_submits_denied() {
         let recorded = Arc::new(StdMutex::new(RecordedOps::default()));
         let (tx, rx) = tokio::sync::oneshot::channel::<serde_json::Value>();
         drop(tx);
+        let (outgoing, _outgoing_rx) = outgoing_sender();
         let recorder = Arc::clone(&recorded);
         submit_exec_approval_response(
             "approval-1".to_string(),
             "event-1".to_string(),
+            RequestId::Number(1),
             rx,
+            outgoing,
             move |op| submit_and_record(recorder, op),
         )
         .await;
@@ -226,11 +289,14 @@ mod tests {
         }));
         let (tx, rx) = tokio::sync::oneshot::channel::<serde_json::Value>();
         drop(tx);
+        let (outgoing, _outgoing_rx) = outgoing_sender();
         let recorder = Arc::clone(&recorded);
         submit_exec_approval_response(
             "approval-1".to_string(),
             "event-1".to_string(),
+            RequestId::Number(1),
             rx,
+            outgoing,
             move |op| submit_and_record(recorder, op),
         )
         .await;
@@ -242,11 +308,14 @@ mod tests {
         let recorded = Arc::new(StdMutex::new(RecordedOps::default()));
         let (tx, rx) = tokio::sync::oneshot::channel::<serde_json::Value>();
         tx.send(json!({"decision": "approved"})).unwrap();
+        let (outgoing, _outgoing_rx) = outgoing_sender();
         let recorder = Arc::clone(&recorded);
         submit_exec_approval_response(
             "approval-2".to_string(),
             "event-2".to_string(),
+            RequestId::Number(2),
             rx,
+            outgoing,
             move |op| submit_and_record(recorder, op),
         )
         .await;
@@ -265,11 +334,14 @@ mod tests {
         let recorded = Arc::new(StdMutex::new(RecordedOps::default()));
         let (tx, rx) = tokio::sync::oneshot::channel::<serde_json::Value>();
         tx.send(json!({"not_a_decision": true})).unwrap();
+        let (outgoing, _outgoing_rx) = outgoing_sender();
         let recorder = Arc::clone(&recorded);
         submit_exec_approval_response(
             "approval-3".to_string(),
             "event-3".to_string(),
+            RequestId::Number(3),
             rx,
+            outgoing,
             move |op| submit_and_record(recorder, op),
         )
         .await;
@@ -278,6 +350,41 @@ mod tests {
             vec![Op::ExecApproval {
                 id: "approval-3".to_string(),
                 turn_id: Some("event-3".to_string()),
+                decision: ReviewDecision::Denied,
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn timeout_submits_denied_and_clears_pending_callback() {
+        let recorded = Arc::new(StdMutex::new(RecordedOps::default()));
+        let (outgoing, _outgoing_rx) = outgoing_sender();
+        let (pending_request_id, rx) = outgoing
+            .send_request("elicitation/create", Some(json!({})))
+            .await;
+        assert_eq!(outgoing.pending_request_count().await, 1);
+
+        let recorder = Arc::clone(&recorded);
+        submit_exec_approval_response_with_timeout(
+            "approval-4".to_string(),
+            "event-4".to_string(),
+            pending_request_id,
+            rx,
+            Arc::clone(&outgoing),
+            std::time::Duration::from_millis(10),
+            move |op| submit_and_record(recorder, op),
+        )
+        .await;
+        assert_eq!(
+            outgoing.pending_request_count().await,
+            0,
+            "timed-out request must not remain in the callback map"
+        );
+        assert_eq!(
+            recorded.lock().unwrap().ops,
+            vec![Op::ExecApproval {
+                id: "approval-4".to_string(),
+                turn_id: Some("event-4".to_string()),
                 decision: ReviewDecision::Denied,
             }]
         );

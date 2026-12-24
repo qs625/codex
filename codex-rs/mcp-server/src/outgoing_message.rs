@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::AtomicI64;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use protocol::ThreadId;
 use protocol::protocol::Event;
@@ -23,6 +24,13 @@ use tracing::warn;
 
 pub(crate) type OutgoingJsonRpcMessage = JsonRpcMessage<CustomRequest, Value, CustomNotification>;
 
+/// How long mcp-server waits for the MCP client to answer a server-initiated
+/// request (approval / elicitation) before treating it as denied.
+///
+/// A client that disconnects or never answers must not leave the approval
+/// task and its callback entry pending forever.
+pub(crate) const CLIENT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
 /// Sends messages to the client and manages request callbacks.
 pub(crate) struct OutgoingMessageSender {
     next_request_id: AtomicI64,
@@ -43,13 +51,13 @@ impl OutgoingMessageSender {
         &self,
         method: &str,
         params: Option<serde_json::Value>,
-    ) -> oneshot::Receiver<Value> {
+    ) -> (RequestId, oneshot::Receiver<Value>) {
         let id = RequestId::Number(self.next_request_id.fetch_add(1, Ordering::Relaxed));
         let outgoing_message_id = id.clone();
         let (tx_approve, rx_approve) = oneshot::channel();
         {
             let mut request_id_to_callback = self.request_id_to_callback.lock().await;
-            request_id_to_callback.insert(id, tx_approve);
+            request_id_to_callback.insert(id.clone(), tx_approve);
         }
 
         let outgoing_message = OutgoingMessage::Request(OutgoingRequest {
@@ -57,8 +65,55 @@ impl OutgoingMessageSender {
             method: method.to_string(),
             params,
         });
-        let _ = self.sender.send(outgoing_message);
-        rx_approve
+        if self.sender.send(outgoing_message).is_err() {
+            // The outgoing writer is gone (stdout closed / task exited).
+            // Remove the callback so the map does not retain a sender whose
+            // receiver can never be answered, and close the channel so the
+            // caller resolves as an error instead of waiting forever.
+            let mut request_id_to_callback = self.request_id_to_callback.lock().await;
+            request_id_to_callback.remove(&id);
+            warn!("failed to enqueue outgoing request {id:?}: outgoing channel closed");
+        }
+        (id, rx_approve)
+    }
+
+    /// Remove a pending server-initiated request without answering it.
+    ///
+    /// Dropping the stored sender closes the receiver, which callers map to a
+    /// conservative `Denied` decision. Returns `true` when an entry existed.
+    pub(crate) async fn cancel_pending_request(&self, id: RequestId) -> bool {
+        let mut request_id_to_callback = self.request_id_to_callback.lock().await;
+        request_id_to_callback.remove(&id).is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn pending_request_count(&self) -> usize {
+        self.request_id_to_callback.lock().await.len()
+    }
+
+    /// Wait for a server-initiated request to be answered, bounded by
+    /// `timeout`.
+    ///
+    /// On timeout the callback entry is removed so the map cannot retain a
+    /// request the client never answered. A closed response channel (client
+    /// disconnected, or the request was cancelled) is also reported as an
+    /// error; callers translate both into a conservative `Denied`.
+    pub(crate) async fn await_client_response(
+        &self,
+        id: RequestId,
+        receiver: oneshot::Receiver<Value>,
+        timeout: Duration,
+    ) -> Result<Value, String> {
+        match tokio::time::timeout(timeout, receiver).await {
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(err)) => Err(format!("request failed: {err:?}")),
+            Err(_) => {
+                self.cancel_pending_request(id).await;
+                Err(format!(
+                    "timed out waiting for client response after {timeout:?}"
+                ))
+            }
+        }
     }
 
     pub(crate) async fn notify_client_response(&self, id: RequestId, result: Value) {
@@ -262,6 +317,23 @@ mod tests {
         assert!(
             obj.get("request").is_none(),
             "rmcp request must flatten to JSON-RPC method/params"
+        );
+    }
+
+    #[tokio::test]
+    async fn send_request_clears_callback_when_outgoing_channel_is_closed() {
+        let (outgoing_tx, outgoing_rx) = mpsc::unbounded_channel::<OutgoingMessage>();
+        drop(outgoing_rx);
+        let outgoing_message_sender = OutgoingMessageSender::new(outgoing_tx);
+
+        let (_id, receiver) = outgoing_message_sender
+            .send_request("elicitation/create", Some(json!({})))
+            .await;
+
+        assert_eq!(outgoing_message_sender.pending_request_count().await, 0);
+        assert!(
+            receiver.await.is_err(),
+            "closed outgoing channel must resolve the receiver as an error"
         );
     }
 

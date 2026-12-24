@@ -15,6 +15,7 @@ use serde_json::json;
 use tracing::error;
 
 use crate::codex_tool_runner::CodexToolSession;
+use crate::outgoing_message::CLIENT_REQUEST_TIMEOUT;
 use crate::outgoing_message::OutgoingMessageSender;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -86,26 +87,57 @@ pub(crate) async fn handle_patch_approval_request<T: CodexToolSession + 'static>
         }
     };
 
-    let on_response = outgoing
+    let (pending_request_id, on_response) = outgoing
         .send_request("elicitation/create", Some(params_json))
         .await;
 
     // Listen for the response on a separate task so we don't block the main agent loop.
+    let outgoing_for_wait = Arc::clone(&outgoing);
     tokio::spawn(async move {
-        on_patch_approval_response(approval_id, on_response, codex).await;
+        on_patch_approval_response(
+            approval_id,
+            pending_request_id,
+            on_response,
+            outgoing_for_wait,
+            codex,
+        )
+        .await;
     });
 }
 
 async fn on_patch_approval_response<T: CodexToolSession + 'static>(
     approval_id: String,
+    pending_request_id: RequestId,
     receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
+    outgoing: Arc<OutgoingMessageSender>,
     codex: Arc<T>,
 ) {
-    let response = receiver.await;
+    resolve_patch_approval_response(
+        approval_id,
+        pending_request_id,
+        receiver,
+        outgoing,
+        CLIENT_REQUEST_TIMEOUT,
+        codex,
+    )
+    .await;
+}
+
+async fn resolve_patch_approval_response<T: CodexToolSession + 'static>(
+    approval_id: String,
+    pending_request_id: RequestId,
+    receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
+    outgoing: Arc<OutgoingMessageSender>,
+    timeout: std::time::Duration,
+    codex: Arc<T>,
+) {
+    let response = outgoing
+        .await_client_response(pending_request_id, receiver, timeout)
+        .await;
     let value = match response {
         Ok(value) => value,
         Err(err) => {
-            error!("request failed: {err:?}");
+            error!("request failed: {err}");
             if let Err(submit_err) = codex
                 .submit(Op::PatchApproval {
                     id: approval_id.clone(),
@@ -134,5 +166,72 @@ async fn on_patch_approval_response<T: CodexToolSession + 'static>(
         .await
     {
         error!("failed to submit PatchApproval: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::error::ProtocolResult;
+    use std::sync::Mutex as StdMutex;
+    use tokio::sync::mpsc;
+
+    #[derive(Default)]
+    struct RecordedOps {
+        ops: Vec<Op>,
+    }
+
+    #[derive(Clone)]
+    struct RecordingSession {
+        recorded: Arc<StdMutex<RecordedOps>>,
+    }
+
+    impl CodexToolSession for RecordingSession {
+        fn next_event(
+            &self,
+        ) -> impl std::future::Future<Output = ProtocolResult<protocol::protocol::Event>> + Send + '_
+        {
+            std::future::pending()
+        }
+
+        fn submit(
+            &self,
+            op: Op,
+        ) -> impl std::future::Future<Output = ProtocolResult<String>> + Send + '_ {
+            self.recorded.lock().unwrap().ops.push(op);
+            std::future::ready(Ok("submission-id".to_string()))
+        }
+    }
+
+    #[tokio::test]
+    async fn patch_approval_timeout_submits_denied_and_clears_callback() {
+        let recorded = Arc::new(StdMutex::new(RecordedOps::default()));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let outgoing = Arc::new(OutgoingMessageSender::new(tx));
+        let (pending_request_id, response_rx) = outgoing
+            .send_request("elicitation/create", Some(json!({})))
+            .await;
+        assert_eq!(outgoing.pending_request_count().await, 1);
+
+        resolve_patch_approval_response(
+            "call-1".to_string(),
+            pending_request_id,
+            response_rx,
+            Arc::clone(&outgoing),
+            std::time::Duration::from_millis(10),
+            Arc::new(RecordingSession {
+                recorded: Arc::clone(&recorded),
+            }),
+        )
+        .await;
+
+        assert_eq!(outgoing.pending_request_count().await, 0);
+        assert_eq!(
+            recorded.lock().unwrap().ops,
+            vec![Op::PatchApproval {
+                id: "call-1".to_string(),
+                decision: ReviewDecision::Denied,
+            }]
+        );
     }
 }
