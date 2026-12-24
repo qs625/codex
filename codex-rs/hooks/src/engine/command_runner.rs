@@ -3,6 +3,7 @@ use std::process::Stdio;
 use std::time::Duration;
 use std::time::Instant;
 
+use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::time::timeout;
@@ -53,33 +54,71 @@ pub(crate) async fn run_command(
         }
     };
 
-    if let Some(mut stdin) = child.stdin.take()
-        && let Err(err) = stdin.write_all(input_json.as_bytes()).await
-    {
-        let _ = child.kill().await;
-        return CommandRunResult {
-            started_at,
-            completed_at: chrono::Utc::now().timestamp(),
-            duration_ms: started.elapsed().as_millis().try_into().unwrap_or(i64::MAX),
-            exit_code: None,
-            stdout: String::new(),
-            stderr: String::new(),
-            error: Some(format!("failed to write hook stdin: {err}")),
-        };
-    }
-
     let timeout_duration = Duration::from_secs(handler.timeout_sec);
-    match timeout(timeout_duration, child.wait_with_output()).await {
-        Ok(Ok(output)) => CommandRunResult {
-            started_at,
-            completed_at: chrono::Utc::now().timestamp(),
-            duration_ms: started.elapsed().as_millis().try_into().unwrap_or(i64::MAX),
-            exit_code: output.status.code(),
-            stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-            error: None,
-        },
-        Ok(Err(err)) => CommandRunResult {
+    // Write stdin concurrently with draining stdout/stderr and enforce the hook
+    // timeout across the whole exchange. A hook that never reads stdin would
+    // otherwise block `write_all` once the pipe buffer fills (large tool_input),
+    // and the timeout around `wait_with_output` would never be reached.
+    let mut stdin = child.stdin.take();
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let run = async {
+        let stdin_write = async {
+            let Some(mut stdin) = stdin.take() else {
+                return Ok(());
+            };
+            let write_result = stdin.write_all(input_json.as_bytes()).await;
+            drop(stdin);
+            write_result
+        };
+        let stdout_read = async {
+            let mut buf = Vec::new();
+            if let Some(mut stdout) = stdout.take() {
+                let _ = stdout.read_to_end(&mut buf).await;
+            }
+            buf
+        };
+        let stderr_read = async {
+            let mut buf = Vec::new();
+            if let Some(mut stderr) = stderr.take() {
+                let _ = stderr.read_to_end(&mut buf).await;
+            }
+            buf
+        };
+        let (stdin_result, stdout_buf, stderr_buf, status) =
+            tokio::join!(stdin_write, stdout_read, stderr_read, child.wait());
+        (stdin_result, stdout_buf, stderr_buf, status)
+    };
+
+    match timeout(timeout_duration, run).await {
+        Ok((stdin_result, stdout_buf, stderr_buf, Ok(status))) => {
+            if let Err(err) = stdin_result {
+                // A hook is allowed to ignore stdin; once it exits the pipe
+                // closes and the remaining write fails with EPIPE. That is not
+                // an error — fall through and report the hook's exit status.
+                if err.kind() != std::io::ErrorKind::BrokenPipe {
+                    return CommandRunResult {
+                        started_at,
+                        completed_at: chrono::Utc::now().timestamp(),
+                        duration_ms: started.elapsed().as_millis().try_into().unwrap_or(i64::MAX),
+                        exit_code: None,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                        error: Some(format!("failed to write hook stdin: {err}")),
+                    };
+                }
+            }
+            CommandRunResult {
+                started_at,
+                completed_at: chrono::Utc::now().timestamp(),
+                duration_ms: started.elapsed().as_millis().try_into().unwrap_or(i64::MAX),
+                exit_code: status.code(),
+                stdout: String::from_utf8_lossy(&stdout_buf).to_string(),
+                stderr: String::from_utf8_lossy(&stderr_buf).to_string(),
+                error: None,
+            }
+        }
+        Ok((_, _, _, Err(err))) => CommandRunResult {
             started_at,
             completed_at: chrono::Utc::now().timestamp(),
             duration_ms: started.elapsed().as_millis().try_into().unwrap_or(i64::MAX),
@@ -131,5 +170,87 @@ fn default_shell_command() -> Command {
         let mut command = Command::new(shell);
         command.arg("-lc");
         command
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::time::Duration;
+    use std::time::Instant;
+
+    use protocol::protocol::HookEventName;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
+
+    use super::run_command;
+    use crate::engine::CommandShell;
+    use crate::engine::ConfiguredHandler;
+
+    fn shell() -> CommandShell {
+        CommandShell {
+            program: "/bin/sh".to_string(),
+            args: vec!["-c".to_string()],
+        }
+    }
+
+    fn handler(command: &str, timeout_sec: u64) -> ConfiguredHandler {
+        ConfiguredHandler {
+            event_name: HookEventName::PreToolUse,
+            matcher: None,
+            command: command.to_string(),
+            timeout_sec,
+            status_message: None,
+            source_path: test_path_buf("/tmp/hooks.json").abs(),
+            source: protocol::protocol::HookSource::User,
+            display_order: 0,
+            env: HashMap::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn hook_that_ignores_large_stdin_times_out_instead_of_hanging() {
+        let input_json = "a".repeat(256 * 1024);
+        let started = Instant::now();
+
+        let result = run_command(
+            &shell(),
+            // Stays alive without ever reading stdin, so `write_all` blocks on a
+            // full pipe buffer until the hook timeout fires.
+            &handler("sleep 30", /*timeout_sec*/ 1),
+            &input_json,
+            &PathBuf::from("/tmp"),
+        )
+        .await;
+
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "hook should time out promptly, took {:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            result.error.as_deref(),
+            Some("hook timed out after 1s"),
+            "unexpected result: {result:?}"
+        );
+        assert_eq!(result.exit_code, None);
+    }
+
+    #[tokio::test]
+    async fn hook_that_reads_stdin_receives_full_payload() {
+        let input_json = format!("{{\"payload\":\"{}\"}}", "b".repeat(256 * 1024));
+
+        let result = run_command(
+            &shell(),
+            &handler("cat", /*timeout_sec*/ 5),
+            &input_json,
+            &PathBuf::from("/tmp"),
+        )
+        .await;
+
+        assert_eq!(result.error, None);
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.stdout, input_json);
     }
 }

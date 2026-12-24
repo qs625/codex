@@ -46,7 +46,7 @@ impl FeedbackDiagnostics {
             .iter()
             .filter_map(|key| {
                 let value = env.get(*key)?;
-                Some(format!("{key} = {value}"))
+                Some(format!("{key} = {}", redact_proxy_value(value)))
             })
             .collect::<Vec<_>>();
         if !proxy_details.is_empty() {
@@ -80,15 +80,70 @@ impl FeedbackDiagnostics {
     }
 }
 
+/// Redacts credentials embedded in a proxy environment value while keeping the
+/// host/port and query keys so the diagnostic stays actionable.
+///
+/// This strips URL userinfo (`user:password@`), replaces query values with
+/// `***`, and drops fragment contents. Values that are not URLs (for example
+/// `proxy.example.com:8080` or a malformed value) are returned unchanged so
+/// existing diagnostics remain readable.
+fn redact_proxy_value(value: &str) -> String {
+    let (scheme, rest) = match value.find("://") {
+        Some(idx) => (&value[..idx + 3], &value[idx + 3..]),
+        None => ("", value),
+    };
+    let (authority_and_path, query_and_fragment) = match rest.find(['?', '#']) {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    let (authority, path) = match authority_and_path.find('/') {
+        Some(idx) => (&authority_and_path[..idx], &authority_and_path[idx..]),
+        None => (authority_and_path, ""),
+    };
+    let redacted_authority = match authority.rfind('@') {
+        Some(idx) => format!("***@{}", &authority[idx + 1..]),
+        None => authority.to_string(),
+    };
+    let redacted_query = redact_query_and_fragment(query_and_fragment);
+    format!("{scheme}{redacted_authority}{path}{redacted_query}")
+}
+
+fn redact_query_and_fragment(input: &str) -> String {
+    let (query, fragment) = match input.find('#') {
+        Some(idx) => (&input[..idx], &input[idx..]),
+        None => (input, ""),
+    };
+    let mut redacted = String::new();
+    if let Some(query) = query.strip_prefix('?') {
+        redacted.push('?');
+        if !query.is_empty() {
+            let parts = query
+                .split('&')
+                .map(|part| match part.find('=') {
+                    Some(idx) => format!("{}=***", &part[..idx]),
+                    None => "***".to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join("&");
+            redacted.push_str(&parts);
+        }
+    }
+    if !fragment.is_empty() {
+        redacted.push_str("#***");
+    }
+    redacted
+}
+
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
 
     use super::FeedbackDiagnostic;
     use super::FeedbackDiagnostics;
+    use super::redact_proxy_value;
 
     #[test]
-    fn collect_from_pairs_reports_raw_values_and_attachment() {
+    fn collect_from_pairs_redacts_credentials_and_attachment() {
         let diagnostics = FeedbackDiagnostics::collect_from_pairs([
             (
                 "HTTPS_PROXY",
@@ -106,7 +161,7 @@ mod tests {
                         .to_string(),
                     details: vec![
                         "http_proxy = proxy.example.com:8080".to_string(),
-                        "HTTPS_PROXY = https://user:password@secure-proxy.example.com:443?secret=1"
+                        "HTTPS_PROXY = https://***@secure-proxy.example.com:443?secret=***"
                             .to_string(),
                         "all_proxy = socks5h://all-proxy.example.com:1080".to_string(),
                     ],
@@ -121,11 +176,32 @@ mod tests {
 
 - Proxy environment variables are set and may affect connectivity.
   - http_proxy = proxy.example.com:8080
-  - HTTPS_PROXY = https://user:password@secure-proxy.example.com:443?secret=1
+  - HTTPS_PROXY = https://***@secure-proxy.example.com:443?secret=***
   - all_proxy = socks5h://all-proxy.example.com:1080"#
                     .to_string()
             )
         );
+    }
+
+    #[test]
+    fn redacts_proxy_userinfo_query_and_fragment() {
+        assert_eq!(
+            redact_proxy_value("http://user:pass@proxy.local:8080/path?token=abc&flag#frag"),
+            "http://***@proxy.local:8080/path?token=***&***#***"
+        );
+        assert_eq!(
+            redact_proxy_value("user:pass@proxy.local:8080"),
+            "***@proxy.local:8080"
+        );
+        assert_eq!(
+            redact_proxy_value("http://proxy.local:8080"),
+            "http://proxy.local:8080"
+        );
+        assert_eq!(
+            redact_proxy_value("socks5h://proxy.local:1080"),
+            "socks5h://proxy.local:1080"
+        );
+        assert_eq!(redact_proxy_value("proxy.local:8080"), "proxy.local:8080");
     }
 
     #[test]
@@ -153,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn collect_from_pairs_reports_values_verbatim() {
+    fn collect_from_pairs_preserves_non_credential_values() {
         let proxy_value = "not a valid proxy";
         let diagnostics = FeedbackDiagnostics::collect_from_pairs([("HTTP_PROXY", proxy_value)]);
 

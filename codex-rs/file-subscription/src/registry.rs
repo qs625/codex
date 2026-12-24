@@ -4,10 +4,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use file_watcher::FileWatcher;
-#[cfg(unix)]
-use utils_pty::process_group::kill_process_group;
-#[cfg(unix)]
-use utils_pty::process_group::terminate_process_group;
 use protocol::ThreadId;
 use protocol::event_command::EventCommandEvent;
 use protocol::event_command::EventCommandEventKind;
@@ -20,6 +16,10 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tracing::warn;
+#[cfg(unix)]
+use utils_pty::process_group::kill_process_group;
+#[cfg(unix)]
+use utils_pty::process_group::terminate_process_group;
 
 use crate::SubscriptionActivityObserver;
 use crate::event_command_stdin::EventCommandRuntime;
@@ -45,6 +45,49 @@ struct EventCommandRun {
     label: Option<String>,
     cancel_rx: oneshot::Receiver<()>,
     runtime: EventCommandRuntime,
+}
+
+/// Kills the event-command process group when `run_event_command` returns
+/// early (send failure, wait failure, unexpected stdout state, ...) instead of
+/// through the cancel/exit paths that already terminate the tree. The direct
+/// child is reaped by `kill_on_drop(true)` on the `Command`; this guard handles
+/// the rest of the process group.
+struct EventCommandProcessGuard {
+    process_group_id: Option<u32>,
+    armed: bool,
+}
+
+impl EventCommandProcessGuard {
+    fn new(process_group_id: Option<u32>) -> Self {
+        Self {
+            process_group_id,
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for EventCommandProcessGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        #[cfg(unix)]
+        {
+            if let Some(process_group_id) = self.process_group_id
+                && let Err(err) = kill_process_group(process_group_id)
+            {
+                warn!(
+                    "failed to kill EventCommand process group {process_group_id} on early exit: {err}"
+                );
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = self.process_group_id;
+    }
 }
 
 enum EventCommandOutputRead {
@@ -485,6 +528,7 @@ async fn run_event_command(run: EventCommandRun) -> Result<(), String> {
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
         .spawn()
     {
         Ok(child) => child,
@@ -512,6 +556,7 @@ async fn run_event_command(run: EventCommandRun) -> Result<(), String> {
         }
     };
     let process_group_id = child.id();
+    let mut process_guard = EventCommandProcessGuard::new(process_group_id);
     runtime.set_stdin(child.stdin.take()).await;
 
     let Some(stdout) = child.stdout.take() else {
@@ -547,6 +592,7 @@ async fn run_event_command(run: EventCommandRun) -> Result<(), String> {
             _ = &mut cancel_rx => {
                 output_task.abort();
                 terminate_event_command_process_tree(&mut child, process_group_id).await;
+                process_guard.disarm();
                 send_event_command_event(
                     thread_runtime.as_ref(),
                     thread_id,
@@ -569,6 +615,10 @@ async fn run_event_command(run: EventCommandRun) -> Result<(), String> {
             }
             status = child.wait() => {
                 let status = status.map_err(|err| err.to_string())?;
+                // Natural exit: keep the existing behavior of leaving any
+                // background children alone, including when reporting the exit
+                // event fails.
+                process_guard.disarm();
                 let stdout_drain_deadline =
                     tokio::time::Instant::now() + EVENT_COMMAND_EXIT_STDOUT_DRAIN_TIMEOUT;
                 while let Some(drain_timeout) =
@@ -899,6 +949,85 @@ mod tests {
         Arc::new(UnavailableFileSubscriptionThreadRuntime)
     }
 
+    #[cfg(unix)]
+    struct FailingEventCommandRuntime;
+
+    #[cfg(unix)]
+    impl FileSubscriptionThreadRuntime for FailingEventCommandRuntime {
+        fn update_active_subscription_count<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+            _active_count: usize,
+        ) -> SubscriptionRuntimeFuture<'a, ()> {
+            Box::pin(async {})
+        }
+
+        fn append_event_driven_tool<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+            _trigger: EventDrivenToolTrigger,
+        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
+            Box::pin(async { Err("event sink closed".to_string()) })
+        }
+
+        fn append_event_command_event<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+            _event: EventCommandEvent,
+        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
+            Box::pin(async { Err("event sink closed".to_string()) })
+        }
+
+        fn persist_subscriptions<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+            _subscriptions: Vec<PersistedSubscription>,
+        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
+            Box::pin(async { Err("event sink closed".to_string()) })
+        }
+
+        fn load_persisted_subscriptions<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+        ) -> SubscriptionRuntimeFuture<'a, Result<Vec<PersistedSubscription>, String>> {
+            Box::pin(async { Err("event sink closed".to_string()) })
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn early_send_failure_kills_event_command_process_group() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let pid_path = temp_dir.path().join("child.pid");
+        let command = format!(
+            "sleep 60 & echo $! > {}; echo hello; wait",
+            pid_path.display()
+        );
+        let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+
+        let result = super::run_event_command(super::EventCommandRun {
+            thread_runtime: Arc::new(FailingEventCommandRuntime),
+            thread_id: ThreadId::new(),
+            subscription_id: "sub-early-fail".to_string(),
+            command,
+            cwd: Some(temp_dir.path().to_string_lossy().to_string()),
+            label: None,
+            cancel_rx,
+            runtime: super::EventCommandRuntime::new(),
+        })
+        .await;
+
+        assert_eq!(result, Err("event sink closed".to_string()));
+        let pid = read_pid_file(&pid_path).await;
+        for _ in 0..20 {
+            if !process_exists(pid) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("event command child process {pid} survived an early send failure");
+    }
+
     #[tokio::test]
     async fn failed_subscription_removal_keeps_event_command_active() {
         let temp_dir = tempfile::tempdir().unwrap();
@@ -1006,11 +1135,8 @@ mod tests {
             .await
             .expect("persist event command before reload");
 
-        let registry = FsSubscriptionRegistry::new(
-            Arc::new(FileWatcher::noop()),
-            runtime.clone(),
-            None,
-        );
+        let registry =
+            FsSubscriptionRegistry::new(Arc::new(FileWatcher::noop()), runtime.clone(), None);
         registry.restore_thread_subscriptions(thread_id).await;
 
         assert_eq!(

@@ -809,14 +809,15 @@ mod tests {
 
     #[test]
     fn serializes_memory_rollout_redacts_secrets_before_prompt_upload() {
+        let project_key = format!("sk-proj-{}", "aB3_".repeat(10));
         let serialized =
             job::serialize_filtered_rollout_response_items(vec![RolloutItem::ResponseItem(
                 ResponseItem::FunctionCallOutput {
                     call_id: "call_123".to_string(),
                     output: protocol::models::FunctionCallOutputPayload {
-                        body: protocol::models::FunctionCallOutputBody::Text(
-                            r#"{"token":"sk-abcdefghijklmnopqrstuvwxyz123456"}"#.to_string(),
-                        ),
+                        body: protocol::models::FunctionCallOutputBody::Text(format!(
+                            r#"{{"token":"sk-abcdefghijklmnopqrstuvwxyz123456","project":"{project_key}"}}"#
+                        )),
                         success: Some(true),
                     },
                 },
@@ -824,6 +825,7 @@ mod tests {
             .expect("serialize");
 
         assert!(!serialized.contains("sk-abcdefghijklmnopqrstuvwxyz123456"));
+        assert!(!serialized.contains(&project_key));
         assert!(serialized.contains("[REDACTED_SECRET]"));
     }
 
