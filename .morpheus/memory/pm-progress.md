@@ -2344,3 +2344,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-15（owner_dev_2，a305824a…，audit/t68-model）：model-service/model-service-api/model-input/context-usage/context-manager，报告 /tmp/t68-15-report.md。
 - T68-16（owner_control_web，5f301d6c…，audit/t68-small-crates，checkout source_workspace-dev-4）：skill-service/skills/hooks/memories/memory-service/file-search/git-info/file-watcher 等小 crate，报告 /tmp/t68-16-report.md。
 - 在途：T68-13（owner_dev_3，mcp P2 修复）、T68-12（owner_dev_4，exec 审计）、T68-10（owner_dev_5，前端审计，仍未见报告）。
+
+## 2026-12-25 04:00 T68-16 小 crate 审计完成（P2×5 P3×16）并派 T68-17（owner_control_web）
+- T68-16（owner_control_web 只读审计，/tmp/t68-16-report.md）：P2-1 secrets OPENAI_KEY_REGEX 不匹配 sk-proj-/sk-ant-；P2-2 feedback_diagnostics 原样写 HTTP(S)_PROXY 含凭据进 Sentry 附件；P2-3 command-service shell_escalation socket read_frame_payload 按 u32 长度直接分配（4GiB）+ 不查 MSG_CTRUNC + extract_fds 无上界；P2-4 hooks command_runner stdin.write_all 不在 timeout 内；P2-5 file-subscription run_event_command 未 kill_on_drop 泄漏进程组。
+- 派 T68-17（owner_control_web，efa33705…，fix/t68-small-crates-p2，checkout source_workspace-dev-4）：修以上 5 个 P2。T68-16 done。
+- 在途：T68-13（owner_dev_3 mcp P2）、T68-12（owner_dev_4 exec 审计）、T68-10（owner_dev_5 前端审计）、T68-14（owner_dev thread-service 审计）、T68-15（owner_dev_2 model 审计）、T68-17。
