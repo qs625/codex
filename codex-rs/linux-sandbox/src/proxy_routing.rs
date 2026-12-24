@@ -7,7 +7,6 @@ use std::fs::DirBuilder;
 use std::fs::File;
 use std::fs::Permissions;
 use std::io;
-use std::io::Read;
 use std::io::Write;
 use std::net::IpAddr;
 use std::net::Ipv4Addr;
@@ -114,7 +113,9 @@ pub(crate) fn prepare_host_proxy_route_spec() -> io::Result<String> {
             }
         }
     }
-    if let Err(err) = spawn_proxy_socket_dir_cleanup_worker(socket_dir, host_bridge_pids.clone()) {
+    if let Err(err) =
+        spawn_proxy_socket_dir_cleanup_worker(socket_dir.clone(), host_bridge_pids.clone())
+    {
         for bridge_pid in host_bridge_pids {
             let _ = unsafe { libc::kill(bridge_pid, libc::SIGKILL) };
             let _ = waitpid_no_intr(bridge_pid);
