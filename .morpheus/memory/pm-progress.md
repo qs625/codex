@@ -2125,3 +2125,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 75（run 1277309085186，runSeq 75，@ d290e56475）13:45 触发，running；macOS Runtime Capsule 处于 queuing（先 Report host and toolchain 20s → actions/checkout 9s → Cache pnpm store 2s 排队中）。运行仍是 Capsule 74（sha256:4b4850aa…，pid 74106，revision 550308）。
 - T66-166（owner_dev_2）、T66-167（owner_dev）审计进行中，报告 /tmp/t66-166-report.md、/tmp/t66-167-report.md 尚未出现。
 - 3 槽满（owner_dev/2/3）；owner_dev_4 显示 running 无 doing 任务；owner_dev_5/owner_control_web/ui_design 空闲。
+
+## 2026-12-24 14:00–14:05 T66-165 合并；Capsule 75 交付完成（运行 = sha256:0787439c…，pid 87408，revision 550311）；派 T66-168
+- T66-165（owner_dev_3，b0ff16dbff，1 文件 +6/-1）：contended_writes 死锁守卫 10s→30s + 注释。分支 CI 1277229116418 succeeded 1026s → merge main 010d545425 → main CI 1277316389634（runSeq 270）running。
+- Capsule 75（run 1277309085186 @ d290e56475）succeeded 1392s（macOS runner 排队约 15 分钟后实际跑）→ 解包 capsule-1798091864730-f5b2a043f2747a7c（releaseId sha256:0787439cf6311dca48b5ce13ff57d33b6b8f0e4a4a2262f5e9a664dc6c9520c9）→ incoming → select-candidate revision 550309 → request_runtime_restart → 运行 0787439c…，pid 87408，revision 550311；app-ui tab 指向新 capsule；已 reply 用户。
+- 派 T66-168（owner_dev_3，fix/t67-login-e2e-port-flake）：login e2e cancels_previous_login_server_when_port_is_in_use flake（bind_server 只发一次 cancel 请求 + 10×200ms）。T66-166/167 审计进行中，报告未出现。
