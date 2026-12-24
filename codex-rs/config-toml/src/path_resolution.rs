@@ -22,6 +22,9 @@ pub fn deserialize_config_toml_with_base(
 ///
 /// Unknown fields are preserved, so callers can safely run this before merging
 /// config layers that were loaded from different directories.
+///
+/// Known fields with invalid values are reported as an `InvalidData` error that
+/// names `base_dir` instead of silently skipping path resolution.
 pub fn resolve_relative_paths_in_config_toml(
     value_from_config_toml: TomlValue,
     base_dir: &Path,
@@ -30,9 +33,18 @@ pub fn resolve_relative_paths_in_config_toml(
     // ConfigToml while AbsolutePathBufGuard provides the base directory for
     // relative path fields.
     let guard = AbsolutePathBufGuard::new(base_dir);
-    let Ok(resolved) = value_from_config_toml.clone().try_into::<ConfigToml>() else {
-        return Ok(value_from_config_toml);
-    };
+    let resolved = value_from_config_toml
+        .clone()
+        .try_into::<ConfigToml>()
+        .map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "Failed to resolve relative paths in config.toml against {}: {e}",
+                    base_dir.display()
+                ),
+            )
+        })?;
     drop(guard);
 
     let resolved_value = TomlValue::try_from(resolved).map_err(|e| {
@@ -116,6 +128,50 @@ mod tests {
                 .get("model_instructions_file")
                 .and_then(TomlValue::as_str),
             Some(expected_model_instructions.as_str())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn returns_error_when_known_field_has_wrong_type() -> anyhow::Result<()> {
+        let base_dir = std::env::current_dir()?;
+        let input = TomlValue::Table(toml::toml! {
+            model_context_window = "wide"
+            model_instructions_file = "instructions.md"
+        });
+
+        let err = resolve_relative_paths_in_config_toml(input, base_dir.as_path())
+            .expect_err("invalid known field should fail path resolution");
+
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        let message = err.to_string();
+        assert!(
+            message.contains(&base_dir.display().to_string()),
+            "error should name the base dir: {message}"
+        );
+        assert!(
+            message.contains("wide"),
+            "error should include the underlying serde error: {message}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn returns_error_when_known_enum_field_has_invalid_value() -> anyhow::Result<()> {
+        let base_dir = std::env::current_dir()?;
+        let input = TomlValue::Table(toml::toml! {
+            approval_policy = "bogus"
+            log_dir = "logs"
+        });
+
+        let err = resolve_relative_paths_in_config_toml(input, base_dir.as_path())
+            .expect_err("invalid enum value should fail path resolution");
+
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        let message = err.to_string();
+        assert!(
+            message.contains("bogus"),
+            "error should include the underlying serde error: {message}"
         );
         Ok(())
     }
