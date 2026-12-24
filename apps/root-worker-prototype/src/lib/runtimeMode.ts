@@ -20,13 +20,13 @@ export function isWebRuntime(): boolean {
 /// appended. Works for `/`, `/morpheus/`, `/app/` and `/morpheus/app/`.
 export function controlBaseFromPathname(pathname: string): string {
   const withoutQuery = (pathname || "/").split(/[?#]/, 1)[0] || "/";
-  let base = withoutQuery.endsWith("/") ? withoutQuery : `${withoutQuery}/`;
-  if (base === "/app/") {
-    return "/";
-  }
-  if (base.endsWith("/app/")) {
-    base = base.slice(0, -"app/".length);
-  }
+  // The web client may be served at `{base}/app/` (with optional deep links
+  // below it, e.g. `/morpheus/app/threads/1`). Everything from `/app/` on is
+  // client routing; the control API lives at `{base}/api`. Note the control
+  // plane injects `<base href="{base}/app/">` for deep links.
+  const appMarker = withoutQuery.indexOf("/app/");
+  let base = appMarker >= 0 ? withoutQuery.slice(0, appMarker + 1) : withoutQuery;
+  if (!base.endsWith("/")) base = `${base}/`;
   return base;
 }
 
