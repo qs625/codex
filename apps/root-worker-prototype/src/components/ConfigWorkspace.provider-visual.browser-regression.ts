@@ -63,7 +63,7 @@ test("Provider visual evidence binds actual section, selection and viewport to e
     await page.getByRole("button", { name: "Add model entry", exact: true }).click();
     await page.getByLabel("Model entry name", { exact: true }).fill("fixture-model");
     await capture(page, "models");
-    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
     await page.locator('[data-provider-id="openai"] > button.config-provider-option').click();
     await page.getByLabel("OpenAI API key", { exact: true }).waitFor();
     await page.getByText("Not signed in", { exact: true }).waitFor();
@@ -104,11 +104,12 @@ test("Provider visual evidence binds actual section, selection and viewport to e
         const modelBox = await model.boundingBox();
         const detailBox = await page.locator(".config-provider-detail").boundingBox();
         assert.ok(modelBox && detailBox && modelBox.y >= detailBox.y && modelBox.y + modelBox.height <= detailBox.y + detailBox.height);
-        for (let index = 0; index < 8; index++) {
-          await page.keyboard.press("Tab");
-          if (await page.getByRole("button", { name: "Save", exact: true }).evaluate((node) => node === document.activeElement)) break;
-        }
-        assert.equal(await page.getByRole("button", { name: "Save", exact: true }).evaluate((node) => node === document.activeElement), true);
+        // No save footer exists: tabbing out of the model field scrolls to the
+        // next control in the provider detail instead of a Save button.
+        assert.equal(await page.getByRole("button", { name: "Save", exact: true }).count(), 0);
+        assert.equal(await page.locator(".config-workspace-footer").count(), 0);
+        for (let index = 0; index < 8; index++) await page.keyboard.press("Tab");
+        assert.equal(await model.evaluate((node) => node === document.activeElement), false);
         await capture(page, "pane-410-zoom200-scrolled");
       }
     }

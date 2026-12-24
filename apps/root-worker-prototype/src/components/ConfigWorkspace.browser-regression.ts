@@ -40,92 +40,54 @@ test("Config keeps the original draft through context changes, conflict and read
     // Consume browser tasks after the deferred late B response is resolved.
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     assert.equal(await model.inputValue(), "model-A");
-    await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();
-    await page.getByRole("button", { name: "Select B", exact: true }).click();
-    await page.getByText("Fixture read failed", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();
-    await page.getByRole("button", { name: "Select A", exact: true }).click();
-    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-A"
-      && document.querySelector(".config-workspace-error") === null);
+    const calls = async () => {
+      await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
+      return JSON.parse(await page.locator("output").innerText()) as {
+        reads: Array<{ threadId: string | null }>;
+        writes: Array<{ fields: Record<string, unknown>; context: { threadId: string | null }; target: { version: string } }>;
+      };
+    };
+    const waitWrites = async (count: number) => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if ((await calls()).writes.length >= count) return;
+        await page.waitForTimeout(50);
+      }
+      throw new Error(`timed out waiting for ${count} automatic writes`);
+    };
+    // No save/discard footer or unsaved prompt exists any more.
+    assert.equal(await page.locator(".config-workspace-footer").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Discard changes", exact: true }).count(), 0);
+
+    // A change is written automatically after a short debounce, then read back.
     await model.selectOption("discard-A");
-    await page.getByRole("button", { name: "Select B", exact: true }).click();
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
-    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-B");
-    await page.getByRole("button", { name: "Select A", exact: true }).click();
-    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-A");
-    await model.selectOption("__inherit__");
-    await page.getByRole("button", { name: "Select B", exact: true }).click();
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    assert.equal(await model.inputValue(), "__inherit__");
-    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
-    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-B");
-    await page.getByRole("button", { name: "Select A", exact: true }).click();
-    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-A");
+    await waitWrites(1);
+    const firstWrite = (await calls()).writes[0]!;
+    assert.deepEqual(firstWrite.fields, { model: "discard-A" });
+    assert.equal(firstWrite.context.threadId, "A");
+    assert.equal(firstWrite.target.version, "version-A");
+    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "discard-A");
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+
+    // Switching thread while an edit is pending flushes the write, then loads B.
     await model.selectOption("draft-A");
     await page.getByRole("button", { name: "Select B", exact: true }).click();
-    await page.getByRole("alertdialog").waitFor();
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    assert.equal(await model.inputValue(), "draft-A");
-    assert.match(await page.locator(".config-workspace-detached").innerText(), /Current selection: B/);
-    await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
-    assert.equal(await model.inputValue(), "draft-A");
-    assert.match(await page.locator(".config-workspace-detached").innerText(), /B/);
-    await page.getByRole("button", { name: "Language English", exact: true }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Select C", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
-    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-C");
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    const first = JSON.parse(await page.locator("output").innerText());
-    assert.equal(first.writes.length, 1);
-    assert.equal(first.writes[0].context.threadId, "A");
-    assert.equal(first.writes[0].target.version, "version-A");
-    assert.deepEqual(first.reads.map((read: { threadId: string }) => read.threadId), ["A", "B", "A", "B", "A", "B", "A", "B", "A", "A", "C"]);
-
-    await page.getByRole("tab", { name: "Current thread context", exact: true }).click();
-    await page.waitForFunction(() => document.querySelector(".config-workspace-header")?.textContent?.includes("Config cwd: /work/C"));
-    assert.match(await page.locator(".config-workspace-header").innerText(), /Thread: C/);
-    assert.match(await page.locator(".config-workspace-header").innerText(), /Filesystem: local/);
-    assert.equal(await page.getByRole("button", { name: "Show thread", exact: true }).isVisible(), true);
-    await page.getByRole("tab", { name: "User defaults", exact: true }).click();
-    await page.waitForFunction(() => !(document.querySelector("#config-field-model") as HTMLInputElement)?.disabled);
-    assert.equal(await page.locator(".config-workspace-header").count(), 0);
-    assert.equal(await page.getByRole("button", { name: "Show thread", exact: true }).count(), 0);
-    assert.match(await page.locator(".config-workspace-target").innerText(), /Target: \/home\/config.toml · Shared file/);
-    const explanations = /Saved defaults do not change|Disk preview basis|Read-only disk preview|Running thread loaded|Discovery sources & limitations|historical injection|does not prove|Variable name only|References are not changed automatically/;
-    for (const scopeName of ["Current thread context", "User defaults"]) {
-      await page.getByRole("tab", { name: scopeName, exact: true }).click();
-      await page.waitForFunction(() => !(document.querySelector('[data-scope="user"]') as HTMLButtonElement)?.disabled);
-      for (const sectionName of ["Instructions", "Compact", "Skills", "Config"]) {
-        await page.getByRole("tab", { name: sectionName, exact: true }).click();
-        assert.doesNotMatch(await page.locator(".config-workspace-body").innerText(), explanations);
-      }
-    }
-    await page.getByText("Execution & other defaults", { exact: true }).click();
-    assert.equal(await page.getByLabel("Approval policy", { exact: true }).isVisible(), true);
-    assert.doesNotMatch(await page.locator(".config-execution").innerText(), explanations);
-    await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
-    await page.getByLabel("Provider ID / reference key", { exact: true }).fill("renamed");
-    await page.getByLabel("Display name", { exact: true }).fill("Retained name");
-    assert.doesNotMatch(await page.locator(".config-workspace-provider-editor").innerText(), explanations);
-    assert.equal(await page.getByLabel("Provider for custom-model", { exact: true }).getAttribute("aria-invalid"), "true");
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
-    assert.equal(await page.getByLabel("Default provider", { exact: true }).getAttribute("aria-invalid"), "true");
-    assert.ok(await page.getByLabel("Default provider", { exact: true }).getAttribute("aria-describedby"));
-    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-B");
+    assert.equal((await calls()).writes.length, 2);
+    assert.deepEqual((await calls()).writes[1]!.fields, { model: "draft-A" });
     assert.equal(await page.getByRole("alertdialog").count(), 0);
-    await page.locator('[data-provider-id="second"] > button.config-provider-option').click();
-    await page.getByLabel("Display name", { exact: true }).fill("Second retained name");
-    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
-    await page.getByRole("button", { name: "Undo rename", exact: true }).click();
-    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
-    assert.equal(await page.getByLabel("Display name", { exact: true }).inputValue(), "Retained name");
-    assert.equal(await page.getByLabel("Provider ID / reference key", { exact: true }).inputValue(), "custom");
-    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
-    // Resource selection owns its preview, including late completion and retry.
+    await page.getByRole("button", { name: "Select A", exact: true }).click();
+    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "draft-A");
+
+    // Leaving a section right after an edit saves it before the section changes.
+    await model.selectOption("__inherit__");
     await page.getByRole("tab", { name: "Instructions", exact: true }).click();
+    await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
+    assert.equal((await calls()).writes.length, 3);
+    assert.deepEqual((await calls()).writes[2]!.fields, { model: null });
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+
+    // Resource selection owns its preview, including late completion and retry.
     await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
     assert.equal(await page.locator(".config-workspace-header").count(), 0);
     assert.equal(await page.getByLabel("Sources", { exact: true }).innerText(), "Sources\n/home/instructions");
@@ -183,71 +145,82 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.waitForFunction(() => document.querySelector('[aria-label="Configuration sections"]')?.getAttribute("aria-orientation") === "horizontal");
     assert.equal(await page.locator(".config-workspace-shell").evaluate((element) => element.scrollWidth <= element.clientWidth), true);
     await page.getByRole("button", { name: "Pane full", exact: true }).click();
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
+    await page.getByLabel("Provider ID / reference key", { exact: true }).fill("renamed");
+    await page.getByLabel("Display name", { exact: true }).fill("Retained name");
+    const explanations = /Saved defaults do not change|Disk preview basis|Read-only disk preview|Running thread loaded|Discovery sources & limitations|historical injection|does not prove|Variable name only|References are not changed automatically/;
+    assert.doesNotMatch(await page.locator(".config-workspace-provider-editor").innerText(), explanations);
+    assert.equal(await page.getByLabel("Provider for custom-model", { exact: true }).getAttribute("aria-invalid"), "true");
+    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    assert.equal(await page.getByLabel("Default provider", { exact: true }).getAttribute("aria-invalid"), "true");
+    assert.ok(await page.getByLabel("Default provider", { exact: true }).getAttribute("aria-describedby"));
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+    // An invalid draft (renamed provider still referenced) is never written.
+    await page.waitForTimeout(700);
+    assert.equal((await calls()).writes.length, 3);
+    await page.locator('[data-provider-id="second"] > button.config-provider-option').click();
+    await page.getByLabel("Display name", { exact: true }).fill("Second retained name");
+    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
+    await page.getByRole("button", { name: "Undo rename", exact: true }).click();
+    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
+    assert.equal(await page.getByLabel("Display name", { exact: true }).inputValue(), "Retained name");
+    assert.equal(await page.getByLabel("Provider ID / reference key", { exact: true }).inputValue(), "custom");
+
+    // Conflict keeps the draft and pauses saving until the user reloads.
+    await page.getByRole("tab", { name: "Config", exact: true }).click();
     await model.selectOption("draft-C");
-    await page.getByRole("tab", { name: "Application", exact: true }).click();
-    await page.getByRole("alertdialog").waitFor();
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    assert.equal(JSON.parse(await page.locator("output").innerText()).writes.length, 1);
     await page.getByRole("button", { name: "Toggle conflict", exact: true }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
     await page.locator(".config-workspace-conflict").waitFor();
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
-    await page.getByRole("button", { name: "保留草稿", exact: true }).waitFor();
-    assert.equal(await model.isDisabled(), true);
+    await page.getByRole("button", { name: "重新加载", exact: true }).waitFor();
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     assert.equal(await model.inputValue(), "draft-C");
     assert.equal(await model.isDisabled(), true);
     assert.equal(await page.getByRole("tab", { name: "Providers", exact: true }).isDisabled(), true);
-    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
     await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();
-    await page.getByRole("button", { name: "Reload and discard draft", exact: true }).click();
+    await page.getByRole("button", { name: "Reload", exact: true }).click();
     await page.getByText("Fixture read failed", { exact: true }).waitFor();
     assert.equal(await model.inputValue(), "draft-C");
     await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();
     await page.getByRole("button", { name: "Retry read", exact: true }).click();
-    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-C");
+    // The earlier `__inherit__` write removed `model`, so the reloaded baseline
+    // shows the inherited (unset) value rather than the stale draft.
+    await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "__inherit__");
     await page.getByRole("button", { name: "Toggle conflict", exact: true }).click();
 
+    // A write whose readback fails surfaces the retry-read action without re-writing.
     await model.selectOption("saved-C");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
     await page.getByRole("button", { name: "Retry read only", exact: true }).waitFor();
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
     await page.getByRole("button", { name: "仅重试读取", exact: true }).waitFor();
     await page.getByRole("button", { name: "Language English", exact: true }).click();
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    const beforeRetry = JSON.parse(await page.locator("output").innerText()).writes.length;
+    const beforeRetry = (await calls()).writes.length;
     await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();
     await page.getByRole("button", { name: "Retry read only", exact: true }).click();
     await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "saved-C");
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    assert.equal(JSON.parse(await page.locator("output").innerText()).writes.length, beforeRetry);
+    assert.equal((await calls()).writes.length, beforeRetry);
 
+    // Leaving the section right after an edit saves it before the section changes.
     await model.selectOption("section-save");
     await page.getByRole("tab", { name: "Compact", exact: true }).click();
-    await page.getByRole("alertdialog").waitFor();
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+s" : "Control+s");
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
     await page.getByText("Fixture compact preview", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
     assert.doesNotMatch(await page.locator(".config-workspace-resource").innerText(), /does not prove|Running thread Compact source|disk preview/);
+    assert.deepEqual((await calls()).writes.at(-1)!.fields, { model: "section-save" });
     await page.getByRole("tab", { name: "Config", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 750 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    const footer = await page.locator(".config-workspace-footer").boundingBox();
-    assert.ok(footer && footer.y >= 0 && footer.y + footer.height <= 750);
     const root = await page.locator(".config-workspace").boundingBox();
     assert.ok(root && root.width === 390);
+    // Closing the panel flushes the last edit and closes without a prompt.
     await model.selectOption("close-draft");
     await page.getByRole("button", { name: "Close Config", exact: true }).click();
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    assert.equal(await model.inputValue(), "close-draft");
-    await page.getByRole("button", { name: "Close Config", exact: true }).click();
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+s" : "Control+s");
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
     await page.getByText("Config closed", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+    assert.deepEqual((await calls()).writes.at(-1)!.fields, { model: "close-draft" });
     await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/configWorkspaceHarness.html?longResources=1`);
     for (const size of [{ width: 1000, height: 800 }, { width: 410, height: 750 }, { width: 390, height: 750 }]) {
       await page.setViewportSize(size);

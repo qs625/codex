@@ -27,6 +27,7 @@ const liveAddedModels: string[] = [];
 let failReads = false;
 let conflict = false;
 let finishWrite: (() => void) | null = null;
+let holdWrites = false;
 let delayNextRead = false;
 let finishRead: (() => void) | null = null;
 let delayNextResource = false;
@@ -73,6 +74,10 @@ const fixtureModels: RunModel[] = [
 const reads: ConfigWorkspaceReadParams[] = [];
 const saved = new Map<string, string>();
 const savedImageProviders = new Map<string, string | null>();
+const removedProviders = new Set<string>();
+const unsetModel = new Set<string>();
+const unsetModelProvider = new Set<string>();
+const providerRenames = new Map<string, { id?: string; name?: string }>();
 function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadResponse {
   const id = request.threadId ?? "none";
   const origin = { name: { type: "user" as const, file: "/home/config.toml", profile: null }, version: `version-${id}` };
@@ -89,7 +94,8 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
       unavailableReason: request.threadId ? null : "No thread selected." },
     target: { path: request.scope === "user" ? "/home/config.toml" : `/work/${id}/.morpheus/config.toml`,
       version: `version-${id}`, exists: true, identity: `target-${id}`, readonlyReason: null },
-    values: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom", model_reasoning_effort: "low",
+    values: unsetDefaults ? {} : { ...(unsetModel.has(id) ? {} : { model: saved.get(id) ?? `model-${id}` }),
+      ...(unsetModelProvider.has(id) ? {} : { model_provider: "custom" }), model_reasoning_effort: "low",
       ...(savedImageProviders.has(id) ? savedImageProviders.get(id) === null ? {} : { image_provider: savedImageProviders.get(id) } : imageProviderFixture ? { image_provider: "second" } : {}) },
     effectiveValues: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom",
       ...(imageProviderFixture ? { image_provider: "second" } : {}) },
@@ -116,7 +122,7 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
       ...liveAddedModels.map((model) => ({ index: null, model, provider: "second", source: "catalog" as const,
         catalogContextWindow: 128_000, catalogMaxContextWindow: 128_000, contextWindow: null, readonlyReason: null })),
       ...addedModels.map((entry, index) => ({ ...entry, index: index + 1, readonlyReason: null }))],
-    providers: [
+    providers: ([
       { id: "openai", name: "OpenAI", baseUrl: null, wireApi: null, envKey: null, origin: null, readonlyReason: "Built-in" },
       { id: "custom", name: "Custom Provider", baseUrl: "https://example.test/v1", wireApi: "responses",
         envKey: directKeyFixture ? legacyKeySource ? "FIXTURE_LEGACY_KEY_SOURCE" : null : "API_KEY", origin,
@@ -131,7 +137,10 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
       ] : []),
       { id: "advanced", name: "Advanced", baseUrl: "https://advanced.test/v1", wireApi: "chat_completions", envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file.", editableFields: ["name", "baseUrl", "wireApi"] },
       { id: "locked", name: "Locked", baseUrl: "https://locked.test/v1", wireApi: "azure_chat_completions", envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file.", editableFields: ["name", "baseUrl"] },
-    ],
+    ] as ConfigWorkspaceReadResponse["providers"]).filter((row) => !removedProviders.has(row.id)).map((row) => {
+      const rename = providerRenames.get(row.id);
+      return rename ? { ...row, id: rename.id ?? row.id, name: rename.name ?? row.name } : row;
+    }),
     compactPreview: compactSource === "error" ? null : {
       source: compactSource === "file" ? "userFile" : "builtIn",
       path: compactSource === "file" ? `/compact/${request.scope}/COMPACT.md` : null,
@@ -233,7 +242,7 @@ window.codexDesktop = {
   },
   writeWorkspaceConfig: async (params: ConfigWorkspaceWriteParams) => {
     writes.push(params);
-    await new Promise<void>((resolve) => { finishWrite = resolve; });
+    await new Promise<void>((resolve) => { finishWrite = resolve; if (!holdWrites) resolve(); });
     if (conflict) return { ok: false, error: { code: catalogRefresh ? "configValidationError" : "configVersionConflict", message: "Fixture conflict" } };
     if (directKeyFixture) for (const provider of params.providers) {
       if (provider.patch && Object.hasOwn(provider.patch, "apiKey")) {
@@ -245,8 +254,21 @@ window.codexDesktop = {
     if (catalogRefresh) for (const entry of params.models) {
       if (entry.index === null && !entry.remove) addedModels.push({ model: entry.model, provider: entry.provider });
     }
+    for (const change of params.providers) {
+      if (!change.originalId) continue;
+      if (!change.patch && change.value === null) removedProviders.add(change.originalId);
+      if (typeof change.patch?.name === "string") providerRenames.set(change.originalId, { ...providerRenames.get(change.originalId), name: change.patch.name });
+      if (change.value && change.value.id !== change.originalId) providerRenames.set(change.originalId, { ...providerRenames.get(change.originalId), id: change.value.id });
+    }
     const id = params.context.threadId ?? "none";
-    saved.set(id, String(params.fields.model ?? "inherited-model"));
+    if (Object.hasOwn(params.fields, "model")) {
+      if (typeof params.fields.model === "string") { saved.set(id, params.fields.model); unsetModel.delete(id); }
+      else { saved.delete(id); unsetModel.add(id); }
+    } else if (!saved.has(id)) saved.set(id, `model-${id}`);
+    if (Object.hasOwn(params.fields, "model_provider")) {
+      if (typeof params.fields.model_provider === "string") unsetModelProvider.delete(id);
+      else unsetModelProvider.add(id);
+    }
     if (Object.hasOwn(params.fields, "image_provider")) {
       savedImageProviders.set(id, typeof params.fields.image_provider === "string" ? params.fields.image_provider : null);
     }
@@ -286,6 +308,7 @@ function Harness() {
       }); }}>Account updated</button>
       <button onClick={() => { failReads = !failReads; }}>Toggle read failure</button>
       <button onClick={() => { conflict = !conflict; }}>Toggle conflict</button>
+      <button onClick={() => { holdWrites = !holdWrites; }}>Hold writes</button>
       <button onClick={() => { finishWrite?.(); finishWrite = null; }}>Complete write</button>
       <button onClick={() => { delayNextRead = true; }}>Delay next read</button>
       <button onClick={() => { finishRead?.(); finishRead = null; }}>Complete read</button>
@@ -356,6 +379,7 @@ function CatalogRefreshHarness() {
   return <>
     <button onClick={() => localeStore.setPreference("en")}>Language English</button>
     <button onClick={() => setPopup(true)}>Open project creation</button>
+    <button onClick={() => { holdWrites = !holdWrites; }}>Hold writes</button>
     <button onClick={() => { finishWrite?.(); finishWrite = null; }}>Complete write</button>
     <button onClick={() => { holdNextCatalog = true; }}>Hold next catalog</button>
     <button onClick={() => { finishCatalogRead?.(); finishCatalogRead = null; }}>Complete catalog read</button>

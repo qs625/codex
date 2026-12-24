@@ -34,10 +34,21 @@ test("successful provider model saves refresh an already open project popup with
     assert.ok(selected);
     await model.selectOption(selected);
     const control = await model.elementHandle();
+    let expectedWrites = 0;
+    async function waitWrites(count: number) {
+      for (let attempt = 0; attempt < 200; attempt++) {
+        await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
+        if (JSON.parse(await page.locator("output").innerText()).writes.length >= count) return;
+        await page.waitForTimeout(25);
+      }
+      throw new Error(`timed out waiting for ${count} automatic writes`);
+    }
     async function add(name: string, keepPickerDraft = false) {
+      // Edits save themselves after a short debounce: there is no Save button.
+      if (keepPickerDraft) await page.getByRole("button", { name: "Hold writes", exact: true }).click();
       await page.getByRole("button", { name: "Add model entry", exact: true }).click();
       await page.getByLabel("Model entry name", { exact: true }).last().fill(name);
-      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await waitWrites(++expectedWrites);
       if (keepPickerDraft) {
         await page.getByRole("button", { name: "Hold next catalog", exact: true }).click();
         await page.getByRole("region", { name: "Run picker fixture" }).locator(".run-config-trigger").click();
@@ -48,12 +59,15 @@ test("successful provider model saves refresh an already open project popup with
       if (keepPickerDraft) {
         await page.waitForFunction(() => document.querySelector(".run-config-trigger")?.matches(":disabled"));
         await page.getByRole("button", { name: "Complete catalog read", exact: true }).evaluate(node => (node as HTMLButtonElement).click());
+        // Programmatic click so the open picker is not dismissed by an outside pointerdown.
+        await page.getByRole("button", { name: "Hold writes", exact: true }).evaluate(node => (node as HTMLButtonElement).click());
       }
     }
     await add("r331-added-model", true);
     await model.locator("option").filter({ hasText: "r331-added-model" }).waitFor({ state: "attached" });
     assert.equal(await model.inputValue(), selected);
     assert.equal(await control!.evaluate(node => node.isConnected), true);
+    assert.equal(await page.getByRole("dialog").count(), 1);
     assert.equal(await page.getByRole("dialog").getByRole("radio", {
       name: "custom · discovered-model · custom", exact: true,
     }).getAttribute("aria-checked"), "true");
@@ -70,8 +84,12 @@ test("successful provider model saves refresh an already open project popup with
     assert.equal(JSON.parse(await page.locator("output").innerText()).catalogReads, 2);
     await page.getByRole("button", { name: "Toggle conflict", exact: true }).click();
     await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
+    // Retrying the rejected edit: the failed draft is still in place, so any
+    // further edit triggers the next automatic write.
+    const rejected = page.getByLabel("Model entry name", { exact: true }).last();
+    await rejected.fill("");
+    await rejected.fill("r331-rejected-model");
+    await waitWrites(++expectedWrites);
     await model.locator("option").filter({ hasText: "r331-rejected-model" }).waitFor({ state: "attached" });
     assert.equal(await model.inputValue(), selected);
     const output = process.env.R331_OUTPUT;

@@ -4,7 +4,7 @@ import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
   buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, isValidProviderBaseUrl, modelRowDraft, newModelKey,
   effectiveContextOverride, mergeCatalogRefresh, modelCatalogSignature, normalizeProviderFieldValue, parseNonNegativeIntegerInput, providerFields, retryFieldErrors,
-  snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
+  pruneDraft, snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
 
 function snapshot(): ConfigWorkspaceReadResponse {
@@ -483,4 +483,73 @@ test("a catalog default context window is never an override and is cleared on sa
   assert.deepEqual(buildWorkspaceWrite("user", original, cleared)!.catalogModels, [
     { provider: "traex", model: "DeepSeek-V4.1-Flash-1214", contextWindow: null },
   ]);
+});
+
+test("pruneDraft drops what a readback already reflects and keeps in-flight edits addressable", () => {
+  const before = snapshot();
+  const after = structuredClone(before);
+  after.values = { model: "new-model", model_provider: "one" };
+  after.providers[0] = { ...after.providers[0]!, name: "One renamed" };
+  after.modelOptions = [{ index: 0, model: "catalog", provider: "one", readonlyReason: null }];
+  const draft = emptyConfigDraft();
+  draft.fields.model = "new-model";
+  draft.fields.model_provider = "one";
+  draft.providers.one = { originalId: "one", value: { ...providerFields(after.providers[0]!), name: "One renamed" } };
+  const pruned = pruneDraft(before, after, draft, draft);
+  // Everything the readback already contains is pruned: no repeat write.
+  assert.deepEqual(pruned, emptyConfigDraft());
+  assert.equal(buildWorkspaceWrite("user", after, pruned), null);
+
+  // An in-flight edit made after the write stays in the draft.
+  const later = structuredClone(draft);
+  later.fields.model = "typed-during-write";
+  later.providers.one = { originalId: "one", value: { ...providerFields(after.providers[0]!), name: "Typed during write" } };
+  const kept = pruneDraft(before, after, later, draft);
+  assert.deepEqual(kept.fields, { model: "typed-during-write" });
+  assert.deepEqual(kept.providers["provider:one"], { originalId: "one", value: { ...providerFields(after.providers[0]!), name: "Typed during write" } });
+
+  // A provider removed while the readback has not caught up stays queued.
+  const removed = emptyConfigDraft();
+  removed.providers.one = { originalId: "one", value: null };
+  assert.deepEqual(pruneDraft(before, after, removed, removed).providers, { one: { originalId: "one", value: null } });
+
+  // A patch equal to what was written is dropped; a newer field edit survives.
+  const patched = emptyConfigDraft();
+  patched.providers.one = { originalId: "one", value: null, patch: { name: "One renamed" } };
+  assert.deepEqual(pruneDraft(before, before, patched, patched).providers, {});
+  const patchedLater = emptyConfigDraft();
+  patchedLater.providers.one = { originalId: "one", value: null, patch: { name: "One renamed", apiKey: "fixture-key" } };
+  assert.deepEqual(pruneDraft(before, before, patchedLater, patched).providers.one?.patch, { apiKey: "fixture-key" });
+
+  // A renamed provider keeps its draft keyed to the new readback id and is
+  // dropped once the readback already carries the new id.
+  const renamed = emptyConfigDraft();
+  renamed.providers["provider:one"] = { originalId: "one", value: { ...providerFields(before.providers[0]!), id: "renamed" } };
+  const renamedRead = structuredClone(before);
+  renamedRead.providers[0] = { ...renamedRead.providers[0]!, id: "renamed" };
+  assert.deepEqual(pruneDraft(before, renamedRead, renamed, renamed).providers, {});
+  assert.deepEqual(pruneDraft(before, before, renamed, renamed).providers, renamed.providers);
+
+  // A new manual model row moves from `new-model:` to its new `model:` slot and
+  // is dropped when the readback matches it exactly.
+  const added = emptyConfigDraft();
+  added.models[newModelKey(1)] = { index: null, model: "fresh", provider: "one", remove: false, contextWindow: "64000" };
+  const addedRead = structuredClone(before);
+  addedRead.modelOptions.push({ index: 1, model: "fresh", provider: "one", contextWindow: 64_000, readonlyReason: null });
+  const moved = pruneDraft(before, addedRead, added, added);
+  assert.deepEqual(moved.models, {});
+  const edited = emptyConfigDraft();
+  edited.models[newModelKey(1)] = { index: null, model: "fresh", provider: "one", remove: false, contextWindow: "32000" };
+  const movedEdit = pruneDraft(before, addedRead, edited, added);
+  assert.deepEqual(Object.keys(movedEdit.models), [snapshotModelKey(1)]);
+  assert.equal(movedEdit.models[snapshotModelKey(1)]?.contextWindow, "32000");
+
+  // An existing row's context edit survives when the readback has not applied it.
+  const context = emptyConfigDraft();
+  context.models[snapshotModelKey(0)] = { ...modelRowDraft(before.modelOptions[0]!), contextWindow: "32000" };
+  const contextKept = pruneDraft(before, before, context, context);
+  assert.equal(contextKept.models[snapshotModelKey(0)]?.contextWindow, "32000");
+  const contextRead = structuredClone(before);
+  contextRead.modelOptions[0] = { ...contextRead.modelOptions[0]!, contextWindow: 32_000 };
+  assert.deepEqual(pruneDraft(before, contextRead, context, context).models, {});
 });

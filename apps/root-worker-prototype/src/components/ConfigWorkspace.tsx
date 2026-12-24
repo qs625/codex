@@ -9,7 +9,7 @@ import type {
 import {
   buildWorkspaceWrite, canRemoveProvider, draftProviderChoices, emptyConfigDraft, fieldDraftValue, fieldFallbackValue,
   isCatalogRow, isOwnedProvider, isValidProviderBaseUrl, mergeCatalogRefresh, modelCatalogSignature, modelRowDraft, newModelKey, providerFields, snapshotModelKey,
-  sourceFile, sourceLabel, validateWorkspaceDraft,
+  pruneDraft, sourceFile, sourceLabel, validateWorkspaceDraft,
   workspaceReferenceErrors, type ConfigDraft,
   workspaceModelChoices,
   PROVIDER_RETRY_FIELDS, PROVIDER_RETRY_DEFAULTS, retryFieldErrors, retryInputValue,
@@ -20,11 +20,11 @@ import { formatTokenCount } from "../lib/shared";
 import { ConfigResources } from "./ConfigResources";
 import { ConfigAccount } from "./ConfigAccount";
 import { SettingsPanel } from "./SettingsPanel";
-import { CopyIcon, OpenIcon, PlusIcon, RefreshIcon, TrashIcon, XIcon } from "./icons";
+import { OpenIcon, PlusIcon, RefreshIcon, TrashIcon, XIcon } from "./icons";
 import "./ConfigWorkspace.css";
 
 type Section = "account" | "config" | "providers" | "instructions" | "compact" | "skills" | "application";
-type Phase = "loading" | "ready" | "saving" | "readError" | "savedNeedsRead";
+type Phase = "loading" | "ready" | "readError" | "savedNeedsRead";
 type Navigation =
   | { kind: "context"; scope: ConfigWorkspaceScope }
   | { kind: "section"; section: Section }
@@ -88,7 +88,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const [section, setSection] = useState<Section>(initialSection);
   const sectionRef = useRef(section);
   sectionRef.current = section;
-  const [pending, setPendingState] = useState<Navigation | null>(null);
   const [editor, setEditor] = useState<string | null>(null);
   const [providerTarget, setProviderTarget] = useState<HTMLDivElement | null>(null);
   const [applicationTarget, setApplicationTarget] = useState<HTMLDivElement | null>(null);
@@ -140,21 +139,22 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const scopeRef = useRef(scope);
   const selectedRef = useRef(props.selectedThreadId);
   selectedRef.current = props.selectedThreadId;
-  const pendingRef = useRef(pending);
   const conflictRef = useRef(conflict);
   conflictRef.current = conflict;
   const requestRef = useRef<ConfigWorkspaceReadParams>({ threadId: props.selectedThreadId, scope });
   const lastReadRef = useRef(requestRef.current);
   const sequence = useRef(0);
   const catalogRefreshSequence = useRef(0);
-  const operation = useRef(false);
   const nextRow = useRef(0);
   const afterLoad = useRef<Navigation | null>(null);
-  const afterSavedRead = useRef<Navigation | null>(null);
-  const cancelButton = useRef<HTMLButtonElement>(null);
-  const previousFocus = useRef<HTMLElement | null>(null);
-  const errorSummary = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
+  const autosaveTimer = useRef<number | null>(null);
+  const writeChain = useRef<Promise<void>>(Promise.resolve());
+  const savingRef = useRef(false);
+  const immediateAutosave = useRef(false);
+  const syncedDraft = useRef<ConfigDraft | null>(null);
+  const lastWrittenDraft = useRef<ConfigDraft | null>(null);
+  const lastWrittenParams = useRef<string | null>(null);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 0) <= 640));
     if (root.current) observer.observe(root.current);
@@ -163,14 +163,22 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
 
   function setPhase(value: Phase) { phaseRef.current = value; setPhaseState(value); }
   function setDraft(value: ConfigDraft) { draftRef.current = value; setDraftState(value); }
-  function setPending(value: Navigation | null) { pendingRef.current = value; setPendingState(value); }
-  function applySnapshot(value: ConfigWorkspaceReadResponse, request: ConfigWorkspaceReadParams) {
+  /// Record an edit and let the debounced autosave pick it up (the effect on
+  /// `draft` schedules it; discrete actions pass `immediate`).
+  function editDraft(value: ConfigDraft, immediate = false) {
+    setDraft(value);
+    immediateAutosave.current = immediate;
+  }
+  function applySnapshot(value: ConfigWorkspaceReadResponse, request: ConfigWorkspaceReadParams, nextDraft?: ConfigDraft) {
     // Any full snapshot read supersedes a silent catalog re-read in flight.
     catalogRefreshSequence.current += 1;
+    const before = draftRef.current;
     setEditor((selected) => {
-      const change = selected ? draftRef.current.providers[selected] : null;
-      const id = change?.value?.id;
+      const change = selected ? before.providers[selected] : null;
+      const id = change?.value?.id ?? change?.originalId;
       if (id && value.providers.some((row) => row.id === id && isOwnedProvider(value, row))) return `provider:${id}`;
+      // A still-unsaved new provider keeps its draft selection across a readback.
+      if (selected && change?.value) return selected;
       if (selected && value.providers.some((row) => providerSelectionKey(value, row) === selected)) return selected;
       const first = value.providers[0];
       return first ? providerSelectionKey(value, first) : null;
@@ -178,14 +186,13 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     snapshotRef.current = value; setSnapshot(value);
     requestRef.current = request;
     scopeRef.current = request.scope; setScope(request.scope); persist("scope", request.scope);
-    setDraft(emptyConfigDraft());
+    // The draft just came from a snapshot readback, not from a user edit: do
+    // not treat it as a new change to write back.
+    const synced = nextDraft ?? emptyConfigDraft();
+    syncedDraft.current = synced;
+    setDraft(synced);
     setConflict(false); conflictRef.current = false;
     setShowValidation(false);
-  }
-  function dirtyNow() {
-    return snapshotRef.current
-      ? Boolean(buildWorkspaceWrite(scopeRef.current, snapshotRef.current, draftRef.current))
-      : false;
   }
 
   function addProvider() {
@@ -231,23 +238,27 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     }
   }
   function continueNavigation(nav: Navigation | null) {
-    setPending(null);
-    if (nav?.kind === "close") { finishNavigation(nav); return; }
     const desiredScope = nav?.kind === "context" ? nav.scope
       : nav?.kind === "section" && nav.section === "providers" ? "user" : scopeRef.current;
     const latest = { threadId: selectedRef.current, scope: desiredScope };
-    if (phaseRef.current === "loading" || !snapshotRef.current
+    const needsLoad = phaseRef.current === "loading" || !snapshotRef.current
       || latest.threadId !== lastReadRef.current.threadId || latest.scope !== lastReadRef.current.scope
-      || latest.threadId !== requestRef.current.threadId || latest.scope !== requestRef.current.scope) {
-      void load(latest, nav ?? undefined);
-    } else finishNavigation(nav);
+      || latest.threadId !== requestRef.current.threadId || latest.scope !== requestRef.current.scope;
+    // Any pending or in-flight automatic write settles before navigating, so
+    // leaving a section, scope or the panel never drops the last edit.
+    void flushPending().then(() => {
+      if (nav?.kind === "close") { finishNavigation(nav); return; }
+      if (conflictRef.current) return;
+      if (needsLoad) void load(latest, nav ?? undefined);
+      else finishNavigation(nav);
+    });
   }
   function navigate(nav: Navigation) {
     if (nav.kind === "section" && nav.section === "account") {
       finishNavigation(nav);
       return;
     }
-    if (operation.current || phaseRef.current === "savedNeedsRead" || pendingRef.current) return;
+    if (phaseRef.current === "savedNeedsRead") return;
     if (sectionRef.current === "account" && !snapshotRef.current && nav.kind === "section") {
       finishNavigation(nav);
       const desiredScope = nav.section === "providers" ? "user" : scopeRef.current;
@@ -270,64 +281,93 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       if (!conflictRef.current) finishNavigation(nav);
       return;
     }
-    if (dirtyNow()) {
-      previousFocus.current = document.activeElement instanceof HTMLElement
-        && root.current?.contains(document.activeElement) ? document.activeElement : null;
-      setPending(nav);
-      return;
-    }
     continueNavigation(nav);
   }
-  const actions = useRef({ navigate, save: () => {} });
+  const actions = useRef({ navigate });
   actions.current.navigate = navigate;
 
-  async function finishSavedRead(nav: Navigation | null) {
+  /// Re-read the baseline after an automatic write and keep whatever the user
+  /// edited while the write was in flight (never drop a keystroke).
+  async function finishSavedRead() {
     const bound = requestRef.current;
+    const previous = snapshotRef.current;
     const response = await window.codexDesktop.readWorkspaceConfig(bound);
-    applySnapshot(response, bound);
+    const currentDraft = draftRef.current;
+    const pruned = previous ? pruneDraft(previous, response, currentDraft, lastWrittenDraft.current) : emptyConfigDraft();
+    const writtenDraft = lastWrittenDraft.current;
+    lastWrittenDraft.current = null;
+    applySnapshot(response, bound, pruned);
     setPhase("ready");
-    continueNavigation(nav ?? { kind: "context", scope: bound.scope });
+    if (currentDraft !== writtenDraft && buildWorkspaceWrite(scopeRef.current, response, pruned)) scheduleAutosave();
   }
-  async function save(nav: Navigation | null = null) {
+
+  /// One automatic write + readback. Runs inside `writeChain` so writes are
+  /// serialized and always see the latest draft at execution time.
+  async function autosaveOnce() {
     const current = snapshotRef.current;
-    if (operation.current || phaseRef.current !== "ready" || conflictRef.current || !current?.target || current.target.readonlyReason) return;
-    const errors = validateWorkspaceDraft(current, draftRef.current);
-    if (errors.length) { setShowValidation(true); errorSummary.current?.focus(); return; }
-    const params = buildWorkspaceWrite(scopeRef.current, current, draftRef.current);
+    if (!current || !current.target || current.target.readonlyReason) return;
+    if (phaseRef.current !== "ready" || conflictRef.current) return;
+    const draft = draftRef.current;
+    const errors = validateWorkspaceDraft(current, draft);
+    if (errors.length) { setShowValidation(true); return; }
+    const params = buildWorkspaceWrite(scopeRef.current, current, draft);
     if (!params) return;
-    operation.current = true;
-    ++sequence.current;
-    setPhase("saving"); setError(null); setNotice(null);
+    // A readback that has not caught up with the write we just made must not
+    // trigger an identical write again.
+    if (JSON.stringify(params) === lastWrittenParams.current) return;
+    const previous = current;
+    const draftAtWrite = draft;
+    const bound = requestRef.current;
+    savingRef.current = true;
+    setError(null); setNotice(null);
     let written = false;
     try {
       const result = await window.codexDesktop.writeWorkspaceConfig(params);
       if (!result.ok) {
-        setPending(null);
         if (result.error.code === "configVersionConflict") {
           setConflict(true); conflictRef.current = true;
         }
-        setError(result.error.message); setPhase("ready");
+        setError(result.error.message);
         return;
       }
       written = true;
+      lastWrittenParams.current = JSON.stringify(params);
       props.onSaved?.();
-      const selectedId = editor ? draftRef.current.providers[editor]?.value?.id : null;
-      if (selectedId) setEditor(`provider:${selectedId}`);
-      setDraft(emptyConfigDraft()); setPending(null);
-      const savedPath = result.response.filePath;
-      setNotice(() => () => configT("savedTarget", { path: savedPath }));
-      afterSavedRead.current = nav;
-      await finishSavedRead(nav);
-      afterSavedRead.current = null;
+      setNotice(() => () => configT("savedTarget", { path: result.response.filePath }));
+      lastWrittenDraft.current = draftAtWrite;
+      const response = await window.codexDesktop.readWorkspaceConfig(bound);
+      const latestDraft = draftRef.current;
+      const pruned = pruneDraft(previous, response, latestDraft, draftAtWrite);
+      lastWrittenDraft.current = null;
+      applySnapshot(response, bound, pruned);
+      // Only keep saving when the user changed something while the write was
+      // in flight; a clean readback must not schedule another write.
+      if (latestDraft !== draftAtWrite && buildWorkspaceWrite(scopeRef.current, response, pruned)) scheduleAutosave();
     } catch (failure) {
-      setPending(null);
       if (written) {
         setPhase("savedNeedsRead");
         setError(() => () => configT("savedButThePreviewCouldNotBeUpdatedRetryTheReadTheWriteWillNotBeRepeated"));
-      } else { setPhase("ready"); setError(() => message(failure)); }
-    } finally { operation.current = false; }
+      } else setError(() => message(failure));
+    } finally { savingRef.current = false; }
   }
-  actions.current.save = () => { void save(pendingRef.current); };
+  function queueAutosave() {
+    writeChain.current = writeChain.current.then(() => autosaveOnce());
+    return writeChain.current;
+  }
+  /// Debounced automatic save: typing waits for a short pause, discrete actions
+  /// (delete / clear key) call this with `0` to write immediately.
+  function scheduleAutosave(delay = 500) {
+    if (autosaveTimer.current != null) window.clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = window.setTimeout(() => { autosaveTimer.current = null; void queueAutosave(); }, delay);
+  }
+  function flushPending() {
+    if (autosaveTimer.current != null) {
+      window.clearTimeout(autosaveTimer.current);
+      autosaveTimer.current = null;
+      void queueAutosave();
+    }
+    return writeChain.current;
+  }
 
   useImperativeHandle(ref, () => ({
     requestClose: () => actions.current.navigate({ kind: "close" }),
@@ -336,11 +376,11 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   useEffect(() => {
     if (initialSection() === "account") {
       setPhase("ready");
-      return () => { ++sequence.current; };
+      return () => { ++sequence.current; if (autosaveTimer.current != null) window.clearTimeout(autosaveTimer.current); };
     }
     const request = { threadId: selectedRef.current, scope: scopeRef.current };
     void load(request);
-    return () => { ++sequence.current; };
+    return () => { ++sequence.current; if (autosaveTimer.current != null) window.clearTimeout(autosaveTimer.current); };
   }, []);
   const previousSelected = useRef(props.selectedThreadId);
   useEffect(() => {
@@ -360,7 +400,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     // `model/list` refreshed (cache watcher or save). Re-read the workspace
     // snapshot quietly and fold the fresh provider catalogs into place: never
     // touch the draft, never show loading, and keep the old rows on failure.
-    if (phase !== "ready" || operation.current || pendingRef.current) return;
+    if (phase !== "ready" || savingRef.current) return;
     previousModels.current = signature;
     const request = requestRef.current;
     const token = ++catalogRefreshSequence.current;
@@ -374,27 +414,13 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       snapshotRef.current = merged;
       setSnapshot(merged);
     }).catch(() => {});
-  }, [props.models, phase, pending]);
-  useEffect(() => { if (pending) cancelButton.current?.focus(); }, [pending]);
-  useEffect(() => {
-    if (!props.isActive) return;
-    function key(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault(); actions.current.save();
-      }
-    }
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [props.isActive]);
+  }, [props.models, phase]);
 
   const write = snapshot ? buildWorkspaceWrite(scope, snapshot, draft) : null;
   const choices = snapshot ? draftProviderChoices(snapshot, draft) : new Map<string, string>();
   const errors = snapshot ? validateWorkspaceDraft(snapshot, draft, choices) : [];
-  const busy = phase === "saving" || phase === "loading" || phase === "savedNeedsRead";
-  const editable = phase === "ready" && !pending && !conflict && Boolean(snapshot?.target) && !snapshot?.target?.readonlyReason;
-  const canSubmit = phase === "ready" && Boolean(snapshot?.target) && !snapshot?.target?.readonlyReason
-    && Boolean(write) && !conflict && errors.length === 0;
-  const canSave = editable && canSubmit;
+  const busy = phase === "loading" || phase === "savedNeedsRead";
+  const editable = phase === "ready" && !conflict && Boolean(snapshot?.target) && !snapshot?.target?.readonlyReason;
   const references = snapshot ? workspaceReferenceErrors(snapshot, draft, choices) : [];
   const boundThread = snapshot?.context.threadId ?? null;
   const detached = Boolean(snapshot) && boundThread !== props.selectedThreadId;
@@ -402,16 +428,21 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   useEffect(() => {
     const cleared = wasDirty.current && !write;
     wasDirty.current = Boolean(write);
-    if (cleared && detached && phaseRef.current === "ready" && !operation.current && !pendingRef.current) {
+    if (cleared && detached && phaseRef.current === "ready" && !savingRef.current) {
       continueNavigation({ kind: "context", scope: scopeRef.current });
     }
-  }, [Boolean(write), detached, phase, pending]);
+  }, [Boolean(write), detached, phase]);
+  // Any draft change (after the initial load) schedules a debounced automatic
+  // write. Validation runs inside the write so an invalid draft simply keeps
+  // its inline errors and never reaches the config file.
   useEffect(() => {
-    if (props.isActive && showValidation) errorSummary.current?.focus();
-  }, [showValidation, props.isActive]);
-  useEffect(() => {
-    if (section === "account") setPending(null);
-  }, [section]);
+    if (draft === syncedDraft.current) return;
+    const immediate = immediateAutosave.current;
+    immediateAutosave.current = false;
+    if (phase !== "ready" || conflict || !snapshot?.target || snapshot.target.readonlyReason) return;
+    if (!write && !Object.keys(draft.fields).length && !Object.keys(draft.providers).length && !Object.keys(draft.models).length) return;
+    scheduleAutosave(immediate ? 0 : 500);
+  }, [draft, phase, conflict, snapshot?.target?.path, snapshot?.target?.readonlyReason]);
   const editorChange = editor ? draft.providers[editor] : null;
   const editorOriginal = snapshot?.providers.find((row) => providerSelectionKey(snapshot, row) === editor) ?? null;
   const isRetryField = (key: string): key is ProviderRetryField =>
@@ -467,44 +498,29 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     if (!Object.keys(patch).length && editorOriginal && !editorOriginal.editableFields?.includes("id")) {
       const providers = { ...draft.providers };
       delete providers[editor];
-      setDraft({ ...draft, providers });
+      editDraft({ ...draft, providers }, value === null);
       return;
     }
-    setDraft({ ...draft, providers: { ...draft.providers, [editor]: {
+    editDraft({ ...draft, providers: { ...draft.providers, [editor]: {
       originalId: editorChange?.originalId ?? editorOriginal?.id ?? null,
       value: editorChange?.value ?? (!editorOriginal || editorOriginal.editableFields?.includes("id") ? editorValue : null),
       ...(Object.keys(patch).length ? { patch } : {}),
-    } } });
+    } } }, value === null);
   }
   function changeField(key: string, value: JsonConfigValue) {
     setDraft({ ...draftRef.current, fields: { ...draftRef.current.fields, [key]: value } });
     setNotice(null);
   }
-  function cancelNavigation() {
-    setPending(null);
-    if (props.isActive && previousFocus.current?.isConnected) previousFocus.current.focus();
-  }
-  function discardDraft() {
-    setDraft(emptyConfigDraft());
-    if (editor?.startsWith("new:")) {
-      const first = snapshotRef.current?.providers[0];
-      setEditor(first && snapshotRef.current ? providerSelectionKey(snapshotRef.current, first) : null);
-    }
-  }
   async function reloadDiscard() {
-    if (operation.current) return;
+    await flushPending();
     await load(requestRef.current);
   }
   async function retrySavedRead() {
-    if (operation.current) return;
-    operation.current = true; setPhase("saving"); setError(null);
-    try { await finishSavedRead(afterSavedRead.current); afterSavedRead.current = null; }
+    if (savingRef.current) return;
+    savingRef.current = true; setError(null);
+    try { await finishSavedRead(); }
     catch { setPhase("savedNeedsRead"); setError(() => () => configT("savedPreviewIsStillUnavailableRetryTheRead")); }
-    finally { operation.current = false; }
-  }
-  async function copy(text: string) {
-    try { await navigator.clipboard.writeText(text); setNotice(() => () => configT("copied")); }
-    catch { setError(() => () => configT("couldNotCopySelectTheTextAndCopyItManually")); }
+    finally { savingRef.current = false; }
   }
 
   function undoRename(key: string) {
@@ -577,7 +593,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       <div className="config-provider-source"><span>{editorOriginal ? sourceLabel(editorOriginal.origin) : configT("newProvider")}
         {sourceFile(editorOriginal?.origin) && <> · {sourceFile(editorOriginal?.origin)!.split("/").at(-1)}</>}</span>
         {sourceFile(editorOriginal?.origin) && <button type="button" className="config-open-file" title={configT("openSourceFile")} aria-label={configT("openSourceFile")}
-          disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(sourceFile(editorOriginal?.origin)!)}><OpenIcon /></button>}
+          disabled={conflict} onClick={() => props.onOpenFile(sourceFile(editorOriginal?.origin)!)}><OpenIcon /></button>}
       </div>
       <div className="config-provider-detail-actions">
         {editor.startsWith("new:") && <button type="button" className="config-open-file" title={configT("discardNewProvider")} aria-label={configT("discardNewProvider")}
@@ -705,7 +721,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
               {badge && <span className="config-provider-badge config-provider-badge-catalog">{badge}</span>}
             </div>
             : <input id={modelNameId} aria-label={configT("modelEntryName")} value={value.model}
-              onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, model: event.target.value } } })} />}
+              onChange={(event) => editDraft({ ...draft, models: { ...draft.models, [key]: { ...value, model: event.target.value } } })} />}
         </div>
         <div className="config-provider-model-cell">
           <div className="config-provider-model-label-row">
@@ -717,17 +733,21 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             aria-describedby={contextError ? contextErrorId : undefined}
             placeholder={contextPlaceholder}
             value={value.contextWindow ?? ""}
-            onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, contextWindow: event.target.value } } })} />
+            onChange={(event) => editDraft({ ...draft, models: { ...draft.models, [key]: { ...value, contextWindow: event.target.value } } })} />
           {contextError && <small className="config-field-error" id={contextErrorId} role="alert">{contextError}</small>}
         </div>
         <div className="config-provider-model-actions">
-          {removable && <button type="button" className="config-open-file" title={configT(value.remove ? "undoRemoval" : "remove")} aria-label={configT(value.remove ? "undoRemoval" : "remove")}
-            onClick={() => { const models = { ...draft.models }; if (!original) delete models[key]; else models[key] = { ...value, remove: !value.remove }; setDraft({ ...draft, models }); }}>
-            {value.remove ? <RefreshIcon /> : <TrashIcon />}</button>}
+          {removable && <button type="button" className="config-open-file" title={configT("remove")} aria-label={configT("remove")}
+            onClick={() => {
+              const models = { ...draft.models };
+              // Removing a row writes immediately; a draft-only row is dropped locally.
+              if (!original) { delete models[key]; editDraft({ ...draft, models }); }
+              else editDraft({ ...draft, models: { ...models, [key]: { ...value, remove: true } } }, true);
+            }}><TrashIcon /></button>}
         </div>
         {!catalogAware && !choices.has(value.provider) && <select id={`config-model-provider-${key}`} aria-label={configT("providerForModel", { model: value.model || configT("newModel") })}
           value={value.provider} aria-invalid={!choices.has(value.provider)} aria-describedby={references.find((item) => item.target === `config-model-provider-${key}`)?.id} onChange={(event) =>
-            setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, provider: event.target.value } } })}>
+            editDraft({ ...draft, models: { ...draft.models, [key]: { ...value, provider: event.target.value } } })}>
           {!choices.has(value.provider) && <option value={value.provider}>{value.provider || configT("chooseProvider")} {configT("missing")}</option>}
           {[...choices].map(([id, name]) => <option key={id} value={id}>{name} · {id}</option>)}
         </select>}
@@ -801,8 +821,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       (event.currentTarget.querySelector(`[data-scope="${next}"]`) as HTMLButtonElement)?.focus();
       navigate({ kind: "context", scope: next });
     }}>
-      <button type="button" role="tab" data-scope="user" aria-controls="config-section-panel" aria-selected={scope === "user"} disabled={busy || Boolean(pending) || conflict} onClick={() => navigate({ kind: "context", scope: "user" })}>{configT("userDefaults")}</button>
-      <button type="button" role="tab" data-scope="thread" aria-controls="config-section-panel" aria-selected={scope === "thread"} disabled={busy || Boolean(pending) || conflict || !props.selectedThreadId} onClick={() => navigate({ kind: "context", scope: "thread" })}>{configT("currentThreadContext")}</button>
+      <button type="button" role="tab" data-scope="user" aria-controls="config-section-panel" aria-selected={scope === "user"} disabled={busy || conflict} onClick={() => navigate({ kind: "context", scope: "user" })}>{configT("userDefaults")}</button>
+      <button type="button" role="tab" data-scope="thread" aria-controls="config-section-panel" aria-selected={scope === "thread"} disabled={busy || conflict || !props.selectedThreadId} onClick={() => navigate({ kind: "context", scope: "thread" })}>{configT("currentThreadContext")}</button>
     </div>}
     <aside className="config-workspace-nav">
       <div role="tablist" aria-label={configT("configurationSections")} aria-orientation={narrow ? "horizontal" : "vertical"} onKeyDown={(event) => {
@@ -813,7 +833,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         (event.currentTarget.querySelector(`[data-section="${next}"]`) as HTMLButtonElement | null)?.focus();
         navigate({ kind: "section", section: next });
       }}>
-        {sections.map((item) => <button key={item} id={`config-section-${item}`} aria-controls="config-section-panel" data-section={item} type="button" role="tab" aria-selected={section === item} tabIndex={section === item ? 0 : -1} disabled={item !== "account" && (busy || Boolean(pending) || conflict)} onClick={() => navigate({ kind: "section", section: item })}>{sectionLabel[item]}</button>)}
+        {sections.map((item) => <button key={item} id={`config-section-${item}`} aria-controls="config-section-panel" data-section={item} type="button" role="tab" aria-selected={section === item} tabIndex={section === item ? 0 : -1} disabled={item !== "account" && (busy || conflict)} onClick={() => navigate({ kind: "section", section: item })}>{sectionLabel[item]}</button>)}
       </div>
     </aside>
     <div className="config-workspace-body">
@@ -827,30 +847,19 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         {section === "account" && <ConfigAccount />}
         {section === "config" && <>
           <h2>{scope === "user" ? configT("userConfig") : configT("currentThreadConfigurationContext")}</h2>
-          {snapshot?.target && <div className="config-workspace-target"><span>{configT("target")} {snapshot.target.path} {configT("sharedFile")}</span>{snapshot.target.exists && <button type="button" className="config-link" disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(snapshot.target!.path)}>{configT("openSourceFile")}</button>}</div>}
+          {snapshot?.target && <div className="config-workspace-target"><span>{configT("target")} {snapshot.target.path} {configT("sharedFile")}</span>{snapshot.target.exists && <button type="button" className="config-link" disabled={conflict} onClick={() => props.onOpenFile(snapshot.target!.path)}>{configT("openSourceFile")}</button>}</div>}
         </>}
-        {section !== "account" && busy && <p role="status">{phase === "saving" ? configT("savingReadingBackTheOriginalTarget") : phase === "savedNeedsRead" ? configT("savedPreviewUnavailable") : configT("loadingConfiguration", { target: lastReadRef.current.threadId ?? configT("userDefaults") })}</p>}
+        {section !== "account" && busy && <p role="status">{phase === "savedNeedsRead" ? configT("savedPreviewUnavailable") : configT("loadingConfiguration", { target: lastReadRef.current.threadId ?? configT("userDefaults") })}</p>}
         {section !== "account" && notice && <p className="config-workspace-notice" role="status">{notice()}</p>}
-        {section !== "account" && error && <div className="config-workspace-error" role="alert" ref={errorSummary} tabIndex={-1}>{typeof error === "function" ? error() : error}</div>}
+        {section !== "account" && error && <div className="config-workspace-error" role="alert" tabIndex={-1}>{typeof error === "function" ? error() : error}</div>}
         {section !== "account" && phase === "readError" && <button type="button" className="config-open-file" title={configT("retryRead")} aria-label={configT("retryRead")} onClick={() => void load(lastReadRef.current)}><RefreshIcon /></button>}
         {section !== "account" && phase === "savedNeedsRead" && <button type="button" className="config-open-file" title={configT("retryReadOnly")} aria-label={configT("retryReadOnly")} onClick={() => void retrySavedRead()}><RefreshIcon /></button>}
         {section !== "account" && conflict && <div className="config-workspace-conflict" role="alert">
           <strong>{configT("theConfigurationChangedYourDraftAndOriginalVersionAreKept")}</strong>
           <p>{configT("saveIsBlockedReloadAndDiscardTheDraftToUseTheNewBaseline")}</p>
-          <button type="button" onClick={() => setError(null)}>{configT("keepDraft")}</button>
           <button type="button" disabled={busy} onClick={() => void reloadDiscard()}>{configT("reloadAndDiscardDraft")}</button>
-          <button type="button" className="config-open-file" title={configT("copyDraft")} aria-label={configT("copyDraft")} onClick={() => void copy(JSON.stringify({ fields: write?.fields ?? {}, providers: write?.providers ?? [], models: write?.models ?? [] }, null, 2))}><CopyIcon /></button>
         </div>}
-        {pending && <div className="config-workspace-decision" role="alertdialog" aria-label={configT("unsavedConfigurationChanges")} onKeyDown={(event) => {
-          if (event.key === "Escape") { event.preventDefault(); cancelNavigation(); }
-        }}>
-          <strong>{configT("unsavedChangesFor")} {boundThread ?? configT("userDefaults")}</strong>
-          <p>{configT("saveTheOriginalTargetOrDiscardTheseChangesBeforeContinuing")}</p>
-          <button type="button" ref={cancelButton} disabled={busy} onClick={cancelNavigation}>{configT("cancel")}</button>
-          <button type="button" disabled={busy} onClick={() => { const nav = pendingRef.current; discardDraft(); setConflict(false); conflictRef.current = false; continueNavigation(nav); }}>{configT("discardAndContinue")}</button>
-          <button type="button" disabled={!canSubmit} onClick={() => void save(pendingRef.current)}>{configT("saveAndContinue")}</button>
-        </div>}
-        {section !== "account" && showValidation && errors.length > 0 && <div id="config-validation-errors" ref={errorSummary} tabIndex={-1} className="config-workspace-error" role="alert"><strong>{configT("fixTheseValuesBeforeSaving")}</strong><ul>{errors.map((item) => <li key={item}>{item}</li>)}</ul></div>}
+        {section !== "account" && showValidation && errors.length > 0 && <div id="config-validation-errors" tabIndex={-1} className="config-workspace-error" role="alert"><strong>{configT("fixTheseValuesBeforeSaving")}</strong><ul>{errors.map((item) => <li key={item}>{item}</li>)}</ul></div>}
         {(section === "config" || section === "providers") && snapshot && <>
           {!snapshot.target && <p role="status">{snapshot.context.unavailableReason ?? configT("noEligibleWritableLayerWasResolved")}</p>}
           {snapshot.target?.readonlyReason && <p role="status">{snapshot.target.readonlyReason}</p>}
@@ -866,7 +875,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           <div className="config-provider-layout">
           <aside className="config-provider-selector">
           <div className="config-provider-narrow-heading"><label htmlFor="config-provider-select">{configT("provider")}</label></div>
-          <select id="config-provider-select" className="config-provider-select" aria-label={configT("provider")} value={editor ?? ""} disabled={busy || Boolean(pending) || conflict}
+          <select id="config-provider-select" className="config-provider-select" aria-label={configT("provider")} value={editor ?? ""} disabled={busy || conflict}
             onChange={(event) => navigate({ kind: "provider", key: event.target.value })}>
             <option value="" disabled>{configT("chooseProvider")}</option>
             {snapshot.providers.map((row) => {
@@ -874,33 +883,31 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
               return <option key={key} value={key}>{draft.providers[key]?.value?.name || row.name || row.id}</option>;
             })}
             {Object.entries(draft.providers).filter(([, row]) => !row.originalId && row.value).map(([key, row]) =>
-              <option key={key} value={key}>{row.value!.name || row.value!.id} · {configT("unsavedChanges")}</option>)}
+              <option key={key} value={key}>{row.value!.name || row.value!.id}</option>)}
           </select>
           <div className="config-provider-list">
           {snapshot.providers.map((row, index) => {
             const owned = isOwnedProvider(snapshot, row);
             const key = providerSelectionKey(snapshot, row);
             const staged = owned ? draft.providers[key] : undefined;
-            const deleted = Boolean(staged && !staged.value && !staged.patch);
             return <div className={`config-workspace-provider${editor === key ? " config-provider-selected" : ""}`} data-provider-key={key} data-provider-id={row.id} key={`${sourceFile(row.origin)}:${row.id}:${index}`}>
-              <button type="button" className="config-provider-option" aria-pressed={editor === key} disabled={busy || Boolean(pending) || conflict} onClick={() => navigate({ kind: "provider", key })}>
+              <button type="button" className="config-provider-option" aria-pressed={editor === key} disabled={busy || conflict} onClick={() => navigate({ kind: "provider", key })}>
                 <strong>{staged?.value?.name || row.name || row.id}</strong>
-                <small>{sourceLabel(row.origin)}{deleted && configT("removalPending")}{staged?.value && staged.value.id !== row.id && configT("unsavedRename")}</small>
+                <small>{sourceLabel(row.origin)}</small>
               </button>
               {canRemoveProvider(snapshot, row) && <button type="button" className="config-provider-delete-button" disabled={!editable}
-                title={configT(deleted ? "undoRemoval" : "remove")} aria-label={configT(deleted ? "undoRemoval" : "remove")}
+                title={configT("remove")} aria-label={configT("remove")}
                 onClick={() => {
                   const providers = { ...draft.providers };
-                  if (deleted) delete providers[key];
-                  else providers[key] = { originalId: row.id, value: null };
-                  setDraft({ ...draft, providers });
-                }}>{deleted ? <RefreshIcon /> : <TrashIcon />}</button>}
+                  providers[key] = { originalId: row.id, value: null };
+                  editDraft({ ...draft, providers }, true);
+                }}><TrashIcon /></button>}
             </div>;
           })}
           {Object.entries(draft.providers).filter(([, change]) => !change.originalId && change.value).map(([key, change]) =>
             <div className={`config-workspace-provider${editor === key ? " config-provider-selected" : ""}`} data-provider-key={key} data-provider-id={change.value!.id} key={key}>
               <button type="button" className="config-provider-option" aria-pressed={editor === key} disabled={!editable}
-                onClick={() => navigate({ kind: "provider", key })}><strong>{change.value!.name || change.value!.id}</strong><small>{configT("unsavedChanges")}</small></button>
+                onClick={() => navigate({ kind: "provider", key })}><strong>{change.value!.name || change.value!.id}</strong><small>{configT("newProvider")}</small></button>
             </div>)}
           </div>
           <div className="config-provider-add"><button type="button" className="config-open-file" title={configT("addProvider")} aria-label={configT("addProvider")} disabled={!editable || scope !== "user"} onClick={() => navigate({ kind: "addProvider" })}><PlusIcon /></button></div>
@@ -935,15 +942,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           key={`${section}:${scope}:${snapshot.context.threadId}:${snapshot.context.cwdIdentity}`}
           section={section} scope={scope} snapshot={snapshot} onReload={() => void load(requestRef.current)} />}
       </div>
-      {(section === "config" || section === "providers") && <footer className="config-workspace-footer">
-        <span role="status" className="config-workspace-footer-status">
-          {phase === "saving" ? configT("saving") : phase === "savedNeedsRead" ? configT("savedPreviewNotUpdated")
-            : write ? <>{configT("unsavedChanges")}{errors.length > 0 && <><br /><span className="config-workspace-footer-error">{configT("fixHighlightedFieldToSave")}</span></>}</>
-            : configT("noUnsavedChanges")}
-        </span>
-        <div><button type="button" disabled={!write || busy || conflict || Boolean(pending)} onClick={() => { discardDraft(); setNotice(null); }}>{configT("discardChanges")}</button>
-          <button type="button" className="primary" disabled={!canSave} onClick={() => void save()}>{configT("save")}</button></div>
-      </footer>}
     </div></div>
   </section>;
 });

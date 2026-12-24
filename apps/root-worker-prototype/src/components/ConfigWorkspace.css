@@ -163,18 +163,14 @@
 .config-provider-select { display: none; }
 .config-execution { margin-top: 18px; color: #555; }
 .config-execution > summary { cursor: pointer; margin-bottom: 12px; font-size: 12px; }
-.config-workspace-error, .config-workspace-conflict, .config-workspace-decision, .config-workspace-detached { padding: 10px 12px; margin: 10px 0; border: 1px solid #eed7aa; background: #fffdf6; border-radius: 4px; overflow-wrap: anywhere; }
+.config-workspace-error, .config-workspace-conflict, .config-workspace-detached { padding: 10px 12px; margin: 10px 0; border: 1px solid #eed7aa; background: #fffdf6; border-radius: 4px; overflow-wrap: anywhere; }
 .config-workspace-error { color: #b42318; background: #fff5f4; border-color: #fecaca; }
 .config-workspace-error ul { padding-left: 18px; margin: 6px 0 0; }
 .config-workspace-error .config-link { text-align: left; color: #b42318; }
-.config-workspace-decision button, .config-workspace-conflict button { margin: 4px 8px 0 0; }
+.config-workspace-conflict button { margin: 4px 8px 0 0; }
 .config-workspace-notice { color: #26703d; }
-.config-workspace-footer { flex-shrink: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid #e7e9ed; font-size: 11px; }
-.config-workspace-footer-status { line-height: 1.5; }
-.config-workspace-footer-error { color: #b42318; }
-.config-workspace-footer > div { display: flex; gap: 8px; }
 
-/* Account section: no scope tabs or save footer, a single card on the right. */
+/* Account section: no scope tabs, a single card on the right. */
 .config-workspace-account { grid-template-rows: minmax(0, 1fr); }
 .config-workspace-account .config-workspace-nav { grid-row: 1; }
 .config-workspace-account .config-workspace-body { grid-row: 1; }
@@ -193,7 +189,6 @@
 .config-account-text-button { min-height: 32px; padding: 6px 10px; border: 0 !important; border-radius: 8px; background: transparent !important; color: #57534e !important; font-weight: 500; white-space: nowrap; }
 .config-account-text-button:hover { background: rgba(0, 0, 0, 0.05) !important; }
 .config-account-text-button:disabled { opacity: 0.55; }
-.config-workspace-footer .primary { background: #155eef; color: #fff; border-color: #155eef; }
 .config-workspace-resource pre { margin: 14px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 12px; border-top: 1px solid #e7e9ed; padding: 14px 0; }
 .config-compact-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .config-compact-heading h3 { margin: 0; }
@@ -257,6 +252,5 @@ button.config-resource-select[aria-pressed="true"] { background: #eaf1ff; border
   .config-resource-list { padding: 0 0 12px; }
   .config-resource-detail { border-left: 0; border-top: 1px solid #e7e9ed; padding: 12px 0 0; }
   .config-context-thread { align-items: start; }
-  .config-workspace-footer { padding: 8px 12px; }
   .config-provider-retry-grid { grid-template-columns: minmax(0, 1fr); }
 }
