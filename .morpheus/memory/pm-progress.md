@@ -2326,3 +2326,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 308 succeeded 323s；控制面 main CI 70 succeeded 139s。
 - Capsule 86（1277735614722 @5b3fcc63e2，含 T68-6）succeeded 495s → 下载/解包/select-candidate：releaseId sha256:6b06fcad3389c9fcd…，rev 550330→550332，directChild pid 96275，externalPrevious fcb9c4c8（Capsule 85）。已 request_runtime_restart，重启后核对 selected/directChild=6b06fcad3389c9fcd。
 - 在途：T68-9（owner_dev_2，thread_created lag resync）、T68-10（owner_dev_5，前端只读审计）。
+
+## 2026-12-25 03:10 T68-9 合并 main 623b4843d2（main CI 309）；派 T68-11（mcp 审计 owner_dev_3）/ T68-12（exec/sandbox 审计 owner_dev_4）
+- T68-9（owner_dev_2，49efb38436 + f3cc3dea0a，6 文件 +238/-8，fix/t68-thread-created-lag，分支 CI 1277734648834 succeeded 6/6）：thread_state has_listener；listing live_thread_ids/has_thread_listener/is_thread_known_to_watch；resync_thread_created_after_lag（跳过已有 listener；仅未知时补发 thread/started）；lib.rs/in_process.rs Lagged 分支调用；2 单测。merge main 623b4843d2，main CI 309 触发。注：owner 观察 thread-service notify_thread_started 等生产发送方当前已不存在（仅 test），resync 属防御性兜底。
+- T68-10（owner_dev_5，前端只读审计）进行中（已 1h+，无报告）。
+- 派 T68-11（owner_dev_3，eab7ed03…，audit/t68-mcp）：只读审计 mcp-service/mcp-server/rmcp-client/mcp-service-api/mcp-types，报告 /tmp/t68-11-report.md。
+- 派 T68-12（owner_dev_4，67305447…，audit/t68-exec）：只读审计 exec-server/exec/runtime-launcher/shell-utils/sandboxing/linux-sandbox，报告 /tmp/t68-12-report.md。
