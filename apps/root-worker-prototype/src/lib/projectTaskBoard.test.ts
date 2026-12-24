@@ -8,8 +8,10 @@ import {
   createProjectTask,
   createProjectTaskRefreshGate,
   deliverProjectTaskMessage,
+  filterProjectTasksForThread,
   finishProjectTaskComposerSubmit,
   initialProjectTaskComposerState,
+  isProjectTaskRootThread,
   isProjectTaskSnapshotCurrent,
   projectTaskAgentParts,
   projectTaskBoardStateFromSnapshot,
@@ -24,6 +26,52 @@ import {
   updateProjectTaskComposerText,
 } from "./projectTaskBoard";
 import type { ProjectTask, ProjectTaskSnapshotResult } from "../types";
+
+test("isProjectTaskRootThread is true only for the project root or an agentless thread", () => {
+  assert.equal(isProjectTaskRootThread("/self", "/self"), true);
+  assert.equal(isProjectTaskRootThread("/self/owner_dev", "/self"), false);
+  assert.equal(isProjectTaskRootThread("/self/owner_dev/reviewer", "/self"), false);
+  assert.equal(isProjectTaskRootThread(null, "/self"), true);
+  assert.equal(isProjectTaskRootThread("", "/self"), true);
+  assert.equal(isProjectTaskRootThread("/self/owner_dev", null), false);
+});
+
+test("filterProjectTasksForThread keeps only the thread's tasks and root-thread history", () => {
+  const task = (id: string, creatorThreadId: string | null): ProjectTask => ({
+    id,
+    title: id,
+    description: "",
+    status: "doing",
+    needsDecision: false,
+    decisionPrompt: null,
+    creatorThreadId,
+    createdAt: 1,
+    updatedAt: 1,
+    progress: [],
+  });
+  const tasks = [
+    task("self-task", "thread-self"),
+    task("dev-task", "thread-dev"),
+    task("legacy", null),
+  ];
+  // The root thread sees its own tasks plus pre-scope history.
+  assert.deepEqual(
+    filterProjectTasksForThread(tasks, { threadId: "thread-self", isRootThread: true })
+      .map((entry) => entry.id),
+    ["self-task", "legacy"],
+  );
+  // A sub-agent sees only its own tasks; the root's and legacy tasks stay hidden.
+  assert.deepEqual(
+    filterProjectTasksForThread(tasks, { threadId: "thread-dev", isRootThread: false })
+      .map((entry) => entry.id),
+    ["dev-task"],
+  );
+  // Another sub-agent sees nothing it did not create.
+  assert.deepEqual(
+    filterProjectTasksForThread(tasks, { threadId: "thread-other", isRootThread: false }),
+    [],
+  );
+});
 
 test("projectPathFromAgentPath maps sub-agents to their first path segment", () => {
   assert.equal(projectPathFromAgentPath("/self"), "/self");

@@ -753,6 +753,7 @@ declare global {
         title: string;
         description: string;
         idempotencyKey: string;
+        threadId?: string | null;
       }) => Promise<import("./types").ProjectTaskCreateResult>;
       subscribeProjectTasksChanged: (
         listener: (event: { projectPath: string; version: number }) => void,

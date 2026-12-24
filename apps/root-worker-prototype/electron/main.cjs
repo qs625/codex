@@ -641,7 +641,10 @@ const browserMcpAdapter = {
   // Store-first: the client identity table is authoritative. The map is only a
   // cache populated when a list/start registered the thread.
   threadAgentPath: (threadId) => {
-    const stored = threadId ? getInterAgentStore().getByThreadId(threadId) : null;
+    if (!threadId) {
+      return null;
+    }
+    const stored = getInterAgentStore().getByThreadId(threadId);
     return stored?.agentPath ?? threadAgentPathById.get(threadId) ?? null;
   },
   broadcastProjectTasksChanged,
@@ -1705,6 +1708,21 @@ function rememberThreadAgentPath(threadId, agentPath) {
     agentPath
   ) {
     threadAgentPathById.set(threadId, agentPath);
+  }
+}
+
+// Client-owned identity lookup shared by the MCP task tool and the renderer's
+// task snapshot IPC: the client identity table is authoritative, the in-memory
+// map is a cache populated when a list/start registered the thread.
+function threadAgentPathFor(threadId) {
+  if (typeof threadId !== "string" || !threadId) {
+    return null;
+  }
+  try {
+    const stored = getInterAgentStore().getByThreadId(threadId);
+    return stored?.agentPath ?? threadAgentPathById.get(threadId) ?? null;
+  } catch {
+    return threadAgentPathById.get(threadId) ?? null;
   }
 }
 
@@ -2923,11 +2941,17 @@ registerIpcHandler("codex:projectTasks:snapshot", (payload) => {
 registerIpcHandler("codex:projectTasks:create", (payload) => {
   let result;
   try {
+    const creatorThreadId =
+      typeof payload?.threadId === "string" && payload.threadId
+        ? payload.threadId
+        : null;
     result = getProjectTaskStore().createTask({
       projectPath: payload?.cwd,
       title: payload?.title,
       description: payload?.description,
       idempotencyKey: payload?.idempotencyKey,
+      creatorThreadId,
+      creatorAgentPath: threadAgentPathFor(creatorThreadId),
     });
   } catch (error) {
     return {

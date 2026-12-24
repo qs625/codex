@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { projectTasksText } from "../i18n/catalogs/projectTasks";
 import {
   createProjectTaskRefreshGate,
+  filterProjectTasksForThread,
   isProjectTaskSnapshotCurrent,
   projectTaskBoardStateFromSnapshot,
   type ProjectTaskBoardState,
@@ -15,6 +16,8 @@ type ProjectTaskClient = {
     title: string;
     description: string;
     idempotencyKey: string;
+    threadId?: string | null;
+    agentPath?: string | null;
   }) => Promise<unknown>;
 };
 
@@ -42,9 +45,15 @@ export function getProjectTaskClient(): ProjectTaskClient | null {
  */
 export function useProjectTaskSnapshot({
   cwd,
+  threadId = null,
+  isRootThread = true,
   active,
 }: {
   cwd: string | null;
+  /** Thread whose tasks are shown; the snapshot is filtered to its own tasks. */
+  threadId?: string | null;
+  /** True when this thread is the project root thread (agentPath === project). */
+  isRootThread?: boolean;
   active: boolean;
 }): {
   state: ProjectTaskBoardState;
@@ -165,5 +174,18 @@ export function useProjectTaskSnapshot({
     });
   }, [active, cwd, refresh]);
 
-  return { state, syncError, refresh };
+  // The snapshot is project-wide; each thread sees only the tasks it created
+  // (plus, for the project root thread, pre-scope history). Derived on render
+  // so switching between threads of the same project re-filters immediately.
+  const filteredState = useMemo<ProjectTaskBoardState>(() => {
+    if (state.status === "loading") {
+      return state;
+    }
+    return {
+      ...state,
+      tasks: filterProjectTasksForThread(state.tasks, { threadId, isRootThread }),
+    };
+  }, [isRootThread, state, threadId]);
+
+  return { state: filteredState, syncError, refresh };
 }

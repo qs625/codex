@@ -268,7 +268,12 @@ function callProjectTaskTool(input, { threadId, adapter }) {
     typeof threadId === "string" && threadId
       ? (adapter.threadAgentPath?.(threadId) ?? null)
       : null;
-  const outcome = executeProjectTaskTool(input, { store, defaultCwd, agentPath });
+  const outcome = executeProjectTaskTool(input, {
+    store,
+    defaultCwd,
+    agentPath,
+    threadId: typeof threadId === "string" && threadId ? threadId : null,
+  });
   // Notify before returning the typed result. `broadcast` is a fire-and-forget
   // `webContents.send`, so a renderer refresh cannot delay the tool response.
   if (outcome?.mutatedProject) {

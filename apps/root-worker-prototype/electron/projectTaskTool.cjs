@@ -196,13 +196,21 @@ function toolSuccessResponse(payload) {
 // so the Host can broadcast a change notification; it is null otherwise.
 function executeProjectTaskTool(
   args,
-  { store, defaultCwd = null, agentPath = null } = {},
+  { store, defaultCwd = null, agentPath = null, threadId = null } = {},
 ) {
-  const outcome = runProjectTaskTool(args, { store, defaultCwd, agentPath });
+  const outcome = runProjectTaskTool(args, {
+    store,
+    defaultCwd,
+    agentPath,
+    threadId,
+  });
   return outcome;
 }
 
-function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }) {
+function runProjectTaskTool(
+  args,
+  { store, defaultCwd = null, agentPath = null, threadId = null },
+) {
   try {
     if (!store) {
       return failure(
@@ -278,6 +286,10 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
           title: args.title,
           description: args.description,
           idempotencyKey: args.idempotencyKey,
+          // The creating thread is recorded so the board can show each
+          // thread its own tasks instead of every task in the project.
+          creatorThreadId: threadId,
+          creatorAgentPath: agentPath,
         });
         break;
       case "update":

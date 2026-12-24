@@ -1037,3 +1037,25 @@ test("the card carries no Assignee text label in either locale", () => {
   );
   assert.doesNotMatch(catalog, /cardAssignee/);
 });
+
+test("the list section passes the selected thread so each thread sees its own tasks", () => {
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /useProjectTaskSnapshot\(\{\s*cwd,\s*threadId,\s*isRootThread,/);
+  assert.match(source, /createProjectTask\(\s*\{\s*cwd,\s*threadId,/);
+  assert.match(source, /\[cwd, onSendTaskMessage, refresh, threadId\]/);
+});
+
+test("the shared snapshot hook filters the project snapshot down to the selected thread", () => {
+  const source = readFileSync(
+    new URL("./useProjectTaskSnapshot.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /filterProjectTasksForThread\(state\.tasks, \{ threadId, isRootThread \}\)/,
+  );
+  assert.match(source, /\[isRootThread, state, threadId\]/);
+});
