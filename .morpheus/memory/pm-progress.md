@@ -2046,3 +2046,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-144（owner_dev_4，audit/t67-renderer-residual @ 8f45984854 之后）：只读审计 renderer 残余（SettingsPanel 收窄残留、App/components 死分支、lib/i18n 未用 key、过期测试断言），报告 /tmp/t66-144-report.md。
 - 派 T66-145（owner_control_web，audit/t67-control-residual @ origin/main 97c53f5）：只读审计 morpheus-control 残余（T66-119/123/126 后、deploy 脚本、console JS、worker/job_queue/lark_events、测试桩），报告 /tmp/t66-145-report.md。
 - 在途：T66-137（dev_3）、T66-144（dev_4）、T66-145（owner_control_web）。3 槽满。Capsule 70 已 select（revision 550301）未重启（等 owner 空闲）；运行仍是 Capsule 67（pid 37091）。
+
+## 2026-12-24 08:15–08:35 T66-146 合并并发布 1.0.0.113（TCE 工单 440279602）；T66-144/145 审计完成；T66-147 合并；main CI 252 触发
+- T66-146（owner_control_web，422b3dd108，8 文件 +390/-380，refactor/t67-control-p2b）：list_instances_for_caller 用 record 直接构造 InstanceListItem + get_lark_profile 补 bot_name；lark_list_profiles_for_caller 单行；Store::get_lark_profile_by_app_id（SQL WHERE app_id ORDER BY thread_id LIMIT 1 + MemoryStore + 11 桩）；load_owned 区分 store 错误；5 处 let _ = 补 warn；删 SharedFakeHttp；UpdateFailsStore 去重；日志空格清理。分支 CI 1277153125122 succeeded 120s → merge control main 4f70f18ae1 → control main CI 1277174836482 succeeded 153s → SCM build 1.0.0.113（1.0.0.112 也 build_ok，跳过）→ TCE 工单 440279602（08:26:24，人工确认 step 1357779078 手动 start）→ 08:34:24 finished；pod dp-a39ecf76ae-5748cdfcdb-k87jg（08:29:20）/ c6wmf（08:31:05）Running。
+- T66-145 审计（owner_control_web 只读，/tmp/t66-145-report.md，P1=0/P2=3/P3=11）：list_instances_for_caller / lark_list_profiles_for_caller / thread_for_lark_app 全表扫 → T66-146 已修；其余 P3 部分修。
+- T66-144 审计（owner_dev_4 只读，/tmp/t66-144-report.md，P1=0/P2=3/P3=5）：config.ts 39 个零引用 key、SettingsPanel 死 prop inputMode、SettingsPanel.test 源码负向断言。
+- T66-147（owner_dev_4，d346443531，4 文件 +23/-95，fix/t67-renderer-p2）：删 39 个 config key + config.test.tsx 同步；删 inputMode prop；SettingsPanel.test.tsx 去源码正则改行为断言。分支 CI 1277196148226 succeeded → merge main 06cd95f4c9 → main CI 1277075443202（runSeq 252）触发。
+- 在途：T66-137（owner_dev_3，fix/t67-config-lock-flake-2，尚无 commit）。Capsule 70 已 select（revision 550301）未重启（运行仍是 Capsule 67，pid 37091）；等 owner_dev_3 完成后重启。T66-138 决策待用户。
