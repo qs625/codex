@@ -525,6 +525,80 @@ async fn falls_back_to_registered_fallback_port_when_default_port_is_in_use() ->
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn resends_cancel_request_when_previous_server_misses_the_first_one() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+
+    let (issuer_addr, _issuer_handle) = start_mock_issuer(WORKSPACE_ID_ALLOWED);
+    let issuer = format!("http://{}:{}", issuer_addr.ip(), issuer_addr.port());
+
+    // Emulate a previous login server that drops the first cancel request
+    // without answering (for example because it is still starting up or busy)
+    // and only releases the port once a later request arrives.
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    listener.set_nonblocking(true)?;
+    let port = listener.local_addr()?.port();
+    let fake_server = thread::spawn(move || {
+        use std::io::Read;
+        use std::io::Write;
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut accepted = 0usize;
+        while std::time::Instant::now() < deadline {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    accepted += 1;
+                    let _ = stream.set_nonblocking(false);
+                    let mut buf = [0u8; 128];
+                    let _ = stream.read(&mut buf);
+                    if accepted >= 2 {
+                        drop(listener);
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        );
+                        let _ = stream.flush();
+                        return accepted;
+                    }
+                    // First cancel request is dropped without a response.
+                }
+                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+        drop(listener);
+        accepted
+    });
+
+    let tmp = tempdir()?;
+    let opts = ServerOptions {
+        codex_home: tmp.path().to_path_buf(),
+        cli_auth_credentials_store_mode: AuthCredentialsStoreMode::File,
+        client_id: login::CLIENT_ID.to_string(),
+        issuer,
+        port,
+        open_browser: false,
+        force_state: Some("retry_cancel_state".to_string()),
+        forced_chatgpt_workspace_id: None,
+        codex_streamlined_login: false,
+    };
+
+    let server = run_login_server(opts)?;
+    assert_eq!(server.actual_port, port);
+    let accepted = fake_server.join().expect("fake login server thread");
+    assert!(
+        accepted >= 2,
+        "second server should re-send the cancel request after the first one is lost"
+    );
+
+    server.cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(2), server.block_until_done())
+        .await
+        .expect("login server should shut down after cancel");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cancels_previous_login_server_when_port_is_in_use() -> Result<()> {
     skip_if_no_network!(Ok(()));
 
