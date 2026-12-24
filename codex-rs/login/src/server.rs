@@ -656,7 +656,6 @@ fn bind_server(port: u16) -> io::Result<Server> {
     let preferred_bind_address = format!("127.0.0.1:{port}");
     let fallback_bind_address = format!("127.0.0.1:{FALLBACK_PORT}");
     let mut bind_address = preferred_bind_address.clone();
-    let mut cancel_attempted = false;
     let mut attempts = 0;
     let mut using_fallback_port = false;
     const MAX_ATTEMPTS: u32 = 10;
@@ -673,10 +672,12 @@ fn bind_server(port: u16) -> io::Result<Server> {
                     .unwrap_or(false);
 
                 // If the address is in use, there may be another instance of the login server
-                // running. Attempt to cancel it and retry before falling back.
+                // running. Ask it to cancel and retry before falling back. Re-send the request on
+                // every attempt: a single request can be lost or time out while the previous
+                // server is still starting up or busy, and a one-shot attempt would leave the
+                // port occupied until MAX_ATTEMPTS is exhausted.
                 if is_addr_in_use {
-                    if !cancel_attempted && !using_fallback_port {
-                        cancel_attempted = true;
+                    if !using_fallback_port {
                         if let Err(cancel_err) = send_cancel_request(port) {
                             eprintln!("Failed to cancel previous login server: {cancel_err}");
                         }
