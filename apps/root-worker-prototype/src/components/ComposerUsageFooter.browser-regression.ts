@@ -7,7 +7,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { GenerationUsageSnapshot } from "../types";
 
-test("generation tooltip preserves focus, pin lifecycle and pointer access", { timeout: 60_000 }, async () => {
+test("usage popups open on hover and keep only values", { timeout: 60_000 }, async () => {
   const server = await createServer({
     root: fileURLToPath(new URL("../..", import.meta.url)),
     logLevel: "silent",
@@ -46,33 +46,34 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     }));
     await trigger.focus();
     await tooltip.waitFor();
-    await tooltip.getByText("Since compact", { exact: true }).waitFor();
     const details = await tooltip.textContent();
-    assert.match(details!, /Since compact/);
+    // Values and sample counts only: the popup has no header, title, close
+    // button or explanatory copy.
+    assert.doesNotMatch(details!, /Since compact|Updating…|Updating/);
+    assert.equal(await tooltip.locator("header").count(), 0);
+    assert.equal(await tooltip.locator("h3").count(), 0);
+    assert.equal(await tooltip.locator("p").count(), 0);
+    assert.equal(await tooltip.locator("button,input,[tabindex]").count(), 0);
     assert.match(details!, /7\.9 s/);
     assert.match(details!, /50 tok\/s/);
     assert.match(details!, /10\/— samples · Coverage unknown/);
     assert.match(details!, /1\/2 samples/);
     assert.match(details!, /Gen rate/);
-    assert.equal(await tooltip.locator("h3").count(), 0);
-    assert.equal(details!.match(/Since compact/g)?.length, 1);
-    assert.doesNotMatch(details!, /full send|including thinking|metric update|normal completed/);
     const description = await trigger.evaluate((node) =>
       document.getElementById(node.getAttribute("aria-describedby")!)?.textContent);
     assert.doesNotMatch(`${details} ${description} ${await trigger.getAttribute("aria-label")}`,
       /native|invocation|transport|weighted|µs|Σ|Exact measured totals/i);
     const draft = await page.evaluate(() => JSON.stringify(window.composerUsageHarness.snapshot().draft));
     await page.evaluate(() => window.composerUsageHarness.setLocale("zh-CN"));
-    await tooltip.getByText("自上次 Compact", { exact: true }).waitFor();
+    await tooltip.getByText("7.9 秒", { exact: true }).waitFor();
     assert.match((await tooltip.textContent())!, /10\/— 样本 · 覆盖未知/);
     assert.match((await tooltip.textContent())!, /1\/2 样本/);
     assert.match((await tooltip.textContent())!, /生成速率/);
     assert.equal(await trigger.evaluate((node) => document.activeElement === node), true);
     assert.equal(await page.evaluate(() => JSON.stringify(window.composerUsageHarness.snapshot().draft)), draft);
     await page.evaluate(() => window.composerUsageHarness.setLocale("en"));
-    await tooltip.getByText("Since compact", { exact: true }).waitFor();
+    await tooltip.getByText("7.9 s", { exact: true }).waitFor();
     assert.equal(await trigger.evaluate((node) => document.activeElement === node), true);
-    assert.equal(await tooltip.locator("button,input,[tabindex]").count(), 0);
     const bounds = await tooltip.boundingBox();
     assert.ok(bounds && bounds.width <= 294 && bounds.height <= 240);
     const base: GenerationUsageSnapshot = {
@@ -108,7 +109,8 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
         assert(texts[0].includes(entry.ttft ?? (locale === "en" ? "Unavailable" : "不可用")));
         assert(texts[1].includes(entry.rate ?? (locale === "en" ? "Unavailable" : "不可用")));
         assert.equal(await tooltip.locator("h3").count(), 0);
-        assert.equal((await tooltip.textContent())!.match(/Updating…|更新中…/g)?.length ?? 0, entry.name === "pending" ? 1 : 0);
+        // No title and no "Updating…" line, even while pending.
+        assert.doesNotMatch((await tooltip.textContent())!, /Updating…|更新中…/);
         if (entry.name === "pending") assert.equal(await tooltip.locator(".composer-generation-value").first().textContent(), locale === "en" ? "2.1 s" : "2.1 秒");
         for (const width of [560, 220]) {
           await page.evaluate(width => window.composerUsageHarness.setPaneWidth(width), width);
@@ -141,11 +143,10 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
       window.composerUsageHarness.setPaneWidth(560);
       window.composerUsageHarness.setLocale("en");
     });
-    await trigger.press("Space");
-    await page.locator("#fixture-outside").focus();
-    assert.equal(await tooltip.isVisible(), true, "pinned tooltip survives blur");
+    // Escape closes a hover-opened popup.
     await page.keyboard.press("Escape");
     assert.equal(await tooltip.count(), 0);
+    // Hover opens without clicking, and the pointer can cross the trigger gap.
     await trigger.hover();
     await tooltip.waitFor();
     const from = await trigger.boundingBox();
@@ -155,35 +156,65 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
     await page.waitForTimeout(250);
     assert.equal(await tooltip.isVisible(), true, "pointer can cross the trigger gap");
-    await page.locator("#fixture-outside").click();
-    assert.equal(await tooltip.count(), 0);
-    await trigger.focus();
-    await trigger.press("Space");
+    // Moving the pointer away closes after the small delay; there is no pin.
+    await page.mouse.move(600, 20);
+    await page.waitForFunction(() => !document.querySelector(".composer-usage-popover"));
+    // A click is not a pin: moving away still closes.
+    await trigger.click();
+    await tooltip.waitFor();
+    await page.mouse.move(600, 20);
+    await page.waitForFunction(() => !document.querySelector(".composer-usage-popover"));
+    // Another popover closes the usage popup.
+    await trigger.hover();
+    await tooltip.waitFor();
     const config = page.getByRole("button", { name: /^Run configuration, model/ });
     await config.focus();
     await config.press("Enter");
-    assert.equal(await tooltip.count(), 0);
-    await trigger.focus();
-    await trigger.press("Space");
-    await page.locator("#fixture-outside").focus();
-    assert.equal(await tooltip.isVisible(), true, "first activation after another popover pins anew");
+    await page.waitForFunction(() => !document.querySelector(".composer-usage-popover"));
     await page.keyboard.press("Escape");
-    await page.locator(".composer-cache-trigger").click();
+    // Cache popup keeps only the four value rows.
+    const cacheTrigger = page.locator(".composer-cache-trigger");
+    await cacheTrigger.hover();
     const cache = page.getByRole("dialog");
-    assert.match((await cache.textContent())!, /25\.0%/);
-    assert.match((await cache.textContent())!, /Partial · Reported requests/);
-    assert.match((await cache.textContent())!, /2 reported · total request scope unknown/);
-    assert.doesNotMatch((await cache.textContent())!, /÷|billing|snapshot|In-flight|excluded/);
+    await cache.waitFor();
+    const cacheText = await cache.textContent();
+    assert.match(cacheText!, /25\.0%/);
+    assert.match(cacheText!, /Cache read/);
+    assert.match(cacheText!, /Reported input/);
+    assert.match(cacheText!, /Uncached input/);
+    assert.match(cacheText!, /Ratio/);
+    assert.doesNotMatch(cacheText!, /Partial · Reported requests|Some usage is missing|Reported-request cache usage|Cache ·|÷|billing|snapshot|In-flight|excluded/);
+    assert.equal(await cache.locator("header").count(), 0);
+    assert.equal(await cache.locator("h3").count(), 0);
+    assert.equal(await cache.locator("p").count(), 0);
+    assert.equal(await cache.locator("button").count(), 0);
+    assert.equal(await cache.locator("dl dt").count(), 4);
+    // Missing counts render no cache popup at all (nothing but values to show).
     await page.evaluate(() => window.composerUsageHarness.setCache({
       epochId: "epoch", reportedRequests: "1", endedRequests: null,
       result: { status: "unknown", reason: "missing_usage" },
     }));
-    await cache.getByText("Some usage is missing.", { exact: true }).waitFor();
-    assert.match((await cache.textContent())!, /Some usage is missing/);
+    await page.waitForFunction(() => !document.querySelector(".composer-usage-popover"));
+    await page.mouse.move(600, 20);
+    // Context popup keeps the legend and drops the metadata note.
+    const contextTrigger = page.locator(".composer-context-trigger");
+    await page.evaluate(() => window.composerUsageHarness.setMixKnown(false));
+    await contextTrigger.hover();
+    await page.waitForTimeout(120);
+    assert.equal(await page.locator(".composer-usage-popover").count(), 0, "no legend means no context popup");
+    await page.mouse.move(600, 20);
+    await page.evaluate(() => window.composerUsageHarness.setMixKnown(true));
+    await contextTrigger.hover();
+    const context = page.getByRole("dialog");
+    await context.waitFor();
+    assert.ok(await context.locator(".composer-context-legend li").count() > 0);
+    assert.equal(await context.locator(".composer-context-legend [title]").count(), 0);
+    assert.equal(await context.locator("small").count(), 0);
+    assert.equal(await context.locator("header").count(), 0);
+    assert.equal(await context.locator("button").count(), 0);
+    assert.doesNotMatch((await context.textContent())!, /Tool metadata unavailable|estimates/i);
     await page.keyboard.press("Escape");
-    await page.locator(".composer-context-trigger").click();
-    assert.equal(await page.locator(".composer-context-legend [title]").count(), 0);
-    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".composer-usage-popover").count(), 0);
     await page.evaluate(() => window.composerUsageHarness.setTerminalOutput("\u001b[31mRAW Tool /path/Agent JSON 中文\r\nline 2\u001b[0m"));
     const xterm = page.locator(".terminal-output-view .xterm");
     await xterm.waitFor();

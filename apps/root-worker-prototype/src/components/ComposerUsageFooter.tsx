@@ -9,6 +9,8 @@ import "../i18n/catalogs/usage";
 
 type UsagePanel = "context" | "cache" | "generation";
 type Position = { left: number; bottom: number; width: number; maxHeight: number };
+const HOVER_OPEN_DELAY_MS = 60;
+const HOVER_CLOSE_DELAY_MS = 160;
 
 export function ComposerUsageFooter({
   thread,
@@ -29,31 +31,24 @@ export function ComposerUsageFooter({
     [thread, modelContextWindowOverride, locale],
   );
   const cache = buildCacheUsageDisplay(thread?.cacheUsage);
-  const cacheResult = thread?.cacheUsage?.result;
-  const cacheStatus = cache.counts
-    ? cache.scopeKind === "reported" ? t("partialReported") : t("sinceCompact")
-    : !cacheResult ? t("noHistory")
-      : cacheResult.status === "empty" ? t("noRequests")
-        : cacheResult.status === "not_applicable" ? t("noInput")
-          : cacheResult.status === "unavailable" ? cacheResult.reason === "overflow"
-            ? t("outOfRange") : t("invalid")
-            : cacheResult.status === "unknown" ? cacheResult.reason === "legacy"
-              ? t("noHistory") : cacheResult.reason === "missing_usage"
-                ? t("missing") : t("coverageUnknown")
-              : t("invalid");
   const generation = buildGenerationUsageDisplay(thread?.cacheUsage?.generation);
   const footerRef = useRef<HTMLDivElement>(null);
   const contextRef = useRef<HTMLButtonElement>(null);
   const cacheRef = useRef<HTMLButtonElement>(null);
   const generationRef = useRef<HTMLButtonElement>(null);
-  const generationPinned = useRef(false);
+  const hoverOpen = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverClose = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function cancelHoverOpen() {
+    if (hoverOpen.current !== null) clearTimeout(hoverOpen.current);
+    hoverOpen.current = null;
+  }
   function cancelHoverClose() {
     if (hoverClose.current !== null) clearTimeout(hoverClose.current);
     hoverClose.current = null;
   }
   const generationId = useId();
   const generationDescriptionId = `${generationId}-description`;
+  const popoverId = `${generationId}-popover`;
   const sampleLabel = (sample: GenerationSampleDisplay) => {
     if (sample.state === "unavailable") return t("unavailable");
     const ratio = t("sampleRatio", { samples: sample.samples ?? "—", total: sample.total ?? "—" });
@@ -65,8 +60,6 @@ export function ComposerUsageFooter({
   const ttftSamples = sampleLabel(generation.ttftSamples);
   const outputSamples = sampleLabel(generation.outputSamples);
   const generationDescription = t("generationDescription", { ...generation, ttftCoverage: ttftSamples, outputCoverage: outputSamples });
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Position | null>(null);
   const [spaceReason, setSpaceReason] = useState<"" | "space" | "generation">("");
   const spaceMessage = spaceReason === "generation" ? generationDescription
@@ -74,6 +67,10 @@ export function ComposerUsageFooter({
   const [footerWidth, setFooterWidth] = useState(0);
   const trigger = (panel: UsagePanel) => panel === "context" ? contextRef.current
     : panel === "cache" ? cacheRef.current : generationRef.current;
+  // Only panels with concrete values open; the popups carry no titles or
+  // explanatory copy, so a panel without values would render an empty box.
+  const panelHasContent = (panel: UsagePanel) => panel === "cache" ? cache.counts !== null
+    : panel === "context" ? context.categories.length > 0 : true;
 
   function measure(panel: UsagePanel): Position | null {
     const shell = shellRef.current?.getBoundingClientRect();
@@ -102,22 +99,22 @@ export function ComposerUsageFooter({
     };
   }
 
-  function close(restoreFocus: boolean) {
-    const previous = open;
-    generationPinned.current = false;
+  function close() {
+    cancelHoverOpen();
     onOpenChange(null);
-    if (restoreFocus && previous) trigger(previous)?.focus();
   }
 
-  function toggle(panel: UsagePanel) {
-    generationPinned.current = false;
-    if (open === panel) {
-      close(true);
+  function show(panel: UsagePanel) {
+    if (!panelHasContent(panel)) {
+      setSpaceReason("");
+      onOpenChange(null);
       return;
     }
     const next = measure(panel);
     if (!next) {
-      setSpaceReason("space");
+      setSpaceReason(panel === "generation" ? "generation" : "space");
+      setPosition(null);
+      onOpenChange(null);
       return;
     }
     setSpaceReason("");
@@ -125,12 +122,21 @@ export function ComposerUsageFooter({
     onOpenChange(panel);
   }
 
-  function showGeneration() {
-    const next = measure("generation");
-    setSpaceReason(next ? "" : "generation");
-    setPosition(next);
-    onOpenChange(next ? "generation" : null);
-    return next !== null;
+  function scheduleHoverOpen(panel: UsagePanel) {
+    cancelHoverClose();
+    cancelHoverOpen();
+    hoverOpen.current = setTimeout(() => {
+      hoverOpen.current = null;
+      show(panel);
+    }, HOVER_OPEN_DELAY_MS);
+  }
+
+  function scheduleHoverClose() {
+    cancelHoverClose();
+    hoverClose.current = setTimeout(() => {
+      hoverClose.current = null;
+      close();
+    }, HOVER_CLOSE_DELAY_MS);
   }
 
   useLayoutEffect(() => {
@@ -150,12 +156,10 @@ export function ComposerUsageFooter({
       if (next) setPosition(next);
       else {
         setSpaceReason(open === "generation" ? "generation" : "space");
-        close(open !== "generation");
+        onOpenChange(null);
       }
     };
     update();
-    if (open === "context") bodyRef.current?.focus();
-    else if (open === "cache") closeRef.current?.focus();
     const observer = new ResizeObserver(update);
     if (shellRef.current) observer.observe(shellRef.current);
     if (footerRef.current) observer.observe(footerRef.current);
@@ -167,34 +171,20 @@ export function ComposerUsageFooter({
   }, [open]);
 
   useEffect(() => {
-    if (open !== "generation") generationPinned.current = false;
-    return cancelHoverClose;
-  }, [open]);
-
-  useEffect(() => {
-    if (open !== "generation") return;
+    if (!open) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(false); }
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [open]);
 
+  useEffect(() => () => { cancelHoverOpen(); cancelHoverClose(); }, []);
+
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !footerRef.current?.contains(event.target)) {
-        const focusable = event.target instanceof Element
-          && event.target.closest('button, a[href], input, textarea, select, [tabindex], [contenteditable="true"]');
-        close(false);
-        if (open === "context" && !focusable) {
-          // Let the pointer's native focus action finish first. Only restore
-          // an otherwise empty focus, never take it from another control.
-          requestAnimationFrame(() => {
-            if (document.activeElement === document.body) trigger("context")?.focus();
-          });
-        }
-      }
+      if (event.target instanceof Node && !footerRef.current?.contains(event.target)) close();
     };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
@@ -204,6 +194,10 @@ export function ComposerUsageFooter({
   const compactAtLabel = context.compactTriggerTokens != null
     ? t("compactAt", { tokens: tokens(context.compactTriggerTokens) })
     : null;
+  // A panel whose values disappeared while it was open (e.g. cache counts
+  // invalidated) must not keep an empty popup on screen.
+  const shown = open && position && panelHasContent(open) ? open : null;
+  const popoverPosition = position ?? undefined;
   const contextTitle = spaceMessage || (compactAtLabel
     ? `${t("contextEstimate")} · ${compactAtLabel}`
     : t("contextEstimate"));
@@ -213,18 +207,20 @@ export function ComposerUsageFooter({
       data-small={footerWidth > 0 && footerWidth < 390}
       onMouseEnter={cancelHoverClose}
       onMouseLeave={() => {
-        cancelHoverClose();
-        if (open === "generation" && !generationPinned.current && document.activeElement !== generationRef.current) {
-          hoverClose.current = setTimeout(() => {
-            hoverClose.current = null;
-            if (!generationPinned.current && document.activeElement !== generationRef.current) close(false);
-          }, 200);
-        }
+        cancelHoverOpen();
+        scheduleHoverClose();
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) close();
       }}>
       <div className="composer-usage-readings">
       <button ref={contextRef} type="button" className="composer-context-trigger"
-        aria-expanded={open === "context"} aria-haspopup="dialog"
-        title={contextTitle} onClick={() => toggle("context")}>
+        aria-expanded={shown === "context"}
+        aria-describedby={shown === "context" ? popoverId : undefined}
+        title={contextTitle}
+        onMouseEnter={() => scheduleHoverOpen("context")}
+        onFocus={() => { cancelHoverOpen(); cancelHoverClose(); show("context"); }}
+        onClick={() => show("context")}>
         <span><span className="composer-context-name">{t("context")}</span><span className="composer-context-short-name">{t("contextShort")}</span> <strong>{contextLabel}</strong></span>
         <span className={`composer-context-track ${context.percent == null ? "is-unknown" : ""}`} aria-hidden="true">
           {context.percent != null ? (
@@ -246,107 +242,71 @@ export function ComposerUsageFooter({
         </span>
       </button>
       <button ref={cacheRef} type="button" className="composer-cache-trigger"
-        aria-expanded={open === "cache"} aria-haspopup="dialog"
-        title={spaceMessage || t("cacheHint")} onClick={() => toggle("cache")}>
+        aria-expanded={shown === "cache"}
+        aria-describedby={shown === "cache" ? popoverId : undefined}
+        onMouseEnter={() => scheduleHoverOpen("cache")}
+        onFocus={() => { cancelHoverOpen(); cancelHoverClose(); show("cache"); }}
+        onClick={() => show("cache")}>
         {t("cache")} <strong aria-live="polite">{cache.label}</strong>
-        <span className="composer-usage-scope">{cache.scope}</span>
       </button>
       <button ref={generationRef} type="button" className="composer-generation-trigger"
-        aria-expanded={open === "generation"}
-        aria-describedby={open === "generation" && position ? generationId : generationDescriptionId}
+        aria-expanded={shown === "generation"}
+        aria-describedby={shown === "generation" ? popoverId : generationDescriptionId}
         aria-label={t("generationLabel", { ...generation })}
-        onFocus={showGeneration}
-        onBlur={() => { if (!generationPinned.current && open === "generation") close(false); }}
-        onMouseEnter={() => { if (!open || open === "generation") showGeneration(); }}
-        onClick={() => {
-          if (generationPinned.current) close(false);
-          else generationPinned.current = showGeneration();
-        }}
-        onKeyDown={(event) => {
-          if (open === "generation" && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-            event.preventDefault();
-            bodyRef.current?.scrollBy({ top: event.key === "ArrowDown" ? 72 : -72 });
-          }
-        }}>
+        onMouseEnter={() => scheduleHoverOpen("generation")}
+        onFocus={() => { cancelHoverOpen(); cancelHoverClose(); show("generation"); }}
+        onClick={() => show("generation")}>
         <span aria-live="polite">TTFT <strong>{generation.ttft}</strong></span>
         <span>{t("generationRateShort")} <strong>{generation.output}</strong></span>
-        {generation.ttftPartial || generation.outputPartial ? <small>{t("partial")}</small> : null}
       </button>
       </div>
       <span id={generationDescriptionId} className="sr-only">{generationDescription}</span>
       <span className="sr-only" role="status">{spaceMessage}</span>
-      {open && position ? (
-        <section className={`composer-usage-popover${open === "generation" ? " composer-generation-popover" : ""}`} style={position} role={open === "generation" ? "tooltip" : "dialog"}
+      {shown ? (
+        <section className={`composer-usage-popover${shown === "generation" ? " composer-generation-popover" : ""}`} style={popoverPosition} role={shown === "generation" ? "tooltip" : "dialog"}
           onMouseEnter={cancelHoverClose}
-          id={open === "generation" ? generationId : undefined}
-          aria-label={open === "generation" ? t("generationDetails")
-            : open === "cache" ? t("cacheDetails") : t("contextDetails")}
+          id={popoverId}
+          aria-label={shown === "generation" ? t("generationDetails")
+            : shown === "cache" ? t("cacheDetails") : t("contextDetails")}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();
-              close(true);
-            }
-            if (event.key === "Tab" && open !== "generation") {
-              if (open === "context") {
-                event.preventDefault();
-                bodyRef.current?.focus();
-                return;
-              }
-              event.preventDefault();
-              if (document.activeElement === closeRef.current) bodyRef.current?.focus();
-              else closeRef.current?.focus();
+              close();
             }
           }}>
-          {open !== "context" ? <header>
-            <strong>{open === "cache" ? t("cacheScope", { scope: cache.scope }) : t("sinceCompact")}</strong>
-            {open === "cache" ? <button ref={closeRef} type="button" aria-label={t("close")} onClick={() => close(true)}>
-              {t("close")}
-            </button> : null}
-          </header> : null}
-          <div className="composer-usage-popover-body" ref={bodyRef} tabIndex={open === "generation" ? undefined : 0}>
-            {open === "generation" ? (
-              <>
-                <dl className="composer-generation-metrics">
-                  <div>
-                    <dt>TTFT</dt>
-                    <dd><span className="composer-generation-value">{generation.ttft}</span>
-                      <small>{ttftSamples}</small></dd>
-                  </div>
-                  <div>
-                    <dt>{t("generationRateName")}</dt>
-                    <dd><span className="composer-generation-value">{generation.output}</span>
-                      <small>{outputSamples}</small></dd>
-                  </div>
-                </dl>
-                {generation.pending ? <p>{t("updating")}</p> : null}
-              </>
-            ) : open === "cache" ? (
-              <>
-                <h3>{cache.title}</h3>
-                {cache.counts ? <dl>
-                  <dt>{t("cacheRead")}</dt><dd>{cache.counts.cached}</dd>
-                  <dt>{cache.scopeKind === "reported" ? t("reportedInput") : t("completeInput")}</dt><dd>{cache.counts.input}</dd>
-                  <dt>{t("uncachedInput")}</dt><dd>{cache.counts.uncached}</dd>
-                  <dt>{t("ratio")}</dt><dd>{cache.label}</dd>
-                </dl> : null}
-                <p>{cacheStatus}</p>
-                <p>{cache.coverage}</p>
-              </>
+          <div className="composer-usage-popover-body">
+            {shown === "generation" ? (
+              <dl className="composer-generation-metrics">
+                <div>
+                  <dt>TTFT</dt>
+                  <dd><span className="composer-generation-value">{generation.ttft}</span>
+                    <small>{ttftSamples}</small></dd>
+                </div>
+                <div>
+                  <dt>{t("generationRateName")}</dt>
+                  <dd><span className="composer-generation-value">{generation.output}</span>
+                    <small>{outputSamples}</small></dd>
+                </div>
+              </dl>
+            ) : shown === "cache" && cache.counts ? (
+              <dl>
+                <dt>{t("cacheRead")}</dt><dd>{cache.counts.cached}</dd>
+                <dt>{cache.scopeKind === "reported" ? t("reportedInput") : t("completeInput")}</dt><dd>{cache.counts.input}</dd>
+                <dt>{t("uncachedInput")}</dt><dd>{cache.counts.uncached}</dd>
+                <dt>{t("ratio")}</dt><dd>{cache.label}</dd>
+              </dl>
             ) : (
-              <>
-                {context.categories.length > 0 ? <ul className="composer-context-legend">
-                  {context.categories.map((category) => (
-                    <li key={category.id}>
-                      <i style={{ background: category.color }} />
-                      <span>{category.label}</span>
-                      <span>{context.percent == null ? t("ofMix", { percent: (category.fraction * 100).toFixed(1) })
-                        : `${(category.fraction * context.percent).toFixed(1)}%`}</span>
-                    </li>
-                  ))}
-                </ul> : null}
-                {!context.toolsMetadataKnown ? <small>{t("metadataUnavailable")}</small> : null}
-              </>
+              <ul className="composer-context-legend">
+                {context.categories.map((category) => (
+                  <li key={category.id}>
+                    <i style={{ background: category.color }} />
+                    <span>{category.label}</span>
+                    <span>{context.percent == null ? t("ofMix", { percent: (category.fraction * 100).toFixed(1) })
+                      : `${(category.fraction * context.percent).toFixed(1)}%`}</span>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         </section>
