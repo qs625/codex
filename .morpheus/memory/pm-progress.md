@@ -2131,3 +2131,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 75（run 1277309085186 @ d290e56475）succeeded 1392s（macOS runner 排队约 15 分钟后实际跑）→ 解包 capsule-1798091864730-f5b2a043f2747a7c（releaseId sha256:0787439cf6311dca48b5ce13ff57d33b6b8f0e4a4a2262f5e9a664dc6c9520c9）→ incoming → select-candidate revision 550309 → request_runtime_restart → 运行 0787439c…，pid 87408，revision 550311；app-ui tab 指向新 capsule；已 reply 用户。
 - 派 T66-168（owner_dev_3，fix/t67-login-e2e-port-flake）：login e2e cancels_previous_login_server_when_port_is_in_use flake（bind_server 只发一次 cancel 请求 + 10×200ms）。T66-166/167 审计进行中，报告未出现。
 - main CI 1277316389634（runSeq 270，@ 010d545425，含 T66-165）succeeded 459s（6 job 全绿）。T66-165 已完全闭环。
+
+## 2026-12-24 14:05–14:20 用户反馈（Provider 编辑区）：派 T66-169；T66-168 已派 owner_dev_3
+- 用户 14:10 反馈（DOM annotation on Provider 编辑区）：①「把删除 button 放在选中的 item ui 里面啊」——选中态高亮（浅蓝底 + 左侧蓝条）只加在 button.config-provider-option 上，删除按钮在行容器内、位于高亮块外侧；②「这个清楚 api key 就用一个 button 不行吗」——清除已保存的 API key 现在是 config-link 文字链接。→ 派 T66-169（owner_dev_4，fix/t67-provider-delete-selected-button @ 762c8b2b24）：选中行整行高亮（含删除按钮）且删除按钮常显，非选中行保持 hover；clear key 改正式按钮样式。已 reply 用户。
+- 运行 Capsule 75（sha256:0787439c…，pid 87408，revision 550311）；main CI 270 succeeded 459s。
+- T66-166（owner_dev_2）、T66-167（owner_dev）、T66-168（owner_dev_3）、T66-169（owner_dev_4）在途；3 槽满（owner_dev/2/3；owner_dev_4 为 UI 反馈插队）。
