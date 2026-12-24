@@ -782,3 +782,39 @@ test("tool copy states append_progress attribution is automatic, not model-suppl
   assert.match(cwdDescription, /agent path/i);
   assert.match(cwdDescription, /chat/i);
 });
+
+test("create records the calling thread as the task creator", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Mine", idempotencyKey: "k1" },
+      { store, defaultCwd: "/self", agentPath: "/self/owner_dev_2", threadId: "thread-a" },
+    ),
+  );
+  assert.equal(created.ok, true);
+  assert.equal(created.task.creatorThreadId, "thread-a");
+  assert.equal(created.task.creatorAgentPath, "/self/owner_dev_2");
+
+  const listed = parse(
+    executeProjectTaskTool(
+      { action: "list" },
+      { store, defaultCwd: "/self", agentPath: "/self/owner_dev_2", threadId: "thread-a" },
+    ),
+  );
+  assert.equal(listed.tasks.length, 1);
+  assert.equal(listed.tasks[0].creatorThreadId, "thread-a");
+  assert.equal(listed.tasks[0].creatorAgentPath, "/self/owner_dev_2");
+  store.close();
+});
+
+test("create without a thread id leaves the creator empty", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "No thread", idempotencyKey: "k1" },
+      { store, defaultCwd: "/p" },
+    ),
+  );
+  assert.equal(created.task.creatorThreadId, null);
+  store.close();
+});

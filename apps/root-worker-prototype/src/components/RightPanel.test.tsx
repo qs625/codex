@@ -6933,3 +6933,19 @@ test("right panel folds while no thread is selected and reuses the stored state 
     /if \(effectiveRightPanelCollapsed && selectedThread !== null\) \{\s*setIsRightPanelCollapsed\(false\);/,
   );
 });
+
+test("thread analysis scopes the task list to the selected thread, with root-only history", () => {
+  const { rightPanelSource } = readSources(["rightPanel"]);
+  assert.match(
+    rightPanelSource,
+    /const threadProjectTaskIsRoot = isProjectTaskRootThread\(\s*thread\?\.agentPath,\s*threadProjectTaskCwd,?\s*\);/,
+  );
+  assert.match(
+    rightPanelSource,
+    /<ProjectTaskListSection\s+cwd=\{projectTaskCwd\}\s+threadId=\{projectTaskThreadId\}\s+isRootThread=\{projectTaskIsRootThread\}/,
+  );
+  assert.match(
+    rightPanelSource,
+    /projectTaskThreadId=\{thread\?\.id \?\? null\}/,
+  );
+});

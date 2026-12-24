@@ -34,6 +34,8 @@ const MAX_PROGRESS_TEXT_CHARS = 2000;
 const MAX_DECISION_PROMPT_CHARS = 1000;
 const MAX_AUTHOR_CHARS = 80;
 const MAX_IDEMPOTENCY_KEY_CHARS = 200;
+const MAX_CREATOR_THREAD_ID_CHARS = 200;
+const MAX_CREATOR_AGENT_PATH_CHARS = 400;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS project_tasks (
@@ -70,6 +72,33 @@ CREATE TABLE IF NOT EXISTS project_task_versions (
   version INTEGER NOT NULL
 );
 `;
+
+// Columns added after the first release. `CREATE TABLE IF NOT EXISTS` does not
+// touch an existing table, so older stores are upgraded in place with an
+// idempotent ALTER TABLE. Every column is nullable: rows written before this
+// migration keep NULL and are treated as root-thread history.
+const ADDED_COLUMNS = [
+  ["project_tasks", "creator_thread_id", "TEXT"],
+  ["project_tasks", "creator_agent_path", "TEXT"],
+];
+
+function ensureAddedColumns(db) {
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (columns.some((entry) => entry.name === column)) {
+      continue;
+    }
+    try {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    } catch (error) {
+      // A concurrent opener may have added it between the check and the ALTER.
+      const after = db.prepare(`PRAGMA table_info(${table})`).all();
+      if (!after.some((entry) => entry.name === column)) {
+        throw error;
+      }
+    }
+  }
+}
 
 function normalizeProjectPath(projectPath) {
   if (typeof projectPath !== "string" || !projectPath.trim()) {
@@ -159,6 +188,8 @@ function projectTaskRow(row, progress, description = row.description ?? "") {
     status: row.status,
     needsDecision: Number(row.needs_decision) === 1,
     decisionPrompt: row.decision_prompt ?? null,
+    creatorThreadId: row.creator_thread_id ?? null,
+    creatorAgentPath: row.creator_agent_path ?? null,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
     progress,
@@ -184,6 +215,7 @@ class ProjectTaskStore {
       pragmas: ["PRAGMA foreign_keys = ON;"],
       schema: SCHEMA,
     });
+    ensureAddedColumns(this.db);
   }
 
   /**
@@ -301,7 +333,7 @@ class ProjectTaskStore {
     const rows = this.db
       .prepare(
         `SELECT id, title, description, status, needs_decision, decision_prompt,
-                position, created_at, updated_at
+                position, creator_thread_id, creator_agent_path, created_at, updated_at
            FROM project_tasks
           WHERE project_path = ?
           ORDER BY position ASC, created_at ASC, id ASC`,
@@ -360,7 +392,7 @@ class ProjectTaskStore {
     const rows = this.db
       .prepare(
         `SELECT id, title, description, status, needs_decision, decision_prompt,
-                created_at, updated_at
+                creator_thread_id, creator_agent_path, created_at, updated_at
            FROM project_tasks
           WHERE project_path = ?
           ORDER BY position ASC, created_at ASC, id ASC`,
@@ -407,6 +439,8 @@ class ProjectTaskStore {
     title,
     description = "",
     idempotencyKey,
+    creatorThreadId = null,
+    creatorAgentPath = null,
   } = {}) {
     const projectResult = requireProject(projectPath);
     if (!projectResult.ok) {
@@ -427,6 +461,14 @@ class ProjectTaskStore {
     const normalizedDescription = boundedText(
       description,
       MAX_DESCRIPTION_CHARS,
+    );
+    const normalizedCreatorThreadId = nonEmptyText(
+      creatorThreadId,
+      MAX_CREATOR_THREAD_ID_CHARS,
+    );
+    const normalizedCreatorAgentPath = nonEmptyText(
+      creatorAgentPath,
+      MAX_CREATOR_AGENT_PATH_CHARS,
     );
 
     const existing = this.db
@@ -464,10 +506,21 @@ class ProjectTaskStore {
         .prepare(
           `INSERT INTO project_tasks
              (id, project_path, title, description, status, needs_decision,
-              decision_prompt, position, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'todo', 0, NULL, ?, ?, ?)`,
+              decision_prompt, position, creator_thread_id, creator_agent_path,
+              created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'todo', 0, NULL, ?, ?, ?, ?, ?)`,
         )
-        .run(id, project, normalizedTitle, normalizedDescription, position, now, now);
+        .run(
+          id,
+          project,
+          normalizedTitle,
+          normalizedDescription,
+          position,
+          normalizedCreatorThreadId,
+          normalizedCreatorAgentPath,
+          now,
+          now,
+        );
       this.db
         .prepare(
           `INSERT INTO project_task_idempotency
@@ -764,7 +817,7 @@ class ProjectTaskStore {
     const row = this.db
       .prepare(
         `SELECT id, title, description, status, needs_decision, decision_prompt,
-                created_at, updated_at
+                creator_thread_id, creator_agent_path, created_at, updated_at
            FROM project_tasks
           WHERE id = ? AND project_path = ?`,
       )

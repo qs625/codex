@@ -44,6 +44,47 @@ export function resolveProjectTaskScope(
   return stringOrNull(cwd);
 }
 
+/**
+ * Whether a thread is the project's root thread: its agent path IS the project
+ * id (`/self`), or it has no agent path at all (a plain project thread).
+ */
+export function isProjectTaskRootThread(
+  agentPath: string | null | undefined,
+  projectPath: string | null | undefined,
+): boolean {
+  const trimmed = typeof agentPath === "string" ? agentPath.trim() : "";
+  if (!trimmed) {
+    return true;
+  }
+  return projectPath != null && trimmed === projectPath;
+}
+
+/**
+ * Tasks visible in one thread's board.
+ *
+ * Tasks carry the thread that created them: `self` and its sub-agents share a
+ * project path, so the project alone cannot tell whose task it is. A task is
+ * shown only in its creator's thread; pre-scope history (no creator) is shown
+ * in the project root thread only, never in every sub-agent.
+ */
+export function filterProjectTasksForThread<T extends {
+  creatorThreadId?: string | null;
+}>(tasks: readonly T[], {
+  threadId,
+  isRootThread,
+}: {
+  threadId: string | null | undefined;
+  isRootThread: boolean;
+}): T[] {
+  return tasks.filter((task) => {
+    const creator = task.creatorThreadId ?? null;
+    if (creator) {
+      return threadId != null && creator === threadId;
+    }
+    return isRootThread;
+  });
+}
+
 export type ProjectTaskBoardState =
   | { status: "loading" }
   | {
@@ -357,6 +398,7 @@ export async function deliverProjectTaskMessage(
 export async function createProjectTask(
   input: {
     cwd: string | null;
+    threadId?: string | null;
     title: string;
     description: string;
   },
@@ -368,6 +410,7 @@ export async function createProjectTask(
             title: string;
             description: string;
             idempotencyKey: string;
+            threadId?: string | null;
           }) => Promise<unknown>;
         }
       | null;
@@ -377,7 +420,7 @@ export async function createProjectTask(
     fallbackError: string;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { cwd, title, description } = input;
+  const { cwd, threadId = null, title, description } = input;
   if (!cwd) {
     return { ok: false, error: "No project selected." };
   }
@@ -389,6 +432,7 @@ export async function createProjectTask(
   try {
     result = (await deps.client.create({
       cwd,
+      ...(threadId ? { threadId } : {}),
       title,
       description,
       idempotencyKey: makeKey(),

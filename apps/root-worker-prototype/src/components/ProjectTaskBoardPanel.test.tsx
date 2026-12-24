@@ -872,8 +872,9 @@ test("the list view renders the header actions it is given", () => {
 });
 
 test("the list container closes an open detail when the project changes", () => {
-  // The container resets selection on cwd change; pin that effect so switching
-  // threads cannot leave a previous project's task open in the analysis panel.
+  // The container resets selection on cwd/thread change; pin that effect so
+  // switching threads cannot leave a previous thread's task open in the
+  // analysis panel.
   const source = readFileSync(
     new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
     "utf8",
@@ -883,10 +884,10 @@ test("the list container closes an open detail when the project changes", () => 
   );
   const resetEffect = section.slice(
     section.indexOf("useLayoutEffect(() => {"),
-    section.indexOf("}, [cwd]);"),
+    section.indexOf("}, [cwd, threadId]);"),
   );
   assert.match(resetEffect, /dispatch\(\{ type: "reset" \}\)/);
-  assert.match(section, /}, \[cwd\]\);/);
+  assert.match(section, /}, \[cwd, threadId\]\);/);
 });
 
 test("the shared snapshot hook keeps the refresh gate and null-scope reset", () => {
@@ -1036,4 +1037,26 @@ test("the card carries no Assignee text label in either locale", () => {
     "utf8",
   );
   assert.doesNotMatch(catalog, /cardAssignee/);
+});
+
+test("the list section passes the selected thread so each thread sees its own tasks", () => {
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /useProjectTaskSnapshot\(\{\s*cwd,\s*threadId,\s*isRootThread,/);
+  assert.match(source, /createProjectTask\(\s*\{\s*cwd,\s*threadId,/);
+  assert.match(source, /\[cwd, onSendTaskMessage, refresh, threadId\]/);
+});
+
+test("the shared snapshot hook filters the project snapshot down to the selected thread", () => {
+  const source = readFileSync(
+    new URL("./useProjectTaskSnapshot.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /filterProjectTasksForThread\(state\.tasks, \{ threadId, isRootThread \}\)/,
+  );
+  assert.match(source, /\[isRootThread, state, threadId\]/);
 });

@@ -57,7 +57,10 @@ import {
 } from "./useFilePreviewEditController";
 import { useFilePreviewDefinitionController } from "./useFilePreviewDefinitionController";
 import { isChatCompatCwd } from "../lib/chatCompat";
-import { resolveProjectTaskScope } from "../lib/projectTaskBoard";
+import {
+  isProjectTaskRootThread,
+  resolveProjectTaskScope,
+} from "../lib/projectTaskBoard";
 import { getContextUsageCategoryColor } from "../lib/contextUsage";
 import { buildGitPanelViewModel, isGitGraphCommit } from "../lib/gitPanelView";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
@@ -338,6 +341,13 @@ export function RightPanel({
           thread.cwd,
         )
       : null;
+  // Tasks are per creating thread: a sub-agent shares its project id with the
+  // root thread, so the project alone cannot tell their tasks apart. Only the
+  // root thread also sees pre-scope history (tasks with no creator).
+  const threadProjectTaskIsRoot = isProjectTaskRootThread(
+    thread?.agentPath,
+    threadProjectTaskCwd,
+  );
   const [terminalCommandFocusRequest, setTerminalCommandFocusRequest] =
     useState<TerminalCommandFocusRequest | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
@@ -492,6 +502,8 @@ export function RightPanel({
                 onPauseGoal={onPauseGoal}
                 onResumeGoal={onResumeGoal}
                 projectTaskCwd={threadProjectTaskCwd}
+                projectTaskThreadId={thread?.id ?? null}
+                projectTaskIsRootThread={threadProjectTaskIsRoot}
                 onSendProjectTaskMessage={onSendProjectTaskMessage}
               />
             ) : activeView === "git" ? (
@@ -686,6 +698,8 @@ function ThreadAnalysisPanel({
   onPauseGoal,
   onResumeGoal,
   projectTaskCwd,
+  projectTaskThreadId,
+  projectTaskIsRootThread,
   onSendProjectTaskMessage,
 }: {
   analysis: ThreadAnalysis;
@@ -697,6 +711,8 @@ function ThreadAnalysisPanel({
   onPauseGoal: () => void;
   onResumeGoal: () => void;
   projectTaskCwd: string | null;
+  projectTaskThreadId: string | null;
+  projectTaskIsRootThread: boolean;
   onSendProjectTaskMessage?: (text: string) => Promise<void>;
 }) {
   const t = workspaceText();
@@ -739,6 +755,8 @@ function ThreadAnalysisPanel({
 
         <ProjectTaskListSection
           cwd={projectTaskCwd}
+          threadId={projectTaskThreadId}
+          isRootThread={projectTaskIsRootThread}
           active
           onSendTaskMessage={onSendProjectTaskMessage}
         />

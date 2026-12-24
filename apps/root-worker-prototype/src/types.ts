@@ -1137,6 +1137,10 @@ export type ProjectTask = {
   status: ProjectTaskStatus;
   needsDecision: boolean;
   decisionPrompt: string | null;
+  /** Thread that created this task; null for pre-scope history. */
+  creatorThreadId?: string | null;
+  /** Agent path of the creating thread (null for chat threads). */
+  creatorAgentPath?: string | null;
   createdAt: number;
   updatedAt: number;
   progress: ProjectTaskProgress[];

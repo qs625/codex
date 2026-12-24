@@ -652,15 +652,26 @@ export function ProjectTaskListView({
  */
 export function ProjectTaskListSection({
   cwd,
+  threadId = null,
+  isRootThread = true,
   active,
   onSendTaskMessage,
 }: {
   /** Resolved project scope; null for chat threads. */
   cwd: string | null;
+  /** Thread whose tasks are shown; only its own tasks are listed. */
+  threadId?: string | null;
+  /** True when this is the project root thread (also sees pre-scope history). */
+  isRootThread?: boolean;
   active: boolean;
   onSendTaskMessage?: (text: string) => Promise<void>;
 }) {
-  const { state, syncError, refresh } = useProjectTaskSnapshot({ cwd, active });
+  const { state, syncError, refresh } = useProjectTaskSnapshot({
+    cwd,
+    threadId,
+    isRootThread,
+    active,
+  });
   const [selection, dispatch] = useReducer(
     reduceProjectTaskListSelection,
     initialProjectTaskListSelection,
@@ -675,17 +686,23 @@ export function ProjectTaskListSection({
     [tasks, selection.tab],
   );
 
-  // Leaving the project closes any open detail view and create form, forgets
-  // the tab and returns to the first page.
+  // Leaving the project (or switching to another thread of the same project,
+  // which shows a different task set) closes any open detail view and create
+  // form, forgets the tab and returns to the first page.
   useLayoutEffect(() => {
     dispatch({ type: "reset" });
     setCreateOpen(false);
-  }, [cwd]);
+  }, [cwd, threadId]);
 
   const handleCreateTask = useCallback(
     async (input: { title: string; description: string }) => {
       const result = await createProjectTask(
-        { cwd, title: input.title, description: input.description },
+        {
+          cwd,
+          threadId,
+          title: input.title,
+          description: input.description,
+        },
         {
           client: getProjectTaskClient(),
           refresh,
@@ -699,7 +716,7 @@ export function ProjectTaskListSection({
       }
       return { ok: false as const, error: result.error };
     },
-    [cwd, onSendTaskMessage, refresh],
+    [cwd, onSendTaskMessage, refresh, threadId],
   );
 
   // Loading and chat threads (no project) hide the whole section: there is no

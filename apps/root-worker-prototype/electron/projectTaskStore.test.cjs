@@ -591,3 +591,93 @@ test("getListProjection truncates each progress note to 400 chars with an ellips
   assert.equal(projection.progress[1].text, "short");
   store.close();
 });
+
+test("createTask records the creating thread and agent path on both projections", () => {
+  const store = makeStore();
+  const created = store.createTask({
+    projectPath: "/self",
+    title: "Scoped",
+    idempotencyKey: "k",
+    creatorThreadId: "thread-a",
+    creatorAgentPath: "/self/owner_dev_2",
+  });
+  assert.equal(created.task.creatorThreadId, "thread-a");
+  assert.equal(created.task.creatorAgentPath, "/self/owner_dev_2");
+
+  const snapshot = store.getSnapshot("/self").tasks[0];
+  assert.equal(snapshot.creatorThreadId, "thread-a");
+  assert.equal(snapshot.creatorAgentPath, "/self/owner_dev_2");
+
+  const listed = store.getListProjection("/self").tasks[0];
+  assert.equal(listed.creatorThreadId, "thread-a");
+  assert.equal(listed.creatorAgentPath, "/self/owner_dev_2");
+
+  // Replay returns the same creator.
+  const replay = store.createTask({
+    projectPath: "/self",
+    title: "Scoped",
+    idempotencyKey: "k",
+    creatorThreadId: "thread-b",
+  });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.task.creatorThreadId, "thread-a");
+  store.close();
+});
+
+test("tasks without a creator thread keep null creator fields", () => {
+  const store = makeStore();
+  const created = store.createTask({
+    projectPath: "/p",
+    title: "Legacy",
+    idempotencyKey: "k",
+  });
+  assert.equal(created.task.creatorThreadId, null);
+  assert.equal(created.task.creatorAgentPath, null);
+  assert.equal(store.getSnapshot("/p").tasks[0].creatorThreadId, null);
+  store.close();
+});
+
+test("opening an old store adds the creator columns idempotently", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "project-task-migrate-"));
+  const filePath = path.join(dir, "tasks.sqlite");
+  // Simulate a store created before creator columns existed.
+  const { DatabaseSync } = require("node:sqlite");
+  const legacy = new DatabaseSync(filePath);
+  legacy.exec(`
+    CREATE TABLE project_tasks (
+      id TEXT PRIMARY KEY NOT NULL,
+      project_path TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      status TEXT NOT NULL DEFAULT 'todo'
+        CHECK (status IN ('todo', 'doing', 'done')),
+      needs_decision INTEGER NOT NULL DEFAULT 0,
+      decision_prompt TEXT,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `);
+  legacy
+    .prepare(
+      `INSERT INTO project_tasks
+         (id, project_path, title, description, status, needs_decision,
+          decision_prompt, position, created_at, updated_at)
+       VALUES ('old-1', '/self', 'Old task', '', 'todo', 0, NULL, 0, 1, 1)`,
+    )
+    .run();
+  legacy.close();
+
+  const store = new ProjectTaskStore({ filePath });
+  const snapshot = store.getSnapshot("/self");
+  assert.equal(snapshot.ok, true);
+  assert.equal(snapshot.tasks.length, 1);
+  assert.equal(snapshot.tasks[0].title, "Old task");
+  assert.equal(snapshot.tasks[0].creatorThreadId, null);
+  // Reopening is idempotent: no duplicate-column error.
+  store.close();
+  const reopened = new ProjectTaskStore({ filePath });
+  assert.equal(reopened.getSnapshot("/self").tasks[0].creatorThreadId, null);
+  reopened.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
