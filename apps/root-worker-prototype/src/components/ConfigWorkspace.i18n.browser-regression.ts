@@ -68,14 +68,11 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     assert.equal(await page.getByLabel("图片生成 Provider", { exact: true }).isVisible(), true);
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     assert.equal(await model.inputValue(), "raw-dirty-model");
+    // Leaving the section never prompts: the invalid draft simply stays
+    // unsaved, and there is no confirmation dialog to answer.
     await page.getByRole("tab", { name: "Instructions", exact: true }).click();
-    await page.getByRole("alertdialog").waitFor();
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
-    await page.getByRole("button", { name: "保存并继续", exact: true }).waitFor();
-    assert.equal(await page.getByRole("button", { name: "保存并继续", exact: true }).isDisabled(), true);
-    await page.getByRole("button", { name: "取消", exact: true }).click();
-    assert.equal(await model.inputValue(), "raw-dirty-model");
-    await page.getByRole("button", { name: "放弃更改", exact: true }).click();
     await page.getByRole("tab", { name: "指令", exact: true }).click();
     await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
     assert.match(await page.getByLabel("来源", { exact: true }).innerText(), /\/home\/instructions/);

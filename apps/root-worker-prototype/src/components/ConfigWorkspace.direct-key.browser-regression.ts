@@ -52,16 +52,29 @@ test("Provider credentials are write-only direct keys with explicit clear and no
     assert.notEqual(clearStyle.background, "rgba(0, 0, 0, 0)");
     assert.equal(clearStyle.whiteSpace, "nowrap");
     const fake = "fixture-credential-without-a-required-prefix";
+    const calls = async () => {
+      await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
+      return JSON.parse(await page.locator("output").innerText()) as { writes: unknown[] };
+    };
+    const waitWrites = async (count: number) => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if ((await calls()).writes.length >= count) return;
+        await page.waitForTimeout(50);
+      }
+      throw new Error(`timed out waiting for ${count} automatic writes`);
+    };
+    // No save/discard footer: edits are written automatically.
+    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).count(), 0);
+    assert.equal(await page.locator(".config-workspace-footer").count(), 0);
     await key.fill(fake);
-    // Emptying an unsaved input means untouched, never an implicit clear.
+    // Emptying the input before the debounce fires means untouched, never a clear.
     await key.fill("");
-    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
     await key.fill("   ");
-    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    await page.waitForTimeout(700);
+    assert.equal((await calls()).writes.length, 0);
     await key.fill(fake);
     await page.locator("#provider-name").fill("Custom with direct key");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
+    await waitWrites(1);
     await page.waitForFunction(() => {
       const key = document.querySelector<HTMLInputElement>("#provider-apiKey");
       return key?.value === "" && key.matches(":enabled");
@@ -70,17 +83,14 @@ test("Provider credentials are write-only direct keys with explicit clear and no
     assert.deepEqual(JSON.parse(await page.locator("output").innerText()), {
       configured: true, keySets: 1, keyClears: 0, legacyKeySource: false,
     });
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     assert.equal(await page.evaluate(value => document.body.innerText.includes(value) || JSON.stringify(localStorage).includes(value), fake), false);
     await page.locator("#provider-name").fill("Changed name");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
-    await page.waitForFunction(() => document.querySelector("#provider-apiKey")?.matches(":enabled"));
+    await waitWrites(2);
     await page.getByRole("button", { name: "Inspect key facts", exact: true }).click();
     assert.equal(JSON.parse(await page.locator("output").innerText()).keySets, 1);
+    // Clearing the saved key writes immediately (no debounce).
     await page.getByRole("button", { name: "Clear saved API key", exact: true }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
+    await waitWrites(3);
     await page.getByRole("button", { name: "Inspect key facts", exact: true }).click();
     assert.deepEqual(JSON.parse(await page.locator("output").innerText()), {
       configured: false, keySets: 1, keyClears: 1, legacyKeySource: false,

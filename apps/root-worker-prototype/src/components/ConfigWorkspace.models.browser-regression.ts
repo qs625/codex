@@ -2,8 +2,21 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
 import { createServer } from "vite";
+
+async function writes(page: Page) {
+  await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
+  return JSON.parse(await page.locator("output").innerText()) as { writes: Array<{ fields: Record<string, unknown>; target: { version: string; path: string } }> };
+}
+
+async function waitForWrites(page: Page, count: number) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if ((await writes(page)).writes.length >= count) return;
+    await page.waitForTimeout(50);
+  }
+  throw new Error(`timed out waiting for ${count} automatic writes`);
+}
 
 test("User model select preserves custom values, uses the existing catalog and saves only explicit fields", { timeout: 60_000 }, async () => {
   const server = await createServer({ root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "silent",
@@ -61,27 +74,21 @@ test("User model select preserves custom values, uses the existing catalog and s
     assert.equal(before.writes.length, 0);
     await provider.selectOption("custom");
     await model.selectOption("discovered-model");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
+    await waitForWrites(page, 1);
     await page.waitForFunction(() => document.querySelector("#config-field-model")?.matches(":enabled")
       && (document.querySelector("#config-field-model") as HTMLSelectElement)?.value === "discovered-model");
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    const saved = JSON.parse(await page.locator("output").innerText()).writes[0];
+    const saved = (await writes(page)).writes[0]!;
     assert.deepEqual(saved.fields, { model: "discovered-model" });
     assert.equal(saved.target.version, "version-A");
     assert.equal(saved.target.path, "/home/config.toml");
     await model.selectOption("__inherit__");
     await provider.selectOption("__inherit__");
     await imageProvider.selectOption("second");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    assert.deepEqual(JSON.parse(await page.locator("output").innerText()).writes[1].fields, { model: null, model_provider: null, image_provider: "second" });
+    await waitForWrites(page, 2);
+    assert.deepEqual((await writes(page)).writes[1]!.fields, { model: null, model_provider: null, image_provider: "second" });
     await imageProvider.selectOption("__inherit__");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    assert.deepEqual(JSON.parse(await page.locator("output").innerText()).writes[2].fields, { image_provider: null });
+    await waitForWrites(page, 3);
+    assert.deepEqual((await writes(page)).writes[2]!.fields, { image_provider: null });
     await page.getByRole("tab", { name: "Current thread context", exact: true }).click();
     await page.waitForFunction(() => document.querySelector("#config-field-model")?.tagName === "INPUT");
     assert.equal(await provider.locator('option[value="__inherit__"]').innerText(), "Use inherited value");
@@ -97,7 +104,9 @@ test("User model select preserves custom values, uses the existing catalog and s
     await unsetModel.waitFor();
     await unsetModel.selectOption("__inherit__");
     await unset.locator("#config-field-model_provider").selectOption("__inherit__");
-    assert.equal(await unset.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    // The fields are already at their inherited values: no write is scheduled.
+    await unset.waitForTimeout(700);
+    assert.equal((await writes(unset)).writes.length, 0);
 
     const legacy = await browser.newPage({ locale: "en-US" });
     await legacy.goto(`${url}?noDefaults=1`);
@@ -141,11 +150,9 @@ test("User model select preserves custom values, uses the existing catalog and s
     await image.getByRole("button", { name: "Undo rename", exact: true }).click();
     await image.getByRole("tab", { name: "Config", exact: true }).click();
     await imageProviderSelect.selectOption("__inherit__");
-    await image.getByRole("button", { name: "Save", exact: true }).click();
-    await image.getByRole("button", { name: "Complete write", exact: true }).click();
+    await waitForWrites(image, 1);
     await image.locator("#config-field-image_provider").waitFor();
-    await image.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    assert.deepEqual(JSON.parse(await image.locator("output").innerText()).writes[0].fields, { image_provider: null });
+    assert.deepEqual((await writes(image)).writes[0]!.fields, { image_provider: null });
   } finally {
     await browser?.close();
     await server.close();

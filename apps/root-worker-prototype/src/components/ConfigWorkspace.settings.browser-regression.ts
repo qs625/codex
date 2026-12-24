@@ -26,6 +26,21 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     assert.ok(listBox && detailBox && listBox.x + listBox.width < detailBox.x);
     assert.equal(await page.locator(".config-provider-list .config-workspace-provider-editor").count(), 0);
     assert.equal(await detail.locator(".config-workspace-provider-editor").count(), 1);
+    const calls = async () => {
+      await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
+      return JSON.parse(await page.locator("output").innerText()) as { writes: Array<{ providers: unknown[] }> };
+    };
+    const waitWrites = async (count: number) => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if ((await calls()).writes.length >= count) return;
+        await page.waitForTimeout(50);
+      }
+      throw new Error(`timed out waiting for ${count} automatic writes`);
+    };
+    // No save/discard footer or unsaved prompt exists: edits save themselves.
+    assert.equal(await page.locator(".config-workspace-footer").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Discard changes", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Add provider", exact: true }).click();
     assert.equal(await page.locator("#provider-id").evaluate((node) => node === document.activeElement), true);
     await page.getByRole("button", { name: "Add model entry", exact: true }).click();
@@ -33,7 +48,9 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await newModel.fill("attached-model");
     assert.equal(await newModel.locator("xpath=ancestor::*[@data-provider][1]").getAttribute("data-provider"), "custom-provider");
     await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
-    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    // The new provider had no Base URL, so it was never written.
+    await page.waitForTimeout(700);
+    assert.equal((await calls()).writes.length, 0);
     await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
     await page.locator("#provider-id").fill("renamed-custom");
     await page.locator('[data-provider-id="second"] > button.config-provider-option').click();
@@ -43,27 +60,28 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByRole("tab", { name: "Config", exact: true }).click();
     await page.locator(".config-workspace-error .config-link").filter({ hasText: "custom-model" }).click();
     assert.equal(await modelReference.evaluate((node) => node === document.activeElement), true);
-    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
-    await page.getByRole("button", { name: "Add provider", exact: true }).click();
-    await page.getByRole("tab", { name: "Config", exact: true }).click();
-    await page.locator("#config-field-model_provider").selectOption("custom-provider");
+    // The invalid rename is not written; undo restores the original id.
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.locator('[data-provider-id="custom-provider"] > button.config-provider-option').click();
+    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
+    await page.getByRole("button", { name: "Undo rename", exact: true }).click();
+    await page.waitForTimeout(700);
+    assert.equal((await calls()).writes.length, 0);
+    // A new provider without a valid Base URL stays a local draft and can be discarded.
+    await page.getByRole("button", { name: "Add provider", exact: true }).click();
+    await page.locator("#provider-id").fill("draft-only");
+    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.locator("#config-field-model_provider").selectOption("draft-only");
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.locator('[data-provider-id="draft-only"] > button.config-provider-option').click();
     await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
     assert.equal(await page.locator("#config-field-model_provider").evaluate((node) => node === document.activeElement), true);
     await page.getByText("Update the references to this provider before discarding it.", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
-    await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.getByRole("button", { name: "Add provider", exact: true }).click();
     await page.getByRole("tab", { name: "Config", exact: true }).click();
-    await page.locator("#config-field-image_provider").selectOption("custom-provider");
+    await page.locator("#config-field-model_provider").selectOption("custom");
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.locator('[data-provider-id="custom-provider"] > button.config-provider-option').click();
+    await page.locator('[data-provider-id="draft-only"] > button.config-provider-option').click();
     await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
-    assert.equal(await page.locator("#config-field-image_provider").evaluate((node) => node === document.activeElement), true);
-    await page.getByText("Update the references to this provider before discarding it.", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
-    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    assert.equal(await page.locator('[data-provider-id="draft-only"]').count(), 0);
     await page.locator('[data-provider-id="advanced"] > button.config-provider-option').click();
     assert.equal(await page.getByRole("button", { name: "Open source file", exact: true }).count(), 1);
     // Read-only fields stay disabled without the "Advanced or sensitive fields"
@@ -132,22 +150,19 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     });
     assert.equal(await otherDelete.evaluate((node) => getComputedStyle(node).opacity), "1");
     assert.equal(await otherDelete.evaluate((node) => getComputedStyle(node).pointerEvents), "auto");
+    // Deleting a provider writes immediately (no pending removal / undo step).
     await advancedRow.hover();
     assert.equal(await removeAdvanced.evaluate((node) => getComputedStyle(node).pointerEvents), "auto");
     await removeAdvanced.click();
-    assert.equal(await page.getByRole("button", { name: "Undo removal", exact: true }).count(), 1);
-    await advancedRow.locator("button.config-provider-option").click();
-    await advancedRow.hover();
-    await advancedRow.getByRole("button", { name: "Undo removal", exact: true }).click();
-    assert.equal(await advancedRow.getByRole("button", { name: "Remove", exact: true }).count(), 1);
-    await page.locator("#provider-name").fill("Advanced rename");
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Complete write", exact: true }).click();
-    await page.getByText("No unsaved changes", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
-    assert.deepEqual(JSON.parse(await page.locator("output").innerText()).writes[0].providers,
-      [{ originalId: "advanced", value: null, patch: { name: "Advanced rename" } }]);
+    await waitWrites(1);
+    assert.deepEqual((await calls()).writes[0]!.providers, [{ originalId: "advanced", value: null }]);
+    assert.equal(await page.locator('[data-provider-id="advanced"]').count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Undo removal", exact: true }).count(), 0);
+    // Renaming a provider saves automatically after the debounce.
+    await page.locator('[data-provider-id="locked"] > button.config-provider-option').click();
+    await page.locator("#provider-name").fill("Locked rename");
+    await waitWrites(2);
+    assert.deepEqual((await calls()).writes[1]!.providers, [{ originalId: "locked", value: null, patch: { name: "Locked rename" } }]);
     await page.locator('[data-provider-id="openai"] > button.config-provider-option').click();
     assert.equal(await detail.locator(".config-connections").count(), 1);
     assert.equal(await page.locator(".config-connections").count(), 1);

@@ -373,6 +373,87 @@ export function draftProviderChoices(snapshot: ConfigWorkspaceReadResponse, draf
   return choices;
 }
 
+/// Rebase a draft onto a freshly read snapshot after an automatic write.
+///
+/// Autosave writes the draft and re-reads the file; edits the user made while
+/// the write was in flight must survive that readback. Anything the new
+/// snapshot already reflects is dropped from the draft, provider entries are
+/// keyed by the provider's current id (a rename changes its key) and model
+/// rows follow their `(provider, model)` identity to the new position.
+export function pruneDraft(
+  previous: ConfigWorkspaceReadResponse,
+  next: ConfigWorkspaceReadResponse,
+  draft: ConfigDraft,
+  written: ConfigDraft | null = null,
+): ConfigDraft {
+  const fields = Object.fromEntries(Object.entries(draft.fields).filter(([key, value]) =>
+    value === null ? next.values[key] !== undefined : !same(value, next.values[key])));
+  const providers: ConfigDraft["providers"] = {};
+  for (const [key, change] of Object.entries(draft.providers)) {
+    const writtenChange = written
+      ? Object.values(written.providers).find((item) => item.originalId === change.originalId && (item.value?.id ?? null) === (change.value?.id ?? null))
+        ?? Object.values(written.providers).find((item) => item.originalId === change.originalId && change.originalId !== null)
+      : undefined;
+    const candidates = new Set([change.originalId, change.value?.id, writtenChange?.value?.id, writtenChange?.originalId]
+      .filter((id): id is string => typeof id === "string"));
+    const original = next.providers.find((row) => candidates.has(row.id) && isOwnedProvider(next, row));
+    if (change.patch) {
+      const patch = Object.fromEntries(Object.entries(change.patch).filter(([field, value]) => {
+        if (writtenChange?.patch && Object.hasOwn(writtenChange.patch, field) && same(writtenChange.patch[field as ConfigWorkspaceProviderPatchField], value)) return false;
+        if (!original || field === "apiKey") return true;
+        const current = original[field as keyof ConfigWorkspaceProvider];
+        return (PROVIDER_RETRY_FIELDS as readonly string[]).includes(field)
+          ? value !== (current ?? null)
+          : (value ?? "") !== (current ?? "");
+      }));
+      if (Object.keys(patch).length) providers[key] = { ...change, patch };
+      continue;
+    }
+    if (!change.value) {
+      if (change.originalId && original) providers[key] = change;
+      continue;
+    }
+    if (original && same(providerFields(original), change.value)) continue;
+    if (original) { providers[`provider:${original.id}`] = { originalId: original.id, value: change.value }; continue; }
+    // The readback may not reflect a rename yet: keep the edit addressed to the
+    // original provider so the next write still renames it.
+    if (change.originalId) {
+      providers[key] = { originalId: change.originalId, value: change.value };
+      continue;
+    }
+    providers[key] = { originalId: null, value: change.value };
+  }
+  const models: ConfigDraft["models"] = {};
+  for (const [key, row] of Object.entries(draft.models)) {
+    if (key.startsWith("new-model:")) {
+      if (row.remove) continue;
+      const position = next.modelOptions.findIndex((item) => !isCatalogRow(item) && item.index !== null
+        && item.model === row.model && item.provider === row.provider);
+      if (position < 0) { models[key] = row; continue; }
+      const original = next.modelOptions[position]!;
+      const base = modelRowDraft(original);
+      if (row.model === base.model && row.provider === base.provider && (row.contextWindow ?? "") === (base.contextWindow ?? "")) continue;
+      models[snapshotModelKey(position)] = { ...base, ...row, index: original.index, source: original.source ?? null };
+      continue;
+    }
+    if (!key.startsWith("model:")) continue;
+    const previousRow = previous.modelOptions[Number(key.slice("model:".length))];
+    if (!previousRow) continue;
+    let position = next.modelOptions.findIndex((item) => !isCatalogRow(item) && item.provider === row.provider && item.model === row.model);
+    if (position < 0) position = next.modelOptions.findIndex((item) => item.provider === previousRow.provider && item.model === previousRow.model);
+    if (position < 0) continue;
+    const original = next.modelOptions[position]!;
+    const base = modelRowDraft(original);
+    if (row.remove) {
+      if (original.index !== null) models[snapshotModelKey(position)] = { ...base, ...row, remove: true, index: original.index, source: original.source ?? null };
+      continue;
+    }
+    if (row.model === base.model && row.provider === base.provider && (row.contextWindow ?? "") === (base.contextWindow ?? "")) continue;
+    models[snapshotModelKey(position)] = { ...base, ...row, index: original.index, source: original.source ?? null };
+  }
+  return { fields, providers, models };
+}
+
 export function isValidProviderBaseUrl(value: string): boolean {
   try {
     const url = new URL(value);
