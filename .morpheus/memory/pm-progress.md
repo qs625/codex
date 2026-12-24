@@ -2369,3 +2369,8 @@ Earlier records are archived verbatim and do not override the active queue:
 ## 2026-12-25 04:55 Capsule 88 已安装生效（T68-13，main 4ce39e997c）；main CI 311 绿（f3c467c079，T68-17）
 - main CI 311 succeeded 408s。Capsule 88 succeeded 520s → 解包/select-candidate/restart：releaseId sha256:b96190ffe2516d05…，rev 550338，directChild pid 30090，externalPrevious 443a30d4（Capsule 87）。
 - 在途：T68-18（owner_dev_5，fix/t68-frontend-p2，基于 5dcd987378）、T68-19（owner_dev_4，fix/t68-exec-p1-p2，基于 9fd2b2d867）、T68-14（owner_dev thread-service 审计）、T68-15（owner_dev_2 model 审计）。
+
+## 2026-12-25 04:35 用户飞书反馈：把客户端页面放到网页上，不下载客户端就能操作云 agent → 建 T69-1 派 ui_design 出设计（等用户确认后实现）
+- 用户消息 om_x100b7dec526ef8a0b15914a8990df22：「感觉还是把客户端页面放到网页上吧，不用下载客户端就能在网页操作云agent了」；已加 OnIt reaction 并 lark_reply_message 说明现状（网页 console 只有列表/新建/停止/重建，无对话）与计划（ui_design 出设计→用户确认→复用客户端对话组件 + web 传输层），并问范围是「网页端云 agent 完整对话操作」还是「整个客户端页面都搬」。
+- 建 T69-1（5ce1bd5b…，doing）派 ui_design：基于控制面 web/index.html + 桌面客户端对话页出唯一权威 review.html（云 agent 列表/会话页/对话流/审批/提问/输入/停止/断线重连/沙箱回收/窄屏），不派实现。
+- 在途：T68-18（owner_dev_5，fix/t68-frontend-p2 run3 @1181d7335d）、T68-19（owner_dev_4）、T68-14（owner_dev）、T68-15（owner_dev_2）、T69-1（ui_design）。
