@@ -2217,3 +2217,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户 17:45 反馈：配置页不要把用户配置和 thread 配置混在一起、设置入口只显示本地配置；每个 thread item hover 加配置按钮；18:00 追加「把 agent tree 右键菜单先删掉」→ 建 T66-183（todo，owner_dev_4 在 T66-171 合并后派）：设置入口固定 scope=user、去掉 scope tab；AgentTree 行 hover 齿轮按钮 → requestThreadConfig(threadId)（scope=thread, threadId）；删 AgentTree onContextMenu / App treeMenu / TreeContextMenu。
 - main CI 275（1277412315906 @c47fca7767，T66-173）running；276（1277420285186 @ec206e0b32，T66-175）running。
 - 在途：T66-171（owner_dev_4）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-179（owner_dev_3）、T66-180（owner_dev）、T66-182（owner_dev_5）。todo：T66-174、T66-177、T66-181、T66-183。
+
+## 2026-12-24 18:05–18:20 T66-179 合并 main 73ee50d4ee（main CI 277 触发）；派 T66-181（owner_dev_3）；用户反馈 footer 文案 → T66-182 补充；模型选择器 → 建 T66-184（todo）
+- T66-179（owner_dev_3，c647bfc130，3 文件 +138/-44）：resolveControlConfig env URL 即完整配置、坏文件仅 warn；requestControlJson 单一 deadline 覆盖 fetch+response.json。分支 CI 1277322675202 succeeded → merge main 73ee50d4ee → main CI 1277457526018（runSeq 277）running。任务 done。
+- 派 T66-181（owner_dev_3，fix/t67-browser-mcp-timeout，doing）：T66-167 P2-4 browserMcpServer 20s 超时不要作用于 inter-agent 工具。
+- 用户 18:10 反馈（DOM annotation）：footer 里缓存后的「已报告请求」与 TTFT/生成后的「部分覆盖」也去掉 → followup 给 owner_dev_5 并入 T66-182。
+- 用户 18:15 反馈：模型选择 UX 优化——先选 provider → 再选模型 → 再选 reasoning 与 priority（service tier），不要说明文字 → 建 T66-184（todo，owner_dev 在 T66-180 后派）：RunConfigPicker.tsx 分步选择、去 futureMessagesOnly/modelsFromCatalog/supportedByModel/providerDefaultSpeed/description/tier.description/default effort 小字等说明文字，保留 current/configured badge 与必要错误状态。
+- main CI 275（@c47fca7767）、276（@ec206e0b32）、277（@73ee50d4ee）均在 running（runner 慢）。Capsule 76 已解包在 incoming 未交付。
+- 在途：T66-171（owner_dev_4）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-180（owner_dev）、T66-181（owner_dev_3）、T66-182（owner_dev_5）。todo：T66-174、T66-177、T66-183、T66-184。
