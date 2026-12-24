@@ -872,8 +872,9 @@ test("the list view renders the header actions it is given", () => {
 });
 
 test("the list container closes an open detail when the project changes", () => {
-  // The container resets selection on cwd change; pin that effect so switching
-  // threads cannot leave a previous project's task open in the analysis panel.
+  // The container resets selection on cwd/thread change; pin that effect so
+  // switching threads cannot leave a previous thread's task open in the
+  // analysis panel.
   const source = readFileSync(
     new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
     "utf8",
@@ -883,10 +884,10 @@ test("the list container closes an open detail when the project changes", () => 
   );
   const resetEffect = section.slice(
     section.indexOf("useLayoutEffect(() => {"),
-    section.indexOf("}, [cwd]);"),
+    section.indexOf("}, [cwd, threadId]);"),
   );
   assert.match(resetEffect, /dispatch\(\{ type: "reset" \}\)/);
-  assert.match(section, /}, \[cwd\]\);/);
+  assert.match(section, /}, \[cwd, threadId\]\);/);
 });
 
 test("the shared snapshot hook keeps the refresh gate and null-scope reset", () => {
