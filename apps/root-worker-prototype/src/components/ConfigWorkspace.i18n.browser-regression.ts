@@ -84,7 +84,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("button", { name: /instructions second/ }).click();
     await page.getByRole("button", { name: "重试读取来源文件", exact: true }).waitFor();
     await page.getByRole("button", { name: "Language English", exact: true }).click();
-    assert.equal(await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open file", exact: true }).isDisabled(), true);
+    assert.equal(await page.locator(".config-resource-open").count(), 0);
     await page.getByRole("button", { name: "Toggle resource failure", exact: true }).click();
     await page.getByRole("button", { name: "Retry source read", exact: true }).click();
     await page.getByRole("heading", { name: "Second source", exact: true }).waitFor();
@@ -168,26 +168,17 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
         const selectedRow = page.locator(".config-resource-row").nth(1);
         for (const locale of ["en", "zh"]) {
           await page.getByRole("button", { name: locale === "en" ? "Language English" : "Language Chinese", exact: true }).click();
-          const label = locale === "en" ? "Open file" : "打开文件";
-          const open = selectedRow.getByRole("button", { name: label, exact: true });
-          const disabled = page.locator(".config-resource-open").first();
-          await checkOpenIcon(open, label);
-          await checkOpenIcon(disabled, label);
-          assert.equal(await disabled.isDisabled(), true);
           assert.match(await selectedRow.innerText(), new RegExp(`/home/${section}/second.md`));
+          assert.equal(await selectedRow.getByRole("button", { name: locale === "en" ? "Open file" : "打开文件", exact: true }).count(), 0);
           for (const width of [1000, 390]) {
             await page.setViewportSize({ width, height: 750 });
             const rowBox = await selectedRow.boundingBox();
-            const buttonBox = await open.boundingBox();
-            assert.ok(rowBox && buttonBox && Math.abs(rowBox.x + rowBox.width - buttonBox.x - buttonBox.width) < 1);
+            assert.ok(rowBox && rowBox.width > 0);
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
           }
           await selectedRow.locator(".config-resource-select").focus();
           await page.keyboard.press("Tab");
-          assert.equal(await open.evaluate((element) => element === document.activeElement), true);
-          assert.equal(await open.evaluate((element) => getComputedStyle(element).outlineStyle), "solid");
-          await page.keyboard.press("Enter");
-          assert.equal(await page.locator("output").innerText(), `/home/${section}/second.md`);
+          assert.equal(await page.locator(".config-resource-row button").evaluateAll((nodes) => nodes.some((node) => node === document.activeElement)), false);
         }
         await page.getByRole("button", { name: "Language English", exact: true }).click();
       }
