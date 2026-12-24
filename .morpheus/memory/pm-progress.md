@@ -2193,3 +2193,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - Capsule 76（1277410081794 @ 621f9f62）running 1426s，无 job 信息（macOS runner 可能仍排队）。
 - T66-167 报告仍未出现，已第二次催 owner_dev 立即写当前报告并结束。
 - 在途：T66-167、T66-171（owner_dev_4）、T66-175（owner_dev_5）、T66-176（owner_dev_2）、T66-178（owner_control_web）。todo：T66-174、T66-177。
+
+## 2026-12-24 16:55–17:15 T66-167 审计完成（P1=0/P2=4/P3=15）；派 T66-179（owner_dev_3）、T66-180（owner_dev），建 T66-181；main CI 274 succeeded；Capsule 76 macOS job 开始跑
+- T66-167（owner_dev，/tmp/t66-167-report.md，54 个未审 .cjs 全读）：P2-1 cloudAgentControl.resolveControlConfig 只设 env URL 时仍读坏 cloud-control.json 打掉合法 env；P2-2 cloudControlHttp.requestControlJson 超时只覆盖响应头、response.json() 无超时（HUNG）；P2-3 composer 图片附件无大小上限（绕过 1MiB/4MiB，base64 内联，后端不限）；P2-4 browserMcpServer 20s 中止计时器作用于 spawn_agent/followup_task（超时后副作用仍继续）。P3 15 项（languageFromPath、withDefaultThreadFeatures、userInputTool schema 漂移、browser_snapshot innerText、Escape 取消会话、reviewImageTriggers 泄漏、browserPanelBounds Infinity 等）。任务 done。
+- 派 T66-179（owner_dev_3，fix/t67-cloud-http-p2，doing）：P2-1 + P2-2。派 T66-180（owner_dev，fix/t67-composer-image-limits，doing）：P2-3。建 T66-181（todo）：P2-4。
+- main CI 274（1277454489858 @3d57e424e2，T66-172）succeeded 1153s。main CI 275（1277412315906 @c47fca7767，T66-173）running。
+- Capsule 76（1277410081794 @621f9f62，含 T66-170）macOS job 开始跑（Enable pnpm，排队约 32 分钟后），running 1957s。
+- 在途：T66-171（owner_dev_4）、T66-175（owner_dev_5）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-179（owner_dev_3）、T66-180（owner_dev）。todo：T66-174、T66-177、T66-181。
