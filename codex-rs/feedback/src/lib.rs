@@ -36,6 +36,14 @@ const SENTRY_DSN: &str =
 const UPLOAD_TIMEOUT_SECS: u64 = 10;
 const FEEDBACK_TAGS_TARGET: &str = "feedback_tags";
 const MAX_FEEDBACK_TAGS: usize = 64;
+/// Sentry truncates tag values; bound and redact them before upload so secrets
+/// in user-supplied tags or the free-form reason never leave the machine.
+const MAX_TAG_VALUE_CHARS: usize = 200;
+
+fn sanitize_tag_value(value: &str) -> String {
+    let bounded: String = value.chars().take(MAX_TAG_VALUE_CHARS).collect();
+    secrets::redact_secrets(bounded)
+}
 
 #[derive(Clone)]
 pub struct Feedback {
@@ -100,13 +108,19 @@ impl Feedback {
 
     pub fn snapshot(&self, session_id: Option<ThreadId>) -> FeedbackSnapshot {
         let bytes = {
-            #[allow(clippy::expect_used)]
-            let guard = self.inner.ring.lock().expect("mutex poisoned");
+            let guard = self
+                .inner
+                .ring
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.snapshot_bytes()
         };
         let tags = {
-            #[allow(clippy::expect_used)]
-            let guard = self.inner.tags.lock().expect("mutex poisoned");
+            let guard = self
+                .inner
+                .tags
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.clone()
         };
         FeedbackSnapshot {
@@ -343,7 +357,9 @@ impl FeedbackSnapshot {
         }
 
         client.send_envelope(envelope);
-        client.flush(Some(Duration::from_secs(UPLOAD_TIMEOUT_SECS)));
+        if !client.flush(Some(Duration::from_secs(UPLOAD_TIMEOUT_SECS))) {
+            return Err(anyhow!("feedback upload timed out or failed"));
+        }
         Ok(())
     }
 
@@ -364,7 +380,7 @@ impl FeedbackSnapshot {
             tags.insert(String::from("session_source"), source.to_string());
         }
         if let Some(r) = reason {
-            tags.insert(String::from("reason"), r.to_string());
+            tags.insert(String::from("reason"), sanitize_tag_value(r));
         }
 
         let reserved = [
@@ -380,7 +396,7 @@ impl FeedbackSnapshot {
                     continue;
                 }
                 if let Entry::Vacant(entry) = tags.entry(key.clone()) {
-                    entry.insert(value.clone());
+                    entry.insert(sanitize_tag_value(value));
                 }
             }
         }
@@ -389,7 +405,7 @@ impl FeedbackSnapshot {
                 continue;
             }
             if let Entry::Vacant(entry) = tags.entry(key.clone()) {
-                entry.insert(value.clone());
+                entry.insert(sanitize_tag_value(value));
             }
         }
 
@@ -498,8 +514,11 @@ where
             return;
         }
 
-        #[allow(clippy::expect_used)]
-        let mut guard = self.inner.tags.lock().expect("mutex poisoned");
+        let mut guard = self
+            .inner
+            .tags
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (key, value) in visitor.tags {
             if guard.len() >= MAX_FEEDBACK_TAGS && !guard.contains_key(&key) {
                 continue;
@@ -556,6 +575,18 @@ mod tests {
     use pretty_assertions::assert_eq;
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
+
+    #[test]
+    fn tag_values_are_bounded_and_redacted() {
+        let long = "x".repeat(MAX_TAG_VALUE_CHARS + 50);
+        assert_eq!(
+            sanitize_tag_value(&long).chars().count(),
+            MAX_TAG_VALUE_CHARS
+        );
+        let with_key = format!("sk-proj-{}", "aB3_".repeat(10));
+        assert_eq!(sanitize_tag_value(&with_key), "[REDACTED_SECRET]");
+        assert_eq!(sanitize_tag_value("plain"), "plain");
+    }
 
     #[test]
     fn ring_buffer_drops_front_when_full() {

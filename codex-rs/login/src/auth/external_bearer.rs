@@ -134,7 +134,11 @@ async fn run_provider_auth_command(config: &ModelProviderAuthInfo) -> io::Result
 
     if !output.status.success() {
         let status = output.status;
+        // Provider auth commands can echo tokens or credentials on failure;
+        // redact and bound the stderr before embedding it in the error message.
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stderr = secrets::redact_secrets(stderr);
+        let stderr: String = stderr.chars().take(MAX_ERROR_STDERR_CHARS).collect();
         let stderr_suffix = if stderr.is_empty() {
             String::new()
         } else {
@@ -162,6 +166,8 @@ async fn run_provider_auth_command(config: &ModelProviderAuthInfo) -> io::Result
 
     Ok(access_token)
 }
+
+const MAX_ERROR_STDERR_CHARS: usize = 1024;
 
 fn resolve_provider_auth_program(command: &str, cwd: &Path) -> io::Result<PathBuf> {
     let path = Path::new(command);

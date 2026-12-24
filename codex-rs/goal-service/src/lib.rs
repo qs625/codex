@@ -67,12 +67,24 @@ impl GoalServiceApi for GoalService {
                     )
                 })?;
 
-            session
+            if let Err(err) = session
                 .apply_external_goal_set(ExternalGoalSet {
                     goal: goal.clone(),
                     previous_status: ExternalGoalPreviousStatus::NewGoal,
                 })
-                .await?;
+                .await
+            {
+                // The goal row was already inserted; roll it back so a failed
+                // external mutation does not leave a goal the session never
+                // accepted.
+                let conversation_id = session.conversation_id();
+                if let Err(cleanup_err) = state_db.delete_thread_goal(conversation_id).await {
+                    tracing::warn!(
+                        "failed to roll back thread goal for {conversation_id} after external goal set failure: {cleanup_err}"
+                    );
+                }
+                return Err(err);
+            }
 
             let goal = protocol_goal_from_state(goal);
             emit_goal_update(session, turn, goal.clone(), None).await;

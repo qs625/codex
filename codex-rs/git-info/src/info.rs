@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use file_system::ExecutorFileSystem;
 use utils_absolute_path::AbsolutePathBuf;
-use futures::future::join_all;
+use futures::stream::StreamExt;
+use futures::stream::iter;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -25,10 +26,9 @@ use crate::GitSha;
 /// approach does **not** require the `git` binary or the `git2` crate and is
 /// therefore fairly lightweight.
 ///
-/// Note that this does **not** detect *work‑trees* created with
-/// `git worktree add` where the checkout lives outside the main repository
-/// directory. If you need Codex to work from such a checkout simply pass the
-/// `--allow-no-git-exec` CLI flag that disables the repo requirement.
+/// Linked worktrees (`git worktree add`) and submodules store a `.git` *file*
+/// containing a `gitdir:` pointer; the ancestor scan accepts either form, so
+/// they are detected as repositories too.
 pub fn get_git_repo_root(base_dir: &Path) -> Option<PathBuf> {
     let base = if base_dir.is_dir() {
         base_dir
@@ -704,8 +704,15 @@ async fn diff_against_sha(cwd: &Path, sha: &GitSha) -> Option<String> {
                 ];
                 run_git_command_with_timeout(&args_vec, cwd).await
             });
-            let results = join_all(futures_iter).await;
-            for extra in results.into_iter().flatten() {
+            // Bound the number of concurrent `git diff --no-index` children so a
+            // repository with thousands of untracked files cannot fork them all
+            // at once.
+            const UNTRACKED_DIFF_CONCURRENCY: usize = 8;
+            let mut results = iter(futures_iter).buffered(UNTRACKED_DIFF_CONCURRENCY);
+            while let Some(extra) = results.next().await {
+                let Some(extra) = extra else {
+                    continue;
+                };
                 if extra.status.code().is_some_and(|c| c == 0 || c == 1)
                     && let Ok(s) = String::from_utf8(extra.stdout)
                 {

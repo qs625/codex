@@ -21,6 +21,7 @@ config-types = { workspace = true }
 context-manager = { workspace = true }
 hooks-api = { workspace = true }
 protocol = { workspace = true }
+secrets = { workspace = true }
 thread-service-api = { workspace = true }
 turn-items = { workspace = true }
 utils-absolute-path = { workspace = true }

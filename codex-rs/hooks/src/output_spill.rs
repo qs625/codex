@@ -34,6 +34,9 @@ impl HookOutputSpiller {
         if approx_token_count(&text) <= HOOK_OUTPUT_TOKEN_LIMIT {
             return text;
         }
+        // Hook output can echo tool input; never persist secrets into the
+        // shared temp directory.
+        let text = secrets::redact_secrets(text);
 
         let path = hook_output_path(&self.output_dir, thread_id);
         if let Some(parent) = path.parent()

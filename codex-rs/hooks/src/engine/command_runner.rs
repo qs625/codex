@@ -151,7 +151,6 @@ fn build_command(shell: &CommandShell, handler: &ConfiguredHandler) -> Command {
         command.args(&shell.args);
         command.arg(&handler.command);
     }
-    command.envs(&handler.env);
     command
 }
 
@@ -175,7 +174,6 @@ fn default_shell_command() -> Command {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::collections::HashMap;
     use std::path::PathBuf;
     use std::time::Duration;
     use std::time::Instant;
@@ -205,7 +203,6 @@ mod tests {
             source_path: test_path_buf("/tmp/hooks.json").abs(),
             source: protocol::protocol::HookSource::User,
             display_order: 0,
-            env: HashMap::new(),
         }
     }
 

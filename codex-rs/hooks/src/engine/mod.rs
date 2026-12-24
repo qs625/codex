@@ -26,7 +26,6 @@ use hooks_api::HookConfigLayerStack;
 use protocol::ThreadId;
 use protocol::protocol::HookRunSummary;
 use protocol::protocol::HookSource;
-use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
 pub(crate) struct CommandShell {
@@ -44,7 +43,6 @@ pub(crate) struct ConfiguredHandler {
     pub source_path: AbsolutePathBuf,
     pub source: HookSource,
     pub display_order: i64,
-    pub env: HashMap<String, String>,
 }
 
 impl ConfiguredHandler {

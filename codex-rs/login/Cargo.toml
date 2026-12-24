@@ -24,6 +24,7 @@ config-types = { workspace = true }
 keyring-store = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }
+secrets = { workspace = true }
 utils-template = { workspace = true }
 once_cell = { workspace = true }
 rand = { workspace = true }

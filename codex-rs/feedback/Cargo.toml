@@ -11,6 +11,7 @@ workspace = true
 anyhow = { workspace = true }
 feedback-api = { workspace = true }
 protocol = { workspace = true }
+secrets = { workspace = true }
 sentry = { version = "0.46" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

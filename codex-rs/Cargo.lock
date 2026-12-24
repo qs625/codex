@@ -3548,6 +3548,7 @@ dependencies = [
  "feedback-api",
  "pretty_assertions",
  "protocol",
+ "secrets",
  "sentry",
  "tracing",
  "tracing-subscriber",
@@ -4912,6 +4913,7 @@ dependencies = [
  "protocol",
  "state-api",
  "thread-service-api",
+ "tracing",
 ]
 
 [[package]]
@@ -5178,6 +5180,7 @@ dependencies = [
  "protocol",
  "regex",
  "schemars 0.8.22",
+ "secrets",
  "serde",
  "serde_json",
  "tempfile",
@@ -6216,6 +6219,7 @@ dependencies = [
  "protocol",
  "rand 0.9.3",
  "reqwest",
+ "secrets",
  "serde",
  "serde_json",
  "serial_test",
