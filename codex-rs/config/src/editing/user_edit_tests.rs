@@ -1445,3 +1445,117 @@ fn replace_mcp_servers_blocking_clears_table_when_empty() {
     let contents = std::fs::read_to_string(codex_home.join(CONFIG_TOML_FILE)).expect("read config");
     assert!(!contents.contains("mcp_servers"));
 }
+
+fn hold_config_write_lock(config_path: &Path) -> std::fs::File {
+    let lock_path = config_path.with_extension("toml.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .expect("open config lock");
+    file.try_lock().expect("hold config lock");
+    file
+}
+
+#[test]
+fn apply_blocking_retries_past_transient_lock_holder() {
+    let tmp = tempdir().expect("tmpdir");
+    let codex_home = tmp.path();
+    let config_path = codex_home.join(CONFIG_TOML_FILE);
+    // Emulate a lock released a few milliseconds after a previous write, like
+    // a forked child holding the inherited flock fd until exec.
+    let holder = hold_config_write_lock(&config_path);
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        drop(holder);
+    });
+
+    apply_blocking(
+        codex_home,
+        /*profile*/ None,
+        &[ConfigEdit::SetModel {
+            model: Some("after-retry".to_string()),
+            effort: None,
+        }],
+    )
+    .expect("apply should retry past transient holder");
+    release.join().expect("lock holder thread");
+
+    let contents = std::fs::read_to_string(&config_path).expect("read config");
+    assert_eq!(contents, "model = \"after-retry\"\n");
+}
+
+#[test]
+fn apply_blocking_fails_when_lock_is_held_past_retry_budget() {
+    let tmp = tempdir().expect("tmpdir");
+    let codex_home = tmp.path();
+    let config_path = codex_home.join(CONFIG_TOML_FILE);
+    let _holder = hold_config_write_lock(&config_path);
+
+    let error = apply_blocking(
+        codex_home,
+        /*profile*/ None,
+        &[ConfigEdit::SetModel {
+            model: Some("blocked".to_string()),
+            effort: None,
+        }],
+    )
+    .expect_err("apply must fail while another writer holds the lock");
+    assert!(
+        error
+            .to_string()
+            .contains("another configuration write is in progress"),
+        "unexpected error: {error:#}"
+    );
+    assert!(
+        !config_path.exists(),
+        "config must not be written while locked"
+    );
+}
+
+#[tokio::test]
+async fn async_apply_retries_past_transient_lock_holder() {
+    let tmp = tempdir().expect("tmpdir");
+    let codex_home = tmp.path().to_path_buf();
+    let config_path = codex_home.join(CONFIG_TOML_FILE);
+    let holder = hold_config_write_lock(&config_path);
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        drop(holder);
+    });
+
+    ConfigEditsBuilder::new(&codex_home)
+        .set_model(Some("after-retry"), None)
+        .apply()
+        .await
+        .expect("apply should retry past transient holder");
+    release.join().expect("lock holder thread");
+
+    let contents = std::fs::read_to_string(&config_path).expect("read config");
+    assert_eq!(contents, "model = \"after-retry\"\n");
+}
+
+#[tokio::test]
+async fn apply_locked_skips_lock_for_holder() {
+    let tmp = tempdir().expect("tmpdir");
+    let codex_home = tmp.path().to_path_buf();
+    let config_path = codex_home.join(CONFIG_TOML_FILE);
+    // A different fd in the same process is enough to make a second flock
+    // report WouldBlock, so this models an already-locked ConfigManager writer.
+    let _holder = hold_config_write_lock(&config_path);
+
+    ConfigEditsBuilder::new(&codex_home)
+        .set_model(Some("locked-writer"), None)
+        .apply_locked()
+        .await
+        .expect("apply_locked must not take the lock again");
+    ConfigEditsBuilder::new(&codex_home)
+        .set_model(Some("locked-writer-blocking"), None)
+        .apply_blocking_locked()
+        .expect("apply_blocking_locked must not take the lock again");
+
+    let contents = std::fs::read_to_string(&config_path).expect("read config");
+    assert_eq!(contents, "model = \"locked-writer-blocking\"\n");
+}

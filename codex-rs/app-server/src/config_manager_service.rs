@@ -567,7 +567,7 @@ impl ConfigManager {
             }
             ConfigEditsBuilder::for_config_path(&write_paths.write_path)
                 .with_edits(plan.config_edits)
-                .apply()
+                .apply_locked()
                 .await
                 .map_err(|err| ConfigManagerError::anyhow("failed to persist config.toml", err))?;
         }

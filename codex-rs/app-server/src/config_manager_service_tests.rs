@@ -73,6 +73,83 @@ async fn write_lock_retries_past_transient_holder_and_succeeds() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn config_edits_builder_apply_retries_past_transient_lock_holder() -> Result<()> {
+    let tmp = tempdir()?;
+    let config_file = config_path(&tmp);
+    let lock_path = config_file.with_extension("toml.lock");
+    let holder = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)?;
+    holder.try_lock().map_err(std::io::Error::from)?;
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        drop(holder);
+    });
+
+    ConfigEditsBuilder::for_config_path(&config_file)
+        .set_model(Some("after-retry"), None)
+        .apply_blocking()?;
+    release.join().expect("lock holder thread");
+
+    assert!(std::fs::read_to_string(&config_file)?.contains("after-retry"));
+    Ok(())
+}
+
+#[test]
+fn config_edits_builder_apply_fails_when_lock_held_past_retry_budget() -> Result<()> {
+    let tmp = tempdir()?;
+    let config_file = config_path(&tmp);
+    let lock_path = config_file.with_extension("toml.lock");
+    let holder = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)?;
+    holder.try_lock().map_err(std::io::Error::from)?;
+
+    let error = ConfigEditsBuilder::for_config_path(&config_file)
+        .set_model(Some("blocked"), None)
+        .apply_blocking()
+        .expect_err("apply must fail while another writer holds the lock");
+    assert!(
+        error
+            .to_string()
+            .contains("another configuration write is in progress"),
+        "unexpected error: {error:#}"
+    );
+    assert!(!config_file.exists());
+    drop(holder);
+    Ok(())
+}
+
+#[tokio::test]
+async fn config_edits_builder_apply_locked_skips_lock_for_holder() -> Result<()> {
+    let tmp = tempdir()?;
+    let config_file = config_path(&tmp);
+    let lock_path = config_file.with_extension("toml.lock");
+    let holder = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)?;
+    holder.try_lock().map_err(std::io::Error::from)?;
+
+    ConfigEditsBuilder::for_config_path(&config_file)
+        .set_model(Some("locked-writer"), None)
+        .apply_locked()
+        .await?;
+
+    assert!(std::fs::read_to_string(&config_file)?.contains("locked-writer"));
+    drop(holder);
+    Ok(())
+}
+
 #[tokio::test]
 async fn write_lock_still_conflicts_when_held_past_retry_budget() -> Result<()> {
     let tmp = tempdir()?;

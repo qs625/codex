@@ -3,6 +3,7 @@ use config_types::McpServerConfig;
 #[cfg(test)]
 use config_types::SessionPickerViewMode;
 use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::SymlinkWritePaths;
 use utils_absolute_path::resolve_symlink_write_paths;
 use utils_absolute_path::write_atomically;
 use std::collections::BTreeMap;
@@ -11,6 +12,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::Duration;
 use tokio::task;
 use toml_edit::ArrayOfTables;
 use toml_edit::DocumentMut;
@@ -21,6 +23,16 @@ use toml_edit::value;
 use crate::CONFIG_TOML_FILE;
 
 const NOTICE_TABLE_KEY: &str = "notice";
+
+/// Attempts and spacing for the short retry on the config write lock.
+///
+/// Mirrors the retry budget in `app-server`'s `acquire_config_write_lock`:
+/// `File::try_lock` is `flock(2)`, bound to the open file description, and a
+/// concurrently spawned child inherits the lock fd between fork and exec, so a
+/// lock the previous write already released can still report `WouldBlock` for
+/// a few milliseconds.
+const WRITE_LOCK_RETRY_ATTEMPTS: u32 = 20;
+const WRITE_LOCK_RETRY_DELAY: Duration = Duration::from_millis(10);
 
 /// Discrete config mutations supported by the persistence engine.
 #[derive(Clone, Debug)]
@@ -979,8 +991,38 @@ fn apply_blocking_to_resolved_file(
     }
 
     let write_paths = resolve_symlink_write_paths(resolved_config_file)?;
-    let serialized = match write_paths.read_path {
-        Some(path) => match std::fs::read_to_string(&path) {
+    let _lock = acquire_config_write_lock(&write_paths.write_path)?;
+    apply_edits_to_write_paths(&write_paths, legacy_profile, edits)
+}
+
+/// Applies edits to a config path whose `<config>.toml.lock` flock the caller
+/// already holds. Taking the lock again from the same process on a second fd
+/// would report `WouldBlock`.
+fn apply_blocking_to_resolved_file_already_locked(
+    resolved_config_file: &Path,
+    legacy_profile: Option<&str>,
+    edits: &[ConfigEdit],
+) -> anyhow::Result<()> {
+    if edits.is_empty() {
+        return Ok(());
+    }
+    let write_paths = resolve_symlink_write_paths(resolved_config_file)?;
+    apply_edits_to_write_paths(&write_paths, legacy_profile, edits)
+}
+
+/// Reads, edits and atomically writes `write_paths` without taking the config
+/// write lock.
+fn apply_edits_to_write_paths(
+    write_paths: &SymlinkWritePaths,
+    legacy_profile: Option<&str>,
+    edits: &[ConfigEdit],
+) -> anyhow::Result<()> {
+    if edits.is_empty() {
+        return Ok(());
+    }
+
+    let serialized = match &write_paths.read_path {
+        Some(path) => match std::fs::read_to_string(path) {
             Ok(contents) => contents,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(err) => return Err(err.into()),
@@ -994,6 +1036,55 @@ fn apply_blocking_to_resolved_file(
         })?;
     }
     Ok(())
+}
+
+/// Opens and exclusively locks the `<config>.toml.lock` sibling of
+/// `write_path`, retrying `WouldBlock` briefly for fork-inherited lock fds.
+///
+/// The lock file lives next to the resolved write path, matching the lock
+/// `app-server`'s `ConfigManager` writers take. The lock is released when the
+/// returned file is dropped.
+fn acquire_config_write_lock(write_path: &Path) -> anyhow::Result<std::fs::File> {
+    let lock_path = write_path.with_extension("toml.lock");
+    if let Some(parent) = lock_path.parent() {
+        std::fs::create_dir_all(parent).with_context(|| {
+            format!(
+                "failed to create config lock directory {}",
+                parent.display()
+            )
+        })?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .with_context(|| format!("failed to open config lock {}", lock_path.display()))?;
+
+    for attempt in 0..WRITE_LOCK_RETRY_ATTEMPTS {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if attempt + 1 < WRITE_LOCK_RETRY_ATTEMPTS => {
+                std::thread::sleep(WRITE_LOCK_RETRY_DELAY);
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                anyhow::bail!(
+                    "another configuration write is in progress (lock {} is held)",
+                    lock_path.display()
+                );
+            }
+            Err(err) => {
+                return Err(std::io::Error::from(err)).with_context(|| {
+                    format!("failed to lock config write target {}", lock_path.display())
+                });
+            }
+        }
+    }
+    anyhow::bail!(
+        "another configuration write is in progress (lock {} is held)",
+        lock_path.display()
+    );
 }
 
 fn apply_edits_to_text(
@@ -1238,6 +1329,35 @@ impl ConfigEditsBuilder {
     pub async fn apply(self) -> anyhow::Result<()> {
         task::spawn_blocking(move || {
             apply_blocking_to_resolved_file(&self.config_path, self.profile.as_deref(), &self.edits)
+        })
+        .await
+        .context("config persistence task panicked")?
+    }
+
+    /// Apply edits on a blocking thread without taking the config write lock.
+    ///
+    /// Only for callers that already hold the `<config>.toml.lock` flock for
+    /// this target (for example the app-server `ConfigManager` writers).
+    pub fn apply_blocking_locked(self) -> anyhow::Result<()> {
+        apply_blocking_to_resolved_file_already_locked(
+            &self.config_path,
+            self.profile.as_deref(),
+            &self.edits,
+        )
+    }
+
+    /// Apply edits asynchronously without taking the config write lock.
+    ///
+    /// Only for callers that already hold the `<config>.toml.lock` flock for
+    /// this target. Taking the lock again from the same process on a second fd
+    /// would report `WouldBlock`, so locked writers must use this variant.
+    pub async fn apply_locked(self) -> anyhow::Result<()> {
+        task::spawn_blocking(move || {
+            apply_blocking_to_resolved_file_already_locked(
+                &self.config_path,
+                self.profile.as_deref(),
+                &self.edits,
+            )
         })
         .await
         .context("config persistence task panicked")?
