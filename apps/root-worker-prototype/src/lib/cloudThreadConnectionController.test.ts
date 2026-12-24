@@ -217,9 +217,15 @@ test("a disconnect that resolves after logout leaves the cleared state alone", a
       resolveDisconnect = resolve;
     },
   );
+  // Only the explicit disconnect call hangs; the logout sweep must not wait on
+  // the same pending promise or the test would deadlock.
+  let firstCloud1Disconnect = true;
   const { bridge } = fakeBridge({
     disconnectCloudThread: async (threadId) => {
-      if (threadId === "cloud-1") return pending;
+      if (threadId === "cloud-1" && firstCloud1Disconnect) {
+        firstCloud1Disconnect = false;
+        return pending;
+      }
       return { ok: true, threadId, disconnected: true };
     },
   });
