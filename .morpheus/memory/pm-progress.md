@@ -2349,3 +2349,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-16（owner_control_web 只读审计，/tmp/t68-16-report.md）：P2-1 secrets OPENAI_KEY_REGEX 不匹配 sk-proj-/sk-ant-；P2-2 feedback_diagnostics 原样写 HTTP(S)_PROXY 含凭据进 Sentry 附件；P2-3 command-service shell_escalation socket read_frame_payload 按 u32 长度直接分配（4GiB）+ 不查 MSG_CTRUNC + extract_fds 无上界；P2-4 hooks command_runner stdin.write_all 不在 timeout 内；P2-5 file-subscription run_event_command 未 kill_on_drop 泄漏进程组。
 - 派 T68-17（owner_control_web，efa33705…，fix/t68-small-crates-p2，checkout source_workspace-dev-4）：修以上 5 个 P2。T68-16 done。
 - 在途：T68-13（owner_dev_3 mcp P2）、T68-12（owner_dev_4 exec 审计）、T68-10（owner_dev_5 前端审计）、T68-14（owner_dev thread-service 审计）、T68-15（owner_dev_2 model 审计）、T68-17。
+
+## 2026-12-25 04:15 T68-10 前端审计完成（P2×5 P3×17）并派 T68-18（owner_dev_5）
+- T68-10（owner_dev_5 只读审计，/tmp/t68-10-report.md）：P2-1 isLegacyOrphanCommandOutputPlaceholder 两份漂移（conversationToolPresentation 窄版 vs thread.ts 严格版）；P2-2 isStoppingTurn 全局单值跨线程卡死 Stop；P2-3 cloudThreadConnectionController.connect 无 generation 校验登出后复活；P2-4 request_user_input 不参与 idle 回收（10min 后卡片丢失）；P2-5 useFilePreviewController LSP 每秒 setInterval 永不停。
+- 派 T68-18（owner_dev_5，6cd67561…，fix/t68-frontend-p2）：修以上 5 个 P2。T68-10 done。
+- 在途：T68-13（owner_dev_3，fix/t68-mcp-p2 @11a5d0c825 CI run2 running）、T68-17（owner_control_web）、T68-12（owner_dev_4 exec 审计）、T68-14（owner_dev）、T68-15（owner_dev_2）、T68-18。
