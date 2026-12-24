@@ -1,8 +1,16 @@
 import { configT } from "../i18n/catalogs/config";
 import { useI18n } from "../i18n/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from "react";
 
-import { ChevronDownIcon } from "./icons";
+import { ArrowLeftIcon, ChevronDownIcon } from "./icons";
 import {
   ensureCurrentModelVisible,
   getModelServiceTiers,
@@ -17,6 +25,56 @@ import {
 } from "../lib/runConfig";
 import type { RunConfigSelection } from "../lib/runConfig";
 import type { RunModel, Thread } from "../types";
+
+export type RunConfigStep = "provider" | "model" | "reasoning" | "speed";
+
+const RUN_CONFIG_STEPS: RunConfigStep[] = [
+  "provider",
+  "model",
+  "reasoning",
+  "speed",
+];
+
+export function previousRunConfigStep(
+  step: RunConfigStep,
+): RunConfigStep {
+  const index = RUN_CONFIG_STEPS.indexOf(step);
+  return RUN_CONFIG_STEPS[Math.max(0, index - 1)] ?? "provider";
+}
+
+export function nextRunConfigStepAfterReasoning(
+  serviceTiers: ReturnType<typeof getModelServiceTiers>,
+): RunConfigStep {
+  return serviceTiers.length > 0 ? "speed" : "reasoning";
+}
+
+function providerLabel(provider: string | null) {
+  return provider == null
+    ? configT("unspecifiedProvider")
+    : provider || configT("defaultProvider");
+}
+
+function handleRadioGroupKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const candidates = [
+    ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+      'button[role="radio"]',
+    ),
+  ];
+  if (candidates.length === 0) return;
+  const current = candidates.indexOf(
+    document.activeElement as HTMLButtonElement,
+  );
+  const index =
+    event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? candidates.length - 1
+        : (current + (event.key === "ArrowUp" ? -1 : 1) + candidates.length) %
+          candidates.length;
+  event.preventDefault();
+  candidates[index]?.focus();
+}
 
 export function RunConfigPicker({
   boundaryRef,
@@ -76,8 +134,6 @@ export function RunConfigPicker({
     string | null
   >(null);
   const [draftServiceTier, setDraftServiceTier] = useState<string | null>(null);
-  const [fallbackKinds, setFallbackKinds] = useState<Array<"reasoningFallback" | "speedFallback">>([]);
-  const fallbackMessage = fallbackKinds.map((key) => configT(key)).join(locale === "zh-CN" ? "；" : "; ") || null;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const openThreadIdRef = useRef<string | null>(null);
@@ -173,12 +229,8 @@ export function RunConfigPicker({
     if (!body || !selected) return;
     const viewport = body.getBoundingClientRect();
     const item = selected.getBoundingClientRect();
-    const heading = selected.previousElementSibling?.tagName === "H4"
-      ? selected.previousElementSibling.getBoundingClientRect() : null;
-    const top = heading && item.bottom - heading.top <= viewport.height ? heading.top : item.top;
-    if (top < viewport.top) body.scrollTop += top - viewport.top;
-    else if (item.bottom > viewport.bottom) body.scrollTop += heading && top === heading.top
-      ? top - viewport.top : item.bottom - viewport.bottom;
+    if (item.top < viewport.top) body.scrollTop += item.top - viewport.top;
+    else if (item.bottom > viewport.bottom) body.scrollTop += item.bottom - viewport.bottom;
   }, [isOpen, draftModel, draftModelProvider, layout?.maxHeight]);
 
   useEffect(() => {
@@ -187,13 +239,8 @@ export function RunConfigPicker({
     }
     openThreadIdRef.current = selectedThread?.id ?? null;
     if (activeSelection) {
-      syncDraftForSelection(
-        activeSelection,
-        selectedThread?.reasoningEffort ?? null,
-        selectedThread?.serviceTier ?? null,
-      );
+      syncDraftForSelection(activeSelection);
     } else {
-      setFallbackKinds([]);
       setDraftModel(selectedThread?.model ?? null);
       setDraftModelProvider(selectedThread?.modelProvider ?? null);
       setDraftReasoningEffort(selectedThread?.reasoningEffort ?? null);
@@ -211,11 +258,7 @@ export function RunConfigPicker({
       syncDraftForModel(selectedModel, draftReasoningEffort, draftServiceTier);
       return;
     }
-    syncDraftForSelection(
-      activeSelection,
-      selectedThread?.reasoningEffort ?? null,
-      selectedThread?.serviceTier ?? null,
-    );
+    syncDraftForSelection(activeSelection);
   }, [
     activeSelection,
     isOpen,
@@ -240,11 +283,7 @@ export function RunConfigPicker({
     if (!draftIsRawInheritedState) {
       return;
     }
-    syncDraftForSelection(
-      activeSelection,
-      selectedThread?.reasoningEffort ?? null,
-      selectedThread?.serviceTier ?? null,
-    );
+    syncDraftForSelection(activeSelection);
   }, [
     activeSelection?.model,
     activeSelection?.modelProvider,
@@ -343,26 +382,14 @@ export function RunConfigPicker({
       currentEffort,
       currentTier,
     );
-    syncDraftForSelection(selection, currentEffort, currentTier);
+    syncDraftForSelection(selection);
   }
 
-  function syncDraftForSelection(
-    selection: RunConfigSelection,
-    currentEffort: string | null,
-    currentTier: string | null,
-  ) {
+  function syncDraftForSelection(selection: RunConfigSelection) {
     setDraftModel(selection.model);
     setDraftModelProvider(selection.modelProvider);
     setDraftReasoningEffort(selection.reasoningEffort);
     setDraftServiceTier(selection.serviceTier);
-    const fallbackMessages: Array<"reasoningFallback" | "speedFallback"> = [];
-    if (currentEffort && currentEffort !== selection.reasoningEffort) {
-      fallbackMessages.push("reasoningFallback");
-    }
-    if (currentTier && currentTier !== selection.serviceTier) {
-      fallbackMessages.push("speedFallback");
-    }
-    setFallbackKinds(fallbackMessages);
   }
 
   function selectModel(model: RunModel) {
@@ -371,7 +398,6 @@ export function RunConfigPicker({
       setDraftModelProvider(model.modelProvider ?? null);
       setDraftReasoningEffort(selectedThread?.reasoningEffort ?? null);
       setDraftServiceTier(selectedThread?.serviceTier ?? null);
-      setFallbackKinds([]);
       return;
     }
     syncDraftForModel(model, draftReasoningEffort, draftServiceTier);
@@ -440,7 +466,6 @@ export function RunConfigPicker({
             draftModelProvider={draftModelProvider}
             draftReasoningEffort={draftReasoningEffort}
             draftServiceTier={draftServiceTier}
-            fallbackMessage={fallbackMessage}
             hasChanged={hasChanged}
             isApplying={isApplying}
             isLoading={modelsLoading}
@@ -491,8 +516,8 @@ export function RunConfigPopoverContent({
   draftModelProvider,
   draftReasoningEffort,
   draftServiceTier,
-  fallbackMessage,
   hasChanged,
+  initialStep = "provider",
   isApplying = false,
   isLoading,
   loadError,
@@ -511,8 +536,8 @@ export function RunConfigPopoverContent({
   draftModelProvider: string | null;
   draftReasoningEffort: string | null;
   draftServiceTier: string | null;
-  fallbackMessage: string | null;
   hasChanged: boolean;
+  initialStep?: RunConfigStep;
   isApplying?: boolean;
   isLoading: boolean;
   loadError: string | null;
@@ -526,14 +551,83 @@ export function RunConfigPopoverContent({
   supportedEfforts: string[];
 }) {
   useI18n("config");
+  const [step, setStep] = useState<RunConfigStep>(initialStep);
+  const [stepProvider, setStepProvider] = useState<string | null | undefined>(
+    undefined,
+  );
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const previousStepRef = useRef<RunConfigStep>(initialStep);
+  const providers = useMemo(() => groupRunModelsByProvider(models), [models]);
+  const activeProvider =
+    stepProvider !== undefined ? stepProvider : draftModelProvider;
+  const providerModels = useMemo(
+    () =>
+      models.filter(
+        (model) => (model.modelProvider ?? null) === (activeProvider ?? null),
+      ),
+    [activeProvider, models],
+  );
+  const stepTitle =
+    step === "provider"
+      ? configT("provider")
+      : step === "model"
+        ? configT("model")
+        : step === "reasoning"
+          ? configT("reasoning")
+          : configT("outputSpeed");
+  const hasModels = !isLoading && !loadError && models.length > 0;
+  const providerChanged =
+    stepProvider !== undefined &&
+    stepProvider !== (draftModelProvider ?? null);
+
+  useEffect(() => {
+    if (previousStepRef.current === step) return;
+    previousStepRef.current = step;
+    const body = bodyRef.current;
+    if (!body) return;
+    body.scrollTop = 0;
+    const target =
+      body.querySelector<HTMLButtonElement>(
+        'button[role="radio"][aria-checked="true"]',
+      ) ?? body.querySelector<HTMLButtonElement>('button[role="radio"]');
+    target?.focus();
+  }, [step]);
+
+  function chooseProvider(provider: string | null) {
+    setStepProvider(provider);
+    setStep("model");
+  }
+
+  function chooseModel(model: RunModel) {
+    onSelectModel(model);
+    setStep("reasoning");
+  }
+
+  function chooseReasoningEffort(effort: string) {
+    onSelectReasoningEffort(effort);
+    setStep(nextRunConfigStepAfterReasoning(serviceTiers));
+  }
+
   return (
     <>
       <div className="run-config-popover-header">
-        <span>{configT("runConfig")}</span>
+        {step !== "provider" ? (
+          <button
+            type="button"
+            className="run-config-back"
+            aria-label={configT("back")}
+            title={configT("back")}
+            onClick={() =>
+              setStep(previousRunConfigStep(step))
+            }
+          >
+            <ArrowLeftIcon />
+          </button>
+        ) : null}
+        <span>{stepTitle}</span>
       </div>
 
-      <div className="run-config-popover-body">
-      <p className="run-config-state">{configT("futureMessagesOnly")}</p>
+      <div className="run-config-popover-body" ref={bodyRef}>
       {isLoading ? (
         <div className="run-config-state">{configT("loadingModels")}</div>
       ) : null}
@@ -548,140 +642,144 @@ export function RunConfigPopoverContent({
         <div className="run-config-state">{configT("noModels")}</div>
       ) : null}
 
-      {!isLoading && !loadError && models.length > 0 ? (
-        <>
-          <div className="run-config-field">
-            <div className="run-config-label-row">
-              <span>{configT("model")}</span>
-              <small>{configT("modelsFromCatalog")}</small>
-            </div>
-            <div className="run-config-model-list" role="radiogroup" aria-label={configT("model")}
-              onKeyDown={(event) => {
-                if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-                const candidates = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
-                const current = candidates.indexOf(document.activeElement as HTMLButtonElement);
-                const index = event.key === "Home" ? 0 : event.key === "End" ? candidates.length - 1
-                  : (current + (event.key === "ArrowUp" ? -1 : 1) + candidates.length) % candidates.length;
-                event.preventDefault();
-                candidates[index]?.focus();
-                candidates[index]?.click();
-              }}>
-              {groupRunModelsByProvider(models).map((group) => (
-                <div className="run-config-provider-group" key={JSON.stringify(group.provider)}>
-                  <h4>{group.provider == null ? configT("unspecifiedProvider") : group.provider || configT("defaultProvider")}</h4>
-              {group.models.map((model) => {
-                const selected = isSameRunModel(
-                  model,
-                  draftModel,
-                  draftModelProvider,
-                );
-                return (
-                  <button
-                    key={getRunModelKey(model)}
-                    type="button"
-                    className={selected ? "selected" : ""}
-                    role="radio"
-                    aria-label={`${group.provider == null ? configT("unspecifiedProvider") : group.provider || configT("defaultProvider")} · ${getRunModelLabel(model)}`}
-                    title={`${getRunModelLabel(model)}${model.description ? ` — ${model.description}` : ""}`}
-                    aria-checked={selected}
-                    tabIndex={selected || (model === models[0] && !models.some((candidate) =>
-                      isSameRunModel(candidate, draftModel, draftModelProvider))) ? 0 : -1}
-                    onClick={() => onSelectModel(model)}
-                  >
-                    <span className="run-config-radio-dot" />
-                    <span className="run-config-model-copy">
-                      <span className="run-config-model-name">
-                        <span className="run-config-model-name-text">
-                          {getRunModelLabel(model)}
-                        </span>
-                        {model.current ? (
-                          <span className="run-config-model-badge current">
-                            {configT("current")}</span>
-                        ) : null}
-                        {model.configured ? (
-                          <span className="run-config-model-badge">
-                            {configT("configured")}</span>
-                        ) : null}
-                      </span>
-                      <span className="run-config-model-description">
-                        {model.description}
-                      </span>
-                    </span>
-                    <span className="run-config-model-effort">
-                      {model.defaultReasoningEffort}
-                    </span>
-                  </button>
-                );
-              })}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="run-config-field">
-            <div className="run-config-label-row">
-              <span>{configT("reasoning")}</span>
-              <small>{configT("supportedByModel")}</small>
-            </div>
-            <div className="run-config-efforts" role="radiogroup">
-              {supportedEfforts.map((effort) => (
-                <button
-                  key={effort}
-                  type="button"
-                  className={effort === draftReasoningEffort ? "selected" : ""}
-                  role="radio"
-                  aria-checked={effort === draftReasoningEffort}
-                  onClick={() => onSelectReasoningEffort(effort)}
-                >
-                  {effort}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {serviceTiers.length > 0 ? (
-            <div className="run-config-field">
-              <div className="run-config-label-row">
-                <span>{configT("outputSpeed")}</span>
-                <small>{configT("supportedByModel")}</small>
-              </div>
-              <div
-                className="run-config-speed-tiers"
-                role="radiogroup"
-                aria-label={configT("outputSpeed")}
+      {hasModels && step === "provider" ? (
+        <div
+          className="run-config-model-list"
+          role="radiogroup"
+          aria-label={configT("provider")}
+          onKeyDown={handleRadioGroupKeyDown}
+        >
+          {providers.map((group) => {
+            const provider = group.provider ?? null;
+            const selected = provider === activeProvider;
+            return (
+              <button
+                key={JSON.stringify(group.provider)}
+                type="button"
+                className={selected ? "selected" : ""}
+                role="radio"
+                aria-label={providerLabel(provider)}
+                aria-checked={selected}
+                tabIndex={selected || (group === providers[0] && !providers.some((candidate) =>
+                  (candidate.provider ?? null) === (activeProvider ?? null))) ? 0 : -1}
+                onClick={() => chooseProvider(provider)}
               >
-                <button
-                  type="button"
-                  className={draftServiceTier == null ? "selected" : ""}
-                  role="radio"
-                  aria-checked={draftServiceTier == null}
-                  onClick={() => onSelectServiceTier(null)}
-                >
-                  <span>{configT("standard")}</span>
-                  <small>{configT("providerDefaultSpeed")}</small>
-                </button>
-                {serviceTiers.map((tier) => (
-                  <button
-                    key={tier.id}
-                    type="button"
-                    className={tier.id === draftServiceTier ? "selected" : ""}
-                    role="radio"
-                    aria-checked={tier.id === draftServiceTier}
-                    aria-label={`${tier.name}：${tier.description}`}
-                    onClick={() => onSelectServiceTier(tier.id)}
-                  >
-                    <span>{tier.name}</span>
-                    <small>{tier.description}</small>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
+                <span className="run-config-radio-dot" />
+                <span className="run-config-model-copy">
+                  <span className="run-config-model-name">
+                    <span className="run-config-model-name-text">
+                      {providerLabel(provider)}
+                    </span>
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
-          {fallbackMessage ? (
-            <div className="run-config-state">{fallbackMessage}</div>
-          ) : null}
-        </>
+      {hasModels && step === "model" ? (
+        providerModels.length > 0 ? (
+          <div
+            className="run-config-model-list"
+            role="radiogroup"
+            aria-label={configT("model")}
+            onKeyDown={handleRadioGroupKeyDown}
+          >
+            {providerModels.map((model) => {
+              const selected = isSameRunModel(
+                model,
+                draftModel,
+                draftModelProvider,
+              );
+              return (
+                <button
+                  key={getRunModelKey(model)}
+                  type="button"
+                  className={selected ? "selected" : ""}
+                  role="radio"
+                  aria-label={`${providerLabel(activeProvider ?? null)} · ${getRunModelLabel(model)}`}
+                  aria-checked={selected}
+                  tabIndex={selected || (model === providerModels[0] && !providerModels.some((candidate) =>
+                    isSameRunModel(candidate, draftModel, draftModelProvider))) ? 0 : -1}
+                  onClick={() => chooseModel(model)}
+                >
+                  <span className="run-config-radio-dot" />
+                  <span className="run-config-model-copy">
+                    <span className="run-config-model-name">
+                      <span className="run-config-model-name-text">
+                        {getRunModelLabel(model)}
+                      </span>
+                      {model.current ? (
+                        <span className="run-config-model-badge current">
+                          {configT("current")}</span>
+                      ) : null}
+                      {model.configured ? (
+                        <span className="run-config-model-badge">
+                          {configT("configured")}</span>
+                      ) : null}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="run-config-state">{configT("noModels")}</div>
+        )
+      ) : null}
+
+      {hasModels && step === "reasoning" ? (
+        <div
+          className="run-config-efforts"
+          role="radiogroup"
+          aria-label={configT("reasoning")}
+          onKeyDown={handleRadioGroupKeyDown}
+        >
+          {supportedEfforts.map((effort) => (
+            <button
+              key={effort}
+              type="button"
+              className={effort === draftReasoningEffort ? "selected" : ""}
+              role="radio"
+              aria-checked={effort === draftReasoningEffort}
+              onClick={() => chooseReasoningEffort(effort)}
+            >
+              {effort}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {hasModels && step === "speed" && serviceTiers.length > 0 ? (
+        <div
+          className="run-config-speed-tiers"
+          role="radiogroup"
+          aria-label={configT("outputSpeed")}
+          onKeyDown={handleRadioGroupKeyDown}
+        >
+          <button
+            type="button"
+            className={draftServiceTier == null ? "selected" : ""}
+            role="radio"
+            aria-checked={draftServiceTier == null}
+            onClick={() => onSelectServiceTier(null)}
+          >
+            <span>{configT("standard")}</span>
+          </button>
+          {serviceTiers.map((tier) => (
+            <button
+              key={tier.id}
+              type="button"
+              className={tier.id === draftServiceTier ? "selected" : ""}
+              role="radio"
+              aria-checked={tier.id === draftServiceTier}
+              onClick={() => onSelectServiceTier(tier.id)}
+            >
+              <span>{tier.name}</span>
+            </button>
+          ))}
+        </div>
       ) : null}
 
       {isApplying ? (
@@ -698,8 +796,11 @@ export function RunConfigPopoverContent({
         <button
           type="button"
           className="primary"
-          disabled={!canApply || !hasChanged}
-          onClick={onApply}
+          disabled={!canApply || !hasChanged || providerChanged}
+          onClick={() => {
+            if (providerChanged) return;
+            onApply();
+          }}
         >
           {configT("apply")}
         </button>

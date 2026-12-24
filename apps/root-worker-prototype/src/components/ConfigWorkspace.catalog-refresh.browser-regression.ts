@@ -41,6 +41,7 @@ test("successful provider model saves refresh an already open project popup with
       if (keepPickerDraft) {
         await page.getByRole("button", { name: "Hold next catalog", exact: true }).click();
         await page.getByRole("region", { name: "Run picker fixture" }).locator(".run-config-trigger").click();
+        await page.getByRole("dialog").getByRole("radio", { name: "custom", exact: true }).click();
         await page.getByRole("dialog").getByRole("radio", { name: "custom · discovered-model · custom", exact: true }).click();
       }
       // A fixture completion signal must not dismiss the already open picker.
@@ -54,6 +55,7 @@ test("successful provider model saves refresh an already open project popup with
     await model.locator("option").filter({ hasText: "r331-added-model" }).waitFor({ state: "attached" });
     assert.equal(await model.inputValue(), selected);
     assert.equal(await control!.evaluate(node => node.isConnected), true);
+    await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click();
     assert.equal(await page.getByRole("dialog").getByRole("radio", {
       name: "custom · discovered-model · custom", exact: true,
     }).getAttribute("aria-checked"), "true");
