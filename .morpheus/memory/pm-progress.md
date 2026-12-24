@@ -2240,3 +2240,17 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-185（owner_dev_5，feat/t67-init-context-ui，doing）：Init Context 去说明文字 + chips/tab 切换。
 - main CI 277（1277457526018 @73ee50d4ee）running；275/276 已 cancel。Capsule 76 解包在 incoming 未交付。
 - 在途：T66-171（owner_dev_4）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-180（owner_dev）、T66-181（owner_dev_3）、T66-185（owner_dev_5）。todo：T66-174、T66-177、T66-183、T66-184。
+
+## 2026-12-24 22:45–23:30 T66-189 合并 main 940555cf55（main CI 302 绿 712s）；Capsule 83 安装生效
+- T66-189（95b33007ed）merge → main 940555cf55，main CI 302 succeeded 712s 6/6；Capsule 83（1277686658818 @940555cf55）succeeded 653s → 下载/解包/select-candidate/restart：releaseId sha256:958556db2b39cfa9b…，rev 550323，pid 29595，externalPrevious d08d1dc9。
+- main CI 301（79cf7e52a1）succeeded 641s。main CI 299（82706d33b0）runner 卡 State rollout（300 同 sha succeeded 1824s）。
+- 所有用户反馈任务已合并交付（T66-174/177/183/184/185/186/187/188/189/190/191/192/193/194/195/196/197 均 done）。todo 仅剩用户决策项 T66-138、T66-67。
+- 待办候选：控制面 T66-178 发布（RDS 0011 迁移 + SCM online build + TCE upgrade）；安装包 package:mac 重出 DMG 验证 quarantine 修复；CI config crate 单测未跑；T66-189 未做真实 UI 实测（可 app-ui 验收 sleep 30）。
+
+## 2026-12-24 23:35–23:50 派发下一轮代码清理 tranche（T67-1/2/3，三个 owner 并行）
+- 从历史审计残留 P3 中核实当前 main（940555cf55）仍存在的项，建 3 个任务并派发（全部 doing，owner 全部空闲）：
+  - T67-1（owner_dev，c235aba2…，fix/t67-electron-p3-cleanup）：electron P3 清理——P3-1 languageFromPath/共享语言表、P3-2 threadConfig 强制启用注释+固定测试、P3-3 userInputTool 文案对齐 schema、P3-6 reviewImageTriggers 有界清理、P3-7 bounds Number.isFinite、P3-8 okResult 顺序、P3-9 openSqliteStore try/catch close、P3-10 本地 sendRequest 删 pending、P3-14 ancestryHints 非数组安全读取。
+  - T67-2（owner_dev_5，1d005320…，fix/t67-config-p3-cleanup）：config P3 清理——T66-166 P3-4 hooks SEEN 上限、P3-12 permission_resolution SessionFlags 告警、T66-154 P3-3 skill-service project_root_markers 复用、T66-166 P3-7 config lock replay 注释/叠 CLI、T66-154 P3-9/P3-2/P3-4 注释、P3-10 非法路径诊断。
+  - T67-3（owner_dev_4，f035f653…，fix/t67-control-url-validation）：control URL 校验（拒 userinfo/query/fragment）+ redactUrls 扩大形态 + 测试。
+- 核实为已修/不需做：T66-154 P3-5 version_for_toml 已 expect；P3-7 restricted_target 已 if lock.is_some；T66-166 P3-9 死入口已 deprecated/cfg(test)；P3-2 memories 默认分支已不存在；T66-166 P3-8 与 T66-154 P3-1 需协议扩展，暂不做；T66-166 P3-5 SkillConfig 已 #[serde(default)]（已修）；P3-3 load_catalog_json 已用 ExecutorFileSystem（已修）；P3-6 mcp startup_timeout 已两者同时设置报错（已修）。
+- 未派发/待用户决策：T66-138、T66-67；控制面 T66-178 发布（RDS 0011 迁移 + SCM/TCE）；重打 DMG。
