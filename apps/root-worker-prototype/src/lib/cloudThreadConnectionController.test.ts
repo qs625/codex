@@ -189,7 +189,8 @@ test("a connect that resolves after logout is dropped instead of resurrecting th
   assert.equal(outcome.ok, false);
   assert.equal(outcome.code, "stale");
   assert.deepEqual(controller.getSnapshot(), { connections: {}, threadIds: [] });
-  assert.equal(controller.connectionFor("cloud-1").status, "disconnected");
+  // After logout the map is empty, so the thread reads as the initial state.
+  assert.equal(controller.connectionFor("cloud-1").status, "unconnected");
 });
 
 test("a connect failure that lands after logout does not repopulate connection state", async () => {
