@@ -283,7 +283,7 @@ test("init context panel is a persistent route without a close control", () => {
   assert.doesNotMatch(markup, /Init Context snapshot|timeline|After compact/);
   assert.doesNotMatch(markup, /Current effective context/);
   assert.doesNotMatch(markup, /Close Context Inspector/);
-  assert.match(markup, /Current Context/);
+  assert.doesNotMatch(markup, /Current Context/);
   assert.match(markup, /Tools/);
   assert.doesNotMatch(markup, /Thread Analysis/);
 });
@@ -911,7 +911,7 @@ test("context inspector keeps large skill collections collapsed with accessible 
     />,
   );
 
-  assert.match(markup, /Current Context/);
+  assert.doesNotMatch(markup, /Current Context/);
   assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 63);
   assert.equal((markup.match(/aria-controls=/g) ?? []).length, 63);
   assert.doesNotMatch(markup, /aria-label="Collapse all"/);

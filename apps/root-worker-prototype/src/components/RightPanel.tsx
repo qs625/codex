@@ -84,8 +84,6 @@ import {
 } from "../lib/threadAnalysis";
 import {
   buildContextSectionPresentation,
-  contextCapturedBytes,
-  contextInspectorTitle,
   initContextAgentRoleFields,
   initialContextInspectorUiState,
   withVisibleInitContextSections,
@@ -1022,16 +1020,6 @@ export function ContextInspector({
             : "context-inspector-content"
         }
       >
-        <section className="context-inspector-identity">
-          <strong>{contextInspectorTitle(item)}</strong>
-          <div className="context-inspector-metrics">
-            <span>
-              {t("sectionCount", { count: item.sections.length })}
-            </span>
-            <span>{t("captured", { size: formatByteSize(contextCapturedBytes(item)) })}</span>
-          </div>
-        </section>
-
         <div
           ref={tabListRef}
           className="context-inspector-tabs"
@@ -1255,8 +1243,8 @@ function ContextInspectorSection({
               </button>
             </div>
           ) : null}
-          <div className="context-inspector-header-actions">
-            {mode === "structured" && collapseAll ? (
+          {mode === "structured" && collapseAll ? (
+            <div className="context-inspector-header-actions">
               <button
                 type="button"
                 className="context-inspector-collapse context-inspector-icon-button"
@@ -1266,8 +1254,8 @@ function ContextInspectorSection({
               >
                 <CollapseIcon />
               </button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
         {mode === "structured" && presentation.structured ? (
           <StructuredContextFacts
@@ -1285,9 +1273,6 @@ function ContextInspectorSection({
 
       <section className="context-inspector-exact" hidden={mode !== "exact"}>
         <div className="context-section-header">
-          <span className="context-inline-metric">
-            {formatByteSize(new TextEncoder().encode(text).byteLength)}
-          </span>
           <div className="context-inspector-header-actions">
             <ContextCopyButton label={t("copyExact")} text={text} />
           </div>

@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import {
   buildContextSectionPresentation,
   collectInitContextSnapshots,
-  contextCapturedBytes,
-  contextInspectorTitle,
   initContextAgentRoleFields,
   contextSectionPreferenceId,
   initialContextInspectorUiState,
@@ -219,37 +217,6 @@ test("context inspector state retains per-section state and resets for a new ite
   assert.equal(state.expandedKeys.size, 0);
 });
 
-test("context title stays current-only across initialization and compaction kinds", () => {
-  const item = {
-    type: "injectedContext" as const,
-    id: "context",
-    title: "Misleading persisted title",
-    preview: "",
-    sections: [],
-  };
-  assert.equal(contextInspectorTitle(item), "Current Context");
-  assert.equal(
-    contextInspectorTitle({ ...item, kind: "initialization" }),
-    "Current Context",
-  );
-  assert.equal(
-    contextInspectorTitle({
-      ...item,
-      kind: "compactionBoundary",
-      injectionReason: "compaction",
-    }),
-    "Current Context",
-  );
-  assert.equal(
-    contextInspectorTitle({
-      ...item,
-      kind: "compactionBoundary",
-      injectionReason: "initialization",
-    }),
-    "Current Context",
-  );
-});
-
 test("legacy agents sections are dropped from init context snapshots", () => {
   const thread = {
     turns: [
@@ -331,13 +298,3 @@ test("agentRole structured facts accept legacy source and optional name/descript
   assert.equal(malformed.availability, "malformed");
 });
 
-test("counts captured context text in UTF-8 bytes", () => {
-  const contextItem: Extract<ThreadItem, { type: "injectedContext" }> = {
-    type: "injectedContext",
-    id: "context-1",
-    title: "Init Context",
-    preview: "Restored",
-    sections: [{ label: "Apps", text: "应用" }],
-  };
-  assert.equal(contextCapturedBytes(contextItem), 6);
-});

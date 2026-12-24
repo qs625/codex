@@ -1,8 +1,6 @@
 import { getTranslator, registerCatalog } from "../index";
 export const en = {
   title: "Init Context",
-  sectionCount_one: "{{count}} section", sectionCount_other: "{{count}} sections",
-  captured: "{{size}} captured", sectionSelector: "Context section", section: "Section {{index}}",
   loading: "Loading current context",
   noCurrent: "No current Init Context",
   unavailable: "Current context unavailable",
@@ -35,7 +33,7 @@ export const en = {
   enabled: "Enabled", disabled: "Disabled", schemaComplete: "Schema complete · {{bytes}} bytes",
   schemaOmitted: "Schema omitted · {{bytes}}/{{max}} bytes", schemaUnavailable: "Schema unavailable",
   unavailableValue: "Unavailable",
-  context: "Context", exactSummary: "Exact text", currentContext: "Current Context",
+  context: "Context", exactSummary: "Exact text",
   toolsSummary: "Tool schemas", skillsSummary: "Skill context UI summary",
   appsSummary: "App context UI summary", workflowsSummary: "Workflow context UI summary",
   permissionsSummary: "Permission context UI summary", agentRoleSummary: "Agent role UI summary",
@@ -44,8 +42,6 @@ export const en = {
 } as const;
 export const zhCN = {
   title: "Init 上下文",
-  sectionCount_one: "{{count}} 个部分", sectionCount_other: "{{count}} 个部分",
-  captured: "已捕获 {{size}}", sectionSelector: "上下文部分", section: "第 {{index}} 部分",
   loading: "正在加载当前上下文",
   noCurrent: "无当前 Init 上下文",
   unavailable: "当前上下文不可用",
@@ -78,7 +74,7 @@ export const zhCN = {
   enabled: "已启用", disabled: "已禁用", schemaComplete: "Schema 完整 · {{bytes}} 字节",
   schemaOmitted: "Schema 已省略 · {{bytes}}/{{max}} 字节", schemaUnavailable: "Schema 不可用",
   unavailableValue: "不可用",
-  context: "上下文", exactSummary: "Exact 原文", currentContext: "当前上下文",
+  context: "上下文", exactSummary: "Exact 原文",
   toolsSummary: "Tool Schema", skillsSummary: "Skill 上下文摘要",
   appsSummary: "应用上下文摘要", workflowsSummary: "Workflow 上下文摘要",
   permissionsSummary: "权限上下文摘要", agentRoleSummary: "Agent 角色摘要",

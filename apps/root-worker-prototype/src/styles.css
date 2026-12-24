@@ -8450,8 +8450,7 @@ button.input-fact-content {
   white-space: nowrap;
 }
 
-.context-card-labels,
-.context-inspector-metrics {
+.context-card-labels {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
@@ -8459,8 +8458,7 @@ button.input-fact-content {
 }
 
 .context-card-labels span,
-.context-card-labels button,
-.context-inspector-metrics span {
+.context-card-labels button {
   padding: 2px 7px;
   border: 0;
   border-radius: 999px;
@@ -8604,7 +8602,6 @@ button.input-fact-content {
   text-transform: uppercase;
 }
 
-.context-inspector-identity,
 .context-inspector-semantic,
 .context-inspector-exact,
 .context-inspector-empty {
@@ -8612,12 +8609,6 @@ button.input-fact-content {
   border: 1px solid rgba(16, 24, 40, 0.07);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.68);
-}
-
-.context-inspector-identity > strong {
-  display: block;
-  margin-top: 2px;
-  font-size: 15px;
 }
 
 .context-inspector-tabs {
@@ -8733,7 +8724,7 @@ button.input-fact-content {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2px;
-  margin-top: 10px;
+  margin-top: 0;
   padding: 2px;
   border-radius: 9px;
   background: rgba(15, 23, 42, 0.05);
@@ -8763,6 +8754,17 @@ button.input-fact-content {
 .context-inspector-mode-switch button:disabled {
   color: #98a2b3;
   cursor: not-allowed;
+}
+
+.context-inspector-panel .context-inspector-semantic .context-section-header {
+  align-items: center;
+  gap: 8px;
+}
+
+.context-inspector-panel .context-inspector-exact .context-section-header {
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 24px;
 }
 
 .context-inspector-unavailable {
@@ -9051,7 +9053,6 @@ button.input-fact-content {
   pointer-events: none;
   font-size: 11px;
 }
-.context-inspector-panel .context-inspector-identity,
 .context-inspector-panel .context-inspector-semantic,
 .context-inspector-panel .context-inspector-exact {
   padding: 0;
