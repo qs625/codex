@@ -4886,7 +4886,11 @@ mod thread_processor_behavior_tests {
             state
                 .lock()
                 .await
-                .set_listener(cancel_tx, SessionId::new(), Default::default());
+                .set_listener(
+                    cancel_tx,
+                    protocol::SessionId::new(),
+                    Default::default(),
+                );
         }
         manager
             .unsubscribe_connection_from_thread(thread_id, connection)
