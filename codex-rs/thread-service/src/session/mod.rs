@@ -1531,7 +1531,9 @@ impl Session {
                     timings.ensure_materialized = Some(started.elapsed());
                 }
                 let flush_started = timings.as_ref().map(|_| std::time::Instant::now());
-                let _ = self.flush_rollout().await;
+                if let Err(err) = self.flush_rollout().await {
+                    warn!("failed to flush initial rollout after new history: {err}");
+                }
                 if let (Some(timings), Some(started)) = (timings.as_deref_mut(), flush_started) {
                     timings.flush_rollout = Some(started.elapsed());
                 }
@@ -1578,7 +1580,9 @@ impl Session {
                 // turn/start overrides can be merged before we write to the rollout.
                 if !is_subagent {
                     let flush_started = timings.as_ref().map(|_| std::time::Instant::now());
-                    let _ = self.flush_rollout().await;
+                    if let Err(err) = self.flush_rollout().await {
+                        warn!("failed to flush initial rollout after resume: {err}");
+                    }
                     if let (Some(timings), Some(started)) =
                         (timings.as_deref_mut(), flush_started)
                     {
@@ -1623,7 +1627,9 @@ impl Session {
                 // Flush after seeding history and any persisted rollout copy.
                 if !is_subagent {
                     let flush_started = timings.as_ref().map(|_| std::time::Instant::now());
-                    let _ = self.flush_rollout().await;
+                    if let Err(err) = self.flush_rollout().await {
+                        warn!("failed to flush initial rollout after fork: {err}");
+                    }
                     if let (Some(timings), Some(started)) =
                         (timings.as_deref_mut(), flush_started)
                     {
