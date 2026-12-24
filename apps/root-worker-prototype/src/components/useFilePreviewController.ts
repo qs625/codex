@@ -120,16 +120,17 @@ export function useFilePreviewController({
     if (!pollLspStatus || !previewPath) {
       return;
     }
+    const path = previewPath;
     let cancelled = false;
 
     async function refreshLspStatus() {
       try {
-        const status = await window.codexDesktop.lspStatus(previewPath);
+        const status = await window.codexDesktop.lspStatus(path);
         if (cancelled) {
           return;
         }
         setPreview((current) =>
-          current?.path === previewPath
+          current?.path === path
             ? applyLspStatusToPreview(current, status)
             : current,
         );
