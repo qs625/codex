@@ -697,7 +697,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         return <div className="config-provider-retries">
           <div className="config-workspace-heading">
             <h3>{configT("retryHeading")}</h3>
-            <span className="config-provider-pill">config.toml</span>
           </div>
           <div className="config-provider-retry-grid">
             {fields.map(({ field, label, full }) => {
@@ -747,7 +746,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         : catalogAware && typeof parsed === "number" ? contextLimitError(original?.catalogMaxContextWindow, parsed) : null;
       const contextErrorId = `config-model-context-${key}-error`;
       const removable = original ? original.index !== null : true;
-      const badge = catalogAware ? configT("modelBadgeCatalog") : null;
       const catalogDefault = catalogAware ? original?.catalogContextWindow ?? null : null;
       const catalogMax = catalogAware ? original?.catalogMaxContextWindow ?? null : null;
       const contextPlaceholder = catalogDefault != null
@@ -764,7 +762,6 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           {catalogAware
             ? <div className="config-provider-model-readonly">
               <span className="config-provider-model-name">{value.model}</span>
-              {badge && <span className="config-provider-badge config-provider-badge-catalog">{badge}</span>}
             </div>
             : <input id={modelNameId} aria-label={configT("modelEntryName")} value={value.model}
               onChange={(event) => editDraft({ ...draft, models: { ...draft.models, [key]: { ...value, model: event.target.value } } })} />}
