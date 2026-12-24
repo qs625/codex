@@ -95,6 +95,31 @@ export function createRunConfigController({
   };
 }
 
+/// Delays between re-lists after a degraded catalog, in order. A sandbox
+/// app-server serves only its configured model (or nothing) until its own
+/// `/models` refresh lands; the refresh is kicked off in the background, so a
+/// `model/list` that arrives while the instance is still resuming can observe
+/// that fallback. Re-list a few times instead of leaving the picker stuck on
+/// one model.
+export const DEGRADED_CATALOG_RETRY_DELAYS_MS: readonly number[] = [
+  800, 1600, 3200, 6400,
+];
+
+/// True when the response carries no real catalog entry: only configured
+/// fallback models (or nothing at all). Such a list is the app-server's
+/// degraded state, not the provider catalog.
+export function isDegradedModelCatalog(models: RunModel[]) {
+  return models.every((model) => model.configured || model.current);
+}
+
+type RetryScheduler = (run: () => void, delayMs: number) => () => void;
+
+const defaultRetryScheduler: RetryScheduler = (run, delayMs) => {
+  const timer: unknown = setTimeout(run, delayMs);
+  (timer as { unref?: () => void }).unref?.();
+  return () => clearTimeout(timer);
+};
+
 export function createRunModelCatalogLoader({
   applyError,
   applyLoading,
@@ -102,6 +127,8 @@ export function createRunModelCatalogLoader({
   hasModels = () => true,
   listModels,
   quiet = false,
+  retryDegradedDelaysMs = DEGRADED_CATALOG_RETRY_DELAYS_MS,
+  scheduleRetry = defaultRetryScheduler,
 }: {
   applyError: (error: string) => void;
   applyLoading: (loading: boolean) => void;
@@ -109,21 +136,46 @@ export function createRunModelCatalogLoader({
   hasModels?: () => boolean;
   listModels: () => Promise<RunModelListResponse>;
   quiet?: boolean;
+  retryDegradedDelaysMs?: readonly number[];
+  scheduleRetry?: RetryScheduler;
 }) {
   let cancelled = false;
-  return {
+  let cancelRetry: (() => void) | null = null;
+  let retryIndex = 0;
+  let succeeded = false;
+  const scheduleDegradedRetry = () => {
+    const delayMs = retryDegradedDelaysMs[retryIndex];
+    if (delayMs === undefined || cancelRetry) {
+      return;
+    }
+    retryIndex += 1;
+    cancelRetry = scheduleRetry(() => {
+      cancelRetry = null;
+      if (!cancelled) {
+        void loader.load();
+      }
+    }, delayMs);
+  };
+  const loader = {
     cancel: () => {
       cancelled = true;
+      cancelRetry?.();
+      cancelRetry = null;
     },
     load: async () => {
       try {
         const response = await listModels();
         if (!cancelled) {
-          applyModels(normalizeModelListResponse(response));
+          const models = normalizeModelListResponse(response);
+          applyModels(models);
+          succeeded = true;
           // A successful background refresh supersedes any earlier foreground
           // failure; otherwise the list would update while a stale error stays
           // visible.
           applyError("");
+          if (isDegradedModelCatalog(models)) {
+            scheduleDegradedRetry();
+          }
         }
       } catch (error) {
         // A quiet refresh normally keeps the current list on failure. If there
@@ -131,6 +183,12 @@ export function createRunModelCatalogLoader({
         // leave an empty picker with no retry hint, so surface the error.
         if (!cancelled && (!quiet || !hasModels())) {
           applyError(toErrorMessage(error));
+        }
+        // A first list that raced the remote connection (or a just-resumed
+        // sandbox) is retried too, bounded by the same schedule. A later quiet
+        // refresh that fails keeps the catalog that is already on screen.
+        if (!cancelled && !succeeded) {
+          scheduleDegradedRetry();
         }
       } finally {
         // Quiet refreshes keep the current list visible (no loading:true), but
@@ -141,6 +199,7 @@ export function createRunModelCatalogLoader({
       }
     },
   };
+  return loader;
 }
 
 export function subscribeModelCacheRefresh({

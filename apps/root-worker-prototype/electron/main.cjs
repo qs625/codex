@@ -1916,6 +1916,21 @@ ipcMain.handle("codex:listModels", async (_event, threadId) => {
       includeHidden: false,
     });
   }
+  // A cloud thread whose socket is not open right now must never fall back to
+  // the local catalog: its providers and credentials live in the sandbox. Fail
+  // loudly so the renderer retries instead of showing local models.
+  if (
+    typeof threadId === "string" &&
+    threadId &&
+    typeof threadTransport.isKnownRemoteThread === "function" &&
+    threadTransport.isKnownRemoteThread(threadId)
+  ) {
+    const error = new Error(
+      "the cloud thread is not connected; its model catalog is unavailable",
+    );
+    error.code = "remote_not_connected";
+    throw error;
+  }
   await ensureDefaultWorkspace();
   return appServerClient.request("model/list", { includeHidden: false });
 });

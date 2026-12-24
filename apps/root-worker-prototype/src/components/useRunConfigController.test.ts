@@ -245,6 +245,172 @@ test("a quiet refresh surfaces failure when no catalog was ever loaded", async (
   assert.deepEqual(events, ["error:startup list failed", "loading:false"]);
 });
 
+test("a degraded catalog (only the configured fallback model) re-lists until the provider catalog lands", async () => {
+  const degraded = {
+    data: [
+      {
+        id: "configured:traex:DeepSeek-V4.1-Flash-1214",
+        model: "DeepSeek-V4.1-Flash-1214",
+        modelProvider: "traex",
+        displayName: "DeepSeek-V4.1-Flash-1214",
+        description: "当前配置中的模型 · traex",
+        hidden: false,
+        supportedReasoningEfforts: [],
+        defaultReasoningEffort: "low",
+        isDefault: false,
+      },
+    ],
+  } satisfies RunModelListResponse;
+  const responses: RunModelListResponse[] = [degraded, degraded, catalogResponse("Seed-2.2-Turbo")];
+  let calls = 0;
+  const published: string[] = [];
+  const scheduled: Array<{ delayMs: number; run: () => void }> = [];
+  const loader = createRunModelCatalogLoader({
+    applyError: () => {},
+    applyLoading: () => {},
+    applyModels: (models) => published.push(models.map((model) => model.model).join(",")),
+    listModels: async () => responses[calls++],
+    quiet: true,
+    retryDegradedDelaysMs: [10, 20, 30],
+    scheduleRetry: (run, delayMs) => {
+      scheduled.push({ delayMs, run });
+      return () => {};
+    },
+  });
+
+  await loader.load();
+  assert.equal(published.length, 1);
+  assert.equal(scheduled.length, 1, "a degraded catalog schedules a re-list");
+  assert.equal(scheduled[0].delayMs, 10);
+
+  scheduled[0].run();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(published.length, 2);
+  assert.equal(scheduled.length, 2, "still degraded → the next delay is used");
+  assert.equal(scheduled[1].delayMs, 20);
+
+  scheduled[1].run();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls, 3);
+  assert.deepEqual(published[2], "Seed-2.2-Turbo");
+  assert.equal(scheduled.length, 2, "a real catalog stops the retry loop");
+});
+
+test("degraded catalog retries stop on cancel and after the last delay", async () => {
+  const empty = { data: [] } satisfies RunModelListResponse;
+  const scheduled: Array<{ delayMs: number; run: () => void; cancelled: boolean }> = [];
+  const loader = createRunModelCatalogLoader({
+    applyError: () => {},
+    applyLoading: () => {},
+    applyModels: () => {},
+    listModels: async () => empty,
+    quiet: true,
+    retryDegradedDelaysMs: [10, 20],
+    scheduleRetry: (run, delayMs) => {
+      const entry = { delayMs, run, cancelled: false };
+      scheduled.push(entry);
+      return () => {
+        entry.cancelled = true;
+      };
+    },
+  });
+
+  await loader.load();
+  scheduled[0].run();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(scheduled.length, 2);
+  scheduled[1].run();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(scheduled.length, 2, "the retry budget is bounded");
+
+  // A new source cancels the pending retry of the previous loader.
+  const fresh: typeof scheduled = [];
+  const cancellable = createRunModelCatalogLoader({
+    applyError: () => {},
+    applyLoading: () => {},
+    applyModels: () => {},
+    listModels: async () => empty,
+    quiet: true,
+    retryDegradedDelaysMs: [10],
+    scheduleRetry: (run, delayMs) => {
+      const entry = { delayMs, run, cancelled: false };
+      fresh.push(entry);
+      return () => {
+        entry.cancelled = true;
+      };
+    },
+  });
+  await cancellable.load();
+  cancellable.cancel();
+  assert.equal(fresh.length, 1);
+  assert.equal(fresh[0].cancelled, true);
+});
+
+test("an empty catalog failure retries on the degraded schedule and clears the error once a list lands", async () => {
+  let calls = 0;
+  const errors: string[] = [];
+  const scheduled: Array<{ delayMs: number; run: () => void }> = [];
+  const loader = createRunModelCatalogLoader({
+    applyError: (error) => errors.push(error),
+    applyLoading: () => {},
+    applyModels: () => {},
+    listModels: async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error("remote app-server connection is not open");
+      }
+      return catalogResponse("Seed-2.2-Turbo");
+    },
+    retryDegradedDelaysMs: [10, 20],
+    scheduleRetry: (run, delayMs) => {
+      scheduled.push({ delayMs, run });
+      return () => {};
+    },
+  });
+
+  await loader.load();
+  assert.deepEqual(errors, ["remote app-server connection is not open"]);
+  assert.equal(scheduled.length, 1, "a failed first list schedules a retry");
+  assert.equal(scheduled[0].delayMs, 10);
+
+  scheduled[0].run();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls, 2);
+  assert.deepEqual(errors, ["remote app-server connection is not open", ""]);
+  assert.equal(scheduled.length, 1, "a successful list ends the retry loop");
+});
+
+test("a quiet refresh that fails after a good catalog keeps the list and does not retry", async () => {
+  let calls = 0;
+  const errors: string[] = [];
+  let retries = 0;
+  const loader = createRunModelCatalogLoader({
+    applyError: (error) => errors.push(error),
+    applyLoading: () => {},
+    applyModels: () => {},
+    listModels: async () => {
+      calls += 1;
+      if (calls === 1) {
+        return catalogResponse("Seed-2.2-Turbo");
+      }
+      throw new Error("socket closed");
+    },
+    quiet: true,
+    retryDegradedDelaysMs: [10],
+    scheduleRetry: () => {
+      retries += 1;
+      return () => {};
+    },
+  });
+
+  await loader.load();
+  assert.equal(retries, 0, "a real catalog never schedules a retry");
+  await loader.load();
+  assert.equal(calls, 2);
+  assert.equal(retries, 0, "a failed background refresh does not restart the retry loop");
+  assert.deepEqual(errors, [""], "a quiet failure keeps the visible list without an error");
+});
+
 function catalogResponse(model: string) {
   return {
     data: [
