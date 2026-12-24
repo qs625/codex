@@ -117,6 +117,12 @@ mod platform {
         }
 
         pub fn try_lock(&mut self) -> io::Result<()> {
+            // The lock is owned by this target for its lifetime. Re-locking
+            // would open a second descriptor and drop the first, releasing
+            // the flock while the target is still in use.
+            if self.lock.is_some() {
+                return Ok(());
+            }
             let mut bytes = self.name.as_bytes().to_vec();
             bytes.extend_from_slice(b".lock");
             let lock_name = CString::new(bytes).unwrap();
@@ -259,6 +265,7 @@ impl RestrictedConfigTarget {
 mod tests {
     use super::RestrictedConfigTarget;
     use std::fs;
+    use std::io;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::{Path, PathBuf};
 
@@ -344,6 +351,24 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "replacement");
         assert_eq!(fs::read_to_string(moved.join("config.toml")).unwrap(), "original");
         assert_eq!(temporary_entries(&moved), 0);
+    }
+
+    #[test]
+    fn repeated_try_lock_keeps_the_original_lock() -> io::Result<()> {
+        let (_temp, root) = fixture();
+        let path = root.join("config.toml");
+        let mut target = RestrictedConfigTarget::open(&path)?;
+        target.try_lock()?;
+        target.try_lock()?;
+        let mut competing = RestrictedConfigTarget::open(&path)?;
+        assert_eq!(
+            competing.try_lock().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock,
+            "a repeated try_lock on the same target must not release the held lock"
+        );
+        drop(target);
+        competing.try_lock()?;
+        Ok(())
     }
 
     #[test]

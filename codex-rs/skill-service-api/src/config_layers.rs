@@ -75,7 +75,7 @@ impl SkillConfigLayerStack {
             if matches!(layer.name, ConfigLayerSource::Project { .. }) {
                 continue;
             }
-            merge_toml_values(&mut merged, &layer.config);
+            config_state::merge_toml_values(&mut merged, &layer.config);
         }
         merged
     }
@@ -86,25 +86,56 @@ impl SkillConfigLayerStack {
             SkillConfigLayerStackOrdering::LowestPrecedenceFirst,
             /*include_disabled*/ false,
         ) {
-            merge_toml_values(&mut merged, &layer.config);
+            config_state::merge_toml_values(&mut merged, &layer.config);
         }
         merged
     }
 }
 
-#[doc(hidden)]
-pub fn merge_toml_values(base: &mut TomlValue, overlay: &TomlValue) {
-    if let TomlValue::Table(overlay_table) = overlay
-        && let TomlValue::Table(base_table) = base
-    {
-        for (key, value) in overlay_table {
-            if let Some(existing) = base_table.get_mut(key) {
-                merge_toml_values(existing, value);
-            } else {
-                base_table.insert(key.clone(), value.clone());
-            }
-        }
-    } else {
-        *base = overlay.clone();
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    fn parse_toml(value: &str) -> TomlValue {
+        toml::from_str(value).expect("TOML should parse")
+    }
+
+    #[test]
+    fn effective_config_normalizes_legacy_key_aliases() {
+        let stack = SkillConfigLayerStack::new(vec![
+            SkillConfigLayerEntry::new_with_config_folder(
+                ConfigLayerSource::SessionFlags,
+                parse_toml(
+                    r#"
+[memories]
+no_memories_if_mcp_or_web_search = false
+"#,
+                ),
+                /*config_folder*/ None,
+                /*disabled*/ false,
+            ),
+            SkillConfigLayerEntry::new_with_config_folder(
+                ConfigLayerSource::SessionFlags,
+                parse_toml(
+                    r#"
+[memories]
+disable_on_external_context = true
+"#,
+                ),
+                /*config_folder*/ None,
+                /*disabled*/ false,
+            ),
+        ]);
+
+        assert_eq!(
+            stack.effective_config(),
+            parse_toml(
+                r#"
+[memories]
+disable_on_external_context = true
+"#
+            )
+        );
     }
 }
