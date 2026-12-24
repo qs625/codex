@@ -743,7 +743,7 @@ where F: FnOnce(&mut Config) {
         .await
         .unwrap_or_else(|err| panic!("start test thread: {err}"));
     let session = Arc::clone(&thread.thread.codex.session);
-    let turn = session.new_default_turn().await;
+    let turn = session.new_default_turn().await.expect("default turn context");
     (session, turn, thread_service)
 }
 

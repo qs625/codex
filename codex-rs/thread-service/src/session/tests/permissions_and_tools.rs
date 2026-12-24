@@ -109,7 +109,8 @@ async fn codex_backend_turn_configs_omit_unsupported_hosted_tools() {
             turn_context.model_info.slug.clone(),
             &session.services.model_service,
         )
-        .await;
+        .await
+        .expect("with_model");
     assert_eq!(
         switched_context.tools_config.web_search_tool_type,
         protocol::openai_models::WebSearchToolType::Text,
@@ -346,7 +347,8 @@ async fn update_role_persists_pending_role_and_applies_after_compact() {
             /*timings*/ None,
             TurnContextPurpose::Interactive,
         )
-        .await;
+        .await
+        .expect("turn context");
     let base_instructions = session.base_instructions_for_turn().await;
     assert!(
         !base_instructions.contains("You are the feature owner.")
@@ -419,7 +421,8 @@ async fn update_role_keeps_only_latest_pending_until_compact() {
             /*timings*/ None,
             TurnContextPurpose::Interactive,
         )
-        .await;
+        .await
+        .expect("turn context");
     assert!(
         !session
             .base_instructions_for_turn()
@@ -489,7 +492,8 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
             Some(&mut interactive_timings),
             TurnContextPurpose::Interactive,
         )
-        .await;
+        .await
+        .expect("turn context");
     let mut reconstruction_timings = crate::session::codex_runtime::SessionInitTimings::default();
     let without_skills = session
         .new_turn_from_configuration(
@@ -500,7 +504,8 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
             Some(&mut reconstruction_timings),
             TurnContextPurpose::Reconstruction,
         )
-        .await;
+        .await
+        .expect("turn context");
 
     assert!(
         with_skills
@@ -612,7 +617,8 @@ async fn fresh_turn_context_keeps_durable_agent_role_without_role_files() {
             /*timings*/ None,
             TurnContextPurpose::Interactive,
         )
-        .await;
+        .await
+        .expect("turn context");
     // The durable role snapshot, not any role file, is the source of truth for
     // the next turn's developer instructions.
     assert_eq!(
@@ -782,7 +788,7 @@ async fn new_default_turn_captures_current_span_trace_id() {
             .span_context()
             .trace_id()
             .to_string();
-        let turn_context = session.new_default_turn().await;
+        let turn_context = session.new_default_turn().await.expect("default turn context");
         let turn_context_item = turn_context.to_turn_context_item();
         assert_eq!(turn_context_item.trace_id, Some(expected_trace_id));
         turn_context_item
@@ -888,6 +894,51 @@ fn op_kind_distinguishes_turn_ops() {
 }
 
 #[tokio::test]
+async fn over_limit_context_window_reports_turn_error_instead_of_panicking() {
+    let (session, _turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
+        AuthMethod::from_api_key("Test API Key"),
+        Vec::new(),
+        |config| {
+            config.model = Some("gpt-5.4".to_string());
+            config.model_catalog =
+                Some(model_service::bundled_models_response().expect("bundled model catalog"));
+            config
+                .model_options
+                .push(config_service::config_toml::ModelOptionToml {
+                    model: "gpt-5.4".to_string(),
+                    provider: config.model_provider_id.clone(),
+                    context_window: Some(2_000_000),
+                    ..Default::default()
+                });
+        },
+    )
+    .await;
+    // The runtime model service rejects a configured window above the catalog
+    // limit. Building a turn must surface a typed error, never panic.
+    let err = session
+        .new_default_turn()
+        .await
+        .expect_err("over-limit configured context window must fail turn build");
+    assert!(
+        err.to_string().contains("context_window 2000000 exceeds max_context_window"),
+        "unexpected turn-build error: {err}"
+    );
+
+    handlers::user_input_or_turn(
+        &session,
+        "sub-over-limit".to_string(),
+        user_input_with_current_turn_context("hello"),
+    )
+    .await;
+    let error = recv_error_event(&rx).await;
+    assert!(
+        error.message.contains("failed to resolve turn model info"),
+        "the turn must receive a typed error event: {error:?}"
+    );
+    assert_eq!(error.codex_error_info, Some(ErrorInfo::BadRequest));
+}
+
+#[tokio::test]
 async fn user_turn_updates_approvals_reviewer() {
     let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
     let config = session.get_config().await;
@@ -977,7 +1028,7 @@ async fn default_turn_overlays_session_cwd_onto_stored_thread_environments() {
         }];
     }
 
-    let turn_context = session.new_default_turn().await;
+    let turn_context = session.new_default_turn().await.expect("default turn context");
 
     let turn_environments = &turn_context.environments;
     assert_eq!(turn_environments.turn_environments.len(), 1);
@@ -1005,7 +1056,7 @@ async fn default_turn_honors_empty_stored_thread_environments() {
         state.session_configuration.environments = Vec::new();
     }
 
-    let turn_context = session.new_default_turn().await;
+    let turn_context = session.new_default_turn().await.expect("default turn context");
 
     assert!(turn_context.environments.primary().is_none());
     assert!(turn_context.environments.turn_environments.is_empty());
@@ -2282,6 +2333,7 @@ where
         force_wait_command_for_tests: std::sync::atomic::AtomicBool::new(false),
         goal_continuation_before_launch_hook: Mutex::new(None),
         unlocked_turn_build_hook: Mutex::new(None),
+        start_task_after_lock_hook: Mutex::new(None),
         mcp_policy_sync_count: std::sync::atomic::AtomicUsize::new(0),
         rollout_materialize_count: std::sync::atomic::AtomicUsize::new(0),
         goal_runtime: agent_runtime::GoalRuntimeState::new(),
@@ -2726,7 +2778,8 @@ async fn build_settings_update_items_emits_environment_item_for_network_changes(
             previous_context.model_info.slug.clone(),
             &session.services.model_service,
         )
-        .await;
+        .await
+        .expect("with_model");
 
     let mut config = (*current_context.config).clone();
     let mut requirements = config.config_layer_stack.requirements().clone();
@@ -2829,7 +2882,8 @@ async fn build_settings_update_items_emits_environment_item_for_time_changes() {
             previous_context.model_info.slug.clone(),
             &session.services.model_service,
         )
-        .await;
+        .await
+        .expect("with_model");
     current_context.current_date = Some("2026-02-27".to_string());
     current_context.timezone = Some("Europe/Berlin".to_string());
 
@@ -2855,7 +2909,8 @@ async fn build_settings_update_items_omits_environment_item_when_disabled() {
             previous_context.model_info.slug.clone(),
             &session.services.model_service,
         )
-        .await;
+        .await
+        .expect("with_model");
     let mut config = (*current_context.config).clone();
     config.include_environment_context = false;
     current_context.config = Arc::new(config);

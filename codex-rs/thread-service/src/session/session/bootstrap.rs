@@ -891,6 +891,8 @@ impl Session {
                 #[cfg(test)]
                 unlocked_turn_build_hook: Mutex::new(None),
                 #[cfg(test)]
+                start_task_after_lock_hook: Mutex::new(None),
+                #[cfg(test)]
                 mcp_policy_sync_count: std::sync::atomic::AtomicUsize::new(0),
                 #[cfg(test)]
                 rollout_materialize_count: std::sync::atomic::AtomicUsize::new(0),
@@ -986,7 +988,7 @@ impl Session {
                 initial_history,
                 sink.as_deref_mut(),
             ))
-            .await;
+            .await?;
             {
                 let mut state = sess.state.lock().await;
                 state.set_pending_session_start_source(Some(session_start_source));

@@ -2422,7 +2422,7 @@ async fn subagent_turn_start_marker_is_gated_and_stamped_on_the_delivery_clock()
         )
         .await
         .expect("subagent session should start");
-        let turn_context = session.new_default_turn().await;
+        let turn_context = session.new_default_turn().await.expect("default turn context");
         assert!(
             matches!(turn_context.session_source(), SessionSource::SubAgent(_)),
             "fixture must exercise the subagent path"
@@ -5974,6 +5974,58 @@ async fn explicit_unsupported_hosted_web_search_fails_before_any_model_request()
 }
 
 #[tokio::test]
+async fn unsupported_hosted_web_search_records_prompt_and_marks_turn_terminal() {
+    for mode in [WebSearchMode::Live, WebSearchMode::Cached] {
+        let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
+            AuthMethod::create_dummy_chatgpt_auth_for_testing(),
+            Vec::new(),
+            |config| {
+                config
+                    .web_search_mode
+                    .set(mode)
+                    .expect("test config should allow the requested web search mode");
+                config.web_search_mode_explicitly_configured = true;
+            },
+        )
+        .await;
+        *session.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
+
+        let result = crate::session::turn::run_turn(
+            Arc::clone(&session),
+            Arc::clone(&turn_context),
+            Arc::clone(&turn_context.extension_data),
+            vec![UserInput::Text {
+                text: "search the web".to_string(),
+                text_elements: Vec::new(),
+            }],
+            /*allow_empty_input_without_pending*/ false,
+            None,
+            CancellationToken::new(),
+        )
+        .await;
+
+        assert!(result.is_none());
+        let error = recv_error_event(&rx).await;
+        assert!(error.message.contains("hosted web_search"));
+        assert!(
+            session.current_turn_has_terminal_handoff().await,
+            "a terminal pre-input failure must stop RegularTask from re-running the same input"
+        );
+        let history = session.clone_history().await;
+        let texts = user_input_texts(history.raw_items());
+        assert_eq!(
+            count_text(&texts, "search the web"),
+            1,
+            "the prompt that failed before sampling must be recorded exactly once: {texts:?}"
+        );
+        assert!(
+            !session.has_pending_input().await,
+            "a terminal failure must not requeue the prompt into pending input"
+        );
+    }
+}
+
+#[tokio::test]
 async fn startup_prewarm_rejects_explicit_unsupported_hosted_web_search_before_transport() {
     for mode in [WebSearchMode::Live, WebSearchMode::Cached] {
         let (session, _turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
@@ -6171,6 +6223,89 @@ async fn sampling_request_retracts_and_retries_when_no_item_reached_done() {
     assert!(
         !format!("{:?}", session.live_display_snapshot().await.items).contains("discard me"),
         "discarded preview must be removed from the authoritative live display snapshot"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn ephemeral_sampling_request_retracts_provisional_items_without_persistence() {
+    let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
+        AuthMethod::from_api_key("Test API Key"),
+        Vec::new(),
+        |config| {
+            config.ephemeral = true;
+        },
+    )
+    .await;
+    assert!(
+        session.live_thread().is_none() && turn_context.config.ephemeral,
+        "this test must exercise an ephemeral/no-store session"
+    );
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let mut client = ScriptedTurnClient {
+        responses: VecDeque::from([
+            ScriptedTurnResponse::Stream(vec![
+                Ok(model_service_api::ModelResponseEvent::ItemAdded {
+                    item: ResponseItem::Message {
+                        id: Some("ephemeral-partial".to_string()),
+                        role: "assistant".to_string(),
+                        content: vec![ContentItem::OutputText {
+                            text: String::new(),
+                        }],
+                        phase: None,
+                    },
+                }),
+                Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
+                    delta: "discard me".to_string(),
+                }),
+                Err(model_service_api::ModelRequestError::new(
+                    "websocket disconnected",
+                )),
+            ]),
+            ScriptedTurnResponse::Completed,
+        ]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: None,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        })
+        .await;
+
+    assert!(
+        result.is_ok(),
+        "an ephemeral session must retract provisional items live and recover: {result:?}"
+    );
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2);
+    let mut saw_retract = false;
+    while let Ok(event) = rx.try_recv() {
+        saw_retract |= matches!(
+            event.msg,
+            EventMsg::ItemRetracted(protocol::protocol::ItemRetractedEvent { item_ids, .. })
+                if item_ids.len() == 1
+                    && item_ids[0].starts_with("ephemeral-partial-attempt-")
+        );
+    }
+    assert!(saw_retract, "ephemeral retraction must still be delivered live");
+    assert!(
+        !format!("{:?}", session.live_display_snapshot().await.items).contains("discard me"),
+        "discarded preview must be removed from the ephemeral live display snapshot"
     );
 }
 
@@ -7175,7 +7310,7 @@ async fn danger_full_access_turns_do_not_expose_managed_network_proxy() -> anyho
     })
     .await?;
 
-    let turn_context = session.new_default_turn().await;
+    let turn_context = session.new_default_turn().await.expect("default turn context");
     assert!(turn_context.network.is_none());
     Ok(())
 }
@@ -7202,7 +7337,7 @@ async fn workspace_write_turns_continue_to_expose_managed_network_proxy() -> any
     })
     .await?;
 
-    let turn_context = session.new_default_turn().await;
+    let turn_context = session.new_default_turn().await.expect("default turn context");
     assert!(turn_context.network.is_some());
     Ok(())
 }
@@ -7918,7 +8053,7 @@ async fn reconstruct_history_matches_live_compactions() {
     let (session, turn_context) = make_session_and_context().await;
     let (rollout_items, expected) = sample_rollout(&session, &turn_context).await;
 
-    let reconstruction_turn = session.new_default_turn().await;
+    let reconstruction_turn = session.new_default_turn().await.expect("default turn context");
     let reconstructed = session
         .reconstruct_history_from_rollout(reconstruction_turn.as_ref(), &rollout_items)
         .await;
@@ -7987,7 +8122,7 @@ async fn record_initial_history_new_materializes_initial_context_immediately() {
         .self_weak
         .set(Arc::downgrade(&session))
         .expect("set session self reference");
-    let initial_turn_context = Box::pin(session.new_default_turn()).await;
+    let initial_turn_context = Box::pin(session.new_default_turn()).await.expect("default turn context");
     let expected_specs = session
         .initial_tool_specs(&initial_turn_context)
         .await

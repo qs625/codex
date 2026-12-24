@@ -178,7 +178,13 @@ impl GuardianReviewSessionHost for Session {
     }
 
     async fn append_followup_reminder(&self, session: &Self::Session) {
-        let turn_context = session.session.new_default_turn().await;
+        let turn_context = match session.session.new_default_turn().await {
+            Ok(turn_context) => turn_context,
+            Err(err) => {
+                warn!("failed to build guardian follow-up reminder turn context: {err}");
+                return;
+            }
+        };
         let reminder: ResponseItem = ContextualUserFragment::into(GuardianFollowupReviewReminder);
         session
             .session
@@ -186,22 +192,22 @@ impl GuardianReviewSessionHost for Session {
             .await;
     }
 
-    async fn model_info(&self, request: &Self::Request) -> GuardianReviewModelInfo {
+    async fn model_info(&self, request: &Self::Request) -> anyhow::Result<GuardianReviewModelInfo> {
         let model_info = self
             .services
             .model_service
             .get_model_info(request.model.as_str())
             .await
-            .unwrap_or_else(|err| {
-                panic!(
+            .map_err(|err| {
+                anyhow!(
                     "failed to resolve guardian review model info for {}: {err}",
                     request.model
                 )
-            });
-        GuardianReviewModelInfo {
+            })?;
+        Ok(GuardianReviewModelInfo {
             supports_reasoning_summaries: model_info.supports_reasoning_summaries,
             default_reasoning_level: model_info.default_reasoning_level,
-        }
+        })
     }
 
     async fn sync_network_approval(&self, _request: &Self::Request, session: &Self::Session) {

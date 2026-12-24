@@ -102,7 +102,7 @@ pub trait GuardianReviewSessionHost: Send + Sync + 'static {
     fn model_info<'a>(
         &'a self,
         request: &'a Self::Request,
-    ) -> impl Future<Output = GuardianReviewModelInfo> + Send + 'a;
+    ) -> impl Future<Output = anyhow::Result<GuardianReviewModelInfo>> + Send + 'a;
 
     fn sync_network_approval<'a>(
         &'a self,
@@ -700,7 +700,16 @@ where
 
         (send_followup_reminder, prompt_mode)
     };
-    let model_info = params.host.model_info(&params.host_request).await;
+    let model_info = match params.host.model_info(&params.host_request).await {
+        Ok(model_info) => model_info,
+        Err(err) => {
+            return (
+                GuardianReviewSessionOutcome::PromptBuildFailed(err),
+                false,
+                GuardianReviewAnalyticsResult::without_session(),
+            );
+        }
+    };
     let guardian_reasoning_effort = if model_info.supports_reasoning_summaries {
         params
             .reasoning_effort

@@ -419,6 +419,10 @@ impl Session {
         .await;
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the scheduler and active-turn locks are held across pending-input admission and task installation so a concurrent abort cannot drop already-drained input"
+    )]
     async fn start_task_with_pending_input_policy<T: SessionTask>(
         self: &Arc<Self>,
         turn_context: Arc<TurnContext>,
@@ -460,31 +464,44 @@ impl Session {
         {
             warn!("failed to begin turn goal accounting: {err}");
         }
-        let (queued_response_items, mailbox_items) = if consume_external_pending_input {
-            let queued_response_items = self.take_queued_response_items_for_next_turn().await;
-            let mailbox_items = self.get_pending_input().await;
-            (queued_response_items, mailbox_items)
-        } else {
-            (Vec::new(), Vec::new())
-        };
-        let turn_state = {
-            let mut active = self.active_turn.lock().await;
-            let turn = active.get_or_insert_with(ActiveTurn::default);
-            debug_assert!(turn.tasks.is_empty());
-            Arc::clone(&turn.turn_state)
-        };
+        // Hold the scheduler and active-turn locks across the whole install so a
+        // concurrent abort (`abort_tasks` takes the same scheduler lock) cannot
+        // replace the ActiveTurn between draining pending input and installing
+        // the task, which would silently drop the drained input.
+        // Extension contributors run synchronously and must not be called while
+        // the scheduler lock is held.
+        self.emit_turn_start_lifecycle(turn_context.extension_data.as_ref());
+        let _scheduler = self.scheduler.lock().await;
+        #[cfg(test)]
+        self.start_task_after_lock_hook().await;
+        let mut active = self.active_turn.lock().await;
+        let turn = active.get_or_insert_with(ActiveTurn::default);
+        debug_assert!(turn.tasks.is_empty());
+        let turn_state = Arc::clone(&turn.turn_state);
         {
             let mut turn_state = turn_state.lock().await;
             turn_state.token_usage_at_turn_start = token_usage_at_turn_start;
-            for item in queued_response_items {
-                turn_state.push_pending_input(item);
-            }
-            for item in mailbox_items {
-                turn_state.push_pending_input(item);
+            if consume_external_pending_input {
+                // Same drain as `get_pending_input`, done in place because this
+                // path already owns the scheduler and active-turn locks.
+                let existing_pending = turn_state.take_pending_input();
+                let accepts_async_input = turn_state.accepts_async_input_for_current_turn();
+                let queued_response_items = self.take_queued_response_items_for_next_turn().await;
+                let mut mailbox_items = existing_pending;
+                if accepts_async_input {
+                    let mut mailbox_rx = self.mailbox_rx.lock().await;
+                    mailbox_rx.drain_incoming_to_pending();
+                    mailbox_items.extend(mailbox_rx.drain());
+                }
+                for item in queued_response_items {
+                    turn_state.push_pending_input(item);
+                }
+                for item in mailbox_items {
+                    turn_state.push_pending_input(item);
+                }
             }
             turn_state.accept_async_input_for_current_turn();
         }
-        self.emit_turn_start_lifecycle(turn_context.extension_data.as_ref());
         // Subagent turns are submitted straight into the session loop and never
         // cross the app-server RPC boundary, so they get no `turn/start` phase
         // event. This separate marker pairs with the session-layer
@@ -501,9 +518,6 @@ impl Session {
         }
 
         let turn_extension_data = Arc::clone(&turn_context.extension_data);
-        let mut active = self.active_turn.lock().await;
-        let turn = active.get_or_insert_with(ActiveTurn::default);
-        debug_assert!(turn.tasks.is_empty());
         // The sender is owned by the task body so dropping the task (abort,
         // panic) also resolves the completion signal. It is sent exactly once
         // on the normal path; a second send after the receiver is gone is a
@@ -680,7 +694,14 @@ impl Session {
                 *active_turn = Some(ActiveTurn::default());
             }
 
-            let turn_context = session.new_default_turn_with_sub_id(sub_id).await;
+            let turn_context = match session.new_default_turn_with_sub_id(sub_id).await {
+                Ok(turn_context) => turn_context,
+                Err(err) => {
+                    warn!("failed to build follow-up turn context: {err}");
+                    session.clear_reserved_active_turn().await;
+                    return false;
+                }
+            };
             session
                 .maybe_emit_unknown_model_warning_for_turn(turn_context.as_ref())
                 .await;
@@ -738,7 +759,14 @@ impl Session {
             *active_turn = Some(ActiveTurn::default());
         }
 
-        let turn_context = self.new_default_turn_with_sub_id(sub_id).await;
+        let turn_context = match self.new_default_turn_with_sub_id(sub_id).await {
+            Ok(turn_context) => turn_context,
+            Err(err) => {
+                warn!("failed to build pending-work turn context: {err}");
+                self.clear_reserved_active_turn().await;
+                return;
+            }
+        };
         self.maybe_emit_unknown_model_warning_for_turn(turn_context.as_ref())
             .await;
         self.start_task(turn_context, Vec::new(), RegularTask::new())
@@ -902,11 +930,22 @@ impl Session {
         Ok(())
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the scheduler lock is held while taking the active turn so an abort cannot interleave with a task install"
+    )]
     async fn abort_tasks(self: &Arc<Self>, reason: TurnAbortReason, resume_pending_work: bool) {
         let mut aborted_turn = false;
         let mut active_turn_to_clear = None;
         let mut turn_context = None;
-        if let Some(mut active_turn) = self.take_active_turn().await {
+        // Take the active turn under the scheduler lock, matching the lock
+        // order used by `start_task` and the pending-input paths, so an abort
+        // cannot interleave with a task install in progress.
+        let taken = {
+            let _scheduler = self.scheduler.lock().await;
+            self.take_active_turn().await
+        };
+        if let Some(mut active_turn) = taken {
             let tasks = active_turn.drain_tasks();
             aborted_turn = !tasks.is_empty();
             turn_context = tasks.first().map(|task| Arc::clone(&task.turn_context));
@@ -952,12 +991,17 @@ impl Session {
         }
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the scheduler lock is held while taking the active turn so a targeted abort cannot interleave with a task install"
+    )]
     pub(crate) async fn abort_turn_if_active(
         self: &Arc<Self>,
         turn_id: &str,
         reason: TurnAbortReason,
     ) -> bool {
         let active_turn = {
+            let _scheduler = self.scheduler.lock().await;
             let mut active = self.active_turn.lock().await;
             if active
                 .as_ref()
@@ -1356,6 +1400,29 @@ impl Session {
     async fn take_active_turn(&self) -> Option<ActiveTurn> {
         let mut active = self.active_turn.lock().await;
         active.take()
+    }
+
+    /// Drops an empty ActiveTurn reservation created by a turn-start path that
+    /// then failed to build its turn context. Never removes a turn with tasks.
+    pub(crate) async fn clear_reserved_active_turn(&self) {
+        let mut active = self.active_turn.lock().await;
+        if active.as_ref().is_some_and(|turn| turn.tasks.is_empty()) {
+            active.take();
+        }
+    }
+
+    /// Test-only rendezvous after the scheduler lock is taken, before the
+    /// active-turn lock is acquired, so a test can prove a concurrent abort
+    /// waits for the task install instead of dropping admitted pending input.
+    #[cfg(test)]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the scheduler lock across the await to exercise concurrent behaviour")]
+    async fn start_task_after_lock_hook(&self) {
+        let hook = self.start_task_after_lock_hook.lock().await.clone();
+        let Some(hook) = hook else {
+            return;
+        };
+        hook.entered.add_permits(1);
+        let _ = hook.release.acquire().await;
     }
 
     pub(crate) async fn close_unified_exec_processes(&self) {

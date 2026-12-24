@@ -633,13 +633,17 @@ impl TurnContext {
         &self,
         model: String,
         model_service: &SharedModelServiceApi,
-    ) -> Self {
+    ) -> ProtocolResult<Self> {
         let mut config = (*self.config).clone();
         config.model = Some(model.clone());
         let model_info = model_service
             .get_model_info(model.as_str())
             .await
-            .unwrap_or_else(|err| panic!("failed to resolve model info for {model}: {err}"));
+            .map_err(|err| {
+                ProtocolErr::InvalidRequest(format!(
+                    "failed to resolve model info for {model}: {err}"
+                ))
+            })?;
         let truncation_policy = model_info.truncation_policy.into();
         let supported_reasoning_levels = model_info
             .supported_reasoning_levels
@@ -691,7 +695,7 @@ impl TurnContext {
         .with_environment_mode(self.tools_config.environment_mode)
         .with_goal_tools_allowed(self.tools_config.goal_tools);
 
-        Self {
+        Ok(Self {
             session: self.session.clone(),
             self_weak: OnceLock::new(),
             sub_id: self.sub_id.clone(),
@@ -743,7 +747,7 @@ impl TurnContext {
             model_verification_emitted: AtomicBool::new(
                 self.model_verification_emitted.load(Ordering::Relaxed),
             ),
-        }
+        })
     }
 
     #[deprecated(note = "resolve paths from the selected turn environment cwd instead")]
@@ -1211,7 +1215,7 @@ impl Session {
                 /*timings*/ None,
                 TurnContextPurpose::Interactive,
             ))
-            .await;
+            .await?;
             if self.settings_snapshot_is_current(&snapshot).await {
                 // Only the build that is actually published may touch shared
                 // MCP policy; a discarded attempt must leave it untouched.
@@ -1253,7 +1257,7 @@ impl Session {
                 /*timings*/ None,
                 TurnContextPurpose::Interactive,
             )
-            .await;
+            .await?;
         self.sync_mcp_policy_to(&snapshot.session_configuration).await;
         Ok(turn_context)
     }
@@ -1383,7 +1387,7 @@ impl Session {
         // never reads — is skipped. Real turns and the startup prewarm always
         // pass `Interactive`.
         purpose: TurnContextPurpose,
-    ) -> Arc<TurnContext> {
+    ) -> ProtocolResult<Arc<TurnContext>> {
         let interactive = purpose == TurnContextPurpose::Interactive;
         let primary_turn_environment = turn_environments.primary();
         let cwd = primary_turn_environment
@@ -1400,12 +1404,12 @@ impl Session {
             .model_service
             .get_model_info(session_configuration.collaboration_mode.model())
             .await
-            .unwrap_or_else(|err| {
-                panic!(
+            .map_err(|err| {
+                ProtocolErr::InvalidRequest(format!(
                     "failed to resolve turn model info for {}: {err}",
                     session_configuration.collaboration_mode.model()
-                )
-            });
+                ))
+            })?;
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), model_info_started) {
             timings.turn_model_info = Some(started.elapsed());
         }
@@ -1479,7 +1483,7 @@ impl Session {
         let turn_context = Arc::new(turn_context);
         let _ = turn_context.self_weak.set(Arc::downgrade(&turn_context));
         turn_context.turn_metadata_state.spawn_git_enrichment_task();
-        turn_context
+        Ok(turn_context)
     }
 
     pub(crate) async fn maybe_emit_unknown_model_warning_for_turn(&self, tc: &TurnContext) {
@@ -1497,12 +1501,15 @@ impl Session {
         }
     }
 
-    pub(crate) async fn new_default_turn(&self) -> Arc<TurnContext> {
+    pub(crate) async fn new_default_turn(&self) -> ProtocolResult<Arc<TurnContext>> {
         self.new_default_turn_with_sub_id(self.next_internal_sub_id())
             .await
     }
 
-    pub(crate) async fn new_default_turn_with_sub_id(&self, sub_id: String) -> Arc<TurnContext> {
+    pub(crate) async fn new_default_turn_with_sub_id(
+        &self,
+        sub_id: String,
+    ) -> ProtocolResult<Arc<TurnContext>> {
         self.new_default_turn_with_sub_id_timed(sub_id, None, TurnContextPurpose::Interactive)
             .await
     }
@@ -1519,7 +1526,7 @@ impl Session {
         sub_id: String,
         mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
         purpose: TurnContextPurpose,
-    ) -> Arc<TurnContext> {
+    ) -> ProtocolResult<Arc<TurnContext>> {
         let session_configuration = {
             let state = self.state.lock().await;
             state.session_configuration.clone()

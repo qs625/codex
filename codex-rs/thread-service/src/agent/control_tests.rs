@@ -297,7 +297,7 @@ async fn emit_turn_complete(
     thread: &Arc<SessionThread>,
     last_agent_message: &str,
 ) -> Arc<TurnContext> {
-    let turn = thread.codex.session.new_default_turn().await;
+    let turn = thread.codex.session.new_default_turn().await.expect("default turn context");
     thread
         .codex
         .session
@@ -317,7 +317,7 @@ async fn emit_turn_complete(
 }
 
 async fn emit_system_error(thread: &Arc<SessionThread>, message: &str) -> Arc<TurnContext> {
-    let turn = thread.codex.session.new_default_turn().await;
+    let turn = thread.codex.session.new_default_turn().await.expect("default turn context");
     thread
         .codex
         .session
@@ -334,7 +334,7 @@ async fn emit_system_error(thread: &Arc<SessionThread>, message: &str) -> Arc<Tu
 }
 
 async fn emit_shutdown_complete(thread: &Arc<SessionThread>) -> Arc<TurnContext> {
-    let turn = thread.codex.session.new_default_turn().await;
+    let turn = thread.codex.session.new_default_turn().await.expect("default turn context");
     thread
         .codex
         .session
@@ -861,7 +861,7 @@ async fn spawn_agent_starts_with_independent_context() {
         "parent seed context".to_string(),
     )
     .await;
-    let turn_context = parent_thread.codex.session.new_default_turn().await;
+    let turn_context = parent_thread.codex.session.new_default_turn().await.expect("default turn context");
     let parent_spawn_call_id = "spawn-call-history".to_string();
     let trigger_message = InterAgentCommunication::new(
         AgentPath::root(),
@@ -981,7 +981,7 @@ async fn spawn_agent_starts_with_independent_context() {
 async fn spawn_agent_does_not_inherit_unflushed_parent_rollout() {
     let harness = AgentControlHarness::new().await;
     let (_parent_thread_id, parent_thread) = harness.start_thread().await;
-    let turn_context = parent_thread.codex.session.new_default_turn().await;
+    let turn_context = parent_thread.codex.session.new_default_turn().await.expect("default turn context");
     let parent_spawn_call_id = "spawn-call-unflushed".to_string();
     parent_thread
         .codex
@@ -1047,7 +1047,7 @@ async fn spawn_agent_never_inherits_parent_turn_window() {
         protocol::protocol::InterAgentOperation::Unknown,
     )
     .with_trigger_turn(false);
-    let queued_turn_context = parent_thread.codex.session.new_default_turn().await;
+    let queued_turn_context = parent_thread.codex.session.new_default_turn().await.expect("default turn context");
     parent_thread
         .codex
         .session
@@ -1067,7 +1067,7 @@ async fn spawn_agent_never_inherits_parent_turn_window() {
         "triggered context".to_string(),
         protocol::protocol::InterAgentOperation::Unknown,
     );
-    let triggered_turn_context = parent_thread.codex.session.new_default_turn().await;
+    let triggered_turn_context = parent_thread.codex.session.new_default_turn().await.expect("default turn context");
     parent_thread
         .codex
         .session
@@ -1084,7 +1084,7 @@ async fn spawn_agent_never_inherits_parent_turn_window() {
         "current parent task".to_string(),
     )
     .await;
-    let spawn_turn_context = parent_thread.codex.session.new_default_turn().await;
+    let spawn_turn_context = parent_thread.codex.session.new_default_turn().await.expect("default turn context");
     let parent_spawn_call_id = "spawn-call-last-n".to_string();
     parent_thread
         .codex
@@ -1510,7 +1510,7 @@ async fn multi_agent_v2_completion_ignores_dead_direct_parent() {
         .get_thread(tester_thread_id)
         .await
         .expect("tester thread should exist");
-    let tester_turn = tester_thread.codex.session.new_default_turn().await;
+    let tester_turn = tester_thread.codex.session.new_default_turn().await.expect("default turn context");
     tester_thread
         .codex
         .session
@@ -1605,7 +1605,7 @@ async fn raw_final_status_does_not_notify_parent_with_child_completion() {
         !has_subagent_notification(&root_history_items),
         "interrupted setup should not notify parent before the raw final status"
     );
-    let worker_turn = worker_thread.codex.session.new_default_turn().await;
+    let worker_turn = worker_thread.codex.session.new_default_turn().await.expect("default turn context");
 
     worker_thread
         .codex
@@ -2606,7 +2606,7 @@ async fn multi_agent_v2_child_notification_does_not_report_completion() {
         .expect("worker thread should exist");
     let baseline_op_count = harness.manager.captured_ops().len();
 
-    let worker_turn = worker_thread.codex.session.new_default_turn().await;
+    let worker_turn = worker_thread.codex.session.new_default_turn().await.expect("default turn context");
     worker_thread
         .codex
         .session

@@ -135,6 +135,11 @@ pub struct Session {
     /// phase so tests can deterministically interleave a settings mutation.
     #[cfg(test)]
     pub(crate) unlocked_turn_build_hook: Mutex<Option<Arc<UnlockedTurnBuildHook>>>,
+    /// Test-only rendezvous used to hold task installation after the scheduler
+    /// lock is taken so tests can prove a concurrent abort cannot interleave
+    /// between pending-input admission and task installation.
+    #[cfg(test)]
+    pub(crate) start_task_after_lock_hook: Mutex<Option<Arc<UnlockedTurnBuildHook>>>,
     /// Test-only count of shared MCP policy writes, used to prove that a
     /// discarded (superseded) turn attempt does not mutate MCP state.
     #[cfg(test)]

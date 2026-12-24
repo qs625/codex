@@ -292,8 +292,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         return None;
     }
     if let Some(err) = unsupported_hosted_web_search_error(turn_context.as_ref()) {
-        sess.send_event(&turn_context, EventMsg::Error(err.to_error_event(None)))
-            .await;
+        fail_turn_before_input_recorded(sess.as_ref(), turn_context.as_ref(), &input, &err).await;
         return None;
     }
 
@@ -328,6 +327,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         Ok(client) => client,
         Err(err) => {
             error!("failed to resolve turn model client api: {err}");
+            let err = ProtocolErr::Fatal(format!(
+                "failed to resolve turn model client api: {err}"
+            ));
+            fail_turn_before_input_recorded(sess.as_ref(), turn_context.as_ref(), &input, &err)
+                .await;
             return None;
         }
     };
@@ -342,6 +346,9 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             Ok(client) => client,
             Err(err) => {
                 error!("failed to create turn model client: {err}");
+                let err = ProtocolErr::Fatal(format!("failed to create turn model client: {err}"));
+                fail_turn_before_input_recorded(sess.as_ref(), turn_context.as_ref(), &input, &err)
+                    .await;
                 return None;
             }
         },
@@ -469,6 +476,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         Ok(tool_inputs) => Arc::new(tool_inputs),
         Err(err) => {
             error!("failed to build ordinary-turn tools: {err:#}");
+            fail_turn_before_input_recorded(sess.as_ref(), turn_context.as_ref(), &input, &err)
+                .await;
             return None;
         }
     };
@@ -821,6 +830,10 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 Ok(tool_inputs) => Arc::new(tool_inputs),
                 Err(err) => {
                     error!("failed to rebuild ordinary-turn tools: {err:#}");
+                    // The user prompt was already recorded before the main
+                    // loop, so only surface the error and stop the task from
+                    // re-running this turn on the same pending input.
+                    fail_turn_terminal(sess.as_ref(), turn_context.as_ref(), &err).await;
                     return None;
                 }
             },
@@ -1315,6 +1328,28 @@ async fn record_unrecorded_turn_input(
         projected.model_input_provenance,
     )
     .await;
+}
+
+/// Ends a turn that failed before the user prompt reached history: surfaces
+/// the error, records the message the user sent, and marks the turn terminal so
+/// `RegularTask` does not immediately re-run it on the same pending input.
+async fn fail_turn_before_input_recorded(
+    sess: &Session,
+    turn_context: &TurnContext,
+    input: &[UserInput],
+    err: &ProtocolErr,
+) {
+    sess.send_event(turn_context, EventMsg::Error(err.to_error_event(None)))
+        .await;
+    record_unrecorded_turn_input(sess, turn_context, input).await;
+    sess.mark_current_turn_terminal_handoff().await;
+}
+
+/// Surfaces a terminal turn error and stops the task loop from retrying it.
+async fn fail_turn_terminal(sess: &Session, turn_context: &TurnContext, err: &ProtocolErr) {
+    sess.send_event(turn_context, EventMsg::Error(err.to_error_event(None)))
+        .await;
+    sess.mark_current_turn_terminal_handoff().await;
 }
 
 fn recoverable_model_context_target(
@@ -2752,7 +2787,11 @@ async fn retract_provisional_items(
     }
     let mut item_ids = provisional_item_ids.iter().cloned().collect::<Vec<_>>();
     item_ids.sort();
-    sess.retract_items_durable(turn_context, item_ids, /*require_persistence*/ true)
+    // Ephemeral sessions (guardian review) have no persistence backend, so a
+    // retraction can only be delivered to live state. Requiring persistence
+    // there replaced recoverable stream errors with DurableCheckpointFailed.
+    let require_persistence = !turn_context.config.ephemeral;
+    sess.retract_items_durable(turn_context, item_ids, require_persistence)
         .await
 }
 

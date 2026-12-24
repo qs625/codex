@@ -274,7 +274,7 @@ struct InstructionsTestCase {
     expects_apply_patch_description: bool,
 }
 
-fn user_message(text: &str) -> ResponseItem {
+pub(crate) fn user_message(text: &str) -> ResponseItem {
     ResponseItem::Message {
         id: None,
         role: "user".to_string(),
