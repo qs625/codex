@@ -421,7 +421,7 @@ wire_api = "responses"
                     let mut fields = vec![Name, BaseUrl, WireApi, ApiKey];
                     fields.extend(retry);
                     fields
-                } else { vec![Name, WireApi] });
+                } else { vec![Name] });
         }
         let non_provider = TomlValue::Integer(7);
         assert!(!ConfigManager::workspace_provider_is_basic(&non_provider));
@@ -438,18 +438,24 @@ wire_api = "responses"
         ).unwrap();
         assert!(!ConfigManager::workspace_provider_is_basic(&value));
         let fields = ConfigManager::workspace_provider_patch_fields(&value);
-        assert_eq!(fields, vec![Name, BaseUrl, WireApi]);
-        assert!(!fields.contains(&ApiKey));
+        // ApiKey stays editable for advanced providers: patching it writes
+        // `experimental_bearer_token` and clears `env_key` (existing behavior).
+        assert_eq!(fields, vec![Name, BaseUrl, WireApi, ApiKey]);
 
         // A malformed or non-string `wire_api` is not safe to patch in place.
         for source in [
-            "name='DeepSeek'\nwire_api=7\n",
-            "name='DeepSeek'\nwire_api={ nested='opaque' }\n",
-            "name='DeepSeek'\nwire_api='chat'\n",
+            "name='DeepSeek'\nbase_url='https://api.deepseek.test/v1'\nwire_api=7\n",
+            "name='DeepSeek'\nbase_url='https://api.deepseek.test/v1'\nwire_api={ nested='opaque' }\n",
+            "name='DeepSeek'\nbase_url='https://api.deepseek.test/v1'\nwire_api='chat'\n",
         ] {
             let value: TomlValue = toml::from_str(source).unwrap();
             assert!(!ConfigManager::workspace_provider_patch_fields(&value).contains(&WireApi), "{source}");
         }
+        // An unsafe base URL keeps the whole provider source-file only.
+        let unsafe_url: TomlValue = toml::from_str(
+            "name='DeepSeek'\nbase_url='https://user:secret@example.test/v1?key=x'\nwire_api='chat_completions'\n",
+        ).unwrap();
+        assert_eq!(ConfigManager::workspace_provider_patch_fields(&unsafe_url), vec![Name]);
     }
 
     #[test]
@@ -804,8 +810,12 @@ fn safe_provider_patch_fields(value: &TomlValue) -> Vec<app_server_protocol::Con
     if safe_base_url { fields.push(BaseUrl); }
     // `wire_api` only selects a protocol; it never carries credentials, so an
     // advanced provider (for example one with an inline bearer token) can still
-    // switch it in place while auth/aws/headers stay source-file only.
-    if table.get("wire_api").is_none_or(|value| value.as_str().is_some_and(|wire| PROVIDER_WIRE_API_VALUES.contains(&wire))) {
+    // switch it in place while auth/aws/headers stay source-file only. Keep it
+    // behind the same safe-base-URL gate as BaseUrl/ApiKey: an endpoint that is
+    // not safe to patch must stay source-file only.
+    if safe_base_url
+        && table.get("wire_api").is_none_or(|value| value.as_str().is_some_and(|wire| PROVIDER_WIRE_API_VALUES.contains(&wire)))
+    {
         fields.push(WireApi);
     }
     if !table.contains_key("auth") && !table.contains_key("aws")
