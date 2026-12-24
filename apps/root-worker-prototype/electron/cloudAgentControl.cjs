@@ -9,7 +9,7 @@
 // neither the environment nor `cloud-control.json` configures another URL.
 
 const { trimmed, typedError } = require("./textNormalize.cjs");
-const { DEFAULT_TIMEOUT_MS, requestControlJson } = require("./cloudControlHttp.cjs");
+const { DEFAULT_TIMEOUT_MS, requestControlJson, validateControlUrl } = require("./cloudControlHttp.cjs");
 const { resolveMorpheusHome } = require("./morpheusHome.cjs");
 
 // Creating and rebuilding an instance are asynchronous on the control service:
@@ -45,15 +45,21 @@ function requireTrimmedId(value, code, message) {
 /// web routes strip it again in `cloudControlHttp.controlWebBase`, so the same
 /// `cloud-control.json` value works for both surfaces.
 function controlMcpUrl(rawUrl) {
-  const url = trimmed(rawUrl);
-  if (!url) {
-    return "";
+  if (!trimmed(rawUrl)) {
+    return { ok: true, url: "" };
   }
-  const withoutSlash = url.replace(/\/+$/, "");
+  // Reject credentials, query strings and fragments before any normalization:
+  // appending `/mcp` after a query/fragment would hide the injected tail. The
+  // typed error never echoes the configured URL.
+  const validated = validateControlUrl(rawUrl);
+  if (!validated.ok) {
+    return validated;
+  }
+  const withoutSlash = validated.url.replace(/\/+$/, "");
   if (withoutSlash.endsWith(DEFAULT_MCP_PATH)) {
-    return withoutSlash;
+    return { ok: true, url: withoutSlash };
   }
-  return `${withoutSlash}${DEFAULT_MCP_PATH}`;
+  return { ok: true, url: `${withoutSlash}${DEFAULT_MCP_PATH}` };
 }
 
 function controlConfigPath(env = process.env) {
@@ -119,7 +125,11 @@ function readConfigFile(configPath) {
 /// an API key is optional here; it is only kept when present for older `/mcp`
 /// configurations.
 function resolveControlConfig(env = process.env) {
-  const envUrl = controlMcpUrl(env.MORPHEUS_CONTROL_URL);
+  const normalizedEnvUrl = controlMcpUrl(env.MORPHEUS_CONTROL_URL);
+  if (!normalizedEnvUrl.ok) {
+    return normalizedEnvUrl;
+  }
+  const envUrl = normalizedEnvUrl.url;
   const envApiKey = readSecret(env, "MORPHEUS_CONTROL_API_KEY");
   let url = envUrl;
   let apiKey = envApiKey;
@@ -143,7 +153,13 @@ function resolveControlConfig(env = process.env) {
       );
     } else if (file.found) {
       if (!url) {
-        url = controlMcpUrl(file.url);
+        // An explicitly configured URL always wins: an invalid one is a typed
+        // error instead of silently falling back to the production default.
+        const normalizedFileUrl = controlMcpUrl(file.url);
+        if (!normalizedFileUrl.ok) {
+          return normalizedFileUrl;
+        }
+        url = normalizedFileUrl.url;
       }
       if (!apiKey) {
         apiKey = file.apiKey;
@@ -152,7 +168,11 @@ function resolveControlConfig(env = process.env) {
   }
 
   if (!url) {
-    url = controlMcpUrl(DEFAULT_CONTROL_URL);
+    const normalizedDefault = controlMcpUrl(DEFAULT_CONTROL_URL);
+    if (!normalizedDefault.ok) {
+      return normalizedDefault;
+    }
+    url = normalizedDefault.url;
   }
   return { ok: true, url, ...(apiKey ? { apiKey } : {}) };
 }

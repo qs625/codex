@@ -6,14 +6,46 @@ const { trimmed, typedError } = require("./textNormalize.cjs");
 
 const SESSION_COOKIE_NAME = "morpheus_session";
 const DEFAULT_TIMEOUT_MS = 20_000;
+const CONTROL_URL_ERROR_MESSAGE =
+  "control service URL must be an http(s) URL without credentials, query parameters or a fragment";
+
+/// Validates a configured control service URL: http/https only, with a host and
+/// optional path, and never userinfo, query parameters or a fragment. The
+/// returned error never echoes the configured URL (it may carry credentials).
+/// Mirrors the `host_browser_http_server` URL checks in `mcp_config.rs`.
+function validateControlUrl(rawUrl) {
+  const url = trimmed(rawUrl);
+  if (!url) {
+    return typedError("not_configured", "control service is not configured");
+  }
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return typedError("invalid_config", CONTROL_URL_ERROR_MESSAGE);
+  }
+  const invalid =
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    !parsed.hostname ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== "" ||
+    /[?#]/.test(url);
+  if (invalid) {
+    return typedError("invalid_config", CONTROL_URL_ERROR_MESSAGE);
+  }
+  return { ok: true, url };
+}
 
 /// Strips the `/mcp` MCP suffix so the same configured control URL can address
 /// the web routes (`/api/auth/client/start`, `/api/instances/{id}/connect`).
 function controlWebBase(rawUrl) {
-  let base = trimmed(rawUrl);
-  if (!base) {
+  const validated = validateControlUrl(rawUrl);
+  if (!validated.ok) {
     return "";
   }
+  let base = validated.url;
   base = base.replace(/\/+$/, "");
   if (base.endsWith("/mcp")) {
     base = base.slice(0, -"/mcp".length).replace(/\/+$/, "");
@@ -36,17 +68,28 @@ function resolveControlWebBase(config) {
       ...(config.path ? { path: config.path } : {}),
     });
   }
-  const base = controlWebBase(config.url);
+  const validated = validateControlUrl(config.url);
+  if (!validated.ok) {
+    return validated;
+  }
+  const base = controlWebBase(validated.url);
   return base || typedError("not_configured", "control service is not configured");
 }
 
-/// Removes query strings from any URL-like text before it can reach a message.
-/// `wsUrl` carries the user's ByteCloud JWT in `?jwt_token=`.
+/// Redacts credentials from URL-like text before it can reach a message:
+/// - `scheme://user:pass@host` userinfo (the host is kept);
+/// - `key=value` pairs for token-ish keys after `?`, `&` or `#` (or at the
+///   start of the text). `wsUrl` carries the user's ByteCloud JWT in
+///   `?jwt_token=`, and a fragment may carry the same shape.
+const SECRET_PAIR_PATTERN =
+  /((?:^|[?&#])(?:jwt_token|ticket|token|session|api_key|apikey|access_token|refresh_token|password|secret)=)[^&\s"'`#]+/gi;
 function redactUrls(text) {
-  return String(text ?? "").replace(
-    /((?:^|[?&])(?:jwt_token|ticket|token|session)=)[^&\s"'`]+/gi,
-    "$1<redacted>",
-  );
+  return String(text ?? "")
+    .replace(
+      /\b([a-z][a-z0-9+.-]*:\/\/)[^\s"'`/@]+@/gi,
+      "$1<redacted>@",
+    )
+    .replace(SECRET_PAIR_PATTERN, "$1<redacted>");
 }
 
 /// Calls one console HTTP endpoint with the signed-in control session cookie.
@@ -139,11 +182,13 @@ async function requestControlJson(pathname, options = {}) {
 }
 
 module.exports = {
+  CONTROL_URL_ERROR_MESSAGE,
   DEFAULT_TIMEOUT_MS,
   controlWebBase,
   redactUrls,
   resolveControlWebBase,
   requestControlJson,
+  validateControlUrl,
 };
 
 module.exports.__test = {

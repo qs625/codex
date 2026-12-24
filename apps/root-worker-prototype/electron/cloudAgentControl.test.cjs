@@ -43,6 +43,73 @@ function recordingFetch(responses) {
   return { requests, fetchImpl };
 }
 
+test("a configured control URL with credentials, query or fragment is rejected without echoing it", () => {
+  const home = tempHome();
+  try {
+    for (const bad of [
+      "https://user:pass@control.example/morpheus",
+      "https://user@control.example/morpheus",
+      "https://control.example/morpheus?redirect=evil",
+      "https://control.example/morpheus#frag",
+      "ftp://control.example/morpheus",
+    ]) {
+      const env = resolveControlConfig({ MORPHEUS_HOME: home, MORPHEUS_CONTROL_URL: bad });
+      assert.equal(env.ok, false, `env accepted ${bad}`);
+      assert.equal(env.code, "invalid_config");
+      assert.equal(env.message.includes(bad), false);
+      assert.equal(env.message.includes("pass"), false);
+      assert.equal("url" in env, false);
+
+      fs.writeFileSync(path.join(home, "cloud-control.json"), JSON.stringify({ url: bad, apiKey: "k" }));
+      const file = resolveControlConfig({ MORPHEUS_HOME: home });
+      assert.equal(file.ok, false, `file accepted ${bad}`);
+      assert.equal(file.code, "invalid_config");
+      assert.equal(file.message.includes(bad), false);
+      assert.equal(JSON.stringify(file).includes("pass"), false);
+      fs.rmSync(path.join(home, "cloud-control.json"), { force: true });
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("an invalid configured control URL never reaches fetch", async () => {
+  const home = tempHome();
+  try {
+    let calls = 0;
+    const api = createCloudAgentApi({
+      env: { MORPHEUS_HOME: home, MORPHEUS_CONTROL_URL: "https://user:pass@control.example/morpheus?x=1" },
+      getSession: () => "session-cookie",
+      fetchImpl: async () => {
+        calls += 1;
+        return jsonResponse({ ok: true, instances: [] });
+      },
+    });
+    const result = await api.listInstances();
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "invalid_config");
+    assert.equal(result.message.includes("pass"), false);
+    assert.equal(calls, 0);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("valid http/https control URLs with a path still resolve normally", () => {
+  const home = tempHome();
+  try {
+    const env = resolveControlConfig({ MORPHEUS_HOME: home, MORPHEUS_CONTROL_URL: "http://127.0.0.1:10078/morpheus" });
+    assert.equal(env.ok, true);
+    assert.equal(env.url, "http://127.0.0.1:10078/morpheus/mcp");
+    fs.writeFileSync(path.join(home, "cloud-control.json"), JSON.stringify({ url: "https://control.example/morpheus/" }));
+    const file = resolveControlConfig({ MORPHEUS_HOME: home });
+    assert.equal(file.ok, true);
+    assert.equal(file.url, "https://control.example/morpheus/mcp");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("missing configuration falls back to the default production control URL", () => {
   const home = tempHome();
   const config = resolveControlConfig({ MORPHEUS_HOME: home });
