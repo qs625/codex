@@ -39,6 +39,12 @@ const EVENT_STREAM_MIME_TYPE: &str = "text/event-stream";
 const JSON_MIME_TYPE: &str = "application/json";
 const HEADER_SESSION_ID: &str = "Mcp-Session-Id";
 const NON_JSON_RESPONSE_BODY_PREVIEW_BYTES: usize = 8_192;
+/// Hard cap for a buffered JSON-RPC response body.
+///
+/// MCP tool results can legitimately be a few MB, but an unbounded read lets a
+/// broken or hostile server exhaust orchestrator memory. Oversized bodies fail
+/// with a typed client error instead of growing the buffer without limit.
+const MAX_RESPONSE_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct StreamableHttpClientAdapter {
@@ -51,6 +57,8 @@ pub(crate) struct StreamableHttpClientAdapter {
 pub(crate) enum StreamableHttpClientAdapterError {
     #[error("streamable HTTP session expired with 404 Not Found")]
     SessionExpired404,
+    #[error("streamable HTTP response body exceeded {limit_bytes} bytes")]
+    ResponseBodyTooLarge { limit_bytes: usize },
     #[error(transparent)]
     HttpRequest(#[from] ExecRuntimeError),
     #[error("invalid HTTP header: {0}")]
@@ -183,11 +191,13 @@ impl StreamableHttpClient for StreamableHttpClientAdapter {
                 Ok(StreamableHttpPostResponse::Json(message, session_id))
             }
             _ => {
-                let body = collect_body(&mut body_stream).await?;
+                // Error classification only needs a bounded preview; do not
+                // drain an unbounded body just to format the error message.
+                let body = read_body_preview(&mut body_stream).await?;
                 let content_type = content_type.unwrap_or_else(|| "missing-content-type".into());
                 Err(StreamableHttpError::UnexpectedContentType(Some(format!(
                     "{content_type}; body: {}",
-                    body_preview(String::from_utf8_lossy(&body).to_string())
+                    body_preview(body)
                 ))))
             }
         }
@@ -444,6 +454,13 @@ fn is_session_expired_401_body(body: &str) -> bool {
 async fn collect_body(
     body_stream: &mut HttpResponseBodyStream,
 ) -> std::result::Result<Vec<u8>, StreamableHttpError<StreamableHttpClientAdapterError>> {
+    collect_body_with_limit(body_stream, MAX_RESPONSE_BODY_BYTES).await
+}
+
+async fn collect_body_with_limit(
+    body_stream: &mut HttpResponseBodyStream,
+    limit_bytes: usize,
+) -> std::result::Result<Vec<u8>, StreamableHttpError<StreamableHttpClientAdapterError>> {
     let mut body = Vec::new();
     while let Some(chunk) = body_stream
         .recv()
@@ -451,6 +468,11 @@ async fn collect_body(
         .map_err(StreamableHttpClientAdapterError::from)
         .map_err(StreamableHttpError::Client)?
     {
+        if body.len().saturating_add(chunk.len()) > limit_bytes {
+            return Err(StreamableHttpError::Client(
+                StreamableHttpClientAdapterError::ResponseBodyTooLarge { limit_bytes },
+            ));
+        }
         body.extend_from_slice(&chunk);
     }
     Ok(body)
@@ -832,6 +854,42 @@ mod tests {
             !matches!(err, StreamableHttpError::AuthRequired(_)),
             "403 must not be treated as an auth error, got {err:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn collect_body_rejects_oversized_response() {
+        let mut chunks = std::collections::VecDeque::new();
+        chunks.push_back(vec![b'x'; 64]);
+        chunks.push_back(vec![b'y'; 64]);
+        let mut body: HttpResponseBodyStream = Box::new(ScriptedBody { chunks });
+
+        let err = collect_body_with_limit(&mut body, /*limit_bytes*/ 100)
+            .await
+            .expect_err("body larger than the limit must fail");
+
+        assert!(
+            matches!(
+                err,
+                StreamableHttpError::Client(
+                    StreamableHttpClientAdapterError::ResponseBodyTooLarge { limit_bytes: 100 }
+                )
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn collect_body_accepts_body_at_limit() {
+        let mut chunks = std::collections::VecDeque::new();
+        chunks.push_back(vec![b'x'; 50]);
+        chunks.push_back(vec![b'y'; 50]);
+        let mut body: HttpResponseBodyStream = Box::new(ScriptedBody { chunks });
+
+        let collected = collect_body_with_limit(&mut body, /*limit_bytes*/ 100)
+            .await
+            .expect("body exactly at the limit must be accepted");
+
+        assert_eq!(collected.len(), 100);
     }
 
     /// A provider that reads a shared, mutable token on every call (read the

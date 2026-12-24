@@ -414,6 +414,102 @@ async fn elicitation_resolves_waiting_request_by_protocol_request_id() {
     );
 }
 
+#[tokio::test]
+async fn elicitation_sender_cleans_pending_entry_when_event_receiver_is_closed() {
+    let manager = ElicitationRequestManager::new(
+        AskForApproval::OnRequest,
+        PermissionProfile::default(),
+        /*reviewer*/ None,
+    );
+    let (tx_event, rx_event) = async_channel::bounded(1);
+    drop(rx_event);
+    let sender = manager.make_sender("server".to_string(), tx_event);
+
+    let error = sender(
+        NumberOrString::Number(7),
+        CreateElicitationRequestParams::FormElicitationParams {
+            meta: None,
+            message: "What should I say?".to_string(),
+            requested_schema: rmcp::model::ElicitationSchema::builder()
+                .required_property(
+                    "message",
+                    rmcp::model::PrimitiveSchema::String(rmcp::model::StringSchema::new()),
+                )
+                .build()
+                .expect("schema should build"),
+        },
+    )
+    .await
+    .expect_err("closed event channel must fail instead of waiting for a responder");
+
+    assert!(
+        error
+            .to_string()
+            .contains("failed to send elicitation request event"),
+        "unexpected error: {error:#}"
+    );
+    assert_eq!(
+        manager.pending_count(),
+        0,
+        "failed event send must remove the pending responder"
+    );
+}
+
+#[tokio::test]
+async fn manager_shutdown_cancels_pending_elicitations() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnRequest);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let (tx_event, rx_event) = async_channel::bounded(1);
+    let sender = manager
+        .elicitation_requests
+        .make_sender("server".to_string(), tx_event);
+
+    let pending = tokio::spawn(async move {
+        sender(
+            NumberOrString::Number(9),
+            CreateElicitationRequestParams::FormElicitationParams {
+                meta: None,
+                message: "What should I say?".to_string(),
+                requested_schema: rmcp::model::ElicitationSchema::builder()
+                    .required_property(
+                        "message",
+                        rmcp::model::PrimitiveSchema::String(rmcp::model::StringSchema::new()),
+                    )
+                    .build()
+                    .expect("schema should build"),
+            },
+        )
+        .await
+        .expect("shutdown should cancel the pending elicitation")
+    });
+
+    let _event = tokio::time::timeout(std::time::Duration::from_secs(1), rx_event.recv())
+        .await
+        .expect("elicitation event timed out")
+        .expect("expected elicitation event");
+    assert_eq!(manager.elicitation_requests.pending_count(), 1);
+
+    manager
+        .begin_shutdown(McpChildShutdownReason::ThreadUnload)
+        .await;
+
+    let response = tokio::time::timeout(std::time::Duration::from_secs(1), pending)
+        .await
+        .expect("pending elicitation task timed out")
+        .expect("pending elicitation task panicked");
+    assert_eq!(
+        response,
+        ElicitationResponse {
+            action: ElicitationAction::Cancel,
+            content: None,
+            meta: None,
+        }
+    );
+    assert_eq!(manager.elicitation_requests.pending_count(), 0);
+}
+
 #[test]
 fn test_normalize_tools_short_non_duplicated_names() {
     let tools = vec![

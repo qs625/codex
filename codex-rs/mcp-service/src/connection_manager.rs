@@ -843,6 +843,11 @@ impl McpConnectionManager {
         reason: McpChildShutdownReason,
     ) -> impl std::future::Future<Output = ()> + Send + 'static {
         self.startup_cancellation_token.cancel();
+        // Answer every pending server elicitation with `Cancel` so an rmcp
+        // request task cannot stay blocked on a responder whose UI/thread is
+        // already gone. The map is cleared before any client shutdown is
+        // awaited.
+        self.elicitation_requests.cancel_all();
         let servers = std::mem::take(&mut self.servers);
         self.server_metadata.clear();
         // Nothing may launch after a shutdown: drop the plan so a later
@@ -2238,6 +2243,7 @@ fn client_elicitation_capability(support: McpClientElicitationSupport) -> Elicit
 impl Drop for McpConnectionManager {
     fn drop(&mut self) {
         self.startup_cancellation_token.cancel();
+        self.elicitation_requests.cancel_all();
         self.servers.clear();
     }
 }
