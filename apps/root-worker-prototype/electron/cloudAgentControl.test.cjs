@@ -111,6 +111,50 @@ test("a partial env override fills the rest from the file", () => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
+test("an env URL is a complete configuration even when the config file is broken", () => {
+  const home = tempHome();
+  const configPath = path.join(home, "cloud-control.json");
+  fs.writeFileSync(configPath, "{ not json: secret-file-key }");
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.map(String).join(" "));
+  let config;
+  try {
+    config = resolveControlConfig({
+      MORPHEUS_HOME: home,
+      MORPHEUS_CONTROL_URL: "http://env-only:10078",
+    });
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(config.ok, true);
+  assert.equal(config.url, "http://env-only:10078/mcp");
+  assert.equal("apiKey" in config, false);
+  assert.equal(JSON.stringify(config).includes("secret-file-key"), false);
+  // The stale file is ignored with a warning that names only the path/code.
+  assert.equal(warnings.length, 1);
+  assert.ok(warnings[0].includes(configPath));
+  assert.equal(warnings[0].includes("secret-file-key"), false);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("an env URL wins over a valid config file's url and apiKey", () => {
+  const home = tempHome();
+  fs.writeFileSync(
+    path.join(home, "cloud-control.json"),
+    JSON.stringify({ url: "http://file-host:10078", apiKey: "file-key" }),
+  );
+  const config = resolveControlConfig({
+    MORPHEUS_HOME: home,
+    MORPHEUS_CONTROL_URL: "http://env-host:10078",
+  });
+  assert.equal(config.ok, true);
+  assert.equal(config.url, "http://env-host:10078/mcp");
+  // The optional apiKey is still filled from the readable file.
+  assert.equal(config.apiKey, "file-key");
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
 test("invalid JSON is a typed invalid_config naming the path but not the key", () => {
   const home = tempHome();
   const configPath = path.join(home, "cloud-control.json");
@@ -529,6 +573,22 @@ test("deleteInstance maps network failures to unreachable and timeouts to timeou
   ).deleteInstance("thread-1");
   assert.equal(timeout.ok, false);
   assert.equal(timeout.code, "timeout");
+});
+
+test("a stalled response body still times out instead of hanging forever", async () => {
+  const api = apiWithSession(
+    async () => ({
+      status: 200,
+      ok: true,
+      json: () => new Promise(() => {}),
+    }),
+    { timeoutMs: 30 },
+  );
+  const started = Date.now();
+  const result = await api.deleteInstance("thread-1");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "timeout");
+  assert.ok(Date.now() - started < 2_000, "body read must be bounded by the timeout");
 });
 
 test("deleteInstance rejects an empty thread id before calling the service", async () => {
