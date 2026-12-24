@@ -15,13 +15,20 @@ function normalizeBrowserBoundsUpdate(bounds, currentSequence = null) {
   return {
     apply: true,
     bounds: {
-      x: Math.max(0, Math.round(Number(bounds?.x) || 0)),
-      y: Math.max(0, Math.round(Number(bounds?.y) || 0)),
-      width: Math.max(0, Math.round(Number(bounds?.width) || 0)),
-      height: Math.max(0, Math.round(Number(bounds?.height) || 0)),
+      x: normalizeBrowserBoundValue(bounds?.x),
+      y: normalizeBrowserBoundValue(bounds?.y),
+      width: normalizeBrowserBoundValue(bounds?.width),
+      height: normalizeBrowserBoundValue(bounds?.height),
     },
     sequence: sequence ?? currentSequence,
   };
+}
+
+// Infinity and NaN must never reach Electron's setBounds (it throws
+// RangeError); non-finite input falls back to 0.
+function normalizeBrowserBoundValue(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(0, Math.round(number)) : 0;
 }
 
 function normalizeBrowserBoundsSequence(sequence) {

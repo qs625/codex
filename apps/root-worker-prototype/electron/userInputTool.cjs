@@ -26,7 +26,7 @@ const requestUserInputTool = {
     "Ask the user one to three short questions in the Morpheus client UI and wait for their answers. " +
     "Use it only for decisions that materially change the work, for confirming an important assumption, " +
     "or for information that cannot be discovered from local context; do not ask for file uploads or screenshots. " +
-    "Each question has `id`, `header`, `question`, and optional `options` (2-3 mutually exclusive choices; put the " +
+    "Each question has `id`, `header`, `question`, and optional `options` (1-8 mutually exclusive choices; put the " +
     "recommended option first and suffix its label with \"(Recommended)\"). When `options` is omitted the user gets a " +
     "free-form text answer. Set `isOther` when an option question should also accept a free-form answer; set `isSecret` " +
     "for secrets such as tokens or passwords (the client masks the input). Answers are returned as " +
@@ -56,7 +56,7 @@ const requestUserInputTool = {
               type: "string",
               minLength: 1,
               maxLength: MAX_HEADER_CHARS,
-              description: "Short header label shown in the UI (12 or fewer chars).",
+              description: `Short header label shown in the UI (${MAX_HEADER_CHARS} or fewer chars).`,
             },
             question: {
               type: "string",

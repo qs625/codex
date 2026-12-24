@@ -79,6 +79,8 @@ function loadPreload() {
   window.top = window;
   const ipcRenderer = new EventEmitter();
   const sent = [];
+  let timerSequence = 0;
+  const timers = new Map();
   ipcRenderer.send = (channel, payload) => sent.push({ channel, payload });
   vm.runInNewContext(
     readFileSync(join(__dirname, "browserPagePreload.bundle.cjs"), "utf8"),
@@ -95,14 +97,32 @@ function loadPreload() {
       HTMLImageElement: FakeImageElement,
       MutationObserver: class {},
       Number,
+      clearTimeout(timerId) {
+        timers.delete(timerId);
+      },
       require(specifier) {
         assert.equal(specifier, "electron");
         return { ipcRenderer };
       },
+      setTimeout(callback) {
+        const timerId = ++timerSequence;
+        timers.set(timerId, callback);
+        return timerId;
+      },
       window,
     },
   );
-  return { document, ipcRenderer, sent };
+  return {
+    document,
+    ipcRenderer,
+    sent,
+    timers,
+    fireAllTimers() {
+      const due = [...timers.values()];
+      timers.clear();
+      for (const callback of due) callback();
+    },
+  };
 }
 
 function activation(target, overrides = {}) {
@@ -287,6 +307,84 @@ test("typed invalid-ref rejection releases the guest slot without fallback", () 
   document.dispatch("click", activation(valid).event);
   assert.equal(sent.length, 9);
   assert.equal(sent.at(-1).payload.relativeRef, "assets/valid.png");
+});
+
+test("unanswered review image requests time out and release the guest slots", () => {
+  const { document, fireAllTimers, ipcRenderer, sent, timers } = loadPreload();
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    { version: 1, type: "set-capability", enabled: true, generation: 9 },
+  );
+  const triggers = Array.from({ length: 8 }, (_, index) => {
+    const trigger = new FakeElement();
+    trigger.setAttribute(
+      "data-morpheus-review-image",
+      `assets/state-${index}.png`,
+    );
+    return trigger;
+  });
+  for (const trigger of triggers) {
+    document.dispatch("click", activation(trigger).event);
+  }
+  assert.equal(sent.length, 8);
+  assert.equal(timers.size, 8);
+  let rejectedCount = 0;
+  triggers[0].addEventListener("morpheus-review-image-rejected", () => {
+    rejectedCount += 1;
+  });
+
+  fireAllTimers();
+
+  assert.equal(rejectedCount, 0);
+  assert.equal(
+    triggers[0].getAttribute("data-morpheus-review-image-error"),
+    null,
+  );
+  const retry = new FakeElement();
+  retry.setAttribute("data-morpheus-review-image", "assets/retry.png");
+  document.dispatch("click", activation(retry).event);
+  assert.equal(sent.length, 9);
+  assert.equal(sent.at(-1).payload.relativeRef, "assets/retry.png");
+});
+
+test("rejected and restore-focus commands cancel pending request timers", () => {
+  const { document, ipcRenderer, sent, timers } = loadPreload();
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    { version: 1, type: "set-capability", enabled: true, generation: 11 },
+  );
+  const first = new FakeElement();
+  first.setAttribute("data-morpheus-review-image", "assets/state.png");
+  document.dispatch("click", activation(first).event);
+  assert.equal(timers.size, 1);
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    {
+      version: 1,
+      type: "rejected",
+      generation: 11,
+      requestId: sent[0].payload.requestId,
+      code: "missing",
+    },
+  );
+  assert.equal(timers.size, 0);
+
+  document.dispatch("click", activation(first).event);
+  assert.equal(timers.size, 1);
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    {
+      version: 1,
+      type: "restore-focus",
+      generation: 11,
+      requestId: sent[1].payload.requestId,
+    },
+  );
+  assert.equal(timers.size, 0);
 });
 
 test("main binds review capability to the exact top-frame document and rechecks async completion", () => {

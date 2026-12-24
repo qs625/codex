@@ -73,6 +73,31 @@ test("normalizeBrowserBoundsUpdate accepts newer and legacy unsequenced bounds",
   );
 });
 
+test("normalizeBrowserBoundsUpdate rejects non-finite numbers instead of passing them to setBounds", () => {
+  assert.deepEqual(
+    normalizeBrowserBoundsUpdate({
+      x: Infinity,
+      y: -Infinity,
+      width: Number.NaN,
+      height: Number.POSITIVE_INFINITY,
+    }),
+    {
+      apply: true,
+      bounds: { x: 0, y: 0, width: 0, height: 0 },
+      sequence: null,
+    },
+  );
+  assert.deepEqual(
+    normalizeBrowserBoundsUpdate({
+      x: "12",
+      y: "Infinity",
+      width: "653.4",
+      height: null,
+    }).bounds,
+    { x: 12, y: 0, width: 653, height: 0 },
+  );
+});
+
 test("browserPanelBoundsAreVisible requires non-zero width and height", () => {
   assert.equal(browserPanelBoundsAreVisible({ width: 640, height: 480 }), true);
   assert.equal(browserPanelBoundsAreVisible({ width: 0, height: 480 }), false);

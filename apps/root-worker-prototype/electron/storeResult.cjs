@@ -16,12 +16,17 @@ function openSqliteStore(filePath, { DatabaseSync, pragmas = [], schema = "" } =
   }
   const Database = DatabaseSync ?? require("node:sqlite").DatabaseSync;
   const db = new Database(filePath);
-  db.exec("PRAGMA journal_mode = WAL;");
-  for (const pragma of pragmas) {
-    db.exec(pragma);
-  }
-  if (schema) {
-    db.exec(schema);
+  try {
+    db.exec("PRAGMA journal_mode = WAL;");
+    for (const pragma of pragmas) {
+      db.exec(pragma);
+    }
+    if (schema) {
+      db.exec(schema);
+    }
+  } catch (error) {
+    closeSqliteQuietly(db);
+    throw error;
   }
   return db;
 }

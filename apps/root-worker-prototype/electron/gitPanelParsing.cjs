@@ -1,3 +1,5 @@
+const { languageForFilePath } = require("./filePreviewLanguages.cjs");
+
 const GIT_GRAPH_MAX_COUNT = 120;
 const GIT_REF_MAX_COUNT = 200;
 const GRAPH_RECORD_SEPARATOR = "\x1f";
@@ -114,42 +116,10 @@ function normalizeGitPath(value) {
   return gitPath;
 }
 
-function languageFromPath(filePath) {
-  const extension = filePath.split(".").pop()?.toLowerCase() ?? "";
-  switch (extension) {
-    case "cjs":
-    case "js":
-    case "mjs":
-      return "javascript";
-    case "css":
-      return "css";
-    case "go":
-      return "go";
-    case "html":
-      return "html";
-    case "json":
-      return "json";
-    case "md":
-    case "mdx":
-      return "markdown";
-    case "py":
-      return "python";
-    case "rs":
-      return "rust";
-    case "sh":
-      return "shell";
-    case "tsx":
-    case "ts":
-      return "typescript";
-    case "xml":
-      return "xml";
-    case "yaml":
-    case "yml":
-      return "yaml";
-    default:
-      return "plaintext";
-  }
-}
+// Git diff previews and file preview share one extension table so the two
+// panes never drift. `path.extname` keeps extension-less names such as "rs"
+// or "Makefile" from being mistaken for a language extension.
+const languageFromPath = languageForFilePath;
 
 function parseGitGraph(stdout) {
   return stdout

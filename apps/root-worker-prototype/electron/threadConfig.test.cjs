@@ -63,6 +63,29 @@ test("withDefaultThreadFeatures replaces non-object features values", () => {
   );
 });
 
+test("withDefaultThreadFeatures forces goals and unified_exec on over explicit false", () => {
+  assert.deepEqual(
+    withDefaultThreadFeatures({
+      config: {
+        features: {
+          goals: false,
+          unified_exec: false,
+          hooks: false,
+        },
+      },
+    }),
+    {
+      config: {
+        features: {
+          goals: true,
+          hooks: false,
+          unified_exec: true,
+        },
+      },
+    },
+  );
+});
+
 test("buildChatCompatCwd uses a stable recognizable basename", () => {
   assert.equal(
     buildChatCompatCwd("/tmp/root-worker"),

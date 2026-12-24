@@ -257,6 +257,81 @@ test("buildTurnInput safely defaults legacy App DOM selection identity fields", 
   assert.equal(annotation.selections[0].comment, "");
 });
 
+test("buildTurnInput bounds and validates App DOM ancestryHints", () => {
+  const appAnnotation = {
+    version: 1,
+    id: "app-bounds",
+    destinationThreadId: "thread-1",
+    source: { type: "app_dom", surface: "morpheus_app" },
+    selections: [{
+      id: "selection-bounds",
+      ordinal: 1,
+      summary: "Assistant response",
+      comment: "",
+      descriptor: {
+        surface: "morpheus_app",
+        region: "conversation",
+        tag: "article",
+        role: "article",
+        label: "Assistant response",
+        textExcerpt: null,
+        ancestryHints: "not-an-array",
+      },
+    }],
+    comment: "",
+  };
+  const [nonArray] = buildTurnInput({
+    threadId: "thread-1",
+    text: "",
+    annotations: [appAnnotation],
+    skills: [],
+    images: [],
+  });
+  assert.deepEqual(nonArray.selections[0].descriptor.ancestryHints, []);
+
+  const [bounded] = buildTurnInput({
+    threadId: "thread-1",
+    text: "",
+    annotations: [{
+      ...appAnnotation,
+      selections: [{
+        ...appAnnotation.selections[0],
+        descriptor: {
+          ...appAnnotation.selections[0].descriptor,
+          ancestryHints: ["a", "b", "c", "d", "e", "f", "x".repeat(400)],
+        },
+      }],
+    }],
+    skills: [],
+    images: [],
+  });
+  assert.deepEqual(
+    bounded.selections[0].descriptor.ancestryHints,
+    ["a", "b", "c", "d", "e"],
+  );
+
+  const [longItem] = buildTurnInput({
+    threadId: "thread-1",
+    text: "",
+    annotations: [{
+      ...appAnnotation,
+      selections: [{
+        ...appAnnotation.selections[0],
+        descriptor: {
+          ...appAnnotation.selections[0].descriptor,
+          ancestryHints: ["main[role=main", 7, "x".repeat(400)],
+        },
+      }],
+    }],
+    skills: [],
+    images: [],
+  });
+  assert.deepEqual(
+    longItem.selections[0].descriptor.ancestryHints,
+    ["main[role=main", "", "x".repeat(320)],
+  );
+});
+
 test("buildTurnInput binds multiple App and mixed annotations to the exact wire destination", () => {
   const appAnnotation = {
     version: 1,

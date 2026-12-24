@@ -257,6 +257,11 @@ const REVIEW_IMAGE_COMMAND_CHANNEL =
   "codex:browser-page:review-image-command";
 const REVIEW_IMAGE_EVENT_CHANNEL = "codex:browser-page:review-image-event";
 const REVIEW_IMAGE_MARKER = "data-morpheus-review-image";
+const MAX_REVIEW_IMAGE_REQUESTS = 8;
+// The main process can silently ignore a review-image request (lost binding,
+// navigated document, stale generation). Expire unanswered requests so a
+// sequence of ignored activations cannot pin the page at the request cap.
+const REVIEW_IMAGE_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_URL_LENGTH = 2_048;
 const MAX_NAME_LENGTH = 256;
 const MAX_TEXT_LENGTH = 512;
@@ -278,6 +283,7 @@ if (window.top === window) {
   let reviewImageEnabled = false;
   let reviewImageRequestCounter = 0;
   const reviewImageTriggers = new Map();
+  const reviewImageTimers = new Map();
   let enabled = false;
   let uiLocale = "en";
   let generation = 0;
@@ -312,11 +318,14 @@ if (window.top === window) {
       return;
     }
     if (command.type === "set-capability") {
+      if (
+        command.generation !== reviewImageGeneration ||
+        command.enabled !== true
+      ) {
+        clearReviewImageRequests();
+      }
       reviewImageGeneration = command.generation;
       reviewImageEnabled = command.enabled === true;
-      if (!reviewImageEnabled) {
-        reviewImageTriggers.clear();
-      }
       return;
     }
     if (command.generation !== reviewImageGeneration) {
@@ -324,12 +333,12 @@ if (window.top === window) {
     }
     const trigger = reviewImageTriggers.get(command.requestId);
     if (command.type === "restore-focus") {
-      reviewImageTriggers.delete(command.requestId);
+      clearReviewImageRequest(command.requestId);
       trigger?.focus({ preventScroll: true });
       return;
     }
     if (command.type === "rejected") {
-      reviewImageTriggers.delete(command.requestId);
+      clearReviewImageRequest(command.requestId);
       trigger?.setAttribute("data-morpheus-review-image-error", command.code);
       trigger?.dispatchEvent(
         new CustomEvent("morpheus-review-image-rejected", {
@@ -345,7 +354,7 @@ if (window.top === window) {
     "pagehide",
     () => {
       reviewImageEnabled = false;
-      reviewImageTriggers.clear();
+      clearReviewImageRequests();
     },
     { once: true },
   );
@@ -466,7 +475,7 @@ if (window.top === window) {
     }
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (reviewImageTriggers.size >= 8) {
+    if (reviewImageTriggers.size >= MAX_REVIEW_IMAGE_REQUESTS) {
       trigger.setAttribute(
         "data-morpheus-review-image-error",
         "request-limit",
@@ -483,6 +492,7 @@ if (window.top === window) {
     }
     const requestId = `${reviewImageGeneration}:${++reviewImageRequestCounter}`;
     reviewImageTriggers.set(requestId, trigger);
+    scheduleReviewImageTimeout(requestId);
     const image =
       trigger instanceof HTMLImageElement
         ? trigger
@@ -500,6 +510,40 @@ if (window.top === window) {
       caption: trigger.getAttribute("data-caption"),
       source: trigger.getAttribute("data-source"),
     });
+  }
+
+  function scheduleReviewImageTimeout(requestId) {
+    if (typeof setTimeout !== "function") {
+      return;
+    }
+    const timer = setTimeout(() => {
+      reviewImageTimers.delete(requestId);
+      // Release the slot quietly: the request was never answered, so the page
+      // UI must stay eligible to retry instead of being marked rejected.
+      reviewImageTriggers.delete(requestId);
+    }, REVIEW_IMAGE_REQUEST_TIMEOUT_MS);
+    reviewImageTimers.set(requestId, timer);
+  }
+
+  function clearReviewImageRequest(requestId) {
+    reviewImageTriggers.delete(requestId);
+    const timer = reviewImageTimers.get(requestId);
+    if (timer !== undefined) {
+      reviewImageTimers.delete(requestId);
+      if (typeof clearTimeout === "function") {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  function clearReviewImageRequests() {
+    reviewImageTriggers.clear();
+    if (typeof clearTimeout === "function") {
+      for (const timer of reviewImageTimers.values()) {
+        clearTimeout(timer);
+      }
+    }
+    reviewImageTimers.clear();
   }
 
   function handleMouseOver(event) {
