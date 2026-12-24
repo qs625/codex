@@ -1141,12 +1141,10 @@ function App() {
   }, [selectedThreadId, threads]);
   // Every right-panel view is bound to the selected thread; with no thread
   // selected the panel folds to its rail and thread-scoped views stay hidden.
-  const effectiveRightPanelCollapsed = webRuntime
-    ? true
-    : resolveRightPanelCollapsed(
-        isRightPanelCollapsed,
-        selectedThread !== null,
-      );
+  const effectiveRightPanelCollapsed = resolveRightPanelCollapsed(
+    isRightPanelCollapsed,
+    selectedThread !== null,
+  );
   const {
     availableSkills,
     refreshSkills: refreshAvailableSkills,
@@ -5617,13 +5615,18 @@ function App() {
                 ? RIGHT_PANEL_COLLAPSED_WIDTH
                 : rightPanelWidth
             }px`,
-            gridTemplateColumns: webRuntime
-              ? `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr)`
-              : `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr) ${PANEL_RESIZER_WIDTH}px ${
-                  effectiveRightPanelCollapsed
-                    ? RIGHT_PANEL_COLLAPSED_WIDTH
-                    : rightPanelWidth
-                }px`,
+            gridTemplateColumns: `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr) ${PANEL_RESIZER_WIDTH}px ${
+              effectiveRightPanelCollapsed
+                ? RIGHT_PANEL_COLLAPSED_WIDTH
+                : rightPanelWidth
+            }px`,
+            // The web client renders no right panel, so its grid has no right
+            // resizer/collapsed-rail columns; override the desktop template.
+            ...(webRuntime
+              ? {
+                  gridTemplateColumns: `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr)`,
+                }
+              : null),
           } as CSSProperties
         }
       >

@@ -1820,14 +1820,21 @@ test("the config workspace stays off the first-paint bundle", () => {
 });
 
 test("SidebarPanel in cloudOnly mode hides local tabs, local tree, and the settings footer", () => {
-  const markup = renderSidebar(makeLocalSidebar([]), {
-    sidebarTab: "cloud",
-    cloudOnly: true,
-    cloudAgentGroup: <p>cloud-group</p>,
-  });
-  assert.doesNotMatch(markup, /role="tablist"/);
-  assert.doesNotMatch(markup, /data-sidebar-root="local"/);
-  assert.doesNotMatch(markup, /class="sidebar-footer"/);
-  assert.match(markup, /cloud-group/);
-  assert.match(markup, /data-sidebar-root="cloud"/);
+  // The cloud tree only renders for a signed-in user; the surrounding tests
+  // leave the shared auth store logged out.
+  setCloudAuthStatus({ state: "loggedIn", username: "web-user" });
+  try {
+    const markup = renderSidebar(makeLocalSidebar([]), {
+      sidebarTab: "cloud",
+      cloudOnly: true,
+      cloudAgentGroup: <p>cloud-group</p>,
+    });
+    assert.doesNotMatch(markup, /role="tablist"/);
+    assert.doesNotMatch(markup, /data-sidebar-root="local"/);
+    assert.doesNotMatch(markup, /class="sidebar-footer"/);
+    assert.match(markup, /cloud-group/);
+    assert.match(markup, /data-sidebar-root="cloud"/);
+  } finally {
+    setCloudAuthStatus({ state: "loggedOut", username: null });
+  }
 });
