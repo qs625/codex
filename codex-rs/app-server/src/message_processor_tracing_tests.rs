@@ -2790,3 +2790,87 @@ fn turn_after_read_schedules_the_startup_prewarm() -> Result<()> {
         },
     )
 }
+
+#[test]
+#[serial(app_server_tracing)]
+fn unknown_thread_interrupt_and_rollback_do_not_allocate_thread_state() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "unknown_thread_interrupt_and_rollback_do_not_allocate_thread_state",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            let thread_id = uuid::Uuid::new_v4().to_string();
+            let entry_count_before = harness
+                .processor
+                .thread_state_manager
+                .thread_entry_count()
+                .await;
+            for request in [
+                ClientRequest::TurnInterrupt {
+                    request_id: RequestId::Integer(61_001),
+                    params: app_server_protocol::TurnInterruptParams {
+                        thread_id: thread_id.clone(),
+                        turn_id: "turn-1".to_string(),
+                    },
+                },
+                ClientRequest::ThreadRollback {
+                    request_id: RequestId::Integer(61_002),
+                    params: app_server_protocol::ThreadRollbackParams {
+                        thread_id: thread_id.clone(),
+                        num_turns: 1,
+                    },
+                },
+            ] {
+                let request_id = request.id().clone();
+                harness
+                    .processor
+                    .process_request(
+                        TEST_CONNECTION_ID,
+                        request_from_client_request(request),
+                        &AppServerTransport::Stdio,
+                        Arc::clone(&harness.session),
+                    )
+                    .await;
+                loop {
+                    let envelope = tokio::time::timeout(
+                        TRACING_TEST_MESSAGE_TIMEOUT,
+                        harness.outgoing_rx.recv(),
+                    )
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("outgoing closed"))?;
+                    if matches!(
+                        envelope,
+                        crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                            message: crate::outgoing_message::OutgoingMessage::Error(ref error),
+                            ..
+                        } if error.id == request_id
+                    ) {
+                        break;
+                    }
+                }
+                assert!(
+                    harness
+                        .processor
+                        .thread_state_manager
+                        .existing_thread_state(
+                            protocol::ThreadId::from_string(&thread_id)
+                                .expect("valid thread id")
+                        )
+                        .await
+                        .is_none(),
+                    "a failed interrupt/rollback must not allocate a thread-state entry"
+                );
+            }
+            assert_eq!(
+                harness
+                    .processor
+                    .thread_state_manager
+                    .thread_entry_count()
+                    .await,
+                entry_count_before,
+                "failed requests must not grow the thread-state map"
+            );
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}

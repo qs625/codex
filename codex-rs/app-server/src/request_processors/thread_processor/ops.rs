@@ -1018,8 +1018,37 @@ impl ThreadRequestProcessor {
 
         let request = request_id.clone();
 
+        let thread_state = match self
+            .thread_state_manager
+            .existing_thread_state(thread_id)
+            .await
+        {
+            Some(thread_state) => thread_state,
+            // A live loaded thread without an entry still needs one to park the
+            // pending rollback reply that the ThreadRolledBack event answers.
+            None if self
+                .live_thread_inspection
+                .is_live_thread_loaded(thread_id)
+                .await =>
+            {
+                self.thread_state_manager.thread_state(thread_id).await
+            }
+            None => {
+                // Never allocate a state entry for an unknown thread: let the
+                // core op surface its own `thread not found` error.
+                return self
+                    .submit_core_op(
+                        request_id,
+                        thread_id,
+                        Op::ThreadRollback { num_turns },
+                        "failed to start rollback",
+                    )
+                    .await
+                    .map(|_| ());
+            }
+        };
+
         let rollback_already_in_progress = {
-            let thread_state = self.thread_state_manager.thread_state(thread_id).await;
             let mut thread_state = thread_state.lock().await;
             if thread_state.pending_rollbacks.is_some() {
                 true
@@ -1045,7 +1074,6 @@ impl ThreadRequestProcessor {
         {
             // No ThreadRollback event will arrive if an error occurs.
             // Clean up and reply immediately.
-            let thread_state = self.thread_state_manager.thread_state(thread_id).await;
             thread_state.lock().await.pending_rollbacks = None;
             return Err(err);
         }

@@ -387,7 +387,10 @@ impl ThreadGoalRequestProcessor {
         &self,
         thread_id: ThreadId,
     ) -> Option<tokio::sync::mpsc::UnboundedSender<ThreadListenerCommand>> {
-        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let thread_state = self
+            .thread_state_manager
+            .existing_thread_state(thread_id)
+            .await?;
         let thread_state = thread_state.lock().await;
         thread_state.listener_command_tx()
     }

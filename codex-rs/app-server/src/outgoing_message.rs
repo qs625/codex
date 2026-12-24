@@ -114,6 +114,10 @@ struct PendingCallbackEntry {
     callback: oneshot::Sender<ClientRequestResult>,
     thread_id: Option<ThreadId>,
     request: ServerRequest,
+    /// Connections this request was explicitly sent to. `None` means the
+    /// request was broadcast and is not owned by any single connection, so a
+    /// disconnect never cancels it.
+    target_connection_ids: Option<Vec<ConnectionId>>,
 }
 
 #[derive(Default)]
@@ -164,6 +168,37 @@ impl PendingServerRequests {
 
         let mut drained = Vec::with_capacity(request_ids.len());
         for request_id in request_ids {
+            if let Some(entry) = entries.remove(&request_id) {
+                drained.push(entry);
+            }
+        }
+        drained
+    }
+
+    /// Cancel requests that were explicitly addressed to `connection_id` and
+    /// have no remaining live target. Requests still addressed to another
+    /// connection are kept. Broadcast requests (`target_connection_ids: None`)
+    /// are untouched: a single disconnect does not mean the client is gone.
+    async fn drain_for_closed_connection(
+        &self,
+        connection_id: ConnectionId,
+    ) -> Vec<PendingCallbackEntry> {
+        let mut entries = self.entries.lock().await;
+        let mut drained = Vec::new();
+        let mut remove_ids = Vec::new();
+        for (request_id, entry) in entries.iter_mut() {
+            let Some(targets) = entry.target_connection_ids.as_mut() else {
+                continue;
+            };
+            if !targets.contains(&connection_id) {
+                continue;
+            }
+            targets.retain(|target| *target != connection_id);
+            if targets.is_empty() {
+                remove_ids.push(request_id.clone());
+            }
+        }
+        for request_id in remove_ids {
             if let Some(entry) = entries.remove(&request_id) {
                 drained.push(entry);
             }
@@ -288,6 +323,16 @@ impl OutgoingMessageSender {
     pub(crate) async fn connection_closed(&self, connection_id: ConnectionId) {
         let mut request_contexts = self.request_contexts.lock().await;
         request_contexts.retain(|request_id, _| request_id.connection_id != connection_id);
+        drop(request_contexts);
+
+        let entries = self
+            .pending_server_requests
+            .drain_for_closed_connection(connection_id)
+            .await;
+        let error = internal_error(format!(
+            "client connection {connection_id} closed before responding"
+        ));
+        self.abort_pending_entries(entries, Some(error)).await;
     }
 
     pub(crate) async fn request_trace_context(
@@ -349,6 +394,7 @@ impl OutgoingMessageSender {
         let request = request.request_with_id(outgoing_message_id.clone());
 
         let (tx_approve, rx_approve) = oneshot::channel();
+        let target_connection_ids = connection_ids.map(|ids| ids.to_vec());
         self.pending_server_requests
             .insert(
                 id,
@@ -356,6 +402,7 @@ impl OutgoingMessageSender {
                     callback: tx_approve,
                     thread_id,
                     request: request.clone(),
+                    target_connection_ids,
                 },
             )
             .await;
@@ -1324,6 +1371,49 @@ mod tests {
         outgoing.connection_closed(ConnectionId(9)).await;
 
         assert_eq!(outgoing.request_context_count().await, 1);
+    }
+
+    #[tokio::test]
+    async fn connection_closed_cancels_targeted_pending_requests_only() {
+        let (tx, _rx) = mpsc::channel::<OutgoingEnvelope>(8);
+        let outgoing =
+            OutgoingMessageSender::new(tx, analytics::AnalyticsEventsClient::disabled());
+        let request = || {
+            ServerRequestPayload::FileChangeRequestApproval(FileChangeRequestApprovalParams {
+                thread_id: ThreadId::new().to_string(),
+                turn_id: "turn-id".to_string(),
+                item_id: "item-id".to_string(),
+                started_at_ms: 1,
+                reason: None,
+                grant_root: None,
+            })
+        };
+
+        let (targeted_id, targeted_rx) = outgoing
+            .send_request_to_connections(Some(&[ConnectionId(1)]), request(), /*thread_id*/ None)
+            .await;
+        let (other_id, mut other_rx) = outgoing
+            .send_request_to_connections(Some(&[ConnectionId(2)]), request(), /*thread_id*/ None)
+            .await;
+        let (broadcast_id, mut broadcast_rx) = outgoing
+            .send_request_to_connections(/*connection_ids*/ None, request(), /*thread_id*/ None)
+            .await;
+
+        outgoing.connection_closed(ConnectionId(1)).await;
+
+        let targeted = timeout(Duration::from_secs(1), targeted_rx)
+            .await
+            .expect("targeted waiter must be released")
+            .expect("targeted waiter must receive a callback");
+        let error = targeted.expect_err("targeted request must be aborted");
+        assert!(error.message.contains("connection 1 closed"));
+
+        // The other connection's request and the broadcast request stay pending.
+        assert!(timeout(Duration::from_millis(50), &mut other_rx).await.is_err());
+        assert!(timeout(Duration::from_millis(50), &mut broadcast_rx).await.is_err());
+        assert!(outgoing.pending_server_requests.entries.lock().await.contains_key(&other_id));
+        assert!(outgoing.pending_server_requests.entries.lock().await.contains_key(&broadcast_id));
+        assert!(!outgoing.pending_server_requests.entries.lock().await.contains_key(&targeted_id));
     }
 
     #[tokio::test]

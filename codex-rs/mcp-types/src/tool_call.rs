@@ -12,6 +12,9 @@ pub const MCP_RESULT_TELEMETRY_TARGET_ID_MAX_CHARS: usize = 256;
 pub const MCP_TOOL_OPENAI_OUTPUT_TEMPLATE_META_KEY: &str = "openai/outputTemplate";
 pub const MCP_TOOL_UI_RESOURCE_URI_META_KEY: &str = "ui/resourceUri";
 pub const MCP_TOOL_THREAD_ID_META_KEY: &str = "threadId";
+/// Where a non-object `_meta` payload is preserved when it has to be wrapped
+/// into an object so `threadId` can be injected.
+pub const MCP_TOOL_ORIGINAL_META_KEY: &str = "codex/originalMeta";
 
 const MCP_RESULT_TELEMETRY_META_KEY: &str = "codex/telemetry";
 const MCP_RESULT_TELEMETRY_SPAN_KEY: &str = "span";
@@ -123,24 +126,23 @@ pub fn openai_file_input_params_for_server(
 }
 
 pub fn with_mcp_tool_call_thread_id_meta(meta: Option<Value>, thread_id: &str) -> Option<Value> {
-    match meta {
-        Some(Value::Object(mut map)) => {
-            map.insert(
-                MCP_TOOL_THREAD_ID_META_KEY.to_string(),
-                Value::String(thread_id.to_string()),
-            );
-            Some(Value::Object(map))
-        }
-        None => {
+    // `_meta` is an MCP object, and downstream servers rely on `_meta.threadId`
+    // to attribute the call. A non-object payload cannot carry `threadId`, so
+    // wrap it under a namespaced key instead of dropping the identity.
+    let mut map = match meta {
+        Some(Value::Object(map)) => map,
+        Some(other) => {
             let mut map = Map::new();
-            map.insert(
-                MCP_TOOL_THREAD_ID_META_KEY.to_string(),
-                Value::String(thread_id.to_string()),
-            );
-            Some(Value::Object(map))
+            map.insert(MCP_TOOL_ORIGINAL_META_KEY.to_string(), other);
+            map
         }
-        other => other,
-    }
+        None => Map::new(),
+    };
+    map.insert(
+        MCP_TOOL_THREAD_ID_META_KEY.to_string(),
+        Value::String(thread_id.to_string()),
+    );
+    Some(Value::Object(map))
 }
 
 #[cfg(test)]
@@ -369,7 +371,10 @@ mod tests {
                 Some(serde_json::json!("invalid-meta")),
                 "thread-live"
             ),
-            Some(serde_json::json!("invalid-meta"))
+            Some(serde_json::json!({
+                "codex/originalMeta": "invalid-meta",
+                "threadId": "thread-live",
+            }))
         );
     }
 }

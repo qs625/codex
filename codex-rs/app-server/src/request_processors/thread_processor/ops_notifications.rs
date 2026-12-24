@@ -233,7 +233,13 @@ impl ThreadRequestProcessor {
         thread_id: ThreadId,
         connection_ids: &[ConnectionId],
     ) {
-        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let Some(thread_state) = self
+            .thread_state_manager
+            .existing_thread_state(thread_id)
+            .await
+        else {
+            return;
+        };
         let result = reconcile_thread_name_projection_serialized(
             &thread_state,
             || async {
