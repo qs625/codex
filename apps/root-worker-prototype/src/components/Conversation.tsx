@@ -1755,7 +1755,7 @@ export const ArtifactRow = memo(function ArtifactRow({
     artifact?.truncated === true;
   // Object URLs handed to a new tab are revoked after a bounded window; the
   // timers are tracked so unmounting clears them instead of leaking.
-  const pendingObjectUrlTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const pendingObjectUrlTimersRef = useRef<Set<number>>(new Set());
   useEffect(() => {
     const timers = pendingObjectUrlTimersRef.current;
     return () => {
