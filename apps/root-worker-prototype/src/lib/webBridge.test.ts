@@ -10,6 +10,31 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function installFakeWindowLocation(location: { pathname: string; search?: string }) {
+  const assigned: string[] = [];
+  const fakeWindow = {
+    location: {
+      pathname: location.pathname,
+      search: location.search ?? "",
+      assign(url: string) {
+        assigned.push(url);
+      },
+    },
+  };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: fakeWindow,
+  });
+  return {
+    assigned,
+    restore() {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    },
+  };
+}
+
 type Call = { url: string; init?: RequestInit };
 
 function setup(handler: (call: Call) => Promise<Response> | Response) {
@@ -196,4 +221,62 @@ test("readThread normalizes the cloud thread payload and sendMessage builds thre
   assert.deepEqual(sendSent.params.input, [{ type: "text", text: "hi", text_elements: [] }]);
   fakeSocket.onmessage?.({ data: JSON.stringify({ id: sendSent.id, result: { turn: null } }) });
   await sendPromise;
+});
+
+test("loginUrl carries ?next=<pathname+search> when the web client is open at /app", async () => {
+  const fakeWindow = installFakeWindowLocation({
+    pathname: "/morpheus/app/threads/1",
+    search: "?x=1",
+  });
+  try {
+    const { bridge, loginUrl } = createWebBridge({
+      controlBase: "/morpheus/",
+      fetchImpl: async () => jsonResponse({ ok: true }),
+      webSocketFactory: (() => {
+        throw new Error("not used");
+      }) as any,
+    });
+    assert.equal(
+      loginUrl,
+      "/morpheus/login?next=%2Fmorpheus%2Fapp%2Fthreads%2F1%3Fx%3D1",
+    );
+    const outcome = await bridge.cloudLogin();
+    assert.equal(outcome.ok, true);
+    assert.deepEqual(fakeWindow.assigned, [loginUrl]);
+  } finally {
+    fakeWindow.restore();
+  }
+});
+
+test("loginUrl stays bare off the web client route or when next would be unsafe", async () => {
+  const fakeWindow = installFakeWindowLocation({ pathname: "/morpheus/", search: "" });
+  try {
+    const { loginUrl } = createWebBridge({
+      controlBase: "/morpheus/",
+      fetchImpl: async () => jsonResponse({ ok: true }),
+      webSocketFactory: (() => {
+        throw new Error("not used");
+      }) as any,
+    });
+    assert.equal(loginUrl, "/morpheus/login");
+  } finally {
+    fakeWindow.restore();
+  }
+
+  const unsafeWindow = installFakeWindowLocation({
+    pathname: "/morpheus/app/",
+    search: "?q=a b",
+  });
+  try {
+    const { loginUrl } = createWebBridge({
+      controlBase: "/morpheus/",
+      fetchImpl: async () => jsonResponse({ ok: true }),
+      webSocketFactory: (() => {
+        throw new Error("not used");
+      }) as any,
+    });
+    assert.equal(loginUrl, "/morpheus/login");
+  } finally {
+    unsafeWindow.restore();
+  }
 });

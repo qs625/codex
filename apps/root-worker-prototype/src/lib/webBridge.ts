@@ -7,7 +7,11 @@
 // no browser equivalent: they return empty/typed-unavailable results and the
 // web shell hides their entry points.
 
-import { controlApiUrl, controlBaseFromLocation } from "./runtimeMode";
+import {
+  controlApiUrl,
+  controlBaseFromLocation,
+  loginUrlFromLocation,
+} from "./runtimeMode";
 import {
   broadcastCloudAuthChanged,
   refreshCloudAuthStatus,
@@ -60,7 +64,15 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
   const fetchImpl: FetchLike =
     options.fetchImpl ??
     ((input, init) => fetch(input, init));
-  const loginUrl = options.loginUrl ?? controlApiUrl(controlBase, "login");
+  // Carry `?next=<pathname+search>` so the control plane's SSO round trip
+  // returns to the web client (or its current deep link) instead of the
+  // console home. Explicit `loginUrl` overrides (tests) are used verbatim.
+  const loginUrl =
+    options.loginUrl ??
+    loginUrlFromLocation(
+      controlBase,
+      typeof window === "undefined" ? undefined : window.location,
+    );
 
   const listeners = new Set<(payload: any) => void>();
   const userInputRequestListeners = new Set<(payload: any) => void>();
