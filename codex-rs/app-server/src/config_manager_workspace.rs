@@ -518,6 +518,7 @@ wire_api = "responses"
         let (_temp, manager, request) = thread_fixture(false);
         let lock_path = request.target.path.with_extension("toml.lock");
         let holder = std::fs::OpenOptions::new()
+            .create(true)
             .read(true)
             .write(true)
             .open(&lock_path)
@@ -547,6 +548,7 @@ wire_api = "responses"
         let (_temp, manager, request) = thread_fixture(false);
         let lock_path = request.target.path.with_extension("toml.lock");
         let holder = std::fs::OpenOptions::new()
+            .create(true)
             .read(true)
             .write(true)
             .open(&lock_path)
@@ -576,6 +578,7 @@ wire_api = "responses"
 
         let lock_path = path.with_extension("toml.lock");
         let holder = std::fs::OpenOptions::new()
+            .create(true)
             .read(true)
             .write(true)
             .open(&lock_path)
@@ -611,6 +614,7 @@ wire_api = "responses"
 
         let lock_path = path.with_extension("toml.lock");
         let holder = std::fs::OpenOptions::new()
+            .create(true)
             .read(true)
             .write(true)
             .open(&lock_path)
