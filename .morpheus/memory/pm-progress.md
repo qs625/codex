@@ -2260,3 +2260,12 @@ Earlier records are archived verbatim and do not override the active queue:
 - T67-2（owner_dev_5，88f8d8b1ce，10 文件 +120/-10，fix/t67-config-p3-cleanup）：hooks.rs record_skipped_hook_warning_key + SKIPPED_HOOK_WARNING_SEEN_LIMIT=4096（达上限抑制新 key）+2 测试；permission_resolution SessionFlags 解析失败改 tracing::warn；permissions.rs 非法 readable root 三处 debug 日志；builder.rs config lock replay、layer_io managed_config_default_path、config_requirements normalize_hostname、network-proxy-api normalize_host、project_trust_key、config_toml lookup keys 补注释；skill-service 已复用无需改。分支 CI 1277722050050 succeeded 1130s → merge main 2d8892a402 → main CI 304。
 - T67-1（owner_dev，4420e3e23e + 7aa85889b8，21 文件 +497/-69，fix/t67-electron-p3-cleanup）：P3-1 languageFromPath 复用 filePreviewLanguages（path.extname 共享并集表）；P3-2 threadConfig 注释+固定测试；P3-3 userInputTool 文案对齐 schema；P3-6 browserPagePreload reviewImageTriggers 15s 超时清理 + timers 管理 + bundle 重建；P3-7 bounds Number.isFinite；P3-8 okResult 顺序；P3-9 openSqliteStore try/catch close；P3-10 本地 sendRequest removePendingOnWriteError:true；P3-14 ancestryHints boundedStringList。分支 CI run2 @ 7aa85889b8 succeeded 662s（run1 失败于 storeResult fake DB 缺 exec 已修）→ merge main fb52c9ae6a → main CI 305。
 - 三个任务均 done；todo 仍只剩决策项 T66-138、T66-67。下一步：等 main CI 303/304/305 结果，绿后触发 morpheus capsule 交付 T67 批量（低风险，可批量）。
+
+## 2026-12-25 00:10–00:40 T67 三任务已合并 main fb52c9ae6a（main CI 303/304/305 全绿）；T68-1/2 审计完成并派 T68-4/5 修 P2；Capsule 84 构建中
+- main CI：303（efffdeaf68）succeeded 1057s；304（2d8892a402）succeeded 1220s；305（fb52c9ae6a）succeeded 1739s。T67-1/2/3 全部 done。
+- Capsule 84（1277650778114 @1e4beb2948，含 T67 三任务）触发，running。
+- T68-1（owner_dev_2，只读审计 app-server，/tmp/t68-1-report.md，P1=0 P2=5 P3=12）：P2-1 threads map 无界（thread_state() 为任意 id 建永久 entry）、P2-2 fuzzy search session 泄漏+跨连接串用、P2-3 pending_server_requests 连接关闭不取消、P2-4 MCP _meta 非 object 绕过 threadId 注入+重复 helper、P2-5 thread_created broadcast Lagged 静默跳过 resync。
+- T68-2（owner_dev_3，只读审计 state/rollout/thread-store/thread-service，/tmp/t68-2-report.md，P1=0 P2=3 P3=14）：P2-1 list_threads_db 校验 rollout 缺失直接 delete_thread（读路径破坏性自愈无年龄门槛）、P2-2 reconcile_rollout/backfill metadata+memory_mode 两事务、P2-3 model_observed_display_events 只增不减。
+- 派 T68-4（owner_dev_3，13016089…，fix/t68-state-p2）：修 T68-2 三个 P2。
+- 派 T68-5（owner_dev_2，e367bf8d…，fix/t68-appserver-p2）：修 T68-1 P2-1/2/4/3（threads map 回收、fuzzy search session 连接隔离+清理、MCP _meta 统一注入、pending server request 随连接关闭取消；P2-5 另排）。
+- T68-3（owner_control_web，只读审计控制面）仍在进行。
