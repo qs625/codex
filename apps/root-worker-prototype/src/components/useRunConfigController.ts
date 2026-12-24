@@ -115,8 +115,10 @@ export function isDegradedModelCatalog(models: RunModel[]) {
 type RetryScheduler = (run: () => void, delayMs: number) => () => void;
 
 const defaultRetryScheduler: RetryScheduler = (run, delayMs) => {
-  const timer: unknown = setTimeout(run, delayMs);
-  (timer as { unref?: () => void }).unref?.();
+  const timer = setTimeout(run, delayMs);
+  if (typeof timer === "object" && timer && "unref" in timer) {
+    (timer as { unref: () => void }).unref();
+  }
   return () => clearTimeout(timer);
 };
 
