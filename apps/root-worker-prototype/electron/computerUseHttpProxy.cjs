@@ -123,14 +123,36 @@ function createComputerUseHttpProxy({
     }
     const chunks = [];
     let size = 0;
-    for await (const chunk of request) {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        const error = new Error("request body too large");
-        error.code = "body-too-large";
-        throw error;
+    let timedOut = false;
+    let timer = null;
+    if (requestTimeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        request.destroy(new Error("request body timed out"));
+      }, requestTimeoutMs);
+      timer.unref?.();
+    }
+    try {
+      for await (const chunk of request) {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) {
+          const error = new Error("request body too large");
+          error.code = "body-too-large";
+          throw error;
+        }
+        chunks.push(chunk);
       }
-      chunks.push(chunk);
+    } catch (error) {
+      if (timedOut) {
+        const timeoutError = new Error("request body timed out");
+        timeoutError.code = "body-timeout";
+        throw timeoutError;
+      }
+      throw error;
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
     }
     return Buffer.concat(chunks);
   }
@@ -156,6 +178,31 @@ function createComputerUseHttpProxy({
       scheduleIdleRelease();
     };
     let upstream;
+    let upstreamResponse = null;
+    let clientAborted = false;
+    const destroyUpstream = () => {
+      if (upstreamResponse && !upstreamResponse.destroyed) {
+        upstreamResponse.destroy();
+      }
+      if (upstream && !upstream.destroyed) {
+        upstream.destroy();
+      }
+    };
+    // The client (or the response stream) went away before the helper
+    // exchange finished: stop talking to the helper and release the idle
+    // clock right away instead of waiting for the helper to notice.
+    const onResponseClose = () => {
+      if (!response.writableEnded) {
+        clientAborted = true;
+        destroyUpstream();
+      }
+      settle();
+    };
+    response.once("close", onResponseClose);
+    if (response.destroyed) {
+      settle();
+      return;
+    }
     try {
       upstream = requestUpstream(
         target,
@@ -164,14 +211,15 @@ function createComputerUseHttpProxy({
           headers,
           timeout: requestTimeoutMs,
         },
-        (upstreamResponse) => {
-          if (response.destroyed) {
-            upstreamResponse.resume();
+        (incoming) => {
+          upstreamResponse = incoming;
+          if (response.destroyed || response.writableEnded) {
+            incoming.resume();
             settle();
             return;
           }
           const responseHeaders = {};
-          for (const [name, value] of Object.entries(upstreamResponse.headers)) {
+          for (const [name, value] of Object.entries(incoming.headers)) {
             if (name === "connection" || name === "transfer-encoding") {
               continue;
             }
@@ -179,11 +227,27 @@ function createComputerUseHttpProxy({
               responseHeaders[name] = value;
             }
           }
-          response.writeHead(upstreamResponse.statusCode ?? 502, responseHeaders);
-          upstreamResponse.pipe(response);
-          upstreamResponse.once("end", settle);
-          upstreamResponse.once("error", settle);
-          response.once("close", settle);
+          response.writeHead(incoming.statusCode ?? 502, responseHeaders);
+          // The helper died mid-response: the pipe never ends the downstream
+          // response on its own, so destroy it so the client sees the failure
+          // instead of hanging until its own timeout.
+          const onUpstreamFailure = () => {
+            if (!response.writableEnded && !response.destroyed) {
+              response.destroy();
+            }
+            settle();
+          };
+          incoming.once("error", onUpstreamFailure);
+          incoming.once("aborted", onUpstreamFailure);
+          incoming.once("close", () => {
+            if (!incoming.complete) {
+              onUpstreamFailure();
+            } else {
+              settle();
+            }
+          });
+          incoming.pipe(response);
+          incoming.once("end", settle);
         },
       );
     } catch (error) {
@@ -199,15 +263,17 @@ function createComputerUseHttpProxy({
       upstream.destroy(new Error("Computer Use helper request timed out"));
     });
     upstream.once("error", (error) => {
-      logger.error?.(
-        "[prototype] Computer Use helper request failed",
-        errorMessage(error),
-      );
+      if (!clientAborted) {
+        logger.error?.(
+          "[prototype] Computer Use helper request failed",
+          errorMessage(error),
+        );
+      }
       if (!response.headersSent) {
         respondJson(response, 502, {
           error: "computer_use_helper_unavailable",
         });
-      } else {
+      } else if (!response.writableEnded && !response.destroyed) {
         response.destroy();
       }
       settle();
@@ -228,11 +294,22 @@ function createComputerUseHttpProxy({
     } catch (error) {
       inFlight = Math.max(0, inFlight - 1);
       scheduleIdleRelease();
+      const status =
+        error?.code === "body-too-large"
+          ? 413
+          : error?.code === "body-timeout"
+            ? 408
+            : 400;
       respondJson(
         response,
-        error?.code === "body-too-large" ? 413 : 400,
+        status,
         { error: error?.code ?? "invalid_request" },
       );
+      return;
+    }
+    if (response.destroyed) {
+      inFlight = Math.max(0, inFlight - 1);
+      scheduleIdleRelease();
       return;
     }
     let environment;
@@ -248,6 +325,11 @@ function createComputerUseHttpProxy({
         errorMessage(error),
       );
       respondJson(response, 503, { error: "computer_use_helper_unavailable" });
+      return;
+    }
+    if (response.destroyed) {
+      inFlight = Math.max(0, inFlight - 1);
+      scheduleIdleRelease();
       return;
     }
     forwardToHelper({ body, request, response, environment });
