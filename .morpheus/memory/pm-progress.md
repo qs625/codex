@@ -2365,3 +2365,7 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-17（owner_control_web，dd42564402 + ee9f22d1ff，7 文件 +556/-62，fix/t68-small-crates-p2，分支 CI 1277777588994 succeeded 6/6）：secrets 正则、feedback 代理脱敏、shell-escalation socket 上限/MSG_CTRUNC、hooks stdin 超时、file-subscription 进程清理。merge main f3c467c079，main CI 311 触发。
 - Capsule 88（1277714482178 @4ce39e997c，含 T68-13）running。
 - 在途：T68-18（owner_dev_5 前端 P2）、T68-19（owner_dev_4 exec/sandbox P1+P2）、T68-14（owner_dev thread-service 审计）、T68-15（owner_dev_2 model 审计）。
+
+## 2026-12-25 04:55 Capsule 88 已安装生效（T68-13，main 4ce39e997c）；main CI 311 绿（f3c467c079，T68-17）
+- main CI 311 succeeded 408s。Capsule 88 succeeded 520s → 解包/select-candidate/restart：releaseId sha256:b96190ffe2516d05…，rev 550338，directChild pid 30090，externalPrevious 443a30d4（Capsule 87）。
+- 在途：T68-18（owner_dev_5，fix/t68-frontend-p2，基于 5dcd987378）、T68-19（owner_dev_4，fix/t68-exec-p1-p2，基于 9fd2b2d867）、T68-14（owner_dev thread-service 审计）、T68-15（owner_dev_2 model 审计）。
