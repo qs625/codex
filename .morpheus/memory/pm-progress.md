@@ -2321,3 +2321,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T68-9（owner_dev_2，1b25afee…，fix/t68-thread-created-lag）：修 T68-1 P2-5 thread_created broadcast Lagged resync。
 - 派 T68-10（owner_dev_5，15708f08…，audit/t68-frontend）：只读审计前端 apps/root-worker-prototype/src，报告 /tmp/t68-10-report.md。
 - 在途：main CI 308（89e47d32c7，T68-6）、控制面 main CI 70（06bec9d，T68-8）、T68-9、T68-10。todo 仅决策项 T66-138、T66-67。
+
+## 2026-12-25 02:30 main CI 308 绿（89e47d32c7，T68-6）；控制面 main CI 70 绿（06bec9d，T68-8）；Capsule 86 已安装生效
+- main CI 308 succeeded 323s；控制面 main CI 70 succeeded 139s。
+- Capsule 86（1277735614722 @5b3fcc63e2，含 T68-6）succeeded 495s → 下载/解包/select-candidate：releaseId sha256:6b06fcad3389c9fcd…，rev 550330→550332，directChild pid 96275，externalPrevious fcb9c4c8（Capsule 85）。已 request_runtime_restart，重启后核对 selected/directChild=6b06fcad3389c9fcd。
+- 在途：T68-9（owner_dev_2，thread_created lag resync）、T68-10（owner_dev_5，前端只读审计）。
