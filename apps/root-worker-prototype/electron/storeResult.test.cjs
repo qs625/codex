@@ -12,32 +12,32 @@ test("openSqliteStore closes the database when a pragma or schema fails", () => 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "store-result-"));
   const filePath = path.join(dir, "store.sqlite");
   try {
-    const fake = { closed: 0, close() { this.closed += 1; } };
-    class FailingDatabase {
-      constructor() {
-        return fake;
-      }
+    const fake = {
+      closed: 0,
       exec(sql) {
         if (sql.includes("BROKEN")) throw new Error("pragma failed");
-      }
-    }
+      },
+      close() {
+        this.closed += 1;
+      },
+    };
     assert.throws(
-      () => openSqliteStore(filePath, { DatabaseSync: FailingDatabase, pragmas: ["BROKEN"] }),
+      () => openSqliteStore(filePath, { DatabaseSync: function FakeDatabase() { return fake; }, pragmas: ["BROKEN"] }),
       /pragma failed/,
     );
     assert.equal(fake.closed, 1);
 
-    const fakeSchema = { closed: 0, close() { this.closed += 1; } };
-    class FailingSchemaDatabase {
-      constructor() {
-        return fakeSchema;
-      }
+    const fakeSchema = {
+      closed: 0,
       exec(sql) {
         if (sql.includes("CREATE TABLE")) throw new Error("schema failed");
-      }
-    }
+      },
+      close() {
+        this.closed += 1;
+      },
+    };
     assert.throws(
-      () => openSqliteStore(filePath, { DatabaseSync: FailingSchemaDatabase, schema: "CREATE TABLE t (x);" }),
+      () => openSqliteStore(filePath, { DatabaseSync: function FakeDatabase() { return fakeSchema; }, schema: "CREATE TABLE t (x);" }),
       /schema failed/,
     );
     assert.equal(fakeSchema.closed, 1);
