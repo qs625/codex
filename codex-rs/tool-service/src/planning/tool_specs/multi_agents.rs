@@ -21,20 +21,20 @@ pub fn create_update_role_tool() -> ToolSpec {
         (
             "description".to_string(),
             JsonSchema::string(Some(
-                "One-line description of this agent's role, shown in agent lists so other agents can tell what this agent is for.".to_string(),
+                "One-line description of what this agent is for, shown to other agents.".to_string(),
             )),
         ),
         (
             "instructions".to_string(),
             JsonSchema::string(Some(
-                "Developer instructions that define this agent's role. The text is stored durably on the thread and replaces the current role instructions.".to_string(),
+                "Standing instructions for how this agent should work, replacing the previous ones.".to_string(),
             )),
         ),
     ]);
 
     ToolSpec::Function(ResponsesApiTool {
         name: "update_role".to_string(),
-        description: "Update this Morpheus thread's own agent role. Provide a one-line description and the base instructions that define what this agent is for and how it should behave. The role is stored durably on the thread and becomes the thread's base instructions after the next successful compaction; compaction and resume keep it.".to_string(),
+        description: "Set or update this agent's role when you are given a standing way of working, such as being assigned to a specific duty or responsibilities for this conversation. Provide a one-line description and the instructions that define what you are for and how you should behave. Use it again when those responsibilities change.".to_string(),
         strict: false,
         defer_loading: None,
         parameters: JsonSchema::object(
@@ -55,16 +55,16 @@ fn update_role_output_schema() -> Value {
         "properties": {
             "description": {
                 "type": "string",
-                "description": "The stored one-line role description."
+                "description": "The one-line role description."
             },
             "instructions": {
                 "type": "string",
-                "description": "The stored role developer instructions."
+                "description": "The role's standing instructions."
             },
             "effective": {
                 "type": "string",
                 "enum": ["next_compact"],
-                "description": "When the updated role becomes the thread's applied base instructions: after the next successful compaction."
+                "description": "When the updated role takes effect for subsequent work."
             }
         },
         "required": ["description", "instructions", "effective"],
