@@ -47,6 +47,7 @@ use features::FeaturesToml;
 use features::MultiAgentV2ConfigToml;
 use features::NetworkProxyConfigToml;
 use features::windows_sandbox_level_from_features;
+use file_system::CreateDirectoryOptions;
 use file_system::ExecutorFileSystem;
 use file_system::LOCAL_FS;
 use git_info::resolve_root_git_project_for_trust;
@@ -159,6 +160,7 @@ pub use session_overlay::SessionConfigOverlay;
 pub use session_overlay::build_effective_session_config_from_session_overlay;
 pub use session_overlay::build_per_turn_config_from_session_overlay;
 
+#[cfg(test)]
 fn is_session_layer(source: &ConfigLayerSource) -> bool {
     matches!(source, ConfigLayerSource::SessionFlags)
 }

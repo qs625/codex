@@ -287,6 +287,7 @@ impl Config {
         }
     }
 
+    #[cfg(test)]
     pub async fn rebuild_preserving_session_layers(
         &self,
         refreshed_config: &Config,
@@ -343,7 +344,9 @@ impl Config {
         .await
     }
 
-    /// This is the preferred way to create an instance of [Config].
+    /// Deprecated: prefer [ConfigBuilder], which is the only entry point that
+    /// carries the config layer loader and cloud requirements wiring.
+    #[deprecated(note = "use ConfigBuilder instead")]
     pub async fn load_with_cli_overrides(
         cli_overrides: Vec<(String, TomlValue)>,
     ) -> std::io::Result<Self> {
@@ -402,8 +405,8 @@ pub fn resolve_profile_v2_config_path(
     )
 }
 
-/// DEPRECATED for most callers: prefer [Config::load_with_cli_overrides()] or
-/// [ConfigBuilder] because working with [ConfigToml] directly means
+/// DEPRECATED for most callers: prefer [ConfigBuilder] because working with
+/// [ConfigToml] directly means
 /// [ConfigRequirements] have not been applied yet, which risks skipping
 /// required constraints.
 pub async fn load_config_as_toml_with_cli_and_load_options(

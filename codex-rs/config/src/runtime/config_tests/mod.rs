@@ -209,6 +209,7 @@ mod goal_prompt;
 mod config_edits;
 mod fixtures_and_requirements;
 mod load_and_parse;
+mod loader_fs;
 mod permissions_and_sandbox;
 mod profile_precedence;
 mod workspace_and_profiles;

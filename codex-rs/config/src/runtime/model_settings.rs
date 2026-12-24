@@ -1,7 +1,21 @@
 use super::*;
 
-fn load_catalog_json(path: &AbsolutePathBuf) -> std::io::Result<ModelsResponse> {
-    let file_contents = std::fs::read_to_string(path)?;
+async fn load_catalog_json(
+    fs: &dyn ExecutorFileSystem,
+    path: &AbsolutePathBuf,
+) -> std::io::Result<ModelsResponse> {
+    let file_contents = fs
+        .read_file_text(path, /*sandbox*/ None)
+        .await
+        .map_err(|err| {
+            std::io::Error::new(
+                err.kind(),
+                format!(
+                    "failed to read model_catalog_json path `{}`: {err}",
+                    path.display()
+                ),
+            )
+        })?;
     let catalog = serde_json::from_str::<ModelsResponse>(&file_contents).map_err(|err| {
         std::io::Error::new(
             ErrorKind::InvalidData,
@@ -23,12 +37,14 @@ fn load_catalog_json(path: &AbsolutePathBuf) -> std::io::Result<ModelsResponse> 
     Ok(catalog)
 }
 
-pub(super) fn load_model_catalog(
+pub(super) async fn load_model_catalog(
+    fs: &dyn ExecutorFileSystem,
     model_catalog_json: Option<AbsolutePathBuf>,
 ) -> std::io::Result<Option<ModelsResponse>> {
-    model_catalog_json
-        .map(|path| load_catalog_json(&path))
-        .transpose()
+    match model_catalog_json {
+        Some(path) => Ok(Some(load_catalog_json(fs, &path).await?)),
+        None => Ok(None),
+    }
 }
 
 pub(super) fn validate_model_options(model_options: &[ModelOptionToml]) -> Result<(), String> {
