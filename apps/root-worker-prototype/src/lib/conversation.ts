@@ -751,6 +751,15 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "agentMessage") {
+    // A finished agent message with no visible text (empty or whitespace-only)
+    // would otherwise render as a lone "…" bubble; drop it entirely. Streaming
+    // and in-progress indicators come from thread status, not from this item.
+    // Compaction summary placeholders (`<compaction>:summary`) keep rendering
+    // while their text is still streaming in.
+    const isCompactionSummary = item.id.endsWith(":summary");
+    if (!item.text.trim() && !isCompactionSummary) {
+      return [];
+    }
     const witness = (item as typeof item & { [outputWitness]?: OutputWitness })[outputWitness];
     return [
       {

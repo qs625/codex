@@ -395,6 +395,33 @@ test("turn fallback prefers start over completion so replay does not jump", () =
   );
 });
 
+test("agent messages with empty or whitespace-only text are dropped instead of rendering …", () => {
+  const thread = makeThread([
+    { type: "agentMessage", id: "empty", text: "", phase: null, memoryCitation: null },
+    { type: "agentMessage", id: "blank", text: "  \n\t ", phase: null, memoryCitation: null },
+    { type: "agentMessage", id: "real", text: "hello", phase: null, memoryCitation: null },
+  ]);
+  const state = buildConversationState(thread);
+  assert.deepEqual(
+    state.entries.map((entry) => [entry.id, entry.text]),
+    [["real", "hello"]],
+  );
+  assert.deepEqual(
+    state.cells.flatMap((cell) => cell.entries.map((entry) => entry.id)),
+    ["real"],
+  );
+});
+
+test("compaction summary agent message with text still renders", () => {
+  const thread = makeThread([
+    { type: "agentMessage", id: "compact-1:summary", text: "compact summary", phase: null, memoryCitation: null },
+  ]);
+  assert.deepEqual(
+    buildConversationState(thread).entries.map((entry) => [entry.id, entry.text]),
+    [["compact-1:summary", "compact summary"]],
+  );
+});
+
 
 function makeTurn(
   items: Thread["turns"][number]["items"],
