@@ -2179,3 +2179,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - main CI 273 1277364488962 succeeded 772s（6/6）。已触发 Capsule 76 run 1277410081794（runSeq 76）running。
 - 用户问「云端 agent 停止后多久回收沙箱」：morpheus-control ttl.rs — 每 TTL_RENEW_SECS（生产 1800s=30min）探测 thread/status，非 inProgress 立即 release；兜底 TTL 生产 14400s=4h（MORPHEUS_SANDBOX_TTL_SECS，默认 3600）；显式 stop/delete 立即 release；探测连续失败 3 次停止续期让 session 自然过期。已 reply。
 - T66-167 审计报告仍未出现（owner_dev 已催）。
+
+## 2026-12-24 16:10–16:35 用户要求云端沙箱「空闲 20 分钟再回收」→ 派 T66-178（owner_control_web）；T66-172 合并 main 3d57e424e2；派 T66-175 给 owner_dev_5
+- 用户 16:20：沙箱改为空闲 N 分钟（默认 20）没消息才回收，空闲期内来消息且距 TTL 不足一个检查点时要正确续期 → 派 T66-178（owner_control_web，feat/t67-sandbox-idle-reclaim，doing，control repo）：MORPHEUS_SANDBOX_IDLE_SECS 默认 1200；InstanceRecord.last_active_at（store+migration+MemoryStore）；send_input/resume 更新 last_active_at 并立即 renew_ttl；settled 在 idle 窗口内临近到期也 renew；requeue due = min(interval, idle 剩余)；测试覆盖。
+- T66-172（owner_dev_5，266905eeaf，13 文件 +634/-60，feat/t67-right-panel-thread-bound）：terminalPanelBuckets.cjs 按 threadId 分桶 + 事件带 threadId；TerminalPanel 按 threadId 过滤；resolveRightPanelCollapsed 无选中 thread 折叠到 rail。分支 CI 1277365064450 succeeded 1395s → merge main 3d57e424e2 → main CI 1277454489858（runSeq 274）running。任务 done。
+- 派 T66-175（owner_dev_5，fix/t67-tool-inspector-compact，doing）：CopyButton/展开按钮紧凑小图标、去整宽 footer；相邻 text part 合并为一个文本块。
+- T66-173（owner_dev_3，655c129693）分支 CI 1277365312770 running（App-server account/lib 仍在跑）。Capsule 76（1277410081794）running。T66-167 报告仍未出现。
+- 在途：T66-167（owner_dev）、T66-171（owner_dev_4）、T66-173（owner_dev_3）、T66-175（owner_dev_5）、T66-176（owner_dev_2）、T66-178（owner_control_web）。todo：T66-174、T66-177。
