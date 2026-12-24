@@ -2374,3 +2374,10 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户消息 om_x100b7dec526ef8a0b15914a8990df22：「感觉还是把客户端页面放到网页上吧，不用下载客户端就能在网页操作云agent了」；已加 OnIt reaction 并 lark_reply_message 说明现状（网页 console 只有列表/新建/停止/重建，无对话）与计划（ui_design 出设计→用户确认→复用客户端对话组件 + web 传输层），并问范围是「网页端云 agent 完整对话操作」还是「整个客户端页面都搬」。
 - 建 T69-1（5ce1bd5b…，doing）派 ui_design：基于控制面 web/index.html + 桌面客户端对话页出唯一权威 review.html（云 agent 列表/会话页/对话流/审批/提问/输入/停止/断线重连/沙箱回收/窄屏），不派实现。
 - 在途：T68-18（owner_dev_5，fix/t68-frontend-p2 run3 @1181d7335d）、T68-19（owner_dev_4）、T68-14（owner_dev）、T68-15（owner_dev_2）、T69-1（ui_design）。
+
+## 2026-12-25 04:40 用户追加：「就是把客户端页面放到web上」「不用新设计」→ 取消 T69-1，改派 T69-2（owner_dev_3）+ T69-3（owner_control_web）
+- 用户第二条 om_x100b7dec6fa4d8a0b31df5a9d74c9ce「不用新设计吧」、第三条 om_x100b7dec6c43d8a8b32db724e1ba825「就是把客户端页面放到web上」；已加 OnIt reaction 并回复：不出新设计，直接复用现有客户端 React 页面，网页端只接云端 agent，后端接控制面实例 API + 云线程 WS 直连。
+- T69-1 取消（ui_design 已通知停止，任务 done 记录原因）。
+- 派 T69-2（owner_dev_3，77f2529c…，feat/t69-web-client，基于 f3c467c079）：先出 /tmp/t69-2-plan.md 方案（window.codexDesktop 依赖盘点、browser bridge、WS 直连、web 构建输出 dist-web），再实现核心闭环（登录态/云 agent 列表/新建/会话/实时对话/发送停止/审批提问/断线过期）。
+- 派 T69-3（owner_control_web，d4b5751f…，feat/t69-web-client-serving，基于控制面 main 06bec9d）：盘点 CSP/WS 直连可行性（必要时 WS 代理）/静态资源嵌入方式，先回报方案再实现。
+- 在途：T68-18（owner_dev_5 run3）、T68-19（owner_dev_4）、T68-14（owner_dev）、T68-15（owner_dev_2）、T69-2、T69-3。
