@@ -2229,3 +2229,7 @@ Earlier records are archived verbatim and do not override the active queue:
 ## 2026-12-24 18:25 用户要求：role 取消 3 个并发限制（update_role 已更新）；所有 6 个 owner 在途，todo T66-174/177/183/184 待空闲
 - role 更新：并发限制改为「不再限制同时 3 个 agent 任务，可并行派发任意数量（有空闲 owner / 独立 checkout 且任务不冲突即可）」。
 - 在途：owner_dev_4 T66-171、owner_dev_5 T66-182、owner_dev_3 T66-181、owner_dev_2 T66-176、owner_dev T66-180、owner_control_web T66-178。todo：T66-174、T66-177、T66-183、T66-184。
+
+## 2026-12-24 18:30 用户反馈：右侧 Init Context UI/UX 优化 → 建 T66-185（todo）；owner 全部在途
+- 用户 18:30：「右侧 init context 再优化下 ui ux 说明文字都去掉，然后切换不同部分的交互不好」→ 建 T66-185（todo）：RightPanel.tsx ContextInspectorPanel/ContextInspector/ContextInspectorOverview/ContextInspectorSection（:885-1300）+ i18n/catalogs/initContext.ts：去说明文字（injectionReason、capturedLabel、reading/noEffective/长句 unavailable、snapshot 提示、schema 说明等）；把 select + 分段 mode 切换改成 chips/tab 列表切换 + 紧凑 segmented Structured/Exact + 图标化复制/collapse；保留键盘可达、scrollMemory、focus。等 owner 空闲派发。
+- main CI 275/276/277 仍在 running（runner 慢）；在途 owner：dev_4 T66-171、dev_5 T66-182、dev_3 T66-181、dev_2 T66-176、dev T66-180、control_web T66-178。todo：T66-174、T66-177、T66-183、T66-184、T66-185。
