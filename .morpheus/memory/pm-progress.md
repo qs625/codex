@@ -2280,3 +2280,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T68-5（owner_dev_2，24a2feb6ae 含 58985ddaf5 等，17 文件 +765/-95，fix/t68-appserver-p2，分支 CI 1277653001986 succeeded）：thread_state try_reclaim_thread_entry + 读路径 existing_thread_state；fuzzy search session key 加 ConnectionId + connection_closed 清理；MCP _meta 非 object 包 {codex/originalMeta, threadId} 并删本地 helper；pending server request 随连接关闭取消（broadcast 不取消）。merge main 50183a7942，main CI 307 触发。
 - 派 T68-6（owner_dev，ef05b918…，fix/t68-p3-cleanup）：T68-1/T68-2 残留 P3 清理（config_manager poison 锁、terminal size helper、thread lock map、memory panic、吞错 warn、死 API/重复 helper 合并、log_db 吞错、metadata 静默降级）。
 - T68-3（owner_control_web 控制面只读审计）仍在进行，已 1h+，待回报。
+
+## 2026-12-25 02:00 main CI 307 绿；T68-3 控制面审计完成（P1×1 P2×3 P3×11）并派 T68-7；触发 Capsule 85（50183a7942）
+- main CI 307（50183a7942，T68-5 合并后）succeeded 612s。
+- T68-3（owner_control_web 只读审计控制面，/tmp/t68-3-report.md）：P1-1 桌面端直连 WS 不刷新 last_active_at（connect_ticket/read_thread 不 touch → 20min 后回合结算即被 idle reclaim）；P2-1 /mcp 无 body 上限（rmcp body.collect 不经 DefaultBodyLimit）；P2-2 home_key/spawn_id/app_id/profile_name 无索引；P2-3 TTL 续期失败重试间隔可超剩余 TTL/窗口；P3×11（无队列模式 worker::run 不启动、logout 不撤销 cookie、lark_bind_profile 无唯一约束、oauth 日志、README 过期等）。
+- 派 T68-7（owner_control_web，95b25e20…，fix/t68-control-idle-p2，基于 origin/main 22a4460）：修 P1-1、P2-1/2/3、P3-3、P3-6。T68-3 任务 done。
+- T68-6（owner_dev）进行中。Capsule 85（@50183a7942）已触发，含 T68-4/5。
