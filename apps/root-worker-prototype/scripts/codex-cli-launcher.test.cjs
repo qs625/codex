@@ -43,6 +43,17 @@ function stageFakeLauncher(t, script) {
   return { root, launcher: path.join(binDir, "codex.js") };
 }
 
+async function waitForFile(filePath, { timeoutMs = 5000, intervalMs = 10 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (fs.existsSync(filePath)) return;
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for ${filePath}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 test("codex launcher mirrors a child killed by a signal with exit code 128+n", (t) => {
   const staged = stageFakeLauncher(t, 'kill -TERM "$$"');
   if (!staged) return;
@@ -55,24 +66,38 @@ test("codex launcher mirrors a child killed by a signal with exit code 128+n", (
 });
 
 test("codex launcher forwards SIGTERM to the child and exits with 143", async (t) => {
+  const readyFileVar = "CODEX_LAUNCHER_TEST_READY_FILE";
   const staged = stageFakeLauncher(
     t,
-    `trap 'exit 143' TERM\nwhile true; do sleep 0.2; done`,
+    // Signal readiness only after the TERM trap is installed so the test never
+    // sends SIGTERM before the launcher (or its child) is able to handle it.
+    `trap 'exit 143' TERM\n: > "$${readyFileVar}"\nwhile true; do sleep 0.2; done`,
   );
   if (!staged) return;
   const { spawn } = require("node:child_process");
+  const readyFile = path.join(staged.root, "child-ready");
   const child = spawn(process.execPath, [staged.launcher], {
     stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, [readyFileVar]: readyFile },
   });
   const exitResult = new Promise((resolve) => {
     child.on("exit", (code, signal) => resolve({ code, signal }));
+  });
+  let ready = false;
+  const exitedEarly = exitResult.then((result) => {
+    if (!ready) {
+      throw new Error(
+        `codex launcher exited before its child signalled readiness: ${JSON.stringify(result)}`,
+      );
+    }
   });
   t.after(() => {
     try {
       child.kill("SIGKILL");
     } catch {}
   });
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await Promise.race([waitForFile(readyFile), exitedEarly]);
+  ready = true;
   child.kill("SIGTERM");
   const result = await exitResult;
   assert.equal(result.signal, null);
