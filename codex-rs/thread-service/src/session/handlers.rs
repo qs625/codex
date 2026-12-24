@@ -110,7 +110,15 @@ pub(super) async fn user_input_or_turn_inner(
             };
             let Some(submission) = user_turn_submission_from_op(op, &current_collaboration_mode)
             else {
-                unreachable!()
+                sess.send_event_raw(Event {
+                    id: sub_id,
+                    msg: EventMsg::Error(ErrorEvent {
+                        message: "unsupported turn submission op".to_string(),
+                        codex_error_info: Some(ErrorInfo::BadRequest),
+                    }),
+                })
+                .await;
+                return;
             };
             match sess
                 .apply_turn_settings_locked(sub_id.clone(), &submission.updates)
@@ -356,6 +364,10 @@ pub async fn compact(sess: &Arc<Session>, sub_id: String) {
     .await;
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the scheduler lock is held for the whole rollback so no background turn can start while history and display state are replaced"
+)]
 pub async fn thread_rollback(sess: &Arc<Session>, sub_id: String, num_turns: u32) {
     if num_turns == 0 {
         sess.send_event_raw(Event {
@@ -369,6 +381,10 @@ pub async fn thread_rollback(sess: &Arc<Session>, sub_id: String, num_turns: u32
         return;
     }
 
+    // Hold the scheduler lock across the whole rollback: it is the same lock
+    // turn start takes, so a concurrent background turn cannot interleave with
+    // the history/token/display replacement below.
+    let _scheduler = sess.scheduler.lock().await;
     let has_active_turn = { sess.active_turn.lock().await.is_some() };
     if has_active_turn {
         sess.send_event_raw(Event {

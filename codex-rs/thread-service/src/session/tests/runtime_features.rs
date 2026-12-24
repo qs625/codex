@@ -807,6 +807,36 @@ async fn thread_rollback_fails_when_turn_in_progress() {
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the scheduler lock across the polled rollback to exercise serialization")]
+async fn thread_rollback_waits_for_scheduler_lock_before_checking_active_turn() {
+    let (sess, _tc, rx) = make_session_and_context_with_rx().await;
+    *sess.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
+
+    let scheduler = sess.scheduler.lock().await;
+    let mut rollback = Box::pin(handlers::thread_rollback(
+        &sess,
+        "sub-1".to_string(),
+        /*num_turns*/ 1,
+    ));
+    assert!(
+        futures::poll!(&mut rollback).is_pending(),
+        "rollback must not race a concurrent turn start while the scheduler is held"
+    );
+    drop(scheduler);
+    rollback.await;
+
+    let error_event = wait_for_thread_rollback_failed(&rx).await;
+    assert_eq!(
+        error_event.message,
+        "Cannot rollback while a turn is in progress."
+    );
+    assert_eq!(
+        error_event.codex_error_info,
+        Some(ErrorInfo::ThreadRollbackFailed)
+    );
+}
+
+#[tokio::test]
 async fn thread_rollback_fails_when_num_turns_is_zero() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
 

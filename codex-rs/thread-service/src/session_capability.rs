@@ -108,7 +108,7 @@ impl thread_service_api::ToolRuntimeNetworkApprovalHandle for SessionToolNetwork
         match &self.state {
             SessionToolNetworkApprovalState::Immediate(registration_id) => registration_id
                 .lock()
-                .unwrap_or_else(|_| panic!("network approval state mutex poisoned"))
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone(),
             SessionToolNetworkApprovalState::Deferred(deferred) => {
                 Some(deferred.registration_id().to_string())
@@ -134,7 +134,7 @@ impl thread_service_api::ToolRuntimeNetworkApprovalHandle for SessionToolNetwork
                 SessionToolNetworkApprovalState::Immediate(registration_id) => {
                     let Some(registration_id) = registration_id
                         .lock()
-                        .unwrap_or_else(|_| panic!("network approval state mutex poisoned"))
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .take()
                     else {
                         return Ok(());
