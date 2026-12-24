@@ -3167,6 +3167,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unreadable_manifest_is_preserved_for_retry() {
+        // Running as root ignores file modes: the 0o000 manifest stays
+        // readable and the transient-IO path cannot be exercised.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!(
+                "skipped unreadable_manifest_is_preserved_for_retry: running as root reads 0o000 files"
+            );
+            return;
+        }
         let state = tempfile::tempdir().expect("state");
         let target = CapsuleTarget {
             os: "darwin".to_string(),

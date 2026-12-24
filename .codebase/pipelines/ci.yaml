@@ -8,6 +8,7 @@
 #   - app-server-account-tests  : `cargo test -p app-server --test all -- account::` + `cargo test -p login --test all`
 #   - app-server-lib-tests      : `cargo test -p app-server --lib`
 #   - state-rollout-tests       : `cargo test -p state --lib` + `cargo test -p rollout --lib`
+#   - runtime-launcher-tests    : `cargo test -p runtime-launcher` (inside rust-check; small crate, reuses its target cache)
 #   - node-test                 : frontend typecheck / unit tests / renderer build
 # Add a new job when another lib target gains regression value; keep the
 # per-job target caches keyed separately (`rust-target-<job>-`) so parallel
@@ -170,6 +171,14 @@ jobs:
       - name: Schema fixtures check
         commands:
           - cd codex-rs && cargo test -p app-server-protocol --features schema-export --test schema_fixtures --offline
+      # The launcher's xattr policy and early-failure reporting are only
+      # exercised by its own tests; `cargo check --all-targets` above only
+      # type-checks them. The crate is small and shares this job's target
+      # cache, so run its lib + bin suites here. macOS-only tests inside the
+      # crate compile out on this Linux runner and stay for macOS validation.
+      - name: Runtime launcher tests
+        commands:
+          - cd codex-rs && cargo test -p runtime-launcher --offline
       # Observability for the target-cache size decision (see Phase 2). Cheap
       # and non-failing: if the path is missing we still print something.
       - name: Report target cache size
