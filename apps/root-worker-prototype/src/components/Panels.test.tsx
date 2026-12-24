@@ -710,10 +710,13 @@ test("ConversationPanel renders accessible Add and selected files in English and
           }],
         },
       });
-      assert.ok(markup.includes(`aria-label="${add}" title="${add}" aria-haspopup="menu"`));
+      assert.ok(markup.includes(`aria-label="${add}" title="${add}"`));
+      assert.doesNotMatch(markup, /aria-haspopup="menu"|composer-add-menu/);
+      assert.match(markup, /class="composer-file-chip"/);
       assert.match(markup, /class="composer-selected-file-name" title="report\.txt">report\.txt</);
       assert.ok(markup.includes(`class="composer-selected-file-size">${bytes}</span>`));
-      assert.ok(markup.includes(`aria-label="${remove}"`));
+      assert.match(markup, /class="composer-file-chip"[^]*?<svg[^]*?composer-selected-file-name/);
+      assert.match(markup, new RegExp(`class="composer-skill-remove" aria-label="${remove}"`));
     }
   } finally {
     localeStore.setPreference(previousLocale);

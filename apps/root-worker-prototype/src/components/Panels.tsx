@@ -64,6 +64,7 @@ import {
 } from "../lib/markdown";
 import {
   ChevronDownIcon,
+  DocumentIcon,
   GearIcon,
   OpenIcon,
   PlusIcon,
@@ -1579,14 +1580,7 @@ function ConversationPanelImpl({
     isSending,
   });
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
-  const [composerPopover, setComposerPopover] = useState<"add" | "config" | "context" | "cache" | "generation" | null>(null);
-  const isAddOpen = composerPopover === "add";
-  function setIsAddOpen(value: boolean | ((open: boolean) => boolean)) {
-    setComposerPopover((current) => {
-      const next = typeof value === "function" ? value(current === "add") : value;
-      return next ? "add" : current === "add" ? null : current;
-    });
-  }
+  const [composerPopover, setComposerPopover] = useState<"config" | "context" | "cache" | "generation" | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1606,23 +1600,9 @@ function ConversationPanelImpl({
     input.style.height = "48px";
     input.style.height = `${Math.max(48, input.scrollHeight)}px`;
   }, [draft, selectedThreadId]);
-  const addRef = useRef<HTMLDivElement | null>(null);
-  const addTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const fileMenuItemRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     setComposerPopover(null);
   }, [selectedThreadId]);
-  useEffect(() => {
-    if (!isAddOpen) return;
-    fileMenuItemRef.current?.focus();
-    const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && !addRef.current?.contains(event.target)) {
-        setIsAddOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [isAddOpen]);
   const [dismissedSlashQuery, setDismissedSlashQuery] = useState<string | null>(
     null,
   );
@@ -2321,13 +2301,17 @@ function ConversationPanelImpl({
           {draftFiles.length > 0 ? (
             <div className="composer-selected-files" aria-label={tComposer("attachments")}>
               {draftFiles.map((file) => (
-                <div key={file.id} className="composer-selected-file">
-                  {file.previewUrl ? <img src={file.previewUrl} alt={file.name} /> : null}
+                <span key={file.id} className="composer-file-chip">
+                  {file.previewUrl ? (
+                    <img className="composer-file-chip-thumb" src={file.previewUrl} alt="" />
+                  ) : (
+                    <DocumentIcon />
+                  )}
                   <span className="composer-selected-file-name" title={file.name}>{file.name}</span>
                   <span className="composer-selected-file-size">{tComposer("fileBytes", { count: file.byteSize, size: formatNumber(file.byteSize) })}</span>
-                  <button type="button" className="tool-button" aria-label={tComposer("removeNamed", { name: file.name })}
+                  <button type="button" className="composer-skill-remove" aria-label={tComposer("removeNamed", { name: file.name })}
                     onClick={() => onRemoveDraftFile(file.id)}>×</button>
-                </div>
+                </span>
               ))}
             </div>
           ) : null}
@@ -2368,7 +2352,7 @@ function ConversationPanelImpl({
               if (event.nativeEvent.isComposing) {
                 return;
               }
-              if (slashMenuVisible && !isAddOpen) {
+              if (slashMenuVisible) {
                 if (event.key === "ArrowDown") {
                   if (slashSuggestions.length === 0) {
                     return;
@@ -2415,7 +2399,7 @@ function ConversationPanelImpl({
               }
             }}
           />
-          {slashMenuVisible && !isAddOpen ? (
+          {slashMenuVisible ? (
             <div
               className="composer-slash-menu"
               role="listbox"
@@ -2459,52 +2443,17 @@ function ConversationPanelImpl({
             </p>
           ) : null}
           <div className="composer-toolbar">
-            <div className="composer-tools" ref={addRef}
-              onBlur={(event) => {
-                if (!(event.relatedTarget instanceof Node) ||
-                  !event.currentTarget.contains(event.relatedTarget)) {
-                  setIsAddOpen(false);
-                }
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && isAddOpen) {
-                  event.preventDefault();
-                  setIsAddOpen(false);
-                  addTriggerRef.current?.focus();
-                } else if (isAddOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                  event.preventDefault();
-                  fileMenuItemRef.current?.focus();
-                }
-              }}>
+            <div className="composer-tools">
               <button
-                ref={addTriggerRef}
                 type="button"
                 className="tool-button"
                 aria-label={tComposer("add")}
                 title={tComposer("add")}
-                aria-haspopup="menu"
-                aria-expanded={isAddOpen}
                 disabled={!selectedThreadId}
-                onClick={() => setIsAddOpen((open) => !open)}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                    event.preventDefault();
-                    setIsAddOpen(true);
-                  }
-                }}
+                onClick={() => onOpenFilePicker()}
               >
                 <PlusIcon />
               </button>
-              {isAddOpen ? (
-                <div className="composer-add-menu" role="menu" aria-label={tComposer("add")}>
-                  <button ref={fileMenuItemRef} type="button" role="menuitem"
-                    onClick={() => {
-                      setIsAddOpen(false);
-                      addTriggerRef.current?.focus();
-                      onOpenFilePicker();
-                    }}>{tComposer("file")}</button>
-                </div>
-              ) : null}
             </div>
             <div className="composer-actions">
               <RunConfigPicker
