@@ -179,7 +179,7 @@ impl Provider {
     }
 }
 
-pub fn is_azure_responses_provider(name: &str, base_url: Option<&str>) -> bool {
+fn is_azure_responses_provider(name: &str, base_url: Option<&str>) -> bool {
     if name.eq_ignore_ascii_case("azure") {
         true
     } else if let Some(base_url) = base_url {
