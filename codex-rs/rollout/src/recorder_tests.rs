@@ -3606,6 +3606,69 @@ async fn list_threads_db_enabled_drops_missing_rollout_paths() -> std::io::Resul
 }
 
 #[tokio::test]
+async fn list_threads_db_enabled_keeps_recent_row_with_missing_rollout_path()
+-> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let config = test_config(home.path());
+
+    let uuid = Uuid::from_u128(9014);
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+    let missing_path = home.path().join(format!(
+        "sessions/2099/01/01/rollout-2099-01-01T00-00-00-{uuid}.jsonl"
+    ));
+
+    let runtime =
+        state::StateRuntime::init(home.path().to_path_buf(), config.model_provider_id.clone())
+            .await
+            .expect("state db should initialize");
+    runtime
+        .mark_backfill_complete(/*last_watermark*/ None)
+        .await
+        .expect("backfill should be complete");
+    let created_at = chrono::Utc::now();
+    let mut builder = state::ThreadMetadataBuilder::new(
+        thread_id,
+        missing_path.clone(),
+        created_at,
+        SessionSource::Cli,
+    );
+    builder.model_provider = Some(config.model_provider_id.clone());
+    builder.cwd = home.path().to_path_buf();
+    let mut metadata = builder.build(config.model_provider_id.as_str());
+    metadata.first_user_message = Some("Hello from user".to_string());
+    metadata.preview = metadata.first_user_message.clone();
+    runtime
+        .upsert_thread(&metadata)
+        .await
+        .expect("state db upsert should succeed");
+
+    let default_provider = config.model_provider_id.clone();
+    let page = RolloutRecorder::list_threads(
+        Some(runtime.clone()),
+        &config,
+        /*page_size*/ 10,
+        /*cursor*/ None,
+        ThreadSortKey::CreatedAt,
+        SortDirection::Desc,
+        &[],
+        /*model_providers*/ None,
+        /*cwd_filters*/ None,
+        default_provider.as_str(),
+        /*search_term*/ None,
+    )
+    .await?;
+    // The recent row is filtered from the page but its metadata row survives
+    // so a rollout that is still being materialized is not destroyed.
+    assert_eq!(page.items.len(), 0);
+    let stored_path = runtime
+        .find_rollout_path_by_id(thread_id, Some(false))
+        .await
+        .expect("state db lookup should succeed");
+    assert_eq!(stored_path, Some(missing_path));
+    Ok(())
+}
+
+#[tokio::test]
 async fn list_threads_state_db_only_keeps_metadata_with_missing_rollout_path() -> std::io::Result<()>
 {
     let home = TempDir::new().expect("temp dir");

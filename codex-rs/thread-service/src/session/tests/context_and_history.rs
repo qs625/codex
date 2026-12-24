@@ -9003,3 +9003,66 @@ fn hook_input_text_strips_only_the_client_envelope() {
         ""
     );
 }
+
+#[tokio::test]
+async fn aborting_turn_discards_deferred_model_observed_display_events() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        Vec::new(),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: true,
+        },
+    )
+    .await;
+
+    let notification = ResponseItem::CommandExecutionNotification {
+        id: Some("cmd-1:notification:exit".to_string()),
+        command_item_id: "cmd-1".to_string(),
+        kind: protocol::models::CommandExecutionNotificationKind::Exit,
+        message: "Command exit notification received.".to_string(),
+        output: None,
+        exit_code: Some(0),
+        created_at_ms: 1234,
+    };
+    let observed_event = EventMsg::ExecCommandEnd(protocol::protocol::ExecCommandEndEvent {
+        call_id: "cmd-1".to_string(),
+        process_id: Some("1".to_string()),
+        turn_id: tc.sub_id.clone(),
+        completed_at_ms: 1235,
+        command: vec!["sh".to_string(), "-c".to_string(), "echo done".to_string()],
+        #[allow(deprecated)]
+        cwd: tc.cwd.clone(),
+        parsed_cmd: Vec::new(),
+        source: protocol::protocol::ExecCommandSource::UnifiedExecStartup,
+        interaction_input: None,
+        notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
+        stdout: String::new(),
+        stderr: String::new(),
+        aggregated_output: String::new(),
+        exit_code: 0,
+        duration: Duration::from_millis(10),
+        formatted_output: String::new(),
+        status: protocol::protocol::ExecCommandStatus::Completed,
+    });
+
+    thread_service_api::ThreadContextCapability::append_conversation_item_with_observed_event(
+        sess.as_ref(),
+        notification,
+        observed_event,
+    )
+    .await
+    .expect("append pending command notification");
+    assert_eq!(
+        sess.model_observed_display_events.lock().await.len(),
+        1,
+        "deferred display event should be queued while the item is pending"
+    );
+
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+    assert!(
+        sess.model_observed_display_events.lock().await.is_empty(),
+        "aborting the turn must drop deferred display events for discarded pending input"
+    );
+}

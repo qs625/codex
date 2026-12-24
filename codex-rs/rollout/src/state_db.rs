@@ -42,6 +42,16 @@ const STARTUP_BACKFILL_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(test)]
 const STARTUP_BACKFILL_WAIT_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// Minimum age a thread row must reach before a listing read may delete it
+/// when its rollout path is missing.
+///
+/// A brand-new thread inserts its metadata row before the rollout file is
+/// materialized, so a listing that races the live writer can observe a
+/// missing path for a row that is about to become valid. Only rows that are
+/// already old are treated as stale and removed from the database; recent
+/// rows are merely filtered out of this page.
+const STALE_ROLLOUT_PATH_DELETE_AGE: chrono::Duration = chrono::Duration::seconds(60);
+
 /// Initialize the state runtime for thread state persistence.
 ///
 /// This is the process entry point for local state: it opens the SQLite-backed
@@ -313,6 +323,7 @@ pub async fn list_threads_db(
         Ok(mut page) => {
             if validate_rollout_paths {
                 let mut valid_items = Vec::with_capacity(page.items.len());
+                let stale_cutoff = Utc::now() - STALE_ROLLOUT_PATH_DELETE_AGE;
                 for item in page.items {
                     if tokio::fs::try_exists(&item.rollout_path)
                         .await
@@ -326,7 +337,19 @@ pub async fn list_threads_db(
                             item.rollout_path.display()
                         );
                         warn!("state db discrepancy during list_threads_db: stale_db_path_dropped");
-                        let _ = ctx.delete_thread(item.id).await;
+                        if item.updated_at < stale_cutoff {
+                            if let Err(err) = ctx.delete_thread(item.id).await {
+                                warn!(
+                                    "state db list_threads failed to delete stale row for thread {}: {err}",
+                                    item.id
+                                );
+                            }
+                        } else {
+                            warn!(
+                                "state db list_threads kept recent row with missing rollout path for thread {} (updated_at {})",
+                                item.id, item.updated_at
+                            );
+                        }
                     }
                 }
                 page.items = valid_items;
@@ -476,7 +499,7 @@ pub async fn reconcile_rollout(
     // concurrent writer cannot interleave a stale snapshot.
     let thread_id = metadata.id;
     let upsert_result = ctx
-        .update_thread_metadata_atomic_if(
+        .update_thread_metadata_atomic_if_with_memory_mode(
             thread_id,
             Box::new(move |existing| {
                 if let Some(existing_metadata) = existing.as_ref() {
@@ -487,21 +510,12 @@ pub async fn reconcile_rollout(
                 apply_archived_only(&mut metadata, archived_only);
                 Some(metadata)
             }),
+            memory_mode.as_str(),
         )
         .await;
     if let Err(err) = upsert_result {
         warn!(
             "state db reconcile_rollout upsert failed {}: {err}",
-            rollout_path.display()
-        );
-        return;
-    }
-    if let Err(err) = ctx
-        .set_thread_memory_mode(thread_id, memory_mode.as_str())
-        .await
-    {
-        warn!(
-            "state db reconcile_rollout memory_mode update failed {}: {err}",
             rollout_path.display()
         );
         return;

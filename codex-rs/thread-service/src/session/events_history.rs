@@ -12,6 +12,8 @@ use protocol::protocol::InitContextToolInputSchema;
 use protocol::protocol::InjectedContextEnvelope;
 
 const MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
+/// Upper bound on deferred model-observed display events kept per session.
+const MAX_MODEL_OBSERVED_DISPLAY_EVENTS: usize = 256;
 
 enum DisplayRolloutAppend<'a> {
     Borrowed(&'a [RolloutItem]),
@@ -3364,12 +3366,51 @@ impl Session {
         item_id: String,
         event: EventMsg,
     ) {
-        self.model_observed_display_events
-            .lock()
-            .await
-            .entry(item_id)
-            .or_default()
-            .push(event);
+        let mut pending = self.model_observed_display_events.lock().await;
+        if !pending.contains_key(&item_id) && pending.len() >= MAX_MODEL_OBSERVED_DISPLAY_EVENTS {
+            // Bounded fallback: entries normally leave when the item is
+            // recorded or when its pending input is dropped on abort. A stuck
+            // producer must not grow the map without bound.
+            let evicted = pending.keys().next().cloned();
+            if let Some(evicted) = evicted {
+                pending.remove(&evicted);
+            }
+        }
+        pending.entry(item_id).or_default().push(event);
+    }
+
+    /// Drop deferred display events whose pending input was discarded (turn
+    /// abort) and can therefore never be recorded again.
+    pub(crate) async fn discard_observed_display_events_for_pending_input(
+        &self,
+        items: &[crate::PendingInputItem],
+    ) {
+        let mut ids = Vec::new();
+        for item in items {
+            let item_id = match item {
+                crate::PendingInputItem::ResponseItem(item)
+                | crate::PendingInputItem::HookInspectable(item)
+                | crate::PendingInputItem::GoalContext(item)
+                | crate::PendingInputItem::UserMessage {
+                    response_item: item,
+                    ..
+                } => response_item_id(item),
+                crate::PendingInputItem::CodeModeNotification(envelope) => {
+                    response_item_id(envelope.item())
+                }
+                crate::PendingInputItem::InterAgentCommunication(_) => None,
+            };
+            if let Some(item_id) = item_id {
+                ids.push(item_id.to_string());
+            }
+        }
+        if ids.is_empty() {
+            return;
+        }
+        let mut pending = self.model_observed_display_events.lock().await;
+        for item_id in ids {
+            pending.remove(&item_id);
+        }
     }
 
     #[cfg(test)]

@@ -345,9 +345,11 @@ pub(crate) async fn backfill_sessions_with_lease(
                     }
                     let thread_id = metadata.id;
                     // Merge the stored row and upsert in one IMMEDIATE transaction so a
-                    // concurrent live writer cannot interleave a stale snapshot.
+                    // concurrent live writer cannot interleave a stale snapshot. The
+                    // memory mode rides the same transaction so a partial write cannot
+                    // leave new metadata with a stale mode.
                     let upsert_result = runtime
-                        .update_thread_metadata_atomic_if(
+                        .update_thread_metadata_atomic_if_with_memory_mode(
                             thread_id,
                             Box::new(move |existing| {
                                 if let Some(existing_metadata) = existing.as_ref() {
@@ -358,23 +360,13 @@ pub(crate) async fn backfill_sessions_with_lease(
                                 }
                                 Some(metadata)
                             }),
+                            memory_mode.as_str(),
                         )
                         .await;
                     if let Err(err) = upsert_result {
                         stats.failed = stats.failed.saturating_add(1);
                         warn!("failed to upsert rollout {}: {err}", rollout.path.display());
                     } else {
-                        if let Err(err) = runtime
-                            .set_thread_memory_mode(thread_id, memory_mode.as_str())
-                            .await
-                        {
-                            stats.failed = stats.failed.saturating_add(1);
-                            warn!(
-                                "failed to restore memory mode for {}: {err}",
-                                rollout.path.display()
-                            );
-                            continue;
-                        }
                         stats.upserted = stats.upserted.saturating_add(1);
                         if let Ok(meta_line) = list::read_session_meta_line(&rollout.path).await {
                             if let Err(err) = runtime

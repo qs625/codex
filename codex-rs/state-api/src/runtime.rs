@@ -133,6 +133,15 @@ pub trait ThreadStateRuntime: Send + Sync {
         update: Box<dyn FnOnce(Option<ThreadMetadata>) -> Option<ThreadMetadata> + Send + 'a>,
     ) -> StateApiFuture<'a, ThreadMetadataAtomicWrite>;
 
+    /// Atomically read the current metadata, apply `update`, upsert the
+    /// result, and write `memory_mode` in a single IMMEDIATE transaction.
+    fn update_thread_metadata_atomic_if_with_memory_mode<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<dyn FnOnce(Option<ThreadMetadata>) -> Option<ThreadMetadata> + Send + 'a>,
+        memory_mode: &'a str,
+    ) -> StateApiFuture<'a, ThreadMetadataAtomicWrite>;
+
     fn mark_archived<'a>(
         &'a self,
         thread_id: ThreadId,

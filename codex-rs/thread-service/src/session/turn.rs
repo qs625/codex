@@ -712,6 +712,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     }
                     item => item,
                 };
+                let inspected_item = pending_input_item.clone();
                 match inspect_pending_input(
                     sess.as_ref(),
                     turn_context.as_ref(),
@@ -725,6 +726,12 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     PendingInputHookDisposition::Blocked {
                         additional_contexts,
                     } => {
+                        // The blocked item is dropped here, so any deferred
+                        // display event it queued can never be recorded.
+                        sess.discard_observed_display_events_for_pending_input(
+                            std::slice::from_ref(&inspected_item),
+                        )
+                        .await;
                         let remaining_pending_input = pending_input_iter.collect::<Vec<_>>();
                         if !remaining_pending_input.is_empty() {
                             let _ = sess.prepend_pending_input(remaining_pending_input).await;

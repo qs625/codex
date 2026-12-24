@@ -104,6 +104,39 @@ WHERE id = ? AND rollout_path != ?
         Ok(state_api::ThreadMetadataAtomicWrite::Written)
     }
 
+    /// Atomically read the current metadata, apply `update`, upsert the
+    /// result, and write `memory_mode` in a single IMMEDIATE transaction.
+    ///
+    /// Reconcile/backfill callers need both facts to land together: writing
+    /// them in two transactions can leave a row with new metadata and a stale
+    /// `memory_mode` when the second write fails.
+    pub async fn update_thread_metadata_atomic_if_with_memory_mode<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        update: Box<
+            dyn FnOnce(Option<crate::ThreadMetadata>) -> Option<crate::ThreadMetadata> + Send + 'a,
+        >,
+        memory_mode: &'a str,
+    ) -> anyhow::Result<state_api::ThreadMetadataAtomicWrite> {
+        let mut transaction = begin_immediate(&self.pool).await?;
+        let existing = get_thread_with_executor(&mut *transaction, thread_id).await?;
+        let existed = existing.is_some();
+        let Some(metadata) = update(existing) else {
+            transaction.commit().await?;
+            return Ok(if existed {
+                state_api::ThreadMetadataAtomicWrite::Unchanged
+            } else {
+                state_api::ThreadMetadataAtomicWrite::Missing
+            });
+        };
+        self.upsert_thread_with_executor(&mut *transaction, &metadata, None)
+            .await?;
+        self.set_thread_memory_mode_with_executor(&mut *transaction, thread_id, memory_mode)
+            .await?;
+        transaction.commit().await?;
+        Ok(state_api::ThreadMetadataAtomicWrite::Written)
+    }
+
     pub async fn get_thread_memory_mode(&self, id: ThreadId) -> anyhow::Result<Option<String>> {
         let row = sqlx::query("SELECT memory_mode FROM threads WHERE id = ?")
             .bind(id.to_string())
@@ -4397,6 +4430,79 @@ END
                 .expect("thread should exist")
                 .title,
             "atomic title"
+        );
+    }
+
+    #[tokio::test]
+    async fn update_thread_metadata_atomic_if_with_memory_mode_writes_both_facts() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id = ThreadId::new();
+        let metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("initial upsert should succeed");
+        assert_eq!(
+            runtime
+                .get_thread_memory_mode(thread_id)
+                .await
+                .expect("memory mode should load"),
+            Some("enabled".to_string())
+        );
+
+        let written = runtime
+            .update_thread_metadata_atomic_if_with_memory_mode(
+                thread_id,
+                Box::new(|existing| {
+                    let mut metadata = existing.expect("thread should exist");
+                    metadata.title = "atomic title".to_string();
+                    Some(metadata)
+                }),
+                "disabled",
+            )
+            .await
+            .expect("atomic update should succeed");
+        assert_eq!(written, state_api::ThreadMetadataAtomicWrite::Written);
+        assert_eq!(
+            runtime
+                .get_thread(thread_id)
+                .await
+                .expect("thread should load")
+                .expect("thread should exist")
+                .title,
+            "atomic title"
+        );
+        assert_eq!(
+            runtime
+                .get_thread_memory_mode(thread_id)
+                .await
+                .expect("memory mode should load"),
+            Some("disabled".to_string())
+        );
+
+        // A `None` update skips the write entirely, matching
+        // `update_thread_metadata_atomic_if`; the row and mode stay untouched.
+        let unchanged = runtime
+            .update_thread_metadata_atomic_if_with_memory_mode(
+                thread_id,
+                Box::new(|existing| {
+                    existing.expect("thread should exist");
+                    None
+                }),
+                "enabled",
+            )
+            .await
+            .expect("atomic update should succeed");
+        assert_eq!(unchanged, state_api::ThreadMetadataAtomicWrite::Unchanged);
+        assert_eq!(
+            runtime
+                .get_thread_memory_mode(thread_id)
+                .await
+                .expect("memory mode should load"),
+            Some("disabled".to_string())
         );
     }
 
