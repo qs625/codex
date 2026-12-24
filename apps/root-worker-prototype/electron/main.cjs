@@ -358,6 +358,7 @@ const computerUseHttpProxy = computerUseHttpSupervisor
   : null;
 let directChildrenStop = null;
 let appServerResumeInFlight = null;
+let remoteDebuggingProxy = null;
 function stopRootWorkerDirectChildren(reason) {
   freezeBrowserNavigationForQuit();
   // Fatal, quit and update exits share the current attempt. A failed normal
@@ -3114,6 +3115,8 @@ app.on("before-quit", (event) => {
 // beforeunload cancellation or a failed child cleanup leaves the app running,
 // so both supervisor and restart recovery must remain usable for a retry.
 app.on("will-quit", () => {
+  void remoteDebuggingProxy?.close?.().catch(() => {});
+  remoteDebuggingProxy = null;
   appServerSupervisor.dispose();
   bootstrapRuntimeRecovery?.dispose?.();
 });
@@ -3602,7 +3605,7 @@ function startRemoteDebuggingCompatibilityProxy() {
   if (!remoteDebuggingConfig.enabled || !remoteDebuggingConfig.proxy?.enabled) {
     return;
   }
-  startRemoteDebuggingProxy({
+  remoteDebuggingProxy = startRemoteDebuggingProxy({
     ...remoteDebuggingConfig.proxy,
     createTarget: createBrowserPanelDebugTarget,
     logger: console,

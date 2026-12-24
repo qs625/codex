@@ -1330,6 +1330,358 @@ test("remote debugging proxy rejects unsafe Target.createTarget URLs", async (t)
   assert.match(response.error.message, /Only http and https/);
 });
 
+test("remote debugging proxy closes the connection on an oversized 64-bit WebSocket frame without crashing", async (t) => {
+  const uncaught = [];
+  const onUncaught = (error) => uncaught.push(error);
+  process.on("uncaughtException", onUncaught);
+  t.after(() => process.removeListener("uncaughtException", onUncaught));
+
+  const backend = await startFakeBackend({
+    upgradeHandler(_request, socket) {
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\n" +
+          "Upgrade: websocket\r\n" +
+          "Connection: Upgrade\r\n" +
+          "\r\n",
+      );
+    },
+  });
+  t.after(() => backend.close());
+
+  const proxyPort = await getFreePort();
+  const proxy = startRemoteDebuggingProxy({
+    address: "127.0.0.1",
+    port: String(proxyPort),
+    backendPort: String(backend.port),
+    createTarget: async () => ({ targetId: "unused" }),
+    logger: quietLogger(),
+  });
+  t.after(() => proxy.close());
+  await waitForListening(proxy.server);
+
+  const socket = await connectWebSocket(proxyPort, "/devtools/page/page-target");
+  const closed = new Promise((resolve) => socket.once("close", resolve));
+  socket.on("error", () => {});
+  // FIN + text opcode, masked, 64-bit length with high word 0xffffffff.
+  socket.write(Buffer.from([
+    0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+  ]));
+  await closed;
+  assert.deepEqual(uncaught, []);
+  socket.destroy();
+
+  // The proxy must still accept new connections after rejecting the frame.
+  const next = await connectWebSocket(proxyPort, "/devtools/page/page-target");
+  t.after(() => next.destroy());
+  assert.equal(next.destroyed, false);
+});
+
+test("remote debugging proxy preserves FIN on fragmented WebSocket frames", async (t) => {
+  const backendFrames = [];
+  const backend = await startFakeBackend({
+    upgradeHandler(_request, socket) {
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\n" +
+          "Upgrade: websocket\r\n" +
+          "Connection: Upgrade\r\n" +
+          "\r\n",
+      );
+      let buffer = Buffer.alloc(0);
+      socket.on("data", (chunk) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        for (;;) {
+          const parsed = parseWebSocketFrame(buffer);
+          if (!parsed) {
+            return;
+          }
+          buffer = buffer.subarray(parsed.frameLength);
+          backendFrames.push(parsed.frame);
+        }
+      });
+    },
+  });
+  t.after(() => backend.close());
+
+  const proxyPort = await getFreePort();
+  const proxy = startRemoteDebuggingProxy({
+    address: "127.0.0.1",
+    port: String(proxyPort),
+    backendPort: String(backend.port),
+    createTarget: async () => ({ targetId: "unused" }),
+    logger: quietLogger(),
+  });
+  t.after(() => proxy.close());
+  await waitForListening(proxy.server);
+
+  const socket = await connectWebSocket(proxyPort, "/devtools/page/page-target");
+  t.after(() => socket.destroy());
+  socket.write(encodeWebSocketFrame(Buffer.from("he"), 0x1, true, false));
+  socket.write(encodeWebSocketFrame(Buffer.from("llo"), 0x0, true, true));
+
+  const deadline = Date.now() + 2000;
+  while (backendFrames.length < 2 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(backendFrames.length, 2);
+  assert.equal(backendFrames[0].fin, false);
+  assert.equal(backendFrames[0].opcode, 0x1);
+  assert.equal(backendFrames[1].fin, true);
+  assert.equal(backendFrames[1].opcode, 0x0);
+  assert.equal(
+    backendFrames[0].payload.toString("utf8") +
+      backendFrames[1].payload.toString("utf8"),
+    "hello",
+  );
+});
+
+test("remote debugging proxy ends the client response when the backend aborts mid-body", async (t) => {
+  const backend = await startFakeBackend({
+    requestHandler(_request, response) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write('{"a":');
+      setTimeout(() => response.destroy(new Error("backend boom")), 20);
+    },
+  });
+  t.after(() => backend.close());
+
+  const proxyPort = await getFreePort();
+  const proxy = startRemoteDebuggingProxy({
+    address: "127.0.0.1",
+    port: String(proxyPort),
+    backendPort: String(backend.port),
+    createTarget: async () => ({ targetId: "unused" }),
+    logger: quietLogger(),
+  });
+  t.after(() => proxy.close());
+  await waitForListening(proxy.server);
+
+  const result = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("client hung on aborted backend")), 2000);
+    const request = http.request(
+      `http://127.0.0.1:${proxyPort}/json/list`,
+      (response) => {
+        response.resume();
+        response.on("end", () => {
+          clearTimeout(timer);
+          resolve({ statusCode: response.statusCode });
+        });
+        response.on("error", () => {
+          clearTimeout(timer);
+          resolve({ statusCode: response.statusCode });
+        });
+      },
+    );
+    request.on("error", (error) => {
+      clearTimeout(timer);
+      resolve({ error: error.message });
+    });
+    request.end();
+  });
+  assert.ok(
+    result.statusCode === 502 || typeof result.error === "string",
+    `expected 502 or client error, got ${JSON.stringify(result)}`,
+  );
+});
+
+test("remote debugging proxy drops oversized backend WebSocket handshakes and handshake timeouts", async (t) => {
+  let connections = 0;
+  const backend = await startFakeBackend({
+    upgradeHandler(_request, socket) {
+      connections++;
+      if (connections === 1) {
+        // Never complete the handshake; exceed the 64KB cap with junk.
+        socket.write(Buffer.alloc(70 * 1024, 0x41));
+        return;
+      }
+      if (connections === 2) {
+        // Never complete the handshake and never send data: rely on timeout.
+        return;
+      }
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\n" +
+          "Upgrade: websocket\r\n" +
+          "Connection: Upgrade\r\n" +
+          "\r\n",
+      );
+    },
+  });
+  t.after(() => backend.close());
+
+  const proxyPort = await getFreePort();
+  const proxy = startRemoteDebuggingProxy({
+    address: "127.0.0.1",
+    port: String(proxyPort),
+    backendPort: String(backend.port),
+    createTarget: async () => ({ targetId: "unused" }),
+    logger: quietLogger(),
+    handshakeTimeoutMs: 100,
+  });
+  t.after(() => proxy.close());
+  await waitForListening(proxy.server);
+
+  const oversized = await connectRawSocket(proxyPort, "/devtools/page/page-target");
+  await waitForClose(oversized, 2000);
+  oversized.destroy();
+
+  const stalled = await connectRawSocket(proxyPort, "/devtools/page/page-target");
+  await waitForClose(stalled, 2000);
+  stalled.destroy();
+
+  // A healthy backend still works after the rejected upgrades.
+  const healthy = await connectWebSocket(proxyPort, "/devtools/page/page-target");
+  t.after(() => healthy.destroy());
+  assert.equal(healthy.destroyed, false);
+});
+
+test("remote debugging proxy skips the /json/new response when the client disconnects first", async (t) => {
+  const backend = await startFakeBackend({});
+  t.after(() => backend.close());
+  let releaseCreate;
+  let createCalls = 0;
+  const proxyPort = await getFreePort();
+  const proxy = startRemoteDebuggingProxy({
+    address: "127.0.0.1",
+    port: String(proxyPort),
+    backendPort: String(backend.port),
+    createTarget: () => {
+      createCalls++;
+      if (createCalls > 1) {
+        return Promise.resolve({ targetId: "fresh-target", url: "about:blank" });
+      }
+      return new Promise((resolve) => {
+        releaseCreate = () => resolve({ targetId: "late-target", url: "about:blank" });
+      });
+    },
+    logger: quietLogger(),
+  });
+  t.after(() => proxy.close());
+  await waitForListening(proxy.server);
+
+  const request = http.request(
+    `http://127.0.0.1:${proxyPort}/json/new?about:blank`,
+    { method: "PUT" },
+  );
+  request.on("error", () => {});
+  request.end();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  request.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(createCalls, 1);
+  releaseCreate();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  // Proxy remains healthy and can still serve a fresh /json/new.
+  const fresh = await fetchJson(
+    `http://127.0.0.1:${proxyPort}/json/new?about:blank`,
+    { method: "PUT" },
+  );
+  assert.equal(fresh.id, "fresh-target");
+});
+
+test("remote debugging proxy propagates client disconnect to the backend HTTP request", async (t) => {
+  let backendClosed;
+  const backendClosedPromise = new Promise((resolve) => {
+    backendClosed = resolve;
+  });
+  let backendHits = 0;
+  const backend = await startFakeBackend({
+    requestHandler(_request, response) {
+      backendHits++;
+      // Never answer; rely on the client's disconnect to reach the backend.
+      response.on("close", () => backendClosed());
+    },
+  });
+  t.after(() => backend.close());
+
+  const proxyPort = await getFreePort();
+  const proxy = startRemoteDebuggingProxy({
+    address: "127.0.0.1",
+    port: String(proxyPort),
+    backendPort: String(backend.port),
+    createTarget: async () => ({ targetId: "unused" }),
+    logger: quietLogger(),
+    backendTimeoutMs: 5000,
+  });
+  t.after(() => proxy.close());
+  await waitForListening(proxy.server);
+
+  const request = http.request(`http://127.0.0.1:${proxyPort}/json/list`);
+  request.on("error", () => {});
+  request.end();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  request.destroy();
+
+  const raced = await Promise.race([
+    backendClosedPromise.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), 2000)),
+  ]);
+  assert.equal(backendHits, 1);
+  assert.equal(raced, true);
+});
+
+test("remote debugging proxy logs a successful listen at info level, not error", async (t) => {
+  const backend = await startFakeBackend({});
+  t.after(() => backend.close());
+  const errors = [];
+  const infos = [];
+  const proxyPort = await getFreePort();
+  const proxy = startRemoteDebuggingProxy({
+    address: "127.0.0.1",
+    port: String(proxyPort),
+    backendPort: String(backend.port),
+    createTarget: async () => ({ targetId: "unused" }),
+    logger: {
+      error: (...args) => errors.push(args),
+      warn() {},
+      info: (...args) => infos.push(args),
+    },
+  });
+  t.after(() => proxy.close());
+  await waitForListening(proxy.server);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(errors.length, 0);
+  assert.equal(infos.length, 1);
+  assert.match(String(infos[0][0]), /remote debugging proxy enabled/);
+});
+
+function connectRawSocket(port, path) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, "127.0.0.1");
+    socket.on("connect", () => {
+      socket.write(
+        `GET ${path} HTTP/1.1\r\n` +
+          `Host: 127.0.0.1:${port}\r\n` +
+          "Upgrade: websocket\r\n" +
+          "Connection: Upgrade\r\n" +
+          "Sec-WebSocket-Key: test-key\r\n" +
+          "Sec-WebSocket-Version: 13\r\n" +
+          "\r\n",
+      );
+      resolve(socket);
+    });
+    socket.on("error", reject);
+  });
+}
+
+function waitForClose(socket, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    if (socket.destroyed) {
+      resolve();
+      return;
+    }
+    // Raw sockets stay paused without a data listener; drain so the peer's
+    // close frame/FIN is processed and the close event fires.
+    socket.resume();
+    const timer = setTimeout(
+      () => reject(new Error("socket did not close in time")),
+      timeoutMs,
+    );
+    socket.once("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 function startFakeBackend({ requestHandler, upgradeHandler }) {
   const sockets = new Set();
   const server = http.createServer(
