@@ -4395,8 +4395,9 @@ function App() {
 
   function openConfigWorkspace() {
     if (webRuntime) {
-      // The web client has no local config workspace; the only account action
-      // is sign in (redirect to /login) or sign out (control-plane logout).
+      // The web client has no local config workspace: signing in is the
+      // control-plane /login redirect (which returns to the app), signing out
+      // is the control-plane logout. Never open the local config workspace.
       if (cloudAuthRef.current.state === "loggedIn") {
         void window.codexDesktop.cloudLogout?.();
       } else {
@@ -4453,6 +4454,11 @@ function App() {
     function openSettings(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key === ",") {
         event.preventDefault();
+        // The web client has no local config workspace; Cmd+, must not turn
+        // into a surprise sign-out through the account action.
+        if (webRuntime) {
+          return;
+        }
         openConfigWorkspace();
       }
     }
