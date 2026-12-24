@@ -18,6 +18,8 @@ pub struct SkillConfig {
     /// Name-based selector.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Whether this skill is enabled. Defaults to `true` when omitted.
+    #[serde(default = "default_enabled")]
     pub enabled: bool,
 }
 
@@ -53,5 +55,22 @@ impl TryFrom<toml::Value> for SkillsConfig {
 
     fn try_from(value: toml::Value) -> Result<Self, Self::Error> {
         SkillsConfig::deserialize(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skill_config_enabled_defaults_to_true() {
+        let cfg: SkillConfig =
+            toml::from_str("name = \"my-skill\"").expect("skill config should deserialize");
+        assert!(cfg.enabled, "omitting `enabled` should default to true");
+        assert_eq!(cfg.name.as_deref(), Some("my-skill"));
+
+        let cfg: SkillConfig = toml::from_str("name = \"my-skill\"\nenabled = false")
+            .expect("skill config should deserialize");
+        assert!(!cfg.enabled);
     }
 }

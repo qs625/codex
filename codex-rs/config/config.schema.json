@@ -2391,6 +2391,8 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {
+          "default": true,
+          "description": "Whether this skill is enabled. Defaults to `true` when omitted.",
           "type": "boolean"
         },
         "name": {
@@ -2406,9 +2408,6 @@
           "description": "Path-based selector."
         }
       },
-      "required": [
-        "enabled"
-      ],
       "type": "object"
     },
     "SkillsConfig": {

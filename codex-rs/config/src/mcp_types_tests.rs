@@ -504,3 +504,20 @@ fn deserialize_rejects_inline_bearer_token_field() {
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn deserialize_rejects_both_startup_timeout_sec_and_ms() {
+    let err = toml::from_str::<McpServerConfig>(
+        r#"
+            command = "echo"
+            startup_timeout_sec = 5.0
+            startup_timeout_ms = 5000
+        "#,
+    )
+    .expect_err("should reject both startup timeout units");
+    assert!(
+        err.to_string()
+            .contains("startup_timeout_sec and startup_timeout_ms cannot both be set"),
+        "unexpected error: {err}"
+    );
+}

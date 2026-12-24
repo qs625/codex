@@ -362,7 +362,25 @@ impl Config {
             None => windows_sandbox_level_from_features(&features),
         };
         let memories_root = memory_root(&codex_home);
-        std::fs::create_dir_all(&memories_root)?;
+        // Loading config is a read path: create the memories directory through the
+        // injected filesystem, and never fail the whole load when it cannot be
+        // created (for example a read-only MORPHEUS_HOME). Memory writers create
+        // the directory on demand when they actually write.
+        if let Err(err) = fs
+            .create_directory(
+                &memories_root,
+                CreateDirectoryOptions { recursive: true },
+                /*sandbox*/ None,
+            )
+            .await
+        {
+            let message = format!(
+                "failed to create memories directory `{}`: {err}; memory writes may be unavailable",
+                memories_root.display()
+            );
+            tracing::warn!("{message}");
+            startup_warnings.push(message);
+        }
         let internal_writable_roots = vec![memories_root];
 
         let profiles_are_active = default_permissions_override.is_some()
@@ -674,10 +692,7 @@ impl Config {
         }
         let web_search_mode_explicitly_configured = config_profile.web_search.is_some()
             || cfg.web_search.is_some()
-            || override_tools_web_search_request == Some(true)
-            || constrained_web_search_mode
-                .can_set(&WebSearchMode::Disabled)
-                .is_err();
+            || override_tools_web_search_request == Some(true);
         let web_search_mode = resolve_web_search_mode(&cfg, &config_profile, &features)
             .unwrap_or(WebSearchMode::Cached);
         let web_search_config = resolve_web_search_config(&cfg, &config_profile);
@@ -992,11 +1007,13 @@ impl Config {
             .or(cfg.zsh_path.map(Into::into));
 
         let model_catalog = load_model_catalog(
+            fs,
             config_profile
                 .model_catalog_json
                 .clone()
                 .or(cfg.model_catalog_json.clone()),
-        )?;
+        )
+        .await?;
 
         let log_dir = cfg
             .log_dir
@@ -1254,9 +1271,8 @@ impl Config {
             zsh_path,
 
             hide_agent_reasoning: cfg.hide_agent_reasoning.unwrap_or(false),
-            show_raw_agent_reasoning: cfg
-                .show_raw_agent_reasoning
-                .or(show_raw_agent_reasoning)
+            show_raw_agent_reasoning: show_raw_agent_reasoning
+                .or(cfg.show_raw_agent_reasoning)
                 .unwrap_or(false),
             guardian_policy_config,
             model_reasoning_effort: config_profile

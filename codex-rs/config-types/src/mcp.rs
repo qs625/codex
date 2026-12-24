@@ -332,7 +332,12 @@ impl TryFrom<RawMcpServerConfig> for McpServerConfig {
         } = raw;
 
         let startup_timeout_sec = match (startup_timeout_sec, startup_timeout_ms) {
-            (Some(sec), _) => {
+            (Some(_), Some(_)) => {
+                return Err(
+                    "startup_timeout_sec and startup_timeout_ms cannot both be set".to_string(),
+                );
+            }
+            (Some(sec), None) => {
                 Some(Duration::try_from_secs_f64(sec).map_err(|err| err.to_string())?)
             }
             (None, Some(ms)) => Some(Duration::from_millis(ms)),
