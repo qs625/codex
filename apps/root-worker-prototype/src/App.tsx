@@ -208,6 +208,11 @@ import {
 } from "./lib/threadSelectionPolicy";
 import { createThreadSubscriptionCoordinator } from "./lib/threadHydrationGate";
 import {
+  addStoppingThreadId,
+  removeStoppingThreadId,
+  removeStoppingThreadIds,
+} from "./lib/stoppingThreads";
+import {
   applyRetryAttempt,
   clearRetryRowForThread,
   latestCompactCellId,
@@ -578,7 +583,9 @@ function App() {
     threadId: string;
     draft: ComposerDraft;
   } | null>(null);
-  const [isStoppingTurn, setIsStoppingTurn] = useState(false);
+  const [stoppingThreadIds, setStoppingThreadIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [retryByThread, setRetryByThread] = useState<
     Record<string, RetryRowState>
   >({});
@@ -1348,23 +1355,9 @@ function App() {
     selectedThreadId,
   });
 
-  function reconcileRequestsCommitted(
-    hasPendingForThread: (threadId: string) => boolean,
-  ) {
-    for (const threadId of subscribedThreadIdsRef.current) {
-      if (threadId === selectedThreadIdRef.current) {
-        continue;
-      }
-      if (hasPendingForThread(threadId)) {
-        clearThreadUnsubscribeTimer(threadId);
-      } else {
-        scheduleThreadIdleUnsubscribe(threadId);
-      }
-    }
-  }
-
   const {
     cancel: cancelUserInputRequest,
+    hasPendingForThread: hasPendingUserInputRequestForThread,
     removeThreads: removeUserInputRequestThreads,
     respond: respondToUserInputRequest,
     selectedRequests: selectedUserInputRequests,
@@ -1373,6 +1366,33 @@ function App() {
     onRequestsCommitted: reconcileRequestsCommitted,
     selectedThreadId,
   });
+
+  /// Any server request the user still has to answer (approval or user input)
+  /// keeps its thread subscribed and its turns resident.
+  function hasPendingRequestForThread(threadId: string) {
+    return (
+      hasPendingApprovalRequestForThread(threadId) ||
+      hasPendingUserInputRequestForThread(threadId)
+    );
+  }
+
+  function reconcileRequestsCommitted(
+    hasPendingForThread: (threadId: string) => boolean,
+  ) {
+    for (const threadId of subscribedThreadIdsRef.current) {
+      if (threadId === selectedThreadIdRef.current) {
+        continue;
+      }
+      if (
+        hasPendingForThread(threadId) ||
+        hasPendingRequestForThread(threadId)
+      ) {
+        clearThreadUnsubscribeTimer(threadId);
+      } else {
+        scheduleThreadIdleUnsubscribe(threadId);
+      }
+    }
+  }
 
   useEffect(() => {
     isAppMountedRef.current = true;
@@ -1969,6 +1989,7 @@ function App() {
       thread,
       selectedThreadId: selectedThreadIdRef.current,
       hasPendingApproval: hasPendingApprovalRequestForThread(threadId),
+      hasPendingUserInput: hasPendingUserInputRequestForThread(threadId),
       hasQueuedUpdate: (pendingThreadUpdatesRef.current.get(threadId)?.length ?? 0) > 0,
     });
     if (!reclaimable) {
@@ -2010,7 +2031,7 @@ function App() {
       cloudThreadIdsRef.current.has(threadId) ||
       threadId === selectedThreadIdRef.current ||
       !subscribedThreadIdsRef.current.has(threadId) ||
-      hasPendingApprovalRequestForThread(threadId) ||
+      hasPendingRequestForThread(threadId) ||
       unsubscribeThreadTimersRef.current.has(threadId)
     ) {
       return;
@@ -2020,7 +2041,7 @@ function App() {
       if (
         threadId === selectedThreadIdRef.current ||
         !subscribedThreadIdsRef.current.has(threadId) ||
-        hasPendingApprovalRequestForThread(threadId)
+        hasPendingRequestForThread(threadId)
       ) {
         return;
       }
@@ -2042,7 +2063,7 @@ function App() {
             if (
               isSubscribed &&
               selectedThreadIdRef.current !== threadId &&
-              !hasPendingApprovalRequestForThread(threadId)
+              !hasPendingRequestForThread(threadId)
             ) {
               scheduleThreadIdleUnsubscribe(threadId);
             }
@@ -2361,6 +2382,9 @@ function App() {
       }
       return next;
     });
+    setStoppingThreadIds((current) =>
+      removeStoppingThreadIds(current, threadIdSet),
+    );
     for (const threadId of threadIdSet) {
       loadedThreadIdsRef.current.delete(threadId);
       staleThreadHydrationIdsRef.current.delete(threadId);
@@ -3015,7 +3039,7 @@ function App() {
   }
 
   async function interruptCurrentTurn() {
-    if (!selectedThreadId || isStoppingTurn) {
+    if (!selectedThreadId || stoppingThreadIds.has(selectedThreadId)) {
       return;
     }
 
@@ -3041,7 +3065,9 @@ function App() {
         },
       };
     });
-    setIsStoppingTurn(true);
+    setStoppingThreadIds((current) =>
+      addStoppingThreadId(current, stoppingThreadId),
+    );
     setError(null);
     try {
       await window.codexDesktop.interruptTurn({
@@ -3066,7 +3092,9 @@ function App() {
           [stoppingThreadId]: { ...card, phase: "cancelFailed" },
         };
       });
-      setIsStoppingTurn(false);
+      setStoppingThreadIds((current) =>
+        removeStoppingThreadId(current, stoppingThreadId),
+      );
     }
   }
 
@@ -4057,11 +4085,13 @@ function App() {
           ) {
             setError(null);
           }
-          if (
-            method === "turn/completed" &&
-            notification.threadId === selectedThreadId
-          ) {
-            setIsStoppingTurn(false);
+          if (method === "turn/completed") {
+            // Clear per-thread: a stop on thread A may complete while the user
+            // is looking at thread B, and B must stay stoppable.
+            const completedThreadId = notification.threadId;
+            setStoppingThreadIds((current) =>
+              removeStoppingThreadId(current, completedThreadId),
+            );
           }
           updateInitializedThreadLocally(notification.threadId, (thread) =>
             updateThreadTurnNotification(thread, method, notification.turn),
@@ -5926,7 +5956,10 @@ function App() {
                 composerBlockedReason={selectedCloudComposerBlockedReason}
                 isApplyingRunConfig={isApplyingSelectedRunConfig}
                 isSending={isSending}
-                isStoppingTurn={isStoppingTurn}
+                isStoppingTurn={
+                  selectedThreadId != null &&
+                  stoppingThreadIds.has(selectedThreadId)
+                }
                 retryRow={
                   selectedThreadId ? (retryByThread[selectedThreadId] ?? null) : null
                 }

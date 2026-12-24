@@ -36,17 +36,6 @@ export function formatCommandExecutionDetails(item: CommandExecutionItem) {
   return new CommandExecutionPresentation(item).details();
 }
 
-export function isLegacyOrphanCommandOutputPlaceholder(
-  item: CommandExecutionItem,
-) {
-  return (
-    item.command === "Command output" &&
-    item.cwd === "cwd pending" &&
-    (item.status === "running" || item.status === "inProgress") &&
-    item.exitCode === null
-  );
-}
-
 export function summarizeCommandWait(item: CommandWaitItem) {
   return new CommandWaitPresentation(item).summary();
 }

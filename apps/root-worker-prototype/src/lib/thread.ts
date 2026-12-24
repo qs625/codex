@@ -11,7 +11,10 @@ import type {
   Turn,
 } from "../types";
 import { isChatCompatCwd } from "./chatCompat";
-import { isRunningCommandExecutionStatus } from "./activeCommands";
+import {
+  isLegacyOrphanCommandOutputPlaceholder,
+  isRunningCommandExecutionStatus,
+} from "./activeCommands";
 import { threadText } from "../i18n/catalogs/thread";
 import { localeStore } from "../i18n";
 
@@ -1590,21 +1593,6 @@ function appendActiveCommandExecutionDelta(
   return { ...thread, activeCommandItems: nextActiveCommandItems };
 }
 
-function isLegacyOrphanCommandOutputPlaceholder(item: ThreadItem) {
-  if (item.type !== "commandExecution") {
-    return false;
-  }
-  return (
-    item.command === "Command output" &&
-    item.cwd === "cwd pending" &&
-    isRunningCommandExecutionStatus(item.status) &&
-    !item.processId &&
-    item.notifyOn == null &&
-    item.exitCode === null &&
-    item.durationMs === null
-  );
-}
-
 function dropLegacyOrphanCommandOutputPlaceholders(items: ThreadItem[]) {
   return items.filter((item) => !isLegacyOrphanCommandOutputPlaceholder(item));
 }
@@ -2966,11 +2954,13 @@ export function canReclaimIdleThreadTurns({
   thread,
   selectedThreadId,
   hasPendingApproval,
+  hasPendingUserInput = false,
   hasQueuedUpdate,
 }: {
   thread: Thread | null;
   selectedThreadId: string | null;
   hasPendingApproval: boolean;
+  hasPendingUserInput?: boolean;
   hasQueuedUpdate: boolean;
 }): boolean {
   if (!thread) {
@@ -2984,7 +2974,7 @@ export function canReclaimIdleThreadTurns({
   if (thread.lifecycleStatus.type === "active") {
     return false;
   }
-  if (hasPendingApproval || hasQueuedUpdate) {
+  if (hasPendingApproval || hasPendingUserInput || hasQueuedUpdate) {
     return false;
   }
   // Reclaim only when no turn is in flight. Check the raw turns rather than

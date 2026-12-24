@@ -545,6 +545,51 @@ test("ConversationPanel keeps a normal turn stop-only and hides the queue strip"
   assert.doesNotMatch(markup, /class="queue-pending"/);
 });
 
+test("ConversationPanel renders Stop as disabled only for a thread that is stopping", () => {
+  const runningThread = {
+    ...makeThread("thread-1", "/work/alpha", "Alpha chat"),
+    lifecycleStatus: { type: "active" as const, activeFlags: [] },
+    turns: [
+      {
+        id: "turn-1",
+        items: [],
+        itemsView: "full" as const,
+        status: "running" as const,
+        error: null,
+        startedAt: 1,
+        completedAt: null,
+        durationMs: null,
+      },
+    ],
+  };
+
+  const stopButtonTag = (markup: string) => {
+    const label = markup.indexOf('aria-label="Stop current turn"');
+    assert.ok(label >= 0, "expected a Stop button");
+    const start = markup.lastIndexOf("<button", label);
+    const end = markup.indexOf(">", label);
+    return markup.slice(start, end + 1);
+  };
+
+  // Thread B is selected and is not stopping: its Stop button must stay
+  // enabled even though thread A has a Stop request in flight.
+  const idle = renderConversationPanel({
+    selectedThread: runningThread,
+    isStoppingTurn: false,
+  });
+  const idleTag = stopButtonTag(idle);
+  assert.doesNotMatch(idleTag, /disabled=""/);
+  assert.doesNotMatch(idleTag, /aria-busy="true"/);
+
+  const stopping = renderConversationPanel({
+    selectedThread: runningThread,
+    isStoppingTurn: true,
+  });
+  const stoppingTag = stopButtonTag(stopping);
+  assert.match(stoppingTag, /disabled=""/);
+  assert.match(stoppingTag, /aria-busy="true"/);
+});
+
 test("ConversationPanel drops queued input once the retry phase ends or the queue is consumed", () => {
   const base = {
     selectedThread: {

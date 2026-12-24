@@ -142,11 +142,11 @@ test("committed identity changes invalidate before restore without a thread fenc
 test("LSP polling and symbol history retain cleanup and ordering contracts", () => {
   assert.match(
     controllerSource,
-    /const previewPath = preview\.path;[\s\S]*let cancelled = false;[\s\S]*lspStatus\(previewPath\)[\s\S]*if \(cancelled\)[\s\S]*current\?\.path === previewPath/,
+    /const previewPath = preview\?\.path \?\? null;[\s\S]*shouldPollLspStatus\(preview\.lsp\)[\s\S]*const path = previewPath;[\s\S]*let cancelled = false;[\s\S]*lspStatus\(path\)[\s\S]*if \(cancelled\)[\s\S]*current\?\.path === path/,
   );
   assert.match(
     controllerSource,
-    /return \(\) => \{[\s\S]*cancelled = true;[\s\S]*window\.clearInterval\(intervalId\);[\s\S]*\};[\s\S]*\}, \[preview\?\.path, preview\?\.lsp\.workspaceRoot\]\);/,
+    /return \(\) => \{[\s\S]*cancelled = true;[\s\S]*window\.clearInterval\(intervalId\);[\s\S]*\};[\s\S]*\}, \[pollLspStatus, previewPath\]\);/,
   );
   assert.match(
     controllerSource,

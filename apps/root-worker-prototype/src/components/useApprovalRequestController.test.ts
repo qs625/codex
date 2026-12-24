@@ -402,8 +402,22 @@ test("App retains notification, subscription, live-thread, and selection policy"
     appSource.indexOf("async function ensureThreadSubscribed("),
   );
   assert.ok(
-    (timerSource.match(/hasPendingApprovalRequestForThread\(threadId\)/g) ?? [])
+    (timerSource.match(/hasPendingRequestForThread\(threadId\)/g) ?? [])
       .length >= 3,
+  );
+  // Pending user-input requests keep their thread subscribed just like
+  // approvals: the combined guard must consult both controllers.
+  assert.match(
+    appSource,
+    /function hasPendingRequestForThread\(threadId: string\) \{\s*return \(\s*hasPendingApprovalRequestForThread\(threadId\) \|\|\s*hasPendingUserInputRequestForThread\(threadId\)\s*\);/,
+  );
+  assert.match(
+    appSource,
+    /hasPendingForThread: hasPendingUserInputRequestForThread[\s\S]*?useUserInputRequestController\(/,
+  );
+  assert.match(
+    appSource,
+    /hasPendingUserInput: hasPendingUserInputRequestForThread\(threadId\),/,
   );
 
   const serverRequestSource = appSource.slice(

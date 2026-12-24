@@ -141,6 +141,9 @@ export function createCloudThreadConnectionController(options: {
     if (!id) {
       return { ok: false, code: "invalid_thread_id" };
     }
+    // A logout (`disconnectAll`) bumps the generation; any connect that was in
+    // flight when that happened must not write its result back into state.
+    const requestGeneration = generation;
     const existing = snapshot.connections[id];
     if (existing?.status === "connecting" || existing?.status === "connected") {
       return { ok: true };
@@ -171,6 +174,9 @@ export function createCloudThreadConnectionController(options: {
         code: "connect_failed",
         message: error instanceof Error ? error.message : undefined,
       };
+    }
+    if (requestGeneration !== generation) {
+      return { ok: false, code: "stale" };
     }
     if (result?.ok) {
       setConnections((current) =>
@@ -206,12 +212,17 @@ export function createCloudThreadConnectionController(options: {
     if (!id) {
       return;
     }
+    const requestGeneration = generation;
     if (bridge.disconnectCloudThread) {
       try {
         await bridge.disconnectCloudThread(id);
       } catch {
         // The local state is cleared either way.
       }
+    }
+    if (requestGeneration !== generation) {
+      // A logout cleared everything while we were awaiting; do not touch state.
+      return;
     }
     setConnections((current) => clearCloudThreadConnections(current, [id]));
     setThreadIds(snapshot.threadIds.filter((item) => item !== id));
