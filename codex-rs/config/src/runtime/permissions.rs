@@ -361,10 +361,32 @@ pub(crate) fn get_readable_roots_required_for_codex_runtime(
     zsh_path: Option<&PathBuf>,
     main_execve_wrapper_exe: Option<&PathBuf>,
 ) -> Vec<AbsolutePathBuf> {
-    let arg0_root = AbsolutePathBuf::from_absolute_path(codex_home.join("tmp").join("arg0")).ok();
-    let zsh_path = zsh_path.and_then(|path| AbsolutePathBuf::from_absolute_path(path).ok());
+    let arg0_root = match AbsolutePathBuf::from_absolute_path(codex_home.join("tmp").join("arg0"))
+    {
+        Ok(path) => Some(path),
+        Err(err) => {
+            tracing::debug!("skipping non-absolute arg0 readable root: {err}");
+            None
+        }
+    };
+    let zsh_path = zsh_path.and_then(|path| match AbsolutePathBuf::from_absolute_path(path) {
+        Ok(path) => Some(path),
+        Err(err) => {
+            tracing::debug!("skipping non-absolute zsh readable root {}: {err}", path.display());
+            None
+        }
+    });
     let execve_wrapper_root = main_execve_wrapper_exe.and_then(|path| {
-        let path = AbsolutePathBuf::from_absolute_path(path).ok()?;
+        let path = match AbsolutePathBuf::from_absolute_path(path) {
+            Ok(path) => path,
+            Err(err) => {
+                tracing::debug!(
+                    "skipping non-absolute execve wrapper readable root {}: {err}",
+                    path.display()
+                );
+                return None;
+            }
+        };
         if let Some(arg0_root) = arg0_root.as_ref()
             && path.as_path().starts_with(arg0_root.as_path())
         {

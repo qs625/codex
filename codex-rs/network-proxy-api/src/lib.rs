@@ -1531,6 +1531,11 @@ fn default_socks_url() -> String {
 }
 
 /// Normalize host fragments for policy matching (trim whitespace, strip ports/brackets, lowercase).
+///
+/// Unlike `config_requirements::normalize_hostname` (remote sandbox host
+/// requirement matching), this also strips `:port`, IPv6 brackets, and
+/// normalizes IP literals, because proxy policy patterns are host:port
+/// agnostic. The differences are intentional.
 pub fn normalize_host(host: &str) -> String {
     let host = host.trim();
     if host.starts_with('[')

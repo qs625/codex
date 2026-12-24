@@ -10,6 +10,8 @@ use super::HooksFileLenient;
 use super::HooksToml;
 use super::ManagedHooksRequirementsToml;
 use super::MatcherGroup;
+use super::SKIPPED_HOOK_WARNING_SEEN_LIMIT;
+use super::record_skipped_hook_warning_key;
 
 /// A single unsupported handler must not drop the supported handlers in the
 /// same document, and must be reported once in `skipped`.
@@ -433,5 +435,43 @@ commandWindows = "powershell -File C:\\enterprise\\hooks\\pre.ps1"
             }],
             ..Default::default()
         }
+    );
+}
+
+#[test]
+fn skipped_hook_warning_dedups_within_seen_set() {
+    let mut seen = std::collections::HashSet::new();
+    assert!(record_skipped_hook_warning_key(&mut seen, "manifest-a:Stop:mcp_tool"));
+    assert!(!record_skipped_hook_warning_key(
+        &mut seen,
+        "manifest-a:Stop:mcp_tool"
+    ));
+    assert_eq!(seen.len(), 1);
+    assert!(record_skipped_hook_warning_key(&mut seen, "manifest-b:Stop:mcp_tool"));
+    assert_eq!(seen.len(), 2);
+}
+
+#[test]
+fn skipped_hook_warning_seen_set_is_capped() {
+    let mut seen = std::collections::HashSet::new();
+    for index in 0..SKIPPED_HOOK_WARNING_SEEN_LIMIT {
+        assert!(
+            record_skipped_hook_warning_key(&mut seen, &format!("key-{index}")),
+            "key {index} should be recorded while under the cap"
+        );
+    }
+    assert_eq!(seen.len(), SKIPPED_HOOK_WARNING_SEEN_LIMIT);
+    assert!(
+        !record_skipped_hook_warning_key(&mut seen, "key-over-cap"),
+        "keys past the cap must be suppressed"
+    );
+    assert_eq!(
+        seen.len(),
+        SKIPPED_HOOK_WARNING_SEEN_LIMIT,
+        "the set must not grow past the cap"
+    );
+    assert!(
+        !record_skipped_hook_warning_key(&mut seen, "key-0"),
+        "already-seen keys stay suppressed at the cap"
     );
 }
