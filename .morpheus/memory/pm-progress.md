@@ -2142,3 +2142,11 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户 14:25 追加：「配置编辑不要保存逻辑了，也不要未保存状态」「更改了就直接保存」→ 建 T66-171（owner_dev_5，feat/t67-config-autosave，todo，等 T66-170 合并后派）：移除 footer 保存/放弃按钮、未保存提示、切换确认框；debounce 自动写 + 校验不过不写；删除 provider/模型/清 key 立即写；冲突仍走冲突横幅 + 重新加载。
 - T66-169（owner_dev_4）已提交 5b8fe97f01（4 文件 +59/-9，选中行 .config-provider-selected 整行高亮 + 删除按钮常显，clear-key 去 config-link 加 padding），分支 CI 1277337053442 running（Rust check / App-server lib / Frontend 已绿）。
 - T66-166/167 审计报告仍未出现；T66-168（owner_dev_3）在途。运行 Capsule 75（sha256:0787439c…，pid 87408）。
+
+## 2026-12-24 14:35–14:55 用户反馈：右侧面板/terminal 与 thread 绑定 → 派 T66-172；云端 agent 飞书新建实例点不开 → 建 T66-173；T66-169 合并 main 7757c0723f（main CI 271 在跑）
+- T66-169（owner_dev_4，5b8fe97f01，4 文件 +59/-9）：选中 provider 行 .config-provider-selected 整行高亮（含删除按钮）+ 删除按钮常显；clear-key 改正式按钮。分支 CI 1277337053442 首次 State and rollout 4 条日志/pool 超时（flaky）retry 后 succeeded 1398s → merge main 7757c0723f → main CI run 1277311134210（runSeq 271）running。
+- 派 T66-170（owner_dev_4，fix/t67-model-context-display，doing）：去 Override badge；catalog 默认值不再写 context_window=500000 覆盖（清掉等于默认的覆盖）；placeholder 显示默认大小、max 放上方；去掉「Advanced or sensitive fields; edit the source file.」说明文字。
+- 用户 14:40/14:45：右侧所有面板与选中 thread 绑定、无选中 thread 折叠 analysis、terminal 面板按 thread 独立（现所有 terminal 混在一个 panel）→ 派 T66-172（owner_dev_5，feat/t67-right-panel-thread-bound，doing）。PM 查明：electron main.cjs terminalPanelsByWindowId 每窗口一个 panel（threadId 单值），terminalPanel.cjs tabs 混在一起；App.tsx isRightPanelCollapsed 全局。
+- 用户 14:45：飞书消息新建云端 agent 实例，客户端点击没自动连上 → PM 核实 control 正常（GET /api/instances 返回 sia_morpheus_cp stopped、qs_bot running；POST /api/instances/<id>/connect 200 有 wsUrl+ticket；客户端点 qs_bot 能连上看到历史）。定位：useCloudAgentSnapshot 仅 mount 时 listInstances 一次（无轮询/无 focus 刷新）；App.tsx openCloudThread 对 isPendingCloudRow(threadId) 直接 return（点击静默无反应）。建 T66-173（todo，owner_dev_2 审计结束后派）：列表定时+聚焦刷新；pending 行可点击显示创建中，提升 running 后自动 connect。
+- 用户 14:25：配置编辑去掉保存流程和未保存状态、改动直接保存 → T66-171（todo，owner_dev_5 在 T66-172 后派；等 T66-170 合并）。
+- 3 槽满（owner_dev/2/3 审计与 T66-168）+ owner_dev_4(T66-170) + owner_dev_5(T66-172)。T66-166/167 报告仍未出现。运行 Capsule 75（sha256:0787439c…，pid 87408）。
