@@ -181,6 +181,7 @@ mod tests {
     use std::time::Instant;
 
     use protocol::protocol::HookEventName;
+    use utils_absolute_path::test_support::PathBufExt;
     use utils_absolute_path::test_support::test_path_buf;
 
     use super::run_command;
