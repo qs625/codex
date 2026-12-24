@@ -1230,7 +1230,10 @@ impl ConfigManager {
             let current = resolve_symlink_write_paths(path.as_path())
                 .map_err(|error| ConfigManagerError::io("user target unavailable", error))?;
             if Some(&current.write_path) != user_write_path.as_ref() { return Err(conflict("User configuration target changed.")); }
-            builder.apply().await.map_err(|error| ConfigManagerError::anyhow("config commit failed", error))?;
+            // The User scope already holds `config.toml.lock` via
+            // `acquire_config_write_lock`; a second flock from this process
+            // would report WouldBlock, so commit through the locked variant.
+            builder.apply_locked().await.map_err(|error| ConfigManagerError::anyhow("config commit failed", error))?;
         }
         drop(user_lock);
         Ok(ConfigWriteResponse { status: WriteStatus::Ok, version, file_path: path, overridden_metadata: None })

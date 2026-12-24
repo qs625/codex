@@ -148,6 +148,18 @@ impl ConfigEditsBuilder {
         self.inner.apply().await
     }
 
+    /// Apply edits without taking the config write lock; for callers that
+    /// already hold `<config>.toml.lock`.
+    pub fn apply_blocking_locked(self) -> anyhow::Result<()> {
+        self.inner.apply_blocking_locked()
+    }
+
+    /// Apply edits asynchronously without taking the config write lock; for
+    /// callers that already hold `<config>.toml.lock`.
+    pub async fn apply_locked(self) -> anyhow::Result<()> {
+        self.inner.apply_locked().await
+    }
+
     pub async fn apply_restricted(self, target: RestrictedConfigTarget) -> anyhow::Result<()> {
         self.inner.apply_restricted(target).await
     }
