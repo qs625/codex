@@ -556,13 +556,11 @@ export function AndroidConnectionSection({
 }
 
 function TextInput({
-  inputMode,
   label,
   onChange,
   type = "text",
   value,
 }: {
-  inputMode?: "numeric";
   label: string;
   onChange: (value: string) => void;
   type?: "password" | "text";
@@ -572,7 +570,6 @@ function TextInput({
     <label className="settings-inline-field">
       <span>{label}</span>
       <input
-        inputMode={inputMode}
         type={type}
         value={value}
         onChange={(event) => onChange(event.target.value)}

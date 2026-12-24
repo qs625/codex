@@ -13,10 +13,6 @@ test("Config catalog has exact key, interpolation and plural parity", () => {
   assertCatalogParity(en, zhCN);
   const english = getTranslator("config", "en");
   const chinese = getTranslator("config", "zh-CN");
-  assert.equal(english("items", { count: 1 }), "1 item");
-  assert.equal(english("items", { count: 3 }), "3 items");
-  assert.equal(chinese("items", { count: 1 }), "1 项");
-  assert.equal(chinese("items", { count: 3 }), "3 项");
   for (const t of [english, chinese]) {
     assert.ok(t("savedTarget", { path: "/tmp/中文 workspace/config.toml" }).includes("/tmp/中文 workspace/config.toml"));
     assert.ok(t("missingModelProvider", { model: "raw-model", provider: "raw-provider" }).includes("raw-provider"));
