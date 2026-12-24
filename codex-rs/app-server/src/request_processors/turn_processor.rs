@@ -842,14 +842,19 @@ impl TurnRequestProcessor {
             ),
         };
         if waited {
-            let thread_state = self.thread_state_manager.thread_state(thread_id).await;
-            if *resume_guard
-                || thread_state
+            let has_started_turn = match self
+                .thread_state_manager
+                .existing_thread_state(thread_id)
+                .await
+            {
+                Some(thread_state) => thread_state
                     .lock()
                     .await
                     .active_in_progress_turn_snapshot()
-                    .is_some_and(|turn| turn.started_at.is_some())
-            {
+                    .is_some_and(|turn| turn.started_at.is_some()),
+                None => false,
+            };
+            if *resume_guard || has_started_turn {
                 return Err(invalid_request(
                     "a turn started while waiting for thread resume",
                 ));
@@ -1243,7 +1248,6 @@ impl TurnRequestProcessor {
         // Record turn interrupts so we can reply when TurnAborted arrives. Startup
         // interrupts do not have a turn and are acknowledged after submission.
         if !is_startup_interrupt {
-            let thread_state = self.thread_state_manager.thread_state(thread_uuid).await;
             let is_running = matches!(
                 self.thread_lifecycle_runtime
                     .live_thread_agent_status(thread_uuid)
@@ -1256,6 +1260,18 @@ impl TurnRequestProcessor {
                     })?,
                 AgentStatus::Running
             );
+            // Observation-only threads must not allocate a state entry: only a
+            // running thread without an existing entry (a legitimate interrupt
+            // target) creates one to park the pending reply.
+            let thread_state = match self
+                .thread_state_manager
+                .existing_thread_state(thread_uuid)
+                .await
+            {
+                Some(thread_state) => thread_state,
+                None if is_running => self.thread_state_manager.thread_state(thread_uuid).await,
+                None => return Err(invalid_request("no active turn to interrupt")),
+            };
             {
                 let mut thread_state = thread_state.lock().await;
                 if let Some(active_turn) = thread_state.active_turn_snapshot() {
@@ -1293,21 +1309,31 @@ impl TurnRequestProcessor {
             Ok(_) => Ok(None),
             Err(ProtocolErr::ThreadNotFound(thread_id)) => {
                 if !is_startup_interrupt {
-                    let thread_state = self.thread_state_manager.thread_state(thread_uuid).await;
-                    let mut thread_state = thread_state.lock().await;
-                    thread_state
-                        .pending_interrupts
-                        .retain(|pending_request_id| pending_request_id != request_id);
+                    if let Some(thread_state) = self
+                        .thread_state_manager
+                        .existing_thread_state(thread_uuid)
+                        .await
+                    {
+                        let mut thread_state = thread_state.lock().await;
+                        thread_state
+                            .pending_interrupts
+                            .retain(|pending_request_id| pending_request_id != request_id);
+                    }
                 }
                 Err(thread_not_found_error(thread_id))
             }
             Err(err) => {
                 if !is_startup_interrupt {
-                    let thread_state = self.thread_state_manager.thread_state(thread_uuid).await;
-                    let mut thread_state = thread_state.lock().await;
-                    thread_state
-                        .pending_interrupts
-                        .retain(|pending_request_id| pending_request_id != request_id);
+                    if let Some(thread_state) = self
+                        .thread_state_manager
+                        .existing_thread_state(thread_uuid)
+                        .await
+                    {
+                        let mut thread_state = thread_state.lock().await;
+                        thread_state
+                            .pending_interrupts
+                            .retain(|pending_request_id| pending_request_id != request_id);
+                    }
                 }
                 let interrupt_target = if is_startup_interrupt {
                     "startup"

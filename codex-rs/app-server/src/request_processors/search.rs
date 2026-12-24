@@ -8,6 +8,7 @@ use crate::error_code::invalid_request;
 use crate::fuzzy_file_search::FuzzyFileSearchSession;
 use crate::fuzzy_file_search::run_fuzzy_file_search;
 use crate::fuzzy_file_search::start_fuzzy_file_search_session;
+use crate::outgoing_message::ConnectionId;
 use crate::outgoing_message::OutgoingMessageSender;
 use app_server_protocol::FuzzyFileSearchParams;
 use app_server_protocol::FuzzyFileSearchResponse;
@@ -27,6 +28,7 @@ struct OneShotFuzzyFileSearch {
 }
 
 struct PreparedOneShotFuzzyFileSearch {
+    connection_id: ConnectionId,
     query: String,
     roots: Vec<String>,
     cancellation_token: Option<String>,
@@ -50,8 +52,8 @@ struct FuzzyFileSearchSessionStop {
 #[derive(Clone)]
 pub(crate) struct SearchRequestProcessor {
     outgoing: Arc<OutgoingMessageSender>,
-    pending_fuzzy_searches: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
-    fuzzy_search_sessions: Arc<Mutex<HashMap<String, FuzzyFileSearchSession>>>,
+    pending_fuzzy_searches: Arc<Mutex<HashMap<(ConnectionId, String), Arc<AtomicBool>>>>,
+    fuzzy_search_sessions: Arc<Mutex<HashMap<(ConnectionId, String), FuzzyFileSearchSession>>>,
 }
 
 impl SearchRequestProcessor {
@@ -65,10 +67,13 @@ impl SearchRequestProcessor {
 
     pub(crate) async fn fuzzy_file_search(
         &self,
+        connection_id: ConnectionId,
         params: FuzzyFileSearchParams,
     ) -> Result<FuzzyFileSearchResponse, JSONRPCErrorError> {
         let search = OneShotFuzzyFileSearch::from(params);
-        let prepared = self.prepare_one_shot_fuzzy_file_search(search).await;
+        let prepared = self
+            .prepare_one_shot_fuzzy_file_search(connection_id, search)
+            .await;
         let results = self.run_one_shot_fuzzy_file_search(&prepared).await;
         self.cleanup_one_shot_fuzzy_file_search(prepared).await;
 
@@ -77,6 +82,7 @@ impl SearchRequestProcessor {
 
     pub(crate) async fn fuzzy_file_search_session_start_response(
         &self,
+        connection_id: ConnectionId,
         params: FuzzyFileSearchSessionStartParams,
     ) -> Result<FuzzyFileSearchSessionStartResponse, JSONRPCErrorError> {
         let start = FuzzyFileSearchSessionStart::try_from(params)?;
@@ -84,16 +90,20 @@ impl SearchRequestProcessor {
         self.fuzzy_search_sessions
             .lock()
             .await
-            .insert(start.session_id, session);
+            .insert((connection_id, start.session_id), session);
         Ok(FuzzyFileSearchSessionStartResponse {})
     }
 
     pub(crate) async fn fuzzy_file_search_session_update_response(
         &self,
+        connection_id: ConnectionId,
         params: FuzzyFileSearchSessionUpdateParams,
     ) -> Result<FuzzyFileSearchSessionUpdateResponse, JSONRPCErrorError> {
         let update = FuzzyFileSearchSessionUpdate::from(params);
-        if !self.apply_fuzzy_file_search_session_update(&update).await {
+        if !self
+            .apply_fuzzy_file_search_session_update(connection_id, &update)
+            .await
+        {
             return Err(invalid_request(format!(
                 "fuzzy file search session not found: {}",
                 update.session_id
@@ -105,32 +115,52 @@ impl SearchRequestProcessor {
 
     pub(crate) async fn fuzzy_file_search_session_stop(
         &self,
+        connection_id: ConnectionId,
         params: FuzzyFileSearchSessionStopParams,
     ) -> Result<FuzzyFileSearchSessionStopResponse, JSONRPCErrorError> {
         let stop = FuzzyFileSearchSessionStop::from(params);
-        self.stop_fuzzy_file_search_session(stop).await;
+        self.stop_fuzzy_file_search_session(connection_id, stop)
+            .await;
 
         Ok(FuzzyFileSearchSessionStopResponse {})
     }
 
+    /// Drop everything a closed connection created: streaming search sessions
+    /// (each owns worker threads) and pending one-shot cancellation flags.
+    /// Without this a client that disconnects without stopping leaks them for
+    /// the lifetime of the process.
+    pub(crate) async fn connection_closed(&self, connection_id: ConnectionId) {
+        self.fuzzy_search_sessions
+            .lock()
+            .await
+            .retain(|(owner, _), _| *owner != connection_id);
+        self.pending_fuzzy_searches
+            .lock()
+            .await
+            .retain(|(owner, _), _| *owner != connection_id);
+    }
+
     async fn prepare_one_shot_fuzzy_file_search(
         &self,
+        connection_id: ConnectionId,
         search: OneShotFuzzyFileSearch,
     ) -> PreparedOneShotFuzzyFileSearch {
         let cancel_flag = match search.cancellation_token.clone() {
             Some(token) => {
                 let mut pending_fuzzy_searches = self.pending_fuzzy_searches.lock().await;
-                if let Some(existing) = pending_fuzzy_searches.get(&token) {
+                let key = (connection_id, token.clone());
+                if let Some(existing) = pending_fuzzy_searches.get(&key) {
                     existing.store(true, Ordering::Relaxed);
                 }
                 let flag = Arc::new(AtomicBool::new(false));
-                pending_fuzzy_searches.insert(token, flag.clone());
+                pending_fuzzy_searches.insert(key, flag.clone());
                 flag
             }
             None => Arc::new(AtomicBool::new(false)),
         };
 
         PreparedOneShotFuzzyFileSearch {
+            connection_id,
             query: search.query,
             roots: search.roots,
             cancellation_token: search.cancellation_token,
@@ -158,10 +188,11 @@ impl SearchRequestProcessor {
     async fn cleanup_one_shot_fuzzy_file_search(&self, search: PreparedOneShotFuzzyFileSearch) {
         if let Some(token) = search.cancellation_token {
             let mut pending_fuzzy_searches = self.pending_fuzzy_searches.lock().await;
-            if let Some(current_flag) = pending_fuzzy_searches.get(&token)
+            let key = (search.connection_id, token);
+            if let Some(current_flag) = pending_fuzzy_searches.get(&key)
                 && Arc::ptr_eq(current_flag, &search.cancel_flag)
             {
-                pending_fuzzy_searches.remove(&token);
+                pending_fuzzy_searches.remove(&key);
             }
         }
     }
@@ -180,10 +211,11 @@ impl SearchRequestProcessor {
 
     async fn apply_fuzzy_file_search_session_update(
         &self,
+        connection_id: ConnectionId,
         update: &FuzzyFileSearchSessionUpdate,
     ) -> bool {
         let sessions = self.fuzzy_search_sessions.lock().await;
-        if let Some(session) = sessions.get(&update.session_id) {
+        if let Some(session) = sessions.get(&(connection_id, update.session_id.clone())) {
             session.update_query(update.query.clone());
             true
         } else {
@@ -191,11 +223,15 @@ impl SearchRequestProcessor {
         }
     }
 
-    async fn stop_fuzzy_file_search_session(&self, stop: FuzzyFileSearchSessionStop) {
+    async fn stop_fuzzy_file_search_session(
+        &self,
+        connection_id: ConnectionId,
+        stop: FuzzyFileSearchSessionStop,
+    ) {
         self.fuzzy_search_sessions
             .lock()
             .await
-            .remove(&stop.session_id);
+            .remove(&(connection_id, stop.session_id));
     }
 }
 
@@ -237,5 +273,122 @@ impl From<FuzzyFileSearchSessionStopParams> for FuzzyFileSearchSessionStop {
     fn from(params: FuzzyFileSearchSessionStopParams) -> Self {
         let FuzzyFileSearchSessionStopParams { session_id } = params;
         Self { session_id }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::outgoing_message::OutgoingEnvelope;
+    use tokio::sync::mpsc;
+
+    fn processor() -> SearchRequestProcessor {
+        let (tx, _rx) = mpsc::channel::<OutgoingEnvelope>(8);
+        SearchRequestProcessor::new(Arc::new(OutgoingMessageSender::new(
+            tx,
+            analytics::AnalyticsEventsClient::disabled(),
+        )))
+    }
+
+    fn roots(dir: &tempfile::TempDir) -> Vec<String> {
+        vec![dir.path().to_string_lossy().to_string()]
+    }
+
+    #[tokio::test]
+    async fn fuzzy_search_sessions_are_scoped_per_connection() {
+        let processor = processor();
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let params = |session_id: &str| FuzzyFileSearchSessionStartParams {
+            session_id: session_id.to_string(),
+            roots: roots(&dir),
+        };
+
+        processor
+            .fuzzy_file_search_session_start_response(ConnectionId(1), params("shared"))
+            .await
+            .expect("start on connection 1");
+        processor
+            .fuzzy_file_search_session_start_response(ConnectionId(2), params("shared"))
+            .await
+            .expect("start on connection 2");
+        assert_eq!(processor.fuzzy_search_sessions.lock().await.len(), 2);
+
+        // Stopping connection 1's session must not remove connection 2's.
+        processor
+            .fuzzy_file_search_session_stop(
+                ConnectionId(1),
+                FuzzyFileSearchSessionStopParams {
+                    session_id: "shared".to_string(),
+                },
+            )
+            .await
+            .expect("stop on connection 1");
+        assert_eq!(processor.fuzzy_search_sessions.lock().await.len(), 1);
+        processor
+            .fuzzy_file_search_session_update_response(
+                ConnectionId(2),
+                FuzzyFileSearchSessionUpdateParams {
+                    session_id: "shared".to_string(),
+                    query: "abc".to_string(),
+                },
+            )
+            .await
+            .expect("connection 2 session must survive connection 1's stop");
+        // Connection 1 can no longer touch connection 2's session.
+        assert!(
+            processor
+                .fuzzy_file_search_session_update_response(
+                    ConnectionId(1),
+                    FuzzyFileSearchSessionUpdateParams {
+                        session_id: "shared".to_string(),
+                        query: "abc".to_string(),
+                    },
+                )
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn connection_closed_drops_search_sessions_and_pending_flags() {
+        let processor = processor();
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        processor
+            .fuzzy_file_search_session_start_response(
+                ConnectionId(1),
+                FuzzyFileSearchSessionStartParams {
+                    session_id: "s1".to_string(),
+                    roots: roots(&dir),
+                },
+            )
+            .await
+            .expect("start");
+        processor
+            .pending_fuzzy_searches
+            .lock()
+            .await
+            .insert((ConnectionId(1), "token".to_string()), Arc::new(AtomicBool::new(false)));
+        processor
+            .pending_fuzzy_searches
+            .lock()
+            .await
+            .insert((ConnectionId(2), "token".to_string()), Arc::new(AtomicBool::new(false)));
+
+        processor.connection_closed(ConnectionId(1)).await;
+
+        assert!(processor.fuzzy_search_sessions.lock().await.is_empty());
+        assert_eq!(processor.pending_fuzzy_searches.lock().await.len(), 1);
+        assert!(
+            processor
+                .fuzzy_file_search_session_update_response(
+                    ConnectionId(1),
+                    FuzzyFileSearchSessionUpdateParams {
+                        session_id: "s1".to_string(),
+                        query: "abc".to_string(),
+                    },
+                )
+                .await
+                .is_err()
+        );
     }
 }

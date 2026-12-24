@@ -1909,7 +1909,29 @@ impl ThreadRequestProcessor {
             return Err(invalid_request("thread name must not be empty"));
         };
         let _thread_lifecycle_guard = self.thread_lifecycle_locks.acquire(thread_id).await;
-        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let Some(thread_state) = self
+            .thread_state_manager
+            .existing_thread_state(thread_id)
+            .await
+        else {
+            // No entry means no listener state to reconcile; persist, reply and
+            // broadcast without allocating one for an unknown thread.
+            let response = self
+                .thread_set_name_response_inner(thread_id, name.clone())
+                .await?;
+            self.outgoing
+                .send_response(request_id.clone(), response)
+                .await;
+            self.outgoing
+                .send_server_notification(ServerNotification::ThreadNameUpdated(
+                    ThreadNameUpdatedNotification {
+                        thread_id: thread_id.to_string(),
+                        thread_name: Some(name),
+                    },
+                ))
+                .await;
+            return Ok(None);
+        };
         let mut thread_state = thread_state.lock().await;
         let response = self
             .thread_set_name_response_inner(thread_id, name.clone())

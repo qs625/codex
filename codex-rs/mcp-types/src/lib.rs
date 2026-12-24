@@ -63,6 +63,7 @@ pub use tool_approval_templates::render_mcp_tool_approval_template;
 pub use tool_call::MCP_RESULT_TELEMETRY_SERVER_USER_FLOW_SPAN_ATTR;
 pub use tool_call::MCP_RESULT_TELEMETRY_TARGET_ID_MAX_CHARS;
 pub use tool_call::MCP_RESULT_TELEMETRY_TARGET_ID_SPAN_ATTR;
+pub use tool_call::MCP_TOOL_ORIGINAL_META_KEY;
 pub use tool_call::MCP_TOOL_THREAD_ID_META_KEY;
 pub use tool_call::mcp_app_resource_uri_from_tool_meta;
 pub use tool_call::mcp_tool_call_result_span_telemetry;

@@ -4832,6 +4832,76 @@ mod thread_processor_behavior_tests {
     }
 
     #[tokio::test]
+    async fn unknown_thread_rollback_does_not_allocate_thread_state_entry() -> Result<()> {
+        let manager = ThreadStateManager::new();
+        let thread_id = ThreadId::from_string("11111111-1111-4111-8111-111111111111")?;
+
+        assert!(manager.existing_thread_state(thread_id).await.is_none());
+        // The read/validate path used by rollback must not allocate an entry.
+        assert_eq!(manager.subscribed_connection_ids(thread_id).await, Vec::new());
+        assert!(manager.existing_thread_state(thread_id).await.is_none());
+        assert_eq!(manager.thread_entry_count().await, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn unsubscribe_reclaims_empty_thread_entry() -> Result<()> {
+        let manager = ThreadStateManager::new();
+        let thread_id = ThreadId::from_string("ad7f0408-99b8-4f6e-a46f-bd0eec433370")?;
+        let connection = ConnectionId(1);
+        manager
+            .connection_initialized(connection, ConnectionCapabilities::default())
+            .await;
+        manager
+            .try_ensure_connection_subscribed(thread_id, connection)
+            .await
+            .expect("connection should be live");
+        assert_eq!(manager.thread_entry_count().await, 1);
+
+        assert!(
+            manager
+                .unsubscribe_connection_from_thread(thread_id, connection)
+                .await
+        );
+        assert!(manager.existing_thread_state(thread_id).await.is_none());
+        assert_eq!(manager.thread_entry_count().await, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn thread_entry_with_live_listener_is_not_reclaimed() -> Result<()> {
+        let manager = ThreadStateManager::new();
+        let thread_id = ThreadId::from_string("ad7f0408-99b8-4f6e-a46f-bd0eec433370")?;
+        let connection = ConnectionId(1);
+        manager
+            .connection_initialized(connection, ConnectionCapabilities::default())
+            .await;
+        manager
+            .try_ensure_connection_subscribed(thread_id, connection)
+            .await
+            .expect("connection should be live");
+        let (cancel_tx, _cancel_rx) = oneshot::channel();
+        {
+            let state = manager.thread_state(thread_id).await;
+            state
+                .lock()
+                .await
+                .set_listener(
+                    cancel_tx,
+                    protocol::SessionId::new(),
+                    Default::default(),
+                );
+        }
+        manager
+            .unsubscribe_connection_from_thread(thread_id, connection)
+            .await;
+
+        // The listener still owns the entry and its has-connections watcher.
+        assert!(manager.existing_thread_state(thread_id).await.is_some());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn first_attestation_capable_connection_for_thread_only_uses_thread_subscribers()
     -> Result<()> {
         let manager = ThreadStateManager::new();

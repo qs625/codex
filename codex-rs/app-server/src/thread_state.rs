@@ -918,7 +918,49 @@ impl ThreadStateManager {
             }
         };
 
+        self.try_reclaim_thread_entry(thread_id).await;
+
         true
+    }
+
+    /// Drop a thread entry once nobody can observe it any more: no subscribed
+    /// connections, no listener (which also owns the `has_connections` watcher),
+    /// and no remaining watcher receivers. Entries are created lazily by
+    /// subscriptions and listeners; read-only paths must not leave one behind.
+    pub(crate) async fn try_reclaim_thread_entry(&self, thread_id: ThreadId) {
+        let thread_state = {
+            let state = self.state.lock().await;
+            let Some(entry) = state.threads.get(&thread_id) else {
+                return;
+            };
+            if !entry.connection_ids.is_empty()
+                || entry.has_connections_watcher.receiver_count() != 0
+            {
+                return;
+            }
+            Arc::clone(&entry.state)
+        };
+        if thread_state.lock().await.cancel_tx.is_some() {
+            return;
+        }
+        let mut state = self.state.lock().await;
+        let should_remove = state.threads.get(&thread_id).is_some_and(|entry| {
+            entry.connection_ids.is_empty()
+                && entry.has_connections_watcher.receiver_count() == 0
+                && Arc::ptr_eq(&entry.state, &thread_state)
+        });
+        if should_remove {
+            state.threads.remove(&thread_id);
+            state.thread_ids_by_connection.retain(|_, thread_ids| {
+                thread_ids.remove(&thread_id);
+                !thread_ids.is_empty()
+            });
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn thread_entry_count(&self) -> usize {
+        self.state.lock().await.threads.len()
     }
 
     #[cfg(test)]
@@ -984,7 +1026,7 @@ impl ThreadStateManager {
     }
 
     pub(crate) async fn remove_connection(&self, connection_id: ConnectionId) -> Vec<ThreadId> {
-        {
+        let thread_ids = {
             let mut state = self.state.lock().await;
             state.live_connections.remove(&connection_id);
             if state
@@ -1012,7 +1054,13 @@ impl ThreadStateManager {
                         .is_some_and(|thread_entry| thread_entry.connection_ids.is_empty())
                 })
                 .collect::<Vec<_>>()
+        };
+
+        for thread_id in &thread_ids {
+            self.try_reclaim_thread_entry(*thread_id).await;
         }
+
+        thread_ids
     }
 
     pub(crate) async fn subscribe_to_has_connections(

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::io;
 
-const MCP_TOOL_THREAD_ID_META_KEY: &str = "threadId";
+use mcp_types::with_mcp_tool_call_thread_id_meta;
 
 struct McpRuntimeRequestContext {
     config: Config,
@@ -619,30 +619,6 @@ async fn ensure_thread_mcp_runtime_available(
     Err(thread_not_found_error(thread_id))
 }
 
-fn with_mcp_tool_call_thread_id_meta(
-    meta: Option<serde_json::Value>,
-    thread_id: &str,
-) -> Option<serde_json::Value> {
-    match meta {
-        Some(serde_json::Value::Object(mut map)) => {
-            map.insert(
-                MCP_TOOL_THREAD_ID_META_KEY.to_string(),
-                serde_json::Value::String(thread_id.to_string()),
-            );
-            Some(serde_json::Value::Object(map))
-        }
-        None => {
-            let mut map = serde_json::Map::new();
-            map.insert(
-                MCP_TOOL_THREAD_ID_META_KEY.to_string(),
-                serde_json::Value::String(thread_id.to_string()),
-            );
-            Some(serde_json::Value::Object(map))
-        }
-        other => other,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -894,5 +870,127 @@ mod tests {
                 async move { Err(protocol::error::ProtocolErr::ThreadNotFound(thread_id).into()) },
             )
         }
+    }
+
+    #[tokio::test]
+    async fn call_mcp_server_tool_injects_thread_id_for_non_object_meta() {
+        use crate::outgoing_message::{OutgoingEnvelope, OutgoingMessage};
+        use app_server_protocol::RequestId;
+        use std::sync::Mutex as StdMutex;
+
+        struct RecordingRuntime {
+            meta: StdMutex<Option<Option<serde_json::Value>>>,
+        }
+        impl McpRefreshRuntime for RecordingRuntime {
+            fn configured_mcp_servers<'a>(
+                &'a self,
+                _config: &'a Config,
+            ) -> BoxFuture<'a, HashMap<String, McpServerConfig>> {
+                Box::pin(async { HashMap::new() })
+            }
+        }
+        impl McpProcessorRuntime for RecordingRuntime {
+            fn queue_strict_mcp_refresh(
+                self: Arc<Self>,
+                _config_manager: ConfigManager,
+            ) -> BoxFuture<'static, io::Result<()>> {
+                Box::pin(async { Ok(()) })
+            }
+
+            fn mcp_config<'a>(&'a self, _config: &'a Config) -> BoxFuture<'a, mcp_types::McpConfig> {
+                Box::pin(async { unreachable!("not used by tool-call meta test") })
+            }
+
+            fn is_thread_mcp_runtime_available(&self, _thread_id: ThreadId) -> BoxFuture<'_, bool> {
+                Box::pin(async { true })
+            }
+
+            fn read_thread_mcp_resource<'a>(
+                &'a self,
+                _thread_id: ThreadId,
+                _server: &'a str,
+                _uri: &'a str,
+            ) -> BoxFuture<'a, anyhow::Result<serde_json::Value>> {
+                Box::pin(async { Ok(serde_json::Value::Null) })
+            }
+
+            fn call_thread_mcp_tool<'a>(
+                &'a self,
+                _thread_id: ThreadId,
+                _server: &'a str,
+                _tool: &'a str,
+                _arguments: Option<serde_json::Value>,
+                meta: Option<serde_json::Value>,
+            ) -> BoxFuture<'a, anyhow::Result<CallToolResult>> {
+                *self.meta.lock().expect("meta lock") = Some(meta);
+                Box::pin(async {
+                    Ok(CallToolResult {
+                        content: Vec::new(),
+                        structured_content: None,
+                        is_error: None,
+                        meta: None,
+                    })
+                })
+            }
+        }
+
+        let home = tempfile::TempDir::new().expect("temporary home");
+        let thread_id = ThreadId::new();
+        let runtime = Arc::new(RecordingRuntime {
+            meta: StdMutex::new(None),
+        });
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+        let processor = McpRequestProcessor::new(
+            AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy")),
+            runtime.clone(),
+            Arc::new(OutgoingMessageSender::new(
+                tx,
+                analytics::AnalyticsEventsClient::disabled(),
+            )),
+            ConfigManager::without_managed_config_for_tests(home.path().to_path_buf()),
+            Arc::new(EnvironmentManager::default_for_tests()),
+        );
+        let request_id = ConnectionRequestId {
+            connection_id: crate::outgoing_message::ConnectionId(7),
+            request_id: RequestId::Integer(9),
+        };
+        processor
+            .call_mcp_server_tool(
+                &request_id,
+                McpServerToolCallParams {
+                    thread_id: thread_id.to_string(),
+                    server: "server".to_string(),
+                    tool: "tool".to_string(),
+                    arguments: None,
+                    meta: Some(serde_json::json!([1, 2, 3])),
+                },
+            )
+            .await
+            .expect("preflight succeeds");
+
+        let envelope = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("response delivered")
+            .expect("outgoing envelope");
+        assert!(matches!(
+            envelope,
+            OutgoingEnvelope::ToConnection {
+                message: OutgoingMessage::Response(_),
+                ..
+            }
+        ));
+        let recorded = runtime
+            .meta
+            .lock()
+            .expect("meta lock")
+            .clone()
+            .expect("tool call recorded");
+        assert_eq!(
+            recorded,
+            Some(serde_json::json!({
+                mcp_types::MCP_TOOL_ORIGINAL_META_KEY: [1, 2, 3],
+                mcp_types::MCP_TOOL_THREAD_ID_META_KEY: thread_id.to_string(),
+            }))
+        );
     }
 }

@@ -902,10 +902,15 @@ impl ThreadRequestProcessor {
                 app_server_client_version,
             )
             .await?;
-            let thread_state = self
+            let Some(thread_state) = self
                 .thread_state_manager
-                .thread_state(existing_thread_id)
-                .await;
+                .existing_thread_state(existing_thread_id)
+                .await
+            else {
+                return Err(internal_error(format!(
+                    "failed to enqueue running thread resume for thread {existing_thread_id}: thread listener is not running"
+                )));
+            };
             let history_items = super::listing::materialize_display_items(
                 display_snapshot.items.clone(),
             );

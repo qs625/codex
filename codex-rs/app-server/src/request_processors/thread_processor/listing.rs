@@ -1015,14 +1015,23 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
     ) -> Option<Turn> {
-        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let thread_state = self
+            .thread_state_manager
+            .existing_thread_state(thread_id)
+            .await?;
         let state = thread_state.lock().await;
         state.active_in_progress_turn_snapshot()
     }
 
     /// Reports whether an in-progress turn exists without cloning its payload.
     pub(super) async fn has_active_in_progress_turn(&self, thread_id: ThreadId) -> bool {
-        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let Some(thread_state) = self
+            .thread_state_manager
+            .existing_thread_state(thread_id)
+            .await
+        else {
+            return false;
+        };
         let state = thread_state.lock().await;
         state.has_active_in_progress_turn()
     }
@@ -2042,9 +2051,10 @@ async fn restart_recovery_row_verdict<'a>(
         return verdict("watch_mismatch", true, cache_hit);
     }
     let active_turn = {
-        let thread_state = thread_state_manager.thread_state(thread_id).await;
-        let state = thread_state.lock().await;
-        state.active_in_progress_turn_snapshot()
+        match thread_state_manager.existing_thread_state(thread_id).await {
+            Some(thread_state) => thread_state.lock().await.active_in_progress_turn_snapshot(),
+            None => None,
+        }
     };
     if active_turn.is_some_and(|turn| turn.started_at.is_some()) {
         return verdict("active_turn", true, cache_hit);

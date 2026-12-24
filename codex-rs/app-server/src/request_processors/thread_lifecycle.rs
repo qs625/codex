@@ -299,6 +299,10 @@ pub(super) async fn ensure_listener_task_running(
     )
     .await
     else {
+        listener_task_context
+            .thread_state_manager
+            .try_reclaim_thread_entry(conversation_id)
+            .await;
         return Err(thread_closing_error(conversation_id));
     };
     let skill_watch_paths = match listener_task_context
@@ -318,16 +322,22 @@ pub(super) async fn ensure_listener_task_running(
     let watch_registration = listener_task_context
         .skills_watcher
         .register_thread_skill_watch_paths(conversation_id, skill_watch_paths);
-    let session_id = listener_task_context
+    let session_id = match listener_task_context
         .live_thread_inspection
         .live_thread_info(conversation_id)
         .await
-        .map_err(|err| {
-            internal_error(format!(
+    {
+        Ok(info) => info.session_id,
+        Err(err) => {
+            listener_task_context
+                .thread_state_manager
+                .try_reclaim_thread_entry(conversation_id)
+                .await;
+            return Err(internal_error(format!(
                 "failed to read live thread info for listener {conversation_id}: {err}"
-            ))
-        })?
-        .session_id;
+            )));
+        }
+    };
     let projected_thread_name = match listener_task_context
         .live_thread_presentation
         .live_thread_name(conversation_id)
@@ -540,6 +550,15 @@ pub(super) async fn ensure_listener_task_running(
         if thread_state.listener_generation == listener_generation {
             thread_state.clear_listener();
         }
+        drop(thread_state);
+        // `UnloadingState` holds a `has_connections` receiver; drop it before
+        // asking the manager whether the entry is still observed.
+        drop(unloading_state);
+        // A listener is the last owner of a thread entry once its connections
+        // are gone; release it so idle or aborted threads do not pin entries.
+        thread_state_manager
+            .try_reclaim_thread_entry(conversation_id)
+            .await;
     });
     Ok(())
 }
