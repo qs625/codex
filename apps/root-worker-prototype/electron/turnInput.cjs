@@ -135,7 +135,11 @@ function normalizeConversationAnnotation(annotation, threadId) {
               role: selection?.descriptor?.role ?? null,
               label: selection?.descriptor?.label ?? null,
               textExcerpt: selection?.descriptor?.textExcerpt ?? null,
-              ancestryHints: (selection?.descriptor?.ancestryHints ?? []).slice(0, 5),
+              ancestryHints: boundedStringList(
+                selection?.descriptor?.ancestryHints,
+                5,
+                320,
+              ),
             },
           },
     )
@@ -175,6 +179,12 @@ function normalizeConversationAnnotation(annotation, threadId) {
 
 function boundedString(value, maxLength) {
   return typeof value === "string" ? value.slice(0, maxLength) : "";
+}
+
+function boundedStringList(value, maxItems, maxLength) {
+  return Array.isArray(value)
+    ? value.slice(0, maxItems).map((item) => boundedString(item, maxLength))
+    : [];
 }
 
 // Inter-agent envelope operations, serialized snake_case to match the

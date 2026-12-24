@@ -7,6 +7,8 @@ function withDefaultThreadFeatures(params = {}) {
     ...params,
     config: {
       ...(params.config ?? {}),
+      // Intentionally forced on, not defaulted: Morpheus always requires
+      // goals and unified_exec, so an explicit `false` is overridden.
       features: {
         ...readObject(params.config?.features),
         goals: true,

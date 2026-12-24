@@ -338,6 +338,19 @@ test("languageFromPath preserves Git diff preview language mapping", () => {
   assert.equal(languageFromPath("docs/guide.mdx"), "markdown");
   assert.equal(languageFromPath("config/settings.yaml"), "yaml");
   assert.equal(languageFromPath("assets/blob.bin"), "plaintext");
+  assert.equal(languageFromPath("src/App.jsx"), "javascript");
+  assert.equal(languageFromPath("README.markdown"), "markdown");
+  assert.equal(languageFromPath("scripts/setup.zsh"), "shell");
+  assert.equal(languageFromPath("scripts/setup.fish"), "shell");
+});
+
+test("languageFromPath requires a real extension and does not read extension-less names as languages", () => {
+  assert.equal(languageFromPath("rs"), "plaintext");
+  assert.equal(languageFromPath("go"), "plaintext");
+  assert.equal(languageFromPath("Makefile"), "plaintext");
+  assert.equal(languageFromPath("src/rs"), "plaintext");
+  assert.equal(languageFromPath("src/Makefile"), "plaintext");
+  assert.equal(languageFromPath("src/lib.rs"), "rust");
 });
 
 test("readGitFileDiff reads unstaged modified files from index to working tree", async (t) => {

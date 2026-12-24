@@ -18,12 +18,17 @@ function languageForFilePath(filePath) {
     case ".json":
       return "json";
     case ".md":
+    case ".mdx":
     case ".markdown":
       return "markdown";
     case ".css":
       return "css";
     case ".html":
       return "html";
+    case ".xml":
+      return "xml";
+    case ".py":
+      return "python";
     case ".yml":
     case ".yaml":
       return "yaml";

@@ -507,7 +507,9 @@ class AppServerClient extends EventEmitter {
   }
 
   sendRequest(method, params) {
-    return sharedSendRequest(this, method, params);
+    return sharedSendRequest(this, method, params, {
+      removePendingOnWriteError: true,
+    });
   }
 
   handleMessage(message) {

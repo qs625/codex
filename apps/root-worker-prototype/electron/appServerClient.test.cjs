@@ -916,6 +916,28 @@ test("app-server client restart rejects pending requests and starts a fresh chil
   );
 });
 
+test("app-server client drops the pending entry when write() throws", async () => {
+  const client = new AppServerClient({ autoStart: false });
+  await assert.rejects(
+    client.sendRequest("thread/read", { threadId: "t" }),
+    /app-server process is not running/,
+  );
+  assert.equal(client.pending.size, 0);
+
+  const child = new EventEmitter();
+  child.stdin = {
+    write() {
+      throw new Error("broken pipe");
+    },
+  };
+  client.child = child;
+  await assert.rejects(
+    client.sendRequest("thread/read", { threadId: "t" }),
+    /broken pipe/,
+  );
+  assert.equal(client.pending.size, 0);
+});
+
 test("app-server client stop rejects pending requests and terminates owned child", async () => {
   const child = new EventEmitter();
   child.pid = 11;

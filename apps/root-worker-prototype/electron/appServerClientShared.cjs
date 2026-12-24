@@ -9,8 +9,8 @@
 // - `write()` throws a plain Error locally and a typedConnectionError remotely.
 // - `resetReadyPromise` suppresses unhandled rejections only on the remote
 //   client (callers that never await `ready()`).
-// - `sendRequest` removes the pending entry when `write()` throws only on the
-//   remote client; the local client keeps its historical behaviour.
+// - `sendRequest` removes the pending entry when `write()` throws on both
+//   clients, so a failed write never leaves a dangling request in `pending`.
 
 function resetReadyPromise(client, { suppressUnhandled = false } = {}) {
   client.readyPromise = new Promise((resolve, reject) => {
