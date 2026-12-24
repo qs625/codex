@@ -498,6 +498,15 @@ const threadTransport = createThreadTransportRouter({
   localClient: appServerClient,
   registry: remoteThreadRegistry,
 });
+// True for a cloud thread the client has seen at any point, even if its socket
+// is closed right now. Kept above the terminal router wiring so terminal
+// routing stays the only consumer of the router's own transport checks.
+function isKnownCloudThread(threadId) {
+  return (
+    typeof threadTransport.isKnownRemoteThread === "function" &&
+    threadTransport.isKnownRemoteThread(threadId)
+  );
+}
 // Terminal panel RPCs route by thread the same way: a cloud thread's terminal
 // lives on its sandbox app-server, a local thread's on the local stdio one.
 // The thread transport owns the set of cloud thread ids seen so far.
@@ -1915,6 +1924,16 @@ ipcMain.handle("codex:listModels", async (_event, threadId) => {
     return threadTransport.request(threadId, "model/list", {
       includeHidden: false,
     });
+  }
+  // A cloud thread whose socket is not open right now must never fall back to
+  // the local catalog: its providers and credentials live in the sandbox. Fail
+  // loudly so the renderer retries instead of showing local models.
+  if (typeof threadId === "string" && threadId && isKnownCloudThread(threadId)) {
+    const error = new Error(
+      "the cloud thread is not connected; its model catalog is unavailable",
+    );
+    error.code = "remote_not_connected";
+    throw error;
   }
   await ensureDefaultWorkspace();
   return appServerClient.request("model/list", { includeHidden: false });

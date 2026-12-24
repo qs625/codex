@@ -456,7 +456,7 @@ test("run config controller owns the only renderer model catalog request", () =>
   assert.doesNotMatch(panelsSource, /\.listModels\(/);
   assert.match(
     controllerSource,
-    /applyModels\(normalizeModelListResponse\(response\)\)/,
+    /const models = normalizeModelListResponse\(response\);\s*applyModels\(models\);/,
   );
   assert.match(pickerSource, /ensureCurrentModelVisible\(\s*sharedModels,/);
   assert.match(

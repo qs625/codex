@@ -31,6 +31,7 @@ test("codex:listModels routes a connected cloud thread to its remote app-server 
   };
   const threadTransport = {
     isRemoteThread: (threadId) => threadId === "cloud-1",
+    isKnownRemoteThread: (threadId) => threadId === "cloud-1" || threadId === "cloud-closed",
     request: async (threadId, method, params) => {
       calls.push({ kind: "remote", threadId, method, params });
       return { data: [{ id: "remote-model" }] };
@@ -49,6 +50,8 @@ test("codex:listModels routes a connected cloud thread to its remote app-server 
   vm.runInNewContext(handlerSource, {
     ipcMain,
     threadTransport,
+    isKnownCloudThread: (threadId) =>
+      threadId === "cloud-1" || threadId === "cloud-closed",
     appServerClient,
     ensureDefaultWorkspace,
   });
@@ -80,6 +83,15 @@ test("codex:listModels routes a connected cloud thread to its remote app-server 
   await handler({}, "local-thread-1");
   assert.equal(ensured, 2);
   assert.equal(calls[2].kind, "local");
+
+  // A known cloud thread whose socket is closed must not borrow the local
+  // catalog: the caller gets a typed failure and can retry the connection.
+  await assert.rejects(
+    () => handler({}, "cloud-closed"),
+    (error) => error.code === "remote_not_connected",
+  );
+  assert.equal(ensured, 2, "a closed cloud thread never touches the local app-server");
+  assert.equal(calls.length, 3, "a closed cloud thread never issues a request");
 });
 
 test("preload listModels forwards the thread id (null when absent) to codex:listModels", async () => {
