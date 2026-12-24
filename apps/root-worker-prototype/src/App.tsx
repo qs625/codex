@@ -133,6 +133,7 @@ import {
   shouldRestoreProjectFilePreview,
 } from "./lib/filePreviewMemory";
 import {
+  checkComposerImageBatch,
   readImageBlob,
   revokeComposerImage,
 } from "./lib/images";
@@ -3113,17 +3114,36 @@ function App() {
     event.preventDefault();
 
     try {
-      const images = await Promise.all(
+      const settled = await Promise.allSettled(
         imageFiles.map((file, index) =>
           readImageBlob(file, file.name || `pasted-image-${index + 1}.png`),
         ),
       );
+      const images: ComposerImage[] = [];
+      let failed: PromiseRejectedResult | null = null;
+      for (const result of settled) {
+        if (result.status === "fulfilled") images.push(result.value);
+        else failed ??= result;
+      }
+      if (failed) {
+        for (const image of images) revokeComposerImage(image);
+        throw failed.reason;
+      }
+      try {
+        checkComposerImageBatch(
+          getComposerDraft(composerDraftsRef.current, selectedThreadId).images,
+          images,
+        );
+      } catch (batchError) {
+        for (const image of images) revokeComposerImage(image);
+        throw batchError;
+      }
       updateSelectedComposerDraft((draft) => ({
         ...draft,
         images: [...draft.images, ...images],
       }));
     } catch (loadError) {
-      setError(toErrorMessage(loadError));
+      setError(loadError instanceof UiError ? loadError : toErrorMessage(loadError));
     }
   }
 

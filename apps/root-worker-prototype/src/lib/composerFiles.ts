@@ -55,12 +55,31 @@ function checkTextSize(size: number, total: number, name: string) {
   }
 }
 
+function checkImageSize(size: number, count: number, total: number, name: string) {
+  const fileLimitMiB = policy.imageFileMaxBytes / 1048576;
+  const batchLimitMiB = policy.imageBatchMaxBytes / 1048576;
+  if (count + 1 > policy.maxImages) {
+    throw new UiError("Too many images attached. Remove some images or send them in smaller batches.",
+      () => getTranslator("composer")("imageCountTooMany"));
+  }
+  if (size > policy.imageFileMaxBytes) {
+    throw new UiError(`${name}: images must be ${fileLimitMiB} MiB or smaller. Remove it or select a smaller image.`,
+      () => getTranslator("composer")("imageTooLarge", { name }));
+  }
+  if (total + size > policy.imageBatchMaxBytes) {
+    throw new UiError(`Attached images exceed ${batchLimitMiB} MiB in total. Remove images or select smaller images.`,
+      () => getTranslator("composer")("imageBatchTooLarge"));
+  }
+}
+
 /** Reads only the captured submission's File objects; never updates a draft. */
 export async function readComposerFiles(
   files: readonly ComposerFile[],
 ): Promise<ComposerFilePayload[]> {
   const payload: ComposerFilePayload[] = [];
   let totalTextBytes = 0;
+  let totalImageBytes = 0;
+  let imageCount = 0;
   for (const { file, name } of files) {
     if (!name || name.length > policy.filenameMaxLength) {
       throw new UiError("The selected filename is invalid or too long. Remove it and select another file.",
@@ -72,14 +91,22 @@ export async function readComposerFiles(
       await file.slice(0, policy.headerBytes).arrayBuffer().catch(() => { throw readFailure(); }),
     );
     const isImage = imageMime(header) !== undefined;
-    if (!isImage) checkTextSize(file.size, totalTextBytes, name);
+    if (isImage) {
+      checkImageSize(file.size, imageCount, totalImageBytes, name);
+    } else {
+      checkTextSize(file.size, totalTextBytes, name);
+    }
     const bytes = await file.arrayBuffer().catch(() => { throw readFailure(); });
     if (bytes.byteLength !== file.size) {
       throw new UiError(`${name}: the file could not be read completely. Select it again.`,
         () => getTranslator("composer")("fileIncomplete", { name }));
     }
     // Recheck the actual bytes rather than trusting the metadata or thumbnail.
-    if (!imageMime(new Uint8Array(bytes))) {
+    if (imageMime(new Uint8Array(bytes))) {
+      checkImageSize(bytes.byteLength, imageCount, totalImageBytes, name);
+      imageCount += 1;
+      totalImageBytes += bytes.byteLength;
+    } else {
       checkTextSize(bytes.byteLength, totalTextBytes, name);
       validateText(bytes, name);
       totalTextBytes += bytes.byteLength;
