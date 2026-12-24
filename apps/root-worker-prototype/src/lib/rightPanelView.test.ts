@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   readStoredRightPanelView,
+  resolveRightPanelCollapsed,
   resolveRightPanelTabClick,
   storeRightPanelView,
 } from "./rightPanelView";
@@ -116,4 +117,15 @@ test("resolveRightPanelTabClick switches inactive tabs and expands panel", () =>
     }),
     { nextView: "browser", nextCollapsed: false },
   );
+});
+
+
+test("resolveRightPanelCollapsed folds the panel while no thread is selected", () => {
+  assert.equal(resolveRightPanelCollapsed(false, false), true);
+  assert.equal(resolveRightPanelCollapsed(true, false), true);
+});
+
+test("resolveRightPanelCollapsed keeps the user's state for a selected thread", () => {
+  assert.equal(resolveRightPanelCollapsed(false, true), false);
+  assert.equal(resolveRightPanelCollapsed(true, true), true);
 });

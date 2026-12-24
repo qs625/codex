@@ -2721,7 +2721,7 @@ test("workspace Browser and Terminal tabs can be explicitly returned to the righ
   );
   assert.match(
     terminalPanelSource,
-    /!visibleTabs\.some\(\(tab\) => tab\.id === focusTerminalTabRequest\.tabId\)[\s\S]*return;[\s\S]*focusTerminalTabRequest\.tabId === state\.activeTabId[\s\S]*lastTerminalTabFocusRequestTokenRef\.current =[\s\S]*focusTerminalTabRequest\.token;[\s\S]*lastTerminalTabFocusRequestTokenRef\.current = focusTerminalTabRequest\.token;[\s\S]*\.selectTerminalTab\(focusTerminalTabRequest\.tabId\)[\s\S]*requestTerminalViewportFocus\(focusTerminalTabRequest\.tabId\)/,
+    /!visibleTabs\.some\(\(tab\) => tab\.id === focusTerminalTabRequest\.tabId\)[\s\S]*return;[\s\S]*focusTerminalTabRequest\.tabId === state\.activeTabId[\s\S]*lastTerminalTabFocusRequestTokenRef\.current =[\s\S]*focusTerminalTabRequest\.token;[\s\S]*lastTerminalTabFocusRequestTokenRef\.current = focusTerminalTabRequest\.token;[\s\S]*\.selectTerminalTab\(focusTerminalTabRequest\.tabId, currentThreadId\)[\s\S]*requestTerminalViewportFocus\(focusTerminalTabRequest\.tabId\)/,
   );
 });
 
@@ -4066,7 +4066,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   );
   assertMatches(terminalPanelSource, [
     /const \[terminalStateLoaded, setTerminalStateLoaded\] = useState\(false\)/,
-    /setTerminalStateLoaded\(false\)[\s\S]*getTerminalState\(thread\?\.id \?\? null\)[\s\S]*setTerminalStateLoaded\(true\)/,
+    /setTerminalStateLoaded\(false\)[\s\S]*getTerminalState\(currentThreadId\)[\s\S]*setTerminalStateLoaded\(true\)/,
     /useEffect\(\(\) => \{[\s\S]*isManagerVariant[\s\S]*!terminalStateLoaded[\s\S]*activeTerminalTabId != null[\s\S]*workspaceTerminalCreatePendingRef\.current[\s\S]*return;[\s\S]*createTerminal\(\{ bindWorkspaceTab: true \}\);/,
   ]);
   const browserSelectionSource = sourceSlice(
@@ -6887,5 +6887,25 @@ test("thread analysis places the task list between Goal and Context", () => {
   assert.match(
     stylesSource,
     /\.project-task-list-tabs\s*\{[\s\S]*border-radius: 10px;/,
+  );
+});
+
+
+test("right panel folds while no thread is selected and reuses the stored state for a thread", () => {
+  const { appSource } = readSources(["app"]);
+  assert.match(
+    appSource,
+    /const effectiveRightPanelCollapsed = resolveRightPanelCollapsed\([\s\S]*isRightPanelCollapsed,[\s\S]*selectedThread !== null,[\s\S]*\)/,
+  );
+  assert.match(appSource, /isCollapsed=\{effectiveRightPanelCollapsed\}/);
+  assert.match(
+    appSource,
+    /"--right-panel-width": `\$\{\s*effectiveRightPanelCollapsed\s*\? RIGHT_PANEL_COLLAPSED_WIDTH\s*: rightPanelWidth\s*\}px`/,
+  );
+  // The stored collapse flag is only toggled for an actual selected thread;
+  // the no-thread fold is derived, never persisted.
+  assert.match(
+    appSource,
+    /if \(effectiveRightPanelCollapsed && selectedThread !== null\) \{\s*setIsRightPanelCollapsed\(false\);/,
   );
 });

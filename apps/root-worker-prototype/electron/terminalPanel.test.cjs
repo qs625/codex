@@ -297,14 +297,14 @@ test("terminal routing caches before filtering panels and preserves global deliv
   assert.notEqual(requestEnd, -1);
   assert.match(routeSource, /cacheTerminalNotification\(notification\)/);
   assert.match(routeSource, /isTerminalRelevantNotification\(notification\)/);
-  assert.match(routeSource, /terminalPanelsByWindowId\.values\(\)/);
+  assert.match(routeSource, /terminalPanels\(\)/);
   assert.ok(
     routeSource.indexOf("cacheTerminalNotification(notification)") <
       routeSource.indexOf("isTerminalRelevantNotification(notification)"),
   );
   assert.ok(
     routeSource.indexOf("isTerminalRelevantNotification(notification)") <
-      routeSource.indexOf("terminalPanelsByWindowId.values()"),
+      routeSource.indexOf("terminalPanels()"),
   );
   assert.match(listenerSource, /normalizeNotification\(notification\)/);
   assert.match(listenerSource, /routeTerminalNotification/);

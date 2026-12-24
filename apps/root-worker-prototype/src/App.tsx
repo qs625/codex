@@ -144,6 +144,7 @@ import {
 } from "./lib/browserAnnotation";
 import {
   readStoredRightPanelView,
+  resolveRightPanelCollapsed,
   storeRightPanelView,
 } from "./lib/rightPanelView";
 import {
@@ -1097,6 +1098,12 @@ function App() {
     selectedThreadHintRef.current = resolved.hint;
     return resolved.thread;
   }, [selectedThreadId, threads]);
+  // Every right-panel view is bound to the selected thread; with no thread
+  // selected the panel folds to its rail and thread-scoped views stay hidden.
+  const effectiveRightPanelCollapsed = resolveRightPanelCollapsed(
+    isRightPanelCollapsed,
+    selectedThread !== null,
+  );
   const {
     availableSkills,
     refreshSkills: refreshAvailableSkills,
@@ -1466,7 +1473,7 @@ function App() {
     ensureDirectoryLoaded: ensureFileTreeDirectoryLoaded,
     toggleDirectory: handleToggleTreeDirectory,
   } = useFileTreeController({
-    collapsed: isRightPanelCollapsed,
+    collapsed: effectiveRightPanelCollapsed,
     cwd: selectedCloudThread ? null : (selectedThread?.cwd ?? null),
     formatError: toErrorMessage,
     previewActive: rightPanelView === "preview",
@@ -5488,12 +5495,12 @@ function App() {
           {
             "--sidebar-width": `${sidebarWidth}px`,
             "--right-panel-width": `${
-              isRightPanelCollapsed
+              effectiveRightPanelCollapsed
                 ? RIGHT_PANEL_COLLAPSED_WIDTH
                 : rightPanelWidth
             }px`,
             gridTemplateColumns: `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr) ${PANEL_RESIZER_WIDTH}px ${
-              isRightPanelCollapsed
+              effectiveRightPanelCollapsed
                 ? RIGHT_PANEL_COLLAPSED_WIDTH
                 : rightPanelWidth
             }px`,
@@ -6003,7 +6010,7 @@ function App() {
           role="separator"
           aria-label={t("resizeRight")}
           onPointerDown={(event) => {
-            if (isRightPanelCollapsed) {
+            if (effectiveRightPanelCollapsed && selectedThread !== null) {
               setIsRightPanelCollapsed(false);
             }
             beginResize(
@@ -6017,7 +6024,7 @@ function App() {
         <Suspense
           fallback={
             <aside
-              className={`right-panel ${isRightPanelCollapsed ? "collapsed" : ""}`}
+              className={`right-panel ${effectiveRightPanelCollapsed ? "collapsed" : ""}`}
             >
               <div className="right-panel-body">
                 <div className="right-panel-content">
@@ -6039,7 +6046,7 @@ function App() {
             onGitDiffPreviewChange={handleGitDiffPreviewChange}
             onFocusCommandMonitor={handleThreadAnalysisCommandFocus}
             availableSkillCount={availableSkills.length}
-            isCollapsed={isRightPanelCollapsed}
+            isCollapsed={effectiveRightPanelCollapsed}
             expandedTreeDirectories={expandedTreeDirectories}
             fileTreeEntriesByPath={fileTreeEntriesByPath}
             fileTreeErrorsByPath={fileTreeErrorsByPath}

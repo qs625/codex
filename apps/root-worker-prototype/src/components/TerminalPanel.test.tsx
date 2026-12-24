@@ -143,7 +143,8 @@ test("TerminalPanel publishes fitted size as thread preferred terminal size", ()
     source,
     "publishPreferredTerminalSize(next);",
   );
-  sourceIndex(source, ".resizeTerminal({ tabId: mountedTabId, size: next })");
+  sourceIndex(source, "tabId: mountedTabId,");
+  sourceIndex(source, ".resizeTerminal({");
   sourceIndex(source, "previousPreferred?.threadId !== threadId");
 
   assert.ok(
@@ -385,7 +386,7 @@ test("TerminalPanel focuses xterm only from explicit focus requests", () => {
   sourceIndex(
     source,
     "requestTerminalViewportFocus(tab.id);",
-    sourceIndex(source, ".selectTerminalTab(tab.id)"),
+    sourceIndex(source, ".selectTerminalTab(tab.id, currentThreadId)"),
   );
 
   assert.equal(
@@ -453,7 +454,7 @@ test("TerminalPanel terminal tabs are concrete workspace drag sources", () => {
   );
   assert.match(
     source,
-    /!isManagerVariant[\s\S]*!activeTerminalTabId[\s\S]*selectTerminalTab\(activeTerminalTabId\)/,
+    /!isManagerVariant[\s\S]*!activeTerminalTabId[\s\S]*selectTerminalTab\(activeTerminalTabId, currentThreadId\)/,
   );
 });
 
@@ -561,4 +562,25 @@ test("TerminalPanel localizes user shell labels and keeps model command titles",
   assert.match(managerSource, /\{tabTitle\(tab\)\}<\/span>/);
   assert.doesNotMatch(managerSource, /\{tab\.title\}<\/span>/);
   assert.match(source, /<h2 title=\{activeTab \? tabTitle\(activeTab\) : undefined\}>/);
+});
+
+
+test("TerminalPanel drops the previous thread's tabs while switching threads", () => {
+  const source = terminalPanelSource();
+  assert.match(source, /const currentThreadId = thread\?\.id \?\? null/);
+  assert.match(
+    source,
+    /setTerminalStateLoaded\(false\);[\s\S]*setState\(EMPTY_STATE\);[\s\S]*subscribeTerminalState/,
+  );
+  assert.match(
+    source,
+    /if \(!terminalEventMatchesThread\(event, currentThreadId\)\) \{\s*return;/,
+  );
+  assert.match(source, /getTerminalState\(currentThreadId\)/);
+  assert.match(source, /\}, \[currentThreadId\]\);/);
+  assert.match(source, /createTerminal\(\{[\s\S]*threadId: currentThreadId/);
+  assert.match(source, /selectTerminalTab\(tab\.id, currentThreadId\)/);
+  assert.match(source, /closeTerminalTab\([\s\S]*currentThreadId/);
+  assert.match(source, /writeTerminal\(\{[\s\S]*threadId: currentThreadId/);
+  assert.match(source, /resizeTerminal\(\{[\s\S]*threadId: currentThreadId/);
 });
