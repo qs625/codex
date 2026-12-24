@@ -1,7 +1,7 @@
 import { getTranslator, registerCatalog } from "../index";
 export const en = {
   title: "Init Context",
-  loading: "Loading current context",
+  loading: "Loading current context", sectionSelector: "Context section", section: "Section {{index}}",
   noCurrent: "No current Init Context",
   unavailable: "Current context unavailable",
   retryThread: "Retry current thread", noSections: "No context sections captured",
@@ -42,7 +42,7 @@ export const en = {
 } as const;
 export const zhCN = {
   title: "Init 上下文",
-  loading: "正在加载当前上下文",
+  loading: "正在加载当前上下文", sectionSelector: "上下文部分", section: "第 {{index}} 部分",
   noCurrent: "无当前 Init 上下文",
   unavailable: "当前上下文不可用",
   retryThread: "重试当前 Thread", noSections: "未捕获上下文部分",
