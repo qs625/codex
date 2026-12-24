@@ -322,10 +322,8 @@ function selectBrowserPanelTabs({
   const threadFilterActive = isManagerVariant && threadId !== undefined;
   const belongsToThread = (tab: BrowserPanelTabState) =>
     !threadFilterActive || (tab.threadId ?? null) === (threadId ?? null);
-  // Only detached tabs that belong to this thread's panel block its native
-  // view; another thread's workspace-owned tab is irrelevant here. Computed
-  // inside the single tab pass so indexed tab reads stay bounded.
-  let managerHasDetachedTabs = false;
+  const managerHasDetachedTabs =
+    isManagerVariant && detachedBrowserTabIdSet.size > 0;
   const renderedTabs: BrowserPanelTabState[] = [];
   const selectedBrowserTabId = isManagerVariant
     ? (managerSelectedBrowserTabId ?? activeTabId)
@@ -336,9 +334,6 @@ function selectBrowserPanelTabs({
   for (const tab of tabs) {
     const belongs = belongsToThread(tab);
     const detached = isManagerVariant && detachedBrowserTabIdSet.has(tab.id);
-    if (belongs && detached) {
-      managerHasDetachedTabs = true;
-    }
     const visible = belongs && !detached;
     if (tab.id === activeTabId && (!threadFilterActive || visible)) {
       normalizedActiveTab = tab;
@@ -1081,10 +1076,7 @@ export function BrowserPanel({
       nativeOverlayActive ||
       reviewImagePreview !== null ||
       resizing ||
-      managerNativeViewBlocked ||
-      // This thread has no tab of its own: never fall back to another
-      // thread's native view.
-      (isManagerVariant && activeTab == null);
+      managerNativeViewBlocked;
     const hideBrowserViewIfOwned = () => {
       const commandRevision = lastAppliedBrowserStateRevisionRef.current;
       void browserApi
