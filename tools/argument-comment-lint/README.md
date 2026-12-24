@@ -89,6 +89,10 @@ rustup toolchain install nightly-2025-09-18 \
 ```
 
 The checked-in DotSlash file lives at `tools/argument-comment-lint/argument-comment-lint`.
+It currently points at the prebuilt `rust-v0.117.0-alpha.2` release artifact; if
+you change the lint rules in this crate, the DotSlash artifact must be
+rebuilt and republished before `run-prebuilt-linter.py` (and the prebuilt
+runner) picks up the new behavior.
 `run-prebuilt-linter.py` resolves that file via `dotslash` and is the path used by
 targeted package runs such as `just argument-comment-lint -p app-server`.
 Repo-wide runs use the source-build path in `run.py` (it spawns `cargo dylint`
