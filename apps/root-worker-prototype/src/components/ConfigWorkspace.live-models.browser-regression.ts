@@ -51,7 +51,8 @@ test("Provider details list every provider's live catalog and fold configured en
     await firstRow.waitFor();
     assert.equal(await firstRow.getAttribute("data-provider"), "traex");
     assert.match(await firstRow.innerText(), /DeepSeek-V4\.1-Flash-1214/);
-    assert.match(await firstRow.innerText(), /Catalog/);
+    assert.equal(await firstRow.locator(".config-provider-badge").count(), 0);
+    assert.equal(await firstRow.getByText("Catalog", { exact: true }).count(), 0);
     assert.equal(await firstRow.getByText("Override", { exact: true }).count(), 0);
     // The catalog default is the input placeholder; the effective max sits
     // above the input and no hint line is rendered below it.
@@ -69,7 +70,8 @@ test("Provider details list every provider's live catalog and fold configured en
     const override = secondRows.filter({ hasText: "configured-override" });
     assert.equal(await override.count(), 1);
     assert.equal(await override.getByText("Override", { exact: true }).count(), 0);
-    assert.match(await override.innerText(), /Catalog/);
+    assert.equal(await override.locator(".config-provider-badge").count(), 0);
+    assert.equal(await override.getByText("Catalog", { exact: true }).count(), 0);
     assert.equal(await override.locator('input[type="number"]').inputValue(), "64000");
     assert.equal(await override.locator('input[type="number"]').getAttribute("placeholder"), "128K");
     // A catalog row whose default and max differ shows the max above the input.

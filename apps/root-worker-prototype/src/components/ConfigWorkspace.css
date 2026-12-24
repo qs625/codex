@@ -117,14 +117,13 @@
 /* Retries section (Provider detail, between base fields and Models). */
 .config-provider-retries { margin: 18px 0 16px; }
 .config-provider-retries .config-workspace-heading { padding: 8px 0 6px; }
-.config-provider-pill { flex: 0 0 auto; font-size: 11px; color: #555; background: #fafbfc; border: 1px solid #e2e4e9; border-radius: 4px; padding: 1px 8px; }
 .config-provider-retry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
 .config-provider-retry-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .config-provider-retry-field > label { font-size: 12px; font-weight: 500; }
 .config-provider-retry-control { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .config-provider-retry-control input { max-width: 160px; }
-.config-provider-retry-field-full { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; align-items: center; }
-.config-provider-retry-field-full > label { white-space: nowrap; }
+.config-provider-retry-field-full { grid-column: 1 / -1; }
+.config-provider-retry-field-full .config-provider-retry-control input { max-width: none; }
 
 /* Models section (catalog + manual rows). */
 .config-provider-model-row { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) 28px; align-items: start; gap: 8px 12px; padding: 10px 0; margin: 0; border: 0; border-bottom: 1px solid #edf0f3; min-width: 0; }
@@ -136,8 +135,6 @@
 .config-provider-model-max { color: #667085; font-size: 11px; white-space: nowrap; }
 .config-provider-model-readonly { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 5px 9px; border: 1px solid #d3d9e3; border-radius: 4px; background: #fbfbfc; min-width: 0; }
 .config-provider-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.config-provider-badge { flex: 0 0 auto; font-size: 11px; font-weight: 500; }
-.config-provider-badge-catalog { color: #667085; }
 .config-provider-model-actions { display: flex; justify-content: flex-end; align-items: center; padding-top: 22px; }
 .config-provider-model-row-removed { opacity: .6; }
 .config-provider-models-more { margin: 6px 0 0; }
@@ -226,9 +223,6 @@ button.config-resource-select[aria-pressed="true"] { background: #eaf1ff; border
   .config-workspace-field { grid-template-columns: 116px minmax(0, 1fr); }
   .config-field-source { grid-column: 2; padding-top: 0; }
   .config-workspace-provider-editor > small { margin-left: 0; }
-  .config-provider-retry-field-full { grid-template-columns: minmax(0, 1fr); align-items: start; }
-  .config-provider-retry-field-full > label { padding-top: 0; }
-  .config-provider-retry-field-full .config-provider-retry-control input { max-width: none; }
   .config-provider-model-row { grid-template-columns: minmax(0, 1fr) 28px; }
   .config-provider-model-cell:nth-child(1) { grid-column: 1; grid-row: 1; }
   .config-provider-model-actions { grid-column: 2; grid-row: 1; padding-top: 22px; }
