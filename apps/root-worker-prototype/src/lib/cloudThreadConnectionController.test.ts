@@ -166,3 +166,71 @@ test("missing bridge methods fail typed instead of throwing", async () => {
   await controller.refreshStatus();
   await controller.disconnect("cloud-1");
 });
+
+test("a connect that resolves after logout is dropped instead of resurrecting the thread", async () => {
+  let resolveConnect: (value: { ok: boolean; threadId: string; connected: boolean }) => void =
+    () => {};
+  const pending = new Promise<{ ok: boolean; threadId: string; connected: boolean }>(
+    (resolve) => {
+      resolveConnect = resolve;
+    },
+  );
+  const { bridge } = fakeBridge({
+    connectCloudThread: async () => pending,
+  });
+  const { controller } = controllerWith(bridge);
+
+  const connectPromise = controller.connect("cloud-1");
+  // While the connect is in flight, the user logs out.
+  await controller.disconnectAll();
+  resolveConnect({ ok: true, threadId: "cloud-1", connected: true });
+
+  const outcome = await connectPromise;
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.code, "stale");
+  assert.deepEqual(controller.getSnapshot(), { connections: {}, threadIds: [] });
+  assert.equal(controller.connectionFor("cloud-1").status, "disconnected");
+});
+
+test("a connect failure that lands after logout does not repopulate connection state", async () => {
+  let resolveConnect: (value: { ok: boolean; code: string }) => void = () => {};
+  const pending = new Promise<{ ok: boolean; code: string }>((resolve) => {
+    resolveConnect = resolve;
+  });
+  const { bridge } = fakeBridge({ connectCloudThread: async () => pending });
+  const { controller } = controllerWith(bridge);
+
+  const connectPromise = controller.connect("cloud-1");
+  await controller.disconnectAll();
+  resolveConnect({ ok: false, code: "connect_failed" });
+
+  const outcome = await connectPromise;
+  assert.equal(outcome.code, "stale");
+  assert.deepEqual(controller.getSnapshot(), { connections: {}, threadIds: [] });
+});
+
+test("a disconnect that resolves after logout leaves the cleared state alone", async () => {
+  let resolveDisconnect: (value: { ok: boolean; threadId: string; disconnected: boolean }) => void =
+    () => {};
+  const pending = new Promise<{ ok: boolean; threadId: string; disconnected: boolean }>(
+    (resolve) => {
+      resolveDisconnect = resolve;
+    },
+  );
+  const { bridge } = fakeBridge({
+    disconnectCloudThread: async (threadId) => {
+      if (threadId === "cloud-1") return pending;
+      return { ok: true, threadId, disconnected: true };
+    },
+  });
+  const { controller } = controllerWith(bridge);
+  await controller.connect("cloud-1");
+  await controller.connect("cloud-2");
+
+  const disconnectPromise = controller.disconnect("cloud-1");
+  await controller.disconnectAll();
+  resolveDisconnect({ ok: true, threadId: "cloud-1", disconnected: true });
+  await disconnectPromise;
+
+  assert.deepEqual(controller.getSnapshot(), { connections: {}, threadIds: [] });
+});

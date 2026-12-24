@@ -4322,6 +4322,30 @@ test("does not render legacy orphan command output placeholder as active tail", 
   assert.deepEqual(buildConversationState(thread).entries, []);
 });
 
+test("renders a real running command named Command output as active tail", () => {
+  const thread = normalizeThreadSnapshot({
+    ...makeThread([]),
+    activeCommandItems: [
+      {
+        type: "commandExecution",
+        id: "cmd-real-command-output",
+        command: "Command output",
+        cwd: "cwd pending",
+        status: "running",
+        notifyOn: "output",
+        aggregatedOutput: "live output\n",
+        exitCode: null,
+        durationMs: null,
+      },
+    ],
+  } satisfies Thread);
+
+  assert.deepEqual(
+    buildConversationState(thread).entries.map((entry) => entry.id),
+    ["cmd-real-command-output"],
+  );
+});
+
 test("active command current state participates in conversation reuse state", () => {
   const activeCommand = (
     id: string,

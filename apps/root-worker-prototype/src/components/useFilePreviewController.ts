@@ -12,8 +12,14 @@ import {
   rememberProjectFilePreview,
   type FilePreviewMemoryByRootId,
 } from "../lib/filePreviewMemory";
+import {
+  applyLspStatusToPreview,
+  shouldPollLspStatus,
+} from "../lib/filePreviewLsp";
 import { toErrorMessage } from "../lib/shared";
 import type { FileLocation, FilePreview } from "../types";
+
+const LSP_STATUS_POLL_INTERVAL_MS = 1000;
 
 type FilePreviewBrowserResult =
   | { type: "ignored" }
@@ -107,12 +113,13 @@ export function useFilePreviewController({
     setLoading(false);
   }, [loading, previewByRootId, restoreActive, rootId]);
 
+  const previewPath = preview?.path ?? null;
+  const pollLspStatus = preview ? shouldPollLspStatus(preview.lsp) : false;
+
   useEffect(() => {
-    if (!preview?.lsp.workspaceRoot) {
+    if (!pollLspStatus || !previewPath) {
       return;
     }
-
-    const previewPath = preview.path;
     let cancelled = false;
 
     async function refreshLspStatus() {
@@ -123,16 +130,7 @@ export function useFilePreviewController({
         }
         setPreview((current) =>
           current?.path === previewPath
-            ? {
-                ...current,
-                lsp: {
-                  ...current.lsp,
-                  enabled: status.enabled,
-                  lspStatus: status.lspStatus,
-                  reason: status.reason,
-                  workspaceRoot: status.workspaceRoot,
-                },
-              }
+            ? applyLspStatusToPreview(current, status)
             : current,
         );
       } catch {
@@ -143,13 +141,13 @@ export function useFilePreviewController({
     void refreshLspStatus();
     const intervalId = window.setInterval(() => {
       void refreshLspStatus();
-    }, 1000);
+    }, LSP_STATUS_POLL_INTERVAL_MS);
 
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [preview?.path, preview?.lsp.workspaceRoot]);
+  }, [pollLspStatus, previewPath]);
 
   const readWithThread = useCallback(
     async (target: string, requestThreadId: string | null) =>

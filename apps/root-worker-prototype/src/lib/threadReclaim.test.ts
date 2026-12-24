@@ -99,6 +99,20 @@ test("does not reclaim a thread with a pending approval", () => {
   );
 });
 
+test("does not reclaim a thread with a pending user-input request", () => {
+  const thread = makeThread("thread-a", [completedTurn()]);
+  assert.equal(
+    canReclaimIdleThreadTurns({
+      thread,
+      selectedThreadId: "thread-b",
+      hasPendingApproval: false,
+      hasPendingUserInput: true,
+      hasQueuedUpdate: false,
+    }),
+    false,
+  );
+});
+
 test("does not reclaim a thread with a queued update", () => {
   const thread = makeThread("thread-a", [completedTurn()]);
   assert.equal(
@@ -269,7 +283,7 @@ test("reclaim clears loaded and live markers and marks hydration stale", () => {
   assert.match(reclaimSource, /threadId === selectedThreadIdRef\.current/);
   assert.match(
     reclaimSource,
-    /canReclaimIdleThreadTurns\(\{[\s\S]*hasPendingApproval: hasPendingApprovalRequestForThread\(threadId\)/,
+    /canReclaimIdleThreadTurns\(\{[\s\S]*hasPendingApproval: hasPendingApprovalRequestForThread\(threadId\)[\s\S]*hasPendingUserInput: hasPendingUserInputRequestForThread\(threadId\)/,
   );
   assert.match(
     reclaimSource,

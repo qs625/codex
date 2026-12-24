@@ -1,6 +1,8 @@
 import type { ConversationEntry, Thread, ThreadItem } from "../types";
-import { selectRunningActiveCommandItems } from "./activeCommands";
-import { isLegacyOrphanCommandOutputPlaceholder } from "./conversationToolPresentation";
+import {
+  isLegacyOrphanCommandOutputPlaceholder,
+  selectRunningActiveCommandItems,
+} from "./activeCommands";
 
 export type ConversationFlatItemState = {
   id: string;

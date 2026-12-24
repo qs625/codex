@@ -17,6 +17,30 @@ function isCommandExecutionItem(
   return item.type === "commandExecution";
 }
 
+/**
+ * A legacy `commandExecution` placeholder that some old snapshots wrote before
+ * the command was actually started. It is not a real command: no process id,
+ * no notify setting, no duration, and still running with an empty exit code.
+ * Shared by the thread snapshot normalizer and the active command tail builder
+ * so both agree on what to drop.
+ */
+export function isLegacyOrphanCommandOutputPlaceholder(
+  item: ThreadItem,
+): boolean {
+  if (item.type !== "commandExecution") {
+    return false;
+  }
+  return (
+    item.command === "Command output" &&
+    item.cwd === "cwd pending" &&
+    isRunningCommandExecutionStatus(item.status) &&
+    !item.processId &&
+    item.notifyOn == null &&
+    item.exitCode === null &&
+    item.durationMs === null
+  );
+}
+
 export function selectActiveCommandItems(
   thread: Pick<Thread, "activeCommandItems"> | null | undefined,
 ) {
