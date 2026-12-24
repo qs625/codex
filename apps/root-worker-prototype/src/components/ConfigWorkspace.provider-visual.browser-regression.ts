@@ -54,7 +54,7 @@ test("Provider visual evidence binds actual section, selection and viewport to e
     await page.goto(url);
     await fixtureAction(page, "Language English");
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.locator('[data-provider-id="custom"] > button').click();
+    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
     await capture(page, "existing");
     await page.getByRole("button", { name: "Add provider", exact: true }).click();
     assert.equal(await page.locator("#provider-id").evaluate((node) => node === document.activeElement), true);
@@ -64,7 +64,7 @@ test("Provider visual evidence binds actual section, selection and viewport to e
     await page.getByLabel("Model entry name", { exact: true }).fill("fixture-model");
     await capture(page, "models");
     await page.getByRole("button", { name: "Discard changes", exact: true }).click();
-    await page.locator('[data-provider-id="openai"] > button').click();
+    await page.locator('[data-provider-id="openai"] > button.config-provider-option').click();
     await page.getByLabel("OpenAI API key", { exact: true }).waitFor();
     await page.getByText("Not signed in", { exact: true }).waitFor();
     await capture(page, "openai-ready");
@@ -88,7 +88,7 @@ test("Provider visual evidence binds actual section, selection and viewport to e
       await page.goto(`${url}&pane=${width}`);
       await page.getByRole("tab", { name: "Providers", exact: true }).click();
       if (width <= 410) await page.locator("#config-provider-select").selectOption("provider:custom");
-      else await page.locator('[data-provider-id="custom"] > button').click();
+      else await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
       await capture(page, `pane-${width}`);
       if (width === 410) {
         await page.goto(`${url}&pane=205&visualHeight=478`);

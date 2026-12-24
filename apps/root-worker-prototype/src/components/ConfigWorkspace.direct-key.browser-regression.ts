@@ -21,7 +21,7 @@ test("Provider credentials are write-only direct keys with explicit clear and no
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     await page.getByRole("tab", { name: "User defaults", exact: true }).click();
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.locator('[data-provider-id="custom"] > button').click();
+    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
     const key = page.locator("#provider-apiKey");
     assert.equal(await key.getAttribute("type"), "password");
     assert.equal(await key.inputValue(), "");
@@ -61,7 +61,7 @@ test("Provider credentials are write-only direct keys with explicit clear and no
     assert.deepEqual(JSON.parse(await page.locator("output").innerText()), {
       configured: false, keySets: 1, keyClears: 1, legacyKeySource: false,
     });
-    await page.locator('[data-provider-id="openai"] > button').click();
+    await page.locator('[data-provider-id="openai"] > button.config-provider-option').click();
     assert.equal(await page.locator("#provider-apiKey").count(), 0);
     await page.getByLabel("OpenAI API key", { exact: true }).waitFor();
   } finally {

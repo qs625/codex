@@ -22,7 +22,7 @@ test("successful provider model saves refresh an already open project popup with
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     await page.getByRole("tab", { name: "User defaults", exact: true }).click();
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.locator('[data-provider-id="custom"] > button').click();
+    await page.locator('[data-provider-id="custom"] > button.config-provider-option').click();
     await page.getByRole("button", { name: "Open project creation", exact: true }).click();
     assert.equal(await page.locator('section[aria-label="Project creation fixture"]').count(), 1);
     const popup = page.getByRole("region", { name: "Project creation fixture" });

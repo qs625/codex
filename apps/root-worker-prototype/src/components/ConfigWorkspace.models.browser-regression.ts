@@ -129,7 +129,7 @@ test("User model select preserves custom values, uses the existing catalog and s
     await imageProviderSelect.waitFor();
     assert.equal(await imageProviderSelect.inputValue(), "second");
     await image.getByRole("tab", { name: "Providers", exact: true }).click();
-    await image.locator('[data-provider-id="second"] > button').click();
+    await image.locator('[data-provider-id="second"] > button.config-provider-option').click();
     await image.locator("#provider-id").fill("second-renamed");
     await image.getByRole("tab", { name: "Config", exact: true }).click();
     assert.equal(await imageProviderSelect.getAttribute("aria-invalid"), "true");
