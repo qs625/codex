@@ -351,19 +351,30 @@ function createBrowserMcpServer({
       if (!res.writableEnded) controller.abort();
     };
     res.once("close", disconnected);
-    // `request_user_input` waits for a human; it is bounded by the explicit
-    // cancel IPC / window lifecycle, never by the browser-operation timeout.
     const toolName = body.params?.name;
-    const timer = toolName === "request_user_input"
-      ? null
-      : setTimeout(() => controller.abort(new Error("timeout")), timeoutMs);
+    // The operation budget only bounds `browser` page operations. Other
+    // client-owned tools (spawn_agent/followup_task, manage_project_tasks,
+    // schedule, reply, request_runtime_restart, request_user_input) mutate
+    // state through the app-server or wait on a human and do not observe the
+    // abort signal. Cutting them off at the browser timeout would report a
+    // timeout while the side effect (e.g. a created child thread) still
+    // completes, inviting a duplicate retry. They are bounded by their own
+    // RPCs or the explicit cancel IPC / window lifecycle instead.
+    const isBrowserTool = toolName === "browser";
+    const timer = isBrowserTool
+      ? setTimeout(() => controller.abort(new Error("timeout")), timeoutMs)
+      : null;
     let abortListener;
     const aborted = new Promise((_, reject) => {
-      abortListener = () => reject(Object.assign(new Error(
-        controller.signal.reason?.message === "timeout"
+      abortListener = () => {
+        const timedOut = controller.signal.reason?.message === "timeout";
+        const message = timedOut
           ? "Browser operation timed out. Page effects may already have occurred; observe before retrying."
-          : "Browser operation cancelled. Page effects may already have occurred; observe before retrying.",
-      ), { code: controller.signal.reason?.message === "timeout" ? "timeout" : "cancelled" }));
+          : isBrowserTool
+            ? "Browser operation cancelled. Page effects may already have occurred; observe before retrying."
+            : "Tool call cancelled. The operation may already have taken effect; check its result before retrying.";
+        reject(Object.assign(new Error(message), { code: timedOut ? "timeout" : "cancelled" }));
+      };
       controller.signal.addEventListener("abort", abortListener, { once: true });
     });
     try {

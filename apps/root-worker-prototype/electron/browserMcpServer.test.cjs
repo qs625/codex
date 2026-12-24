@@ -469,6 +469,80 @@ test("MCP list returns the snapshot and does not broadcast", async () => {
   }
 });
 
+test("the browser operation timeout does not cut off inter-agent tools", async () => {
+  const store = new InterAgentStore({ filePath: ":memory:", now: () => 1_000 });
+  const started = [];
+  const sent = [];
+  const threads = [];
+  const tools = createBrowserMcpTools({
+    entries: () => [],
+    interAgentStore: () => store,
+    threadAgentPath: (threadId) => (threadId === "A" ? "/self" : null),
+    listThreadsForAgents: async () => threads,
+    startAgentThread: async (payload) => {
+      started.push(payload);
+      // A slow app-server RPC that takes longer than the browser timeout.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const thread = { id: "child-1", lifecycleStatus: { type: "active", activeFlags: [] } };
+      threads.push(thread);
+      return { thread };
+    },
+    sendAgentInput: async (threadId, input) => { sent.push({ threadId, input }); },
+    archiveAgentThread: async () => {},
+  });
+  // timeoutMs is far shorter than the spawn_agent side effect it must not cut off.
+  const server = createBrowserMcpServer({ ...tools, timeoutMs: 50 });
+  const endpoint = await server.start();
+  try {
+    const reply = await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: {
+          name: "spawn_agent",
+          arguments: { task_name: "owner_dev", message: "do the work" },
+          _meta: { threadId: "A" },
+        },
+      }),
+    })).json();
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.agentPath, "/self/owner_dev");
+    assert.equal(started.length, 1);
+    assert.equal(sent.length, 1);
+    assert.equal(store.getByPath("/self/owner_dev").threadId, "child-1");
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("browser page operations still time out at the configured budget", async () => {
+  const server = createBrowserMcpServer({
+    tools: [{ name: "browser", inputSchema: { type: "object" } }],
+    callTool: async (_name, _args, { signal }) => new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(Object.assign(new Error("cancelled"), { code: "cancelled" })), { once: true });
+    }),
+    timeoutMs: 50,
+  });
+  const endpoint = await server.start();
+  try {
+    const reply = await (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "browser", arguments: { action: "snapshot" }, _meta: { threadId: "A" } },
+      }),
+    })).json();
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "timeout");
+    assert.match(reply.result.structuredContent.error.message, /Page effects may already have occurred/);
+  } finally {
+    await server.stop();
+  }
+});
+
 test("task tool errors stay typed MCP results and never break the connection", async () => {
   const { tools, store } = makeProjectTaskTools({
     projectTaskStore: () => {
