@@ -1,27 +1,40 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { readSource } from "../test/sourceAssertions";
 import {
   AndroidConnectionSection,
   OpenAiAuthControls,
   applyAndroidConnectionInfoDraft,
+  SettingsPanel,
 } from "./SettingsPanel";
 
-test("SettingsPanel stays embedded-only and reads forced_login_method from config/read", () => {
-  const source = readFileSync(
-    new URL("./SettingsPanel.tsx", import.meta.url),
-    "utf8",
-  );
+test("SettingsPanel renders nothing without an embedded target", () => {
+  const source = readSource(new URL("./SettingsPanel.tsx", import.meta.url));
+  // Regression guard for T66-104: standalone settings UI and its config write
+  // path are gone; forced_login_method behavior is covered by
+  // ConfigWorkspace.settings.browser-regression.ts.
   assert.doesNotMatch(source, /accountOnly/);
   assert.doesNotMatch(source, /onClose/);
   assert.doesNotMatch(source, /batchWriteConfig/);
   assert.doesNotMatch(source, /settings-layer/);
-  assert.match(source, /window\.codexDesktop\.readConfig\(/);
-  assert.match(source, /resolveForcedLoginMethod\(response\)/);
-  assert.match(source, /window\.codexDesktop\.subscribe\(/);
-  assert.match(source, /\}, \[\]\);/);
+  assert.equal(
+    renderToStaticMarkup(<SettingsPanel workspacePath="/tmp/workspace" />),
+    "",
+  );
+  assert.equal(
+    renderToStaticMarkup(
+      <SettingsPanel workspacePath="/tmp/workspace" embeddedSection={null} />,
+    ),
+    "",
+  );
+  assert.equal(
+    renderToStaticMarkup(
+      <SettingsPanel workspacePath="/tmp/workspace" embeddedSection="provider" />,
+    ),
+    "",
+  );
 });
 
 test("embedded provider controls honor forced_login_method", () => {
