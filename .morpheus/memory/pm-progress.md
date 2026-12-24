@@ -2211,3 +2211,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 用户 17:30 补充：样本数量要保留（TTFT/生成速率下的 373/487 样本等）→ T66-182 描述更新并派 owner_dev_5（fix/t67-composer-usage-hover，doing）：三触发统一 hover；去 header/close/h3/cacheStatus/coverage/updating/metadataUnavailable；保留数值+样本数。
 - main CI 275（1277412315906 @c47fca7767）running 864s；Capsule 76（1277410081794 @621f9f62，含 T66-170）Build Runtime Capsule running 259s。
 - 在途：T66-171（owner_dev_4）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-179（owner_dev_3）、T66-180（owner_dev）、T66-182（owner_dev_5）。todo：T66-174、T66-177、T66-181。
+
+## 2026-12-24 17:40–18:05 Capsule 76 下载解包（b25e47d6…，未交付）；用户反馈配置页/agent tree 右键菜单 → 建 T66-183（todo）
+- Capsule 76（1277410081794 @621f9f62，含 T66-170）succeeded 2458s → 下载解包 /tmp/capsule76/inner/capsule-1798100725007-73c668da371f99ec（releaseId sha256:b25e47d6a067bcfa4cf92a43a89cef8018288728079423f2af3c0a5708cbae02）→ 已复制到 incoming；尚未 select-candidate（等 main CI 276 绿后直接打 Capsule 77 含 T66-172/173/175，或先交付 76）。
+- 用户 17:45 反馈：配置页不要把用户配置和 thread 配置混在一起、设置入口只显示本地配置；每个 thread item hover 加配置按钮；18:00 追加「把 agent tree 右键菜单先删掉」→ 建 T66-183（todo，owner_dev_4 在 T66-171 合并后派）：设置入口固定 scope=user、去掉 scope tab；AgentTree 行 hover 齿轮按钮 → requestThreadConfig(threadId)（scope=thread, threadId）；删 AgentTree onContextMenu / App treeMenu / TreeContextMenu。
+- main CI 275（1277412315906 @c47fca7767，T66-173）running；276（1277420285186 @ec206e0b32，T66-175）running。
+- 在途：T66-171（owner_dev_4）、T66-176（owner_dev_2）、T66-178（owner_control_web）、T66-179（owner_dev_3）、T66-180（owner_dev）、T66-182（owner_dev_5）。todo：T66-174、T66-177、T66-181、T66-183。
