@@ -2,15 +2,14 @@ import { configT } from "../i18n/catalogs/config";
 import { useI18n } from "../i18n/react";
 import { useEffect, useState } from "react";
 import { MarkdownContent } from "../lib/markdown";
-import { OpenIcon, RefreshIcon } from "./icons";
+import { RefreshIcon } from "./icons";
 import type { ConfigWorkspaceReadResponse, ConfigWorkspaceScope } from "../types";
 
-export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile }: {
+export function ConfigResources({ section, scope, snapshot, onReload }: {
   section: "instructions" | "skills";
   scope: ConfigWorkspaceScope;
   snapshot: ConfigWorkspaceReadResponse;
   onReload: () => void;
-  onOpenFile: (path: string) => void;
 }) {
   useI18n("config");
   const resources = snapshot[section];
@@ -62,9 +61,6 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
           <strong>{item.name}</strong>{!item.enabled && <span>{configT("disabled")}</span>}
           <small>{item.path}</small>
         </button>
-          <button type="button" className="config-resource-open config-open-file" disabled={selected !== item.path || !ready}
-            title={configT("openFile")} aria-label={configT("openFile")}
-            onClick={() => onOpenFile(item.path)}><OpenIcon /></button>
         </div>)}
       </div>
       <section className="config-resource-detail" aria-label={configT("selectedSourcePreview")} aria-busy={loading}>
