@@ -2059,3 +2059,8 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-148（owner_dev_2，0ecbeee246，4 文件 +139/-5，fix/t67-arg-comment-lint-p3）：normalize_packaged_library atexit 清理 + 单测；has_library_selection --lib= 空值修正 + 4 单测；find_bundled_library 行为固定；README 加 dotslash 说明。分支 CI 1277174981378 succeeded → merge main 99806702b3 → main CI 1277154234882（runSeq 253）Frontend Unit tests failed：codex-cli-launcher.test.cjs:57 'forwards SIGTERM' 断言 signal===null 实际 SIGTERM（测试 400ms 固定等待竞态：launcher 未注册 handler 就被杀）。
 - 派 T66-150（owner_dev_2，fix/t67-codex-launcher-test-race @ 35fe3ccb5a）：改 ready 标记文件轮询等待再发 SIGTERM。
 - 在途：T66-149（owner_dev 只读审计 proxies/API crates）、T66-150（owner_dev_2）。空闲：dev_3/4/5、owner_control_web。Capsule 70 已 select（revision 550301）未重启；运行仍是 Capsule 67。T66-138 决策待用户。
+
+## 2026-12-24 09:10–09:20 main CI 254 绿；Capsule 71 已 select（revision 550302）；T66-150 合并；main CI 255 绿
+- main CI 1277130731010（@ 35fe3ccb5a，T66-137）succeeded 293s。Capsule 71 run 1277129744642（runSeq 71，@ c57c4eb0be）succeeded 550s；解包 capsule-1798075044035-c8757fb3b3278be1（releaseId sha256:6de483f56881f18e1434010326284305f0fea240f92e0581ed89614d5f83916a）→ incoming → select-candidate（/tmp/select-candidate-c71.json，revision 550302）成功；**尚未重启**（运行仍是 Capsule 67，pid 37091）。
+- T66-150（owner_dev_2，ce35046ce5，1 文件 +27/-2，fix/t67-codex-launcher-test-race）：codex-cli-launcher.test.cjs SIGTERM 用例改为轮询 ready 标记文件后再发信号（替代固定 400ms）。分支 CI 1277129861378 succeeded → merge main d7408df4d4 → main CI 1277188447234（runSeq 255）succeeded 311s。
+- 在途：T66-149（owner_dev 只读审计 remoteDebuggingProxy/computerUseHttpProxy + *-api crates，自 08:45 开始尚无报告）。其余 owner 空闲。
