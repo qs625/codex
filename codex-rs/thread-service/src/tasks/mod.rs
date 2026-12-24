@@ -489,9 +489,7 @@ impl Session {
                 let queued_response_items = self.take_queued_response_items_for_next_turn().await;
                 let mut mailbox_items = existing_pending;
                 if accepts_async_input {
-                    let mut mailbox_rx = self.mailbox_rx.lock().await;
-                    mailbox_rx.drain_incoming_to_pending();
-                    mailbox_items.extend(mailbox_rx.drain());
+                    mailbox_items.extend(self.drain_mailbox_pending_input().await);
                 }
                 for item in queued_response_items {
                     turn_state.push_pending_input(item);

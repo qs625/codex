@@ -549,6 +549,15 @@ impl Session {
         std::mem::take(&mut *self.idle_pending_input.lock().await)
     }
 
+    /// Drains mailbox items into the caller-owned pending input. Callers must
+    /// already hold the scheduler and active-turn locks (for example the task
+    /// install path that admits pending input atomically).
+    pub(crate) async fn drain_mailbox_pending_input(&self) -> Vec<PendingInputItem> {
+        let mut mailbox_rx = self.mailbox_rx.lock().await;
+        mailbox_rx.drain_incoming_to_pending();
+        mailbox_rx.drain()
+    }
+
     #[cfg(test)]
     pub(crate) async fn has_queued_response_items_for_next_turn(&self) -> bool {
         !self.idle_pending_input.lock().await.is_empty()
