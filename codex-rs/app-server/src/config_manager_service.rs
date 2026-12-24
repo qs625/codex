@@ -493,38 +493,7 @@ impl ConfigManager {
         // external editors that ignore the lock are not serialized by it.
         let write_paths = resolve_symlink_write_paths(target.path.as_path())
             .map_err(|err| ConfigManagerError::io("failed to resolve config write target", err))?;
-        let lock_target = write_paths.write_path.clone();
-        let _write_lock = task::spawn_blocking(move || {
-            let lock_path = lock_target.with_extension("toml.lock");
-            // Match the existing atomic writer's first-write behavior. A
-            // rejected request may leave this directory and stable lock file,
-            // but must never create or truncate the config itself.
-            if let Some(parent) = lock_path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let file = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(lock_path)?;
-            // Do not park a blocking-pool worker waiting for another write:
-            // the lock holder itself needs that pool for filesystem IO.
-            file.try_lock().map_err(std::io::Error::from)?;
-            Ok::<_, std::io::Error>(file)
-        })
-        .await
-        .map_err(|err| ConfigManagerError::anyhow("config lock task panicked", err.into()))?
-        .map_err(|err| {
-            if err.kind() == std::io::ErrorKind::WouldBlock {
-                ConfigManagerError::write(
-                    ConfigWriteErrorCode::ConfigVersionConflict,
-                    "Another configuration write is in progress. Read the latest configuration before retrying.",
-                )
-            } else {
-                ConfigManagerError::io("failed to lock config write target", err)
-            }
-        })?;
+        let _write_lock = acquire_config_write_lock(write_paths.write_path.clone()).await?;
         let locked_paths = resolve_symlink_write_paths(target.path.as_path())
             .map_err(|err| ConfigManagerError::io("failed to resolve locked config target", err))?;
         if locked_paths.write_path != write_paths.write_path {
@@ -933,3 +902,73 @@ fn find_effective_layer(
 #[cfg(test)]
 #[path = "config_manager_service_tests.rs"]
 mod tests;
+
+/// Attempts and spacing for the short retry on the config write lock.
+///
+/// `File::try_lock` is `flock(2)`, which is bound to the open file
+/// description. A concurrently spawned child process inherits the lock fd
+/// between fork and exec (O_CLOEXEC only closes it at exec), so a lock the
+/// previous write already released can still report `WouldBlock` for a few
+/// milliseconds. Retry briefly so that transient window does not surface as a
+/// spurious `ConfigVersionConflict`; a lock that is genuinely held for the
+/// whole write still fails within this budget.
+const WRITE_LOCK_RETRY_ATTEMPTS: u32 = 20;
+const WRITE_LOCK_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// Opens and exclusively locks the `<config>.toml.lock` sibling of `lock_target`.
+///
+/// Each attempt runs the non-blocking `try_lock` on the blocking pool and
+/// never parks a worker there: the lock holder itself needs that pool for
+/// filesystem IO.
+pub(super) async fn acquire_config_write_lock(
+    lock_target: PathBuf,
+) -> Result<std::fs::File, ConfigManagerError> {
+    for attempt in 0..WRITE_LOCK_RETRY_ATTEMPTS {
+        let attempt_target = lock_target.clone();
+        let result = task::spawn_blocking(move || -> std::io::Result<std::fs::File> {
+            let lock_path = attempt_target.with_extension("toml.lock");
+            // Match the existing atomic writer's first-write behavior. A
+            // rejected request may leave this directory and stable lock file,
+            // but must never create or truncate the config itself.
+            if let Some(parent) = lock_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(lock_path)?;
+            file.try_lock().map_err(std::io::Error::from)?;
+            Ok(file)
+        })
+        .await
+        .map_err(|err| ConfigManagerError::anyhow("config lock task panicked", err.into()))?;
+
+        match result {
+            Ok(file) => return Ok(file),
+            Err(err)
+                if err.kind() == std::io::ErrorKind::WouldBlock
+                    && attempt + 1 < WRITE_LOCK_RETRY_ATTEMPTS =>
+            {
+                tokio::time::sleep(WRITE_LOCK_RETRY_DELAY).await;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                return Err(ConfigManagerError::write(
+                    ConfigWriteErrorCode::ConfigVersionConflict,
+                    "Another configuration write is in progress. Read the latest configuration before retrying.",
+                ));
+            }
+            Err(err) => {
+                return Err(ConfigManagerError::io(
+                    "failed to lock config write target",
+                    err,
+                ));
+            }
+        }
+    }
+    Err(ConfigManagerError::write(
+        ConfigWriteErrorCode::ConfigVersionConflict,
+        "Another configuration write is in progress. Read the latest configuration before retrying.",
+    ))
+}

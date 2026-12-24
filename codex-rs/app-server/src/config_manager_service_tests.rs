@@ -45,6 +45,59 @@ async fn rejected_absent_config_write_does_not_create_config() -> Result<()> {
 }
 
 #[tokio::test]
+async fn write_lock_retries_past_transient_holder_and_succeeds() -> Result<()> {
+    let tmp = tempdir()?;
+    let lock_path = config_path(&tmp).with_extension("toml.lock");
+    std::fs::write(&lock_path, "")?;
+    // Emulate a lock released a few milliseconds after the previous write
+    // returned, like a forked child holding the inherited flock until exec.
+    let holder = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)?;
+    holder.try_lock().map_err(std::io::Error::from)?;
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        drop(holder);
+    });
+
+    let service = unmanaged_service(&tmp);
+    let response = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        service.write_value(write_params(None, "model", serde_json::json!("after-retry"))),
+    )
+    .await??;
+    assert_eq!(response.status, WriteStatus::Ok);
+    release.join().expect("lock holder thread");
+    assert!(std::fs::read_to_string(config_path(&tmp))?.contains("after-retry"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn write_lock_still_conflicts_when_held_past_retry_budget() -> Result<()> {
+    let tmp = tempdir()?;
+    let lock_path = config_path(&tmp).with_extension("toml.lock");
+    std::fs::write(&lock_path, "")?;
+    let holder = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)?;
+    holder.try_lock().map_err(std::io::Error::from)?;
+
+    let service = unmanaged_service(&tmp);
+    let error = service
+        .write_value(write_params(None, "model", serde_json::json!("blocked")))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.write_error_code(),
+        Some(ConfigWriteErrorCode::ConfigVersionConflict)
+    );
+    drop(holder);
+    Ok(())
+}
+
+#[tokio::test]
 async fn prune_stale_model_options_removes_only_absent_remote_models_for_provider() -> Result<()> {
     let tmp = tempdir()?;
     std::fs::write(
