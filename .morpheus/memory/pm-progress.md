@@ -2053,3 +2053,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - T66-144 审计（owner_dev_4 只读，/tmp/t66-144-report.md，P1=0/P2=3/P3=5）：config.ts 39 个零引用 key、SettingsPanel 死 prop inputMode、SettingsPanel.test 源码负向断言。
 - T66-147（owner_dev_4，d346443531，4 文件 +23/-95，fix/t67-renderer-p2）：删 39 个 config key + config.test.tsx 同步；删 inputMode prop；SettingsPanel.test.tsx 去源码正则改行为断言。分支 CI 1277196148226 succeeded → merge main 06cd95f4c9 → main CI 1277075443202（runSeq 252）触发。
 - 在途：T66-137（owner_dev_3，fix/t67-config-lock-flake-2，尚无 commit）。Capsule 70 已 select（revision 550301）未重启（运行仍是 Capsule 67，pid 37091）；等 owner_dev_3 完成后重启。T66-138 决策待用户。
+
+## 2026-12-24 08:45–09:10 T66-137/148 合并；main CI 253 挂 codex-cli-launcher 测试竞态（派 T66-150）；main CI 254（@ 35fe3ccb5a）运行中；Capsule 70 仍待重启
+- T66-137（owner_dev_3，9417685a70，2 文件 +124/-32，fix/t67-config-lock-flake-2）：根因 = flock 绑定 open file description，并行测试 fork 子进程在 fork→exec 窗口继承 lock fd（~34ms WouldBlock）。修复 acquire_config_write_lock：spawn_blocking 单次 try_lock，WouldBlock sleep 10ms 重试 ≤20 次（~190ms），仍失败返回 ConfigVersionConflict；+2 确定性测试。同一 commit 连续 2 次分支 CI 全绿（1277130570754 352s、1277109256962 504s；App-server lib 778 passed）。merge main 35fe3ccb5a → main CI 1277130731010（runSeq 254）触发。
+- T66-148（owner_dev_2，0ecbeee246，4 文件 +139/-5，fix/t67-arg-comment-lint-p3）：normalize_packaged_library atexit 清理 + 单测；has_library_selection --lib= 空值修正 + 4 单测；find_bundled_library 行为固定；README 加 dotslash 说明。分支 CI 1277174981378 succeeded → merge main 99806702b3 → main CI 1277154234882（runSeq 253）Frontend Unit tests failed：codex-cli-launcher.test.cjs:57 'forwards SIGTERM' 断言 signal===null 实际 SIGTERM（测试 400ms 固定等待竞态：launcher 未注册 handler 就被杀）。
+- 派 T66-150（owner_dev_2，fix/t67-codex-launcher-test-race @ 35fe3ccb5a）：改 ready 标记文件轮询等待再发 SIGTERM。
+- 在途：T66-149（owner_dev 只读审计 proxies/API crates）、T66-150（owner_dev_2）。空闲：dev_3/4/5、owner_control_web。Capsule 70 已 select（revision 550301）未重启；运行仍是 Capsule 67。T66-138 决策待用户。
