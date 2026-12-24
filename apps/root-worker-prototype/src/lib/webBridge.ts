@@ -8,7 +8,10 @@
 // web shell hides their entry points.
 
 import { controlApiUrl, controlBaseFromLocation } from "./runtimeMode";
-import { broadcastCloudAuthChanged } from "./useCloudAuthStatus";
+import {
+  broadcastCloudAuthChanged,
+  refreshCloudAuthStatus,
+} from "./useCloudAuthStatus";
 import {
   createWebCloudThreadClient,
   normalizeThreadReadResponse,
@@ -88,6 +91,12 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
       broadcast(event);
     },
     onConnectionStatus: ({ threadId, connected, reason }) => {
+      if (!connected && reason === "unauthorized") {
+        // The proxy rejected the session (expired cookie): re-read /api/me so
+        // the shell flips to signed-out and offers the sign-in action instead
+        // of a retry that would fail again.
+        broadcastCloudAuthChanged();
+      }
       broadcast({
         type: "notification",
         threadId,
@@ -102,7 +111,7 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
 
   async function apiFetch(
     path: string,
-    init: { method?: string; body?: unknown } = {},
+    init: { method?: string; body?: unknown; broadcastOn401?: boolean } = {},
   ): Promise<RawResult> {
     let response: Response;
     try {
@@ -126,8 +135,12 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     }
     if (response.status === 401) {
       // Let the shell re-read /api/me so it flips to signed-out and shows the
-      // sign-in prompt / redirect instead of a stale signed-in sidebar.
-      broadcastCloudAuthChanged();
+      // sign-in prompt / redirect instead of a stale signed-in sidebar. The
+      // `/api/me` read itself is what the auth store runs in response, so it
+      // must not re-broadcast (that would loop forever on an expired session).
+      if (init.broadcastOn401 !== false) {
+        broadcastCloudAuthChanged();
+      }
       return typedFailure(
         "login_required",
         "Cloud sign-in is required or has expired. Sign in again.",
@@ -251,7 +264,7 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
 
     // -------------------------------------------------------------- cloud auth
     cloudStatus: async () => {
-      const result = await apiFetch("api/me");
+      const result = await apiFetch("api/me", { broadcastOn401: false });
       if (!result.ok) {
         return { loggedIn: false, username: null, threadIds: [], connections: [] };
       }
@@ -292,7 +305,18 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     },
 
     // ------------------------------------------------------- cloud thread WS
-    connectCloudThread: (threadId: string) => threadClient.connect(threadId),
+    connectCloudThread: async (threadId: string) => {
+      const outcome = await threadClient.connect(threadId);
+      if (!outcome.ok && typeof window !== "undefined") {
+        // The browser WebSocket API hides the HTTP status of a rejected
+        // upgrade (401 for an expired session, 409 for a stopped instance),
+        // so re-read /api/me: a 401 publishes signed-out and the UI shows the
+        // sign-in prompt; otherwise the caller's snapshot reload surfaces the
+        // instance state.
+        await refreshCloudAuthStatus();
+      }
+      return outcome;
+    },
     disconnectCloudThread: (threadId: string) => threadClient.disconnect(threadId),
 
     // ------------------------------------------------------------ local stubs
@@ -479,19 +503,31 @@ export function createWebBridge(options: WebBridgeOptions = {}) {
     },
     listModels: async (threadId?: string | null) => {
       if (!threadId) {
-        throw new Error("the cloud thread is not connected; its model catalog is unavailable");
+        // The web client has no local app-server: with no thread selected
+        // there is simply no catalog to show (an empty list, not an error).
+        return { data: [] };
       }
       return threadClient.request(threadId, "model/list", { includeHidden: false });
     },
+    createThread: async () => unavailable("createThread"),
+    closeTerminalTab: async () => unavailable("closeTerminalTab"),
     setThreadRunConfig: async (payload: any) => {
+      const model = typeof payload?.model === "string" ? payload.model.trim() : "";
+      const modelProvider =
+        typeof payload?.modelProvider === "string"
+          ? payload.modelProvider.trim()
+          : "";
+      if (!model || !modelProvider) {
+        throw new Error("thread run config requires model and model provider");
+      }
       const response = await threadClient.request<any>(
         payload.threadId,
         "thread/runConfig/set",
         {
           threadId: payload.threadId,
           runConfig: {
-            model: payload.model,
-            modelProvider: payload.modelProvider,
+            model,
+            modelProvider,
             reasoningEffort: payload.reasoningEffort ?? null,
             serviceTier: payload.serviceTier ?? null,
           },

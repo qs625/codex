@@ -32,6 +32,82 @@ pnpm --filter @my-codex/root-worker-prototype dev
 pnpm --filter @my-codex/root-worker-prototype build
 ```
 
+## Web build (`dist-web/`)
+
+The same React renderer also builds as a browser client for the hosted
+Morpheus web console:
+
+```bash
+pnpm --filter @my-codex/root-worker-prototype build:web
+```
+
+This runs `vite build --mode web`, which:
+
+- defines `__MORPHEUS_WEB__ = true` (so `isWebRuntime()` in
+  `src/lib/runtimeMode.ts` switches the shell to cloud-only: no local tabs,
+  no local tree, no right panel, no local config workspace);
+- swaps the `index.html` entry from `src/main.tsx` to `src/web-main.tsx`, which
+  installs the browser `window.codexDesktop` bridge (`src/lib/webBridge.ts`)
+  before rendering the same `App`;
+- emits relative asset URLs (`base: "./"`) into `dist-web/`.
+
+`dist-web/` contains `index.html` plus hashed `assets/*.js` and `assets/*.css`
+(no inline script, no `eval`, so it works under the console's strict CSP:
+`script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:`).
+
+The web client has no local app-server and no local workspace state. It talks
+to the control plane (`morpheus-control`) over same-origin HTTP with the
+console session cookie:
+
+- `GET {base}/api/me` — who is signed in;
+- `GET/POST {base}/api/instances` — list / spawn cloud agents;
+- `GET {base}/api/instances/{id}`, `POST .../resume`, `DELETE .../{id}` —
+  poll / rebuild / delete one cloud instance;
+- `POST {base}/api/bots/new`, `GET {base}/api/bots/new/{setupId}` — bot setup;
+- `GET {base}/api/model-proxy/v1/models` — built-in model catalog for the
+  cloud create wizard;
+- `POST {base}/api/auth/logout` — sign out;
+- `{base}/login` — sign-in redirect (the browser leaves the app for SSO and
+  returns to the console home).
+
+Per-thread app-server traffic (JSON-RPC: `initialize`, `thread/read`,
+`thread/input`, `model/list`, `thread/runConfig/set`, `turn/interrupt`,
+approvals, …) goes over one same-origin WebSocket per cloud thread:
+
+```text
+{base}/api/instances/{thread_id}/ws
+```
+
+That route is a control-plane proxy: the console authenticates the session
+cookie and owns the upstream sandbox connect ticket, because the browser
+cannot send the app-server's `Authorization: Bearer` header or omit `Origin`.
+Proxy failure shapes the client must handle: `401` (session expired → the
+bridge re-reads `/api/me` and the UI shows the sign-in prompt), `404` (not the
+owner), `409 instance_not_running` (stopped instance → read-only history with
+an explicit Rebuild action), `502 ws_proxy_unavailable` (upstream sandbox
+unreachable).
+
+### Hosting contract
+
+The control plane serves the built bundle from TOS:
+
+- `GET {base}/app` → `302 {base}/app/`;
+- `GET {base}/app/` → `index.html` (no `<base>` tag; relative `./assets/...`
+  resolve under `/app/`);
+- `GET {base}/app/{*path}` → known files by content type (`assets/` with a
+  content hash are cached immutably; a missing asset is a real 404); unknown
+  non-asset paths fall back to `index.html` with
+  `<base href="{base}/app/">` injected so deep links keep resolving assets;
+- an unauthenticated request to `/app` redirects to `{base}/login`;
+- publishing a new bundle is a TOS upload: `scripts/mirror_web_client_to_tos.py`
+  in `morpheus-control` packs `dist-web/` into `web-client/<commit>/...` and
+  points `web-client/latest.json` at that commit.
+
+Known limitation: after SSO the control plane's login callback redirects to
+the console home (`{base}/`), not back to `{base}/app/`; returning to the web
+client is one extra click on the console's "Web client" link.
+
 ## Package macOS
 
 ```bash

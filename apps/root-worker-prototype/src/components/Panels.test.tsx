@@ -1883,3 +1883,29 @@ test("SidebarPanel in cloudOnly mode hides local tabs, local tree, and the setti
     setCloudAuthStatus({ state: "loggedOut", username: null });
   }
 });
+
+test("SidebarPanel in cloudOnly mode offers Sign in when signed out and Sign out when signed in", () => {
+  setCloudAuthStatus({ state: "loggedOut", username: null });
+  try {
+    const signedOut = renderSidebar(makeLocalSidebar([]), {
+      sidebarTab: "cloud",
+      cloudOnly: true,
+    });
+    assert.match(signedOut, /class="sidebar-cloud-signed-out"/);
+    assert.match(signedOut, /Sign in/);
+    assert.doesNotMatch(signedOut, /Account settings/);
+  } finally {
+    setCloudAuthStatus({ state: "loggedOut", username: null });
+  }
+  setCloudAuthStatus({ state: "loggedIn", username: "web-user" });
+  try {
+    const signedIn = renderSidebar(makeLocalSidebar([]), {
+      sidebarTab: "cloud",
+      cloudOnly: true,
+    });
+    assert.match(signedIn, /Sign out/);
+    assert.doesNotMatch(signedIn, /Account settings/);
+  } finally {
+    setCloudAuthStatus({ state: "loggedOut", username: null });
+  }
+});

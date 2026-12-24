@@ -363,7 +363,9 @@ function SidebarPanelImpl({
                       className="sidebar-cloud-account-link"
                       onClick={onOpenAccountSettings}
                     >
-                      {tCloudAgent("sidebarGoAccount")}
+                      {cloudOnly
+                        ? tCloudAgent("sidebarSignIn")
+                        : tCloudAgent("sidebarGoAccount")}
                     </button>
                   </div>
                 )
@@ -391,7 +393,9 @@ function SidebarPanelImpl({
               ? cloudOnly
                 ? tCloudAgent("sidebarSignOut")
                 : tCloudAgent("sidebarAccountSettings")
-              : tCloudAgent("sidebarGoAccount")}
+              : cloudOnly
+                ? tCloudAgent("sidebarSignIn")
+                : tCloudAgent("sidebarGoAccount")}
           </button>
         </div>
       ) : null}
