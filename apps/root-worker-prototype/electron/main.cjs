@@ -2714,6 +2714,9 @@ ipcMain.handle("codex:terminal:create", async (event, payload = {}) => {
     canTerminate: true,
   };
   const tab = addUserTerminal(panel.state, descriptor);
+  // User shells are listed by the app-server with threadId null; remember the
+  // thread that created this process so no other thread's panel adopts it.
+  panel.buckets?.recordUserShellOwner?.(processId, panel.threadId);
   panel.error = null;
   sendTerminalPanelState(panel);
   void terminalRequest(panel.threadId, "command/exec", {

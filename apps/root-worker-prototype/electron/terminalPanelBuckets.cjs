@@ -16,6 +16,18 @@ function createTerminalPanelBuckets({ createPanel, sessionKey }) {
   }
   const keyOf = typeof sessionKey === "function" ? sessionKey : null;
   const buckets = new Map();
+  // User shells are per app-server connection: the server reports their
+  // thread id as null, so the client records which thread created each
+  // process id. A shell only ever appears in the thread that owns it.
+  const userShellThreads = new Map();
+
+  function recordUserShellOwner(processId, threadId) {
+    if (typeof processId !== "string" || !processId) {
+      return;
+    }
+    const key = terminalBucketKey(threadId);
+    userShellThreads.set(processId, key);
+  }
 
   /// User terminals are per app-server connection, not per thread, so a
   /// thread's session list can include user shells that another bucket already
@@ -28,6 +40,10 @@ function createTerminalPanelBuckets({ createPanel, sessionKey }) {
     const processId = descriptor.processId;
     if (typeof processId !== "string" || !processId) {
       return false;
+    }
+    const ownerKey = userShellThreads.get(processId);
+    if (ownerKey !== undefined) {
+      return ownerKey !== terminalBucketKey(panel.threadId);
     }
     for (const other of buckets.values()) {
       if (other === panel) {
@@ -54,9 +70,17 @@ function createTerminalPanelBuckets({ createPanel, sessionKey }) {
     if (!Array.isArray(sessions)) {
       return sessions;
     }
-    return sessions.filter(
-      (descriptor) => !ownedByOtherBucket(panel, descriptor),
-    );
+    return sessions.filter((descriptor) => {
+      if (ownedByOtherBucket(panel, descriptor)) {
+        return false;
+      }
+      // A user shell the server lists for the first time is attributed to the
+      // thread whose panel showed it, so it never appears in another thread.
+      if (descriptor?.origin === "user") {
+        recordUserShellOwner(descriptor.processId, panel.threadId);
+      }
+      return true;
+    });
   }
 
   function get(threadId) {
@@ -101,6 +125,7 @@ function createTerminalPanelBuckets({ createPanel, sessionKey }) {
     values,
     dispose,
     sessionsFor,
+    recordUserShellOwner,
     key: terminalBucketKey,
   };
 }

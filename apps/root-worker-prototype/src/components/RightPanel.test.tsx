@@ -2062,6 +2062,103 @@ test("BrowserPanel manager selection ignores workspace-owned tabs", () => {
   assert.equal(withLocalManagerSelection.activeTab?.id, "browser-c");
 });
 
+test("BrowserPanel manager shows only the selected thread's tabs", () => {
+  const tabs = [
+    {
+      id: "browser-a1",
+      threadId: "thread-a",
+      title: "A1",
+      url: "https://a1.example",
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      error: null,
+    },
+    {
+      id: "browser-b1",
+      threadId: "thread-b",
+      title: "B1",
+      url: "https://b1.example",
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      error: null,
+    },
+    {
+      id: "browser-a2",
+      threadId: "thread-a",
+      title: "A2",
+      url: "https://a2.example",
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      error: null,
+    },
+    {
+      id: "browser-none",
+      threadId: null,
+      title: "No thread",
+      url: "https://none.example",
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      error: null,
+    },
+  ];
+
+  const forA = resolveBrowserPanelTabSelection({
+    tabs,
+    activeTabId: "browser-b1",
+    isManagerVariant: true,
+    threadId: "thread-a",
+  });
+  assert.deepEqual(forA.renderedTabs.map((tab) => tab.id), [
+    "browser-a1",
+    "browser-a2",
+  ]);
+  assert.equal(forA.activeTab?.id, "browser-a1");
+
+  const forB = resolveBrowserPanelTabSelection({
+    tabs,
+    activeTabId: "browser-a1",
+    isManagerVariant: true,
+    threadId: "thread-b",
+  });
+  assert.deepEqual(forB.renderedTabs.map((tab) => tab.id), ["browser-b1"]);
+  assert.equal(forB.activeTab?.id, "browser-b1");
+
+  const forNone = resolveBrowserPanelTabSelection({
+    tabs,
+    activeTabId: "browser-a1",
+    isManagerVariant: true,
+    threadId: null,
+  });
+  assert.deepEqual(forNone.renderedTabs.map((tab) => tab.id), ["browser-none"]);
+  assert.equal(forNone.activeTab?.id, "browser-none");
+
+  // Detached tabs from another thread do not block this thread's own tabs.
+  const withOtherThreadDetached = resolveBrowserPanelTabSelection({
+    tabs,
+    activeTabId: "browser-a1",
+    isManagerVariant: true,
+    threadId: "thread-a",
+    detachedBrowserTabIds: ["browser-b1"],
+  });
+  assert.deepEqual(
+    withOtherThreadDetached.renderedTabs.map((tab) => tab.id),
+    ["browser-a1", "browser-a2"],
+  );
+  assert.equal(withOtherThreadDetached.activeTab?.id, "browser-a1");
+
+  // Without an explicit thread id the legacy selection stays unfiltered.
+  const legacy = resolveBrowserPanelTabSelection({
+    tabs,
+    activeTabId: "browser-b1",
+    isManagerVariant: true,
+  });
+  assert.equal(legacy.renderedTabs.length, tabs.length);
+});
+
 test("BrowserPanel tab selection and normalization each read indexed tabs once", () => {
   const tabs = Array.from({ length: 100 }, (_, index) => ({
     id: `browser-${index}`,
@@ -4186,7 +4283,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /const detachedBrowserTabIdSet = new Set\(detachedBrowserTabIds\)/,
     /managerSelectedBrowserTabId \?\? activeTabId/,
     /for \(const tab of tabs\)/,
-    /normalizedActiveTab \?\?= tabs\[0\] \?\? null/,
+    /normalizedActiveTab \?\?= threadFilterActive/,
     /isManagerVariant && surfaceActiveTab === null/,
   ]);
   assertMatches(browserPanelSource, [

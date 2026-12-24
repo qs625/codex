@@ -151,6 +151,7 @@ test("main.cjs routes every terminal RPC through a per-thread bucket", () => {
   const createSource = source.slice(create, createEnd);
   assert.match(createSource, /terminalPanelForThread\([\s\S]*payload\.threadId \?\? null/);
   assert.match(createSource, /threadId: panel\.threadId \?\? null/);
+  assert.match(createSource, /recordUserShellOwner\?\.\(processId, panel\.threadId\)/);
 
   for (const [channel, nextChannel] of [
     ["codex:terminal:select", "codex:terminal:focusCommand"],
@@ -216,4 +217,31 @@ test("user sessions listed for one thread are not duplicated into another bucket
   createUserTab(a, "p1");
   assert.deepEqual(keyed.sessionsFor(b, [userSession]), []);
   assert.deepEqual(keyed.sessionsFor(a, [userSession]), [userSession]);
+});
+
+test("a user shell stays in the thread that created it even when both panels list it", () => {
+  const { buckets, created } = bucketsFixture();
+  const a = buckets.get("thread-a");
+  const b = buckets.get("thread-b");
+  const none = buckets.get(null);
+  const shell = {
+    origin: "user",
+    threadId: null,
+    processId: "p-shell",
+    generation: "g1",
+    sessionId: "user:p-shell",
+  };
+
+  // The thread that creates the shell records its ownership before any
+  // listing can attribute it to another thread.
+  buckets.recordUserShellOwner("p-shell", "thread-a");
+  assert.deepEqual(buckets.sessionsFor(a, [shell]), [shell]);
+  assert.deepEqual(buckets.sessionsFor(b, [shell]), []);
+  assert.deepEqual(buckets.sessionsFor(none, [shell]), []);
+  assert.equal(created.length, 3);
+
+  // An empty owner id is ignored and never becomes a "none" owner.
+  buckets.recordUserShellOwner("", "thread-a");
+  buckets.recordUserShellOwner(null, "thread-a");
+  assert.deepEqual(buckets.sessionsFor(b, [shell]), []);
 });

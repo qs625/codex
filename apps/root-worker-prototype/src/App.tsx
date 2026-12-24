@@ -148,8 +148,12 @@ import {
 } from "./lib/browserAnnotation";
 import {
   readStoredRightPanelView,
+  readStoredRightPanelThreadStates,
+  rightPanelThreadStorageKey,
   resolveRightPanelCollapsed,
-  storeRightPanelView,
+  storeRightPanelThreadStates,
+  type RightPanelThreadState,
+  type RightPanelThreadStates,
 } from "./lib/rightPanelView";
 import {
   findInspectableToolItem,
@@ -863,9 +867,38 @@ function App() {
     emptyThreadTreeSelectionRevealState,
   );
   const [pendingThreadConfig, setPendingThreadConfig] = useState<{ threadId: string } | null>(null);
-  const [rightPanelView, setRightPanelView] = useState<RightPanelView>(
+  // Every thread remembers its own right-panel view and collapsed state; the
+  // legacy single stored view only seeds threads that have no state yet.
+  const [rightPanelThreadStates, setRightPanelThreadStates] =
+    useState<RightPanelThreadStates>(readStoredRightPanelThreadStates);
+  const [defaultRightPanelView] = useState<RightPanelView>(
     readStoredRightPanelView,
   );
+  const rightPanelThreadKey = rightPanelThreadStorageKey(selectedThreadId);
+  const rightPanelThreadKeyRef = useRef(rightPanelThreadKey);
+  rightPanelThreadKeyRef.current = rightPanelThreadKey;
+  const rightPanelThreadState = rightPanelThreadStates[rightPanelThreadKey];
+  const rightPanelView =
+    rightPanelThreadState?.view ?? defaultRightPanelView;
+  const isRightPanelCollapsed =
+    rightPanelThreadState?.collapsed ?? false;
+  function updateRightPanelThreadState(
+    update: (current: RightPanelThreadState) => RightPanelThreadState,
+  ) {
+    const key = rightPanelThreadKeyRef.current;
+    setRightPanelThreadStates((current) => ({
+      ...current,
+      [key]: update(
+        current[key] ?? { view: defaultRightPanelView, collapsed: false },
+      ),
+    }));
+  }
+  function setRightPanelView(view: RightPanelView) {
+    updateRightPanelThreadState((current) => ({ ...current, view }));
+  }
+  function setIsRightPanelCollapsed(collapsed: boolean) {
+    updateRightPanelThreadState((current) => ({ ...current, collapsed }));
+  }
   const [initContextPreferencesByThread, setInitContextPreferencesByThread] =
     useState(readInitContextPreferences);
   const [toolInspectorSelection, setToolInspectorSelection] = useState<{
@@ -927,7 +960,6 @@ function App() {
   const [dismissedAuthFailureReason, setDismissedAuthFailureReason] = useState<
     string | null
   >(() => readDismissedAuthFailureReason(readSessionStorage()));
-  const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
   const [browserNavigationRequest, setBrowserNavigationRequest] = useState<{
     threadId: string | null;
     url: string;
@@ -1057,8 +1089,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    storeRightPanelView(rightPanelView);
-  }, [rightPanelView]);
+    storeRightPanelThreadStates(rightPanelThreadStates);
+  }, [rightPanelThreadStates]);
 
   useEffect(() => {
     storeInitContextPreferences(initContextPreferencesByThread);

@@ -2,6 +2,8 @@ import type { RightPanelView } from "../types";
 import { readBrowserLocalStorage } from "./shared";
 
 const RIGHT_PANEL_VIEW_STORAGE_KEY = "root-worker-prototype:right-panel-view";
+const RIGHT_PANEL_THREAD_STATES_STORAGE_KEY =
+  "root-worker-prototype:right-panel-thread-states";
 
 const DEFAULT_RIGHT_PANEL_VIEW: RightPanelView = "skills";
 const RIGHT_PANEL_VIEWS = new Set<RightPanelView>([
@@ -14,6 +16,74 @@ const RIGHT_PANEL_VIEWS = new Set<RightPanelView>([
 ]);
 
 type PanelViewStorage = Pick<Storage, "getItem" | "setItem">;
+
+export type RightPanelThreadState = {
+  view: RightPanelView;
+  collapsed: boolean;
+};
+
+export type RightPanelThreadStates = Record<string, RightPanelThreadState>;
+
+/** Storage key for a thread's own panel state ("none" while no thread is selected). */
+export function rightPanelThreadStorageKey(
+  threadId: string | null | undefined,
+): string {
+  return typeof threadId === "string" && threadId.length > 0 ? threadId : "none";
+}
+
+/**
+ * Per-thread right-panel state: each thread remembers the view it opened and
+ * whether the panel was collapsed, so switching threads restores that
+ * thread's own panel instead of carrying one global choice across all threads.
+ */
+export function readStoredRightPanelThreadStates(
+  storage: PanelViewStorage | null | undefined = readBrowserLocalStorage(),
+): RightPanelThreadStates {
+  if (!storage) {
+    return {};
+  }
+  try {
+    const stored = storage.getItem(RIGHT_PANEL_THREAD_STATES_STORAGE_KEY);
+    if (!stored) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(stored);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const states: RightPanelThreadStates = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!key || !value || typeof value !== "object" || Array.isArray(value)) {
+        continue;
+      }
+      const candidate = value as { view?: unknown; collapsed?: unknown };
+      if (typeof candidate.view !== "string" || !isRightPanelView(candidate.view)) {
+        continue;
+      }
+      states[key] = {
+        view: candidate.view,
+        collapsed: candidate.collapsed === true,
+      };
+    }
+    return states;
+  } catch {
+    return {};
+  }
+}
+
+export function storeRightPanelThreadStates(
+  states: RightPanelThreadStates,
+  storage: PanelViewStorage | null | undefined = readBrowserLocalStorage(),
+) {
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.setItem(RIGHT_PANEL_THREAD_STATES_STORAGE_KEY, JSON.stringify(states));
+  } catch {
+    // Ignore storage failures; the panel should still switch immediately.
+  }
+}
 
 export function readStoredRightPanelView(
   storage: PanelViewStorage | null | undefined = readBrowserLocalStorage(),
