@@ -13,6 +13,75 @@ fn is_retired_external_agent_provider_id(provider_id: &str) -> bool {
     RETIRED_EXTERNAL_AGENT_PROVIDER_IDS.contains(&provider_id)
 }
 
+/// Startup warnings for config sections whose only consumers were removed.
+///
+/// The sections are kept in the schema so existing `config.toml` files still
+/// parse, but nothing reads them anymore; surface a warning when a config
+/// actually sets something non-default.
+fn deprecated_config_section_warnings(cfg: &ConfigToml) -> Vec<String> {
+    let mut warnings = Vec::new();
+
+    let memories_sets_replacement = cfg.memories.as_ref().is_some_and(|memories| {
+        memories.compact_replacement_file_token_limit.is_some()
+            || memories
+                .compact_replacement_files
+                .as_ref()
+                .is_some_and(|files| !files.is_empty())
+    });
+    if memories_sets_replacement {
+        warnings.push(
+            "The `memories.compact_replacement_files` and \
+             `memories.compact_replacement_file_token_limit` settings are deprecated and ignored; \
+             the compact replacement service was removed. Remove them from config.toml."
+                .to_string(),
+        );
+    }
+
+    let history_is_non_default = cfg.history.as_ref().is_some_and(|history| {
+        history.persistence != crate::types::HistoryPersistence::default()
+            || history.max_bytes.is_some()
+    });
+    if history_is_non_default {
+        warnings.push(
+            "The `history` section is deprecated and ignored; nothing reads it. \
+             Remove it from config.toml."
+                .to_string(),
+        );
+    }
+
+    if cfg
+        .tui
+        .as_ref()
+        .is_some_and(|tui| *tui != *default_tui_config())
+    {
+        warnings.push(
+            "The `tui` section is deprecated and ignored; the TUI that consumed it was removed. \
+             Remove it from config.toml."
+                .to_string(),
+        );
+    }
+
+    let file_opener_is_non_default = cfg
+        .file_opener
+        .is_some_and(|opener| opener != UriBasedFileOpener::VsCode);
+    if file_opener_is_non_default {
+        warnings.push(
+            "The `file_opener` setting is deprecated and ignored; the TUI that consumed it was \
+             removed. Remove it from config.toml."
+                .to_string(),
+        );
+    }
+
+    warnings
+}
+
+/// The `[tui]` table as it deserializes when it sets nothing, i.e. the
+/// serde defaults rather than `Tui::default()` (which is all-false booleans).
+fn default_tui_config() -> &'static crate::types::Tui {
+    static DEFAULT_TUI: std::sync::OnceLock<crate::types::Tui> = std::sync::OnceLock::new();
+    DEFAULT_TUI.get_or_init(|| toml::from_str("").unwrap_or_default())
+}
+
 /// Resolve the effective provider id, skipping ids that only the deleted
 /// external-agent runtime used to produce.
 fn resolve_model_provider_id(
@@ -200,6 +269,10 @@ impl Config {
             let message = "The `plugins`, `marketplaces`, and `tool_suggest` settings were removed and are now ignored. Remove them from config.toml.";
             tracing::warn!("{message}");
             startup_warnings.push(message.to_string());
+        }
+        for message in deprecated_config_section_warnings(&cfg) {
+            tracing::warn!("{message}");
+            startup_warnings.push(message);
         }
 
         // Destructure ConfigOverrides fully to ensure all overrides are applied.

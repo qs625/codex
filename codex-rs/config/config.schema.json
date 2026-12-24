@@ -914,11 +914,11 @@
     },
     "History": {
       "additionalProperties": false,
-      "description": "Settings that govern if and what will be written to `~/.morpheus/history.jsonl`.",
+      "description": "Deprecated: ignored. Nothing reads this section; kept so legacy config files still parse.",
       "properties": {
         "max_bytes": {
           "default": null,
-          "description": "If set, the maximum size of the history file in bytes. The oldest entries are dropped once the file exceeds this limit.",
+          "description": "Deprecated: ignored.",
           "format": "uint",
           "minimum": 0.0,
           "type": "integer"
@@ -930,7 +930,7 @@
             }
           ],
           "default": "save-all",
-          "description": "If true, history entries will not be written to disk."
+          "description": "Deprecated: ignored."
         }
       },
       "type": "object"
@@ -1190,14 +1190,14 @@
       "description": "Memories settings loaded from config.toml.",
       "properties": {
         "compact_replacement_file_token_limit": {
-          "description": "Default token cap when compact rereads replacement files after the model turn finishes.",
+          "description": "Deprecated: ignored. The compact replacement service was removed.",
           "format": "uint",
           "maximum": 20000.0,
           "minimum": 1.0,
           "type": "integer"
         },
         "compact_replacement_files": {
-          "description": "Files reread after compact to rebuild replacement context.",
+          "description": "Deprecated: ignored. The compact replacement service was removed.",
           "items": {
             "$ref": "#/definitions/CompactReplacementFileToml"
           },
@@ -2471,7 +2471,7 @@
     },
     "Tui": {
       "additionalProperties": false,
-      "description": "Collection of settings that are specific to the TUI.",
+      "description": "Deprecated: ignored. The TUI that consumed these settings was removed; kept so legacy config files still parse.",
       "properties": {
         "alternate_screen": {
           "allOf": [
@@ -4270,7 +4270,7 @@
           "$ref": "#/definitions/UriBasedFileOpener"
         }
       ],
-      "description": "Optional URI-based file opener. If set, citations to files in the model output will be hyperlinked using the specified URI scheme."
+      "description": "Deprecated: ignored. The TUI that consumed this setting was removed."
     },
     "forced_chatgpt_workspace_id": {
       "allOf": [
@@ -4314,7 +4314,7 @@
         "max_bytes": null,
         "persistence": "save-all"
       },
-      "description": "Settings that govern if and what will be written to `~/.morpheus/history.jsonl`."
+      "description": "Deprecated: ignored. Nothing reads this section; kept so legacy config files still parse."
     },
     "hooks": {
       "allOf": [
@@ -4635,7 +4635,7 @@
           "$ref": "#/definitions/Tui"
         }
       ],
-      "description": "Collection of settings that are specific to the TUI."
+      "description": "Deprecated: ignored. The TUI that consumed these settings was removed."
     },
     "web_search": {
       "allOf": [

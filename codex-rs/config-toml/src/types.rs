@@ -52,7 +52,8 @@ pub struct FeedbackConfigToml {
     pub enabled: Option<bool>,
 }
 
-/// Collection of settings that are specific to the TUI.
+/// Deprecated: ignored. The TUI that consumed these settings was removed;
+/// kept so legacy config files still parse.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Tui {

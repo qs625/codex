@@ -243,16 +243,16 @@ pub struct ConfigLayer {
     pub disabled_reason: Option<String>,
 }
 
-/// Settings that govern if and what will be written to `~/.morpheus/history.jsonl`.
+/// Deprecated: ignored. Nothing reads this section; kept so legacy config
+/// files still parse.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, JsonSchema)]
 #[serde(default)]
 #[schemars(deny_unknown_fields)]
 pub struct History {
-    /// If true, history entries will not be written to disk.
+    /// Deprecated: ignored.
     pub persistence: HistoryPersistence,
 
-    /// If set, the maximum size of the history file in bytes. The oldest entries
-    /// are dropped once the file exceeds this limit.
+    /// Deprecated: ignored.
     pub max_bytes: Option<usize>,
 }
 

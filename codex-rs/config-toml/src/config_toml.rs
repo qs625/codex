@@ -261,7 +261,8 @@ pub struct ConfigToml {
     #[serde(default)]
     pub profiles: HashMap<String, ConfigProfile>,
 
-    /// Settings that govern if and what will be written to `~/.morpheus/history.jsonl`.
+    /// Deprecated: ignored. Nothing reads this section; kept so legacy config
+    /// files still parse.
     #[serde(default = "default_history")]
     pub history: Option<History>,
 
@@ -276,11 +277,10 @@ pub struct ConfigToml {
     /// Debugging and reproducibility settings.
     pub debug: Option<DebugToml>,
 
-    /// Optional URI-based file opener. If set, citations to files in the model
-    /// output will be hyperlinked using the specified URI scheme.
+    /// Deprecated: ignored. The TUI that consumed this setting was removed.
     pub file_opener: Option<UriBasedFileOpener>,
 
-    /// Collection of settings that are specific to the TUI.
+    /// Deprecated: ignored. The TUI that consumed these settings was removed.
     pub tui: Option<Tui>,
 
     /// When set to `true`, `AgentReasoning` events will be hidden from the
