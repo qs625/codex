@@ -2,6 +2,12 @@ use super::*;
 
 const LOG_RETENTION_DAYS: i64 = 10;
 
+/// Hard cap on rows returned by one [`StateRuntime::query_logs`] call when the
+/// caller does not pass an explicit limit. Retention and partition pruning
+/// already bound the table, but a single query must not be able to pull an
+/// unbounded result set into memory.
+const MAX_QUERY_LOGS_LIMIT: usize = 10_000;
+
 /// Threadless process partitions whose most recent row is older than this are
 /// treated as belonging to an exited process and reclaimed wholesale.
 ///
@@ -363,9 +369,9 @@ WHERE id IN (
         } else {
             builder.push(" ORDER BY id ASC");
         }
-        if let Some(limit) = query.limit {
-            builder.push(" LIMIT ").push_bind(limit as i64);
-        }
+        builder
+            .push(" LIMIT ")
+            .push_bind(effective_log_query_limit(query.limit) as i64);
 
         let rows = builder
             .build_query_as::<LogRow>()
@@ -507,6 +513,12 @@ fn format_feedback_log_line(
     line
 }
 
+/// The row limit a `query_logs` call is allowed to read. Callers that omit a
+/// limit still get a hard ceiling instead of an unbounded result set.
+fn effective_log_query_limit(limit: Option<usize>) -> usize {
+    limit.unwrap_or(MAX_QUERY_LOGS_LIMIT)
+}
+
 fn push_log_filters<'a>(builder: &mut QueryBuilder<'a, Sqlite>, query: &'a LogQuery) {
     if !query.levels_upper.is_empty() {
         builder.push(" AND UPPER(level) IN (");
@@ -611,8 +623,10 @@ fn push_like_filters<'a>(
 
 #[cfg(test)]
 mod tests {
+    use super::MAX_QUERY_LOGS_LIMIT;
     use super::StateRuntime;
     use super::THREADLESS_RECLAIM_INSERT_INTERVAL;
+    use super::effective_log_query_limit;
     use super::format_feedback_log_line;
     use super::test_support::open_db_pool;
     use super::test_support::unique_temp_dir;
@@ -1916,6 +1930,12 @@ mod tests {
         assert_eq!(bytes, Vec::<u8>::new());
 
         let _ = tokio::fs::remove_dir_all(codex_home).await;
+    }
+
+    #[test]
+    fn query_logs_without_limit_still_gets_a_hard_ceiling() {
+        assert_eq!(effective_log_query_limit(None), MAX_QUERY_LOGS_LIMIT);
+        assert_eq!(effective_log_query_limit(Some(25)), 25);
     }
 
     fn threadless_log(ts: i64, process_uuid: Option<&str>, body: &str) -> LogEntry {

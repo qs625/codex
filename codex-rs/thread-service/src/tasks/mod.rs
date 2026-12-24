@@ -626,6 +626,7 @@ impl Session {
             let mut ts = turn_state.lock().await;
             let pending_input = ts.take_pending_input();
             ts.defer_async_input_to_next_turn();
+            ts.clear_early_approval_decisions();
             pending_input
         };
 

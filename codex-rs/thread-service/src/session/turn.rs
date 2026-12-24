@@ -743,7 +743,15 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         .await;
                         let remaining_pending_input = pending_input_iter.collect::<Vec<_>>();
                         if !remaining_pending_input.is_empty() {
-                            let _ = sess.prepend_pending_input(remaining_pending_input).await;
+                            if sess
+                                .prepend_pending_input(remaining_pending_input)
+                                .await
+                                .is_err()
+                            {
+                                warn!(
+                                    "failed to requeue remaining pending input after a blocked item; the active turn is gone"
+                                );
+                            }
                             requeued_pending_input = true;
                         }
                         blocked_pending_input_contexts = additional_contexts;

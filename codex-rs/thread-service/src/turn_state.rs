@@ -154,6 +154,12 @@ impl TurnState {
         pending
     }
 
+    /// Drop cached early approval decisions once the turn they were keyed to
+    /// has finished; no approval request can arrive for that turn anymore.
+    pub fn clear_early_approval_decisions(&mut self) {
+        self.early_approval_decisions.clear();
+    }
+
     pub fn clear_pending(&mut self) {
         self.pending_approvals.clear();
         self.early_approval_decisions.clear();
@@ -320,6 +326,17 @@ impl TurnState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_early_approval_decisions_drops_cached_decisions() {
+        let mut state = TurnState::default();
+        state.resolve_pending_approval("approval", Some("turn-one"), ReviewDecision::Approved);
+        state.clear_early_approval_decisions();
+
+        let (tx, mut rx) = oneshot::channel();
+        state.insert_pending_approval("turn-one", "approval".to_string(), tx);
+        assert!(rx.try_recv().is_err());
+    }
 
     #[test]
     fn early_approval_decision_requires_the_matching_turn() {
