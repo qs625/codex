@@ -1471,6 +1471,28 @@ impl ThreadRequestProcessor {
         self.thread_lifecycle_runtime.subscribe_thread_created()
     }
 
+    pub(crate) async fn live_thread_ids(&self) -> Vec<ThreadId> {
+        self.live_thread_inspection.list_live_thread_ids().await
+    }
+
+    /// Whether a listener task is already attached to this thread. Used by the
+    /// `thread_created` lag resync so it never re-attaches threads that are
+    /// merely waiting out their idle-unload grace period after an unsubscribe.
+    pub(crate) async fn has_thread_listener(&self, thread_id: ThreadId) -> bool {
+        self.thread_state_manager.has_listener(thread_id).await
+    }
+
+    /// Whether the watch manager already knows this thread (so its client
+    /// already learned about it and does not need a replayed `thread/started`).
+    pub(crate) async fn is_thread_known_to_watch(&self, thread_id: ThreadId) -> bool {
+        !matches!(
+            self.thread_watch_manager
+                .loaded_status_for_thread(&thread_id.to_string())
+                .await,
+            ThreadLifecycleStatus::NotLoaded
+        )
+    }
+
     pub(crate) async fn connection_initialized(
         &self,
         connection_id: ConnectionId,

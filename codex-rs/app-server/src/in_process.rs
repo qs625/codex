@@ -505,8 +505,19 @@ async fn start_uninitialized(args: InProcessStartArgs) -> IoResult<InProcessClie
                                     .handle_thread_created_event(thread_created, &connection_ids)
                                     .await;
                             }
-                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                                warn!("thread_created receiver lagged; skipping resync");
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                                let connection_ids = if session.initialized() {
+                                    vec![IN_PROCESS_CONNECTION_ID]
+                                } else {
+                                    Vec::<ConnectionId>::new()
+                                };
+                                warn!(
+                                    skipped,
+                                    "thread_created receiver lagged; resyncing listeners for unseen live threads"
+                                );
+                                processor
+                                    .resync_thread_created_after_lag(&connection_ids)
+                                    .await;
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                                 listen_for_threads = false;

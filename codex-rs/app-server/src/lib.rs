@@ -1106,12 +1106,20 @@ pub async fn run_main_with_transport_options(
                                     )
                                     .await;
                             }
-                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                                // TODO(jif) handle lag.
-                                // Assumes thread creation volume is low enough that lag never happens.
-                                // If it does, we log and continue without resyncing to avoid attaching
-                                // listeners for threads that should remain unsubscribed.
-                                warn!("thread_created receiver lagged; skipping resync");
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                                let mut initialized_connection_ids = Vec::new();
+                                for (connection_id, connection_state) in &connections {
+                                    if connection_state.session.initialized() {
+                                        initialized_connection_ids.push(*connection_id);
+                                    }
+                                }
+                                warn!(
+                                    skipped,
+                                    "thread_created receiver lagged; resyncing listeners for unseen live threads"
+                                );
+                                processor
+                                    .resync_thread_created_after_lag(&initialized_connection_ids)
+                                    .await;
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                                 listen_for_threads = false;

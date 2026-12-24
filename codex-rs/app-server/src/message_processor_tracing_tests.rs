@@ -2874,3 +2874,138 @@ fn unknown_thread_interrupt_and_rollback_do_not_allocate_thread_state() -> Resul
         },
     )
 }
+
+/// A `thread_created` broadcast lag can drop the `Started` event for a live
+/// thread, leaving it without a listener and unknown to the client. The resync
+/// must attach a listener and announce the thread.
+#[test]
+#[serial(app_server_tracing)]
+fn thread_created_lag_resync_attaches_listener_for_unseen_live_thread() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_created_lag_resync_attaches_listener_for_unseen_live_thread",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            let started = harness
+                .start_thread(/*request_id*/ 52_000, /*trace*/ None)
+                .await;
+            let thread_id = started.thread.id.clone();
+            let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
+
+            // Simulate the dropped `Started` event: the thread is live but has
+            // no listener and no watch-manager entry.
+            harness
+                .processor
+                .thread_state_manager
+                .remove_thread_state(thread_uuid)
+                .await;
+            harness
+                .processor
+                .thread_processor
+                .watch_manager_for_tests()
+                .remove_thread(&thread_id)
+                .await;
+            assert!(
+                !harness
+                    .processor
+                    .thread_state_manager
+                    .has_listener(thread_uuid)
+                    .await
+            );
+
+            // A capacity-1 broadcast receiver reports `Lagged` once more than one
+            // event was sent; that is the condition the main loop resyncs on.
+            let (tx, mut rx) =
+                tokio::sync::broadcast::channel::<thread_service_api::ThreadCreatedEvent>(1);
+            let _ = tx.send(thread_service_api::ThreadCreatedEvent::Started(
+                thread_uuid,
+            ));
+            let _ = tx.send(thread_service_api::ThreadCreatedEvent::Started(
+                thread_uuid,
+            ));
+            assert!(matches!(
+                rx.recv().await,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_))
+            ));
+
+            harness
+                .processor
+                .resync_thread_created_after_lag(&[TEST_CONNECTION_ID])
+                .await;
+
+            assert!(
+                harness
+                    .processor
+                    .thread_state_manager
+                    .has_listener(thread_uuid)
+                    .await,
+                "resync must attach a listener to the live thread"
+            );
+            read_thread_started_notification(&mut harness.outgoing_rx).await;
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
+/// The resync must not re-attach or re-announce threads that already have a
+/// listener (for example one explicitly unsubscribed and waiting out its idle
+/// unload grace period).
+#[test]
+#[serial(app_server_tracing)]
+fn thread_created_lag_resync_skips_threads_with_existing_listener() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_created_lag_resync_skips_threads_with_existing_listener",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            let started = harness
+                .start_thread(/*request_id*/ 52_100, /*trace*/ None)
+                .await;
+            let thread_uuid = protocol::ThreadId::from_string(&started.thread.id)?;
+            assert!(
+                harness
+                    .processor
+                    .thread_state_manager
+                    .has_listener(thread_uuid)
+                    .await
+            );
+
+            harness
+                .processor
+                .resync_thread_created_after_lag(&[TEST_CONNECTION_ID])
+                .await;
+
+            // No second `thread/started` for an already known, already attached
+            // thread.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(200);
+            loop {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let Ok(Ok(envelope)) =
+                    tokio::time::timeout(remaining, harness.outgoing_rx.recv()).await
+                else {
+                    break;
+                };
+                assert!(
+                    !matches!(
+                        envelope,
+                        crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                            message: crate::outgoing_message::OutgoingMessage::AppServerNotification(
+                                app_server_protocol::ServerNotification::ThreadStarted(_)
+                            ),
+                            ..
+                        } | crate::outgoing_message::OutgoingEnvelope::Broadcast {
+                            message: crate::outgoing_message::OutgoingMessage::AppServerNotification(
+                                app_server_protocol::ServerNotification::ThreadStarted(_)
+                            ),
+                        }
+                    ),
+                    "resync must not re-announce a thread that already has a listener"
+                );
+            }
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
