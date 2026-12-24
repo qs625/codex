@@ -2119,3 +2119,9 @@ Earlier records are archived verbatim and do not override the active queue:
 - 派 T66-166（owner_dev_2，audit/t67-config-runtime @ 20356bb34b）：只读审计 config/src/runtime 未覆盖部分 + config-types 剩余 + app-server-protocol 抽查，报告 /tmp/t66-166-report.md。
 - 派 T66-167（owner_dev，audit/t67-electron-rest @ 20356bb34b）：只读审计 electron 剩余未审非测试 .cjs（差集），报告 /tmp/t66-167-report.md。
 - 3 槽满（owner_dev/2/3）。owner_dev_4 显示 running 无任务；owner_dev_5/owner_control_web/ui_design 空闲。Capsule 74 运行中（sha256:4b4850aa…，pid 74106）。
+
+## 2026-12-24 13:50–14:10 T66-165 已提交待 CI；Capsule 75 触发（macOS runner 排队）；T66-166/167 审计进行中
+- T66-165（owner_dev_3，fix/t67-contended-writes-flake）：提交 b0ff16dbff（1 文件 config_manager_service_tests.rs：contended_writes_finish_with_one_blocking_worker timeout 10s→30s + 注释说明是死锁保护非性能上界）。分支 CI 1277229116418 running（Rust check / App-server account / App-server lib / Frontend 已绿，Thread service lib + State and rollout 仍在跑）。
+- Capsule 75（run 1277309085186，runSeq 75，@ d290e56475）13:45 触发，running；macOS Runtime Capsule 处于 queuing（先 Report host and toolchain 20s → actions/checkout 9s → Cache pnpm store 2s 排队中）。运行仍是 Capsule 74（sha256:4b4850aa…，pid 74106，revision 550308）。
+- T66-166（owner_dev_2）、T66-167（owner_dev）审计进行中，报告 /tmp/t66-166-report.md、/tmp/t66-167-report.md 尚未出现。
+- 3 槽满（owner_dev/2/3）；owner_dev_4 显示 running 无 doing 任务；owner_dev_5/owner_control_web/ui_design 空闲。
