@@ -84,6 +84,41 @@ async fn read_file_still_enforces_size_limit() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_file_rejects_fifo_without_blocking() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fifo = dir.path().join("pipe");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo should run");
+    assert!(status.success());
+    let fifo = abs(&fifo);
+    let fs = LocalFileSystem;
+
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        fs.read_file(&fifo, None),
+    )
+    .await
+    .expect("read_file must not block on a FIFO");
+    let err = result.expect_err("FIFO should be rejected");
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn read_file_bounded_enforces_limit_after_read() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = dir.path().join("small.txt");
+    std::fs::write(&file, b"hello").expect("write fixture");
+    assert_eq!(file_system::read_file_bounded(&file).expect("read"), b"hello");
+
+    let missing = dir.path().join("missing.txt");
+    let err = file_system::read_file_bounded(&missing).expect_err("missing");
+    assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn read_directory_matches_std() {
     let dir = tempfile::tempdir().expect("tempdir");

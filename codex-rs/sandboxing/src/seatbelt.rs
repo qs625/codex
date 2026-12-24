@@ -1,3 +1,4 @@
+use crate::proxy_host::is_loopback_host;
 use network_proxy_api::NetworkProxyRuntimeSnapshot;
 use network_proxy_api::PROXY_URL_ENV_KEYS;
 use network_proxy_api::has_proxy_url_env_vars;
@@ -27,10 +28,6 @@ const MACOS_RESTRICTED_READ_ONLY_PLATFORM_DEFAULTS: &str =
 /// PATH. If /usr/bin/sandbox-exec has been tampered with, then the attacker
 /// already has root access.
 pub const MACOS_PATH_TO_SEATBELT_EXECUTABLE: &str = "/usr/bin/sandbox-exec";
-
-fn is_loopback_host(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
-}
 
 fn proxy_scheme_default_port(scheme: &str) -> u16 {
     match scheme {

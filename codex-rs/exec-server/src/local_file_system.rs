@@ -19,10 +19,9 @@ use file_system::copy_dir_recursive;
 use file_system::copy_symlink;
 use file_system::destination_is_same_or_descendant_of_source;
 use file_system::file_metadata_from_std;
+use file_system::read_file_bounded;
 use file_system::reject_sandbox_context;
 use file_system::resolve_existing_path;
-
-const MAX_READ_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
 pub static LOCAL_FS: LazyLock<Arc<dyn ExecutorFileSystem>> =
     LazyLock::new(|| -> Arc<dyn ExecutorFileSystem> { Arc::new(LocalFileSystem::unsandboxed()) });
@@ -308,14 +307,10 @@ impl ExecutorFileSystem for DirectFileSystem {
     ) -> FileSystemFuture<'a, Vec<u8>> {
         Box::pin(async move {
             reject_sandbox_context(sandbox)?;
-            let metadata = tokio::fs::metadata(path.as_path()).await?;
-            if metadata.len() > MAX_READ_FILE_BYTES {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("file is too large to read: limit is {MAX_READ_FILE_BYTES} bytes"),
-                ));
-            }
-            tokio::fs::read(path.as_path()).await
+            let path = path.clone().into_path_buf();
+            tokio::task::spawn_blocking(move || read_file_bounded(path.as_path()))
+                .await
+                .map_err(io::Error::other)?
         })
     }
 

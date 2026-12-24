@@ -7,6 +7,33 @@ use std::path::PathBuf;
 
 const POWERSHELL_FLAGS: &[&str] = &["-nologo", "-noprofile", "-command", "-c"];
 
+/// Returns the trusted parser executable path for a PowerShell command variant.
+///
+/// The path embedded in the command line is never executed: safety classification
+/// must not spawn an arbitrary binary named `pwsh`/`powershell`. Instead, this
+/// resolves the real interpreter for the requested variant from the system.
+pub(crate) fn trusted_parser_executable(shell: &str) -> Option<std::path::PathBuf> {
+    use std::sync::OnceLock;
+
+    static PWSH: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+    static POWERSHELL: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+
+    let is_pwsh = std::path::Path::new(shell)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("pwsh"));
+    if is_pwsh {
+        PWSH.get_or_init(|| try_find_pwsh_executable_blocking().map(AbsolutePathBuf::into_path_buf))
+            .clone()
+    } else {
+        POWERSHELL
+            .get_or_init(|| {
+                try_find_powershell_executable_blocking().map(AbsolutePathBuf::into_path_buf)
+            })
+            .clone()
+    }
+}
+
 /// Extract the PowerShell script body from a wrapper invocation.
 pub fn extract_powershell_command(command: &[String]) -> Option<(&str, &str)> {
     if command.len() < 3 {
@@ -39,8 +66,9 @@ pub fn extract_powershell_command(command: &[String]) -> Option<(&str, &str)> {
 pub fn parse_powershell_command_into_plain_commands(
     command: &[String],
 ) -> Option<Vec<Vec<String>>> {
-    let (executable, script) = extract_powershell_command(command)?;
-    parse_powershell_script_into_plain_commands(executable, script)
+    let (shell, script) = extract_powershell_command(command)?;
+    let trusted = trusted_parser_executable(shell)?;
+    parse_powershell_script_into_plain_commands(trusted.to_str()?, script)
 }
 
 pub fn parse_powershell_script_into_plain_commands(

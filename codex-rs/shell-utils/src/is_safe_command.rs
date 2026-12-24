@@ -152,16 +152,8 @@ fn is_safe_to_call_with_exec(command: &[String]) -> bool {
         // Git
         Some("git") => is_safe_git_command(command),
 
-        // Special-case `sed -n {N|M,N}p`
-        Some("sed")
-            if {
-                command.len() <= 4
-                    && command.get(1).map(String::as_str) == Some("-n")
-                    && is_valid_sed_n_arg(command.get(2).map(String::as_str))
-            } =>
-        {
-            true
-        }
+        // Special-case `sed -n {N|M,N}p [file]`
+        Some("sed") if is_safe_sed_n_command(command) => true,
 
         // ── anything else ─────────────────────────────────────────────────
         _ => false,
@@ -295,6 +287,30 @@ fn git_subcommand_args_are_read_only(args: &[String]) -> bool {
 /* ----------------------------------------------------------
 Example
 ---------------------------------------------------------- */
+
+/// Returns true when `command` is a read-only `sed -n {N|M,N}p [file]`
+/// invocation. Only a single script argument and at most one non-flag file
+/// operand are accepted: GNU sed additionally accepts `-e`/`--expression` and
+/// `-f`/`--file` after the script, which can write files (`w`) or execute
+/// commands (`e`) and must never be treated as read-only.
+pub(crate) fn is_safe_sed_n_command(command: &[String]) -> bool {
+    let Some(mode) = command.get(1).map(String::as_str) else {
+        return false;
+    };
+    if mode != "-n" {
+        return false;
+    }
+    if !is_valid_sed_n_arg(command.get(2).map(String::as_str)) {
+        return false;
+    }
+    if command.len() > 4 {
+        return false;
+    }
+    match command.get(3) {
+        None => true,
+        Some(operand) => !operand.starts_with('-'),
+    }
+}
 
 /// Returns true if `arg` matches /^(\d+,)?\d+p$/
 pub(crate) fn is_valid_sed_n_arg(arg: Option<&str>) -> bool {
@@ -530,6 +546,28 @@ mod tests {
     #[test]
     fn zsh_lc_safe_command_sequence() {
         assert!(is_known_safe_command(&vec_str(&["zsh", "-lc", "ls"])));
+    }
+
+    #[test]
+    fn sed_n_rejects_extra_expression_or_file_options() {
+        for command in [
+            vec!["sed", "-n", "1p", "--expression=w /tmp/out"],
+            vec!["sed", "-n", "1p", "--expression=e touch /tmp/pwn"],
+            vec!["sed", "-n", "1p", "--file=/tmp/script"],
+            vec!["sed", "-n", "1p", "-e", "w /tmp/out"],
+            vec!["sed", "-n", "1p", "-f", "/tmp/script"],
+            vec!["sed", "-n", "1p", "--", "file.txt"],
+            vec!["sed", "-n", "1p", "file.txt", "--expression=w /tmp/out"],
+        ] {
+            assert!(
+                !is_known_safe_command(&vec_str(&command)),
+                "expected {command:?} to be unsafe"
+            );
+        }
+        assert!(is_known_safe_command(&vec_str(&[
+            "sed", "-n", "1p", "file.txt"
+        ])));
+        assert!(is_known_safe_command(&vec_str(&["sed", "-n", "1,5p"])));
     }
 
     #[test]

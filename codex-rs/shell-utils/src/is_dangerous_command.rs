@@ -142,10 +142,12 @@ pub(crate) fn find_git_subcommand<'a>(
 }
 
 fn is_dangerous_to_call_with_exec(command: &[String]) -> bool {
-    let cmd0 = command.first().map(String::as_str);
+    let Some(cmd0) = command.first() else {
+        return false;
+    };
 
-    match cmd0 {
-        Some("rm") => matches!(command.get(1).map(String::as_str), Some("-f" | "-rf")),
+    match executable_name_lookup_key(cmd0).as_deref() {
+        Some("rm") => is_rm_command_dangerous(&command[1..]),
 
         // for sudo <cmd> simply do the check for <cmd>
         Some("sudo") => is_dangerous_to_call_with_exec(&command[1..]),
@@ -153,6 +155,28 @@ fn is_dangerous_to_call_with_exec(command: &[String]) -> bool {
         // ── anything else ─────────────────────────────────────────────────
         _ => false,
     }
+}
+
+/// Returns whether an `rm` invocation uses forced deletion.
+///
+/// Accepts any option order or short-option bundling (`-rf`, `-fr`, `-r -f`)
+/// and the long form `--force`, so the approval heuristic cannot be bypassed by
+/// reordering flags. `rm -f` was already treated as dangerous before, so a
+/// forced deletion stays dangerous regardless of whether `-r` is also present.
+fn is_rm_command_dangerous(args: &[String]) -> bool {
+    for arg in args {
+        match arg.as_str() {
+            "--force" => return true,
+            "--" => break,
+            arg if arg.starts_with('-') && !arg.starts_with("--") => {
+                if arg.chars().skip(1).any(|ch| ch == 'f') {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -171,6 +195,35 @@ mod tests {
     #[test]
     fn rm_f_is_dangerous() {
         assert!(command_might_be_dangerous(&vec_str(&["rm", "-f", "/"])));
+    }
+
+    #[test]
+    fn rm_recursive_force_is_dangerous_regardless_of_flag_form() {
+        for command in [
+            vec!["rm", "-rf", "/"],
+            vec!["rm", "-fr", "/"],
+            vec!["rm", "-r", "-f", "/"],
+            vec!["rm", "--recursive", "--force", "/"],
+            vec!["rm", "-Rf", "/"],
+            vec!["rm", "-fR", "/"],
+            vec!["/bin/rm", "-rf", "/"],
+            vec!["sudo", "rm", "-fr", "/"],
+        ] {
+            assert!(
+                command_might_be_dangerous(&vec_str(&command)),
+                "expected {command:?} to be dangerous"
+            );
+        }
+        for command in [
+            vec!["rm", "-r", "/tmp/dir"],
+            vec!["rm", "/tmp/file"],
+            vec!["echo", "rm -rf /"],
+        ] {
+            assert!(
+                !command_might_be_dangerous(&vec_str(&command)),
+                "expected {command:?} not to be dangerous"
+            );
+        }
     }
 
     #[test]

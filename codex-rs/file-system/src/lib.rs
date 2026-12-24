@@ -18,7 +18,8 @@ use std::sync::LazyLock;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-const MAX_READ_FILE_BYTES: u64 = 512 * 1024 * 1024;
+#[doc(hidden)]
+pub const MAX_READ_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
 pub static LOCAL_FS: LazyLock<Arc<dyn ExecutorFileSystem>> =
     LazyLock::new(|| -> Arc<dyn ExecutorFileSystem> { Arc::new(LocalFileSystem) });
@@ -261,17 +262,7 @@ impl ExecutorFileSystem for LocalFileSystem {
         Box::pin(async move {
             reject_sandbox_context(sandbox)?;
             let path = path.clone();
-            run_blocking_read(move || {
-                let metadata = std::fs::metadata(path.as_path())?;
-                if metadata.len() > MAX_READ_FILE_BYTES {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("file is too large to read: limit is {MAX_READ_FILE_BYTES} bytes"),
-                    ));
-                }
-                std::fs::read(path.as_path())
-            })
-            .await
+            run_blocking_read(move || read_file_bounded(path.as_path())).await
         })
     }
 
@@ -463,6 +454,51 @@ where
         },
         Err(_) => op(),
     }
+}
+
+/// Reads a regular file with a bounded byte budget.
+///
+/// The file is opened once and read through `take(MAX_READ_FILE_BYTES + 1)` so
+/// a file that grows between the metadata check and the read still cannot
+/// exceed the limit. Non-regular files (FIFOs, devices, sockets) are rejected
+/// before reading so the call cannot block on a special file.
+#[doc(hidden)]
+pub fn read_file_bounded(path: &Path) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    // Reject special files (FIFOs, devices, sockets) before opening: opening a
+    // FIFO blocks until a writer appears.
+    let metadata = std::fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(not_regular_file_error(path));
+    }
+    if metadata.len() > MAX_READ_FILE_BYTES {
+        return Err(too_large_error());
+    }
+    let file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(not_regular_file_error(path));
+    }
+    let mut bytes = Vec::new();
+    let mut limited = file.take(MAX_READ_FILE_BYTES + 1);
+    limited.read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_READ_FILE_BYTES {
+        return Err(too_large_error());
+    }
+    Ok(bytes)
+}
+
+fn not_regular_file_error(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("not a regular file: {}", path.display()),
+    )
+}
+
+fn too_large_error() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("file is too large to read: limit is {MAX_READ_FILE_BYTES} bytes"),
+    )
 }
 
 #[doc(hidden)]

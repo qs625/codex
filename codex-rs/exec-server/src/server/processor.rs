@@ -72,8 +72,17 @@ async fn run_connection(
         }
     });
 
-    // Process inbound events sequentially to preserve initialize/initialized ordering.
+    // Requests are dispatched to independent tasks so a long-poll read or slow
+    // filesystem request cannot block terminate/write/read on the same
+    // connection. `initialize`/`initialized` stay inline to preserve handshake
+    // ordering.
+    let mut request_tasks = tokio::task::JoinSet::new();
     while let Some(event) = incoming_rx.recv().await {
+        while let Some(result) = request_tasks.try_join_next() {
+            if let Err(err) = result {
+                warn!("exec-server request task failed: {err}");
+            }
+        }
         if !handler.is_session_attached() {
             debug!("exec-server connection evicted after session resume");
             break;
@@ -95,17 +104,36 @@ async fn run_connection(
             JsonRpcConnectionEvent::Message(message) => match message {
                 jsonrpc_types::JSONRPCMessage::Request(request) => {
                     if let Some(route) = router.request_route(request.method.as_str()) {
-                        let message = tokio::select! {
-                            message = route(Arc::clone(&handler), request) => message,
-                            _ = disconnected_rx.changed() => {
-                                debug!("exec-server transport disconnected while handling request");
+                        let is_handshake = matches!(
+                            request.method.as_str(),
+                            crate::protocol::INITIALIZE_METHOD
+                                | crate::protocol::INITIALIZED_METHOD
+                        );
+                        if is_handshake {
+                            let message = tokio::select! {
+                                message = route(Arc::clone(&handler), request) => message,
+                                _ = disconnected_rx.changed() => {
+                                    debug!("exec-server transport disconnected while handling request");
+                                    break;
+                                }
+                            };
+                            if let Some(message) = message
+                                && outgoing_tx.send(message).await.is_err()
+                            {
                                 break;
                             }
-                        };
-                        if let Some(message) = message
-                            && outgoing_tx.send(message).await.is_err()
-                        {
-                            break;
+                        } else {
+                            // `route` only decodes params synchronously; the
+                            // returned future is spawned so long-running
+                            // requests do not block the connection loop.
+                            let fut = route(Arc::clone(&handler), request);
+                            let outgoing_tx = outgoing_tx.clone();
+                            request_tasks.spawn(async move {
+                                let message = fut.await;
+                                if let Some(message) = message {
+                                    let _ = outgoing_tx.send(message).await;
+                                }
+                            });
                         }
                     } else if outgoing_tx
                         .send(RpcServerOutboundMessage::Error {
@@ -168,6 +196,8 @@ async fn run_connection(
         }
     }
 
+    request_tasks.abort_all();
+    while request_tasks.join_next().await.is_some() {}
     handler.shutdown().await;
     drop(handler);
     drop(outgoing_tx);
@@ -306,6 +336,82 @@ mod tests {
             .await
             .expect("second processor should exit")
             .expect("second processor should join");
+    }
+
+    #[tokio::test]
+    async fn long_poll_read_does_not_block_terminate() {
+        let registry = SessionRegistry::new();
+        let (mut writer, mut lines, task) =
+            spawn_test_connection(Arc::clone(&registry), "concurrent");
+
+        send_request(
+            &mut writer,
+            /*id*/ 1,
+            INITIALIZE_METHOD,
+            &InitializeParams {
+                client_name: "exec-server-test".to_string(),
+                resume_session_id: None,
+            },
+        )
+        .await;
+        let _: InitializeResponse = read_response(&mut lines, /*expected_id*/ 1).await;
+        send_notification(&mut writer, INITIALIZED_METHOD, &()).await;
+
+        let process_id = ProcessId::from("proc-long-poll-concurrent");
+        send_request(
+            &mut writer,
+            /*id*/ 2,
+            EXEC_METHOD,
+            &exec_params(process_id.clone()),
+        )
+        .await;
+        let _: ExecResponse = read_response(&mut lines, /*expected_id*/ 2).await;
+
+        send_request(
+            &mut writer,
+            /*id*/ 3,
+            EXEC_READ_METHOD,
+            &ReadParams {
+                process_id: process_id.clone(),
+                after_seq: None,
+                max_bytes: None,
+                wait_ms: Some(5_000),
+            },
+        )
+        .await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
+
+        send_request(
+            &mut writer,
+            /*id*/ 4,
+            EXEC_TERMINATE_METHOD,
+            &TerminateParams { process_id },
+        )
+        .await;
+
+        let mut terminate_seen = false;
+        for _ in 0..2 {
+            let line = timeout(Duration::from_millis(500), lines.next_line())
+                .await
+                .expect("terminate should not wait for the long-poll read")
+                .expect("read line")
+                .expect("response line");
+            let message = serde_json::from_str::<JSONRPCMessage>(&line).expect("decode");
+            if let JSONRPCMessage::Response(JSONRPCResponse { id, .. }) = message {
+                if id == RequestId::Integer(4) {
+                    terminate_seen = true;
+                    break;
+                }
+            }
+        }
+        assert!(terminate_seen, "terminate response should arrive promptly");
+
+        drop(writer);
+        drop(lines);
+        timeout(Duration::from_secs(1), task)
+            .await
+            .expect("processor should exit")
+            .expect("processor should join");
     }
 
     fn spawn_test_connection(

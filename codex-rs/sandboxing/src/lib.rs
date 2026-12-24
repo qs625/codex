@@ -2,6 +2,7 @@
 mod bwrap;
 pub mod landlock;
 mod manager;
+mod proxy_host;
 pub mod policy_transforms;
 #[cfg(target_os = "macos")]
 pub mod seatbelt;
@@ -22,6 +23,7 @@ pub use sandboxing_api::SandboxablePreference;
 pub use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 pub use sandboxing_api::get_platform_sandbox;
 pub use manager::SandboxManager;
+pub use proxy_host::is_loopback_host;
 pub use windows_sandbox::WindowsSandboxLevelExt;
 pub use windows_sandbox::WindowsSandboxSetupMode;
 pub use windows_sandbox::WindowsSandboxSetupRequest;
